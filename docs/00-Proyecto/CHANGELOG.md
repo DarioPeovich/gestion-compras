@@ -26,6 +26,26 @@
 - Se validaron manualmente las secuencias `ND 0001-00000001`, `ND 0001-00000002` y `NC 0001-00000001`.
 - Las pruebas automáticas cubren secuencias independientes, concurrencia, rollback, formularios inexistentes o inactivos y validaciones funcionales.
 
+## Selección y sincronización de proveedores
+
+### Backend
+
+- Se completó la sincronización automática de proveedores, manteniendo WinDev/HFSQL como fuente de verdad y PostgreSQL como caché operativa.
+- `GET /api/proveedores` verifica la vigencia de la caché, ejecuta sincronización incremental desde `MAX(updated_at_hfsql)` cuando vence y realiza una carga completa cuando la tabla está vacía.
+- La ventana de frescura se centralizó mediante `PROVEEDORES_SYNC_FRESCURA_MINUTOS`.
+- Ante errores remotos se conserva y utiliza la última copia válida, sin eliminar proveedores locales.
+- `POST /api/sync/proveedores` fuerza la actualización manual y reutiliza exactamente el mismo servicio que la sincronización automática.
+- Se incorporó `GET /api/proveedores/buscar?q={texto}` para buscar proveedores activos en PostgreSQL por razón social o CUIT, con respuesta limitada y orden de relevancia.
+
+### Frontend
+
+- El selector completo de proveedores fue reemplazado por un browser incremental integrado en `NuevoComprobante`.
+- Se incorporaron búsquedas por razón social y CUIT, debounce de 350 ms, mínimo de dos caracteres y máximo de veinte resultados.
+- Los resultados priorizan CUIT exacto, comienzo de razón social, contenido de razón social y CUIT parcial, con orden alfabético dentro de cada nivel.
+- El proveedor seleccionado permanece visible y puede sustituirse mediante una nueva búsqueda sin recargar el formulario.
+- Se agregó una acción compacta de actualización que sincroniza proveedores y repite la búsqueda vigente.
+- La integración conserva `proveedor_id` como única clave del proveedor en el alta y no modifica el contrato de comprobantes.
+
 ## Disponibilidad de SES Compras (Etapa 1)
 
 Se implementó la verificación transversal de disponibilidad mediante:

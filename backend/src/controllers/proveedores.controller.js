@@ -1,5 +1,9 @@
 import prisma from '../config/prisma.js'
 import { asegurarProveedoresActualizados } from '../services/proveedoresSyncService.js'
+import {
+  buscarProveedoresEnCache,
+  MINIMO_BUSQUEDA_PROVEEDORES,
+} from '../services/proveedoresBusquedaService.js'
 
 export const getProveedores = async (req, res, next) => {
   try {
@@ -54,6 +58,29 @@ export const updateProveedor = async (req, res, next) => {
       data: req.body
     })
     res.json({ ok: true, data: proveedor })
+  } catch (error) {
+    next(error)
+  }
+}
+
+export const buscarProveedores = async (req, res, next) => {
+  try {
+    const consulta = String(req.query.q ?? '').trim()
+    if (consulta.length < MINIMO_BUSQUEDA_PROVEEDORES) {
+      return res.status(400).json({
+        ok: false,
+        error: `La búsqueda debe contener al menos ${MINIMO_BUSQUEDA_PROVEEDORES} caracteres`,
+      })
+    }
+
+    try {
+      await asegurarProveedoresActualizados()
+    } catch (error) {
+      console.error('[proveedores] No se pudo actualizar la cache para la búsqueda:', error.message)
+    }
+
+    const proveedores = await buscarProveedoresEnCache(prisma, consulta)
+    res.json({ ok: true, data: proveedores })
   } catch (error) {
     next(error)
   }

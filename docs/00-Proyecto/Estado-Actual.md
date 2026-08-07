@@ -10,7 +10,7 @@ Estado aproximado: **80 %**
 
 ### Funcionalidades implementadas
 
-- Sincronización de Proveedores
+- Sincronización automática e incremental de Proveedores con caché operativa PostgreSQL
 - Sincronización de Artículos
 - Caché local PostgreSQL
 - Tipos de comprobantes
@@ -60,6 +60,22 @@ Estado: **Consolidación del frontend v1 finalizada**
 - Control obligatorio de Total Factura para Facturas y Notas de Crédito
 - Comparación de `totalManual` contra `sumaCalculada` con tolerancia absoluta de 0,05
 - Cancelación inteligente basada en datos significativos ingresados
+- Browser incremental de proveedores por razón social o CUIT, con actualización manual integrada y persistencia mediante `proveedor_id`
+
+### Selección y sincronización de proveedores
+
+Estado: ✅ Implementado y validado
+
+WinDev/HFSQL continúa siendo la fuente de verdad de proveedores y `compras_proveedores` funciona como caché operativa local. `GET /api/proveedores` verifica automáticamente la vigencia de esa caché: si está vigente responde desde PostgreSQL; si venció ejecuta una sincronización incremental desde `MAX(updated_at_hfsql)` antes de responder; y si la tabla está vacía realiza una sincronización completa.
+
+- La ventana de frescura es configurable mediante `PROVEEDORES_SYNC_FRESCURA_MINUTOS`.
+- Un error de WinDev no elimina la caché ni impide trabajar con la última copia válida de PostgreSQL.
+- La pantalla de Proveedores conserva `Actualizar proveedores`, que fuerza `POST /api/sync/proveedores` sin depender de la ventana de frescura y reutiliza el mismo servicio de sincronización.
+- `NuevoComprobante` ya no carga el maestro completo: utiliza un browser con debounce de 350 ms, mínimo de dos caracteres y máximo de veinte resultados.
+- El browser busca exclusivamente en PostgreSQL por razón social o CUIT y no consulta WinDev por cada búsqueda.
+- Los resultados priorizan CUIT exacto, razón social que comienza con el texto, razón social que contiene el texto y CUIT parcial; dentro de cada nivel se ordenan alfabéticamente.
+- El proveedor seleccionado permanece visible, puede reemplazarse sin recargar el formulario y dispone de una actualización compacta que sincroniza y repite la búsqueda actual.
+- El frontend y el backend continúan utilizando exclusivamente `proveedor_id`; el contrato de registro de comprobantes no cambió y ni el nombre ni el CUIT se utilizan como claves de negocio.
 
 ### Artículos repetidos
 
@@ -187,7 +203,6 @@ Para Facturas y Notas de Crédito, Total Factura es obligatorio, debe ser positi
 - Presentación de alícuota IVA 10,50 %.
 - Mejora del mensaje exitoso para identificar claramente tipo, número definitivo, total y resultado del alta.
 - Confirmación operativa cuando un comprobante con artículos se registra con `Actualizar stock` desmarcado, sin aplicarla a documentos que no manejan stock.
-- Búsqueda y selección de proveedores por CUIT, pendiente de definir si utilizará PostgreSQL sincronizado o WinDev.
 - Idempotencia local general del alta documental ante reenvíos posteriores a una respuesta perdida.
 - Movimientos de cuenta corriente para notas internas.
 - Sustitución del `window.confirm` del cambio de modo.

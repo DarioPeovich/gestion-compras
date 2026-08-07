@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import {
   getProveedores,
+  buscarProveedores,
   getProveedorById,
   createProveedor,
   updateProveedor
@@ -9,6 +10,7 @@ import {
 const router = Router()
 
 router.get('/', getProveedores)
+router.get('/buscar', buscarProveedores)
 router.get('/:id', getProveedorById)
 router.post('/', createProveedor)
 router.put('/:id', updateProveedor)

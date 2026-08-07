@@ -290,7 +290,7 @@ export default function NuevoComprobante({ onCancelar }) {
   const [tiposTodos, setTiposTodos] = useState([]);
   const [categoria, setCategoria] = useState("");
   const [tipoId, setTipoId] = useState("");
-  const [proveedores, setProveedores] = useState([]);
+  const [proveedorSeleccionado, setProveedorSeleccionado] = useState(null);
   const [proveedorId, setProveedorId] = useState("");
   const [puntoVenta, setPuntoVenta] = useState("");
   const [nroComprobante, setNroComprobante] = useState("");
@@ -443,12 +443,6 @@ export default function NuevoComprobante({ onCancelar }) {
     fetch(`${API_URL}/comprobantes/tipos`)
       .then((r) => r.json())
       .then((d) => setTiposTodos(d.data || []));
-  }, []);
-
-  useEffect(() => {
-    fetch(`${API_URL}/proveedores`)
-      .then((r) => r.json())
-      .then((d) => setProveedores(d.data || []));
   }, []);
 
   useEffect(() => {
@@ -1183,8 +1177,11 @@ export default function NuevoComprobante({ onCancelar }) {
           <SESFormRow>
             <SESProveedorSection
               proveedorId={proveedorId}
-              setProveedorId={setProveedorId}
-              proveedores={proveedores}
+              proveedorSeleccionado={proveedorSeleccionado}
+              onSeleccionarProveedor={(proveedor) => {
+                setProveedorId(String(proveedor.id));
+                setProveedorSeleccionado(proveedor);
+              }}
               errores={errores}
               ErrMsg={ErrMsg}
             />

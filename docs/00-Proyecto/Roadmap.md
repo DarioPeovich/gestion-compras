@@ -30,7 +30,7 @@ Versión del módulo: Compras v1.1.0
 
 ✔ Modelo de datos
 
-✔ Sincronización de proveedores
+✔ Sincronización automática e incremental de proveedores con caché PostgreSQL y actualización manual compartida
 
 ✔ Sincronización de artículos
 
@@ -61,6 +61,10 @@ Versión del módulo: Compras v1.1.0
 ✔ Tratamiento tributario de artículos combustibles y no combustibles mediante `es_combustible`
 
 ✔ Búsqueda de artículos por Código SES integrada en WinDev, Node y frontend
+
+✔ Browser incremental de proveedores por razón social y CUIT integrado en `NuevoComprobante`
+
+✔ Selección de proveedores mediante `proveedor_id`, con orden por relevancia y actualización compacta
 
 La integración de comprobantes quedó completamente implementada y validada. `operacionID`, rollback transaccional, reconciliación y bloqueo operativo no forman parte del trabajo pendiente.
 
@@ -103,7 +107,6 @@ Mejoras incrementales pendientes
 - Presentación de alícuota IVA 10,50 %.
 - Mejora del mensaje exitoso con tipo, número definitivo, total y resultado.
 - Confirmación operativa para comprobantes con artículos cuando `Actualizar stock` permanezca desmarcado.
-- Búsqueda y selección de proveedores por CUIT, con arquitectura de resolución todavía pendiente.
 - Idempotencia local general del alta documental ante reenvíos posteriores a una respuesta perdida.
 - Movimientos de cuenta corriente de notas internas.
 - Sustitución del `window.confirm` del cambio de modo detallado/simplificado.

@@ -1,5 +1,66 @@
 # Compras — Especificación funcional
 
+## Selección y sincronización de proveedores
+
+Estado: ✅ Implementado y validado
+
+La arquitectura operativa de proveedores es:
+
+```text
+WinDev / HFSQL
+      ↓
+Sincronización automática
+      ↓
+PostgreSQL — compras_proveedores (caché)
+      ↓
+Browser incremental
+      ↓
+Selección del proveedor
+      ↓
+Persistencia mediante proveedor_id
+```
+
+WinDev/HFSQL continúa siendo la fuente de verdad. PostgreSQL es exclusivamente la caché operacional utilizada por SES Compras y el browser nunca consulta WinDev directamente.
+
+### Política de sincronización
+
+Cada invocación de `GET /api/proveedores` verifica la vigencia de la caché:
+
+- si continúa vigente, devuelve PostgreSQL directamente;
+- si venció, ejecuta una sincronización incremental desde `MAX(updated_at_hfsql)` y luego responde;
+- si `compras_proveedores` está vacía, ejecuta una sincronización completa;
+- si WinDev no responde, conserva y utiliza la última copia válida de PostgreSQL;
+- un error remoto nunca elimina la caché local.
+
+La ventana se configura mediante `PROVEEDORES_SYNC_FRESCURA_MINUTOS`. La sincronización automática y la manual comparten el mismo servicio backend.
+
+La pantalla de Proveedores mantiene la acción `Actualizar proveedores`, que invoca `POST /api/sync/proveedores` y fuerza la sincronización sin considerar la ventana de frescura. En `NuevoComprobante`, una acción compacta reutiliza ese endpoint, conserva el proveedor seleccionado y repite la búsqueda cuando existe texto.
+
+### Browser incremental
+
+`NuevoComprobante` consulta `GET /api/proveedores/buscar?q={texto}` sobre `compras_proveedores`. No descarga el maestro completo ni consulta WinDev en cada búsqueda.
+
+- permite buscar proveedores activos por razón social o CUIT;
+- normaliza el CUIT eliminando espacios, guiones y otros separadores no numéricos;
+- utiliza debounce de 350 ms;
+- requiere un mínimo de dos caracteres;
+- devuelve como máximo veinte resultados;
+- admite CUIT duplicados y muestra todas las coincidencias incluidas en el límite;
+- no considera `cuit = "0"` como coincidencia exacta válida;
+- mantiene visible el proveedor seleccionado y permite reemplazarlo sin recargar el formulario.
+
+El orden de resultados es:
+
+1. CUIT exacto normalizado.
+2. Razón social que comienza con el texto.
+3. Razón social que contiene el texto.
+4. CUIT parcial.
+5. Orden alfabético dentro de cada nivel.
+
+### Persistencia
+
+La selección conserva el `id` local de `compras_proveedores`. El frontend envía `proveedor_id` y el backend persiste y relaciona el comprobante mediante ese mismo identificador. El contrato de comprobantes no cambió; la razón social y el CUIT son datos descriptivos y no se utilizan como claves de negocio.
+
 ## Notas internas y Notas de Débito sin artículos
 
 Estado: ✅ Implementado y validado para Nota de Débito fiscal, Nota de Débito interna y Nota de Crédito interna
