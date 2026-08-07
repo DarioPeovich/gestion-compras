@@ -43,6 +43,7 @@ model compras_comprobantes_tipo {
   hfsql_comprobante_tipo_id Int?
   created_at                DateTime               @default(now()) @db.Timestamptz(6)
   compras_comprobantes      compras_comprobantes[]
+  compras_formularios       compras_formularios[]
 }
 
 model compras_proveedores {
@@ -315,4 +316,20 @@ model compras_sync_status {
   actualizado_en       DateTime? @db.Timestamp(6)
   finalizado_en        DateTime? @db.Timestamp(6)
   ultimo_error         String?
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model compras_formularios {
+  id                        BigInt                    @id(map: "compras_formularios_pk") @default(autoincrement())
+  puesto_emision_id         Int
+  comprobante_tipo_id       Int
+  prefijo_nro               Int
+  ultimo_numero             BigInt                    @default(0)
+  activo                    Boolean                   @default(true)
+  created_at                DateTime                  @default(now()) @db.Timestamptz(6)
+  updated_at                DateTime                  @default(now()) @db.Timestamptz(6)
+  compras_comprobantes_tipo compras_comprobantes_tipo @relation(fields: [comprobante_tipo_id], references: [id], map: "compras_formularios_tipo_fk")
+
+  @@unique([puesto_emision_id, comprobante_tipo_id], map: "compras_formularios_puesto_tipo_uk")
 }

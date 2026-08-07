@@ -4,6 +4,13 @@ import {
   consultarOperacionWinDevParaReconciliacion,
   ejecutarOperacionWinDev,
 } from '../services/windevClient.js'
+import {
+  NumeracionInternaError,
+  ValidacionNotaInternaError,
+  obtenerPuestoEmisionConfigurado,
+  obtenerSiguienteNumeracionInterna,
+  validarDatosNotaInterna,
+} from '../services/numeracionInternaService.js'
 
 // IDs en tributosSubTabla.fic de HFSQL
 const TRIBUTO_IVA         = 1
@@ -11,6 +18,7 @@ const TRIBUTO_ICL         = 8   // Imp. Combustibles Líquidos (ex-ITC, Ley 27.4
 const TRIBUTO_IDC         = 9   // Imp. Dióxido de Carbono
 const TRIBUTO_IMP_INTERNO = 4
 const TIMEOUT_TRANSACCION_COMPROBANTE_MS = 40000
+const TIPOS_NOTA_INTERNA = new Set(['NDInt_Cmp', 'NCInt_Cmp'])
 
 class WinDevIntegrationError extends Error {
   constructor(message, { detalle, operacionId, resultado }) {
@@ -209,8 +217,21 @@ export const registrarComprobante = async (req, res, next) => {
     }
 
     const esFiscal    = tipo.cbte_fiscal
+    const esNotaInterna = TIPOS_NOTA_INTERNA.has(tipo.descrip_abrev)
     const factor      = tipo.factor
     const hfsqlTipoId = tipo.hfsql_comprobante_tipo_id
+    const datosNotaInterna = esNotaInterna
+      ? validarDatosNotaInterna({
+          proveedorId: proveedor_id,
+          fecha,
+          motivo: observaciones,
+          total,
+          items,
+        })
+      : null
+    const puestoEmisionId = esNotaInterna
+      ? obtenerPuestoEmisionConfigurado()
+      : null
     const actualizarStock = req.body.actualizar_stock === true
     const depositoId = Number(req.body.deposito_id)
     if (actualizarStock && (!Number.isInteger(depositoId) || depositoId <= 0)) {
@@ -373,14 +394,22 @@ export const registrarComprobante = async (req, res, next) => {
 
     // ── Transacción principal ─────────────────────────────────────────────
     const resultado = await prisma.$transaction(async (tx) => {
+      const numeracionInterna = esNotaInterna
+        ? await obtenerSiguienteNumeracionInterna(tx, {
+            puestoEmisionId,
+            comprobanteTipoId: Number(comprobante_tipo_id),
+          })
+        : null
+      const puntoVentaAsignado = numeracionInterna?.prefijoNro ?? (Number(punto_venta) || 0)
+      const numeroAsignado = numeracionInterna?.numero ?? (Number(numero_comprobante) || 0)
 
       // 1. Cabecera
       const comprobante = await tx.compras_comprobantes.create({
         data: {
           proveedor_id:        Number(proveedor_id),
           comprobante_tipo_id: Number(comprobante_tipo_id),
-          punto_venta:         Number(punto_venta) || 0,
-          numero_comprobante:  Number(numero_comprobante) || 0,
+          punto_venta:         puntoVentaAsignado,
+          numero_comprobante:  numeroAsignado,
           fecha:               new Date(fecha),
           fecha_vto:           fecha_vto ? new Date(fecha_vto) : null,
           periodo_fiscal:      periodo_fiscal || null,
@@ -390,7 +419,7 @@ export const registrarComprobante = async (req, res, next) => {
           estado:              'CONFIRMADO',
           operacion_id:        operacionId,
           estado_integracion:  hayIntegracionWinDev ? 'PENDIENTE' : 'NO_REQUIERE',
-          observaciones:       observaciones || null,
+          observaciones:       datosNotaInterna?.motivo ?? (observaciones || null),
           usuario_id:          Number(usuario_id),
         }
       })
@@ -479,7 +508,7 @@ export const registrarComprobante = async (req, res, next) => {
             debito,
             credito,
             saldo_acumulado: saldoNuevo,
-            descripcion:     `${tipo.descrip_abrev} ${String(punto_venta).padStart(4,'0')}-${String(numero_comprobante).padStart(8,'0')}`,
+            descripcion:     `${tipo.descrip_abrev} ${String(puntoVentaAsignado).padStart(4,'0')}-${String(numeroAsignado).padStart(8,'0')}`,
           }
         })
       }
@@ -498,9 +527,9 @@ export const registrarComprobante = async (req, res, next) => {
           factor,
           usuarioId: Number(usuario_id),
           usuarioNombre: req.body.usuario_nombre || '',
-          observaciones: observaciones || `${tipo.descrip_abrev} ${String(punto_venta).padStart(4,'0')}-${String(numero_comprobante).padStart(8,'0')}`,
-          puntoVenta: Number(punto_venta) || 0,
-          nroComprobante: Number(numero_comprobante) || 0,
+          observaciones: observaciones || `${tipo.descrip_abrev} ${String(puntoVentaAsignado).padStart(4,'0')}-${String(numeroAsignado).padStart(8,'0')}`,
+          puntoVenta: puntoVentaAsignado,
+          nroComprobante: numeroAsignado,
           actualizarStock,
           items: itemsReales.map(i => {
             const cantidad = Number(i.cantidad) || 1
@@ -572,12 +601,21 @@ export const registrarComprobante = async (req, res, next) => {
       saldo: totalCalc,
       estado: 'CONFIRMADO',
     }
+    const datosRespuestaNotaInterna = esNotaInterna
+      ? {
+          comprobanteId: resultado.comprobante.id,
+          puntoVenta: resultado.comprobante.punto_venta,
+          numeroComprobante: resultado.comprobante.numero_comprobante,
+          numeroFormateado: `${String(resultado.comprobante.punto_venta).padStart(4, '0')}-${String(resultado.comprobante.numero_comprobante).padStart(8, '0')}`,
+        }
+      : {}
 
     if (resultado.estadoIntegracion === 'PENDIENTE') {
       return res.status(202).json({
         ok: true,
         registrado: true,
         comprobante: comprobanteRespuesta,
+        ...datosRespuestaNotaInterna,
         operacionID: operacionId,
         estadoIntegracion: 'PENDIENTE',
         mensaje: 'El comprobante fue registrado, pero la integración no pudo confirmarse',
@@ -587,12 +625,27 @@ export const registrarComprobante = async (req, res, next) => {
     res.status(201).json({
       ok: true,
       comprobante: comprobanteRespuesta,
+      ...datosRespuestaNotaInterna,
       operacionID: operacionId || undefined,
       estadoIntegracion: resultado.estadoIntegracion,
       resultadoIntegracion: resultado.integracion?.resultado,
     })
 
   } catch (error) {
+    if (error instanceof ValidacionNotaInternaError) {
+      return res.status(error.statusCode).json({
+        ok: false,
+        error: error.message,
+      })
+    }
+
+    if (error instanceof NumeracionInternaError) {
+      return res.status(error.statusCode).json({
+        ok: false,
+        error: error.message,
+      })
+    }
+
     if (error instanceof WinDevIntegrationError) {
       return res.status(502).json({
         ok: false,

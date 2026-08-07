@@ -10,6 +10,7 @@ import SESFooterActions from "./SESFooterActions.jsx";
 import SESItemsSection from "./SESItemsSection.jsx";
 import SESProveedorSection from "./SESProveedorSection.jsx";
 import SESResumenSection from "./SESResumenSection.jsx";
+import SESConfirmDialog from "../ui/feedback/SESConfirmDialog.jsx";
 import useSESToast from "../ui/feedback/useSESToast";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3000/api";
@@ -126,6 +127,8 @@ const fmt2 = (n) =>
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
+const formatearNumeroDocumento = (puntoVenta, numero) =>
+  `${String(Number(puntoVenta) || 0).padStart(4, "0")}-${String(Number(numero) || 0).padStart(8, "0")}`;
 
 // ─── Período fiscal ───────────────────────────────────────────────────────────
 // Genera las 3 opciones: mes actual + 2 anteriores, formato MM/YYYY
@@ -319,6 +322,7 @@ export default function NuevoComprobante({ onCancelar }) {
 
   // ── Stock ────────────────────────────────────────────────────────────────────
   const [actualizarStock, setActualizarStock] = useState(false);
+  const [confirmacionSinStockAbierta, setConfirmacionSinStockAbierta] = useState(false);
   const [sucursales, setSucursales] = useState([]);
   const [sucursalId, setSucursalId] = useState("");
   const [depositos, setDepositos] = useState([]);
@@ -341,6 +345,9 @@ export default function NuevoComprobante({ onCancelar }) {
   const tipoSeleccionado = tiposTodos.find((t) => t.id === Number(tipoId));
   const llevaItems = configCategoria.llevaItems;
   const esRemito = configCategoria.esRemito;
+  const esNotaInterna = ["NDInt_Cmp", "NCInt_Cmp"].includes(
+    tipoSeleccionado?.descrip_abrev
+  );
   const usaIngresoDetallado = modoIngreso === "detallado";
   const usaIngresoSimplificado = modoIngreso === "simplificado";
   const muestraFormularioSinItems = proveedorId && !llevaItems && categoria !== "";
@@ -386,6 +393,8 @@ export default function NuevoComprobante({ onCancelar }) {
   const mostrarIDC = hayCombustibles;
   const mostrarImpInt = items.length > 0;
   const hayItemsReales = items.some((i) => Number(i.hfsql_articulos_id) !== -99);
+  const requiereConfirmacionSinStock =
+    llevaItems && hayItemsReales && !actualizarStock;
 
   // ── Totales desde items ───────────────────────────────────────────────────────
   const subtotalNeto = items.reduce((s, i) => s + toNum(i.importe_linea), 0);
@@ -723,6 +732,7 @@ export default function NuevoComprobante({ onCancelar }) {
 
   const validarDocumentoSinItems = (errs) => {
     if (!llevaItems) {
+      if (esNotaInterna && !motivo.trim()) errs.motivo = "Ingresá el motivo";
       if (toNum(importeTotal) <= 0) errs.importeTotal = "Ingresá el importe total";
     }
   };
@@ -892,15 +902,7 @@ export default function NuevoComprobante({ onCancelar }) {
   };
 
   // ── REGISTRAR ─────────────────────────────────────────────────────────────────
-  const handleConfirmar = async () => {
-    const esValido = await validar();
-    if (!esValido) {
-      showToast({
-        type: "error",
-        message: "Revisá los campos marcados antes de confirmar.",
-      });
-      return;
-    }
+  const registrarComprobante = async () => {
     setCargando(true);
     try {
       if (esRemito) {
@@ -952,9 +954,23 @@ export default function NuevoComprobante({ onCancelar }) {
         }
 
         const operacionId = data.data.operacionID || data.operacionID;
-        alert(
-          `Remito #${data.data.id} registrado${operacionId ? `\nOperación: ${operacionId}` : ""}`
+        const numeroDefinitivo = formatearNumeroDocumento(
+          data.data.punto_venta,
+          data.data.numero_remito
         );
+        showToast({
+          type: "success",
+          duration: 8000,
+          message: (
+            <span className="block">
+              <span className="block">Remito registrado correctamente.</span>
+              <span className="mt-1 block">Número: {numeroDefinitivo}</span>
+              {operacionId && (
+                <span className="mt-1 block">Operación: {operacionId}</span>
+              )}
+            </span>
+          ),
+        });
         onCancelar();
         return;
       }
@@ -1016,8 +1032,8 @@ export default function NuevoComprobante({ onCancelar }) {
       const body = {
         comprobante_tipo_id: Number(tipoId),
         proveedor_id: Number(proveedorId),
-        punto_venta: Number(puntoVenta) || 0,
-        numero_comprobante: Number(nroComprobante) || 0,
+        punto_venta: esNotaInterna ? null : Number(puntoVenta) || 0,
+        numero_comprobante: esNotaInterna ? null : Number(nroComprobante) || 0,
         fecha,
         fecha_vto: fechaVto || null,
         periodo_fiscal: periodoFiscal || null,
@@ -1054,15 +1070,55 @@ export default function NuevoComprobante({ onCancelar }) {
         return;
       }
 
-      alert(
-        `Comprobante #${data.comprobante.id} registrado. Total: $${Number(data.comprobante.total).toLocaleString("es-AR", { minimumFractionDigits: 3 })}`
-      );
+      const numeroDefinitivo = esNotaInterna
+        ? data.numeroFormateado
+        : formatearNumeroDocumento(
+            data.comprobante.punto_venta ?? puntoVenta,
+            data.comprobante.numero_comprobante ?? nroComprobante
+          );
+      const nombreDocumento = esNotaInterna
+        ? categoria
+        : `${categoria}${tipoSeleccionado?.letra ? ` ${tipoSeleccionado.letra}` : ""}`;
+      showToast({
+        type: "success",
+        duration: 8000,
+        message: (
+          <span className="block">
+            <span className="block">{nombreDocumento} registrada correctamente.</span>
+            <span className="mt-1 block">Número: {numeroDefinitivo}</span>
+            <span className="mt-1 block">Total: $ {fmt2(data.comprobante.total)}</span>
+          </span>
+        ),
+      });
       onCancelar();
     } catch (err) {
       alert("Error al registrar el comprobante: " + err.message);
     } finally {
       setCargando(false);
     }
+  };
+
+  const handleConfirmar = async () => {
+    const esValido = await validar();
+    if (!esValido) {
+      showToast({
+        type: "error",
+        message: "Revisá los campos marcados antes de confirmar.",
+      });
+      return;
+    }
+
+    if (requiereConfirmacionSinStock) {
+      setConfirmacionSinStockAbierta(true);
+      return;
+    }
+
+    await registrarComprobante();
+  };
+
+  const confirmarSinActualizarStock = () => {
+    setConfirmacionSinStockAbierta(false);
+    void registrarComprobante();
   };
 
   // ── helpers UI ───────────────────────────────────────────────────────────────
@@ -1117,6 +1173,12 @@ export default function NuevoComprobante({ onCancelar }) {
           esRemito={esRemito}
         />
 
+        {esNotaInterna && (
+          <p className="text-sm text-gray-600">
+            La numeración se asignará automáticamente al confirmar.
+          </p>
+        )}
+
         {(tipoId || tiposFiltrados.length === 1) && (
           <SESFormRow>
             <SESProveedorSection
@@ -1163,11 +1225,15 @@ export default function NuevoComprobante({ onCancelar }) {
             <label className="block text-sm font-medium text-gray-600 mb-1">Motivo</label>
             <textarea
               value={motivo}
-              onChange={(e) => setMotivo(e.target.value)}
+              onChange={(e) => {
+                setMotivo(e.target.value);
+                setErrores((prev) => ({ ...prev, motivo: undefined }));
+              }}
               rows={3}
               placeholder="Descripción del ajuste..."
               className="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
+            <ErrMsg campo="motivo" />
           </div>
           <div className="max-w-xs">
             <label className="block text-sm font-medium text-gray-600 mb-1">
@@ -1244,6 +1310,29 @@ export default function NuevoComprobante({ onCancelar }) {
         cargando={cargando}
         tieneDatosIngresados={tieneDatosIngresados}
         confirmarLabel={esRemito ? "Confirmar remito" : "Confirmar comprobante"}
+      />
+
+      <SESConfirmDialog
+        open={confirmacionSinStockAbierta}
+        title="Confirmar sin actualizar stock"
+        message={
+          <>
+            Actualizar stock se encuentra desmarcado.
+            <br />
+            <br />
+            El comprobante se registrará correctamente,
+            <br />
+            pero NO modificará las existencias.
+            <br />
+            <br />
+            ¿Desea continuar?
+          </>
+        }
+        cancelLabel="Volver"
+        confirmLabel="Confirmar sin actualizar stock"
+        loading={cargando}
+        onCancel={() => setConfirmacionSinStockAbierta(false)}
+        onConfirm={confirmarSinActualizarStock}
       />
     </SESWorkspace>
   );

@@ -115,6 +115,21 @@ Las Notas de Débito se registran como ajustes monetarios sin detalle de artícu
 
 Se validó satisfactoriamente una Nota de Débito fiscal A con persistencia de cabecera y ausencia de detalle, movimientos de stock, actualización de costo y operación WinDev.
 
+### Notas de Crédito y Débito internas
+
+Estado: ✅ Implementadas y validadas
+
+`NDInt_Cmp` (tipo 11) y `NCInt_Cmp` (tipo 12) se registran sin artículos y requieren proveedor, fecha, motivo e importe total mayor que cero. El motivo se persiste en `observaciones`.
+
+La numeración es asignada exclusivamente por el backend mediante `compras_formularios`, separada por puesto de emisión y tipo documental. El puesto se obtiene desde `COMPRAS_PUESTO_EMISION_ID`; `sucursalId` no cumple esa función. El formulario se bloquea con `SELECT ... FOR UPDATE` y su contador se incrementa dentro de la misma transacción Prisma que crea el comprobante.
+
+- ND interna validada: `0001-00000001` y `0001-00000002`.
+- NC interna validada: `0001-00000001`, con secuencia independiente.
+- No actualizan stock ni precio de costo y no integran con WinDev.
+- Conservan `operacion_id = null` y `estado_integracion = NO_REQUIERE`.
+- El frontend no permite editar la numeración y muestra el número definitivo devuelto por el backend.
+- Las pruebas cubren concurrencia, rollback, formularios inválidos y validaciones funcionales.
+
 ### Arquitectura de NuevoComprobante
 
 `NuevoComprobante` conserva el estado, los cálculos, las validaciones y el submit, y coordina:
@@ -170,8 +185,10 @@ Para Facturas y Notas de Crédito, Total Factura es obligatorio, debe ser positi
 
 - Mensaje visual de error en búsquedas de artículos.
 - Presentación de alícuota IVA 10,50 %.
-- Validación funcional de motivo obligatorio y numeración interna automática para NC internas.
-- Numeración interna automática y validación funcional completa para Notas de Débito internas.
+- Mejora del mensaje exitoso para identificar claramente tipo, número definitivo, total y resultado del alta.
+- Confirmación operativa cuando un comprobante con artículos se registra con `Actualizar stock` desmarcado, sin aplicarla a documentos que no manejan stock.
+- Búsqueda y selección de proveedores por CUIT, pendiente de definir si utilizará PostgreSQL sincronizado o WinDev.
+- Idempotencia local general del alta documental ante reenvíos posteriores a una respuesta perdida.
 - Movimientos de cuenta corriente para notas internas.
 - Sustitución del `window.confirm` del cambio de modo.
 - Confirmación definitiva del mapeo del id de artículo en Remitos.

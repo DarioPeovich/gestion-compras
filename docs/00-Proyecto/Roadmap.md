@@ -44,6 +44,8 @@ Versión del módulo: Compras v1.1.0
 
 ✔ Notas de Débito fiscales como ajustes monetarios sin artículos, sin stock, costo ni integración WinDev
 
+✔ Numeración automática transaccional e independiente de `NDInt_Cmp` y `NCInt_Cmp`
+
 ✔ Remitos
 
 ✔ Integración idempotente de comprobantes — FINALIZADA
@@ -99,8 +101,11 @@ Mejoras incrementales pendientes
 
 - Mensaje visual específico de error en búsquedas de artículos.
 - Presentación de alícuota IVA 10,50 %.
-- Validación de motivo, numeración automática y cuenta corriente de NC internas.
-- Numeración interna automática y validación funcional completa de Notas de Débito internas.
+- Mejora del mensaje exitoso con tipo, número definitivo, total y resultado.
+- Confirmación operativa para comprobantes con artículos cuando `Actualizar stock` permanezca desmarcado.
+- Búsqueda y selección de proveedores por CUIT, con arquitectura de resolución todavía pendiente.
+- Idempotencia local general del alta documental ante reenvíos posteriores a una respuesta perdida.
+- Movimientos de cuenta corriente de notas internas.
 - Sustitución del `window.confirm` del cambio de modo detallado/simplificado.
 - Confirmación definitiva del mapeo del id de artículo en Remitos.
 - Asociación de Remitos con Facturas y Órdenes de Compra.
@@ -159,6 +164,17 @@ Orden de Pago
 Estado
 
 ⚪ Próximo objetivo
+
+Decisión arquitectónica previa
+
+Antes de implementar Órdenes de Pago debe distinguirse conceptualmente:
+
+- sucursal: unidad a la que pertenece o donde se origina la operación;
+- puesto de trabajo: terminal o contexto operativo del usuario;
+- puesto de emisión: responsable de la numeración documental;
+- centro de pago o tesorería: unidad desde la que se ejecuta el pago.
+
+El diseño inicial prevé pagos centralizados en Tesorería o Administración Central. Las sucursales pueden registrar compras o solicitar pagos, pero no quedan habilitadas automáticamente para pagar. El modelo deberá admitir futuros centros de pago habilitados por sucursal y no deberá utilizar `sucursalId` como sinónimo de puesto de emisión o centro de pago.
 
 ---
 

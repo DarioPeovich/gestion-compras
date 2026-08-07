@@ -1,7 +1,14 @@
 import prisma from '../config/prisma.js'
+import { asegurarProveedoresActualizados } from '../services/proveedoresSyncService.js'
 
 export const getProveedores = async (req, res, next) => {
   try {
+    try {
+      await asegurarProveedoresActualizados()
+    } catch (error) {
+      console.error('[proveedores] No se pudo actualizar la cache; se utilizará PostgreSQL:', error.message)
+    }
+
     const proveedores = await prisma.compras_proveedores.findMany({
       orderBy: { razon_social: 'asc' }
     })

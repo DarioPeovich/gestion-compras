@@ -12,6 +12,20 @@
 - Mientras exista una operación pendiente no resuelta, el ingreso queda bloqueado preventivamente y el operador dispone de `Cerrar` y `Volver a verificar`.
 - Se validó integralmente el protocolo mediante pruebas automatizadas y pruebas manuales de alta, rollback, incertidumbre, reconciliación y eliminación.
 
+## Numeración automática de NC/ND internas
+
+- Se incorporó `compras_formularios` para administrar numeradores por puesto de emisión y tipo documental.
+- `NDInt_Cmp` y `NCInt_Cmp` obtienen secuencias independientes asignadas exclusivamente por el backend.
+- El puesto de emisión se obtiene desde `COMPRAS_PUESTO_EMISION_ID` y no se confunde con la sucursal.
+- La fila del formulario se bloquea mediante `SELECT ... FOR UPDATE` y el contador se incrementa dentro de la misma transacción Prisma que crea el comprobante.
+- `prefijo_nro` se persiste como punto de venta y el contador incrementado como número de comprobante.
+- Un error posterior revierte conjuntamente el comprobante y el numerador.
+- Las notas internas exigen proveedor, fecha, motivo, importe positivo y ausencia de artículos.
+- No actualizan stock ni costo, no integran con WinDev y conservan `operacion_id = null` y `estado_integracion = NO_REQUIERE`.
+- El frontend informa la asignación automática y muestra la numeración definitiva devuelta por el backend.
+- Se validaron manualmente las secuencias `ND 0001-00000001`, `ND 0001-00000002` y `NC 0001-00000001`.
+- Las pruebas automáticas cubren secuencias independientes, concurrencia, rollback, formularios inexistentes o inactivos y validaciones funcionales.
+
 ## Disponibilidad de SES Compras (Etapa 1)
 
 Se implementó la verificación transversal de disponibilidad mediante:
