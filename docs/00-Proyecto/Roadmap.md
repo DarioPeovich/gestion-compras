@@ -42,6 +42,8 @@ Versión del módulo: Compras v1.1.0
 
 ✔ Notas de Débito
 
+✔ Notas de Débito fiscales como ajustes monetarios sin artículos, sin stock, costo ni integración WinDev
+
 ✔ Remitos
 
 ✔ Integración idempotente de comprobantes — FINALIZADA
@@ -97,7 +99,8 @@ Mejoras incrementales pendientes
 
 - Mensaje visual específico de error en búsquedas de artículos.
 - Presentación de alícuota IVA 10,50 %.
-- Validación de motivo, numeración automática y cuenta corriente de NC/ND internas.
+- Validación de motivo, numeración automática y cuenta corriente de NC internas.
+- Numeración interna automática y validación funcional completa de Notas de Débito internas.
 - Sustitución del `window.confirm` del cambio de modo detallado/simplificado.
 - Confirmación definitiva del mapeo del id de artículo en Remitos.
 - Asociación de Remitos con Facturas y Órdenes de Compra.

@@ -100,6 +100,21 @@ Se validaron satisfactoriamente:
 - `apiOperacionesProcesadas`;
 - idempotencia.
 
+### Notas de Débito sin artículos
+
+Estado: ✅ Implementado y validado para Nota de Débito fiscal
+
+Las Notas de Débito se registran como ajustes monetarios sin detalle de artículos. Requieren motivo e importe total mayor que cero; las fiscales también requieren tipo, letra, punto de venta y número externo del proveedor.
+
+- El motivo se persiste en la cabecera del comprobante.
+- No generan registros en `compras_comprobantes_detalle`.
+- No actualizan stock ni precio de costo.
+- No generan integración de artículos ni una operación WinDev por stock o costo.
+- El estado esperado es `estado_integracion = NO_REQUIERE`, con `operacion_id = null`.
+- Una nueva compra de mercadería debe documentarse mediante una Factura; la Nota de Débito se reserva para intereses, diferencias, gastos, recargos, redondeos y otras correcciones monetarias.
+
+Se validó satisfactoriamente una Nota de Débito fiscal A con persistencia de cabecera y ausencia de detalle, movimientos de stock, actualización de costo y operación WinDev.
+
 ### Arquitectura de NuevoComprobante
 
 `NuevoComprobante` conserva el estado, los cálculos, las validaciones y el submit, y coordina:
@@ -155,7 +170,8 @@ Para Facturas y Notas de Crédito, Total Factura es obligatorio, debe ser positi
 
 - Mensaje visual de error en búsquedas de artículos.
 - Presentación de alícuota IVA 10,50 %.
-- Validación funcional de motivo obligatorio y numeración interna automática para NC/ND internas.
+- Validación funcional de motivo obligatorio y numeración interna automática para NC internas.
+- Numeración interna automática y validación funcional completa para Notas de Débito internas.
 - Movimientos de cuenta corriente para notas internas.
 - Sustitución del `window.confirm` del cambio de modo.
 - Confirmación definitiva del mapeo del id de artículo en Remitos.
