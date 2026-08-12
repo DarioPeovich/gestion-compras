@@ -203,3 +203,51 @@ Se validó satisfactoriamente una Nota de Débito fiscal A con:
 - ausencia de movimientos de stock;
 - ausencia de actualización de costo;
 - ausencia de operación WinDev.
+
+---
+
+## Infraestructura Documental / Importación Inteligente
+
+Estado: arquitectura conceptual y próximos diseños; no implementado.
+
+Esta etapa busca recibir documentos, extraer información estructurada, asistir la equivalencia de artículos y precargar `NuevoComprobante` para revisión del operador. OCR es una capacidad del flujo y no representa por sí solo toda la arquitectura.
+
+```text
+Documento
+    ↓
+Importación Inteligente
+    ↓
+OCR / IA
+    ↓
+JSON estructurado
+    ↓
+matching de artículos
+    ↓
+revisión del operador
+    ↓
+precarga de NuevoComprobante
+```
+
+No existe todavía diseño físico definitivo de la entidad Documento, tablas, almacenamiento, estados, mecanismos de captura, QR, portal móvil ni bandeja de documentos pendientes.
+
+### Reglas de matching
+
+1. Si el comprobante informa código de artículo del proveedor, `proveedorId + codigoProveedor` es la fuente de verdad.
+2. Si no existe `codigoProveedor`, se utiliza `proveedorId + descripcionNormalizada` contra los mapeos aprendidos.
+3. Si tampoco existe un mapeo aprendido, se realiza una búsqueda aproximada sobre la caché de artículos para ofrecer candidatos al operador.
+4. El código de barras no es criterio inicial para OCR de compras porque normalmente no aparece en las facturas de proveedor.
+5. IA/OCR tiene como responsabilidad principal la extracción estructurada.
+6. La equivalencia entre el artículo informado y el artículo SES es una decisión de SES; la IA no es fuente de verdad para esa decisión.
+7. Las equivalencias confirmadas por el operador podrán alimentar un mecanismo de aprendizaje o mapeo para futuras importaciones.
+
+### Identidad como prerrequisito de captura
+
+La necesidad de identidad y autenticación surgió durante el diseño del portal y la captura móvil del Repositorio Documental. La infraestructura WinDev para vincular GroupWare con un futuro usuario SES está preparada, pero siguen pendientes:
+
+- modelo o tabla de usuarios SES;
+- autenticación y login SES;
+- eventual acceso desde WinDev;
+- roles y permisos SES;
+- eventual desvinculación de identidades.
+
+No se define en esta etapa el diseño físico de usuarios ni se presenta identidad como un módulo prioritario separado de Infraestructura Documental.

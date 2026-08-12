@@ -1,3 +1,42 @@
+# Cambios posteriores a v1.1.0 — 12/08/2026
+
+No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
+
+## Infraestructura independiente de gestionCompras_API
+
+- `gestionCompras_API` pasó a administrar su configuración y logging propios mediante `STConfigGestionComprasAPI`, `leerConfiguracionGestionComprasAPI()`, `escribirLog()` e `InicializarConexionSistema()`.
+- La conexión principal `ConexionBD_GestionVtas` se abre directamente desde la API, permitiendo que `gestionVentas` y `gestionCompras_API` localicen HFSQL de manera independiente.
+- Se comprobaron como ubicaciones operativas `C:\SES\gestionCompras_API\configGestionComprasAPI.ini` y `C:\SES\gestionCompras_API\gestionCompras_API.log`, sin documentar credenciales.
+- El paquete activo dejó de depender de `HFConexion`, `COL_ProcedimientosHFConexion`, `cConexionSistema`, `gConexion` e `iniciarGroupWare`.
+- Los residuos `.env` y `.cpl` del IDE no son dependencias de ejecución, no deben borrarse manualmente y podrán regenerarse mediante el flujo normal de WinDev.
+- La inicialización general quedó limitada a la conexión HFSQL principal; `CSGroupWare` se abre bajo demanda dentro de los endpoints que lo requieren y no permanece conectado globalmente.
+
+## Vinculación GroupWare ↔ futuro usuario SES
+
+- Se incorporó `GET /apicompras/usuarios`, con declaración dinámica de `GPU_User`, `GPU_User_Group`, `GPU_Group` y `GPU_WebUser` y devolución de `userID`, `login`, `nombre`, `apellido`, `grupo` e `idExternal`.
+- Se incorporó `POST /apicompras/usuarios/{userID}/vincular`, que persiste el identificador SES externo en `GPU_WebUser.IDExternal`.
+- La vinculación conserva una relación conceptual 1:1, idempotencia y protección contra el reemplazo o la reutilización de un `idExternal`.
+- Se formalizaron los estados `VINCULADO`, `YA_VINCULADO`, `YA_VINCULADO_OTRO_USUARIO` y `SES_USUARIO_YA_VINCULADO`.
+
+### Pruebas manuales con WDTestREST
+
+- `userID = 1` con el identificador ficticio `SES-USER-001`: `VINCULADO`.
+- Repetición exacta: `YA_VINCULADO`.
+- Intento de sustituir el vínculo del usuario 1: `YA_VINCULADO_OTRO_USUARIO`.
+- Intento de reutilizar `SES-USER-001` en otro usuario GroupWare: `SES_USUARIO_YA_VINCULADO`.
+- Un GET posterior confirmó `GPU_WebUser.IDExternal = SES-USER-001` para `userID = 1`.
+
+`SES-USER-001` es un identificador ficticio de prueba. Todavía no existe el usuario SES real correspondiente. Estas evidencias son pruebas manuales y no pruebas automatizadas.
+
+## Etapa de producto
+
+- Se cerró inequívocamente la primera versión productiva de `NuevoComprobante` / Compras V1.
+- La etapa vigente pasó a ser Infraestructura Documental / Importación Inteligente.
+- La identidad SES se reconoce como prerrequisito surgido del diseño de captura móvil, no como un módulo prioritario separado.
+- Se establecieron conceptualmente el flujo documental y las reglas de matching, sin implementar tablas, repositorio, almacenamiento, autenticación, OCR ni captura.
+
+---
+
 # v1.1.0 — 18/07/2026
 
 ## Integración Node ↔ WinDev

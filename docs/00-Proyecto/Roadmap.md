@@ -1,13 +1,13 @@
 # ROADMAP
 
 Última actualización:
-2026-07-18
+2026-08-12
 
 Versión del producto:
 Compras v1.1.0
 
 Próximo objetivo:
-Orden de Pago
+Diseño de la entidad y del Repositorio Documental
 
 Estado general:
 🟡 Desarrollo activo
@@ -66,13 +66,23 @@ Versión del módulo: Compras v1.1.0
 
 ✔ Selección de proveedores mediante `proveedor_id`, con orden por relevancia y actualización compacta
 
+✔ Configuración y logging independientes de `gestionCompras_API`
+
+✔ Conexión principal HFSQL administrada directamente por `gestionCompras_API`
+
+✔ Acceso bajo demanda a `CSGroupWare`
+
+✔ Infraestructura WinDev para vinculación GroupWare ↔ futuro usuario SES
+
 La integración de comprobantes quedó completamente implementada y validada. `operacionID`, rollback transaccional, reconciliación y bloqueo operativo no forman parte del trabajo pendiente.
 
-Prioridad funcional vigente:
+Etapa funcional vigente:
 
-1. Orden de Pago.
-2. Cuenta Corriente de Proveedores.
-3. Órdenes de Compra, postergada.
+1. Infraestructura Documental / Importación Inteligente.
+2. Diseño de la entidad y del Repositorio Documental.
+3. Definición de almacenamiento, metadatos, ciclo de vida y mecanismos de captura.
+
+Orden de Pago, Cuenta Corriente, Órdenes de Compra y los demás módulos continúan en el roadmap general, pero no son el objetivo inmediato.
 
 ---
 
@@ -166,7 +176,7 @@ Orden de Pago
 
 Estado
 
-⚪ Próximo objetivo
+⚪ Pendiente en el roadmap general
 
 Decisión arquitectónica previa
 
@@ -183,11 +193,63 @@ El diseño inicial prevé pagos centralizados en Tesorería o Administración Ce
 
 # Etapa 6
 
-OCR
+Infraestructura Documental / Importación Inteligente
 
 Estado
 
-⚪ No iniciado
+🟡 Etapa actual — arquitectura conceptual y próximos diseños
+
+OCR es una capacidad del flujo de Importación Inteligente; no constituye por sí solo la arquitectura documental.
+
+Arquitectura conceptual:
+
+```text
+Repositorio Documental
+        ↓
+mecanismos de captura
+        ├── PC
+        ├── QR temporal
+        └── portal móvil
+                ↓
+          identidad/autenticación
+
+Documento
+        ↓
+Importación Inteligente
+        ↓
+OCR / IA
+        ↓
+JSON estructurado
+        ↓
+matching de artículos
+        ↓
+revisión del operador
+        ↓
+precarga de NuevoComprobante
+```
+
+Próximos diseños y desarrollos:
+
+1. Diseñar la entidad y el Repositorio Documental.
+2. Definir almacenamiento físico y metadatos.
+3. Definir estados y ciclo de vida.
+4. Definir captura desde PC, QR temporal y portal móvil.
+5. Retomar usuarios y autenticación SES cuando el flujo de captura lo requiera.
+6. Implementar OCR y extracción estructurada.
+7. Implementar matching y aprendizaje de equivalencias.
+8. Integrar la revisión con la precarga de `NuevoComprobante`.
+9. Validar el flujo `captura → documento → OCR → matching → revisión → comprobante`.
+
+Todavía no existe diseño físico definitivo para Documento, tablas, almacenamiento, estados, captura, QR, portal móvil ni bandeja de pendientes. Esta sección no declara funcionalidades implementadas.
+
+Reglas de matching definidas:
+
+- `proveedorId + codigoProveedor` es la fuente de verdad cuando existe código del proveedor.
+- Sin `codigoProveedor`, se utiliza `proveedorId + descripcionNormalizada` contra mapeos aprendidos.
+- Sin mapeo aprendido, se buscan candidatos de forma aproximada en la caché de artículos.
+- El código de barras no es criterio inicial de OCR para facturas de proveedor.
+- IA/OCR extrae información estructurada; SES decide la equivalencia de artículos.
+- Las confirmaciones del operador podrán alimentar futuros mapeos.
 
 ---
 

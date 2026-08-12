@@ -334,6 +334,8 @@ La arquitectura del frontend v1 está estabilizada. `NuevoComprobante` deja de e
 
 La Etapa 1 puede considerarse estructuralmente cerrada, en concordancia con el ROADMAP. Las futuras modificaciones deberían ser incrementales y respetar los límites actuales. Esto no impide mejoras UX, correcciones funcionales puntuales ni evolución de la documentación.
 
+Con posterioridad a este cierre se completaron la validación y numeración de notas internas y la búsqueda por Código SES. Esas tareas ya no forman parte de los pendientes; su resolución posterior no reabre la consolidación estructural de `NuevoComprobante v1`.
+
 ## 21. Pendientes relacionados
 
 ### Mejoras UX
@@ -344,14 +346,11 @@ La Etapa 1 puede considerarse estructuralmente cerrada, en concordancia con el R
 
 ### Pendientes funcionales
 
-- Validar definitivamente el motivo obligatorio en NC/ND internas.
-- Implementar numeración automática de notas internas.
 - Incorporar movimientos de cuenta corriente para notas internas.
 - Asociar Remitos con Facturas y Órdenes de Compra.
 
 ### Integraciones
 
-- Incorporar búsqueda por Código SES y su endpoint WinDev.
 - Confirmar definitivamente el mapeo del id de artículo en Remitos.
 - Implementar reversa o anulación de stock.
 - Definir reintentos o compensación ante resultados inciertos de WinDev.

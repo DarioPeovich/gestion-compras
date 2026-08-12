@@ -48,3 +48,96 @@ Los Remitos:
 - no generan cuenta corriente
 - no actualizan costos
 - únicamente actualizan stock
+
+---
+
+# Identidad GroupWare ↔ futuro usuario SES
+
+La infraestructura de estos endpoints apareció como prerrequisito durante el diseño del portal y la captura móvil del Repositorio Documental. No constituye un módulo funcional prioritario independiente.
+
+El modelo o tabla de usuarios SES todavía no existe. `idExternal` se trata como string y representa conceptualmente el futuro identificador del usuario SES.
+
+## GET /apicompras/usuarios
+
+Devuelve los usuarios WinDev GroupWare necesarios para la integración con SES.
+
+En cada solicitud el endpoint:
+
+1. abre una conexión local a `CSGroupWare`;
+2. declara dinámicamente mediante `HDeclareExternal` los archivos `GPU_User`, `GPU_User_Group`, `GPU_Group` y `GPU_WebUser`;
+3. ejecuta una consulta SQL embebida;
+4. relaciona usuario, pertenencia y grupo mediante `INNER JOIN`;
+5. relaciona opcionalmente `GPU_WebUser` mediante `LEFT JOIN`;
+6. construye la respuesta;
+7. libera las declaraciones y cierra los recursos locales.
+
+`CSGroupWare` no queda como conexión persistente de la inicialización general de la API.
+
+### Campos de respuesta
+
+```text
+userID
+login
+nombre
+apellido
+grupo
+idExternal
+```
+
+`idExternal` puede estar vacío cuando el usuario GroupWare todavía no fue vinculado.
+
+No se documentan códigos HTTP adicionales no comprobados; la implementación actual expresa principalmente sus estados en el JSON de respuesta.
+
+## POST /apicompras/usuarios/{userID}/vincular
+
+```http
+POST /apicompras/usuarios/{userID}/vincular
+Content-Type: application/json
+```
+
+Body:
+
+```json
+{
+  "idExternal": "..."
+}
+```
+
+Vincula un usuario WinDev GroupWare con un futuro usuario SES:
+
+```text
+GPU_User.UserID
+        ↓
+GPU_WebUser.IDExternal
+        ↓
+ID del usuario SES
+```
+
+### Invariantes
+
+- `userID` debe ser válido y corresponder a un usuario existente en `GPU_User`.
+- `idExternal` es obligatorio y se trata como string.
+- Un usuario GroupWare sólo puede vincularse a un usuario SES.
+- Un usuario SES no puede vincularse simultáneamente a dos usuarios GroupWare.
+- Un vínculo existente distinto no se sobrescribe silenciosamente.
+
+### Estados funcionales
+
+| Estado | Significado |
+|---|---|
+| `VINCULADO` | Se persistió el vínculo en `GPU_WebUser.IDExternal`. |
+| `YA_VINCULADO` | El usuario ya tenía exactamente el mismo vínculo; la operación es idempotente y no lo modifica innecesariamente. |
+| `YA_VINCULADO_OTRO_USUARIO` | El usuario GroupWare ya posee otro `IDExternal`; no se reemplaza. |
+| `SES_USUARIO_YA_VINCULADO` | El `idExternal` solicitado ya pertenece a otro usuario GroupWare. |
+
+### Pruebas manuales mediante WDTestREST
+
+Se realizaron las siguientes pruebas manuales; no son pruebas automatizadas:
+
+- `userID = 1`, `idExternal = SES-USER-001`: `VINCULADO`.
+- Repetición exacta: `YA_VINCULADO`.
+- Usuario 1 con otro identificador: `YA_VINCULADO_OTRO_USUARIO`.
+- Otro usuario GroupWare con `SES-USER-001`: `SES_USUARIO_YA_VINCULADO`.
+- Un GET posterior confirmó `GPU_WebUser.IDExternal = SES-USER-001` para `userID = 1`.
+
+`SES-USER-001` es un identificador ficticio de prueba. Todavía no existe el usuario SES real correspondiente.

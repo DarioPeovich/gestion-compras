@@ -727,10 +727,87 @@ Nuevo comprobante
 Quedan fuera del alcance implementado:
 
 - reconciliación de Remitos bajo este mismo mecanismo;
-- monitoreo centralizado de disponibilidad;
 - panel administrativo de operaciones;
 - reenvíos manuales;
 - jobs, colas o procesos de reconciliación en segundo plano.
 
 Estos límites describen capacidades no implementadas y no implican por sí solos
 un compromiso de roadmap inmediato.
+
+La disponibilidad de servicios no forma parte de estos límites: `GET /api/status` y `GET /api/status/windev` se encuentran implementados y documentados en `07-Disponibilidad-de-Servicios.md`.
+
+---
+
+# 16. Infraestructura independiente de gestionCompras_API
+
+## Regla arquitectónica
+
+`gestionCompras_API` es una aplicación independiente y administra su propia configuración de infraestructura. `gestionVentas` puede ejecutarse en PCs individuales, mientras la API puede ejecutarse en un servidor; por esa razón ambas aplicaciones deben resolver de manera independiente la localización de HFSQL.
+
+La infraestructura vigente de la API incluye:
+
+- `STConfigGestionComprasAPI`;
+- `leerConfiguracionGestionComprasAPI()`;
+- `escribirLog()`;
+- `InicializarConexionSistema()`;
+- conexión principal `ConexionBD_GestionVtas`;
+- archivo de configuración propio;
+- archivo de log propio.
+
+Las ubicaciones operativas comprobadas son:
+
+```text
+C:\SES\gestionCompras_API\configGestionComprasAPI.ini
+C:\SES\gestionCompras_API\gestionCompras_API.log
+```
+
+La documentación no reproduce passwords ni valores sensibles.
+
+## Arquitectura retirada
+
+El paquete activo ya no depende de:
+
+- `HFConexion`;
+- `COL_ProcedimientosHFConexion`;
+- `cConexionSistema`;
+- `gConexion`;
+- `iniciarGroupWare`.
+
+Existen residuos de IDE o caché en `.env` y `.cpl`. No constituyen dependencias de ejecución, no deben borrarse manualmente y podrán regenerarse posteriormente mediante los mecanismos normales de WinDev.
+
+## GroupWare bajo demanda
+
+El intento anterior de inicializar GroupWare como infraestructura persistente durante el arranque general fue retirado. La inicialización general de `gestionCompras_API` abre únicamente la conexión HFSQL principal.
+
+Cuando un endpoint necesita GroupWare, utiliza el siguiente ciclo local:
+
+```text
+request
+   ↓
+conexión local a CSGroupWare
+   ↓
+HDeclareExternal
+   ↓
+consulta SQL embebida
+   ↓
+respuesta
+   ↓
+liberación/cierre de recursos
+```
+
+`CSGroupWare` no queda como conexión persistente de la inicialización general.
+
+## Endpoints de identidad
+
+La API expone:
+
+```text
+GET  /apicompras/usuarios
+POST /apicompras/usuarios/{userID}/vincular
+```
+
+El GET declara dinámicamente `GPU_User`, `GPU_User_Group`, `GPU_Group` y `GPU_WebUser`, y devuelve los usuarios GroupWare con su vínculo externo opcional. El POST persiste la relación conceptual `GPU_User.UserID → GPU_WebUser.IDExternal → futuro ID de usuario SES`, con idempotencia y unicidad 1:1.
+
+El contrato completo, los estados funcionales y las pruebas manuales mediante WDTestREST se encuentran en `03-API-REST.md`.
+
+El modelo real de usuarios SES, la autenticación, el login, los roles y permisos y la eventual desvinculación todavía no existen. Esta necesidad surgió del diseño del portal y la captura móvil del Repositorio Documental; no sustituye a Infraestructura Documental como etapa prioritaria.

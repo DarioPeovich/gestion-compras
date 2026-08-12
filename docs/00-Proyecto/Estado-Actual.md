@@ -2,7 +2,33 @@
 
 Versión vigente: **Compras v1.1.0**
 
-Última actualización: **18/07/2026**
+Última actualización: **12/08/2026**
+
+## Punto de corte y etapa vigente
+
+```text
+Compras V1
+    ✅ cerrado
+
+Etapa actual
+    Infraestructura Documental / Importación Inteligente
+
+Trabajo de identidad
+    surgió como prerrequisito de captura móvil
+
+Infraestructura GroupWare
+    ✅ preparada
+
+Usuarios SES
+    ⚪ pendientes
+
+Próximo foco
+    diseño del Repositorio Documental
+```
+
+La primera versión productiva de `NuevoComprobante.jsx` y la consolidación estructural de Compras V1 están cerradas. Las mejoras incrementales registradas no reabren esa etapa.
+
+La infraestructura de identidad no constituye un módulo prioritario independiente: apareció durante el diseño del portal y la captura móvil del futuro Repositorio Documental.
 
 ## Backend
 
@@ -30,7 +56,7 @@ Estado aproximado: **80 %**
 - Recepciones
 - Cuenta Corriente
 - Pagos
-- OCR
+- Infraestructura Documental / Importación Inteligente
 - Libro IVA Compras
 
 ---
@@ -211,8 +237,84 @@ Para Facturas y Notas de Crédito, Total Factura es obligatorio, debe ser positi
 - Reversa o anulación de stock en WinDev.
 - Reintentos o compensación de operaciones con resultado incierto.
 - Órdenes de Compra, Recepciones, Cuenta Corriente y Pagos a Proveedores.
-- OCR y Libro IVA Compras.
+- Infraestructura Documental / Importación Inteligente y Libro IVA Compras.
 - Documentación detallada del frontend y documentación final DOCX.
+
+---
+
+## Infraestructura Documental / Importación Inteligente
+
+Esta es la etapa vigente. Su arquitectura conceptual es:
+
+```text
+Repositorio Documental
+        ↓
+mecanismos de captura
+        ├── PC
+        ├── QR temporal
+        └── portal móvil
+                ↓
+          identidad/autenticación
+
+Documento
+        ↓
+Importación Inteligente
+        ↓
+OCR / IA
+        ↓
+JSON estructurado
+        ↓
+matching de artículos
+        ↓
+revisión del operador
+        ↓
+precarga de NuevoComprobante
+```
+
+OCR es una capacidad dentro de este flujo y no constituye por sí solo la arquitectura documental.
+
+Todavía no existe un diseño físico definitivo para la entidad Documento, tablas del repositorio, almacenamiento, estados, captura desde PC o celular, QR temporal, portal móvil ni bandeja de documentos pendientes. Estos elementos son próximos diseños; no son funcionalidades implementadas.
+
+### Reglas funcionales de matching definidas
+
+1. Cuando el comprobante informa código del artículo del proveedor, `proveedorId + codigoProveedor` es la fuente de verdad.
+2. Si no existe `codigoProveedor`, se utiliza `proveedorId + descripcionNormalizada` contra mapeos aprendidos.
+3. Si tampoco existe un mapeo, se realiza una búsqueda aproximada sobre la caché de artículos para ofrecer candidatos al operador.
+4. El código de barras no es criterio inicial para OCR de compras porque normalmente no aparece en facturas de proveedor.
+5. IA/OCR tiene como responsabilidad principal la extracción estructurada.
+6. La decisión de equivalencia pertenece a SES y no se delega a la IA como fuente de verdad.
+7. Las equivalencias confirmadas por el operador podrán alimentar mapeos para futuras importaciones.
+
+### Identidad SES pendiente
+
+La infraestructura WinDev para relacionar GroupWare con un futuro usuario SES está preparada. Continúan pendientes, sin diseño físico en esta etapa:
+
+- modelo o tabla de usuarios SES;
+- autenticación y mecanismo de login SES;
+- eventual acceso desde WinDev;
+- roles y permisos SES;
+- eventual desvinculación de identidades.
+
+---
+
+## Infraestructura independiente de gestionCompras_API
+
+`gestionCompras_API` es una aplicación independiente y administra su propia configuración de infraestructura. `gestionVentas` puede ejecutarse en PCs individuales y la API puede ejecutarse en un servidor; cada aplicación debe resolver de forma independiente cómo localizar HFSQL.
+
+La API dispone de `STConfigGestionComprasAPI`, `leerConfiguracionGestionComprasAPI()`, `escribirLog()` e `InicializarConexionSistema()`. La conexión principal `ConexionBD_GestionVtas` se abre directamente desde la API. Las ubicaciones operativas comprobadas son:
+
+```text
+C:\SES\gestionCompras_API\configGestionComprasAPI.ini
+C:\SES\gestionCompras_API\gestionCompras_API.log
+```
+
+No se documentan passwords ni valores sensibles.
+
+El paquete activo ya no depende de `HFConexion`, `COL_ProcedimientosHFConexion`, `cConexionSistema`, `gConexion` ni `iniciarGroupWare`. Persisten residuos del IDE en `.env` y `.cpl`; no son dependencias de ejecución, no deben borrarse manualmente y podrán regenerarse mediante los mecanismos normales de WinDev.
+
+La inicialización general abre únicamente la conexión HFSQL principal. `CSGroupWare` se abre localmente cuando un endpoint lo necesita y se cierra al liberar los recursos de la solicitud; no queda como conexión persistente.
+
+La infraestructura de vinculación implementada utiliza `GPU_User.UserID → GPU_WebUser.IDExternal → futuro ID de usuario SES`. El modelo real de usuarios SES todavía no existe.
 
 ---
 
