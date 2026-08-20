@@ -1,3 +1,4 @@
+import 'dotenv/config'
 import express from 'express'
 import cors from 'cors'
 import proveedoresRouter from './src/routes/proveedores.routes.js'
@@ -15,8 +16,16 @@ import { errorHandler } from './src/middleware/errorHandler.js'
 
 const app = express()
 const PORT = process.env.PORT || 3000
+const FRONTEND_ORIGIN = process.env.SES_FRONTEND_ORIGIN?.trim()
 
-app.use(cors())
+if (!FRONTEND_ORIGIN) {
+  throw new Error('SES_FRONTEND_ORIGIN no está configurada')
+}
+
+app.use(cors({
+  origin: FRONTEND_ORIGIN,
+  credentials: true,
+}))
 app.use(express.json())
 
 // Rutas
