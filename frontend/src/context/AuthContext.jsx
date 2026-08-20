@@ -1,0 +1,197 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
+
+import {
+  activarSupervisor as activarSupervisorServicio,
+  AuthServiceError,
+  identificarAcceso,
+  login as loginServicio,
+  logout as logoutServicio,
+  obtenerContextoEmpresa,
+  obtenerSesion,
+  TIPOS_ERROR_AUTH,
+} from '../services/authService.js'
+
+// eslint-disable-next-line react-refresh/only-export-components
+export const ESTADOS_AUTH = Object.freeze({
+  INICIALIZANDO: 'INICIALIZANDO',
+  AUTENTICADO: 'AUTENTICADO',
+  NO_AUTENTICADO: 'NO_AUTENTICADO',
+  ERROR: 'ERROR',
+})
+
+const ESTADO_INICIAL = {
+  estado: ESTADOS_AUTH.INICIALIZANDO,
+  usuario: null,
+  empresa: null,
+}
+
+const AuthContext = createContext(null)
+
+const esUsuarioValido = (usuario) => {
+  if (
+    usuario === null ||
+    typeof usuario !== 'object' ||
+    usuario.id === undefined ||
+    typeof usuario.login !== 'string'
+  ) return false
+
+  if (usuario.rol === 'ADMIN_SES') return usuario.empresaId === null
+  if (usuario.rol === 'ADMIN_EMPRESA' || usuario.rol === 'USUARIO') {
+    return usuario.empresaId !== null && usuario.empresaId !== undefined
+  }
+  return false
+}
+
+const crearErrorRespuestaInvalida = () => new AuthServiceError(
+  'El servidor devolvió un usuario inválido',
+  { tipo: TIPOS_ERROR_AUTH.RESPUESTA_INVALIDA },
+)
+
+const resolverIdentidad = async (usuario) => {
+  if (!esUsuarioValido(usuario)) throw crearErrorRespuestaInvalida()
+
+  const empresa = usuario.rol === 'ADMIN_SES'
+    ? null
+    : await obtenerContextoEmpresa()
+
+  return {
+    estado: ESTADOS_AUTH.AUTENTICADO,
+    usuario,
+    empresa,
+  }
+}
+
+export function AuthProvider({ children }) {
+  const [sesion, setSesion] = useState(ESTADO_INICIAL)
+  const operacionVigenteRef = useRef(0)
+  const montadoRef = useRef(true)
+
+  const iniciarOperacion = useCallback(() => {
+    operacionVigenteRef.current += 1
+    return operacionVigenteRef.current
+  }, [])
+
+  const aplicarSiVigente = useCallback((operacionId, siguienteSesion) => {
+    if (
+      montadoRef.current &&
+      operacionId === operacionVigenteRef.current
+    ) {
+      setSesion(siguienteSesion)
+      return true
+    }
+    return false
+  }, [])
+
+  const revalidarSesion = useCallback(async () => {
+    const operacionId = iniciarOperacion()
+    aplicarSiVigente(operacionId, ESTADO_INICIAL)
+
+    try {
+      const respuesta = await obtenerSesion()
+      const identidad = await resolverIdentidad(respuesta.usuario)
+      aplicarSiVigente(operacionId, identidad)
+      return identidad
+    } catch (error) {
+      if (
+        error instanceof AuthServiceError &&
+        error.tipo === TIPOS_ERROR_AUTH.HTTP &&
+        (error.status === 401 || error.status === 403)
+      ) {
+        const noAutenticado = {
+          estado: ESTADOS_AUTH.NO_AUTENTICADO,
+          usuario: null,
+          empresa: null,
+        }
+        aplicarSiVigente(operacionId, noAutenticado)
+        return noAutenticado
+      }
+
+      aplicarSiVigente(operacionId, {
+        estado: ESTADOS_AUTH.ERROR,
+        usuario: null,
+        empresa: null,
+      })
+      throw error
+    }
+  }, [aplicarSiVigente, iniciarOperacion])
+
+  useEffect(() => {
+    montadoRef.current = true
+    // El bootstrap sincroniza el contexto React con la sesión HTTP-Only externa.
+    revalidarSesion().catch(() => {})
+
+    return () => {
+      montadoRef.current = false
+      operacionVigenteRef.current += 1
+    }
+  }, [revalidarSesion])
+
+  const identificar = useCallback((loginUsuario) =>
+    identificarAcceso(loginUsuario), [])
+
+  const activarSupervisor = useCallback((datos) =>
+    activarSupervisorServicio(datos), [])
+
+  const iniciarSesion = useCallback(async (loginUsuario, password) => {
+    const operacionId = iniciarOperacion()
+    const respuesta = await loginServicio(loginUsuario, password)
+
+    try {
+      const identidad = await resolverIdentidad(respuesta.usuario)
+      aplicarSiVigente(operacionId, identidad)
+      return identidad
+    } catch (error) {
+      aplicarSiVigente(operacionId, {
+        estado: ESTADOS_AUTH.ERROR,
+        usuario: null,
+        empresa: null,
+      })
+      throw error
+    }
+  }, [aplicarSiVigente, iniciarOperacion])
+
+  const cerrarSesion = useCallback(async () => {
+    const operacionId = iniciarOperacion()
+    await logoutServicio()
+    aplicarSiVigente(operacionId, {
+      estado: ESTADOS_AUTH.NO_AUTENTICADO,
+      usuario: null,
+      empresa: null,
+    })
+  }, [aplicarSiVigente, iniciarOperacion])
+
+  const value = useMemo(() => ({
+    ...sesion,
+    identificar,
+    activarSupervisor,
+    iniciarSesion,
+    cerrarSesion,
+    revalidarSesion,
+  }), [
+    sesion,
+    identificar,
+    activarSupervisor,
+    iniciarSesion,
+    cerrarSesion,
+    revalidarSesion,
+  ])
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
+export const useAuth = () => {
+  const contexto = useContext(AuthContext)
+  if (!contexto) throw new Error('useAuth debe utilizarse dentro de AuthProvider')
+  return contexto
+}
+
+export default AuthContext
