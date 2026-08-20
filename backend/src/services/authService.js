@@ -1,8 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 
-import argon2 from 'argon2'
-
 import prismaGlobal from '../config/prismaGlobal.js'
+import { generarPasswordHash, verificarPassword } from '../utils/password.js'
 
 export const DURACION_SESION_MS = 8 * 60 * 60 * 1000
 export const NOMBRE_COOKIE_SESION = 'ses_session'
@@ -138,7 +137,7 @@ export const activarSupervisor = async (
     throw new AuthError('La activación inicial no está disponible', 409)
   }
 
-  const passwordHash = await argon2.hash(password, { type: argon2.argon2id })
+  const passwordHash = await generarPasswordHash(password)
   const actualizacion = await db.sesUsuario.updateMany({
     where: {
       id: usuario.id,
@@ -174,7 +173,7 @@ export const iniciarSesion = async (
   let passwordValida = false
   if (credencialesUtilizables) {
     try {
-      passwordValida = await argon2.verify(usuario.passwordHash, password)
+      passwordValida = await verificarPassword(usuario.passwordHash, password)
     } catch {
       passwordValida = false
     }
