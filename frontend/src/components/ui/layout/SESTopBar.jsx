@@ -1,24 +1,44 @@
 import {
     Building2,
-    MapPin,
     Clock,
     Menu,
     ChevronDown,
+    LogOut,
   } from "lucide-react";
+import { useState } from "react";
+
+import { useAuth } from "@/context/AuthContext.jsx";
+import useSESToast from "@/components/ui/feedback/useSESToast";
   
   export default function SESTopBar({
     module = "Compras",
-    empresa = "Estación Central",
-    sucursal = "Sucursal 001",
-    usuario = "Dario Peovich",
   }) {
+    const { empresa, usuario, cerrarSesion } = useAuth();
+    const { showToast } = useSESToast();
+    const [cerrandoSesion, setCerrandoSesion] = useState(false);
     const ahora = new Date();
+    const inicialesUsuario = usuario.login.slice(0, 2).toUpperCase();
   
     const fecha = ahora.toLocaleDateString("es-AR");
     const hora = ahora.toLocaleTimeString("es-AR", {
       hour: "2-digit",
       minute: "2-digit",
     });
+
+    const manejarCerrarSesion = async () => {
+      if (cerrandoSesion) return;
+
+      setCerrandoSesion(true);
+      try {
+        await cerrarSesion();
+      } catch {
+        showToast({
+          type: "error",
+          message: "No se pudo cerrar la sesión. Intentá nuevamente.",
+        });
+        setCerrandoSesion(false);
+      }
+    };
   
     return (
       <header className="sticky top-0 z-20 h-20 border-b border-slate-200 bg-white/95 backdrop-blur">
@@ -40,22 +60,24 @@ import {
   
             <div className="flex items-center gap-2 border-r border-slate-200 pr-6">
               <Building2 size={19} className="text-slate-500" />
-              <span>{empresa}</span>
-              <ChevronDown size={16} className="text-slate-400" />
-            </div>
-  
-            <div className="flex items-center gap-2 border-r border-slate-200 pr-6">
-              <MapPin size={19} className="text-slate-500" />
-              <span>{sucursal}</span>
+              <span>{empresa.razonSocial}</span>
               <ChevronDown size={16} className="text-slate-400" />
             </div>
   
             <div className="flex items-center gap-3 border-r border-slate-200 pr-6">
               <div className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-900 text-xs font-bold text-white">
-                DP
+                {inicialesUsuario}
               </div>
-              <span>{usuario}</span>
-              <ChevronDown size={16} className="text-slate-400" />
+              <span>{usuario.login}</span>
+              <button
+                type="button"
+                onClick={manejarCerrarSesion}
+                disabled={cerrandoSesion}
+                className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <LogOut size={16} />
+                <span>{cerrandoSesion ? "Cerrando…" : "Cerrar sesión"}</span>
+              </button>
             </div>
   
             <div className="flex items-center gap-2 text-slate-600">
