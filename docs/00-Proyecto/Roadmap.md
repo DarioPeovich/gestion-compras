@@ -1,7 +1,7 @@
 # ROADMAP
 
 Última actualización:
-2026-08-12
+2026-08-19
 
 Versión del producto:
 Compras v1.1.0
@@ -32,7 +32,7 @@ Versión del módulo: Compras v1.1.0
 
 ✔ Sincronización automática e incremental de proveedores con caché PostgreSQL y actualización manual compartida
 
-✔ Sincronización de artículos
+✔ Consultas empresariales de Artículos contra WinDev como fuente maestra
 
 ✔ NuevoComprobante
 
@@ -72,7 +72,33 @@ Versión del módulo: Compras v1.1.0
 
 ✔ Acceso bajo demanda a `CSGroupWare`
 
-✔ Infraestructura WinDev para vinculación GroupWare ↔ futuro usuario SES
+✔ Infraestructura WinDev preparada para vinculación GroupWare ↔ usuario SES mediante `idExternal`
+
+✔ Prisma independiente para `SES_GLOBAL`
+
+✔ Autenticación backend, sesiones y middleware `autenticarRequest`
+
+✔ Resolución de `contextoEmpresa` desde `SES_GLOBAL`
+
+✔ Baseline empresarial `20260817000000_baseline_compras` validado sobre una base vacía
+
+✔ Adopción formal de Prisma Migrate en `compras_dev`
+
+✔ `prismaEmpresaManager`, caché de clientes y `req.prismaEmpresa`
+
+✔ PostgreSQL y WinDev dinámicos por empresa
+
+✔ Proveedores, sincronización, Artículos, Sucursales, Depósitos, IVA Tipos, Status WinDev, Remitos, Comprobantes, numeración interna y FORM Administrativo migrados al contexto empresarial
+
+✔ FORM Administrativo y formularios generales para `NDInt_Cmp` y `NCInt_Cmp`
+
+✔ Migración `20260819000000_formularios_generales` aplicada en `compras_dev`
+
+✔ Auditoría final de residuos monobase/globales completada y backend multiempresa formalmente cerrado con deudas no bloqueantes
+
+Deudas no bloqueantes: job `cargaArticulos.js` inactivo y monobase, router/controlador de test no montados, endpoint diagnóstico protegido `/api/auth/contexto-empresa/prisma` y health general deliberadamente conectado mediante Prisma fijo.
+
+Próxima etapa: **frontend de autenticación y sesión**. Pendientes posteriores de plataforma: CRUD de Empresas, CRUD de Usuarios, provisioning empresarial, estrategia formal de migraciones de `SES_GLOBAL` y runner de migraciones para múltiples empresas.
 
 La integración de comprobantes quedó completamente implementada y validada. `operacionID`, rollback transaccional, reconciliación y bloqueo operativo no forman parte del trabajo pendiente.
 
@@ -178,16 +204,19 @@ Estado
 
 ⚪ Pendiente en el roadmap general
 
-Decisión arquitectónica previa
+Decisiones funcionales previas
 
-Antes de implementar Órdenes de Pago debe distinguirse conceptualmente:
+- SES debe admitir una o varias Tesorerías por empresa; la estructura y las autorizaciones determinan si la operación es centralizada, distribuida o mixta, sin un flag global obligatorio.
+- Tesorería, Sucursal, Usuario, puesto operativo y Caja son conceptos diferentes. Una Tesorería puede asociarse opcionalmente a una Sucursal, sin relación 1:1 obligatoria.
+- Un usuario podrá estar autorizado a cero, una o varias Tesorerías. Con una podrá resolverse automáticamente; con varias deberá seleccionarse la efectiva.
+- Con cero autorizaciones podrá operar Compras según sus permisos, pero no ejecutar operaciones de Tesorería. Por defecto, una autorización habilitará obligaciones de proveedores de la empresa; restricciones por sucursal, proveedor, monto o tipo serán políticas futuras.
+- La futura Orden de Pago persistirá `tesoreria_id` y no la inferirá exclusivamente desde puesto, sucursal o usuario.
+- Podrá operar posteriormente con caja diaria, caja chica, bancos, cheques y otros fondos, pero ese modelo aún no está diseñado.
+- La numeración de Orden de Pago podría reutilizar el paradigma de FORM Administrativo; la decisión se confirmará al diseñar el módulo.
 
-- sucursal: unidad a la que pertenece o donde se origina la operación;
-- puesto de trabajo: terminal o contexto operativo del usuario;
-- puesto de emisión: responsable de la numeración documental;
-- centro de pago o tesorería: unidad desde la que se ejecuta el pago.
+Para Sucursales se prevé una sucursal por defecto y una relación muchos-a-muchos de sucursales autorizadas por usuario. La sucursal activa será un contexto operativo por defecto, no un filtro global obligatorio de Compras. Cada proceso decidirá si la usa; cuenta corriente empresarial, bandejas generales y Tesorería Central no deben quedar ocultas automáticamente.
 
-El diseño inicial prevé pagos centralizados en Tesorería o Administración Central. Las sucursales pueden registrar compras o solicitar pagos, pero no quedan habilitadas automáticamente para pagar. El modelo deberá admitir futuros centros de pago habilitados por sucursal y no deberá utilizar `sucursalId` como sinónimo de puesto de emisión o centro de pago.
+Pendiente futuro adicional: ABM de FORM Administrativo para visualizar series, gestionar prefijo, consultar contador, ajustar controladamente la numeración y activar/desactivar formularios con integridad, concurrencia y trazabilidad.
 
 ---
 
@@ -234,7 +263,7 @@ Próximos diseños y desarrollos:
 2. Definir almacenamiento físico y metadatos.
 3. Definir estados y ciclo de vida.
 4. Definir captura desde PC, QR temporal y portal móvil.
-5. Retomar usuarios y autenticación SES cuando el flujo de captura lo requiera.
+5. Integrar el frontend de login y autorización al flujo de captura cuando corresponda; la autenticación backend ya está implementada.
 6. Implementar OCR y extracción estructurada.
 7. Implementar matching y aprendizaje de equivalencias.
 8. Integrar la revisión con la precarga de `NuevoComprobante`.
@@ -251,6 +280,33 @@ Reglas de matching definidas:
 - IA/OCR extrae información estructurada; SES decide la equivalencia de artículos.
 - Las confirmaciones del operador podrán alimentar futuros mapeos.
 
+## Funcionalidad futura: Alta Inteligente de Artículos
+
+Estado: **PREVISTA / NO INICIADA**.
+
+Prioridad vigente:
+
+1. Frontend de autenticación y sesión.
+2. Infraestructura Documental / Documentos de Compras.
+3. Al completar Documentos de Compras, decidir entre Alta Inteligente de Artículos y el cierre previo del circuito administrativo de Compras.
+
+Alta Inteligente queda subordinada a Documentos de Compras y no se declara como siguiente etapa obligatoria. El circuito administrativo mantiene visibles Orden de Pago, Cuenta Corriente de Proveedores y Tesorería.
+
+Alcance conceptual futuro:
+
+```text
+sesión de 1..N fotografías del producto
+→ análisis conjunto
+→ propuesta IA con origen OBSERVADO / INFERIDO / NO_ENCONTRADO
+→ revisión humana en FORM web
+→ DTO confirmado
+→ Node
+→ gestionCompras_API
+→ WinDev/HFSQL
+```
+
+No hay tablas, endpoint, payload final, FORM, integración OpenAI ni scanner implementados. La captura móvil podrá compartir capacidades con Documentos de Compras y Consulta/Auditoría en Góndola, pero los tres procesos conservan objetivos y flujos diferentes. Para lectura EAN/UPC, `@zxing/browser` queda únicamente como candidato técnico inicial sujeto a pruebas físicas.
+
 ---
 
 # Etapa 7
@@ -265,7 +321,7 @@ Estado
 
 # Largo plazo
 
-- Multiempresa
+- Completar la plataforma multiempresa más allá del backend ya cerrado: frontend de autenticación/sesión, CRUD de Empresas/Usuarios, provisioning, migraciones formales de `SES_GLOBAL` y runner multiempresa.
 - Auditoría avanzada
 - Dashboard operativo
 - Reportes

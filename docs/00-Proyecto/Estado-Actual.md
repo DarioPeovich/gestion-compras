@@ -2,7 +2,7 @@
 
 Versión vigente: **Compras v1.1.0**
 
-Última actualización: **12/08/2026**
+Última actualización: **19/08/2026**
 
 ## Punto de corte y etapa vigente
 
@@ -10,17 +10,23 @@ Versión vigente: **Compras v1.1.0**
 Compras V1
     ✅ cerrado
 
-Etapa actual
+Foco funcional de producto
     Infraestructura Documental / Importación Inteligente
 
-Trabajo de identidad
-    surgió como prerrequisito de captura móvil
+Infraestructura de identidad y empresa
+    ✅ autenticación, sesiones y contextoEmpresa
+
+Infraestructura de migraciones empresariales
+    ✅ baseline y migraciones posteriores aplicados en compras_dev
+
+Infraestructura backend multiempresa
+    ✅ CERRADA con deudas no bloqueantes
 
 Infraestructura GroupWare
     ✅ preparada
 
-Usuarios SES
-    ⚪ pendientes
+Próximo bloque arquitectónico
+    ⚪ frontend de autenticación y sesión
 
 Próximo foco
     diseño del Repositorio Documental
@@ -37,8 +43,8 @@ Estado aproximado: **80 %**
 ### Funcionalidades implementadas
 
 - Sincronización automática e incremental de Proveedores con caché operativa PostgreSQL
-- Sincronización de Artículos
-- Caché local PostgreSQL
+- Consultas empresariales de Artículos contra WinDev como fuente maestra
+- `compras_articulos_cache` reservada principalmente para futura Importación Inteligente/OCR, fuera de las búsquedas operativas actuales
 - Tipos de comprobantes
 - Facturas
 - Notas de Crédito
@@ -49,6 +55,16 @@ Estado aproximado: **80 %**
 - Integración Node ↔ WinDev para comprobantes, implementada y validada
 - Protocolo idempotente de comprobantes finalizado
 - Subsistema de verificación de disponibilidad mediante `GET /api/status` y `GET /api/status/windev`
+- Prisma independiente para `SES_GLOBAL`
+- Autenticación backend, sesiones persistentes y middleware `autenticarRequest`
+- Resolución de empresa mediante `resolverContextoEmpresa`
+- `prismaEmpresaManager`, con caché y reutilización de `PrismaClient` por `postgresDatabase`
+- Resolución de `req.prismaEmpresa` mediante `resolverPrismaEmpresa`
+- PostgreSQL y/o WinDev empresariales en Proveedores, sincronización de Proveedores, Artículos, Sucursales, Depósitos, IVA Tipos, Status WinDev, Remitos, Comprobantes, numeración interna y FORM Administrativo
+- Auditoría final de aislamiento completada; backend multiempresa cerrado con deudas no bloqueantes
+- Baseline empresarial `20260817000000_baseline_compras` validado y adopción formal de Prisma Migrate en `compras_dev`
+- Migración `20260819000000_formularios_generales` aplicada en `compras_dev`
+- FORM Administrativo para las series generales de `NDInt_Cmp` y `NCInt_Cmp`
 
 ### Pendiente
 
@@ -58,6 +74,21 @@ Estado aproximado: **80 %**
 - Pagos
 - Infraestructura Documental / Importación Inteligente
 - Libro IVA Compras
+- Frontend de autenticación y sesión
+- CRUD de Empresas y Usuarios
+- Provisioning de nuevas bases empresariales
+- Estrategia formal de migraciones para `SES_GLOBAL`
+- Automatización de despliegue de migraciones sobre múltiples bases empresariales
+
+### Estado de Prisma Migrate para bases empresariales
+
+El historial estructural oficial de las bases empresariales de Compras comienza en `backend/prisma/migrations/20260817000000_baseline_compras/`. El baseline fue aplicado desde cero y validado sobre `ses_compras_baseline_test`; esta base descartable se conserva para pruebas controladas. Luego `compras_dev`, que ya poseía la estructura, fue incorporada mediante `prisma migrate resolve --applied`, sin ejecutar el SQL del baseline ni alterar sus datos de negocio.
+
+La evolución posterior `20260819000000_formularios_generales` fue validada primero sobre la base descartable y aplicada mediante `prisma migrate deploy` en `compras_dev` el 19/08/2026. `prisma migrate status` informa actualmente `Database schema is up to date`. Las bases empresariales nuevas deben construirse aplicando el baseline y, a continuación, todas las migraciones posteriores.
+
+Los scripts `backend/esquemas_control/001..030` quedan congelados como historia técnica: no se eliminan ni modifican, pero tampoco recibirán nuevas migraciones empresariales secuenciales. La evolución futura se versiona exclusivamente en `backend/prisma/migrations/`. `SES_GLOBAL` mantiene un schema y un ciclo de migraciones independientes.
+
+El baseline reproduce 18 tablas y 178 columnas, junto con las claves, acciones referenciales, índices y objetos PostgreSQL especiales aprobados. Incluye los 13 tipos documentales universales, pero no datos transaccionales ni filas de configuración de `compras_formularios`. El índice histórico `ix_comprobantes_periodo_fiscal` se excluyó deliberadamente: no existe en `compras_dev` ni responde a consultas actuales; deberá reevaluarse al implementar Libro IVA Compras.
 
 ---
 
@@ -163,7 +194,9 @@ Estado: ✅ Implementadas y validadas
 
 `NDInt_Cmp` (tipo 11) y `NCInt_Cmp` (tipo 12) se registran sin artículos y requieren proveedor, fecha, motivo e importe total mayor que cero. El motivo se persiste en `observaciones`.
 
-La numeración es asignada exclusivamente por el backend mediante `compras_formularios`, separada por puesto de emisión y tipo documental. El puesto se obtiene desde `COMPRAS_PUESTO_EMISION_ID`; `sucursalId` no cumple esa función. El formulario se bloquea con `SELECT ... FOR UPDATE` y su contador se incrementa dentro de la misma transacción Prisma que crea el comprobante.
+La numeración es asignada exclusivamente por el backend mediante `compras_formularios`. `NDInt_Cmp` y `NCInt_Cmp` utilizan actualmente FORM Administrativo: una serie general de la empresa identificada por `puesto_emision_id = NULL`. Esto no significa ausencia de formulario. Cada fila conserva su prefijo, contador y estado, se bloquea con `SELECT ... FOR UPDATE` y se incrementa dentro de la misma transacción Prisma que crea el comprobante.
+
+Al aplicar la migración, ND interna conservó `prefijo_nro = 1` y `ultimo_numero = 4`, y NC interna conservó `prefijo_nro = 1` y `ultimo_numero = 3`; los contadores continuarán evolucionando con el uso. Ambas series son independientes. `prefijo_nro` se persiste como `punto_venta` y el contador incrementado como `numero_comprobante`. La arquitectura runtime ya no utiliza `COMPRAS_PUESTO_EMISION_ID`.
 
 - ND interna validada: `0001-00000001` y `0001-00000002`.
 - NC interna validada: `0001-00000001`, con secuencia independiente.
@@ -285,15 +318,85 @@ Todavía no existe un diseño físico definitivo para la entidad Documento, tabl
 6. La decisión de equivalencia pertenece a SES y no se delega a la IA como fuente de verdad.
 7. Las equivalencias confirmadas por el operador podrán alimentar mapeos para futuras importaciones.
 
-### Identidad SES pendiente
+### Alta Inteligente de Artículos
 
-La infraestructura WinDev para relacionar GroupWare con un futuro usuario SES está preparada. Continúan pendientes, sin diseño físico en esta etapa:
+Estado: **PREVISTA / NO INICIADA**. Es una definición conceptual futura, subordinada en prioridad a Documentos de Compras. No existen actualmente endpoint Node de alta, FORM web de Artículos, contrato definitivo, integración OpenAI ni scanner implementado. Después de completar Documentos de Compras se decidirá si avanzar con esta funcionalidad o cerrar primero el circuito administrativo de Compras —Orden de Pago, Cuenta Corriente y Tesorería—; no se afirma que sea la etapa inmediatamente posterior.
 
-- modelo o tabla de usuarios SES;
-- autenticación y mecanismo de login SES;
-- eventual acceso desde WinDev;
-- roles y permisos SES;
-- eventual desvinculación de identidades.
+La infraestructura móvil debe diseñarse considerando una posible reutilización, sin confundir tres procesos distintos:
+
+1. **Documentos de Compras:** captura de 1..N páginas, persistencia, PDF, OCR/análisis, JSON, matching, revisión y precarga de `NuevoComprobante`.
+2. **Alta Inteligente de Artículos:** sesión de 1..N fotografías del producto, análisis conjunto, propuesta estructurada, revisión humana, FORM web y alta mediante Node → `gestionCompras_API` → HFSQL.
+3. **Consulta/Auditoría en Góndola:** lectura rápida EAN/UPC, identificación y consulta de precio o stock, normalmente sin IA visual.
+
+En Alta Inteligente, la IA sólo propondrá información potencialmente visible —descripción, marca, variedad, presentación, contenido neto, unidad, código de barras, fabricante y otros atributos—. La propuesta futura deberá distinguir **OBSERVADO**, **INFERIDO** y **NO_ENCONTRADO**. Rubro, subrubro, IVA, impuestos internos, familias de precios, utilidades y relaciones comerciales no deberán asumirse como verdad por reconocimiento visual.
+
+La revisión humana y la confirmación explícita serán obligatorias. El JSON enriquecido de IA, con evidencias y datos auxiliares, será distinto del DTO/comando de alta formado sólo por datos revisados y aceptados. El FORM web tomará como referencia funcional el ABM de Artículos de WinDev —campos, conceptos, validaciones y reglas—, sin copiar necesariamente su interfaz.
+
+WinDev/HFSQL continúa siendo el maestro actual de Artículos. React deberá interactuar conceptualmente con Node, y Node orquestará el alta mediante `gestionCompras_API`; así el frontend no quedará acoplado a la implementación física y podrá conservarse si el maestro migra en el futuro. `compras_articulos_cache` no es el maestro, no participa hoy en búsquedas operativas y permanece destinada principalmente a OCR/Importación Inteligente y matching.
+
+Para identificación simple se preferirá, cuando sea viable, un lector EAN/UPC en el frontend móvil. `@zxing/browser` es sólo un candidato técnico inicial pendiente de prueba física en Android/iOS, no una dependencia decidida. Esta lectura no modifica la regla del OCR de facturas: el código de barras no es criterio inicial obligatorio porque normalmente no figura en esos documentos.
+
+### Identidad SES y contexto empresarial
+
+La infraestructura backend de identidad ya cuenta con Prisma independiente para `SES_GLOBAL`, autenticación, sesiones y cierre de sesión. El middleware `autenticarRequest` expone:
+
+```js
+req.auth = { usuarioId, login, rol, empresaId }
+```
+
+Para usuarios asociados a una empresa, `resolverContextoEmpresa` valida y carga desde `SES_GLOBAL`:
+
+```js
+req.contextoEmpresa = {
+  empresaId,
+  razonSocial,
+  cuit,
+  postgresDatabase,
+  windevApiUrl
+}
+```
+
+Arquitectura vigente del request empresarial:
+
+```text
+Sesión
+→ autenticarRequest
+→ req.auth
+→ resolverContextoEmpresa
+→ req.contextoEmpresa
+```
+
+Existen dos patrones completos y válidos:
+
+```text
+Con PostgreSQL empresarial:
+autenticarRequest → resolverContextoEmpresa → resolverPrismaEmpresa → controlador
+
+Sólo WinDev empresarial:
+autenticarRequest → resolverContextoEmpresa → controlador
+```
+
+Cuando el endpoint necesita PostgreSQL empresarial, `resolverPrismaEmpresa` obtiene el cliente desde `prismaEmpresaManager`, que crea los clientes bajo demanda, reutiliza una instancia por `postgresDatabase` y la expone como `req.prismaEmpresa`. Los handlers de `SIGINT` y `SIGTERM` desconectan esos clientes. Cuando el endpoint sólo necesita WinDev, la cadena válida termina en `resolverContextoEmpresa` y no requiere Prisma empresarial.
+
+Las URLs WinDev operativas se toman exclusivamente de `req.contextoEmpresa.windevApiUrl`. La empresa efectiva nace de la sesión y `req.auth.empresaId`; empresa, base o URL no pueden sustituirse desde body, query ni params. `ADMIN_SES` sin empresa recibe 403 en rutas empresariales y no existe fallback silencioso a `compras_dev`.
+
+Ya operan con este contexto Proveedores, sincronización de Proveedores, Artículos, Sucursales, Depósitos, IVA Tipos, Status WinDev, Remitos, Comprobantes, numeración interna y FORM Administrativo. Sucursales, Depósitos e IVA Tipos son endpoints protegidos que sólo requieren autenticación y contexto; no utilizan PostgreSQL. Artículos continúa consultando WinDev como fuente maestra; `compras_articulos_cache` no participa en las búsquedas operativas y queda reservada principalmente para el futuro OCR / Importación Inteligente.
+
+**Backend multiempresa: CERRADO CON DEUDAS NO BLOQUEANTES.** La auditoría final confirmó que no quedan flujos empresariales activos dependientes de Prisma monobase, `WINDEV_API_URL`, localhost o infraestructura elegida desde el request. Permanecen como deudas no bloqueantes: `cargaArticulos.js`, inactivo y fuera del startup; `test.routes`/`test.controller`, no montados; el endpoint diagnóstico protegido `GET /api/auth/contexto-empresa/prisma`; y `GET /api/status`, health general que usa deliberadamente el Prisma fijo para ejecutar sólo una comprobación PostgreSQL.
+
+`DATABASE_URL` sigue siendo legítima como datasource estándar, conexión del health general y plantilla técnica de `prismaEmpresaManager`, que conserva host, puerto, credenciales y parámetros y sustituye únicamente la base por `req.contextoEmpresa.postgresDatabase`. `SES_GLOBAL_DATABASE_URL` permanece como configuración transversal de empresas, usuarios y sesiones. La variable histórica `WINDEV_API_URL` puede seguir existiendo físicamente, pero ya no es fuente runtime de los módulos empresariales activos.
+
+Este cierre corresponde al **backend empresarial multiempresa**, no a la plataforma multiempresa completa. Siguen pendientes el frontend de autenticación y sesión —próxima etapa—, los CRUD de Empresas/Usuarios, provisioning, runner de migraciones para múltiples empresas, estrategia formal de migraciones de `SES_GLOBAL`, integración `idExternal` y el futuro contexto de sucursales autorizadas.
+
+### Decisiones futuras de Tesorería y Sucursal
+
+SES deberá soportar una o varias Tesorerías por empresa, sin clasificar obligatoriamente a toda la empresa mediante un flag centralizada/distribuida. Tesorería es una entidad financiera distinta de Usuario, Sucursal, puesto operativo y Caja; podrá asociarse opcionalmente a una Sucursal, pero no se presupone una relación 1:1.
+
+Un usuario podrá estar autorizado a cero, una o varias Tesorerías. La futura Orden de Pago deberá persistir la `tesoreria_id` efectiva y no inferirla exclusivamente desde usuario, sucursal o puesto. Su posible numeración mediante FORM Administrativo deberá confirmarse durante el diseño del módulo.
+
+Con cero Tesorerías autorizadas, el usuario podrá continuar operando Compras según sus permisos, pero no ejecutar operaciones de Tesorería. Con una podrá resolverse automáticamente; con varias deberá resolverse o seleccionarse la Tesorería efectiva. Por defecto, una autorización de Tesorería habilitará a operar obligaciones de proveedores de la empresa; límites por sucursal, proveedor, monto o tipo de obligación serán políticas futuras si resultan necesarias. Caja diaria, caja chica, bancos, cheques y otros fondos son posibles orígenes futuros, no un modelo ya diseñado.
+
+El modelo futuro de usuarios prevé una sucursal por defecto y varias sucursales autorizadas. La sucursal activa será un contexto operativo por defecto, no un filtro global obligatorio: cada proceso decidirá si la usa, la ignora o permite otra sucursal autorizada. El acceso desde WinDev podrá heredar una sucursal inicial; el acceso web podrá usar la predeterminada o una selección autorizada. Nada de este bloque está implementado todavía.
 
 ---
 
@@ -314,7 +417,7 @@ El paquete activo ya no depende de `HFConexion`, `COL_ProcedimientosHFConexion`,
 
 La inicialización general abre únicamente la conexión HFSQL principal. `CSGroupWare` se abre localmente cuando un endpoint lo necesita y se cierra al liberar los recursos de la solicitud; no queda como conexión persistente.
 
-La infraestructura de vinculación implementada utiliza `GPU_User.UserID → GPU_WebUser.IDExternal → futuro ID de usuario SES`. El modelo real de usuarios SES todavía no existe.
+La infraestructura de vinculación implementada utiliza `GPU_User.UserID → GPU_WebUser.IDExternal → ID de usuario SES`. El modelo de usuarios SES ya existe en `SES_GLOBAL`; la vinculación operativa y sus flujos administrativos continúan pendientes.
 
 ---
 

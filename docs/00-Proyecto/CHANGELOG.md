@@ -1,6 +1,58 @@
-# Cambios posteriores a v1.1.0 — 12/08/2026
+# Cambios posteriores a v1.1.0 — 17/08/2026
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
+
+## Backend multiempresa operativo
+
+- Se incorporó `prismaEmpresaManager`, con caché y reutilización de `PrismaClient` por `postgresDatabase`, y `resolverPrismaEmpresa`, que expone `req.prismaEmpresa`.
+- Cada request empresarial obtiene PostgreSQL y WinDev exclusivamente desde la sesión y `req.contextoEmpresa`; body, query y params no seleccionan infraestructura.
+- Se migraron Proveedores, sincronización de Proveedores, Artículos, Status WinDev, Remitos, Comprobantes, numeración interna y FORM Administrativo.
+- Como cierre final se migraron `GET /api/sucursales`, `GET /api/sucursales/depositos/:sucursalId` y `GET /api/iva-tipos`. Ahora requieren `autenticarRequest` y `resolverContextoEmpresa`, no necesitan Prisma empresarial y obtienen WinDev exclusivamente desde `req.contextoEmpresa.windevApiUrl`.
+- Sucursales, Depósitos e IVA Tipos dejaron de ser públicos: una solicitud sin sesión recibe 401 y `ADMIN_SES` sin empresa recibe 403. `sucursalId` continúa siendo un parámetro funcional y no selecciona infraestructura.
+- La migración final eliminó el último consumo empresarial activo de `WINDEV_API_URL` global y no incorpora fallback a localhost, body, query o params.
+- Artículos continúa utilizando WinDev como fuente maestra. `compras_articulos_cache` dejó de participar en las búsquedas operativas y su carga automática histórica fue retirada del startup; queda reservada principalmente para Importación Inteligente/OCR.
+- La auditoría final de aislamiento resultó satisfactoria. **Backend multiempresa: CERRADO CON DEUDAS NO BLOQUEANTES.** Permanecen el job `cargaArticulos.js` inactivo, el router/controlador de test no montado, el endpoint diagnóstico protegido `/api/auth/contexto-empresa/prisma` y el health general mediante Prisma fijo; ninguno participa incorrectamente en un flujo empresarial activo.
+
+## FORM Administrativo y formularios generales
+
+- Se agregó la migración `20260819000000_formularios_generales`, validada en una base descartable y aplicada mediante `prisma migrate deploy` sobre `compras_dev` el 19/08/2026.
+- `compras_formularios.puesto_emision_id` pasó a ser opcional: `NULL` identifica una serie general/administrativa de la empresa y un ID identifica una serie por puesto.
+- Se preservó el UNIQUE compuesto por puesto y tipo y se agregó el índice parcial `compras_formularios_tipo_general_uk`, que garantiza una sola serie general por tipo.
+- `NDInt_Cmp` y `NCInt_Cmp` utilizan FORM Administrativo, conservan prefijo configurable, contadores independientes, `FOR UPDATE`, incremento transaccional y rollback.
+- Se retiró del runtime `COMPRAS_PUESTO_EMISION_ID`; ya no constituye configuración operativa.
+
+## Decisiones futuras de Tesorería y Sucursal
+
+- Se definió que una empresa podrá operar con una o varias Tesorerías sin un flag global centralizada/distribuida.
+- Tesorería, Sucursal, Usuario, puesto operativo y Caja se mantienen como conceptos distintos; las autorizaciones de usuario a Tesorerías podrán ser cero, una o varias.
+- La futura Orden de Pago deberá persistir la Tesorería efectiva. Su numeración mediante FORM Administrativo continúa pendiente de confirmación funcional.
+- Se prevén sucursal por defecto y sucursales autorizadas por usuario. La sucursal activa será contexto operativo por defecto, no filtro global obligatorio.
+
+## Diseño futuro de Alta Inteligente de Artículos
+
+- Se registró **Alta Inteligente de Artículos** como funcionalidad prevista y no iniciada, subordinada en prioridad a Documentos de Compras. Después de esa etapa se decidirá entre este módulo y el cierre previo del circuito administrativo.
+- Se definió conceptualmente una sesión flexible de 1..N fotografías del producto, analizadas en conjunto para producir una única propuesta; no se fijaron frente/dorso ni cantidad rígida.
+- La propuesta futura distinguirá datos `OBSERVADO`, `INFERIDO` y `NO_ENCONTRADO`. La IA propone y el operador debe revisar, corregir y confirmar antes del alta.
+- Se separaron el JSON enriquecido de IA y el DTO/comando de alta confirmado. No se enviará ciegamente la salida bruta de IA a WinDev.
+- El FORM web futuro tomará como referencia funcional el ABM de Artículos existente en WinDev, sin copiar obligatoriamente su interfaz.
+- WinDev/HFSQL continúa siendo la fuente maestra. El flujo previsto es React → Node → `gestionCompras_API` → HFSQL, manteniendo a Node como frontera para una eventual migración futura del maestro.
+- Se distinguieron Documentos de Compras, Alta Inteligente de Artículos y Consulta/Auditoría en Góndola. Para identificación simple se prioriza conceptualmente lectura EAN/UPC sin IA; `@zxing/browser` queda sólo como candidato técnico pendiente de prueba física.
+- Esta entrada registra una decisión de diseño futura: no se implementaron tablas, endpoints, contratos, FORM, scanner ni integración OpenAI.
+
+## Adopción de Prisma Migrate para bases empresariales
+
+- Se incorporó el baseline `20260817000000_baseline_compras` en `backend/prisma/migrations/`, junto con `migration_lock.toml`, como inicio del historial oficial de las bases empresariales de Compras.
+- El baseline fue completado a partir del schema Prisma y del estado físico aprobado de `compras_dev`, incluyendo restricciones, índices parciales, función, trigger, identity, comentarios y los 13 tipos documentales universales.
+- Se aplicó desde cero y se validó sobre `ses_compras_baseline_test`: 18 tablas, 178 columnas, integridad e índices equivalentes, Prisma Client operativo y `prisma migrate diff` sin diferencias representables por Prisma.
+- `compras_dev` fue incorporada formalmente mediante `prisma migrate resolve --applied 20260817000000_baseline_compras`; el SQL del baseline no se ejecutó sobre esa base y los datos de negocio permanecieron intactos.
+- Los scripts `backend/esquemas_control/001..030` quedan congelados como historia previa al baseline. Toda nueva evolución empresarial se realizará en `backend/prisma/migrations/`.
+- `ix_comprobantes_periodo_fiscal` se excluyó deliberadamente del baseline por no existir en la base ni responder a consultas actuales; se reevaluará al implementar Libro IVA Compras.
+
+## Identidad y contexto empresarial
+
+- Se incorporaron Prisma Global, autenticación backend, sesiones y el middleware `autenticarRequest`, que expone `req.auth` con la identidad, rol y empresa del usuario.
+- Se incorporó `resolverContextoEmpresa`, que expone en `req.contextoEmpresa` la empresa validada y sus referencias de PostgreSQL y WinDev.
+- La selección dinámica quedó implementada posteriormente mediante `prismaEmpresaManager`, `resolverPrismaEmpresa` y las URLs empresariales del contexto autenticado.
 
 ## Infraestructura independiente de gestionCompras_API
 

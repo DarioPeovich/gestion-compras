@@ -133,20 +133,17 @@ No se admiten Notas de Débito con artículos.
 - No actualiza stock ni precio de costo y no integra con WinDev.
 - Conserva `operacion_id = null` y `estado_integracion = NO_REQUIERE`.
 
-### Numeración automática
+### Numeración automática y FORM Administrativo
 
-La tabla `compras_formularios` administra la numeración por la combinación:
+`compras_comprobantes_tipo` define qué documento es y `compras_formularios` define cómo se numera su serie. Se conserva un único modelo de formularios.
 
-```text
-puesto_emision_id + comprobante_tipo_id
-```
+Un formulario con `puesto_emision_id = NULL` es un FORM Administrativo: una serie general dentro de esa base empresarial. `NULL` no significa ausencia de formulario. Un formulario con puesto no nulo conserva una serie independiente para ese puesto. El prefijo pertenece al formulario y no se deriva necesariamente del puesto.
 
-Cada formulario mantiene `prefijo_nro`, `ultimo_numero` y su estado activo o inactivo.
+Cada formulario mantiene `comprobante_tipo_id`, `puesto_emision_id` opcional, `prefijo_nro`, `ultimo_numero`, estado activo y timestamps.
 
 El backend:
 
-- obtiene el puesto desde `COMPRAS_PUESTO_EMISION_ID`;
-- no utiliza `sucursalId` como puesto de emisión;
+- selecciona el formulario general para `NDInt_Cmp` y `NCInt_Cmp` mediante `puesto_emision_id IS NULL`;
 - no acepta como fuente de verdad una numeración enviada por el frontend;
 - no utiliza `MAX(numero) + 1`;
 - bloquea el formulario mediante `SELECT ... FOR UPDATE`;
@@ -184,7 +181,13 @@ NC Interna: 0001-00000001
 
 En la primera ND interna también se verificaron el motivo y total persistidos, la ausencia de detalle, `operacion_id = null` y `estado_integracion = NO_REQUIERE`.
 
-Las pruebas automáticas cubren secuencias independientes, concurrencia real, rollback, formulario inexistente o inactivo, configuración inválida del puesto, motivo vacío, importe cero o negativo y rechazo de artículos.
+La migración `20260819000000_formularios_generales` convirtió las series históricas de los tipos 11 y 12 a FORM Administrativo. Al aplicarla, ND conservó prefijo 1 y último número 4; NC conservó prefijo 1 y último número 3. Estos contadores reflejan el momento de la migración y continúan cambiando con el uso.
+
+PostgreSQL conserva el UNIQUE compuesto para series por puesto y agrega `compras_formularios_tipo_general_uk`, índice UNIQUE parcial que garantiza una única serie general por tipo. Pueden coexistir la serie general y distintas series por puesto. La arquitectura runtime ya no utiliza `COMPRAS_PUESTO_EMISION_ID`.
+
+Las pruebas automáticas cubren series generales y por puesto, unicidad física, secuencias independientes, concurrencia real, rollback, formulario inexistente o inactivo, aislamiento empresarial, motivo vacío, importe cero o negativo y rechazo de artículos.
+
+Queda pendiente un ABM de FORM Administrativo para gestionar prefijo, visualizar contador, realizar ajustes controlados y activar/desactivar formularios. También permanece pendiente revisar el rango `prefijo_nro` hasta 99999 frente a `punto_venta SMALLINT` y el límite operativo actual de 32767.
 
 ### Riesgo técnico pendiente
 
@@ -242,12 +245,45 @@ No existe todavía diseño físico definitivo de la entidad Documento, tablas, a
 
 ### Identidad como prerrequisito de captura
 
-La necesidad de identidad y autenticación surgió durante el diseño del portal y la captura móvil del Repositorio Documental. La infraestructura WinDev para vincular GroupWare con un futuro usuario SES está preparada, pero siguen pendientes:
+La necesidad de identidad y autenticación surgió durante el diseño del portal y la captura móvil. El backend ya dispone de `SES_GLOBAL`, empresas, usuarios, sesiones, autenticación, `req.auth`, `req.contextoEmpresa` y `req.prismaEmpresa`. Permanecen pendientes el frontend de login, los CRUD de Empresas/Usuarios, permisos más granulares y la eventual vinculación operativa desde WinDev mediante `idExternal`.
 
-- modelo o tabla de usuarios SES;
-- autenticación y login SES;
-- eventual acceso desde WinDev;
-- roles y permisos SES;
-- eventual desvinculación de identidades.
+## Alta Inteligente de Artículos — definición futura
 
-No se define en esta etapa el diseño físico de usuarios ni se presenta identidad como un módulo prioritario separado de Infraestructura Documental.
+Estado: **PREVISTA / NO INICIADA**. No es la próxima funcionalidad: primero corresponden el frontend de autenticación/sesión y Documentos de Compras. Al completar Documentos se decidirá si avanzar con Alta Inteligente o cerrar antes el circuito administrativo de Compras.
+
+### Sesión de captura y propuesta
+
+Una captura corresponde conceptualmente a **1..N fotografías de un mismo producto**. No se fijan dos imágenes ni frente/dorso obligatorios: envases curvos, reflejos, etiquetas múltiples o packaging complejo pueden requerir más tomas. Las imágenes se analizarán en conjunto para producir una sola propuesta consolidada.
+
+La IA podrá proponer descripción, marca, variedad, presentación, contenido neto, unidad, código de barras visible, fabricante y otros atributos observables. Cada dato debería distinguir su trazabilidad futura:
+
+- `OBSERVADO`: visible o leído en las imágenes;
+- `INFERIDO`: deducido, pero no observado inequívocamente;
+- `NO_ENCONTRADO`: no pudo obtenerse.
+
+No se define todavía el JSON ni porcentajes obligatorios de confianza. Rubro/subrubro, tratamiento IVA, impuestos internos, familias de precios, utilidades, relaciones comerciales y otros parámetros internos no deben tratarse como verdad por reconocimiento visual; sólo podrán sugerirse y deberán resolverse mediante reglas, datos maestros o revisión humana.
+
+### Revisión y alta
+
+La IA no crea artículos automáticamente:
+
+```text
+fotografías → análisis IA → propuesta → FORM web → revisión/corrección
+→ confirmación explícita → DTO de alta → Node → gestionCompras_API → HFSQL
+```
+
+El FORM futuro utilizará como referencia funcional el ABM de Artículos de WinDev: campos maestros, conceptos, obligatoriedad, validaciones, reglas y relaciones necesarias. Podrá mejorar la experiencia con SES Design System y no deberá copiar visualmente la ventana WinDev 1:1.
+
+La propuesta IA y el comando de alta son contratos conceptualmente distintos. La primera puede incluir observaciones, inferencias, ausencias, evidencias y ayudas de UX; el segundo contendrá únicamente datos revisados y aceptados para crear un artículo válido. No se enviará el JSON bruto de OpenAI directamente a WinDev.
+
+### Maestro y desacoplamiento
+
+WinDev/HFSQL continúa siendo la fuente maestra de Artículos. SES Compras no se convierte en un segundo maestro. React interactuará conceptualmente con una operación Node, y Node orquestará la creación mediante `gestionCompras_API`. Esta frontera permitirá cambiar en el futuro la implementación del maestro sin rediseñar todo el flujo visual. No existe todavía ese endpoint ni su contrato definitivo.
+
+`compras_articulos_cache` no es fuente maestra, no participa en búsquedas operativas actuales y continúa reservada principalmente para OCR/Importación Inteligente y matching. Alta Inteligente no escribirá directamente el maestro en esa tabla.
+
+### Código de barras y Góndola
+
+Para identificar un artículo existente, la lectura EAN/UPC puede ejecutarse directamente en el frontend móvil sin IA visual: cámara → lector → código → búsqueda → WinDev/HFSQL. `@zxing/browser` es solamente un candidato técnico inicial sujeto a pruebas físicas en Android/iOS.
+
+La futura **Consulta/Auditoría en Góndola** es un proceso separado: escaneo rápido, identificación y consulta de precio o stock. Tampoco debe confundirse con Documentos de Compras, cuyo OCR mantiene las reglas de matching anteriores y no exige código de barras porque las facturas normalmente no lo informan.

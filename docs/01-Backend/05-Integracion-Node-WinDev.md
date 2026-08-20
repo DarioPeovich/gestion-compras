@@ -56,6 +56,12 @@ en HFSQL.
 Toda modificación de stock o costos se realiza exclusivamente mediante
 la API WinDev.
 
+En el backend multiempresa, la instalación WinDev efectiva se determina desde la sesión autenticada: `req.auth.empresaId` permite que `resolverContextoEmpresa` cargue desde `SES_GLOBAL` la URL y la exponga como `req.contextoEmpresa.windevApiUrl`. Cada empresa puede apuntar a su propia instalación de `gestionCompras_API` / Gestión Ventas.
+
+Un endpoint que sólo necesita WinDev usa la cadena `autenticarRequest → resolverContextoEmpresa → controlador`; la ausencia de `resolverPrismaEmpresa` en ese caso es deliberada. Los endpoints que además necesitan PostgreSQL agregan `resolverPrismaEmpresa` y trabajan con `req.prismaEmpresa`.
+
+`WINDEV_API_URL` global ya no es fuente runtime de ningún flujo empresarial activo. Tampoco se acepta una URL de body, query o params ni existe fallback a localhost. La compatibilidad futura entre versiones de Node y WinDev deberá mantenerse mediante contratos versionados o capacidades declaradas por cada instalación.
+
 ---
 
 # 4. Flujo general
@@ -810,4 +816,28 @@ El GET declara dinámicamente `GPU_User`, `GPU_User_Group`, `GPU_Group` y `GPU_W
 
 El contrato completo, los estados funcionales y las pruebas manuales mediante WDTestREST se encuentran en `03-API-REST.md`.
 
-El modelo real de usuarios SES, la autenticación, el login, los roles y permisos y la eventual desvinculación todavía no existen. Esta necesidad surgió del diseño del portal y la captura móvil del Repositorio Documental; no sustituye a Infraestructura Documental como etapa prioritaria.
+El backend ya dispone del modelo real de empresas, usuarios y sesiones en `SES_GLOBAL`, autenticación y contexto empresarial. Continúan pendientes el frontend de login, los CRUD administrativos, permisos más granulares y la integración operativa que utilice `GPU_WebUser.IDExternal` para vincular una identidad WinDev con un usuario SES real. Esta necesidad no sustituye a Infraestructura Documental como etapa prioritaria.
+
+---
+
+# 17. Alta Inteligente de Artículos — integración futura
+
+Estado: **PREVISTA / NO INICIADA**. Esta sección define una frontera arquitectónica futura; no documenta endpoints ni contratos implementados.
+
+WinDev/HFSQL continúa siendo la fuente maestra de Artículos. Aunque la captura y revisión comiencen en React, el alta física prevista debe atravesar Node y `gestionCompras_API`:
+
+```text
+React / móvil
+→ sesión de 1..N fotografías
+→ propuesta IA
+→ revisión humana y DTO confirmado
+→ Node
+→ gestionCompras_API
+→ WinDev/HFSQL
+```
+
+React no debe acoplarse al mecanismo físico de WinDev: interactuará con una operación de negocio expuesta por Node. Node será la frontera/orquestador, de modo que una eventual migración futura del maestro a Node/PostgreSQL no obligue a rediseñar el flujo visual.
+
+La salida enriquecida del análisis IA no será el contrato de integración con WinDev. El DTO de alta contendrá sólo datos confirmados y deberá respetar los campos, validaciones y reglas del ABM actual de Artículos, que será relevado antes de diseñar el contrato definitivo. La revisión humana será obligatoria; no se prevé alta automática desde fotografías.
+
+Para consultas de artículos existentes, la lectura EAN/UPC desde el dispositivo puede evitar IA y consultar directamente a través de Node/WinDev. Esto corresponde a Consulta/Auditoría en Góndola, no a Alta Inteligente ni al OCR de facturas.

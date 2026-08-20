@@ -1,3 +1,30 @@
+# Endpoints empresariales de Sucursales e IVA
+
+Los siguientes endpoints están protegidos y resuelven la instalación WinDev exclusivamente desde la empresa asociada a la sesión:
+
+```text
+autenticarRequest
+→ resolverContextoEmpresa
+→ controlador
+```
+
+No utilizan `resolverPrismaEmpresa` porque no consultan PostgreSQL:
+
+- `GET /api/sucursales`: conserva `{ ok: true, data: lista }`.
+- `GET /api/sucursales/depositos/:sucursalId`: conserva `{ ok: true, data: lista }`. `sucursalId` selecciona funcionalmente la sucursal y no modifica empresa, base ni URL.
+- `GET /api/iva-tipos`: conserva `{ ok: true, data: lista }`.
+
+La URL se obtiene de `req.contextoEmpresa.windevApiUrl`; no existe fallback a `WINDEV_API_URL`, localhost ni valores de body, query o params. Los paths base empresariales se preservan y los parámetros funcionales se codifican.
+
+Respuestas de seguridad comunes:
+
+- `401`: sesión ausente o inválida.
+- `403`: usuario sin empresa, incluido `ADMIN_SES`/Supervisor.
+
+La futura sucursal predeterminada, las sucursales autorizadas y la sucursal activa no forman parte de estos contratos actuales.
+
+---
+
 # Endpoint de Remitos
 
 ## POST /api/remitos/registrar
@@ -51,11 +78,11 @@ Los Remitos:
 
 ---
 
-# Identidad GroupWare ↔ futuro usuario SES
+# Identidad GroupWare ↔ usuario SES
 
 La infraestructura de estos endpoints apareció como prerrequisito durante el diseño del portal y la captura móvil del Repositorio Documental. No constituye un módulo funcional prioritario independiente.
 
-El modelo o tabla de usuarios SES todavía no existe. `idExternal` se trata como string y representa conceptualmente el futuro identificador del usuario SES.
+El backend ya dispone del modelo de usuarios SES en `SES_GLOBAL`, autenticación y sesiones. `idExternal` se trata como string y representa el identificador externo destinado a vincular GroupWare con un usuario SES. La infraestructura WinDev está preparada, pero la vinculación operativa con usuarios reales mediante este campo permanece pendiente.
 
 ## GET /apicompras/usuarios
 
@@ -103,7 +130,7 @@ Body:
 }
 ```
 
-Vincula un usuario WinDev GroupWare con un futuro usuario SES:
+El contrato vincula un usuario WinDev GroupWare con un usuario SES. La persistencia de `idExternal` está disponible en WinDev; su utilización operativa con el catálogo real de `SES_GLOBAL` continúa pendiente:
 
 ```text
 GPU_User.UserID
