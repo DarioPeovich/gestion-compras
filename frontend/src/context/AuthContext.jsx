@@ -18,6 +18,7 @@ import {
   obtenerSesion,
   TIPOS_ERROR_AUTH,
 } from '../services/authService.js'
+import { suscribirSesionInvalida } from '../services/apiClient.js'
 
 // eslint-disable-next-line react-refresh/only-export-components
 export const ESTADOS_AUTH = Object.freeze({
@@ -73,6 +74,7 @@ export function AuthProvider({ children }) {
   const [sesion, setSesion] = useState(ESTADO_INICIAL)
   const operacionVigenteRef = useRef(0)
   const montadoRef = useRef(true)
+  const revalidacionSesionInvalidaRef = useRef(null)
 
   const iniciarOperacion = useCallback(() => {
     operacionVigenteRef.current += 1
@@ -90,12 +92,12 @@ export function AuthProvider({ children }) {
     return false
   }, [])
 
-  const revalidarSesion = useCallback(async () => {
+  const ejecutarRevalidacion = useCallback(async ({ silenciosa = false } = {}) => {
     const operacionId = iniciarOperacion()
-    aplicarSiVigente(operacionId, ESTADO_INICIAL)
+    if (!silenciosa) aplicarSiVigente(operacionId, ESTADO_INICIAL)
 
     try {
-      const respuesta = await obtenerSesion()
+      const respuesta = await obtenerSesion({ notificarSesionInvalida: false })
       const identidad = await resolverIdentidad(respuesta.usuario)
       aplicarSiVigente(operacionId, identidad)
       return identidad
@@ -123,16 +125,32 @@ export function AuthProvider({ children }) {
     }
   }, [aplicarSiVigente, iniciarOperacion])
 
+  const revalidarSesion = useCallback(() =>
+    ejecutarRevalidacion(), [ejecutarRevalidacion])
+
   useEffect(() => {
     montadoRef.current = true
+    const desuscribir = suscribirSesionInvalida(() => {
+      if (revalidacionSesionInvalidaRef.current) return
+
+      const revalidacion = ejecutarRevalidacion({ silenciosa: true })
+      revalidacionSesionInvalidaRef.current = revalidacion
+      revalidacion.catch(() => {}).finally(() => {
+        if (revalidacionSesionInvalidaRef.current === revalidacion) {
+          revalidacionSesionInvalidaRef.current = null
+        }
+      })
+    })
+
     // El bootstrap sincroniza el contexto React con la sesión HTTP-Only externa.
     revalidarSesion().catch(() => {})
 
     return () => {
+      desuscribir()
       montadoRef.current = false
       operacionVigenteRef.current += 1
     }
-  }, [revalidarSesion])
+  }, [ejecutarRevalidacion, revalidarSesion])
 
   const identificar = useCallback((loginUsuario) =>
     identificarAcceso(loginUsuario), [])

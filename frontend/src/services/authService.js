@@ -76,6 +76,7 @@ const enviarJson = (path, body) => solicitar(path, {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify(body),
+  notificarSesionInvalida: false,
 })
 
 export const identificarAcceso = (login) =>
@@ -88,10 +89,13 @@ export const login = (loginUsuario, password) =>
   enviarJson('/auth/login', { login: loginUsuario, password })
 
 export const logout = () =>
-  solicitar('/auth/logout', { method: 'POST' })
+  solicitar('/auth/logout', {
+    method: 'POST',
+    notificarSesionInvalida: false,
+  })
 
-export const obtenerSesion = () =>
-  solicitar('/auth/me')
+export const obtenerSesion = ({ notificarSesionInvalida = true } = {}) =>
+  solicitar('/auth/me', { notificarSesionInvalida })
 
 export const obtenerContextoEmpresa = async () => {
   const respuesta = await solicitar('/auth/contexto-empresa')
