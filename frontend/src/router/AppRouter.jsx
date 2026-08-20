@@ -9,13 +9,12 @@ import NuevoComprobante from '../components/comprobantes/NuevoComprobante.jsx'
 import UIDesign from '../components/ui/UIDesign.jsx'
 import SESConfirmDialog from '../components/ui/feedback/SESConfirmDialog.jsx'
 import { ESTADOS_AUTH, useAuth } from '../context/AuthContext.jsx'
+import apiClient from '../services/apiClient.js'
 import {
   MOTIVOS_INDISPONIBILIDAD,
   verificarDisponibilidadCompras,
   verificarDisponibilidadGestionVentas,
 } from '../services/disponibilidadService.js'
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000/api'
 
 function VistaCentrada({ children }) {
   return (
@@ -193,7 +192,7 @@ function ComprobantesPage() {
       }
 
       setAvisoGestionVentas(null)
-      const response = await fetch(`${API_URL}/comprobantes/reconciliar-pendientes`)
+      const response = await apiClient('/comprobantes/reconciliar-pendientes')
       let data
       try {
         data = await response.json()

@@ -4,8 +4,8 @@ import { RefreshCw } from "lucide-react";
 import SESField from "../ui/forms/SESField";
 import SESSearchBox from "../ui/forms/SESSearchBox";
 import SESIconButton from "../ui/actions/SESIconButton";
+import apiClient from "../../services/apiClient.js";
 
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3000/api";
 const MINIMO_BUSQUEDA = 2;
 const DEMORA_BUSQUEDA_MS = 350;
 
@@ -40,8 +40,8 @@ export default function SESProveedorSection({
     setError("");
 
     try {
-      const response = await fetch(
-        `${API_URL}/proveedores/buscar?q=${encodeURIComponent(termino)}`,
+      const response = await apiClient(
+        `/proveedores/buscar?q=${encodeURIComponent(termino)}`,
         { signal: controller.signal }
       );
       const data = await response.json();
@@ -97,7 +97,7 @@ export default function SESProveedorSection({
     setSincronizando(true);
     setError("");
     try {
-      const response = await fetch(`${API_URL}/sync/proveedores`, { method: "POST" });
+      const response = await apiClient("/sync/proveedores", { method: "POST" });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "No se pudo actualizar proveedores");
       if (texto.trim().length >= MINIMO_BUSQUEDA) {

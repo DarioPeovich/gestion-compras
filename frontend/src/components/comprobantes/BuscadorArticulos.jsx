@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3000/api";
+import apiClient from "../../services/apiClient.js";
 
 export default function BuscadorArticulos({ proveedorId, onSeleccionar }) {
   const [modo, setModo] = useState("descripcion");
@@ -84,16 +83,16 @@ export default function BuscadorArticulos({ proveedorId, onSeleccionar }) {
     setBuscando(true);
     setErrorBusqueda("");
     try {
-      let url;
+      let path;
       if (modo === "descripcion")
-        url = `${API_URL}/articulos/por-descripcion/${proveedorId}?texto=${encodeURIComponent(texto)}`;
+        path = `/articulos/por-descripcion/${proveedorId}?texto=${encodeURIComponent(texto)}`;
       if (modo === "codBarras")
-        url = `${API_URL}/articulos/por-codigo-barras/${proveedorId}/${encodeURIComponent(texto)}`;
+        path = `/articulos/por-codigo-barras/${proveedorId}/${encodeURIComponent(texto)}`;
       if (modo === "codProveedor")
-        url = `${API_URL}/articulos/por-proveedor/${proveedorId}/${encodeURIComponent(texto)}`;
+        path = `/articulos/por-proveedor/${proveedorId}/${encodeURIComponent(texto)}`;
       if (modo === "codSes")
-        url = `${API_URL}/articulos/por-codigo-ses/${proveedorId}/${encodeURIComponent(textoBusqueda)}`;
-      const res = await fetch(url);
+        path = `/articulos/por-codigo-ses/${proveedorId}/${encodeURIComponent(textoBusqueda)}`;
+      const res = await apiClient(path);
       const data = await res.json();
       if (!res.ok) throw new Error("Error al buscar artículos");
       const lista = Array.isArray(data)

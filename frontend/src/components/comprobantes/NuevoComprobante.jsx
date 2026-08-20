@@ -12,8 +12,7 @@ import SESProveedorSection from "./SESProveedorSection.jsx";
 import SESResumenSection from "./SESResumenSection.jsx";
 import SESConfirmDialog from "../ui/feedback/SESConfirmDialog.jsx";
 import useSESToast from "../ui/feedback/useSESToast";
-
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3000/api";
+import apiClient from "../../services/apiClient.js";
 
 const CONFIG_CATEGORIAS = {
   Factura: {
@@ -440,13 +439,13 @@ export default function NuevoComprobante({ onCancelar }) {
 
   // ── Carga inicial ────────────────────────────────────────────────────────────
   useEffect(() => {
-    fetch(`${API_URL}/comprobantes/tipos`)
+    apiClient("/comprobantes/tipos")
       .then((r) => r.json())
       .then((d) => setTiposTodos(d.data || []));
   }, []);
 
   useEffect(() => {
-    fetch(`${API_URL}/iva-tipos`)
+    apiClient("/iva-tipos")
       .then((r) => r.json())
       .then((d) => setTiposIva(d.data || []))
       .catch(() => {});
@@ -454,7 +453,7 @@ export default function NuevoComprobante({ onCancelar }) {
 
   useEffect(() => {
     if ((!esRemito && !actualizarStock) || sucursales.length > 0) return;
-    fetch(`${API_URL}/sucursales`)
+    apiClient("/sucursales")
       .then((r) => r.json())
       .then((d) => setSucursales(d.data || []))
       .catch(() => {});
@@ -467,7 +466,7 @@ export default function NuevoComprobante({ onCancelar }) {
       return;
     }
     setCargandoDepositos(true);
-    fetch(`${API_URL}/sucursales/depositos/${sucursalId}`)
+    apiClient(`/sucursales/depositos/${sucursalId}`)
       .then((r) => r.json())
       .then((d) => {
         const lista = d.data || [];
@@ -814,8 +813,8 @@ export default function NuevoComprobante({ onCancelar }) {
       !errs.nroComprobante
     ) {
       try {
-        const r = await fetch(
-          `${API_URL}/comprobantes/verificar-duplicado?proveedor_id=${proveedorId}&punto_venta=${Number(puntoVenta)}&numero_comprobante=${Number(nroComprobante)}&comprobante_tipo_id=${tipoId}`
+        const r = await apiClient(
+          `/comprobantes/verificar-duplicado?proveedor_id=${proveedorId}&punto_venta=${Number(puntoVenta)}&numero_comprobante=${Number(nroComprobante)}&comprobante_tipo_id=${tipoId}`
         );
         const d = await r.json();
         if (d.duplicado) {
@@ -923,7 +922,7 @@ export default function NuevoComprobante({ onCancelar }) {
           })),
         };
 
-        const res = await fetch(`${API_URL}/remitos/registrar`, {
+        const res = await apiClient("/remitos/registrar", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(bodyRemito),
@@ -1052,7 +1051,7 @@ export default function NuevoComprobante({ onCancelar }) {
         remitos_ids: [],
       };
 
-      const res = await fetch(`${API_URL}/comprobantes/registrar`, {
+      const res = await apiClient("/comprobantes/registrar", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),

@@ -1,22 +1,22 @@
-const API_URL = 'http://localhost:3000/api'
+import apiClient from './apiClient.js'
 
 export const proveedoresService = {
   getAll: async () => {
-    const res = await fetch(`${API_URL}/proveedores`)
+    const res = await apiClient('/proveedores')
     if (!res.ok) throw new Error('Error al obtener proveedores')
     const data = await res.json()
     return data.data
   },
 
   getById: async (id) => {
-    const res = await fetch(`${API_URL}/proveedores/${id}`)
+    const res = await apiClient(`/proveedores/${id}`)
     if (!res.ok) throw new Error('Proveedor no encontrado')
     const data = await res.json()
     return data.data
   },
 
   create: async (proveedor) => {
-    const res = await fetch(`${API_URL}/proveedores`, {
+    const res = await apiClient('/proveedores', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(proveedor)
@@ -27,7 +27,7 @@ export const proveedoresService = {
   },
 
   update: async (id, proveedor) => {
-    const res = await fetch(`${API_URL}/proveedores/${id}`, {
+    const res = await apiClient(`/proveedores/${id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(proveedor)
@@ -41,7 +41,7 @@ export const proveedoresService = {
 
 export const syncService = {
   sincronizarProveedores: async () => {
-    const res = await fetch(`${API_URL}/sync/proveedores`, {
+    const res = await apiClient('/sync/proveedores', {
       method: 'POST'
     })
     if (!res.ok) throw new Error('Error al sincronizar proveedores')

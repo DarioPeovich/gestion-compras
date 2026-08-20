@@ -1,4 +1,4 @@
-const API_URL = import.meta.env?.VITE_API_URL || 'http://localhost:3000/api'
+import apiClient from './apiClient.js'
 
 export const MOTIVOS_INDISPONIBILIDAD = {
   BACKEND_NO_DISPONIBLE: 'BACKEND_NO_DISPONIBLE',
@@ -12,7 +12,7 @@ export const verificarDisponibilidadCompras = async () => {
   let response
 
   try {
-    response = await fetch(`${API_URL}/status`)
+    response = await apiClient('/status')
   } catch {
     return {
       disponible: false,
@@ -59,7 +59,7 @@ export const verificarDisponibilidadGestionVentas = async () => {
   let response
 
   try {
-    response = await fetch(`${API_URL}/status/windev`)
+    response = await apiClient('/status/windev')
   } catch {
     return {
       disponible: false,
