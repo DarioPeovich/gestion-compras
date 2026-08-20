@@ -1,0 +1,234 @@
+import { createHash, randomBytes } from 'node:crypto'
+
+import argon2 from 'argon2'
+
+import prismaGlobal from '../config/prismaGlobal.js'
+
+export const DURACION_SESION_MS = 8 * 60 * 60 * 1000
+export const NOMBRE_COOKIE_SESION = 'ses_session'
+
+const LOGIN_SUPERVISOR = 'Supervisor'
+const ERROR_CREDENCIALES = 'Credenciales inválidas'
+const ERROR_NO_AUTENTICADO = 'No autenticado'
+const ERROR_ACCESO_DENEGADO = 'Acceso denegado'
+
+export class AuthError extends Error {
+  constructor(message, status = 400) {
+    super(message)
+    this.name = 'AuthError'
+    this.status = status
+  }
+}
+
+const normalizarLogin = (login) => String(login ?? '').trim()
+
+const buscarUsuarioPorLogin = (db, login, includeEmpresa = false) =>
+  db.sesUsuario.findFirst({
+    where: {
+      login: {
+        equals: normalizarLogin(login),
+        mode: 'insensitive',
+      },
+    },
+    ...(includeEmpresa
+      ? {
+          include: {
+            empresa: {
+              select: { id: true, activa: true },
+            },
+          },
+        }
+      : {}),
+  })
+
+const esSupervisorPendiente = (usuario) =>
+  usuario?.login === LOGIN_SUPERVISOR &&
+  usuario.activo === true &&
+  usuario.rol === 'ADMIN_SES' &&
+  usuario.empresaId === null &&
+  usuario.passwordHash === null
+
+export const hashTokenSesion = (token) =>
+  createHash('sha256').update(token, 'utf8').digest('hex')
+
+export const autenticarTokenSesion = async (
+  token,
+  { db = prismaGlobal, ahora = new Date() } = {},
+) => {
+  if (typeof token !== 'string' || !token) {
+    throw new AuthError(ERROR_NO_AUTENTICADO, 401)
+  }
+
+  const sesion = await db.sesSesion.findUnique({
+    where: { tokenHash: hashTokenSesion(token) },
+    include: {
+      usuario: {
+        include: {
+          empresa: { select: { id: true, activa: true } },
+        },
+      },
+    },
+  })
+
+  if (!sesion || sesion.revokedAt !== null || sesion.expiresAt <= ahora) {
+    throw new AuthError(ERROR_NO_AUTENTICADO, 401)
+  }
+
+  const usuario = sesion.usuario
+  if (!usuario) throw new AuthError(ERROR_NO_AUTENTICADO, 401)
+  if (usuario.activo !== true) throw new AuthError(ERROR_ACCESO_DENEGADO, 403)
+
+  const esAdminSes = usuario.rol === 'ADMIN_SES'
+  const esUsuarioEmpresarial =
+    usuario.rol === 'ADMIN_EMPRESA' || usuario.rol === 'USUARIO'
+
+  if (
+    sesion.empresaId !== usuario.empresaId ||
+    (esAdminSes && usuario.empresaId !== null) ||
+    (esUsuarioEmpresarial && usuario.empresaId === null) ||
+    (!esAdminSes && !esUsuarioEmpresarial)
+  ) {
+    throw new AuthError(ERROR_ACCESO_DENEGADO, 403)
+  }
+
+  if (
+    usuario.empresaId !== null &&
+    (usuario.empresa?.id !== usuario.empresaId || usuario.empresa.activa !== true)
+  ) {
+    throw new AuthError(ERROR_ACCESO_DENEGADO, 403)
+  }
+
+  return {
+    usuarioId: usuario.id,
+    login: usuario.login,
+    rol: usuario.rol,
+    empresaId: usuario.empresaId,
+  }
+}
+
+export const identificarInicioAcceso = async (
+  { login },
+  { db = prismaGlobal } = {},
+) => {
+  const loginNormalizado = normalizarLogin(login)
+  if (!loginNormalizado) throw new AuthError('El login es obligatorio')
+
+  const usuario = await buscarUsuarioPorLogin(db, loginNormalizado)
+
+  return { requiereActivacion: esSupervisorPendiente(usuario) }
+}
+
+export const activarSupervisor = async (
+  { login, password, passwordConfirmacion },
+  { db = prismaGlobal } = {},
+) => {
+  const loginNormalizado = normalizarLogin(login)
+  if (loginNormalizado !== LOGIN_SUPERVISOR) {
+    throw new AuthError('La activación inicial no está disponible', 409)
+  }
+  if (typeof password !== 'string' || password.length < 8) {
+    throw new AuthError('La contraseña debe contener al menos 8 caracteres')
+  }
+  if (password !== passwordConfirmacion) {
+    throw new AuthError('La contraseña y su confirmación no coinciden')
+  }
+
+  const usuario = await buscarUsuarioPorLogin(db, loginNormalizado)
+  if (!esSupervisorPendiente(usuario)) {
+    throw new AuthError('La activación inicial no está disponible', 409)
+  }
+
+  const passwordHash = await argon2.hash(password, { type: argon2.argon2id })
+  const actualizacion = await db.sesUsuario.updateMany({
+    where: {
+      id: usuario.id,
+      login: LOGIN_SUPERVISOR,
+      activo: true,
+      rol: 'ADMIN_SES',
+      empresaId: null,
+      passwordHash: null,
+    },
+    data: { passwordHash },
+  })
+
+  if (actualizacion.count !== 1) {
+    throw new AuthError('La activación inicial no está disponible', 409)
+  }
+
+  return { activado: true }
+}
+
+export const iniciarSesion = async (
+  { login, password },
+  { db = prismaGlobal, ahora = new Date() } = {},
+) => {
+  const loginNormalizado = normalizarLogin(login)
+  if (!loginNormalizado || typeof password !== 'string' || !password) {
+    throw new AuthError(ERROR_CREDENCIALES, 401)
+  }
+
+  const usuario = await buscarUsuarioPorLogin(db, loginNormalizado, true)
+  const credencialesUtilizables =
+    usuario?.activo === true && typeof usuario.passwordHash === 'string'
+
+  let passwordValida = false
+  if (credencialesUtilizables) {
+    try {
+      passwordValida = await argon2.verify(usuario.passwordHash, password)
+    } catch {
+      passwordValida = false
+    }
+  }
+
+  const empresaValida =
+    Boolean(usuario) &&
+    (usuario.empresaId === null ||
+      (usuario.empresa?.id === usuario.empresaId && usuario.empresa.activa === true))
+
+  if (!credencialesUtilizables || !passwordValida || !empresaValida) {
+    throw new AuthError(ERROR_CREDENCIALES, 401)
+  }
+
+  const token = randomBytes(32).toString('base64url')
+  const tokenHash = hashTokenSesion(token)
+  const expiresAt = new Date(ahora.getTime() + DURACION_SESION_MS)
+
+  await db.sesSesion.create({
+    data: {
+      tokenHash,
+      usuarioId: usuario.id,
+      empresaId: usuario.empresaId,
+      createdAt: ahora,
+      expiresAt,
+      revokedAt: null,
+    },
+  })
+
+  return {
+    token,
+    expiresAt,
+    usuario: {
+      id: usuario.id,
+      login: usuario.login,
+      rol: usuario.rol,
+      empresaId: usuario.empresaId,
+    },
+  }
+}
+
+export const revocarSesion = async (
+  token,
+  { db = prismaGlobal, ahora = new Date() } = {},
+) => {
+  if (typeof token !== 'string' || !token) return { revocada: false }
+
+  const resultado = await db.sesSesion.updateMany({
+    where: {
+      tokenHash: hashTokenSesion(token),
+      revokedAt: null,
+    },
+    data: { revokedAt: ahora },
+  })
+
+  return { revocada: resultado.count > 0 }
+}

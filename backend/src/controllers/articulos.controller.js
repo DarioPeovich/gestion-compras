@@ -1,11 +1,33 @@
-import prisma from '../config/prisma.js'
+const construirUrlArticulos = (windevApiUrl, segmentos) => {
+  if (typeof windevApiUrl !== 'string' || windevApiUrl.trim() === '') {
+    throw new Error('windevApiUrl empresarial no está configurada')
+  }
 
-const WINDEV_API = 'http://localhost/apicompras'
+  let url
+  try {
+    url = new URL(windevApiUrl)
+  } catch {
+    throw new Error('windevApiUrl empresarial no tiene un formato válido')
+  }
+
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error('windevApiUrl empresarial debe utilizar HTTP o HTTPS')
+  }
+
+  const rutaBase = url.pathname.replace(/\/+$/, '')
+  const rutaArticulos = segmentos.map((segmento) => encodeURIComponent(segmento)).join('/')
+  url.pathname = `${rutaBase}/apicompras/articulos/${rutaArticulos}`
+  return url.toString()
+}
 
 export const buscarPorCodigoProveedor = async (req, res, next) => {
   try {
     const { proveedorId, codigo } = req.params
-    const url = `${WINDEV_API}/articulos/por-proveedor/${proveedorId}/${encodeURIComponent(codigo)}`
+    const url = construirUrlArticulos(req.contextoEmpresa.windevApiUrl, [
+      'por-proveedor',
+      proveedorId,
+      codigo,
+    ])
 
     const response = await fetch(url)
     if (!response.ok) throw new Error('Error al llamar a WinDev API')
@@ -20,14 +42,18 @@ export const buscarPorCodigoProveedor = async (req, res, next) => {
 export const buscarPorCodigoBarras = async (req, res, next) => {
   try {
     const { proveedorId, codBarras } = req.params
-    const proveedor = await prisma.compras_proveedores.findUnique({
+    const proveedor = await req.prismaEmpresa.compras_proveedores.findUnique({
       where: { id: Number(proveedorId) },
       select: { hfsql_proveedores_id: true },
     })
     if (!proveedor?.hfsql_proveedores_id) {
       throw new Error('El proveedor no tiene un ID HFSQL asociado')
     }
-    const url = `${WINDEV_API}/articulos/por-codigo-barras/${proveedor.hfsql_proveedores_id}/${encodeURIComponent(codBarras)}`
+    const url = construirUrlArticulos(req.contextoEmpresa.windevApiUrl, [
+      'por-codigo-barras',
+      proveedor.hfsql_proveedores_id,
+      codBarras,
+    ])
 
     const response = await fetch(url)
     if (!response.ok) throw new Error('Error al llamar a WinDev API')
@@ -55,7 +81,7 @@ export const buscarPorCodigoSes = async (req, res, next) => {
       })
     }
 
-    const proveedor = await prisma.compras_proveedores.findUnique({
+    const proveedor = await req.prismaEmpresa.compras_proveedores.findUnique({
       where: { id: proveedorLocalId },
       select: { hfsql_proveedores_id: true },
     })
@@ -74,7 +100,11 @@ export const buscarPorCodigoSes = async (req, res, next) => {
       })
     }
 
-    const url = `${WINDEV_API}/articulos/por-codigo-ses/${encodeURIComponent(proveedorHfsqlId)}/${encodeURIComponent(articuloSesId)}`
+    const url = construirUrlArticulos(req.contextoEmpresa.windevApiUrl, [
+      'por-codigo-ses',
+      proveedorHfsqlId,
+      articuloSesId,
+    ])
     const response = await fetch(url)
     if (!response.ok) throw new Error('Error al llamar a WinDev API')
 
@@ -96,7 +126,11 @@ export const buscarPorDescripcion = async (req, res, next) => {
   try {
     const { proveedorId } = req.params
     const { texto } = req.query
-    const url = `${WINDEV_API}/articulos/por-descripcion/${proveedorId}/${encodeURIComponent(texto)}`
+    const url = construirUrlArticulos(req.contextoEmpresa.windevApiUrl, [
+      'por-descripcion',
+      proveedorId,
+      texto,
+    ])
     const response = await fetch(url)
     if (!response.ok) throw new Error('Error al llamar a WinDev API')
     const data = await response.json()
@@ -105,25 +139,14 @@ export const buscarPorDescripcion = async (req, res, next) => {
     next(error)
   }
 }
-/* export const buscarPorDescripcion = async (req, res, next) => {
-  try {
-    const { proveedorId, texto } = req.params
-    const url = `${WINDEV_API}/articulos/por-descripcion/${proveedorId}/${encodeURIComponent(texto)}`
-
-    const response = await fetch(url)
-    if (!response.ok) throw new Error('Error al llamar a WinDev API')
-
-    const data = await response.json()
-    res.json({ ok: true, data })
-  } catch (error) {
-    next(error)
-  }
-} */
-
 export const buscarPorId = async (req, res, next) => {
     try {
       const { proveedorId, articuloId } = req.params
-      const url = `${WINDEV_API}/articulos/por-id/${proveedorId}/${articuloId}`
+      const url = construirUrlArticulos(req.contextoEmpresa.windevApiUrl, [
+        'por-id',
+        proveedorId,
+        articuloId,
+      ])
       const response = await fetch(url)
       if (!response.ok) throw new Error('Error al llamar a WinDev API')
       const data = await response.json()

@@ -1,0 +1,645 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import test from 'node:test'
+
+import {
+  getTiposComprobante,
+  reconciliarPendientes,
+  registrarComprobante,
+  verificarDuplicado,
+} from '../src/controllers/comprobantes.controller.js'
+import {
+  desconectarPrismasEmpresa,
+  obtenerPrismaEmpresa,
+} from '../src/config/prismaEmpresaManager.js'
+
+const URL_A = 'http://comprobantes-a.test'
+const URL_B = 'https://comprobantes-b.test/instalacion'
+
+const TIPO_FISCAL = {
+  id: 1,
+  descrip_abrev: 'FacCmp_A',
+  cbte_fiscal: true,
+  factor: 1,
+  hfsql_comprobante_tipo_id: 31,
+}
+
+const TIPO_ND_INTERNA = {
+  id: 11,
+  descrip_abrev: 'NDInt_Cmp',
+  cbte_fiscal: false,
+  factor: 1,
+  hfsql_comprobante_tipo_id: 51,
+}
+
+const TIPO_NC_INTERNA = {
+  id: 12,
+  descrip_abrev: 'NCInt_Cmp',
+  cbte_fiscal: false,
+  factor: -1,
+  hfsql_comprobante_tipo_id: 52,
+}
+
+const bodyIntegrado = (cambios = {}) => ({
+  comprobante_tipo_id: 1,
+  proveedor_id: 10,
+  punto_venta: 1,
+  numero_comprobante: 100,
+  fecha: '2026-08-18',
+  fecha_vto: null,
+  subtotal: 20,
+  total: 24.2,
+  observaciones: 'Prueba multiempresa',
+  usuario_id: 3,
+  usuario_nombre: 'Operador',
+  actualizar_stock: true,
+  deposito_id: 2,
+  modo_ingreso: 'detallado',
+  periodo_fiscal: '08/2026',
+  items: [{
+    hfsql_articulos_id: 500,
+    articulo_codigo: 'ART-500',
+    articulo_descrip: 'Artículo 500',
+    cantidad: 2,
+    precio_costo: 10,
+    importe_linea: 20,
+    alicuota_iva: 21,
+    iva_tipo_id: 1,
+    importe_iva: 4.2,
+    es_combustible: false,
+    icl_unit: 0,
+    idc_unit: 0,
+    imp_interno_monto: 0,
+    importe_icl: 0,
+    importe_idc: 0,
+    importe_imp_interno: 0,
+    actualizar_costo: true,
+  }],
+  percepciones: [],
+  remitos_ids: [],
+  windevApiUrl: URL_B,
+  postgresDatabase: 'BD_INYECTADA',
+  empresaId: 'empresa-inyectada',
+  ...cambios,
+})
+
+const crearDb = ({
+  nombre,
+  tipo = TIPO_FISCAL,
+  duplicado = null,
+  pendientes = [],
+  ultimoNumero = 0,
+} = {}) => {
+  const eventos = []
+  const comprobanteBase = {
+    id: nombre === 'BD_A' ? 101 : 202,
+    proveedor_id: 10,
+    comprobante_tipo_id: tipo.id,
+    punto_venta: 1,
+    numero_comprobante: 100,
+    total: 24.2,
+    saldo: 24.2,
+    estado: 'CONFIRMADO',
+    operacion_id: null,
+    estado_integracion: 'NO_REQUIERE',
+  }
+  const tx = {
+    $queryRaw: async (fragmentos) => {
+      const sql = fragmentos.join('?')
+      eventos.push(['numeracionSql', sql])
+      const numero = /UPDATE public\.compras_formularios/.test(sql)
+        ? ultimoNumero + 1
+        : ultimoNumero
+      return [{
+        id: BigInt(tipo.id),
+        puesto_emision_id: null,
+        comprobante_tipo_id: tipo.id,
+        prefijo_nro: tipo.id === 11 ? 1 : 2,
+        ultimo_numero: BigInt(numero),
+      }]
+    },
+    compras_comprobantes: {
+      create: async ({ data }) => {
+        eventos.push(['crearCabecera', data])
+        return { ...comprobanteBase, ...data }
+      },
+      update: async (args) => {
+        eventos.push(['actualizarComprobanteTx', args])
+        return { ...comprobanteBase, ...args.data }
+      },
+      delete: async (args) => eventos.push(['eliminarComprobante', args]),
+    },
+    compras_comprobantes_detalle: {
+      createMany: async (args) => eventos.push(['crearDetalle', args]),
+    },
+    compras_comprobantes_iva_detalle: {
+      createMany: async (args) => eventos.push(['crearIva', args]),
+    },
+    compras_comprobantes_tributos_detalle: {
+      createMany: async (args) => eventos.push(['crearTributos', args]),
+    },
+    compras_remitos_asociados: {
+      createMany: async (args) => eventos.push(['asociarRemitos', args]),
+    },
+    compras_cc_movimientos: {
+      findFirst: async (args) => {
+        eventos.push(['buscarUltimoMovimiento', args])
+        return { saldo_acumulado: 50 }
+      },
+      create: async (args) => eventos.push(['crearMovimiento', args]),
+      deleteMany: async (args) => eventos.push(['eliminarMovimientos', args]),
+    },
+  }
+
+  return {
+    nombre,
+    eventos,
+    compras_comprobantes_tipo: {
+      findMany: async (args) => {
+        eventos.push(['listarTipos', args])
+        return [tipo]
+      },
+      findUnique: async (args) => {
+        eventos.push(['buscarTipo', args])
+        return tipo
+      },
+    },
+    compras_comprobantes: {
+      findFirst: async (args) => {
+        eventos.push(['buscarDuplicado', args])
+        return duplicado
+      },
+      findMany: async (args) => {
+        eventos.push(['buscarPendientes', args])
+        return pendientes
+      },
+      update: async (args) => eventos.push(['actualizarComprobante', args]),
+    },
+    compras_proveedores: {
+      findUnique: async (args) => {
+        eventos.push(['buscarProveedor', args])
+        return { hfsql_proveedores_id: nombre === 'BD_A' ? 7001 : 8002 }
+      },
+    },
+    $transaction: async (callback, opciones) => {
+      eventos.push(['transaccion', { nombre, opciones }])
+      return callback(tx)
+    },
+  }
+}
+
+const crearRes = () => ({
+  statusCode: 200,
+  body: undefined,
+  status(codigo) {
+    this.statusCode = codigo
+    return this
+  },
+  json(body) {
+    this.body = body
+    return this
+  },
+})
+
+const ejecutarController = async (controller, opciones) => {
+  const {
+    db,
+    body = {},
+    query = {},
+    params = {},
+    fetchImpl = async () => { throw new Error('WinDev no esperado') },
+  } = opciones
+  const windevApiUrl = Object.hasOwn(opciones, 'windevApiUrl')
+    ? opciones.windevApiUrl
+    : URL_A
+  const fetchAnterior = globalThis.fetch
+  const urls = []
+  globalThis.fetch = async (url, options) => {
+    urls.push({ url: String(url), options })
+    return fetchImpl(url, options)
+  }
+  const req = {
+    prismaEmpresa: db,
+    contextoEmpresa: {
+      empresaId: `empresa-${db.nombre}`,
+      postgresDatabase: db.nombre,
+      windevApiUrl,
+    },
+    body,
+    query,
+    params,
+  }
+  const res = crearRes()
+  let error
+
+  try {
+    await controller(req, res, (valor) => { error = valor })
+  } finally {
+    globalThis.fetch = fetchAnterior
+  }
+  return { req, res, error, urls }
+}
+
+const respuestaWinDev = (body, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+
+test('todas las rutas usan la cadena multiempresa completa', async () => {
+  const rutas = await readFile(
+    new URL('../src/routes/comprobantes.routes.js', import.meta.url),
+    'utf8',
+  )
+  assert.match(
+    rutas,
+    /router\.use\(autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa\)/,
+  )
+  assert.ok(rutas.indexOf('router.use(') < rutas.indexOf('router.get('))
+})
+
+test('controlador no usa Prisma monobase, env ni localhost', async () => {
+  const controlador = await readFile(
+    new URL('../src/controllers/comprobantes.controller.js', import.meta.url),
+    'utf8',
+  )
+  assert.doesNotMatch(controlador, /config\/prisma\.js/)
+  assert.doesNotMatch(controlador, /process\.env\.WINDEV_API_URL/)
+  assert.doesNotMatch(controlador, /COMPRAS_PUESTO_EMISION_ID/)
+  assert.doesNotMatch(controlador, /localhost/)
+  assert.match(controlador, /req\.prismaEmpresa/)
+  assert.match(controlador, /req\.contextoEmpresa\.windevApiUrl/)
+})
+
+test('ND y NC internas usan formularios generales independientes y conservan contrato', async () => {
+  const casos = [
+    [TIPO_ND_INTERNA, 40, 1, 41],
+    [TIPO_NC_INTERNA, 8, 2, 9],
+  ]
+
+  for (const [tipo, ultimoNumero, puntoVenta, numeroComprobante] of casos) {
+    const db = crearDb({
+      nombre: `BD_${tipo.descrip_abrev}`,
+      tipo,
+      ultimoNumero,
+    })
+    const resultado = await ejecutarController(registrarComprobante, {
+      db,
+      windevApiUrl: undefined,
+      body: bodyIntegrado({
+        comprobante_tipo_id: tipo.id,
+        punto_venta: null,
+        numero_comprobante: null,
+        subtotal: 100,
+        total: 100,
+        observaciones: 'Ajuste administrativo',
+        actualizar_stock: false,
+        deposito_id: null,
+        modo_ingreso: 'simplificado',
+        periodo_fiscal: null,
+        items: [],
+      }),
+    })
+
+    assert.equal(resultado.res.statusCode, 201)
+    assert.equal(resultado.res.body.estadoIntegracion, 'NO_REQUIERE')
+    assert.equal(resultado.res.body.puntoVenta, puntoVenta)
+    assert.equal(resultado.res.body.numeroComprobante, numeroComprobante)
+    assert.equal(
+      resultado.res.body.numeroFormateado,
+      `${String(puntoVenta).padStart(4, '0')}-${String(numeroComprobante).padStart(8, '0')}`,
+    )
+    assert.equal(resultado.urls.length, 0)
+    const consultas = db.eventos
+      .filter(([evento]) => evento === 'numeracionSql')
+      .map(([, sql]) => sql)
+    assert.match(consultas[0], /puesto_emision_id IS NULL/)
+    assert.match(consultas[0], /FOR UPDATE/)
+    assert.match(consultas[1], /ultimo_numero = ultimo_numero \+ 1/)
+    const cabecera = db.eventos.find(([evento]) => evento === 'crearCabecera')[1]
+    assert.equal(cabecera.punto_venta, puntoVenta)
+    assert.equal(cabecera.numero_comprobante, numeroComprobante)
+    assert.equal(cabecera.operacion_id, null)
+  }
+})
+
+test('tipos y duplicados consultan exclusivamente la DB empresarial', async () => {
+  const db = crearDb({ nombre: 'BD_A', duplicado: { id: 77 } })
+  const tipos = await ejecutarController(getTiposComprobante, { db })
+  const duplicado = await ejecutarController(verificarDuplicado, {
+    db,
+    query: {
+      proveedor_id: '10',
+      punto_venta: '1',
+      numero_comprobante: '100',
+      comprobante_tipo_id: '1',
+      postgresDatabase: 'BD_B',
+      windevApiUrl: URL_B,
+    },
+  })
+
+  assert.deepEqual(tipos.res.body, { ok: true, data: [TIPO_FISCAL] })
+  assert.deepEqual(duplicado.res.body, {
+    ok: true,
+    duplicado: true,
+    comprobante_id: 77,
+  })
+  assert.ok(db.eventos.some(([tipo]) => tipo === 'listarTipos'))
+  assert.ok(db.eventos.some(([tipo]) => tipo === 'buscarDuplicado'))
+})
+
+test('Empresa A persiste cabecera/detalles/CC e integra sólo con WinDev A', async () => {
+  const db = crearDb({ nombre: 'BD_A' })
+  const resultado = await ejecutarController(registrarComprobante, {
+    db,
+    windevApiUrl: URL_A,
+    body: bodyIntegrado(),
+    query: { windevApiUrl: URL_B, postgresDatabase: 'BD_B' },
+    params: { empresaId: 'empresa-b' },
+    fetchImpl: async () => respuestaWinDev({
+      ok: true,
+      estado: 'APLICADA',
+      stockMovId: 50,
+    }),
+  })
+
+  assert.equal(resultado.res.statusCode, 201)
+  assert.equal(resultado.res.body.estadoIntegracion, 'APLICADA')
+  assert.equal(resultado.urls.length, 1)
+  assert.equal(
+    resultado.urls[0].url,
+    `${URL_A}/apicompras/comprobantes/actualizar-articulos-stock`,
+  )
+  const cabecera = db.eventos.find(([tipo]) => tipo === 'crearCabecera')[1]
+  const payload = JSON.parse(resultado.urls[0].options.body)
+  assert.equal(payload.operacionID, cabecera.operacion_id)
+  assert.equal(payload.items[0].proveedoresID, 7001)
+  assert.equal(payload.items[0].actualizarCosto, true)
+  assert.equal(payload.actualizarStock, true)
+  assert.ok(db.eventos.some(([tipo]) => tipo === 'crearDetalle'))
+  assert.ok(db.eventos.some(([tipo]) => tipo === 'crearIva'))
+  assert.ok(db.eventos.some(([tipo]) => tipo === 'crearMovimiento'))
+  assert.ok(db.eventos.some(([tipo]) => tipo === 'actualizarComprobanteTx'))
+  const transaccion = db.eventos.find(([tipo]) => tipo === 'transaccion')[1]
+  assert.equal(transaccion.nombre, 'BD_A')
+  assert.equal(transaccion.opciones.timeout, 40000)
+})
+
+test('Empresa B alinea Prisma B, proveedor B, operacionID B y WinDev B', async () => {
+  const db = crearDb({ nombre: 'BD_B' })
+  const resultado = await ejecutarController(registrarComprobante, {
+    db,
+    windevApiUrl: URL_B,
+    body: bodyIntegrado({ numero_comprobante: 200 }),
+    fetchImpl: async () => respuestaWinDev({ ok: true, estado: 'APLICADA' }),
+  })
+  const payload = JSON.parse(resultado.urls[0].options.body)
+
+  assert.equal(
+    resultado.urls[0].url,
+    `${URL_B}/apicompras/comprobantes/actualizar-articulos-stock`,
+  )
+  assert.equal(payload.items[0].proveedoresID, 8002)
+  assert.equal(payload.entidadID, 202)
+  assert.equal(
+    payload.operacionID,
+    db.eventos.find(([tipo]) => tipo === 'crearCabecera')[1].operacion_id,
+  )
+})
+
+test('POST no definitivo confirma por GET con la misma URL y operacionID', async () => {
+  const db = crearDb({ nombre: 'BD_A' })
+  let operacionId
+  const resultado = await ejecutarController(registrarComprobante, {
+    db,
+    windevApiUrl: URL_A,
+    body: bodyIntegrado(),
+    fetchImpl: async (url, options) => {
+      if (options.method === 'POST') {
+        operacionId = JSON.parse(options.body).operacionID
+        return respuestaWinDev({ ok: true, estado: 'RECIBIDA', operacionID: operacionId })
+      }
+      return respuestaWinDev({ ok: true, estado: 'APLICADA', operacionID: operacionId })
+    },
+  })
+
+  assert.equal(resultado.res.statusCode, 201)
+  assert.equal(resultado.urls.length, 2)
+  assert.equal(
+    resultado.urls[1].url,
+    `${URL_A}/apicompras/operaciones/${operacionId}`,
+  )
+})
+
+test('ERROR de WinDev conserva 502 y rollback lógico de la transacción', async () => {
+  const db = crearDb({ nombre: 'BD_A' })
+  const resultado = await ejecutarController(registrarComprobante, {
+    db,
+    windevApiUrl: URL_A,
+    body: bodyIntegrado(),
+    fetchImpl: async () => respuestaWinDev({
+      ok: false,
+      estado: 'ERROR',
+      error: 'Operación rechazada',
+    }, 422),
+  })
+
+  assert.equal(resultado.res.statusCode, 502)
+  assert.equal(resultado.res.body.estadoIntegracion, 'ERROR')
+  assert.equal(resultado.res.body.detalle, 'Operación rechazada')
+  assert.match(resultado.res.body.operacionID, /^[0-9a-f-]{36}$/)
+})
+
+test('operación no confirmable conserva comprobante PENDIENTE y respuesta 202', async () => {
+  const db = crearDb({ nombre: 'BD_A' })
+  const setTimeoutAnterior = globalThis.setTimeout
+  globalThis.setTimeout = (callback) => {
+    callback()
+    return 1
+  }
+
+  try {
+    const resultado = await ejecutarController(registrarComprobante, {
+      db,
+      windevApiUrl: URL_A,
+      body: bodyIntegrado(),
+      fetchImpl: async () => { throw new TypeError('ECONNREFUSED') },
+    })
+    assert.equal(resultado.res.statusCode, 202)
+    assert.equal(resultado.res.body.estadoIntegracion, 'PENDIENTE')
+    assert.equal(resultado.res.body.registrado, true)
+    assert.equal(resultado.urls.length, 6)
+    assert.equal(db.eventos.some(([tipo]) => tipo === 'actualizarComprobanteTx'), false)
+  } finally {
+    globalThis.setTimeout = setTimeoutAnterior
+  }
+})
+
+test('sin stock ni costo no llama WinDev y conserva NO_REQUIERE', async () => {
+  const db = crearDb({ nombre: 'BD_A' })
+  const resultado = await ejecutarController(registrarComprobante, {
+    db,
+    windevApiUrl: undefined,
+    body: bodyIntegrado({
+      actualizar_stock: false,
+      deposito_id: null,
+      items: bodyIntegrado().items.map((item) => ({ ...item, actualizar_costo: false })),
+    }),
+  })
+
+  assert.equal(resultado.res.statusCode, 201)
+  assert.equal(resultado.res.body.estadoIntegracion, 'NO_REQUIERE')
+  assert.equal(resultado.urls.length, 0)
+  assert.equal(db.eventos.find(([tipo]) => tipo === 'crearCabecera')[1].operacion_id, null)
+})
+
+test('URL empresarial faltante o inválida devuelve el mismo error 502 sin fallback', async () => {
+  const anterior = process.env.WINDEV_API_URL
+  process.env.WINDEV_API_URL = 'http://entorno-no-permitido.test'
+  try {
+    for (const [indice, windevApiUrl] of [undefined, '', 'ftp://empresa.test', 'no-es-url'].entries()) {
+      const db = crearDb({ nombre: `BD_INVALIDA_${indice}` })
+      const resultado = await ejecutarController(registrarComprobante, {
+        db,
+        windevApiUrl,
+        body: bodyIntegrado(),
+      })
+      assert.equal(resultado.res.statusCode, 502)
+      assert.equal(resultado.res.body.detalle, 'La API WinDev no está configurada')
+      assert.equal(resultado.urls.length, 0)
+      assert.equal(db.eventos.some(([tipo]) => tipo === 'transaccion'), false)
+    }
+  } finally {
+    if (anterior === undefined) delete process.env.WINDEV_API_URL
+    else process.env.WINDEV_API_URL = anterior
+  }
+})
+
+test('reconciliación usa DB y WinDev empresariales y marca APLICADA', async () => {
+  const pendiente = {
+    id: 90,
+    punto_venta: 1,
+    numero_comprobante: 100,
+    fecha: new Date('2026-08-18'),
+    total: 24.2,
+    operacion_id: '11111111-1111-4111-8111-111111111111',
+    compras_proveedores: { razon_social: 'Proveedor A' },
+    compras_comprobantes_tipo: { descrip_abrev: 'FacCmp_A' },
+  }
+  const db = crearDb({ nombre: 'BD_A', pendientes: [pendiente] })
+  const resultado = await ejecutarController(reconciliarPendientes, {
+    db,
+    windevApiUrl: URL_A,
+    fetchImpl: async () => respuestaWinDev({
+      ok: true,
+      estado: 'APLICADA',
+      operacionID: pendiente.operacion_id,
+      stockMovId: 10,
+    }),
+  })
+
+  assert.equal(resultado.urls[0].url, `${URL_A}/apicompras/operaciones/${pendiente.operacion_id}`)
+  assert.deepEqual(resultado.res.body.resueltos, [{ id: 90, estado: 'APLICADA' }])
+  assert.ok(db.eventos.some(([tipo]) => tipo === 'actualizarComprobante'))
+})
+
+test('reconciliación ERROR elimina comprobante y movimiento en la DB empresarial', async () => {
+  const pendiente = {
+    id: 91,
+    punto_venta: 1,
+    numero_comprobante: 101,
+    fecha: new Date('2026-08-18'),
+    total: 10,
+    operacion_id: '22222222-2222-4222-8222-222222222222',
+    compras_proveedores: { razon_social: 'Proveedor A' },
+    compras_comprobantes_tipo: { descrip_abrev: 'FacCmp_A' },
+  }
+  const db = crearDb({ nombre: 'BD_A', pendientes: [pendiente] })
+  const resultado = await ejecutarController(reconciliarPendientes, {
+    db,
+    windevApiUrl: URL_A,
+    fetchImpl: async () => respuestaWinDev({
+      ok: false,
+      estado: 'ERROR',
+      operacionID: pendiente.operacion_id,
+      error: 'Rechazada',
+    }),
+  })
+
+  assert.deepEqual(resultado.res.body.resueltos, [{
+    id: 91,
+    estado: 'ERROR',
+    eliminado: true,
+  }])
+  assert.ok(db.eventos.some(([tipo]) => tipo === 'eliminarMovimientos'))
+  assert.ok(db.eventos.some(([tipo]) => tipo === 'eliminarComprobante'))
+})
+
+test('aislamiento PostgreSQL real revierte cabecera, detalle y movimiento CC', async () => {
+  const prismaDescartable = obtenerPrismaEmpresa('ses_compras_baseline_test')
+  const prismaCompras = obtenerPrismaEmpresa('compras_dev')
+  const antesDescartable = await prismaDescartable.compras_comprobantes.count()
+  const antesCompras = await prismaCompras.compras_comprobantes.count()
+  const tipo = await prismaDescartable.compras_comprobantes_tipo.findFirst({
+    where: { cbte_fiscal: true },
+  })
+  assert.ok(tipo)
+  const MARCA = 'ROLLBACK_AISLAMIENTO_COMPROBANTES'
+
+  await assert.rejects(
+    prismaDescartable.$transaction(async (tx) => {
+      const proveedor = await tx.compras_proveedores.create({
+        data: {
+          hfsql_proveedores_id: -2147482998,
+          razon_social: 'PROVEEDOR TRANSITORIO COMPROBANTE',
+        },
+      })
+      const comprobante = await tx.compras_comprobantes.create({
+        data: {
+          proveedor_id: proveedor.id,
+          comprobante_tipo_id: tipo.id,
+          punto_venta: 9998,
+          numero_comprobante: 2147479999,
+          fecha: new Date('2026-08-18'),
+          subtotal: 10,
+          total: 12.1,
+          saldo: 12.1,
+          usuario_id: 1,
+          operacion_id: null,
+          estado_integracion: 'NO_REQUIERE',
+        },
+      })
+      await tx.compras_comprobantes_detalle.create({
+        data: {
+          comprobante_id: comprobante.id,
+          hfsql_articulos_id: 1,
+          articulo_descrip: 'TRANSITORIO',
+          cantidad: 1,
+          precio_costo: 10,
+          importe_linea: 10,
+        },
+      })
+      await tx.compras_cc_movimientos.create({
+        data: {
+          proveedor_id: proveedor.id,
+          comprobante_id: comprobante.id,
+          fecha: new Date('2026-08-18'),
+          debito: 12.1,
+          credito: 0,
+          saldo_acumulado: 12.1,
+        },
+      })
+      assert.equal(await tx.compras_comprobantes.count(), antesDescartable + 1)
+      assert.equal(await prismaCompras.compras_comprobantes.count(), antesCompras)
+      throw new Error(MARCA)
+    }),
+    new RegExp(MARCA),
+  )
+
+  assert.equal(await prismaDescartable.compras_comprobantes.count(), antesDescartable)
+  assert.equal(await prismaCompras.compras_comprobantes.count(), antesCompras)
+})
+
+test.after(async () => {
+  await desconectarPrismasEmpresa()
+})

@@ -5,51 +5,9 @@ import prisma from '../src/config/prisma.js'
 import {
   NumeracionInternaError,
   ValidacionNotaInternaError,
-  obtenerPuestoEmisionConfigurado,
   obtenerSiguienteNumeracionInterna,
   validarDatosNotaInterna,
 } from '../src/services/numeracionInternaService.js'
-
-test('valida el puesto de emisión configurado', () => {
-  const valorAnterior = process.env.COMPRAS_PUESTO_EMISION_ID
-  process.env.COMPRAS_PUESTO_EMISION_ID = '1'
-
-  try {
-    assert.equal(obtenerPuestoEmisionConfigurado(), 1)
-  } finally {
-    if (valorAnterior === undefined) delete process.env.COMPRAS_PUESTO_EMISION_ID
-    else process.env.COMPRAS_PUESTO_EMISION_ID = valorAnterior
-  }
-})
-
-test('rechaza una configuración de puesto inválida', () => {
-  const valorAnterior = process.env.COMPRAS_PUESTO_EMISION_ID
-  process.env.COMPRAS_PUESTO_EMISION_ID = 'abc'
-
-  try {
-    assert.throws(
-      () => obtenerPuestoEmisionConfigurado(),
-      (error) => error instanceof NumeracionInternaError && error.statusCode === 500
-    )
-  } finally {
-    if (valorAnterior === undefined) delete process.env.COMPRAS_PUESTO_EMISION_ID
-    else process.env.COMPRAS_PUESTO_EMISION_ID = valorAnterior
-  }
-})
-
-test('rechaza una configuración de puesto ausente', () => {
-  const valorAnterior = process.env.COMPRAS_PUESTO_EMISION_ID
-  delete process.env.COMPRAS_PUESTO_EMISION_ID
-
-  try {
-    assert.throws(
-      () => obtenerPuestoEmisionConfigurado(),
-      (error) => error instanceof NumeracionInternaError && error.statusCode === 500
-    )
-  } finally {
-    if (valorAnterior !== undefined) process.env.COMPRAS_PUESTO_EMISION_ID = valorAnterior
-  }
-})
 
 const datosValidos = {
   proveedorId: 1,
@@ -97,6 +55,36 @@ test('normaliza el motivo válido sin alterar el total', () => {
     validarDatosNotaInterna({ ...datosValidos, motivo: '  Ajuste interno  ' }),
     { motivo: 'Ajuste interno', total: 100 }
   )
+})
+
+test('bloquea e incrementa el formulario general preservando puesto null', async () => {
+  const respuestas = [
+    [{ id: 6n, puesto_emision_id: null, comprobante_tipo_id: 11, prefijo_nro: 1, ultimo_numero: 25n }],
+    [{ id: 6n, puesto_emision_id: null, comprobante_tipo_id: 11, prefijo_nro: 1, ultimo_numero: 26n }],
+  ]
+  const consultas = []
+  const tx = {
+    $queryRaw: async (fragmentos, ...valores) => {
+      consultas.push({ sql: fragmentos.join('?'), valores })
+      return respuestas.shift()
+    },
+  }
+
+  const resultado = await obtenerSiguienteNumeracionInterna(tx, {
+    puestoEmisionId: null,
+    comprobanteTipoId: 11,
+  })
+
+  assert.deepEqual(resultado, {
+    formularioId: 6,
+    puestoEmisionId: null,
+    comprobanteTipoId: 11,
+    prefijoNro: 1,
+    numero: 26,
+  })
+  assert.match(consultas[0].sql, /puesto_emision_id IS NULL/)
+  assert.match(consultas[0].sql, /FOR UPDATE/)
+  assert.match(consultas[1].sql, /ultimo_numero = ultimo_numero \+ 1/)
 })
 
 test('bloquea e incrementa el formulario antes de devolver la numeración', async () => {

@@ -35,11 +35,13 @@ export const getStatus = async (req, res) => {
 }
 
 export const getStatusWinDev = async (req, res) => {
-  const status = await consultarStatusWinDev(process.env.WINDEV_API_URL)
+  const status = await consultarStatusWinDev(req.contextoEmpresa.windevApiUrl)
 
   if (status.disponible) return res.json(status.resultado)
   if (status.respuestaValida) return res.status(503).json(status.resultado)
 
-  console.error('[status/windev] Gestión Ventas no disponible:', status.error)
+  console.error(
+    `[status/windev] API no verificable para ${req.contextoEmpresa.postgresDatabase}`,
+  )
   return res.status(503).json(STATUS_WINDEV_NO_VERIFICADO)
 }

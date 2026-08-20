@@ -58,31 +58,27 @@ export const validarDatosNotaInterna = ({ proveedorId, fecha, motivo, total, ite
   }
 }
 
-export const obtenerPuestoEmisionConfigurado = () => {
-  const puestoEmisionId = Number(process.env.COMPRAS_PUESTO_EMISION_ID)
-
-  if (!Number.isInteger(puestoEmisionId) || puestoEmisionId <= 0) {
-    throw new NumeracionInternaError(
-      'COMPRAS_PUESTO_EMISION_ID debe estar configurado como un entero positivo',
-      500
-    )
-  }
-
-  return puestoEmisionId
-}
-
 export const obtenerSiguienteNumeracionInterna = async (
   tx,
   { puestoEmisionId, comprobanteTipoId }
 ) => {
-  const formularios = await tx.$queryRaw`
-    SELECT id, puesto_emision_id, comprobante_tipo_id, prefijo_nro, ultimo_numero
-    FROM public.compras_formularios
-    WHERE puesto_emision_id = ${puestoEmisionId}
-      AND comprobante_tipo_id = ${comprobanteTipoId}
-      AND activo = TRUE
-    FOR UPDATE
-  `
+  const formularios = puestoEmisionId === null
+    ? await tx.$queryRaw`
+        SELECT id, puesto_emision_id, comprobante_tipo_id, prefijo_nro, ultimo_numero
+        FROM public.compras_formularios
+        WHERE puesto_emision_id IS NULL
+          AND comprobante_tipo_id = ${comprobanteTipoId}
+          AND activo = TRUE
+        FOR UPDATE
+      `
+    : await tx.$queryRaw`
+        SELECT id, puesto_emision_id, comprobante_tipo_id, prefijo_nro, ultimo_numero
+        FROM public.compras_formularios
+        WHERE puesto_emision_id = ${puestoEmisionId}
+          AND comprobante_tipo_id = ${comprobanteTipoId}
+          AND activo = TRUE
+        FOR UPDATE
+      `
 
   if (formularios.length === 0) {
     throw new NumeracionInternaError(
@@ -122,7 +118,9 @@ export const obtenerSiguienteNumeracionInterna = async (
 
   return {
     formularioId,
-    puestoEmisionId: Number(actualizado.puesto_emision_id),
+    puestoEmisionId: actualizado.puesto_emision_id === null
+      ? null
+      : Number(actualizado.puesto_emision_id),
     comprobanteTipoId: Number(actualizado.comprobante_tipo_id),
     prefijoNro,
     numero,

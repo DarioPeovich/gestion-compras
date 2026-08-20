@@ -1,4 +1,3 @@
-import prisma from "../config/prisma.js";
 import { randomUUID } from "node:crypto";
 import {
   TIMEOUT_POST_WINDEV_MS,
@@ -12,8 +11,30 @@ const DESCRIP_ABREV_REMITO = "RtoCmp";
 const campoEnteroPositivo = (value) =>
   Number.isInteger(Number(value)) && Number(value) > 0;
 
-const eliminarRemitoSinStock = (remitoId) =>
-  prisma.$transaction(async (tx) => {
+const obtenerWindevUrlEmpresarial = (windevApiUrl) => {
+  if (typeof windevApiUrl !== "string" || windevApiUrl.trim() === "") {
+    throw new Error("windevApiUrl empresarial no configurada");
+  }
+
+  let url;
+  try {
+    url = new URL(windevApiUrl);
+  } catch {
+    throw new Error("windevApiUrl empresarial no tiene un formato válido");
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new Error("windevApiUrl empresarial debe utilizar HTTP o HTTPS");
+  }
+  if (url.search || url.hash) {
+    throw new Error("windevApiUrl empresarial no debe incluir query ni fragmento");
+  }
+
+  url.pathname = url.pathname.replace(/\/+$/, "");
+  return url.toString().replace(/\/$/, "");
+};
+
+const eliminarRemitoSinStock = (db, remitoId) =>
+  db.$transaction(async (tx) => {
     await tx.compras_remitos_detalle.deleteMany({
       where: { remito_id: remitoId },
     });
@@ -21,6 +42,7 @@ const eliminarRemitoSinStock = (remitoId) =>
   });
 
 export const registrarRemito = async (req, res, next) => {
+  const db = req.prismaEmpresa;
   const {
     proveedor_id,
     punto_venta,
@@ -91,7 +113,7 @@ export const registrarRemito = async (req, res, next) => {
   }
 
   try {
-    const duplicado = await prisma.compras_remitos.findUnique({
+    const duplicado = await db.compras_remitos.findUnique({
       where: {
         proveedor_id_punto_venta_numero_remito: {
           proveedor_id: Number(proveedor_id),
@@ -111,7 +133,7 @@ export const registrarRemito = async (req, res, next) => {
       });
     }
 
-    const tipoRemito = await prisma.compras_comprobantes_tipo.findFirst({
+    const tipoRemito = await db.compras_comprobantes_tipo.findFirst({
       where: { descrip_abrev: DESCRIP_ABREV_REMITO },
     });
     if (!tipoRemito?.hfsql_comprobante_tipo_id) {
@@ -121,7 +143,7 @@ export const registrarRemito = async (req, res, next) => {
       });
     }
 
-    const remito = await prisma.$transaction(async (tx) => {
+    const remito = await db.$transaction(async (tx) => {
       const cabecera = await tx.compras_remitos.create({
         data: {
           operacion_id: operacionId,
@@ -153,10 +175,14 @@ export const registrarRemito = async (req, res, next) => {
     });
 
     if (actualizar_stock === true) {
-      const WINDEV_URL = process.env.WINDEV_API_URL;
+      let windevUrl;
 
-      if (!WINDEV_URL) {
-        await eliminarRemitoSinStock(remito.id);
+      try {
+        windevUrl = obtenerWindevUrlEmpresarial(
+          req.contextoEmpresa.windevApiUrl
+        );
+      } catch {
+        await eliminarRemitoSinStock(db, remito.id);
         return res.status(503).json({
           ok: false,
           error:
@@ -169,7 +195,7 @@ export const registrarRemito = async (req, res, next) => {
 
         try {
           const respuestaStock = await fetchConTimeout(
-            `${WINDEV_URL}/apicompras/stock/actualizar`,
+            `${windevUrl}/apicompras/stock/actualizar`,
             {
               method: "POST",
               headers: { "Content-Type": "application/json" },
@@ -224,19 +250,19 @@ export const registrarRemito = async (req, res, next) => {
             };
           } else {
             confirmacion = await consultarOperacionWinDev(
-              WINDEV_URL,
+              windevUrl,
               operacionId
             );
           }
         } catch {
           confirmacion = await consultarOperacionWinDev(
-            WINDEV_URL,
+            windevUrl,
             operacionId
           );
         }
 
         if (!confirmacion.aplicada) {
-          await eliminarRemitoSinStock(remito.id);
+          await eliminarRemitoSinStock(db, remito.id);
 
           if (confirmacion.definitiva) {
             return res.status(502).json({
@@ -253,14 +279,14 @@ export const registrarRemito = async (req, res, next) => {
           });
         }
       } catch (error) {
-        await eliminarRemitoSinStock(remito.id);
+        await eliminarRemitoSinStock(db, remito.id);
         return res.status(502).json({
           ok: false,
           error: `No se pudo actualizar el stock en WinDev: ${error.message}`,
         });
       }
 
-      await prisma.compras_remitos.update({
+      await db.compras_remitos.update({
         where: { id: remito.id },
         data: { stock_actualizado: true },
       });

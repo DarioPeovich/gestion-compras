@@ -322,7 +322,7 @@ model compras_sync_status {
 /// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
 model compras_formularios {
   id                        BigInt                    @id(map: "compras_formularios_pk") @default(autoincrement())
-  puesto_emision_id         Int
+  puesto_emision_id         Int?
   comprobante_tipo_id       Int
   prefijo_nro               Int
   ultimo_numero             BigInt                    @default(0)

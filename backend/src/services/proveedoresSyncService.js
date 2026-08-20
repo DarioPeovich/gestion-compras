@@ -1,10 +1,8 @@
-import prisma from '../config/prisma.js'
-
 const PROCESO = 'proveedores'
 const FRESCURA_PREDETERMINADA_MINUTOS = 10
 const TIMEOUT_PREDETERMINADO_MS = 20000
 
-let sincronizacionEnCurso = null
+const sincronizacionesEnCurso = new Map()
 
 const obtenerEnteroPositivo = (valor, predeterminado) => {
   const numero = Number(valor)
@@ -20,9 +18,24 @@ export const obtenerFrescuraProveedoresMs = () =>
 const obtenerTimeoutProveedoresMs = () =>
   obtenerEnteroPositivo(process.env.PROVEEDORES_SYNC_TIMEOUT_MS, TIMEOUT_PREDETERMINADO_MS)
 
-const obtenerWinDevApi = () => {
-  const base = process.env.WINDEV_API_URL?.replace(/\/$/, '')
-  return base ? `${base}/apicompras` : 'http://localhost/apicompras'
+const obtenerWinDevApi = (windevApiUrl) => {
+  if (typeof windevApiUrl !== 'string' || windevApiUrl.trim() === '') {
+    throw new Error('windevApiUrl empresarial no está configurada')
+  }
+
+  let base
+  try {
+    base = new URL(windevApiUrl)
+  } catch {
+    throw new Error('windevApiUrl empresarial no tiene un formato válido')
+  }
+
+  if (base.protocol !== 'http:' && base.protocol !== 'https:') {
+    throw new Error('windevApiUrl empresarial debe utilizar HTTP o HTTPS')
+  }
+
+  base.pathname = `${base.pathname.replace(/\/+$/, '')}/apicompras`
+  return base
 }
 
 export const formatearFechaHFSQL = (fecha) => {
@@ -54,7 +67,7 @@ const actualizarStatus = (db, cambios) =>
     create: { proceso: PROCESO, ...cambios, actualizado_en: new Date() },
   })
 
-const sincronizar = async ({ db, fetchImpl }) => {
+const sincronizar = async ({ db, windevApiUrl, fetchImpl }) => {
   const iniciadoEn = new Date()
   const agregado = await db.compras_proveedores.aggregate({
     _count: { _all: true },
@@ -74,8 +87,9 @@ const sincronizar = async ({ db, fetchImpl }) => {
   })
 
   try {
-    const url = `${obtenerWinDevApi()}/proveedores/sync/${desde}`
-    const response = await fetchConTimeout(url, fetchImpl)
+    const url = obtenerWinDevApi(windevApiUrl)
+    url.pathname = `${url.pathname}/proveedores/sync/${desde}`
+    const response = await fetchConTimeout(url.toString(), fetchImpl)
     if (!response.ok) {
       throw new Error(`Error al llamar a WinDev API (HTTP ${response.status})`)
     }
@@ -129,22 +143,37 @@ const sincronizar = async ({ db, fetchImpl }) => {
 }
 
 export const sincronizarProveedores = async ({
-  db = prisma,
+  db,
+  windevApiUrl,
+  postgresDatabase,
   fetchImpl = globalThis.fetch,
 } = {}) => {
-  if (sincronizacionEnCurso) return sincronizacionEnCurso
+  if (!db) throw new Error('Prisma empresarial no está disponible')
+  if (typeof postgresDatabase !== 'string' || postgresDatabase === '') {
+    throw new Error('postgresDatabase empresarial no está configurada')
+  }
 
-  sincronizacionEnCurso = sincronizar({ db, fetchImpl }).finally(() => {
-    sincronizacionEnCurso = null
+  const sincronizacionExistente = sincronizacionesEnCurso.get(postgresDatabase)
+  if (sincronizacionExistente) return sincronizacionExistente
+
+  const sincronizacion = sincronizar({ db, windevApiUrl, fetchImpl }).finally(() => {
+    if (sincronizacionesEnCurso.get(postgresDatabase) === sincronizacion) {
+      sincronizacionesEnCurso.delete(postgresDatabase)
+    }
   })
-  return sincronizacionEnCurso
+  sincronizacionesEnCurso.set(postgresDatabase, sincronizacion)
+  return sincronizacion
 }
 
 export const asegurarProveedoresActualizados = async ({
-  db = prisma,
+  db,
+  windevApiUrl,
+  postgresDatabase,
   fetchImpl = globalThis.fetch,
   ahora = new Date(),
 } = {}) => {
+  if (!db) throw new Error('Prisma empresarial no está disponible')
+
   const [cantidad, status] = await Promise.all([
     db.compras_proveedores.count(),
     db.compras_sync_status.findUnique({ where: { proceso: PROCESO } }),
@@ -159,8 +188,21 @@ export const asegurarProveedoresActualizados = async ({
     return { sincronizado: false, motivo: 'cache_vigente' }
   }
 
-  return {
-    sincronizado: true,
-    ...(await sincronizarProveedores({ db, fetchImpl })),
+  try {
+    return {
+      sincronizado: true,
+      ...(await sincronizarProveedores({
+        db,
+        windevApiUrl,
+        postgresDatabase,
+        fetchImpl,
+      })),
+    }
+  } catch (error) {
+    return {
+      sincronizado: false,
+      usandoCacheAnterior: true,
+      error,
+    }
   }
 }

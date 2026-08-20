@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 
 import { getStatusWinDev } from '../src/controllers/status.controller.js'
+import { crearResolverContextoEmpresa } from '../src/middleware/resolverContextoEmpresa.js'
+import { TIMEOUT_STATUS_WINDEV_MS } from '../src/services/windevClient.js'
 
 const WINDEV_URL = 'http://gestion-ventas.test'
+const POSTGRES_DATABASE = 'BD_STATUS_TEST'
 
 function respuestaFetch(body, { status = 200, texto } = {}) {
   return {
@@ -28,7 +32,11 @@ function respuestaExpress() {
   }
 }
 
-async function ejecutar(fetchImpl) {
+async function ejecutar(fetchImpl, opciones = {}) {
+  const windevApiUrl = Object.hasOwn(opciones, 'windevApiUrl')
+    ? opciones.windevApiUrl
+    : WINDEV_URL
+  const req = opciones.req ?? {}
   const fetchAnterior = global.fetch
   const urlAnterior = process.env.WINDEV_API_URL
   const consoleErrorAnterior = console.error
@@ -38,12 +46,21 @@ async function ejecutar(fetchImpl) {
     llamada = { url, options }
     return fetchImpl(url, options)
   }
-  process.env.WINDEV_API_URL = WINDEV_URL
+  process.env.WINDEV_API_URL = 'http://entorno-no-permitido.test'
   console.error = () => {}
 
   try {
     const res = respuestaExpress()
-    await getStatusWinDev({}, res)
+    await getStatusWinDev({
+      contextoEmpresa: {
+        postgresDatabase: POSTGRES_DATABASE,
+        windevApiUrl,
+      },
+      query: { windevApiUrl: 'http://query-no-permitida.test' },
+      body: { windevApiUrl: 'http://body-no-permitida.test' },
+      params: { windevApiUrl: 'http://params-no-permitida.test' },
+      ...req,
+    }, res)
     return { res, llamada }
   } finally {
     global.fetch = fetchAnterior
@@ -75,6 +92,81 @@ test('estado activo devuelve 200 y conserva el contrato estable', async () => {
   assert.deepEqual(res.body, remoto)
   assert.equal(llamada.url, `${WINDEV_URL}/apicompras/status`)
   assert.equal(llamada.options.method, undefined)
+  assert.ok(llamada.options.signal instanceof AbortSignal)
+  assert.equal(TIMEOUT_STATUS_WINDEV_MS, 20000)
+})
+
+test('dos empresas consultan exclusivamente sus respectivas URLs y preservan path base', async () => {
+  const remoto = {
+    ok: true,
+    servicio: 'Gestión Ventas API',
+    version: '2.5',
+    timestamp: '2026-08-18T12:00:00Z',
+    estado: 'ACTIVO',
+    database: { estado: 'ACTIVA' },
+  }
+  const empresaA = await ejecutar(() => respuestaFetch(remoto), {
+    windevApiUrl: 'http://empresa-a.test',
+  })
+  const empresaB = await ejecutar(() => respuestaFetch(remoto), {
+    windevApiUrl: 'https://empresa-b.test/instalacion',
+  })
+
+  assert.equal(empresaA.llamada.url, 'http://empresa-a.test/apicompras/status')
+  assert.equal(
+    empresaB.llamada.url,
+    'https://empresa-b.test/instalacion/apicompras/status',
+  )
+  assert.equal(empresaA.res.body.version, '2.5')
+  assert.equal(empresaB.res.body.timestamp, '2026-08-18T12:00:00Z')
+})
+
+test('ruta WinDev requiere autenticación y contexto, sin resolver Prisma empresarial', async () => {
+  const rutas = await readFile(
+    new URL('../src/routes/status.routes.js', import.meta.url),
+    'utf8',
+  )
+  assert.match(
+    rutas,
+    /router\.get\('\/windev', autenticarRequest, resolverContextoEmpresa, getStatusWinDev\)/,
+  )
+  assert.doesNotMatch(rutas, /resolverPrismaEmpresa/)
+  assert.match(rutas, /router\.get\('\/', getStatus\)/)
+})
+
+test('Supervisor sin empresa es rechazado antes del status empresarial', async () => {
+  let error
+  let consultoEmpresa = false
+  const resolver = crearResolverContextoEmpresa({
+    db: {
+      sesEmpresa: {
+        findUnique: async () => {
+          consultoEmpresa = true
+          return null
+        },
+      },
+    },
+  })
+  await resolver(
+    { auth: { rol: 'ADMIN_SES', empresaId: null } },
+    {},
+    (valor) => { error = valor },
+  )
+
+  assert.equal(error?.status, 403)
+  assert.equal(consultoEmpresa, false)
+})
+
+test('URL empresarial inválida devuelve status no verificable sin fallback', async () => {
+  for (const windevApiUrl of [undefined, '', 'ftp://empresa.test', 'no-es-url']) {
+    const { res, llamada } = await ejecutar(
+      () => { throw new Error('fetch no debe ejecutarse') },
+      { windevApiUrl },
+    )
+    assert.equal(llamada, undefined)
+    assert.equal(res.statusCode, 503)
+    assert.deepEqual(res.body, respuestaGenerica)
+  }
 })
 
 test('HFSQL no disponible devuelve 503 y conserva la respuesta válida', async () => {

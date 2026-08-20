@@ -6,14 +6,17 @@
   "type": "module",
   "scripts": {
     "dev": "nodemon index.js",
+    "prisma:generate:compras": "prisma generate --schema prisma/schema.prisma",
+    "prisma:generate:global": "prisma generate --schema prisma/global/schema.prisma",
+    "prisma:generate": "npm run prisma:generate:compras && npm run prisma:generate:global",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
-  
   "keywords": [],
   "author": "",
   "license": "ISC",
   "dependencies": {
     "@prisma/client": "^5.22.0",
+    "argon2": "^0.45.1",
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",

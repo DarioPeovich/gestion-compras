@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto'
-import prisma from '../config/prisma.js'
 import {
   consultarOperacionWinDevParaReconciliacion,
   ejecutarOperacionWinDev,
@@ -7,7 +6,6 @@ import {
 import {
   NumeracionInternaError,
   ValidacionNotaInternaError,
-  obtenerPuestoEmisionConfigurado,
   obtenerSiguienteNumeracionInterna,
   validarDatosNotaInterna,
 } from '../services/numeracionInternaService.js'
@@ -19,6 +17,28 @@ const TRIBUTO_IDC         = 9   // Imp. Dióxido de Carbono
 const TRIBUTO_IMP_INTERNO = 4
 const TIMEOUT_TRANSACCION_COMPROBANTE_MS = 40000
 const TIPOS_NOTA_INTERNA = new Set(['NDInt_Cmp', 'NCInt_Cmp'])
+
+const obtenerWindevUrlEmpresarial = (windevApiUrl) => {
+  if (typeof windevApiUrl !== 'string' || windevApiUrl.trim() === '') {
+    throw new Error('windevApiUrl empresarial no configurada')
+  }
+
+  let url
+  try {
+    url = new URL(windevApiUrl)
+  } catch {
+    throw new Error('windevApiUrl empresarial no tiene un formato válido')
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error('windevApiUrl empresarial debe utilizar HTTP o HTTPS')
+  }
+  if (url.search || url.hash) {
+    throw new Error('windevApiUrl empresarial no debe incluir query ni fragmento')
+  }
+
+  url.pathname = url.pathname.replace(/\/+$/, '')
+  return url.toString().replace(/\/$/, '')
+}
 
 class WinDevIntegrationError extends Error {
   constructor(message, { detalle, operacionId, resultado }) {
@@ -38,7 +58,7 @@ class WinDevIntegrationError extends Error {
 // =============================================================================
 export const getTiposComprobante = async (req, res, next) => {
   try {
-    const tipos = await prisma.compras_comprobantes_tipo.findMany({
+    const tipos = await req.prismaEmpresa.compras_comprobantes_tipo.findMany({
       orderBy: { id: 'asc' }
     })
     res.json({ ok: true, data: tipos })
@@ -59,7 +79,7 @@ export const verificarDuplicado = async (req, res, next) => {
       return res.json({ ok: true, duplicado: false })
     }
 
-    const existente = await prisma.compras_comprobantes.findFirst({
+    const existente = await req.prismaEmpresa.compras_comprobantes.findFirst({
       where: {
         proveedor_id:        Number(proveedor_id),
         punto_venta:         Number(punto_venta),
@@ -75,8 +95,8 @@ export const verificarDuplicado = async (req, res, next) => {
   }
 }
 
-const eliminarComprobantePendiente = async (comprobanteId) => {
-  await prisma.$transaction(async (tx) => {
+const eliminarComprobantePendiente = async (db, comprobanteId) => {
+  await db.$transaction(async (tx) => {
     await tx.compras_cc_movimientos.deleteMany({
       where: { comprobante_id: comprobanteId },
     })
@@ -94,7 +114,8 @@ const eliminarComprobantePendiente = async (comprobanteId) => {
 // =============================================================================
 export const reconciliarPendientes = async (req, res, next) => {
   try {
-    const pendientes = await prisma.compras_comprobantes.findMany({
+    const db = req.prismaEmpresa
+    const pendientes = await db.compras_comprobantes.findMany({
       where: {
         estado_integracion: 'PENDIENTE',
         operacion_id: { not: null },
@@ -110,8 +131,10 @@ export const reconciliarPendientes = async (req, res, next) => {
       return res.json({ ok: true, hayPendientes: false, resueltos: [] })
     }
 
-    const WINDEV_URL = process.env.WINDEV_API_URL
-    if (!WINDEV_URL) {
+    let windevUrl
+    try {
+      windevUrl = obtenerWindevUrlEmpresarial(req.contextoEmpresa.windevApiUrl)
+    } catch {
       return res.json({
         ok: true,
         hayPendientes: true,
@@ -125,7 +148,7 @@ export const reconciliarPendientes = async (req, res, next) => {
 
     for (const comprobante of pendientes) {
       const resultado = await consultarOperacionWinDevParaReconciliacion(
-        WINDEV_URL,
+        windevUrl,
         comprobante.operacion_id
       )
 
@@ -135,7 +158,7 @@ export const reconciliarPendientes = async (req, res, next) => {
           Number(resultadoWinDev?.stockMovId || 0) > 0 ||
           Number(resultadoWinDev?.itemsStockProcesados || 0) > 0
 
-        await prisma.compras_comprobantes.update({
+        await db.compras_comprobantes.update({
           where: { id: comprobante.id },
           data: {
             estado_integracion: 'APLICADA',
@@ -147,7 +170,7 @@ export const reconciliarPendientes = async (req, res, next) => {
       }
 
       if (resultado.estado === 'ERROR' || resultado.estado === 'NO_ENCONTRADA') {
-        await eliminarComprobantePendiente(comprobante.id)
+        await eliminarComprobantePendiente(db, comprobante.id)
         resueltos.push({ id: comprobante.id, estado: resultado.estado, eliminado: true })
         continue
       }
@@ -181,6 +204,7 @@ const formatearComprobantePendiente = (comprobante) => ({
 // POST /api/comprobantes/registrar
 // =============================================================================
 export const registrarComprobante = async (req, res, next) => {
+  const db = req.prismaEmpresa
   const {
     comprobante_tipo_id,
     proveedor_id,
@@ -209,7 +233,7 @@ export const registrarComprobante = async (req, res, next) => {
   }
 
   try {
-    const tipo = await prisma.compras_comprobantes_tipo.findUnique({
+    const tipo = await db.compras_comprobantes_tipo.findUnique({
       where: { id: Number(comprobante_tipo_id) }
     })
     if (!tipo) {
@@ -228,9 +252,6 @@ export const registrarComprobante = async (req, res, next) => {
           total,
           items,
         })
-      : null
-    const puestoEmisionId = esNotaInterna
-      ? obtenerPuestoEmisionConfigurado()
       : null
     const actualizarStock = req.body.actualizar_stock === true
     const depositoId = Number(req.body.deposito_id)
@@ -314,13 +335,13 @@ export const registrarComprobante = async (req, res, next) => {
 
     let proveedorHfsqlId = null
     if (hayIntegracionWinDev) {
-      const proveedor = await prisma.compras_proveedores.findUnique({
+      const proveedor = await db.compras_proveedores.findUnique({
         where: { id: Number(proveedor_id) },
         select: { hfsql_proveedores_id: true },
       })
       proveedorHfsqlId = proveedor?.hfsql_proveedores_id
     }
-    const WINDEV_URL = process.env.WINDEV_API_URL
+    let windevUrl = null
     if (hayIntegracionWinDev && (!hfsqlTipoId || !proveedorHfsqlId)) {
       return res.status(502).json({
         ok: false,
@@ -330,14 +351,18 @@ export const registrarComprobante = async (req, res, next) => {
         estadoIntegracion: 'ERROR',
       })
     }
-    if (hayIntegracionWinDev && !WINDEV_URL) {
-      return res.status(502).json({
-        ok: false,
-        error: 'No se pudo iniciar la integración con WinDev',
-        detalle: 'La API WinDev no está configurada',
-        operacionID: operacionId,
-        estadoIntegracion: 'ERROR',
-      })
+    if (hayIntegracionWinDev) {
+      try {
+        windevUrl = obtenerWindevUrlEmpresarial(req.contextoEmpresa.windevApiUrl)
+      } catch {
+        return res.status(502).json({
+          ok: false,
+          error: 'No se pudo iniciar la integración con WinDev',
+          detalle: 'La API WinDev no está configurada',
+          operacionID: operacionId,
+          estadoIntegracion: 'ERROR',
+        })
+      }
     }
 
     // ── Subtotal desde líneas o desde body ───────────────────────────────
@@ -393,10 +418,10 @@ export const registrarComprobante = async (req, res, next) => {
       subtotalCalc + totalIVA + totalImpInt + totalPercepciones
 
     // ── Transacción principal ─────────────────────────────────────────────
-    const resultado = await prisma.$transaction(async (tx) => {
+    const resultado = await db.$transaction(async (tx) => {
       const numeracionInterna = esNotaInterna
         ? await obtenerSiguienteNumeracionInterna(tx, {
-            puestoEmisionId,
+            puestoEmisionId: null,
             comprobanteTipoId: Number(comprobante_tipo_id),
           })
         : null
@@ -556,7 +581,7 @@ export const registrarComprobante = async (req, res, next) => {
         }
 
         integracion = await ejecutarOperacionWinDev({
-          windevUrl: WINDEV_URL,
+          windevUrl,
           endpoint: '/apicompras/comprobantes/actualizar-articulos-stock',
           operacionId,
           payload,

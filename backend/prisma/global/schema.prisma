@@ -1,0 +1,65 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../generated/prisma-global"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("SES_GLOBAL_DATABASE_URL")
+}
+
+/// Catálogo global de empresas SES.
+/// Los CHECK de la tabla física no son representables por Prisma 5.22.0.
+model SesEmpresa {
+  id               String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  razonSocial      String       @map("razon_social") @db.VarChar(200)
+  cuit             String       @unique(map: "uq_ses_empresas_cuit") @db.VarChar(11)
+  postgresDatabase String       @unique(map: "uq_ses_empresas_postgres_database") @map("postgres_database") @db.VarChar(63)
+  windevApiUrl     String       @map("windev_api_url")
+  activa           Boolean      @default(true)
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime     @default(now()) @map("updated_at") @db.Timestamptz(6)
+  usuarios         SesUsuario[]
+
+  @@map("ses_empresas")
+}
+
+/// Usuarios globales SES. empresaId es nullable para ADMIN_SES.
+/// El índice único funcional LOWER(TRIM(login)) y los CHECK permanecen
+/// administrados por el SQL físico porque Prisma 5.22.0 no los representa.
+model SesUsuario {
+  id              String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  login           String      @db.VarChar(100)
+  passwordHash    String?     @map("password_hash")
+  empresaId       String?     @map("empresa_id") @db.Uuid
+  rol             String      @db.VarChar(30)
+  activo          Boolean     @default(true)
+  createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime    @default(now()) @map("updated_at") @db.Timestamptz(6)
+  empresa         SesEmpresa? @relation(fields: [empresaId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_ses_usuarios_empresa")
+  sesiones        SesSesion[] @relation("SesionUsuario")
+  sesionesEmpresa SesSesion[] @relation("SesionUsuarioEmpresa")
+
+  @@unique([id, empresaId], map: "uq_ses_usuarios_id_empresa")
+  @@index([empresaId], map: "ix_ses_usuarios_empresa")
+  @@map("ses_usuarios")
+}
+
+/// Sesiones SES. La coherencia empresa/usuario se garantiza físicamente
+/// mediante la FK compuesta (usuario_id, empresa_id) a ses_usuarios.
+model SesSesion {
+  id             String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tokenHash      String      @unique(map: "uq_ses_sesiones_token_hash") @map("token_hash") @db.VarChar(128)
+  usuarioId      String      @map("usuario_id") @db.Uuid
+  empresaId      String?     @map("empresa_id") @db.Uuid
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt      DateTime    @map("expires_at") @db.Timestamptz(6)
+  revokedAt      DateTime?   @map("revoked_at") @db.Timestamptz(6)
+  usuario        SesUsuario  @relation("SesionUsuario", fields: [usuarioId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_ses_sesiones_usuario")
+  usuarioEmpresa SesUsuario? @relation("SesionUsuarioEmpresa", fields: [usuarioId, empresaId], references: [id, empresaId], onDelete: Cascade, onUpdate: Restrict, map: "fk_ses_sesiones_usuario_empresa")
+
+  @@index([usuarioId], map: "ix_ses_sesiones_usuario")
+  @@index([empresaId], map: "ix_ses_sesiones_empresa")
+  @@index([expiresAt], map: "ix_ses_sesiones_expires_at")
+  @@map("ses_sesiones")
+}

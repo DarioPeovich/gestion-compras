@@ -28,10 +28,23 @@ export const leerJsonSeguro = async (response) => {
 
 export const consultarStatusWinDev = async (windevUrl) => {
   try {
-    if (!windevUrl) throw new Error("WINDEV_API_URL no configurada");
+    if (typeof windevUrl !== "string" || windevUrl.trim() === "") {
+      throw new Error("windevApiUrl empresarial no configurada");
+    }
+
+    let statusUrl;
+    try {
+      statusUrl = new URL(windevUrl);
+    } catch {
+      throw new Error("windevApiUrl empresarial no tiene un formato válido");
+    }
+    if (statusUrl.protocol !== "http:" && statusUrl.protocol !== "https:") {
+      throw new Error("windevApiUrl empresarial debe utilizar HTTP o HTTPS");
+    }
+    statusUrl.pathname = `${statusUrl.pathname.replace(/\/+$/, "")}/apicompras/status`;
 
     const response = await fetchConTimeout(
-      `${windevUrl.replace(/\/$/, "")}/apicompras/status`,
+      statusUrl.toString(),
       {},
       TIMEOUT_STATUS_WINDEV_MS
     );
@@ -76,9 +89,7 @@ export const consultarStatusWinDev = async (windevUrl) => {
       error?.name === "AbortError"
         ? "Timeout consultando estado"
         : error.message;
-    console.error(
-      `[windev/status] Clasificada como NO_VERIFICADA. Motivo: ${motivo}`
-    );
+    console.error("[windev/status] No se pudo verificar la API empresarial");
     return {
       disponible: false,
       respuestaValida: false,
