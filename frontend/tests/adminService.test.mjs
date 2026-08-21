@@ -3,11 +3,16 @@ import test from 'node:test'
 
 import {
   actualizarEmpresa,
+  actualizarUsuario,
   AdminServiceError,
   cambiarEstadoEmpresa,
+  cambiarEstadoUsuario,
   crearEmpresa,
+  crearUsuario,
   listarEmpresas,
+  listarUsuarios,
   obtenerEmpresa,
+  obtenerUsuario,
 } from '../src/services/adminService.js'
 
 const EMPRESA = {
@@ -24,6 +29,28 @@ const DATOS_EMPRESA = {
   cuit: EMPRESA.cuit,
   postgresDatabase: EMPRESA.postgresDatabase,
   windevApiUrl: EMPRESA.windevApiUrl,
+}
+
+const USUARIO = {
+  id: 'usuario-1',
+  login: 'Admin',
+  empresaId: 'empresa-1',
+  rol: 'ADMIN_EMPRESA',
+  activo: true,
+  empresa: { id: 'empresa-1', razonSocial: 'Empresa Uno' },
+}
+
+const DATOS_USUARIO = {
+  login: USUARIO.login,
+  password: 'secreto-seguro',
+  empresaId: USUARIO.empresaId,
+  rol: USUARIO.rol,
+}
+
+const EDICION_USUARIO = {
+  login: USUARIO.login,
+  empresaId: USUARIO.empresaId,
+  rol: USUARIO.rol,
 }
 
 const conFetch = async (fetchImpl, prueba) => {
@@ -120,6 +147,77 @@ test('una respuesta no JSON produce un error seguro', async () => {
         (error) => error instanceof AdminServiceError
           && error.status === 500
           && error.message === 'El servidor devolvió una respuesta inválida.',
+      )
+    },
+  )
+})
+
+test('listarUsuarios usa apiClient y devuelve usuarios empresariales', async () => {
+  await conFetch(async (url, options) => {
+    assert.equal(url, 'http://localhost:3000/api/admin/usuarios')
+    assert.equal(options.credentials, 'include')
+    assert.equal(options.method, undefined)
+    return respuestaJson({ ok: true, usuarios: [USUARIO] })
+  }, async () => {
+    assert.deepEqual(await listarUsuarios(), [USUARIO])
+  })
+})
+
+test('obtenerUsuario solicita el id y devuelve el usuario', async () => {
+  await conFetch(async (url) => {
+    assert.equal(url, 'http://localhost:3000/api/admin/usuarios/usuario-1')
+    return respuestaJson({ ok: true, usuario: USUARIO })
+  }, async () => {
+    assert.deepEqual(await obtenerUsuario('usuario-1'), USUARIO)
+  })
+})
+
+test('crearUsuario incluye password exclusivamente en el POST', async () => {
+  await conFetch(async (url, options) => {
+    assert.equal(url, 'http://localhost:3000/api/admin/usuarios')
+    assert.equal(options.method, 'POST')
+    assert.deepEqual(JSON.parse(options.body), DATOS_USUARIO)
+    return respuestaJson({ ok: true, usuario: USUARIO }, 201)
+  }, async () => {
+    assert.deepEqual(await crearUsuario(DATOS_USUARIO), USUARIO)
+  })
+})
+
+test('actualizarUsuario usa PUT sin password ni activo', async () => {
+  await conFetch(async (url, options) => {
+    assert.equal(url, 'http://localhost:3000/api/admin/usuarios/usuario-1')
+    assert.equal(options.method, 'PUT')
+    const body = JSON.parse(options.body)
+    assert.deepEqual(body, EDICION_USUARIO)
+    assert.equal('password' in body, false)
+    assert.equal('activo' in body, false)
+    return respuestaJson({ ok: true, usuario: USUARIO })
+  }, async () => {
+    assert.deepEqual(await actualizarUsuario('usuario-1', EDICION_USUARIO), USUARIO)
+  })
+})
+
+test('cambiarEstadoUsuario envía exclusivamente activo mediante PATCH', async () => {
+  const inactivo = { ...USUARIO, activo: false }
+  await conFetch(async (url, options) => {
+    assert.equal(url, 'http://localhost:3000/api/admin/usuarios/usuario-1/estado')
+    assert.equal(options.method, 'PATCH')
+    assert.deepEqual(JSON.parse(options.body), { activo: false })
+    return respuestaJson({ ok: true, usuario: inactivo })
+  }, async () => {
+    assert.deepEqual(await cambiarEstadoUsuario('usuario-1', false), inactivo)
+  })
+})
+
+test('un error de usuario conserva status y mensaje funcional', async () => {
+  await conFetch(
+    async () => respuestaJson({ ok: false, error: 'El login ya está registrado' }, 409),
+    async () => {
+      await assert.rejects(
+        crearUsuario(DATOS_USUARIO),
+        (error) => error instanceof AdminServiceError
+          && error.status === 409
+          && error.message === 'El login ya está registrado',
       )
     },
   )

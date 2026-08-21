@@ -62,3 +62,32 @@ export const cambiarEstadoEmpresa = async (id, activa) => {
   ))
   return data.empresa
 }
+
+export const listarUsuarios = async () => {
+  const data = await leerRespuesta(await apiClient('/admin/usuarios'))
+  return data.usuarios
+}
+
+export const obtenerUsuario = async (id) => {
+  const data = await leerRespuesta(await apiClient(`/admin/usuarios/${id}`))
+  return data.usuario
+}
+
+export const crearUsuario = async (datos) => {
+  const data = await leerRespuesta(await enviarJson('/admin/usuarios', 'POST', datos))
+  return data.usuario
+}
+
+export const actualizarUsuario = async (id, datos) => {
+  const data = await leerRespuesta(await enviarJson(`/admin/usuarios/${id}`, 'PUT', datos))
+  return data.usuario
+}
+
+export const cambiarEstadoUsuario = async (id, activo) => {
+  const data = await leerRespuesta(await enviarJson(
+    `/admin/usuarios/${id}/estado`,
+    'PATCH',
+    { activo },
+  ))
+  return data.usuario
+}

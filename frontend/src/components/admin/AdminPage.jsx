@@ -1,4 +1,4 @@
-import { Building2, LogOut, Pencil, Plus, Power } from 'lucide-react'
+import { Building2, LogOut, Pencil, Plus, Power, Users } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 
 import {
@@ -16,6 +16,7 @@ import useSESToast from '../ui/feedback/useSESToast.js'
 import SESPage from '../ui/layout/SESPage.jsx'
 import SESSection from '../ui/layout/SESSection.jsx'
 import EmpresaForm from './EmpresaForm.jsx'
+import UsuariosAdmin from './UsuariosAdmin.jsx'
 
 const mensajeOperacion = (error, fallback) => {
   if (error?.status === 400 || error?.status === 409) return error.message
@@ -24,6 +25,7 @@ const mensajeOperacion = (error, fallback) => {
 
 export default function AdminPage({ usuario, onCerrarSesion }) {
   const { showToast } = useSESToast()
+  const [seccion, setSeccion] = useState('empresas')
   const [empresas, setEmpresas] = useState([])
   const [cargando, setCargando] = useState(true)
   const [errorCarga, setErrorCarga] = useState('')
@@ -129,6 +131,12 @@ export default function AdminPage({ usuario, onCerrarSesion }) {
     }
   }
 
+  const cambiarSeccion = (siguiente) => {
+    setFormulario(null)
+    setEmpresaEstado(null)
+    setSeccion(siguiente)
+  }
+
   return (
     <SESPage>
       <header className="mb-6 flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white px-6 py-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
@@ -142,7 +150,27 @@ export default function AdminPage({ usuario, onCerrarSesion }) {
         </SESButton>
       </header>
 
-      {formulario && (
+      <nav aria-label="Administración" className="mb-6 flex gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">
+        <SESButton
+          variant={seccion === 'empresas' ? 'primary' : 'ghost'}
+          icon={Building2}
+          onClick={() => cambiarSeccion('empresas')}
+          aria-current={seccion === 'empresas' ? 'page' : undefined}
+        >
+          Empresas
+        </SESButton>
+        <SESButton
+          variant={seccion === 'usuarios' ? 'primary' : 'ghost'}
+          icon={Users}
+          onClick={() => cambiarSeccion('usuarios')}
+          aria-current={seccion === 'usuarios' ? 'page' : undefined}
+        >
+          Usuarios
+        </SESButton>
+      </nav>
+
+      {seccion === 'empresas' && <>
+        {formulario && (
         <SESSection
           className="mb-6"
           title={formulario.modo === 'editar' ? 'Editar empresa' : 'Nueva empresa'}
@@ -157,9 +185,9 @@ export default function AdminPage({ usuario, onCerrarSesion }) {
             onCancelar={() => setFormulario(null)}
           />
         </SESSection>
-      )}
+        )}
 
-      <SESSection
+        <SESSection
         title="Empresas"
         subtitle="Administrá las empresas habilitadas para operar en SES."
         icon={Building2}
@@ -229,20 +257,23 @@ export default function AdminPage({ usuario, onCerrarSesion }) {
             </tbody>
           </SESTable>
         )}
-      </SESSection>
+        </SESSection>
 
-      <SESConfirmDialog
-        open={empresaEstado !== null}
-        title={empresaEstado?.activa ? 'Desactivar empresa' : 'Activar empresa'}
-        message={empresaEstado?.activa
-          ? `¿Desactivar la empresa ${empresaEstado.razonSocial}? Sus usuarios no podrán utilizar el contexto empresarial mientras permanezca inactiva.`
-          : `¿Activar la empresa ${empresaEstado?.razonSocial}? Sus usuarios podrán volver a utilizar el contexto empresarial.`}
-        confirmLabel={empresaEstado?.activa ? 'Desactivar' : 'Activar'}
-        variant={empresaEstado?.activa ? 'danger' : 'default'}
-        loading={cambiandoEstado}
-        onConfirm={confirmarEstado}
-        onCancel={() => setEmpresaEstado(null)}
-      />
+        <SESConfirmDialog
+          open={empresaEstado !== null}
+          title={empresaEstado?.activa ? 'Desactivar empresa' : 'Activar empresa'}
+          message={empresaEstado?.activa
+            ? `¿Desactivar la empresa ${empresaEstado.razonSocial}? Sus usuarios no podrán utilizar el contexto empresarial mientras permanezca inactiva.`
+            : `¿Activar la empresa ${empresaEstado?.razonSocial}? Sus usuarios podrán volver a utilizar el contexto empresarial.`}
+          confirmLabel={empresaEstado?.activa ? 'Desactivar' : 'Activar'}
+          variant={empresaEstado?.activa ? 'danger' : 'default'}
+          loading={cambiandoEstado}
+          onConfirm={confirmarEstado}
+          onCancel={() => setEmpresaEstado(null)}
+        />
+      </>}
+
+      {seccion === 'usuarios' && <UsuariosAdmin />}
     </SESPage>
   )
 }
