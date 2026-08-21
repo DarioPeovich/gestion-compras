@@ -12,7 +12,9 @@ const ROLES = [
 
 export default function UsuarioForm({
   usuario,
-  empresas,
+  empresas = [],
+  incluirEmpresa = true,
+  bloquearRolAdministrador = false,
   guardando,
   onCancelar,
   onGuardar,
@@ -41,7 +43,7 @@ export default function UsuarioForm({
 
     const siguientesErrores = {}
     if (!campos.login.trim()) siguientesErrores.login = 'Este campo es obligatorio.'
-    if (!campos.empresaId) siguientesErrores.empresaId = 'Seleccioná una empresa.'
+    if (incluirEmpresa && !campos.empresaId) siguientesErrores.empresaId = 'Seleccioná una empresa.'
     if (!campos.rol) siguientesErrores.rol = 'Seleccioná un rol.'
     if (!editando && !campos.password) siguientesErrores.password = 'Este campo es obligatorio.'
     if (!editando && campos.password && campos.password.length < 8) {
@@ -55,9 +57,9 @@ export default function UsuarioForm({
 
     const datos = {
       login: campos.login.trim(),
-      empresaId: campos.empresaId,
       rol: campos.rol,
     }
+    if (incluirEmpresa) datos.empresaId = campos.empresaId
     if (!editando) datos.password = campos.password
     onGuardar(datos)
   }
@@ -93,30 +95,32 @@ export default function UsuarioForm({
         </SESField>
       )}
 
-      <SESField label="Empresa" required error={errores.empresaId}>
-        <SESSelect
-          value={campos.empresaId}
-          onChange={cambiarCampo('empresaId')}
-          error={Boolean(errores.empresaId)}
-          disabled={guardando}
-        >
-          <option value="">Seleccionar empresa</option>
-          {empresasDisponibles.map((empresa) => (
-            <option key={empresa.id} value={empresa.id}>
-              {empresa.razonSocial}{empresa.activa ? '' : ' (inactiva)'}
-            </option>
-          ))}
-        </SESSelect>
-      </SESField>
+      {incluirEmpresa && (
+        <SESField label="Empresa" required error={errores.empresaId}>
+          <SESSelect
+            value={campos.empresaId}
+            onChange={cambiarCampo('empresaId')}
+            error={Boolean(errores.empresaId)}
+            disabled={guardando}
+          >
+            <option value="">Seleccionar empresa</option>
+            {empresasDisponibles.map((empresa) => (
+              <option key={empresa.id} value={empresa.id}>
+                {empresa.razonSocial}{empresa.activa ? '' : ' (inactiva)'}
+              </option>
+            ))}
+          </SESSelect>
+        </SESField>
+      )}
 
       <SESField label="Rol" required error={errores.rol}>
         <SESSelect
           value={campos.rol}
           onChange={cambiarCampo('rol')}
           error={Boolean(errores.rol)}
-          disabled={guardando}
+          disabled={guardando || bloquearRolAdministrador}
         >
-          {ROLES.map((rol) => (
+          {ROLES.filter((rol) => !bloquearRolAdministrador || rol.value === 'ADMIN_EMPRESA').map((rol) => (
             <option key={rol.value} value={rol.value}>{rol.label}</option>
           ))}
         </SESSelect>
