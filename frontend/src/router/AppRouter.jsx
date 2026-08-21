@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, NavLink } from 'react-router-dom'
 import SESLayout from "@/components/ui/layout/SESLayout.jsx";
 
 import LoginPage from '../components/auth/LoginPage.jsx'
+import AdminPage from '../components/admin/AdminPage.jsx'
 import ProveedoresList from '../components/proveedores/ProveedoresList.jsx'
 import ArticulosList from '../components/articulos/ArticulosList.jsx'
 import NuevoComprobante from '../components/comprobantes/NuevoComprobante.jsx'
@@ -41,47 +42,6 @@ function VistaErrorInicializacion({ onReintentar }) {
         </button>
       </section>
     </VistaCentrada>
-  )
-}
-
-function VistaAdministracion({ usuario, onCerrarSesion }) {
-  const [cerrando, setCerrando] = useState(false)
-  const [error, setError] = useState('')
-
-  const cerrar = async () => {
-    if (cerrando) return
-    setCerrando(true)
-    setError('')
-    try {
-      await onCerrarSesion()
-    } catch {
-      setError('No fue posible cerrar la sesión. Intentá nuevamente.')
-      setCerrando(false)
-    }
-  }
-
-  return (
-    <main className="min-h-screen bg-slate-100 px-6 py-12">
-      <section className="mx-auto max-w-3xl rounded-2xl border border-slate-200 bg-white p-8 shadow-lg">
-        <p className="text-sm font-semibold uppercase tracking-[0.2em] text-blue-700">SES ERP</p>
-        <h1 className="mt-2 text-2xl font-bold text-slate-900">Administración del sistema</h1>
-        <p className="mt-6 text-sm text-slate-600">
-          Usuario: <span className="font-semibold text-slate-900">{usuario.login}</span>
-        </p>
-        <p className="mt-3 text-sm text-slate-600">
-          Las funciones administrativas se incorporarán en próximas etapas.
-        </p>
-        {error && <p role="alert" className="mt-5 text-sm text-red-700">{error}</p>}
-        <button
-          type="button"
-          disabled={cerrando}
-          onClick={cerrar}
-          className="mt-8 rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-        >
-          {cerrando ? 'Cerrando sesión...' : 'Cerrar sesión'}
-        </button>
-      </section>
-    </main>
   )
 }
 
@@ -345,7 +305,7 @@ export default function AppRouter() {
   }
 
   if (usuario?.rol === 'ADMIN_SES') {
-    return <VistaAdministracion usuario={usuario} onCerrarSesion={cerrarSesion} />
+    return <AdminPage usuario={usuario} onCerrarSesion={cerrarSesion} />
   }
 
   return (
