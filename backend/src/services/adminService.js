@@ -11,6 +11,8 @@ const CAMPOS_EMPRESA = new Set([
 ])
 const CAMPOS_USUARIO = new Set(['login', 'password', 'empresaId', 'rol'])
 const CAMPOS_EDICION_USUARIO = new Set(['login', 'empresaId', 'rol'])
+const CAMPOS_USUARIO_EMPRESA = new Set(['login', 'password', 'rol'])
+const CAMPOS_EDICION_USUARIO_EMPRESA = new Set(['login', 'rol'])
 const CAMPO_ESTADO_EMPRESA = new Set(['activa'])
 const CAMPO_ESTADO_USUARIO = new Set(['activo'])
 const ROLES_EMPRESARIALES = new Set(['ADMIN_EMPRESA', 'USUARIO'])
@@ -34,6 +36,12 @@ const SELECT_USUARIO = {
 const SELECT_USUARIO_CON_EMPRESA = {
   ...SELECT_USUARIO,
   empresa: { select: { id: true, razonSocial: true } },
+}
+const SELECT_USUARIO_EMPRESA = {
+  id: true,
+  login: true,
+  rol: true,
+  activo: true,
 }
 
 const validarContratoEstricto = (datos, campos, nombre) => {
@@ -364,6 +372,139 @@ export const cambiarEstadoUsuario = async (id, datos, { db = prismaGlobal } = {}
       where: { id },
       data: { activo: datos.activo },
       select: SELECT_USUARIO,
+    })
+  } catch (error) {
+    if (esErrorPrisma(error, 'P2025')) throw new AuthError('Usuario no encontrado', 404)
+    throw error
+  }
+}
+
+const validarEmpresaContexto = (empresaId) => validarUuid(empresaId, 'empresaId')
+
+const obtenerUsuarioAdministrableEmpresa = async (db, id, empresaId) => {
+  validarUuid(id)
+  validarEmpresaContexto(empresaId)
+  const usuario = await db.sesUsuario.findFirst({
+    where: {
+      id,
+      empresaId,
+      rol: { in: [...ROLES_EMPRESARIALES] },
+    },
+    select: { ...SELECT_USUARIO_EMPRESA, empresaId: true },
+  })
+  if (!usuario) throw new AuthError('Usuario no encontrado', 404)
+  return usuario
+}
+
+const asegurarAdministradorActivoRestante = async (db, usuario) => {
+  if (usuario.rol !== 'ADMIN_EMPRESA' || usuario.activo !== true) return
+  const administradoresActivos = await db.sesUsuario.count({
+    where: {
+      empresaId: usuario.empresaId,
+      rol: 'ADMIN_EMPRESA',
+      activo: true,
+    },
+  })
+  if (administradoresActivos <= 1) {
+    throw new AuthError('La empresa debe conservar al menos un administrador activo', 409)
+  }
+}
+
+export const listarUsuariosEmpresa = (empresaId, { db = prismaGlobal } = {}) => {
+  validarEmpresaContexto(empresaId)
+  return db.sesUsuario.findMany({
+    where: {
+      empresaId,
+      rol: { in: [...ROLES_EMPRESARIALES] },
+    },
+    select: SELECT_USUARIO_EMPRESA,
+    orderBy: { login: 'asc' },
+  })
+}
+
+export const obtenerUsuarioEmpresa = async (id, empresaId, { db = prismaGlobal } = {}) => {
+  const usuario = await obtenerUsuarioAdministrableEmpresa(db, id, empresaId)
+  return {
+    id: usuario.id,
+    login: usuario.login,
+    rol: usuario.rol,
+    activo: usuario.activo,
+  }
+}
+
+export const crearUsuarioEmpresa = async (datos, empresaId, { db = prismaGlobal } = {}) => {
+  validarContratoEstricto(datos, CAMPOS_USUARIO_EMPRESA, 'usuario')
+  validarEmpresaContexto(empresaId)
+  const usuario = await crearUsuario({ ...datos, empresaId }, { db })
+  return {
+    id: usuario.id,
+    login: usuario.login,
+    rol: usuario.rol,
+    activo: usuario.activo,
+  }
+}
+
+export const actualizarUsuarioEmpresa = async (
+  id,
+  datos,
+  { empresaId, usuarioAutenticadoId },
+  { db = prismaGlobal } = {},
+) => {
+  validarContratoEstricto(datos, CAMPOS_EDICION_USUARIO_EMPRESA, 'usuario')
+  const normalizados = validarDatosUsuario(
+    { ...datos, empresaId },
+    { conPassword: false },
+  )
+  const actual = await obtenerUsuarioAdministrableEmpresa(db, id, empresaId)
+
+  if (actual.id === usuarioAutenticadoId && normalizados.rol !== 'ADMIN_EMPRESA') {
+    throw new AuthError('No puede quitarse su propio rol de administrador', 409)
+  }
+  if (actual.rol === 'ADMIN_EMPRESA' && normalizados.rol !== 'ADMIN_EMPRESA') {
+    await asegurarAdministradorActivoRestante(db, actual)
+  }
+
+  const existente = await db.sesUsuario.findFirst({
+    where: {
+      id: { not: id },
+      login: { equals: normalizados.login, mode: 'insensitive' },
+    },
+    select: { id: true },
+  })
+  if (existente) throw new AuthError('El login ya está registrado', 409)
+
+  try {
+    return await db.sesUsuario.update({
+      where: { id },
+      data: { login: normalizados.login, rol: normalizados.rol },
+      select: SELECT_USUARIO_EMPRESA,
+    })
+  } catch (error) {
+    if (esErrorPrisma(error, 'P2002')) throw new AuthError('El login ya está registrado', 409)
+    if (esErrorPrisma(error, 'P2025')) throw new AuthError('Usuario no encontrado', 404)
+    throw error
+  }
+}
+
+export const cambiarEstadoUsuarioEmpresa = async (
+  id,
+  datos,
+  { empresaId, usuarioAutenticadoId },
+  { db = prismaGlobal } = {},
+) => {
+  validarEstado(datos, CAMPO_ESTADO_USUARIO, 'activo', 'estado de usuario')
+  const actual = await obtenerUsuarioAdministrableEmpresa(db, id, empresaId)
+
+  if (actual.id === usuarioAutenticadoId && datos.activo === false) {
+    throw new AuthError('No puede desactivarse a sí mismo', 409)
+  }
+  if (datos.activo === false) await asegurarAdministradorActivoRestante(db, actual)
+
+  try {
+    return await db.sesUsuario.update({
+      where: { id },
+      data: { activo: datos.activo },
+      select: SELECT_USUARIO_EMPRESA,
     })
   } catch (error) {
     if (esErrorPrisma(error, 'P2025')) throw new AuthError('Usuario no encontrado', 404)

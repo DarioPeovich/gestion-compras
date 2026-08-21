@@ -11,6 +11,7 @@ import syncRouter from './src/routes/sync.routes.js'
 import statusRouter from './src/routes/status.routes.js'
 import authRouter from './src/routes/auth.routes.js'
 import adminRouter from './src/routes/admin.routes.js'
+import usuariosEmpresaRouter from './src/routes/usuariosEmpresa.routes.js'
 import { desconectarPrismasEmpresa } from './src/config/prismaEmpresaManager.js'
 
 import { errorHandler } from './src/middleware/errorHandler.js'
@@ -33,6 +34,7 @@ app.use(express.json())
 app.use('/api/status', statusRouter)
 app.use('/api/auth', authRouter)
 app.use('/api/admin', adminRouter)
+app.use('/api/usuarios', usuariosEmpresaRouter)
 app.use('/api/proveedores', proveedoresRouter)
 app.use('/api/sync', syncRouter)
 app.use('/api/articulos', articulosRouter)
