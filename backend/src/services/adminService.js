@@ -158,12 +158,17 @@ const validarDatosUsuario = (datos, { conPassword }) => {
   return { login, empresaId: datos.empresaId, rol: datos.rol }
 }
 
-const obtenerEmpresaActiva = async (db, empresaId) => {
+const obtenerEmpresaExistente = async (db, empresaId) => {
   const empresa = await db.sesEmpresa.findUnique({
     where: { id: empresaId },
     select: { id: true, activa: true },
   })
   if (!empresa) throw new AuthError('Empresa no encontrada', 404)
+  return empresa
+}
+
+const obtenerEmpresaActiva = async (db, empresaId) => {
+  const empresa = await obtenerEmpresaExistente(db, empresaId)
   if (empresa.activa !== true) throw new AuthError('La empresa está inactiva', 409)
   return empresa
 }
@@ -312,7 +317,7 @@ export const actualizarUsuario = async (id, datos, { db = prismaGlobal } = {}) =
   const normalizados = validarDatosUsuario(datos, { conPassword: false })
   const actual = await db.sesUsuario.findFirst({
     where: { id, rol: { in: [...ROLES_EMPRESARIALES] } },
-    select: { id: true },
+    select: { id: true, empresaId: true },
   })
   if (!actual) throw new AuthError('Usuario no encontrado', 404)
 
@@ -324,7 +329,11 @@ export const actualizarUsuario = async (id, datos, { db = prismaGlobal } = {}) =
     select: { id: true },
   })
   if (existente) throw new AuthError('El login ya está registrado', 409)
-  await obtenerEmpresaActiva(db, normalizados.empresaId)
+  if (normalizados.empresaId === actual.empresaId) {
+    await obtenerEmpresaExistente(db, normalizados.empresaId)
+  } else {
+    await obtenerEmpresaActiva(db, normalizados.empresaId)
+  }
 
   try {
     return await db.sesUsuario.update({

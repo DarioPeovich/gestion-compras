@@ -518,7 +518,7 @@ test('obtiene usuario empresarial y trata Supervisor como no administrable', asy
   await assert.rejects(obtenerUsuario('invalido', { db }), (error) => error.status === 400)
 })
 
-test('actualiza usuario y permite conservar su propio login', async () => {
+test('usuario en empresa activa conserva empresa y modifica login y rol', async () => {
   const db = crearDbCrudUsuarios()
   const usuario = await actualizarUsuario(USUARIO_ID, {
     login: ' Administrador ',
@@ -527,6 +527,30 @@ test('actualiza usuario y permite conservar su propio login', async () => {
   }, { db })
   assert.equal(usuario.login, 'Administrador')
   assert.equal(usuario.rol, 'USUARIO')
+})
+
+test('usuario en empresa inactiva conserva empresa y modifica login', async () => {
+  const empresaInactiva = { ...EMPRESA_PUBLICA, activa: false }
+  const usuario = await actualizarUsuario(USUARIO_ID, {
+    login: 'Administrador Renombrado',
+    empresaId: EMPRESA_ID,
+    rol: 'ADMIN_EMPRESA',
+  }, { db: crearDbCrudUsuarios({ empresas: [empresaInactiva, OTRA_EMPRESA] }) })
+
+  assert.equal(usuario.login, 'Administrador Renombrado')
+  assert.equal(usuario.empresaId, EMPRESA_ID)
+})
+
+test('usuario en empresa inactiva conserva empresa y modifica rol', async () => {
+  const empresaInactiva = { ...EMPRESA_PUBLICA, activa: false }
+  const usuario = await actualizarUsuario(USUARIO_ID, {
+    login: 'Administrador',
+    empresaId: EMPRESA_ID,
+    rol: 'USUARIO',
+  }, { db: crearDbCrudUsuarios({ empresas: [empresaInactiva, OTRA_EMPRESA] }) })
+
+  assert.equal(usuario.rol, 'USUARIO')
+  assert.equal(usuario.empresaId, EMPRESA_ID)
 })
 
 test('actualiza usuario permitiendo cambio a otra empresa activa', async () => {
@@ -560,17 +584,33 @@ test('cambio de empresa no modifica ni consulta sesiones históricas existentes'
   assert.deepEqual(db.llamadasSesion, [])
 })
 
-test('actualización de usuario rechaza empresa inexistente o inactiva', async () => {
-  for (const empresaId of ['55555555-5555-4555-8555-555555555555', OTRA_EMPRESA_ID]) {
-    await assert.rejects(
-      actualizarUsuario(USUARIO_ID, {
-        login: 'Administrador', empresaId, rol: 'ADMIN_EMPRESA',
-      }, { db: crearDbCrudUsuarios() }),
-      (error) => empresaId === OTRA_EMPRESA_ID
-        ? error.status === 409
-        : error.status === 404,
-    )
-  }
+test('cambio de usuario hacia otra empresa inactiva devuelve 409', async () => {
+  await assert.rejects(
+    actualizarUsuario(USUARIO_ID, {
+      login: 'Administrador', empresaId: OTRA_EMPRESA_ID, rol: 'ADMIN_EMPRESA',
+    }, { db: crearDbCrudUsuarios() }),
+    (error) => error.status === 409,
+  )
+})
+
+test('cambio de usuario hacia empresa inexistente devuelve 404', async () => {
+  await assert.rejects(
+    actualizarUsuario(USUARIO_ID, {
+      login: 'Administrador',
+      empresaId: '55555555-5555-4555-8555-555555555555',
+      rol: 'ADMIN_EMPRESA',
+    }, { db: crearDbCrudUsuarios() }),
+    (error) => error.status === 404,
+  )
+})
+
+test('misma empresa actual inexistente no oculta la inconsistencia', async () => {
+  await assert.rejects(
+    actualizarUsuario(USUARIO_ID, {
+      login: 'Administrador', empresaId: EMPRESA_ID, rol: 'ADMIN_EMPRESA',
+    }, { db: crearDbCrudUsuarios({ empresas: [OTRA_EMPRESA] }) }),
+    (error) => error.status === 404,
+  )
 })
 
 test('actualización de usuario rechaza ADMIN_SES, password adicional y login ajeno', async () => {
