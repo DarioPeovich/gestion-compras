@@ -2,7 +2,7 @@
 
 Versión vigente: **Compras v1.1.0**
 
-Última actualización: **19/08/2026**
+Última actualización: **21/08/2026**
 
 ## Punto de corte y etapa vigente
 
@@ -14,7 +14,10 @@ Foco funcional de producto
     Infraestructura Documental / Importación Inteligente
 
 Infraestructura de identidad y empresa
-    ✅ autenticación, sesiones y contextoEmpresa
+    ✅ autenticación backend/frontend, sesiones, contextoEmpresa y Prisma dinámico
+
+Administración inicial de SES_GLOBAL
+    ✅ altas de empresas y usuarios exclusivas de ADMIN_SES
 
 Infraestructura de migraciones empresariales
     ✅ baseline y migraciones posteriores aplicados en compras_dev
@@ -26,7 +29,7 @@ Infraestructura GroupWare
     ✅ preparada
 
 Próximo bloque arquitectónico
-    ⚪ frontend de autenticación y sesión
+    ⚪ Repositorio Documental
 
 Próximo foco
     diseño del Repositorio Documental
@@ -57,6 +60,7 @@ Estado aproximado: **80 %**
 - Subsistema de verificación de disponibilidad mediante `GET /api/status` y `GET /api/status/windev`
 - Prisma independiente para `SES_GLOBAL`
 - Autenticación backend, sesiones persistentes y middleware `autenticarRequest`
+- Endpoints administrativos iniciales `POST /api/admin/empresas` y `POST /api/admin/usuarios`, exclusivos de `ADMIN_SES`
 - Resolución de empresa mediante `resolverContextoEmpresa`
 - `prismaEmpresaManager`, con caché y reutilización de `PrismaClient` por `postgresDatabase`
 - Resolución de `req.prismaEmpresa` mediante `resolverPrismaEmpresa`
@@ -74,8 +78,9 @@ Estado aproximado: **80 %**
 - Pagos
 - Infraestructura Documental / Importación Inteligente
 - Libro IVA Compras
-- Frontend de autenticación y sesión
-- CRUD de Empresas y Usuarios
+- Frontend administrativo y CRUD completo de Empresas y Usuarios (listado, edición, activación/desactivación, restablecimiento de contraseña y eliminación según las reglas que se definan)
+- Administración delegada que corresponda a `ADMIN_EMPRESA`
+- Integración de `idExternal`, actualmente ausente de `ses_usuarios` y de los contratos administrativos
 - Provisioning de nuevas bases empresariales
 - Estrategia formal de migraciones para `SES_GLOBAL`
 - Automatización de despliegue de migraciones sobre múltiples bases empresariales
@@ -118,6 +123,10 @@ Estado: **Consolidación del frontend v1 finalizada**
 - Comparación de `totalManual` contra `sumaCalculada` con tolerancia absoluta de 0,05
 - Cancelación inteligente basada en datos significativos ingresados
 - Browser incremental de proveedores por razón social o CUIT, con actualización manual integrada y persistencia mediante `proveedor_id`
+- Login, activación inicial de Supervisor y recuperación de sesión mediante `AuthContext`
+- Transporte autenticado común con cookies, invalidación global ante `401` y revalidación silenciosa sin bucles
+- Restauración de la ruta empresarial solicitada después de volver a iniciar sesión
+- Identidad real de empresa y usuario, y cierre de sesión, integrados en `SESTopBar`
 
 ### Selección y sincronización de proveedores
 
@@ -338,7 +347,11 @@ Para identificación simple se preferirá, cuando sea viable, un lector EAN/UPC 
 
 ### Identidad SES y contexto empresarial
 
-La infraestructura backend de identidad ya cuenta con Prisma independiente para `SES_GLOBAL`, autenticación, sesiones y cierre de sesión. El middleware `autenticarRequest` expone:
+La infraestructura de identidad cuenta con Prisma independiente para `SES_GLOBAL`, autenticación backend y frontend, sesiones y cierre de sesión. Los endpoints vigentes son `POST /api/auth/identificar`, `POST /api/auth/activar-supervisor`, `POST /api/auth/login`, `POST /api/auth/logout` y `GET /api/auth/me`.
+
+La sesión se entrega mediante la cookie HTTP-only `ses_session`. En `SES_GLOBAL.ses_sesiones` se persiste exclusivamente el hash SHA-256 del token, nunca el token real, junto con `created_at`, `expires_at` y `revoked_at`; la vigencia es de ocho horas. El logout revoca la sesión y elimina la cookie. El frontend incluye siempre las credenciales, recupera la identidad al iniciar o recargar y trata los `401` de forma centralizada.
+
+El middleware `autenticarRequest` expone:
 
 ```js
 req.auth = { usuarioId, login, rol, empresaId }
@@ -380,13 +393,21 @@ Cuando el endpoint necesita PostgreSQL empresarial, `resolverPrismaEmpresa` obti
 
 Las URLs WinDev operativas se toman exclusivamente de `req.contextoEmpresa.windevApiUrl`. La empresa efectiva nace de la sesión y `req.auth.empresaId`; empresa, base o URL no pueden sustituirse desde body, query ni params. `ADMIN_SES` sin empresa recibe 403 en rutas empresariales y no existe fallback silencioso a `compras_dev`.
 
+Los roles vigentes en los contratos implementados son `ADMIN_SES`, sin empresa y reservado para administración global, y los roles empresariales `ADMIN_EMPRESA` y `USUARIO`, asociados a una empresa activa. Las rutas administrativas aplican `autenticarRequest → requerirAdminSes`; las empresariales resuelven siempre la empresa desde la sesión.
+
+El primer slice administrativo, consolidado en el commit `8ead9e7`, permite dar de alta una empresa y un usuario empresarial. Valida payloads estrictos, CUIT, nombre de base PostgreSQL, URL WinDev sin query ni fragment, roles empresariales y empresa activa; utiliza Argon2id y no proyecta contraseñas, hashes ni tokens. No constituye todavía un CRUD completo ni realiza provisioning de bases.
+
+La validación real controlada creó la empresa **Puma 7 y 50** (`CUIT 30665855127`, base `compras_dev`, WinDev `http://localhost`) y el usuario **Admin** con rol `ADMIN_EMPRESA`. Se comprobó de extremo a extremo el login, la identidad real en Topbar, la resolución del contexto empresarial, Proveedores y la búsqueda de proveedores y artículos en Nuevo Comprobante mediante el Prisma dinámico de `compras_dev`. No se documentan contraseñas, hashes, tokens ni UUID.
+
+También se validó manualmente la recuperación después de F5 y el logout, incluida la eliminación de la cookie y la respuesta `401` posterior de `/me`. En el circuito global de sesión inválida, al revocar directamente una sesión de prueba, una solicitud protegida a Proveedores respondió `401`, el frontend volvió a Login conservando `/proveedores` y, tras un nuevo login de Admin, restauró esa ruta y sus datos. La suite backend vigente contiene 156 pruebas: 154 aprobadas, 0 fallidas y 2 omitidas preexistentes.
+
 Ya operan con este contexto Proveedores, sincronización de Proveedores, Artículos, Sucursales, Depósitos, IVA Tipos, Status WinDev, Remitos, Comprobantes, numeración interna y FORM Administrativo. Sucursales, Depósitos e IVA Tipos son endpoints protegidos que sólo requieren autenticación y contexto; no utilizan PostgreSQL. Artículos continúa consultando WinDev como fuente maestra; `compras_articulos_cache` no participa en las búsquedas operativas y queda reservada principalmente para el futuro OCR / Importación Inteligente.
 
 **Backend multiempresa: CERRADO CON DEUDAS NO BLOQUEANTES.** La auditoría final confirmó que no quedan flujos empresariales activos dependientes de Prisma monobase, `WINDEV_API_URL`, localhost o infraestructura elegida desde el request. Permanecen como deudas no bloqueantes: `cargaArticulos.js`, inactivo y fuera del startup; `test.routes`/`test.controller`, no montados; el endpoint diagnóstico protegido `GET /api/auth/contexto-empresa/prisma`; y `GET /api/status`, health general que usa deliberadamente el Prisma fijo para ejecutar sólo una comprobación PostgreSQL.
 
 `DATABASE_URL` sigue siendo legítima como datasource estándar, conexión del health general y plantilla técnica de `prismaEmpresaManager`, que conserva host, puerto, credenciales y parámetros y sustituye únicamente la base por `req.contextoEmpresa.postgresDatabase`. `SES_GLOBAL_DATABASE_URL` permanece como configuración transversal de empresas, usuarios y sesiones. La variable histórica `WINDEV_API_URL` puede seguir existiendo físicamente, pero ya no es fuente runtime de los módulos empresariales activos.
 
-Este cierre corresponde al **backend empresarial multiempresa**, no a la plataforma multiempresa completa. Siguen pendientes el frontend de autenticación y sesión —próxima etapa—, los CRUD de Empresas/Usuarios, provisioning, runner de migraciones para múltiples empresas, estrategia formal de migraciones de `SES_GLOBAL`, integración `idExternal` y el futuro contexto de sucursales autorizadas.
+Este cierre corresponde al **backend empresarial multiempresa** y la autenticación frontend ya está operativa. Siguen pendientes el frontend administrativo, el CRUD completo de Empresas/Usuarios, la administración que corresponda a `ADMIN_EMPRESA`, provisioning, runner de migraciones para múltiples empresas, estrategia formal de migraciones de `SES_GLOBAL`, integración `idExternal` y el futuro contexto de sucursales autorizadas.
 
 ### Decisiones futuras de Tesorería y Sucursal
 

@@ -1,7 +1,7 @@
 # ROADMAP
 
 Última actualización:
-2026-08-19
+2026-08-21
 
 Versión del producto:
 Compras v1.1.0
@@ -78,6 +78,12 @@ Versión del módulo: Compras v1.1.0
 
 ✔ Autenticación backend, sesiones y middleware `autenticarRequest`
 
+✔ Autenticación frontend, activación inicial, login, recuperación tras F5, logout e identidad real en Topbar
+
+✔ Invalidación global ante `401`, revalidación silenciosa y restauración de la ruta solicitada después de un nuevo login
+
+✔ Sesiones HTTP-only de ocho horas persistidas en `SES_GLOBAL` mediante hash SHA-256 y revocación explícita
+
 ✔ Resolución de `contextoEmpresa` desde `SES_GLOBAL`
 
 ✔ Baseline empresarial `20260817000000_baseline_compras` validado sobre una base vacía
@@ -96,9 +102,13 @@ Versión del módulo: Compras v1.1.0
 
 ✔ Auditoría final de residuos monobase/globales completada y backend multiempresa formalmente cerrado con deudas no bloqueantes
 
+✔ Administración inicial de `SES_GLOBAL`: altas de empresas y usuarios empresariales exclusivas de `ADMIN_SES`
+
+✔ Primera validación real multiempresa con Puma 7 y 50, usuario Admin y operaciones empresariales sobre `compras_dev`
+
 Deudas no bloqueantes: job `cargaArticulos.js` inactivo y monobase, router/controlador de test no montados, endpoint diagnóstico protegido `/api/auth/contexto-empresa/prisma` y health general deliberadamente conectado mediante Prisma fijo.
 
-Próxima etapa: **frontend de autenticación y sesión**. Pendientes posteriores de plataforma: CRUD de Empresas, CRUD de Usuarios, provisioning empresarial, estrategia formal de migraciones de `SES_GLOBAL` y runner de migraciones para múltiples empresas.
+La autenticación frontend y el primer slice administrativo están finalizados. Pendientes de plataforma: frontend administrativo, CRUD completo de Empresas y Usuarios, administración delegada a `ADMIN_EMPRESA`, integración de `idExternal`, provisioning empresarial, estrategia formal de migraciones de `SES_GLOBAL` y runner de migraciones para múltiples empresas.
 
 La integración de comprobantes quedó completamente implementada y validada. `operacionID`, rollback transaccional, reconciliación y bloqueo operativo no forman parte del trabajo pendiente.
 
@@ -263,7 +273,7 @@ Próximos diseños y desarrollos:
 2. Definir almacenamiento físico y metadatos.
 3. Definir estados y ciclo de vida.
 4. Definir captura desde PC, QR temporal y portal móvil.
-5. Integrar el frontend de login y autorización al flujo de captura cuando corresponda; la autenticación backend ya está implementada.
+5. Reutilizar la autenticación frontend y la autorización ya implementadas en el futuro flujo de captura.
 6. Implementar OCR y extracción estructurada.
 7. Implementar matching y aprendizaje de equivalencias.
 8. Integrar la revisión con la precarga de `NuevoComprobante`.
@@ -286,9 +296,8 @@ Estado: **PREVISTA / NO INICIADA**.
 
 Prioridad vigente:
 
-1. Frontend de autenticación y sesión.
-2. Infraestructura Documental / Documentos de Compras.
-3. Al completar Documentos de Compras, decidir entre Alta Inteligente de Artículos y el cierre previo del circuito administrativo de Compras.
+1. Infraestructura Documental / Documentos de Compras.
+2. Al completar Documentos de Compras, decidir entre Alta Inteligente de Artículos y el cierre previo del circuito administrativo de Compras.
 
 Alta Inteligente queda subordinada a Documentos de Compras y no se declara como siguiente etapa obligatoria. El circuito administrativo mantiene visibles Orden de Pago, Cuenta Corriente de Proveedores y Tesorería.
 
@@ -321,7 +330,7 @@ Estado
 
 # Largo plazo
 
-- Completar la plataforma multiempresa más allá del backend ya cerrado: frontend de autenticación/sesión, CRUD de Empresas/Usuarios, provisioning, migraciones formales de `SES_GLOBAL` y runner multiempresa.
+- Completar la plataforma multiempresa más allá del backend y la autenticación ya cerrados: frontend administrativo, CRUD completo de Empresas/Usuarios, administración delegada a `ADMIN_EMPRESA`, `idExternal`, provisioning, migraciones formales de `SES_GLOBAL` y runner multiempresa.
 - Auditoría avanzada
 - Dashboard operativo
 - Reportes

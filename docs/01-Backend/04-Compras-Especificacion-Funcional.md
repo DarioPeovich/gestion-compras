@@ -245,11 +245,11 @@ No existe todavía diseño físico definitivo de la entidad Documento, tablas, a
 
 ### Identidad como prerrequisito de captura
 
-La necesidad de identidad y autenticación surgió durante el diseño del portal y la captura móvil. El backend ya dispone de `SES_GLOBAL`, empresas, usuarios, sesiones, autenticación, `req.auth`, `req.contextoEmpresa` y `req.prismaEmpresa`. Permanecen pendientes el frontend de login, los CRUD de Empresas/Usuarios, permisos más granulares y la eventual vinculación operativa desde WinDev mediante `idExternal`.
+La necesidad de identidad y autenticación surgió durante el diseño del portal y la captura móvil. Ya están operativos `SES_GLOBAL`, empresas, usuarios, sesiones, autenticación backend/frontend, recuperación de sesión, invalidación global ante `401`, `req.auth`, `req.contextoEmpresa` y `req.prismaEmpresa`. También existe el primer slice administrativo para altas de empresas y usuarios empresariales por `ADMIN_SES`. Permanecen pendientes el frontend administrativo, el CRUD completo, la administración delegada a `ADMIN_EMPRESA`, permisos más granulares, provisioning y la eventual vinculación operativa desde WinDev mediante `idExternal`, campo que aún no existe en `ses_usuarios`.
 
 ## Alta Inteligente de Artículos — definición futura
 
-Estado: **PREVISTA / NO INICIADA**. No es la próxima funcionalidad: primero corresponden el frontend de autenticación/sesión y Documentos de Compras. Al completar Documentos se decidirá si avanzar con Alta Inteligente o cerrar antes el circuito administrativo de Compras.
+Estado: **PREVISTA / NO INICIADA**. No es la próxima funcionalidad: la autenticación/sesión ya fue completada y primero corresponde Documentos de Compras. Al completar Documentos se decidirá si avanzar con Alta Inteligente o cerrar antes el circuito administrativo de Compras.
 
 ### Sesión de captura y propuesta
 

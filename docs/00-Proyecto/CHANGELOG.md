@@ -2,6 +2,19 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Autenticación frontend, sesiones y administración inicial de SES_GLOBAL
+
+- Se completó el flujo frontend de identificación, activación inicial de Supervisor, login, recuperación tras F5, logout e identidad autenticada en `SESTopBar`.
+- La cookie HTTP-only `ses_session` transporta la sesión durante ocho horas. `SES_GLOBAL.ses_sesiones` persiste sólo el hash SHA-256 del token y registra la revocación; no almacena el token real.
+- `apiClient` incluye credenciales en las llamadas empresariales. Ante `401`, el frontend revalida silenciosamente la sesión, evita solicitudes repetidas concurrentes y vuelve a Login cuando corresponde.
+- Se validó manualmente el circuito de sesión inválida: una sesión de prueba revocada provocó `401` al acceder a Proveedores, conservó `/proveedores` y restauró la ruta y sus datos después de un nuevo login.
+- El commit `8ead9e7` incorporó el primer slice administrativo de `SES_GLOBAL`: `POST /api/admin/empresas` y `POST /api/admin/usuarios`, ambos exclusivos de `ADMIN_SES`.
+- Las altas administrativas aplican payload estricto, validación de CUIT, nombre de base PostgreSQL y URL WinDev sin query ni fragment, roles empresariales, empresa activa, Argon2id y manejo de conflictos de integridad; las respuestas nunca proyectan contraseñas, hashes ni tokens.
+- El alta registra configuración; deliberadamente no ejecuta health-check de PostgreSQL ni WinDev y todavía no provisiona una base física.
+- Se realizó una validación controlada con la empresa **Puma 7 y 50**, CUIT `30665855127`, base `compras_dev`, WinDev `http://localhost`, y el usuario **Admin** con rol `ADMIN_EMPRESA`. Se comprobaron login, Topbar, contexto empresarial, Proveedores y búsquedas de proveedor y artículo en Nuevo Comprobante.
+- La suite backend vigente ejecuta 156 pruebas: 154 aprobadas, 0 fallidas y 2 omitidas preexistentes. El slice cubre autorización `ADMIN_SES`, contratos estrictos, CUIT, URL WinDev, nombres PostgreSQL, duplicados y concurrencia `P2002`/`P2003`, Argon2id, sanitización, `errorHandler` y ausencia de health-check; estas pruebas no sustituyen las validaciones manuales reales.
+- Este slice no equivale a un CRUD administrativo completo. Permanecen pendientes frontend administrativo, listado, edición, activación/desactivación, restablecimiento de contraseña, eliminación, administración delegada a `ADMIN_EMPRESA`, `idExternal` y provisioning productivo.
+
 ## Backend multiempresa operativo
 
 - Se incorporó `prismaEmpresaManager`, con caché y reutilización de `PrismaClient` por `postgresDatabase`, y `resolverPrismaEmpresa`, que expone `req.prismaEmpresa`.
@@ -78,14 +91,14 @@ No se asigna una nueva versión de producto en esta entrada; registra el estado 
 - Intento de reutilizar `SES-USER-001` en otro usuario GroupWare: `SES_USUARIO_YA_VINCULADO`.
 - Un GET posterior confirmó `GPU_WebUser.IDExternal = SES-USER-001` para `userID = 1`.
 
-`SES-USER-001` es un identificador ficticio de prueba. Todavía no existe el usuario SES real correspondiente. Estas evidencias son pruebas manuales y no pruebas automatizadas.
+`SES-USER-001` es un identificador ficticio de prueba y no está vinculado al usuario real Admin creado posteriormente. `idExternal` todavía no existe en `ses_usuarios` ni forma parte de los contratos administrativos. Estas evidencias son pruebas manuales y no pruebas automatizadas.
 
 ## Etapa de producto
 
 - Se cerró inequívocamente la primera versión productiva de `NuevoComprobante` / Compras V1.
 - La etapa vigente pasó a ser Infraestructura Documental / Importación Inteligente.
 - La identidad SES se reconoce como prerrequisito surgido del diseño de captura móvil, no como un módulo prioritario separado.
-- Se establecieron conceptualmente el flujo documental y las reglas de matching, sin implementar tablas, repositorio, almacenamiento, autenticación, OCR ni captura.
+- Se establecieron conceptualmente el flujo documental y las reglas de matching, sin implementar todavía tablas, repositorio, almacenamiento, OCR ni captura. La autenticación general ya está disponible para integrarse cuando se construya ese flujo.
 
 ---
 

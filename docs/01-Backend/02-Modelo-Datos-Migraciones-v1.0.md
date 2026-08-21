@@ -603,13 +603,17 @@ Cada base empresarial, por ejemplo `BD_0001`, `BD_0002` o `BD_0003`, compartirá
 
 La adopción de Prisma Migrate permite mantener todas las bases empresariales con el mismo esquema versionado. `autenticarRequest` expone `req.auth`; `resolverContextoEmpresa` carga `empresaId`, `razonSocial`, `cuit`, `postgresDatabase` y `windevApiUrl`; `prismaEmpresaManager` reutiliza un `PrismaClient` por base; y `resolverPrismaEmpresa` lo expone como `req.prismaEmpresa`.
 
-Proveedores, sincronización, Artículos, Sucursales, Depósitos, IVA Tipos, Status WinDev, Remitos, Comprobantes, numeración interna y FORM Administrativo utilizan el contexto empresarial. La auditoría final de residuos monobase/globales fue completada y el backend empresarial multiempresa quedó cerrado con deudas no bloqueantes. Permanecen pendientes de la plataforma completa el provisioning automático, el runner multiempresa y las migraciones formales de `SES_GLOBAL`.
+Proveedores, sincronización, Artículos, Sucursales, Depósitos, IVA Tipos, Status WinDev, Remitos, Comprobantes, numeración interna y FORM Administrativo utilizan el contexto empresarial. La auditoría final de residuos monobase/globales fue completada y el backend empresarial multiempresa quedó cerrado con deudas no bloqueantes. La autenticación frontend y el primer slice administrativo de altas de empresas y usuarios ya están implementados. Permanecen pendientes de la plataforma completa el frontend administrativo, el CRUD completo, `idExternal`, el provisioning automático, el runner multiempresa y las migraciones formales de `SES_GLOBAL`.
 
 `DATABASE_URL` conserva funciones técnicas legítimas: datasource del Prisma estándar, health general y plantilla de host, puerto, credenciales y parámetros para `prismaEmpresaManager`; el manager reemplaza únicamente el nombre de base con el `postgresDatabase` obtenido del contexto autenticado. `SES_GLOBAL_DATABASE_URL` corresponde deliberadamente a la base transversal de empresas, usuarios y sesiones.
 
 ## 8.9 Separación de SES_GLOBAL
 
 Este baseline corresponde exclusivamente a las bases empresariales de Compras. `SES_GLOBAL` usa un schema Prisma independiente, no forma parte de `20260817000000_baseline_compras` y tendrá su propio ciclo e historial de migraciones. Ambos historiales no deben mezclarse.
+
+`SES_GLOBAL` contiene empresas, usuarios y sesiones. Las sesiones tienen una vigencia de ocho horas; se entrega el token mediante la cookie HTTP-only `ses_session` y se persiste sólo su hash SHA-256, junto con la expiración y la eventual revocación. El primer slice administrativo, consolidado en `8ead9e7`, crea empresas activas y usuarios empresariales activos mediante `ADMIN_SES`, sin modificar el schema ni provisionar físicamente bases.
+
+La validación controlada creó la empresa Puma 7 y 50 sobre `compras_dev` y el usuario Admin con rol `ADMIN_EMPRESA`, y comprobó el acceso empresarial dinámico. `idExternal` no existe actualmente en `ses_usuarios`; su incorporación y la estrategia formal de migraciones de `SES_GLOBAL` permanecen pendientes. No se documentan secretos ni identificadores internos de esas filas.
 
 ## 8.10 FORM Administrativo
 

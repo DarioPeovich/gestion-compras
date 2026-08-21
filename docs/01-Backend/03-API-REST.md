@@ -1,3 +1,77 @@
+# Autenticación y sesión
+
+Endpoints vigentes:
+
+- `POST /api/auth/identificar`: identifica el login e informa si requiere activación inicial.
+- `POST /api/auth/activar-supervisor`: activa exclusivamente al Supervisor inicial todavía no activado.
+- `POST /api/auth/login`: valida credenciales, crea la sesión y entrega la cookie `ses_session`.
+- `POST /api/auth/logout`: revoca idempotentemente la sesión presentada y elimina la cookie.
+- `GET /api/auth/me`: devuelve la identidad de la sesión autenticada.
+- `GET /api/auth/contexto-empresa`: devuelve la empresa efectiva resuelta desde la sesión.
+- `GET /api/auth/contexto-empresa/prisma`: endpoint diagnóstico protegido que además comprueba el Prisma empresarial.
+
+`ses_session` es HTTP-only, `SameSite=Lax`, utiliza `Secure` según `SES_AUTH_COOKIE_SECURE` o el entorno y vence a las ocho horas. En `SES_GLOBAL.ses_sesiones` se persiste el hash SHA-256 del token, no el token real, junto con `created_at`, `expires_at` y `revoked_at`.
+
+El frontend ya consume estos contratos mediante `AuthContext` y el transporte autenticado común. Recupera la sesión después de una recarga, cierra sesión desde `SESTopBar` y revalida silenciosamente ante `401`. Si la sesión dejó de ser válida, vuelve a Login conservando la ruta solicitada para restaurarla después de autenticar nuevamente.
+
+Este comportamiento fue validado manualmente con Supervisor y con el usuario empresarial Admin: creación y persistencia de sesión, cookie HTTP-only, navegación, F5, logout, eliminación de la cookie y respuesta `401` de `/me` después del cierre. También se comprobó el circuito de una sesión revocada directamente durante una prueba: Proveedores respondió `401`, el frontend volvió a Login manteniendo `/proveedores` y restauró la ruta y los datos después del nuevo login.
+
+---
+
+# Administración inicial de SES_GLOBAL
+
+Las rutas administrativas utilizan la cadena:
+
+```text
+autenticarRequest
+→ requerirAdminSes
+→ controlador
+```
+
+Sólo un usuario `ADMIN_SES` puede utilizarlas. Este alcance permite altas iniciales; no constituye todavía un CRUD completo ni realiza provisioning de la base empresarial.
+
+## POST /api/admin/empresas
+
+Body estricto, sin campos adicionales ni omitidos:
+
+```json
+{
+  "razonSocial": "...",
+  "cuit": "...",
+  "postgresDatabase": "...",
+  "windevApiUrl": "http://..."
+}
+```
+
+La razón social admite de 1 a 200 caracteres. El CUIT se normaliza y valida. `postgresDatabase` admite únicamente letras, números y underscore, entre 1 y 63 caracteres. `windevApiUrl` debe usar HTTP o HTTPS, no puede incluir credenciales, query ni fragment y se normaliza sin barras finales. CUIT y base son únicos. La empresa se crea activa. El alta no ejecuta health-check de PostgreSQL ni WinDev.
+
+Respuesta exitosa: `201 { ok: true, empresa }`, con `id`, `razonSocial`, `cuit`, `postgresDatabase`, `windevApiUrl` y `activa`.
+
+## POST /api/admin/usuarios
+
+Body estricto, sin campos adicionales ni omitidos:
+
+```json
+{
+  "login": "...",
+  "password": "...",
+  "empresaId": "UUID de la empresa",
+  "rol": "ADMIN_EMPRESA"
+}
+```
+
+El login admite de 1 a 100 caracteres y es único sin distinguir mayúsculas. La contraseña exige al menos ocho caracteres y se persiste mediante Argon2id. `empresaId` debe ser un UUID de una empresa existente y activa. Los roles admitidos por este contrato son `ADMIN_EMPRESA` y `USUARIO`.
+
+Respuesta exitosa: `201 { ok: true, usuario }`, con `id`, `login`, `empresaId`, `rol` y `activo`. Ninguna respuesta proyecta `password`, `passwordHash` ni tokens. `idExternal` no existe actualmente en `ses_usuarios` y no forma parte del payload.
+
+Las validaciones de contrato responden como errores 4xx con su mensaje funcional; los errores no controlados de nivel 500 exponen únicamente `Error interno del servidor`.
+
+La primera validación controlada creó **Puma 7 y 50** (`CUIT 30665855127`, `postgresDatabase = compras_dev`, `windevApiUrl = http://localhost`) y el usuario **Admin** con rol `ADMIN_EMPRESA`. Se verificaron login, contexto, Proveedores y búsquedas de proveedor y artículo mediante la infraestructura dinámica. No se documentan contraseñas, hashes, tokens ni UUID reales.
+
+Pendientes: frontend administrativo, listado, edición, activación/desactivación, restablecimiento de contraseña, eliminación, administración delegada a `ADMIN_EMPRESA`, integración de `idExternal` y provisioning productivo.
+
+---
+
 # Endpoints empresariales de Sucursales e IVA
 
 Los siguientes endpoints están protegidos y resuelven la instalación WinDev exclusivamente desde la empresa asociada a la sesión:
@@ -82,7 +156,7 @@ Los Remitos:
 
 La infraestructura de estos endpoints apareció como prerrequisito durante el diseño del portal y la captura móvil del Repositorio Documental. No constituye un módulo funcional prioritario independiente.
 
-El backend ya dispone del modelo de usuarios SES en `SES_GLOBAL`, autenticación y sesiones. `idExternal` se trata como string y representa el identificador externo destinado a vincular GroupWare con un usuario SES. La infraestructura WinDev está preparada, pero la vinculación operativa con usuarios reales mediante este campo permanece pendiente.
+El backend ya dispone del modelo de usuarios SES en `SES_GLOBAL`, autenticación y sesiones. En WinDev, `idExternal` se trata como string y representa el identificador externo destinado a vincular GroupWare con un usuario SES. El campo todavía no existe en `ses_usuarios` ni integra los contratos administrativos; la infraestructura WinDev está preparada, pero la vinculación operativa con usuarios reales permanece pendiente.
 
 ## GET /apicompras/usuarios
 
@@ -167,4 +241,4 @@ Se realizaron las siguientes pruebas manuales; no son pruebas automatizadas:
 - Otro usuario GroupWare con `SES-USER-001`: `SES_USUARIO_YA_VINCULADO`.
 - Un GET posterior confirmó `GPU_WebUser.IDExternal = SES-USER-001` para `userID = 1`.
 
-`SES-USER-001` es un identificador ficticio de prueba. Todavía no existe el usuario SES real correspondiente.
+`SES-USER-001` es un identificador ficticio de prueba y no está vinculado al usuario real Admin creado posteriormente. `idExternal` continúa pendiente en el modelo y los contratos de `SES_GLOBAL`.

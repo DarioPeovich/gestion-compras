@@ -816,7 +816,7 @@ El GET declara dinámicamente `GPU_User`, `GPU_User_Group`, `GPU_Group` y `GPU_W
 
 El contrato completo, los estados funcionales y las pruebas manuales mediante WDTestREST se encuentran en `03-API-REST.md`.
 
-El backend ya dispone del modelo real de empresas, usuarios y sesiones en `SES_GLOBAL`, autenticación y contexto empresarial. Continúan pendientes el frontend de login, los CRUD administrativos, permisos más granulares y la integración operativa que utilice `GPU_WebUser.IDExternal` para vincular una identidad WinDev con un usuario SES real. Esta necesidad no sustituye a Infraestructura Documental como etapa prioritaria.
+El backend ya dispone del modelo real de empresas, usuarios y sesiones en `SES_GLOBAL`, autenticación y contexto empresarial; el frontend de login, recuperación y logout también está operativo. El primer slice administrativo permite a `ADMIN_SES` dar de alta empresas y usuarios empresariales. Continúan pendientes el frontend administrativo, el CRUD completo, la administración delegada a `ADMIN_EMPRESA`, permisos más granulares, provisioning y la integración operativa que utilice `GPU_WebUser.IDExternal` para vincular una identidad WinDev con un usuario SES real. `idExternal` aún no existe en `ses_usuarios` ni forma parte de esos contratos. Esta necesidad no sustituye a Infraestructura Documental como etapa prioritaria.
 
 ---
 
