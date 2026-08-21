@@ -245,7 +245,7 @@ No existe todavía diseño físico definitivo de la entidad Documento, tablas, a
 
 ### Identidad como prerrequisito de captura
 
-La necesidad de identidad y autenticación surgió durante el diseño del portal y la captura móvil. Ya están operativos `SES_GLOBAL`, empresas, usuarios, sesiones, autenticación backend/frontend, recuperación de sesión, invalidación global ante `401`, `req.auth`, `req.contextoEmpresa` y `req.prismaEmpresa`. También existe el primer slice administrativo para altas de empresas y usuarios empresariales por `ADMIN_SES`. Permanecen pendientes el frontend administrativo, el CRUD completo, la administración delegada a `ADMIN_EMPRESA`, permisos más granulares, provisioning y la eventual vinculación operativa desde WinDev mediante `idExternal`, campo que aún no existe en `ses_usuarios`.
+La necesidad de identidad y autenticación surgió durante el diseño del portal y la captura móvil. Ya están operativos `SES_GLOBAL`, empresas, usuarios, sesiones, autenticación backend/frontend, recuperación de sesión, invalidación global ante `401`, `req.auth`, `req.contextoEmpresa` y `req.prismaEmpresa`. También están terminados el CRUD global de empresas y usuarios por `ADMIN_SES` y la administración aislada de usuarios de la propia empresa por `ADMIN_EMPRESA`. Permanecen pendientes permisos granulares, recuperación/reset de contraseñas, auditoría administrativa completa, provisioning y la eventual vinculación operativa desde WinDev mediante `idExternal`, campo que aún no existe en `ses_usuarios`.
 
 ## Alta Inteligente de Artículos — definición futura
 

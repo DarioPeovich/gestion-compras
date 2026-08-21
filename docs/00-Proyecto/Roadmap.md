@@ -104,11 +104,17 @@ Versión del módulo: Compras v1.1.0
 
 ✔ Administración inicial de `SES_GLOBAL`: altas de empresas y usuarios empresariales exclusivas de `ADMIN_SES`
 
+✔ Prisma Migrate formal e independiente para `SES_GLOBAL`, con baseline y desacople de sesiones aplicados
+
+✔ CRUD global de Empresas y Usuarios empresariales por `ADMIN_SES`, con frontend administrativo independiente
+
+✔ Administración de usuarios de la propia empresa por `ADMIN_EMPRESA`, con aislamiento empresarial, autoprotección y resguardo del último administrador activo
+
 ✔ Primera validación real multiempresa con Puma 7 y 50, usuario Admin y operaciones empresariales sobre `compras_dev`
 
 Deudas no bloqueantes: job `cargaArticulos.js` inactivo y monobase, router/controlador de test no montados, endpoint diagnóstico protegido `/api/auth/contexto-empresa/prisma` y health general deliberadamente conectado mediante Prisma fijo.
 
-La autenticación frontend y el primer slice administrativo están finalizados. Pendientes de plataforma: frontend administrativo, CRUD completo de Empresas y Usuarios, administración delegada a `ADMIN_EMPRESA`, integración de `idExternal`, provisioning empresarial, estrategia formal de migraciones de `SES_GLOBAL` y runner de migraciones para múltiples empresas.
+La autenticación, las sesiones, la resolución multiempresa, el CRUD global de Empresas/Usuarios y la administración empresarial de usuarios están finalizados. Pendientes de plataforma: permisos granulares, recuperación/reset de contraseñas, auditoría administrativa completa, soporte multiempresa para un mismo login, integración de `idExternal`, provisioning empresarial, runner de migraciones para múltiples empresas y endurecimiento atómico futuro de la regla del último administrador.
 
 La integración de comprobantes quedó completamente implementada y validada. `operacionID`, rollback transaccional, reconciliación y bloqueo operativo no forman parte del trabajo pendiente.
 
@@ -330,7 +336,7 @@ Estado
 
 # Largo plazo
 
-- Completar la plataforma multiempresa más allá del backend y la autenticación ya cerrados: frontend administrativo, CRUD completo de Empresas/Usuarios, administración delegada a `ADMIN_EMPRESA`, `idExternal`, provisioning, migraciones formales de `SES_GLOBAL` y runner multiempresa.
+- Completar capacidades avanzadas de la plataforma multiempresa: permisos granulares, recuperación/reset de contraseñas, auditoría administrativa, identidades asociadas a múltiples empresas, `idExternal`, provisioning y runner multiempresa.
 - Auditoría avanzada
 - Dashboard operativo
 - Reportes

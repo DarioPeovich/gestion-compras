@@ -2,6 +2,16 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Autenticación, multiempresa y administración global/empresarial terminadas
+
+- Se cerró la infraestructura base de identidad con Prisma independiente para `SES_GLOBAL`, roles `ADMIN_SES`, `ADMIN_EMPRESA` y `USUARIO`, contraseñas Argon2id y sesiones de ocho horas mediante cookie HTTP-only, token aleatorio y persistencia exclusiva de su hash SHA-256 con revocación.
+- La empresa efectiva se resuelve exclusivamente desde la sesión. Cada empresa conserva una base PostgreSQL independiente con el mismo esquema Prisma; ningún parámetro libre del frontend selecciona empresa, base o URL WinDev.
+- `ADMIN_SES` dispone de un panel global separado de `SESLayout` y CRUD de empresas y usuarios empresariales. Supervisor permanece fuera del CRUD ordinario y no opera módulos de Compras.
+- `ADMIN_EMPRESA` dispone de `/usuarios` para listar, crear, editar, activar y desactivar usuarios de su propia empresa. El frontend no envía `empresaId`; `USUARIO` no ve el acceso y es redirigido si intenta abrirlo.
+- El backend evita revelar usuarios de otras empresas, impide autodesactivación y autodegradación, y exige conservar al menos un administrador activo. El frontend refleja las autoprotecciones y presenta el `409` funcional sin recalcular la regla.
+- Se validó manualmente el circuito empresarial con altas, edición, promoción, activación/desactivación, segundo administrador y autoprotección según la sesión. Al cierre, backend registra 188 pruebas (186 aprobadas, 0 fallidas, 2 omitidas preexistentes) y frontend 35 pruebas aprobadas, sin fallos ni omisiones, con build correcto.
+- Queda como deuda no bloqueante endurecer atómicamente la comprobación del último administrador ante concurrencia administrativa; no están implementados permisos granulares, recuperación/reset de contraseñas, auditoría administrativa completa ni un mismo login asociado a múltiples empresas.
+
 ## Autenticación frontend, sesiones y administración inicial de SES_GLOBAL
 
 - Se completó el flujo frontend de identificación, activación inicial de Supervisor, login, recuperación tras F5, logout e identidad autenticada en `SESTopBar`.

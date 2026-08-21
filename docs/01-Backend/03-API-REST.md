@@ -18,7 +18,7 @@ Este comportamiento fue validado manualmente con Supervisor y con el usuario emp
 
 ---
 
-# Administración inicial de SES_GLOBAL
+# Administración global de SES_GLOBAL
 
 Las rutas administrativas utilizan la cadena:
 
@@ -28,7 +28,14 @@ autenticarRequest
 → controlador
 ```
 
-Sólo un usuario `ADMIN_SES` puede utilizarlas. Este alcance permite altas iniciales; no constituye todavía un CRUD completo ni realiza provisioning de la base empresarial.
+Sólo un usuario `ADMIN_SES` sin empresa puede utilizarlas. El panel global administra empresas y usuarios empresariales, pero no realiza provisioning de bases ni incluye a Supervisor en el CRUD ordinario.
+
+## Contratos CRUD globales
+
+- Empresas: `GET /api/admin/empresas`, `GET /api/admin/empresas/:id`, `POST /api/admin/empresas`, `PUT /api/admin/empresas/:id` y `PATCH /api/admin/empresas/:id/estado`.
+- Usuarios: `GET /api/admin/usuarios`, `GET /api/admin/usuarios/:id`, `POST /api/admin/usuarios`, `PUT /api/admin/usuarios/:id` y `PATCH /api/admin/usuarios/:id/estado`.
+
+La edición de usuario no modifica contraseña ni estado. Si conserva su empresa actual, ésta sólo debe seguir existiendo aunque esté inactiva; una reasignación exige que la empresa destino esté activa. Las sesiones históricas no se reescriben por un cambio de empresa.
 
 ## POST /api/admin/empresas
 
@@ -68,7 +75,26 @@ Las validaciones de contrato responden como errores 4xx con su mensaje funcional
 
 La primera validación controlada creó **Puma 7 y 50** (`CUIT 30665855127`, `postgresDatabase = compras_dev`, `windevApiUrl = http://localhost`) y el usuario **Admin** con rol `ADMIN_EMPRESA`. Se verificaron login, contexto, Proveedores y búsquedas de proveedor y artículo mediante la infraestructura dinámica. No se documentan contraseñas, hashes, tokens ni UUID reales.
 
-Pendientes: frontend administrativo, listado, edición, activación/desactivación, restablecimiento de contraseña, eliminación, administración delegada a `ADMIN_EMPRESA`, integración de `idExternal` y provisioning productivo.
+Pendientes: recuperación/restablecimiento de contraseña, eliminación física —no implementada ni prevista por estos contratos—, permisos granulares, auditoría administrativa completa, integración de `idExternal` y provisioning productivo.
+
+---
+
+# Administración empresarial de usuarios
+
+La ruta `/api/usuarios` aplica:
+
+```text
+autenticarRequest
+→ resolverContextoEmpresa
+→ requerirAdminEmpresa
+→ controlador
+```
+
+Endpoints: `GET /api/usuarios`, `GET /api/usuarios/:id`, `POST /api/usuarios`, `PUT /api/usuarios/:id` y `PATCH /api/usuarios/:id/estado`.
+
+`ADMIN_EMPRESA` sólo administra roles `ADMIN_EMPRESA` y `USUARIO` de su empresa. `empresaId` se toma exclusivamente de `req.contextoEmpresa`; no forma parte de los payloads empresariales. Las búsquedas de un UUID combinan `id + empresaId`, por lo que un usuario de otra empresa responde como no encontrado. POST recibe `login`, `password` y `rol`; PUT recibe sólo `login` y `rol`; PATCH de estado recibe sólo `activo`. Ninguna proyección expone contraseña, hash o token.
+
+El administrador autenticado no puede desactivarse ni degradarse, aunque puede editar su login. Al desactivar o degradar otro administrador activo, backend exige que exista otro `ADMIN_EMPRESA` activo y responde `409` si la empresa quedaría sin administradores. El frontend no calcula esta regla. La comprobación actual `count` seguida de `update` deja como deuda no bloqueante un posible endurecimiento atómico ante alta concurrencia.
 
 ---
 
