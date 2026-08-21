@@ -20,6 +20,7 @@ model SesEmpresa {
   createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime     @default(now()) @map("updated_at") @db.Timestamptz(6)
   usuarios         SesUsuario[]
+  sesiones         SesSesion[]  @relation("SesionEmpresa")
 
   @@map("ses_empresas")
 }
@@ -28,35 +29,33 @@ model SesEmpresa {
 /// El índice único funcional LOWER(TRIM(login)) y los CHECK permanecen
 /// administrados por el SQL físico porque Prisma 5.22.0 no los representa.
 model SesUsuario {
-  id              String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  login           String      @db.VarChar(100)
-  passwordHash    String?     @map("password_hash")
-  empresaId       String?     @map("empresa_id") @db.Uuid
-  rol             String      @db.VarChar(30)
-  activo          Boolean     @default(true)
-  createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime    @default(now()) @map("updated_at") @db.Timestamptz(6)
-  empresa         SesEmpresa? @relation(fields: [empresaId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_ses_usuarios_empresa")
-  sesiones        SesSesion[] @relation("SesionUsuario")
-  sesionesEmpresa SesSesion[] @relation("SesionUsuarioEmpresa")
+  id           String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  login        String      @db.VarChar(100)
+  passwordHash String?     @map("password_hash")
+  empresaId    String?     @map("empresa_id") @db.Uuid
+  rol          String      @db.VarChar(30)
+  activo       Boolean     @default(true)
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime    @default(now()) @map("updated_at") @db.Timestamptz(6)
+  empresa      SesEmpresa? @relation(fields: [empresaId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_ses_usuarios_empresa")
+  sesiones     SesSesion[] @relation("SesionUsuario")
 
-  @@unique([id, empresaId], map: "uq_ses_usuarios_id_empresa")
   @@index([empresaId], map: "ix_ses_usuarios_empresa")
   @@map("ses_usuarios")
 }
 
-/// Sesiones SES. La coherencia empresa/usuario se garantiza físicamente
-/// mediante la FK compuesta (usuario_id, empresa_id) a ses_usuarios.
+/// Sesiones SES. empresaId conserva la empresa histórica de emisión.
+/// La coherencia con la empresa actual del usuario se valida en runtime.
 model SesSesion {
-  id             String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tokenHash      String      @unique(map: "uq_ses_sesiones_token_hash") @map("token_hash") @db.VarChar(128)
-  usuarioId      String      @map("usuario_id") @db.Uuid
-  empresaId      String?     @map("empresa_id") @db.Uuid
-  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
-  expiresAt      DateTime    @map("expires_at") @db.Timestamptz(6)
-  revokedAt      DateTime?   @map("revoked_at") @db.Timestamptz(6)
-  usuario        SesUsuario  @relation("SesionUsuario", fields: [usuarioId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_ses_sesiones_usuario")
-  usuarioEmpresa SesUsuario? @relation("SesionUsuarioEmpresa", fields: [usuarioId, empresaId], references: [id, empresaId], onDelete: Cascade, onUpdate: Restrict, map: "fk_ses_sesiones_usuario_empresa")
+  id        String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tokenHash String      @unique(map: "uq_ses_sesiones_token_hash") @map("token_hash") @db.VarChar(128)
+  usuarioId String      @map("usuario_id") @db.Uuid
+  empresaId String?     @map("empresa_id") @db.Uuid
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt DateTime    @map("expires_at") @db.Timestamptz(6)
+  revokedAt DateTime?   @map("revoked_at") @db.Timestamptz(6)
+  usuario   SesUsuario  @relation("SesionUsuario", fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_ses_sesiones_usuario")
+  empresa   SesEmpresa? @relation("SesionEmpresa", fields: [empresaId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_ses_sesiones_empresa")
 
   @@index([usuarioId], map: "ix_ses_sesiones_usuario")
   @@index([empresaId], map: "ix_ses_sesiones_empresa")
