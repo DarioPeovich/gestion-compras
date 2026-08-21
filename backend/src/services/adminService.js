@@ -10,8 +10,31 @@ const CAMPOS_EMPRESA = new Set([
   'windevApiUrl',
 ])
 const CAMPOS_USUARIO = new Set(['login', 'password', 'empresaId', 'rol'])
+const CAMPOS_EDICION_USUARIO = new Set(['login', 'empresaId', 'rol'])
+const CAMPO_ESTADO_EMPRESA = new Set(['activa'])
+const CAMPO_ESTADO_USUARIO = new Set(['activo'])
 const ROLES_EMPRESARIALES = new Set(['ADMIN_EMPRESA', 'USUARIO'])
 const UUID_VALIDO = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+
+const SELECT_EMPRESA = {
+  id: true,
+  razonSocial: true,
+  cuit: true,
+  postgresDatabase: true,
+  windevApiUrl: true,
+  activa: true,
+}
+const SELECT_USUARIO = {
+  id: true,
+  login: true,
+  empresaId: true,
+  rol: true,
+  activo: true,
+}
+const SELECT_USUARIO_CON_EMPRESA = {
+  ...SELECT_USUARIO,
+  empresa: { select: { id: true, razonSocial: true } },
+}
 
 const validarContratoEstricto = (datos, campos, nombre) => {
   if (!datos || typeof datos !== 'object' || Array.isArray(datos)) {
@@ -69,7 +92,18 @@ const normalizarWindevApiUrl = (valor) => {
 
 const esErrorPrisma = (error, codigo) => error?.code === codigo
 
-export const crearEmpresa = async (datos, { db = prismaGlobal } = {}) => {
+const validarUuid = (id, nombre = 'id') => {
+  if (!UUID_VALIDO.test(id ?? '')) throw new AuthError(`${nombre} debe ser un UUID válido`)
+}
+
+const validarEstado = (datos, campos, campo, nombre) => {
+  validarContratoEstricto(datos, campos, nombre)
+  if (typeof datos[campo] !== 'boolean') {
+    throw new AuthError(`${campo} debe ser boolean`)
+  }
+}
+
+const validarDatosEmpresa = (datos) => {
   validarContratoEstricto(datos, CAMPOS_EMPRESA, 'empresa')
 
   if (typeof datos.razonSocial !== 'string') {
@@ -95,7 +129,48 @@ export const crearEmpresa = async (datos, { db = prismaGlobal } = {}) => {
     )
   }
 
-  const windevApiUrl = normalizarWindevApiUrl(datos.windevApiUrl)
+  return {
+    razonSocial,
+    cuit,
+    postgresDatabase,
+    windevApiUrl: normalizarWindevApiUrl(datos.windevApiUrl),
+  }
+}
+
+const validarDatosUsuario = (datos, { conPassword }) => {
+  validarContratoEstricto(
+    datos,
+    conPassword ? CAMPOS_USUARIO : CAMPOS_EDICION_USUARIO,
+    'usuario',
+  )
+  if (typeof datos.login !== 'string') throw new AuthError('El login es obligatorio')
+  const login = datos.login.trim()
+  if (!login || login.length > 100) {
+    throw new AuthError('El login debe contener entre 1 y 100 caracteres')
+  }
+  if (conPassword && (typeof datos.password !== 'string' || datos.password.length < 8)) {
+    throw new AuthError('La contraseña debe contener al menos 8 caracteres')
+  }
+  validarUuid(datos.empresaId, 'empresaId')
+  if (!ROLES_EMPRESARIALES.has(datos.rol)) {
+    throw new AuthError('El rol debe ser ADMIN_EMPRESA o USUARIO')
+  }
+  return { login, empresaId: datos.empresaId, rol: datos.rol }
+}
+
+const obtenerEmpresaActiva = async (db, empresaId) => {
+  const empresa = await db.sesEmpresa.findUnique({
+    where: { id: empresaId },
+    select: { id: true, activa: true },
+  })
+  if (!empresa) throw new AuthError('Empresa no encontrada', 404)
+  if (empresa.activa !== true) throw new AuthError('La empresa está inactiva', 409)
+  return empresa
+}
+
+export const crearEmpresa = async (datos, { db = prismaGlobal } = {}) => {
+  const { razonSocial, cuit, postgresDatabase, windevApiUrl } =
+    validarDatosEmpresa(datos)
   const existente = await db.sesEmpresa.findFirst({
     where: { OR: [{ cuit }, { postgresDatabase }] },
     select: { cuit: true, postgresDatabase: true },
@@ -108,14 +183,7 @@ export const crearEmpresa = async (datos, { db = prismaGlobal } = {}) => {
   try {
     return await db.sesEmpresa.create({
       data: { razonSocial, cuit, postgresDatabase, windevApiUrl, activa: true },
-      select: {
-        id: true,
-        razonSocial: true,
-        cuit: true,
-        postgresDatabase: true,
-        windevApiUrl: true,
-        activa: true,
-      },
+      select: SELECT_EMPRESA,
     })
   } catch (error) {
     if (esErrorPrisma(error, 'P2002')) {
@@ -126,22 +194,7 @@ export const crearEmpresa = async (datos, { db = prismaGlobal } = {}) => {
 }
 
 export const crearUsuario = async (datos, { db = prismaGlobal } = {}) => {
-  validarContratoEstricto(datos, CAMPOS_USUARIO, 'usuario')
-
-  if (typeof datos.login !== 'string') throw new AuthError('El login es obligatorio')
-  const login = datos.login.trim()
-  if (!login || login.length > 100) {
-    throw new AuthError('El login debe contener entre 1 y 100 caracteres')
-  }
-  if (typeof datos.password !== 'string' || datos.password.length < 8) {
-    throw new AuthError('La contraseña debe contener al menos 8 caracteres')
-  }
-  if (!UUID_VALIDO.test(datos.empresaId ?? '')) {
-    throw new AuthError('empresaId debe ser un UUID válido')
-  }
-  if (!ROLES_EMPRESARIALES.has(datos.rol)) {
-    throw new AuthError('El rol debe ser ADMIN_EMPRESA o USUARIO')
-  }
+  const { login, empresaId, rol } = validarDatosUsuario(datos, { conPassword: true })
 
   const usuarioExistente = await db.sesUsuario.findFirst({
     where: { login: { equals: login, mode: 'insensitive' } },
@@ -149,12 +202,7 @@ export const crearUsuario = async (datos, { db = prismaGlobal } = {}) => {
   })
   if (usuarioExistente) throw new AuthError('El login ya está registrado', 409)
 
-  const empresa = await db.sesEmpresa.findUnique({
-    where: { id: datos.empresaId },
-    select: { id: true, activa: true },
-  })
-  if (!empresa) throw new AuthError('Empresa no encontrada', 404)
-  if (empresa.activa !== true) throw new AuthError('La empresa está inactiva', 409)
+  const empresa = await obtenerEmpresaActiva(db, empresaId)
 
   const passwordHash = await generarPasswordHash(datos.password)
   try {
@@ -163,16 +211,10 @@ export const crearUsuario = async (datos, { db = prismaGlobal } = {}) => {
         login,
         passwordHash,
         empresaId: empresa.id,
-        rol: datos.rol,
+        rol,
         activo: true,
       },
-      select: {
-        id: true,
-        login: true,
-        empresaId: true,
-        rol: true,
-        activo: true,
-      },
+      select: SELECT_USUARIO,
     })
   } catch (error) {
     if (esErrorPrisma(error, 'P2002')) {
@@ -181,6 +223,141 @@ export const crearUsuario = async (datos, { db = prismaGlobal } = {}) => {
     if (esErrorPrisma(error, 'P2003')) {
       throw new AuthError('Empresa no encontrada', 404)
     }
+    throw error
+  }
+}
+
+export const listarEmpresas = ({ db = prismaGlobal } = {}) =>
+  db.sesEmpresa.findMany({ select: SELECT_EMPRESA, orderBy: { razonSocial: 'asc' } })
+
+export const obtenerEmpresa = async (id, { db = prismaGlobal } = {}) => {
+  validarUuid(id)
+  const empresa = await db.sesEmpresa.findUnique({ where: { id }, select: SELECT_EMPRESA })
+  if (!empresa) throw new AuthError('Empresa no encontrada', 404)
+  return empresa
+}
+
+export const actualizarEmpresa = async (id, datos, { db = prismaGlobal } = {}) => {
+  validarUuid(id)
+  const normalizados = validarDatosEmpresa(datos)
+  const actual = await db.sesEmpresa.findUnique({ where: { id }, select: { id: true } })
+  if (!actual) throw new AuthError('Empresa no encontrada', 404)
+
+  const existente = await db.sesEmpresa.findFirst({
+    where: {
+      id: { not: id },
+      OR: [
+        { cuit: normalizados.cuit },
+        { postgresDatabase: normalizados.postgresDatabase },
+      ],
+    },
+    select: { cuit: true, postgresDatabase: true },
+  })
+  if (existente?.cuit === normalizados.cuit) {
+    throw new AuthError('El CUIT ya está registrado', 409)
+  }
+  if (existente?.postgresDatabase === normalizados.postgresDatabase) {
+    throw new AuthError('La base PostgreSQL ya está registrada', 409)
+  }
+
+  try {
+    return await db.sesEmpresa.update({
+      where: { id },
+      data: normalizados,
+      select: SELECT_EMPRESA,
+    })
+  } catch (error) {
+    if (esErrorPrisma(error, 'P2002')) {
+      throw new AuthError('El CUIT o la base PostgreSQL ya están registrados', 409)
+    }
+    if (esErrorPrisma(error, 'P2025')) throw new AuthError('Empresa no encontrada', 404)
+    throw error
+  }
+}
+
+export const cambiarEstadoEmpresa = async (id, datos, { db = prismaGlobal } = {}) => {
+  validarUuid(id)
+  validarEstado(datos, CAMPO_ESTADO_EMPRESA, 'activa', 'estado de empresa')
+  try {
+    return await db.sesEmpresa.update({
+      where: { id },
+      data: { activa: datos.activa },
+      select: SELECT_EMPRESA,
+    })
+  } catch (error) {
+    if (esErrorPrisma(error, 'P2025')) throw new AuthError('Empresa no encontrada', 404)
+    throw error
+  }
+}
+
+export const listarUsuarios = ({ db = prismaGlobal } = {}) =>
+  db.sesUsuario.findMany({
+    where: { rol: { in: [...ROLES_EMPRESARIALES] } },
+    select: SELECT_USUARIO_CON_EMPRESA,
+    orderBy: { login: 'asc' },
+  })
+
+export const obtenerUsuario = async (id, { db = prismaGlobal } = {}) => {
+  validarUuid(id)
+  const usuario = await db.sesUsuario.findFirst({
+    where: { id, rol: { in: [...ROLES_EMPRESARIALES] } },
+    select: SELECT_USUARIO_CON_EMPRESA,
+  })
+  if (!usuario) throw new AuthError('Usuario no encontrado', 404)
+  return usuario
+}
+
+export const actualizarUsuario = async (id, datos, { db = prismaGlobal } = {}) => {
+  validarUuid(id)
+  const normalizados = validarDatosUsuario(datos, { conPassword: false })
+  const actual = await db.sesUsuario.findFirst({
+    where: { id, rol: { in: [...ROLES_EMPRESARIALES] } },
+    select: { id: true },
+  })
+  if (!actual) throw new AuthError('Usuario no encontrado', 404)
+
+  const existente = await db.sesUsuario.findFirst({
+    where: {
+      id: { not: id },
+      login: { equals: normalizados.login, mode: 'insensitive' },
+    },
+    select: { id: true },
+  })
+  if (existente) throw new AuthError('El login ya está registrado', 409)
+  await obtenerEmpresaActiva(db, normalizados.empresaId)
+
+  try {
+    return await db.sesUsuario.update({
+      where: { id },
+      data: normalizados,
+      select: SELECT_USUARIO,
+    })
+  } catch (error) {
+    if (esErrorPrisma(error, 'P2002')) {
+      throw new AuthError('El login ya está registrado', 409)
+    }
+    if (esErrorPrisma(error, 'P2003')) throw new AuthError('Empresa no encontrada', 404)
+    if (esErrorPrisma(error, 'P2025')) throw new AuthError('Usuario no encontrado', 404)
+    throw error
+  }
+}
+
+export const cambiarEstadoUsuario = async (id, datos, { db = prismaGlobal } = {}) => {
+  validarUuid(id)
+  validarEstado(datos, CAMPO_ESTADO_USUARIO, 'activo', 'estado de usuario')
+  const actual = await db.sesUsuario.findFirst({
+    where: { id, rol: { in: [...ROLES_EMPRESARIALES] } },
+    select: { id: true },
+  })
+  if (!actual) throw new AuthError('Usuario no encontrado', 404)
+  try {
+    return await db.sesUsuario.update({
+      where: { id },
+      data: { activo: datos.activo },
+      select: SELECT_USUARIO,
+    })
+  } catch (error) {
+    if (esErrorPrisma(error, 'P2025')) throw new AuthError('Usuario no encontrado', 404)
     throw error
   }
 }

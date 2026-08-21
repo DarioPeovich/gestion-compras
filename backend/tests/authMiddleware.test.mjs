@@ -16,6 +16,7 @@ const AHORA = new Date('2026-08-16T13:00:00.000Z')
 const TOKEN = 'token-opaco-de-prueba'
 const USUARIO_ID = '11111111-1111-4111-8111-111111111111'
 const EMPRESA_ID = '22222222-2222-4222-8222-222222222222'
+const EMPRESA_ANTERIOR_ID = '33333333-3333-4333-8333-333333333333'
 
 const crearDb = ({
   haySesion = true,
@@ -152,6 +153,24 @@ test('usuario empresarial con empresa activa es permitido', async () => {
   assert.equal(auth.empresaId, EMPRESA_ID)
 })
 
+test('sesión de empresa anterior devuelve 403 y elimina la cookie', async () => {
+  const resultado = await ejecutarMiddleware({
+    token: TOKEN,
+    db: crearDb({
+      rol: 'USUARIO',
+      empresaId: EMPRESA_ID,
+      sesionEmpresaId: EMPRESA_ANTERIOR_ID,
+      empresa: { id: EMPRESA_ID, activa: true },
+    }),
+  })
+
+  assert.equal(resultado.error?.status, 403)
+  assert.deepEqual(resultado.cookiesEliminadas, [{
+    nombre: 'ses_session',
+    opciones: opcionesEliminarCookieSesion(),
+  }])
+})
+
 test('empresa inactiva e incoherencias de rol/empresa devuelven 403', async () => {
   const casos = [
     {
@@ -165,12 +184,6 @@ test('empresa inactiva e incoherencias de rol/empresa devuelven 403', async () =
       empresa: { id: EMPRESA_ID, activa: true },
     },
     { rol: 'USUARIO', empresaId: null },
-    {
-      rol: 'USUARIO',
-      empresaId: EMPRESA_ID,
-      sesionEmpresaId: null,
-      empresa: { id: EMPRESA_ID, activa: true },
-    },
   ]
 
   for (const caso of casos) {

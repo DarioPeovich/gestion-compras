@@ -3,9 +3,23 @@ import test from 'node:test'
 
 import argon2 from 'argon2'
 
-import { crearEmpresa, crearUsuario } from '../src/services/adminService.js'
+import {
+  actualizarEmpresa,
+  actualizarUsuario,
+  cambiarEstadoEmpresa,
+  cambiarEstadoUsuario,
+  crearEmpresa,
+  crearUsuario,
+  listarEmpresas,
+  listarUsuarios,
+  obtenerEmpresa,
+  obtenerUsuario,
+} from '../src/services/adminService.js'
 
 const EMPRESA_ID = '22222222-2222-4222-8222-222222222222'
+const OTRA_EMPRESA_ID = '33333333-3333-4333-8333-333333333333'
+const USUARIO_ID = '11111111-1111-4111-8111-111111111111'
+const SUPERVISOR_ID = '44444444-4444-4444-8444-444444444444'
 const EMPRESA_DATOS = {
   razonSocial: '  Empresa de Prueba SA  ',
   cuit: '20-12345678-6',
@@ -303,6 +317,298 @@ test('usuario rechaza password corta', async () => {
 test('usuario rechaza empresaId inválido', async () => {
   await assert.rejects(
     crearUsuario({ ...USUARIO_DATOS, empresaId: 'empresa' }, { db: crearDbUsuario() }),
+    (error) => error.status === 400,
+  )
+})
+
+const EMPRESA_PUBLICA = {
+  id: EMPRESA_ID,
+  razonSocial: 'Empresa de Prueba SA',
+  cuit: '20123456786',
+  postgresDatabase: 'compras_prueba',
+  windevApiUrl: 'https://windev.empresa.test',
+  activa: true,
+}
+const OTRA_EMPRESA = {
+  id: OTRA_EMPRESA_ID,
+  razonSocial: 'Otra Empresa SA',
+  cuit: '30665855127',
+  postgresDatabase: 'compras_otra',
+  windevApiUrl: 'https://windev.otra.test',
+  activa: false,
+}
+
+const crearDbCrudEmpresas = ({ empresas = [EMPRESA_PUBLICA, OTRA_EMPRESA] } = {}) => {
+  const registros = empresas.map((empresa) => ({ ...empresa }))
+  return { sesEmpresa: {
+    findMany: async (args) => {
+      assert.deepEqual(args.orderBy, { razonSocial: 'asc' })
+      return [...registros].sort((a, b) => a.razonSocial.localeCompare(b.razonSocial))
+    },
+    findUnique: async ({ where }) => registros.find((empresa) => empresa.id === where.id) ?? null,
+    findFirst: async ({ where }) => registros.find((empresa) =>
+      empresa.id !== where.id.not &&
+      (empresa.cuit === where.OR[0].cuit ||
+        empresa.postgresDatabase === where.OR[1].postgresDatabase)) ?? null,
+    update: async ({ where, data }) => {
+      const empresa = registros.find((item) => item.id === where.id)
+      if (!empresa) throw prismaError('P2025')
+      Object.assign(empresa, data)
+      return { ...empresa }
+    },
+  } }
+}
+
+test('lista empresas activas e inactivas ordenadas por razón social', async () => {
+  const empresas = await listarEmpresas({ db: crearDbCrudEmpresas() })
+  assert.deepEqual(empresas.map(({ razonSocial, activa }) => ({ razonSocial, activa })), [
+    { razonSocial: 'Empresa de Prueba SA', activa: true },
+    { razonSocial: 'Otra Empresa SA', activa: false },
+  ])
+})
+
+test('obtiene empresa y rechaza UUID inválido o inexistente', async () => {
+  const db = crearDbCrudEmpresas()
+  assert.equal((await obtenerEmpresa(EMPRESA_ID, { db })).id, EMPRESA_ID)
+  await assert.rejects(obtenerEmpresa('invalido', { db }), (error) => error.status === 400)
+  await assert.rejects(
+    obtenerEmpresa('55555555-5555-4555-8555-555555555555', { db }),
+    (error) => error.status === 404,
+  )
+})
+
+test('actualiza empresa permitiendo conservar CUIT y base propios', async () => {
+  const db = crearDbCrudEmpresas()
+  const actualizada = await actualizarEmpresa(EMPRESA_ID, EMPRESA_DATOS, { db })
+  assert.equal(actualizada.id, EMPRESA_ID)
+  assert.equal(actualizada.cuit, EMPRESA_PUBLICA.cuit)
+  assert.equal(actualizada.postgresDatabase, EMPRESA_PUBLICA.postgresDatabase)
+})
+
+test('actualización de empresa rechaza CUIT o base de otra empresa', async () => {
+  for (const cambio of [
+    { cuit: OTRA_EMPRESA.cuit },
+    { postgresDatabase: OTRA_EMPRESA.postgresDatabase },
+  ]) {
+    await assert.rejects(
+      actualizarEmpresa(EMPRESA_ID, { ...EMPRESA_DATOS, ...cambio }, {
+        db: crearDbCrudEmpresas(),
+      }),
+      (error) => error.status === 409,
+    )
+  }
+})
+
+test('actualización de empresa rechaza campos adicionales y recurso inexistente', async () => {
+  await assert.rejects(
+    actualizarEmpresa(EMPRESA_ID, { ...EMPRESA_DATOS, activa: false }, {
+      db: crearDbCrudEmpresas(),
+    }),
+    (error) => error.status === 400,
+  )
+  await assert.rejects(
+    actualizarEmpresa('55555555-5555-4555-8555-555555555555', EMPRESA_DATOS, {
+      db: crearDbCrudEmpresas(),
+    }),
+    (error) => error.status === 404,
+  )
+})
+
+test('cambia estado de empresa con boolean y rechaza payload o recurso inválido', async () => {
+  const db = crearDbCrudEmpresas()
+  assert.equal((await cambiarEstadoEmpresa(EMPRESA_ID, { activa: false }, { db })).activa, false)
+  assert.equal((await cambiarEstadoEmpresa(EMPRESA_ID, { activa: true }, { db })).activa, true)
+  await assert.rejects(
+    cambiarEstadoEmpresa(EMPRESA_ID, { activa: 'false' }, { db }),
+    (error) => error.status === 400,
+  )
+  await assert.rejects(
+    cambiarEstadoEmpresa('55555555-5555-4555-8555-555555555555', { activa: false }, { db }),
+    (error) => error.status === 404,
+  )
+})
+
+const USUARIO_PUBLICO = {
+  id: USUARIO_ID,
+  login: 'Administrador',
+  empresaId: EMPRESA_ID,
+  rol: 'ADMIN_EMPRESA',
+  activo: true,
+}
+const SUPERVISOR = {
+  id: SUPERVISOR_ID,
+  login: 'Supervisor',
+  empresaId: null,
+  rol: 'ADMIN_SES',
+  activo: true,
+}
+
+const crearDbCrudUsuarios = ({
+  usuarios = [USUARIO_PUBLICO, SUPERVISOR],
+  empresas = [EMPRESA_PUBLICA, OTRA_EMPRESA],
+  sesionesHistoricas = [],
+} = {}) => {
+  const registrosUsuarios = usuarios.map((usuario) => ({ ...usuario }))
+  const registrosEmpresas = empresas.map((empresa) => ({ ...empresa }))
+  const registrosSesiones = sesionesHistoricas.map((sesion) => ({ ...sesion }))
+  const llamadasUsuarioUpdate = []
+  const llamadasSesion = []
+  return { sesUsuario: {
+    findMany: async ({ where, orderBy }) => {
+      assert.deepEqual(where, { rol: { in: ['ADMIN_EMPRESA', 'USUARIO'] } })
+      assert.deepEqual(orderBy, { login: 'asc' })
+      return registrosUsuarios
+        .filter((usuario) => where.rol.in.includes(usuario.rol))
+        .map((usuario) => ({
+          ...usuario,
+          empresa: registrosEmpresas
+            .filter((empresa) => empresa.id === usuario.empresaId)
+            .map(({ id, razonSocial }) => ({ id, razonSocial }))[0] ?? null,
+        }))
+    },
+    findFirst: async ({ where }) => {
+      if (where.login) {
+        return registrosUsuarios.find((usuario) =>
+          usuario.id !== where.id.not &&
+          usuario.login.toLowerCase() === where.login.equals.toLowerCase()) ?? null
+      }
+      const usuario = registrosUsuarios.find((item) => item.id === where.id)
+      if (!usuario || !where.rol.in.includes(usuario.rol)) return null
+      return { ...usuario }
+    },
+    update: async ({ where, data }) => {
+      llamadasUsuarioUpdate.push({ where, data })
+      const usuario = registrosUsuarios.find((item) => item.id === where.id)
+      if (!usuario) throw prismaError('P2025')
+      Object.assign(usuario, data)
+      return { ...usuario }
+    },
+  },
+  sesEmpresa: {
+    findUnique: async ({ where }) => registrosEmpresas.find((empresa) => empresa.id === where.id) ?? null,
+  },
+  sesSesion: {
+    count: async (...args) => { llamadasSesion.push({ operacion: 'count', args }) },
+    update: async (...args) => { llamadasSesion.push({ operacion: 'update', args }) },
+    updateMany: async (...args) => { llamadasSesion.push({ operacion: 'updateMany', args }) },
+    delete: async (...args) => { llamadasSesion.push({ operacion: 'delete', args }) },
+    deleteMany: async (...args) => { llamadasSesion.push({ operacion: 'deleteMany', args }) },
+  },
+  sesionesHistoricas: registrosSesiones,
+  llamadasUsuarioUpdate,
+  llamadasSesion,
+  }
+}
+
+test('lista usuarios empresariales con empresa y excluye ADMIN_SES', async () => {
+  const usuarios = await listarUsuarios({ db: crearDbCrudUsuarios() })
+  assert.equal(usuarios.length, 1)
+  assert.equal(usuarios[0].id, USUARIO_ID)
+  assert.deepEqual(usuarios[0].empresa, {
+    id: EMPRESA_ID,
+    razonSocial: EMPRESA_PUBLICA.razonSocial,
+  })
+  assert.equal(JSON.stringify(usuarios).includes('password'), false)
+})
+
+test('obtiene usuario empresarial y trata Supervisor como no administrable', async () => {
+  const db = crearDbCrudUsuarios()
+  assert.equal((await obtenerUsuario(USUARIO_ID, { db })).id, USUARIO_ID)
+  await assert.rejects(obtenerUsuario(SUPERVISOR_ID, { db }), (error) => error.status === 404)
+  await assert.rejects(obtenerUsuario('invalido', { db }), (error) => error.status === 400)
+})
+
+test('actualiza usuario y permite conservar su propio login', async () => {
+  const db = crearDbCrudUsuarios()
+  const usuario = await actualizarUsuario(USUARIO_ID, {
+    login: ' Administrador ',
+    empresaId: EMPRESA_ID,
+    rol: 'USUARIO',
+  }, { db })
+  assert.equal(usuario.login, 'Administrador')
+  assert.equal(usuario.rol, 'USUARIO')
+})
+
+test('actualiza usuario permitiendo cambio a otra empresa activa', async () => {
+  const otraActiva = { ...OTRA_EMPRESA, activa: true }
+  const usuario = await actualizarUsuario(USUARIO_ID, {
+    login: 'Administrador',
+    empresaId: OTRA_EMPRESA_ID,
+    rol: 'ADMIN_EMPRESA',
+  }, { db: crearDbCrudUsuarios({ empresas: [EMPRESA_PUBLICA, otraActiva] }) })
+  assert.equal(usuario.empresaId, OTRA_EMPRESA_ID)
+})
+
+test('cambio de empresa no modifica ni consulta sesiones históricas existentes', async () => {
+  const otraActiva = { ...OTRA_EMPRESA, activa: true }
+  const sesionHistorica = { usuarioId: USUARIO_ID, empresaId: EMPRESA_ID }
+  const db = crearDbCrudUsuarios({
+    empresas: [EMPRESA_PUBLICA, otraActiva],
+    sesionesHistoricas: [sesionHistorica],
+  })
+
+  const usuario = await actualizarUsuario(USUARIO_ID, {
+    login: 'Administrador',
+    empresaId: OTRA_EMPRESA_ID,
+    rol: 'ADMIN_EMPRESA',
+  }, { db })
+
+  assert.equal(usuario.empresaId, OTRA_EMPRESA_ID)
+  assert.equal(db.llamadasUsuarioUpdate.length, 1)
+  assert.equal(db.llamadasUsuarioUpdate[0].data.empresaId, OTRA_EMPRESA_ID)
+  assert.deepEqual(db.sesionesHistoricas, [sesionHistorica])
+  assert.deepEqual(db.llamadasSesion, [])
+})
+
+test('actualización de usuario rechaza empresa inexistente o inactiva', async () => {
+  for (const empresaId of ['55555555-5555-4555-8555-555555555555', OTRA_EMPRESA_ID]) {
+    await assert.rejects(
+      actualizarUsuario(USUARIO_ID, {
+        login: 'Administrador', empresaId, rol: 'ADMIN_EMPRESA',
+      }, { db: crearDbCrudUsuarios() }),
+      (error) => empresaId === OTRA_EMPRESA_ID
+        ? error.status === 409
+        : error.status === 404,
+    )
+  }
+})
+
+test('actualización de usuario rechaza ADMIN_SES, password adicional y login ajeno', async () => {
+  await assert.rejects(
+    actualizarUsuario(USUARIO_ID, {
+      login: 'Administrador', empresaId: EMPRESA_ID, rol: 'ADMIN_SES',
+    }, { db: crearDbCrudUsuarios() }),
+    (error) => error.status === 400,
+  )
+  await assert.rejects(
+    actualizarUsuario(USUARIO_ID, {
+      login: 'Administrador', empresaId: EMPRESA_ID, rol: 'ADMIN_EMPRESA', password: 'secreto',
+    }, { db: crearDbCrudUsuarios() }),
+    (error) => error.status === 400,
+  )
+  const otro = {
+    ...USUARIO_PUBLICO,
+    id: '55555555-5555-4555-8555-555555555555',
+    login: 'OtroLogin',
+  }
+  await assert.rejects(
+    actualizarUsuario(USUARIO_ID, {
+      login: ' otrologin ', empresaId: EMPRESA_ID, rol: 'ADMIN_EMPRESA',
+    }, { db: crearDbCrudUsuarios({ usuarios: [USUARIO_PUBLICO, otro, SUPERVISOR] }) }),
+    (error) => error.status === 409,
+  )
+})
+
+test('cambia estado de usuario y rechaza operar sobre Supervisor', async () => {
+  const db = crearDbCrudUsuarios()
+  assert.equal((await cambiarEstadoUsuario(USUARIO_ID, { activo: false }, { db })).activo, false)
+  assert.equal((await cambiarEstadoUsuario(USUARIO_ID, { activo: true }, { db })).activo, true)
+  await assert.rejects(
+    cambiarEstadoUsuario(SUPERVISOR_ID, { activo: false }, { db }),
+    (error) => error.status === 404,
+  )
+  await assert.rejects(
+    cambiarEstadoUsuario(USUARIO_ID, { activo: 'false' }, { db }),
     (error) => error.status === 400,
   )
 })
