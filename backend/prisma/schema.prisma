@@ -47,26 +47,29 @@ model compras_comprobantes_tipo {
 }
 
 model compras_proveedores {
-  id                      Int                       @id @default(autoincrement())
-  hfsql_proveedores_id    Int?                      @unique
-  razon_social            String                    @db.VarChar(150)
-  cuit                    String?                   @db.VarChar(20)
-  condicion_pago          String?                   @db.VarChar(50)
-  dias_pago               Int?                      @default(0)
-  email                   String?                   @db.VarChar(100)
-  telefono                String?                   @db.VarChar(30)
-  direccion               String?                   @db.VarChar(200)
-  contactos               Json?
-  activo                  Boolean                   @default(true)
-  updated_at_hfsql        DateTime?                 @db.Timestamp(6)
-  created_at              DateTime                  @default(now()) @db.Timestamp(6)
-  updated_at              DateTime                  @default(now()) @db.Timestamp(6)
-  compras_cc_aplicaciones compras_cc_aplicaciones[]
-  compras_cc_movimientos  compras_cc_movimientos[]
-  compras_comprobantes    compras_comprobantes[]
-  compras_ordenes_compra  compras_ordenes_compra[]
-  compras_pagos           compras_pagos[]
-  compras_remitos         compras_remitos[]
+  id                                            Int                                             @id @default(autoincrement())
+  hfsql_proveedores_id                          Int?                                            @unique
+  razon_social                                  String                                          @db.VarChar(150)
+  cuit                                          String?                                         @db.VarChar(20)
+  condicion_pago                                String?                                         @db.VarChar(50)
+  dias_pago                                     Int?                                            @default(0)
+  email                                         String?                                         @db.VarChar(100)
+  telefono                                      String?                                         @db.VarChar(30)
+  direccion                                     String?                                         @db.VarChar(200)
+  contactos                                     Json?
+  activo                                        Boolean                                         @default(true)
+  updated_at_hfsql                              DateTime?                                       @db.Timestamp(6)
+  created_at                                    DateTime                                        @default(now()) @db.Timestamp(6)
+  updated_at                                    DateTime                                        @default(now()) @db.Timestamp(6)
+  compras_cc_aplicaciones                       compras_cc_aplicaciones[]
+  compras_cc_movimientos                        compras_cc_movimientos[]
+  compras_comprobantes                          compras_comprobantes[]
+  compras_ordenes_compra                        compras_ordenes_compra[]
+  compras_pagos                                 compras_pagos[]
+  compras_remitos                               compras_remitos[]
+  compras_documentos                            compras_documentos[]
+  compras_articulos_mapeo_codigo_proveedor      compras_articulos_mapeo_codigo_proveedor[]
+  compras_articulos_mapeo_descripcion_proveedor compras_articulos_mapeo_descripcion_proveedor[]
 
   @@index([activo], map: "idx_compras_proveedores_activo")
   @@index([cuit], map: "idx_compras_proveedores_cuit")
@@ -100,6 +103,7 @@ model compras_comprobantes {
   compras_comprobantes_iva_detalle      compras_comprobantes_iva_detalle[]
   compras_comprobantes_tributos_detalle compras_comprobantes_tributos_detalle[]
   compras_remitos_asociados             compras_remitos_asociados[]
+  compras_documento                     compras_documentos?
 
   @@unique([proveedor_id, comprobante_tipo_id, punto_venta, numero_comprobante], map: "uix_comprobantes_fiscal")
   @@index([proveedor_id], map: "ix_comprobantes_proveedor")
@@ -168,6 +172,7 @@ model compras_remitos {
   compras_proveedores       compras_proveedores         @relation(fields: [proveedor_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   compras_remitos_asociados compras_remitos_asociados[]
   compras_remitos_detalle   compras_remitos_detalle[]
+  compras_documento         compras_documentos?
 
   @@unique([proveedor_id, punto_venta, numero_remito], map: "uq_compras_remitos_numeracion")
   @@index([estado], map: "idx_compras_remitos_estado")
@@ -332,4 +337,76 @@ model compras_formularios {
   compras_comprobantes_tipo compras_comprobantes_tipo @relation(fields: [comprobante_tipo_id], references: [id], map: "compras_formularios_tipo_fk")
 
   @@unique([puesto_emision_id, comprobante_tipo_id], map: "compras_formularios_puesto_tipo_uk")
+}
+
+/// Documento de Compras permanente. El PDF se conserva fuera de PostgreSQL;
+/// los UUID de usuario son referencias externas a SES_GLOBAL sin FK física.
+/// Los CHECK de estado, origen, PDF y JSON se administran en migration.sql.
+model compras_documentos {
+  id                         String                @id @db.Uuid
+  clase                      String                @db.VarChar(40)
+  origen                     String                @db.VarChar(30)
+  estado                     String                @default("PENDIENTE") @db.VarChar(20)
+  pdf_storage_key            String                @db.VarChar(500)
+  pdf_nombre_original        String?               @db.VarChar(255)
+  pdf_mime_type              String                @default("application/pdf") @db.VarChar(100)
+  pdf_size_bytes             BigInt
+  pdf_sha256                 String                @db.Char(64)
+  pdf_page_count             Int
+  proveedor_id               Int?
+  datos_json                 Json?                 @db.JsonB
+  json_schema_version        String?               @db.VarChar(50)
+  ocr_fecha                  DateTime?             @db.Timestamptz(6)
+  ocr_proveedor              String?               @db.VarChar(100)
+  ocr_modelo                 String?               @db.VarChar(150)
+  json_updated_at            DateTime?             @db.Timestamptz(6)
+  creado_por_usuario_id      String                @db.Uuid
+  ocr_por_usuario_id         String?               @db.Uuid
+  json_updated_by_usuario_id String?               @db.Uuid
+  procesado_por_usuario_id   String?               @db.Uuid
+  comprobante_id             Int?                  @unique(map: "uq_compras_documentos_comprobante")
+  remito_id                  Int?                  @unique(map: "uq_compras_documentos_remito")
+  procesado_at               DateTime?             @db.Timestamptz(6)
+  created_at                 DateTime              @default(now()) @db.Timestamptz(6)
+  updated_at                 DateTime              @default(now()) @db.Timestamptz(6)
+  proveedor                  compras_proveedores?  @relation(fields: [proveedor_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "compras_documentos_proveedor_fk")
+  comprobante                compras_comprobantes? @relation(fields: [comprobante_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "compras_documentos_comprobante_fk")
+  remito                     compras_remitos?      @relation(fields: [remito_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "compras_documentos_remito_fk")
+
+  @@index([estado, created_at(sort: Desc)], map: "ix_compras_documentos_estado_created")
+  @@index([proveedor_id], map: "ix_compras_documentos_proveedor")
+  @@index([created_at], map: "ix_compras_documentos_created")
+  @@index([pdf_sha256], map: "ix_compras_documentos_sha256")
+}
+
+/// Asociación confirmada por un operador entre código de proveedor y artículo HFSQL.
+model compras_articulos_mapeo_codigo_proveedor {
+  id                 BigInt              @id @default(autoincrement())
+  proveedor_id       Int
+  codigo_proveedor   String              @db.VarChar(100)
+  codigo_normalizado String              @db.VarChar(100)
+  hfsql_articulos_id Int
+  creado_en          DateTime            @default(now()) @db.Timestamptz(6)
+  actualizado_en     DateTime            @default(now()) @db.Timestamptz(6)
+  confirmado_por     String              @db.Uuid
+  proveedor          compras_proveedores @relation(fields: [proveedor_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "compras_map_codigo_proveedor_fk")
+
+  @@unique([proveedor_id, codigo_normalizado], map: "uq_art_map_codigo_prov_clave")
+  @@index([hfsql_articulos_id], map: "ix_art_map_codigo_hfsql")
+}
+
+/// Asociación confirmada por un operador entre descripción normalizada y artículo HFSQL.
+model compras_articulos_mapeo_descripcion_proveedor {
+  id                      BigInt              @id @default(autoincrement())
+  proveedor_id            Int
+  descripcion_proveedor   String              @db.VarChar(500)
+  descripcion_normalizada String              @db.VarChar(500)
+  hfsql_articulos_id      Int
+  creado_en               DateTime            @default(now()) @db.Timestamptz(6)
+  actualizado_en          DateTime            @default(now()) @db.Timestamptz(6)
+  confirmado_por          String              @db.Uuid
+  proveedor               compras_proveedores @relation(fields: [proveedor_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "compras_map_descripcion_proveedor_fk")
+
+  @@unique([proveedor_id, descripcion_normalizada], map: "uq_art_map_descrip_prov_clave")
+  @@index([hfsql_articulos_id], map: "ix_art_map_descrip_hfsql")
 }
