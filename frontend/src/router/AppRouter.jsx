@@ -5,6 +5,7 @@ import SESLayout from "@/components/ui/layout/SESLayout.jsx";
 import LoginPage from '../components/auth/LoginPage.jsx'
 import AdminPage from '../components/admin/AdminPage.jsx'
 import UsuariosEmpresaPage from '../components/usuarios/UsuariosEmpresaPage.jsx'
+import DocumentosComprasPage from '../components/documentos/DocumentosComprasPage.jsx'
 import ProveedoresList from '../components/proveedores/ProveedoresList.jsx'
 import ArticulosList from '../components/articulos/ArticulosList.jsx'
 import NuevoComprobante from '../components/comprobantes/NuevoComprobante.jsx'
@@ -377,6 +378,15 @@ export default function AppRouter() {
                   </SESLayout>
                 )
               : <Navigate to="/" replace />
+          }
+        />
+
+        <Route
+          path="/documentos-compras"
+          element={
+            <SESLayout>
+              <DocumentosComprasPage />
+            </SESLayout>
           }
         />
 

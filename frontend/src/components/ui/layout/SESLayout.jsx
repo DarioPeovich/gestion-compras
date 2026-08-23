@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 const menuPrincipal = [
   { label: "Nuevo comprobante", to: "/comprobantes", icon: FileText },
   { label: "Comprobantes", to: "/comprobantes", icon: FileText },
+  { label: "Documentos de Compras", to: "/documentos-compras", icon: FileText },
   { label: "Órdenes de compra", to: "/ordenes-compra", icon: ShoppingCart },
   { label: "Recepciones", to: "/recepciones", icon: Package },
   { label: "Proveedores", to: "/proveedores", icon: Truck },
