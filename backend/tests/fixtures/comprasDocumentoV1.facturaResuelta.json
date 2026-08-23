@@ -1,0 +1,77 @@
+{
+  "schemaVersion": "compras_documento_v1",
+  "tipoDocumento": {
+    "categoriaExtraida": "FACTURA",
+    "letraExtraida": "A",
+    "codigoSesResuelto": "FacCmp_A",
+    "estadoResolucion": "RESUELTO"
+  },
+  "proveedorExtraido": {
+    "cuit": "30712345678",
+    "razonSocial": "Proveedor Ejemplo S.A."
+  },
+  "proveedorResuelto": {
+    "estado": "RESUELTO",
+    "proveedorId": 42
+  },
+  "encabezado": {
+    "fechaEmision": "2026-08-20",
+    "fechaVencimiento": "2026-09-19",
+    "puntoVenta": 12,
+    "numero": 34567,
+    "periodoFiscal": "08/2026",
+    "motivo": "Descripción corregida por el operador",
+    "moneda": "ARS"
+  },
+  "lineas": [
+    {
+      "numeroLinea": 1,
+      "tipoLinea": "ARTICULO",
+      "extraido": {
+        "codigoProveedor": "COMB-001",
+        "descripcion": "Combustible corregido",
+        "unidad": "L",
+        "cantidad": "100.000",
+        "precioUnitarioLista": "850.000000",
+        "descuentoPorcentaje": "5.00",
+        "descuentoImporte": "4250.00",
+        "precioUnitarioFinal": "807.500000",
+        "netoLinea": "80750.00",
+        "ivaAlicuota": "21.00",
+        "ivaImporte": "16957.50",
+        "impuestoInternoImporte": "3200.00",
+        "iclImporte": "1200.00",
+        "idcImporte": "2000.00"
+      },
+      "resolucionArticulo": {
+        "estado": "RESUELTO",
+        "articuloId": 101,
+        "codigoSes": "SES-0101",
+        "descripcionSes": "Combustible SES",
+        "esCombustible": true,
+        "origenMatch": "SELECCION_OPERADOR"
+      }
+    }
+  ],
+  "ivaExtraido": [
+    {
+      "alicuota": "21.00",
+      "baseImponible": "80750.00",
+      "importe": "16957.50"
+    }
+  ],
+  "tributosGlobalesExtraidos": [],
+  "totalesExtraidos": {
+    "netoGravado": "80750.00",
+    "netoNoGravado": null,
+    "exento": null,
+    "iva": "16957.50",
+    "impuestoInterno": "3200.00",
+    "icl": "1200.00",
+    "idc": "2000.00",
+    "percepciones": null,
+    "otrosTributos": null,
+    "total": "100907.50"
+  },
+  "advertencias": []
+}

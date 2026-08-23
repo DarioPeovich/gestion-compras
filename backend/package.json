@@ -25,6 +25,7 @@
     "prisma": "^5.22.0"
   },
   "devDependencies": {
+    "ajv": "^8.20.0",
     "nodemon": "^3.1.14"
   }
 }

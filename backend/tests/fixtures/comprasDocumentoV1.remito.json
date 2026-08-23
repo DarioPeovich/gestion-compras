@@ -1,0 +1,71 @@
+{
+  "schemaVersion": "compras_documento_v1",
+  "tipoDocumento": {
+    "categoriaExtraida": "REMITO",
+    "letraExtraida": null,
+    "codigoSesResuelto": null,
+    "estadoResolucion": "PENDIENTE"
+  },
+  "proveedorExtraido": {
+    "cuit": "30712345678",
+    "razonSocial": "Proveedor Ejemplo S.A."
+  },
+  "proveedorResuelto": {
+    "estado": "PENDIENTE",
+    "proveedorId": null
+  },
+  "encabezado": {
+    "fechaEmision": "2026-08-21",
+    "fechaVencimiento": null,
+    "puntoVenta": 4,
+    "numero": 9876,
+    "periodoFiscal": null,
+    "motivo": null,
+    "moneda": null
+  },
+  "lineas": [
+    {
+      "numeroLinea": 1,
+      "tipoLinea": "ARTICULO",
+      "extraido": {
+        "codigoProveedor": "ART-100",
+        "descripcion": "Artículo remitido",
+        "unidad": "UN",
+        "cantidad": "12",
+        "precioUnitarioLista": null,
+        "descuentoPorcentaje": null,
+        "descuentoImporte": null,
+        "precioUnitarioFinal": null,
+        "netoLinea": null,
+        "ivaAlicuota": null,
+        "ivaImporte": null,
+        "impuestoInternoImporte": null,
+        "iclImporte": null,
+        "idcImporte": null
+      },
+      "resolucionArticulo": {
+        "estado": "PENDIENTE",
+        "articuloId": null,
+        "codigoSes": null,
+        "descripcionSes": null,
+        "esCombustible": null,
+        "origenMatch": null
+      }
+    }
+  ],
+  "ivaExtraido": [],
+  "tributosGlobalesExtraidos": [],
+  "totalesExtraidos": {
+    "netoGravado": null,
+    "netoNoGravado": null,
+    "exento": null,
+    "iva": null,
+    "impuestoInterno": null,
+    "icl": null,
+    "idc": null,
+    "percepciones": null,
+    "otrosTributos": null,
+    "total": null
+  },
+  "advertencias": []
+}

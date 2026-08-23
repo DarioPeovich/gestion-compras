@@ -1,0 +1,133 @@
+{
+  "schemaVersion": "compras_documento_v1",
+  "tipoDocumento": {
+    "categoriaExtraida": "FACTURA",
+    "letraExtraida": "A",
+    "codigoSesResuelto": null,
+    "estadoResolucion": "PENDIENTE"
+  },
+  "proveedorExtraido": {
+    "cuit": "30712345678",
+    "razonSocial": "Proveedor Ejemplo S.A."
+  },
+  "proveedorResuelto": {
+    "estado": "PENDIENTE",
+    "proveedorId": null
+  },
+  "encabezado": {
+    "fechaEmision": "2026-08-20",
+    "fechaVencimiento": "2026-09-19",
+    "puntoVenta": 12,
+    "numero": 34567,
+    "periodoFiscal": "08/2026",
+    "motivo": null,
+    "moneda": "ARS"
+  },
+  "lineas": [
+    {
+      "numeroLinea": 1,
+      "tipoLinea": "ARTICULO",
+      "extraido": {
+        "codigoProveedor": "COMB-001",
+        "descripcion": "Combustible de prueba",
+        "unidad": "L",
+        "cantidad": "100.000",
+        "precioUnitarioLista": "850.000000",
+        "descuentoPorcentaje": "5.00",
+        "descuentoImporte": "4250.00",
+        "precioUnitarioFinal": "807.500000",
+        "netoLinea": "80750.00",
+        "ivaAlicuota": "21.00",
+        "ivaImporte": "16957.50",
+        "impuestoInternoImporte": "3200.00",
+        "iclImporte": "1200.00",
+        "idcImporte": "2000.00"
+      },
+      "resolucionArticulo": {
+        "estado": "PENDIENTE",
+        "articuloId": null,
+        "codigoSes": null,
+        "descripcionSes": null,
+        "esCombustible": null,
+        "origenMatch": null
+      }
+    },
+    {
+      "numeroLinea": 2,
+      "tipoLinea": "ARTICULO",
+      "extraido": {
+        "codigoProveedor": "ART-002",
+        "descripcion": "Artículo general de prueba",
+        "unidad": "UN",
+        "cantidad": "2",
+        "precioUnitarioLista": "10000.00",
+        "descuentoPorcentaje": null,
+        "descuentoImporte": null,
+        "precioUnitarioFinal": "10000.00",
+        "netoLinea": "20000.00",
+        "ivaAlicuota": "21.00",
+        "ivaImporte": "4200.00",
+        "impuestoInternoImporte": null,
+        "iclImporte": null,
+        "idcImporte": null
+      },
+      "resolucionArticulo": {
+        "estado": "PENDIENTE",
+        "articuloId": null,
+        "codigoSes": null,
+        "descripcionSes": null,
+        "esCombustible": null,
+        "origenMatch": null
+      }
+    }
+  ],
+  "ivaExtraido": [
+    {
+      "alicuota": "21.00",
+      "baseImponible": "100750.00",
+      "importe": "21157.50"
+    }
+  ],
+  "tributosGlobalesExtraidos": [
+    {
+      "tipo": "PERCEPCION_IIBB",
+      "descripcion": "Percepción IIBB",
+      "baseImponible": "100750.00",
+      "alicuota": "2.50",
+      "importe": "2518.75"
+    },
+    {
+      "tipo": "ICL",
+      "descripcion": "Impuesto a los combustibles líquidos",
+      "baseImponible": null,
+      "alicuota": null,
+      "importe": "1200.00"
+    },
+    {
+      "tipo": "IDC",
+      "descripcion": "Impuesto al dióxido de carbono",
+      "baseImponible": null,
+      "alicuota": null,
+      "importe": "2000.00"
+    }
+  ],
+  "totalesExtraidos": {
+    "netoGravado": "100750.00",
+    "netoNoGravado": null,
+    "exento": null,
+    "iva": "21157.50",
+    "impuestoInterno": "3200.00",
+    "icl": "1200.00",
+    "idc": "2000.00",
+    "percepciones": "2518.75",
+    "otrosTributos": null,
+    "total": "127626.25"
+  },
+  "advertencias": [
+    {
+      "codigo": "LINEA_PARCIAL",
+      "campo": "lineas[2].extraido.unidad",
+      "mensaje": "La unidad requiere revisión."
+    }
+  ]
+}
