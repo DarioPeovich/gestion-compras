@@ -1,0 +1,96 @@
+import { unlink } from 'node:fs/promises'
+
+import documentosComprasService from '../services/documentosComprasService.js'
+
+const nombreInlineSeguro = (nombreOriginal, documentoId) => {
+  const nombre = typeof nombreOriginal === 'string'
+    ? nombreOriginal.replace(/[^A-Za-z0-9._ -]/g, '_').trim()
+    : ''
+  return nombre || `documento-${documentoId}.pdf`
+}
+
+export const crearDocumentosComprasController = ({ service = documentosComprasService } = {}) => ({
+  crear: async (req, res, next) => {
+    try {
+      const documento = await service.crearDocumento({
+        db: req.prismaEmpresa,
+        empresaId: req.contextoEmpresa.empresaId,
+        usuarioId: req.auth.usuarioId,
+        file: req.file,
+      })
+      res.status(201).json({ ok: true, documento })
+    } catch (error) {
+      next(error)
+    } finally {
+      if (req.file?.path) {
+        await unlink(req.file.path).catch(() => {})
+      }
+    }
+  },
+
+  listar: async (req, res, next) => {
+    try {
+      const documentos = await service.listarPendientes({ db: req.prismaEmpresa })
+      res.json({ ok: true, documentos })
+    } catch (error) {
+      next(error)
+    }
+  },
+
+  obtener: async (req, res, next) => {
+    try {
+      const documento = await service.obtenerDocumento({
+        db: req.prismaEmpresa,
+        id: req.params.id,
+      })
+      res.json({ ok: true, documento })
+    } catch (error) {
+      next(error)
+    }
+  },
+
+  abrirPdf: async (req, res, next) => {
+    try {
+      const pdf = await service.abrirPdf({
+        db: req.prismaEmpresa,
+        empresaId: req.contextoEmpresa.empresaId,
+        id: req.params.id,
+      })
+      const filename = nombreInlineSeguro(pdf.nombreOriginal, pdf.id)
+      res.set({
+        'Content-Type': 'application/pdf',
+        'Content-Length': String(pdf.sizeBytes),
+        'Content-Disposition': `inline; filename="${filename}"`,
+        'X-Content-Type-Options': 'nosniff',
+      })
+      pdf.stream.once('error', (error) => {
+        if (res.headersSent) res.destroy(error)
+        else next(error)
+      })
+      pdf.stream.pipe(res)
+    } catch (error) {
+      next(error)
+    }
+  },
+
+  eliminar: async (req, res, next) => {
+    try {
+      await service.eliminarPendiente({
+        db: req.prismaEmpresa,
+        empresaId: req.contextoEmpresa.empresaId,
+        id: req.params.id,
+      })
+      res.json({ ok: true })
+    } catch (error) {
+      next(error)
+    }
+  },
+})
+
+const controller = crearDocumentosComprasController()
+
+export const crear = controller.crear
+export const listar = controller.listar
+export const obtener = controller.obtener
+export const abrirPdf = controller.abrirPdf
+export const eliminar = controller.eliminar

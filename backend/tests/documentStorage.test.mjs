@@ -146,6 +146,40 @@ test('storage documental local: seguridad, operaciones, hash y aislamiento', asy
     assert.deepEqual(await leerStream(streamB), contenidoB)
   })
 
+  await t.test('cuarentena mueve, restaura y elimina definitivamente', async () => {
+    const trashSourceKey = storageKey.replace('.pdf', '-trash.pdf')
+    await writeFile(sourcePath, contenidoA)
+    await storage.put({ empresaId: EMPRESA_A, storageKey: trashSourceKey, sourcePath })
+
+    const { trashKey } = await storage.moveToTrash({
+      empresaId: EMPRESA_A,
+      storageKey: trashSourceKey,
+    })
+    assert.match(trashKey, /^\.trash\/[0-9a-f-]+\.pdf$/)
+    assert.equal(await storage.exists({ empresaId: EMPRESA_A, storageKey: trashSourceKey }), false)
+    assert.equal(await storage.exists({ empresaId: EMPRESA_A, storageKey: trashKey }), true)
+
+    await storage.restoreFromTrash({
+      empresaId: EMPRESA_A,
+      storageKey: trashSourceKey,
+      trashKey,
+    })
+    assert.equal(await storage.exists({ empresaId: EMPRESA_A, storageKey: trashSourceKey }), true)
+
+    const segundaCuarentena = await storage.moveToTrash({
+      empresaId: EMPRESA_A,
+      storageKey: trashSourceKey,
+    })
+    assert.equal(await storage.deleteTrash({
+      empresaId: EMPRESA_A,
+      trashKey: segundaCuarentena.trashKey,
+    }), true)
+    assert.equal(await storage.deleteTrash({
+      empresaId: EMPRESA_A,
+      trashKey: segundaCuarentena.trashKey,
+    }), false)
+  })
+
   await t.test('S rechaza un componente físico symlink si la plataforma lo permite', async () => {
     const outside = path.join(testRoot, 'outside')
     const empresaRoot = path.join(storageRoot, EMPRESA_A)

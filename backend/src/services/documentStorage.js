@@ -1,5 +1,5 @@
 import { constants, createReadStream } from 'node:fs'
-import { copyFile, link, lstat, mkdir, stat, unlink } from 'node:fs/promises'
+import { copyFile, link, lstat, mkdir, rename, stat, unlink } from 'node:fs/promises'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 
@@ -202,7 +202,58 @@ export const crearDocumentStorage = ({ root = process.env.SES_DOCUMENT_STORAGE_R
     }
   }
 
-  return { put, exists, openReadStream, delete: deleteFile }
+  const moveToTrash = async ({ empresaId, storageKey } = {}) => {
+    const { empresaRoot, filePath } = resolvePath({ empresaId, storageKey })
+    const trashKey = `.trash/${randomUUID()}.pdf`
+    const { filePath: trashPath } = resolvePath({ empresaId, storageKey: trashKey })
+
+    try {
+      await asegurarDirectorioSinSymlinks(storageRoot, empresaRoot, path.dirname(trashPath))
+      await rename(filePath, trashPath)
+      return { trashKey }
+    } catch (error) {
+      if (error.code === 'ENOENT') {
+        throw new DocumentStorageError('FILE_NOT_FOUND', 'El archivo documental no existe')
+      }
+      throw traducirErrorFilesystem(error, 'mover a cuarentena')
+    }
+  }
+
+  const restoreFromTrash = async ({ empresaId, storageKey, trashKey } = {}) => {
+    const { empresaRoot, filePath } = resolvePath({ empresaId, storageKey })
+    const { filePath: trashPath } = resolvePath({ empresaId, storageKey: trashKey })
+
+    try {
+      await asegurarDirectorioSinSymlinks(storageRoot, empresaRoot, path.dirname(filePath))
+      await link(trashPath, filePath)
+      await unlink(trashPath)
+    } catch (error) {
+      if (error.code === 'EEXIST') {
+        throw new DocumentStorageError('FILE_EXISTS', 'El archivo documental ya existe')
+      }
+      if (error.code === 'ENOENT') {
+        throw new DocumentStorageError('FILE_NOT_FOUND', 'El archivo en cuarentena no existe')
+      }
+      throw traducirErrorFilesystem(error, 'restaurar desde cuarentena')
+    }
+  }
+
+  const deleteTrash = async ({ empresaId, trashKey } = {}) => {
+    if (typeof trashKey !== 'string' || !trashKey.startsWith('.trash/')) {
+      throw new DocumentStorageError('INVALID_STORAGE_KEY', 'trashKey no es una clave de cuarentena válida')
+    }
+    return deleteFile({ empresaId, storageKey: trashKey })
+  }
+
+  return {
+    put,
+    exists,
+    openReadStream,
+    delete: deleteFile,
+    moveToTrash,
+    restoreFromTrash,
+    deleteTrash,
+  }
 }
 
 const conStorageConfigurado = (operacion) => (args) => crearDocumentStorage()[operacion](args)

@@ -1,0 +1,124 @@
+import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
+import { mkdtemp, stat, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { Writable } from 'node:stream'
+import test from 'node:test'
+
+import { crearDocumentosComprasController } from '../src/controllers/documentosCompras.controller.js'
+
+const EMPRESA_ID = '11111111-1111-4111-8111-111111111111'
+const USUARIO_ID = '22222222-2222-4222-8222-222222222222'
+const DOCUMENTO_ID = '33333333-3333-4333-8333-333333333333'
+
+const crearResponseJson = () => ({
+  statusCode: 200,
+  body: null,
+  status(code) { this.statusCode = code; return this },
+  json(body) { this.body = body; return this },
+})
+
+test('controller alta usa auth/contexto, devuelve 201 y limpia temporal', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'ses-controller-upload-'))
+  const filePath = path.join(root, 'upload.tmp')
+  await writeFile(filePath, 'temporal')
+  let args
+  const controller = crearDocumentosComprasController({
+    service: {
+      crearDocumento: async (value) => { args = value; return { id: DOCUMENTO_ID } },
+    },
+  })
+  const req = {
+    prismaEmpresa: { tenant: 'A' },
+    contextoEmpresa: { empresaId: EMPRESA_ID },
+    auth: { usuarioId: USUARIO_ID },
+    file: { path: filePath },
+  }
+  const res = crearResponseJson()
+  await controller.crear(req, res, assert.fail)
+
+  assert.equal(res.statusCode, 201)
+  assert.deepEqual(args, {
+    db: req.prismaEmpresa,
+    empresaId: EMPRESA_ID,
+    usuarioId: USUARIO_ID,
+    file: req.file,
+  })
+  await assert.rejects(stat(filePath), (error) => error.code === 'ENOENT')
+})
+
+test('controller listado, metadata y delete conservan contratos', async () => {
+  const llamadas = []
+  const controller = crearDocumentosComprasController({
+    service: {
+      listarPendientes: async (args) => { llamadas.push(['listar', args]); return [{ id: DOCUMENTO_ID }] },
+      obtenerDocumento: async (args) => { llamadas.push(['obtener', args]); return { id: DOCUMENTO_ID } },
+      eliminarPendiente: async (args) => { llamadas.push(['eliminar', args]) },
+    },
+  })
+  const req = {
+    prismaEmpresa: { tenant: 'A' },
+    contextoEmpresa: { empresaId: EMPRESA_ID },
+    params: { id: DOCUMENTO_ID },
+  }
+
+  const listado = crearResponseJson()
+  await controller.listar(req, listado, assert.fail)
+  assert.deepEqual(listado.body, { ok: true, documentos: [{ id: DOCUMENTO_ID }] })
+
+  const metadata = crearResponseJson()
+  await controller.obtener(req, metadata, assert.fail)
+  assert.deepEqual(metadata.body, { ok: true, documento: { id: DOCUMENTO_ID } })
+
+  const eliminado = crearResponseJson()
+  await controller.eliminar(req, eliminado, assert.fail)
+  assert.deepEqual(eliminado.body, { ok: true })
+  assert.equal(llamadas[2][1].empresaId, EMPRESA_ID)
+})
+
+test('streaming configura headers inline seguros y propaga sólo el ID', async () => {
+  const source = new EventEmitter()
+  source.once = source.once.bind(source)
+  let piped = false
+  source.pipe = () => { piped = true }
+  let args
+  const controller = crearDocumentosComprasController({
+    service: {
+      abrirPdf: async (value) => {
+        args = value
+        return {
+          stream: source,
+          id: DOCUMENTO_ID,
+          nombreOriginal: 'factura\r\nmaliciosa.pdf',
+          sizeBytes: 321,
+        }
+      },
+    },
+  })
+  const headers = {}
+  const res = Object.assign(new Writable({ write(chunk, encoding, callback) { callback() } }), {
+    headersSent: false,
+    set(values) { Object.assign(headers, values); return this },
+  })
+  const req = {
+    prismaEmpresa: { tenant: 'A' },
+    contextoEmpresa: { empresaId: EMPRESA_ID },
+    params: { id: DOCUMENTO_ID },
+    query: { storageKey: '../../no-usar.pdf' },
+  }
+
+  await controller.abrirPdf(req, res, assert.fail)
+  assert.equal(piped, true)
+  assert.deepEqual(args, {
+    db: req.prismaEmpresa,
+    empresaId: EMPRESA_ID,
+    id: DOCUMENTO_ID,
+  })
+  assert.equal(headers['Content-Type'], 'application/pdf')
+  assert.equal(headers['Content-Length'], '321')
+  assert.equal(headers['X-Content-Type-Options'], 'nosniff')
+  assert.equal(headers['Content-Disposition'].includes('\r'), false)
+  assert.equal(headers['Content-Disposition'].includes('\n'), false)
+  assert.match(headers['Content-Disposition'], /^inline; filename=/)
+})
