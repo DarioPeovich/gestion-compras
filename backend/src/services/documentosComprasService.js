@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client'
 
 import { crearDocumentStorage, crearStorageKeyDocumento } from './documentStorage.js'
 import extraerDocumentoComprasDefault from './extractorDocumentoCompras.js'
+import resolucionDocumentoComprasService from './resolucionDocumentoComprasService.js'
 import { validarPdfSubido } from '../utils/pdfValidation.js'
 import { validarComprasDocumentoOcrInicial } from '../utils/comprasDocumentoV1Validator.js'
 import { COMPRAS_DOCUMENTO_SCHEMA_VERSION } from '../schemas/comprasDocumentoV1.schema.js'
@@ -114,6 +115,7 @@ export const crearDocumentosComprasService = ({
   validarPdf = validarPdfSubido,
   extraerDocumentoCompras = extraerDocumentoComprasDefault,
   validarDatosExtraidos = validarComprasDocumentoOcrInicial,
+  resolverDocumentoCompras = resolucionDocumentoComprasService.resolverDocumento,
   logger = console,
 } = {}) => {
   const extraccionesEnCurso = new Map()
@@ -330,6 +332,12 @@ export const crearDocumentosComprasService = ({
     }
   }
 
+  const resolverPendiente = ({ db, usuarioId, id }) => resolverDocumentoCompras({
+    db,
+    usuarioId,
+    documentoId: validarDocumentoId(id),
+  })
+
   return {
     crearDocumento,
     listarPendientes,
@@ -337,6 +345,7 @@ export const crearDocumentosComprasService = ({
     abrirPdf,
     eliminarPendiente,
     extraerPendiente,
+    resolverPendiente,
   }
 }
 
