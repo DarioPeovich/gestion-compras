@@ -4,6 +4,7 @@ import {
   abrirPdf,
   crear,
   eliminar,
+  extraer,
   listar,
   obtener,
 } from '../controllers/documentosCompras.controller.js'
@@ -18,6 +19,7 @@ router.use(autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa)
 router.post('/', procesarUploadDocumento, crear)
 router.get('/', listar)
 router.get('/:id/pdf', abrirPdf)
+router.post('/:id/extraer', extraer)
 router.get('/:id', obtener)
 router.delete('/:id', eliminar)
 

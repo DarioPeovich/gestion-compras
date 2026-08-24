@@ -122,3 +122,31 @@ test('streaming configura headers inline seguros y propaga sólo el ID', async (
   assert.equal(headers['Content-Disposition'].includes('\n'), false)
   assert.match(headers['Content-Disposition'], /^inline; filename=/)
 })
+
+test('controller extraer usa auth y contexto empresarial y devuelve contrato 200', async () => {
+  let args
+  const resultado = {
+    reutilizado: false,
+    documento: { id: DOCUMENTO_ID, estado: 'PENDIENTE', tieneJson: true },
+    datos: { schemaVersion: 'compras_documento_v1' },
+  }
+  const controller = crearDocumentosComprasController({
+    service: { extraerPendiente: async (value) => { args = value; return resultado } },
+  })
+  const req = {
+    prismaEmpresa: { tenant: 'A' },
+    contextoEmpresa: { empresaId: EMPRESA_ID },
+    auth: { usuarioId: USUARIO_ID },
+    params: { id: DOCUMENTO_ID },
+  }
+  const res = crearResponseJson()
+  await controller.extraer(req, res, assert.fail)
+  assert.equal(res.statusCode, 200)
+  assert.deepEqual(res.body, { ok: true, ...resultado })
+  assert.deepEqual(args, {
+    db: req.prismaEmpresa,
+    empresaId: EMPRESA_ID,
+    usuarioId: USUARIO_ID,
+    id: DOCUMENTO_ID,
+  })
+})

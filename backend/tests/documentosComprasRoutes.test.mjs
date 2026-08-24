@@ -57,6 +57,7 @@ test('rutas documentales montan la cadena empresarial y no exponen filesystem', 
   assert.match(routes, /router\.use\(autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa\)/)
   assert.match(routes, /router\.post\('\/', procesarUploadDocumento, crear\)/)
   assert.match(routes, /router\.get\('\/:id\/pdf', abrirPdf\)/)
+  assert.match(routes, /router\.post\('\/:id\/extraer', extraer\)/)
   assert.match(routes, /router\.delete\('\/:id', eliminar\)/)
   assert.match(index, /app\.use\('\/api\/documentos-compras', documentosComprasRouter\)/)
   assert.doesNotMatch(index, /express\.static/)

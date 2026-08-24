@@ -85,6 +85,20 @@ export const crearDocumentosComprasController = ({ service = documentosComprasSe
       next(error)
     }
   },
+
+  extraer: async (req, res, next) => {
+    try {
+      const resultado = await service.extraerPendiente({
+        db: req.prismaEmpresa,
+        empresaId: req.contextoEmpresa.empresaId,
+        usuarioId: req.auth.usuarioId,
+        id: req.params.id,
+      })
+      res.json({ ok: true, ...resultado })
+    } catch (error) {
+      next(error)
+    }
+  },
 })
 
 const controller = crearDocumentosComprasController()
@@ -94,3 +108,4 @@ export const listar = controller.listar
 export const obtener = controller.obtener
 export const abrirPdf = controller.abrirPdf
 export const eliminar = controller.eliminar
+export const extraer = controller.extraer

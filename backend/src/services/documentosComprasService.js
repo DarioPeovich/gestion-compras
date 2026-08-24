@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto'
+import { Prisma } from '@prisma/client'
 
 import { crearDocumentStorage, crearStorageKeyDocumento } from './documentStorage.js'
+import extraerDocumentoComprasDefault from './extractorDocumentoCompras.js'
 import { validarPdfSubido } from '../utils/pdfValidation.js'
+import { validarComprasDocumentoOcrInicial } from '../utils/comprasDocumentoV1Validator.js'
+import { COMPRAS_DOCUMENTO_SCHEMA_VERSION } from '../schemas/comprasDocumentoV1.schema.js'
 
 const UUID_VALIDO = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
@@ -78,13 +82,41 @@ const SELECT_PDF = {
   pdf_size_bytes: true,
 }
 
+const SELECT_EXTRACCION = {
+  id: true,
+  estado: true,
+  pdf_storage_key: true,
+  datos_json: true,
+  json_schema_version: true,
+  ocr_fecha: true,
+  ocr_proveedor: true,
+  ocr_modelo: true,
+}
+
+const proyectarExtraccion = (documento, reutilizado) => ({
+  reutilizado,
+  documento: {
+    id: documento.id,
+    estado: documento.estado,
+    tieneJson: documento.datos_json != null,
+    jsonSchemaVersion: documento.json_schema_version,
+    ocrProveedor: documento.ocr_proveedor,
+    ocrModelo: documento.ocr_modelo,
+    ocrFecha: documento.ocr_fecha,
+  },
+  datos: documento.datos_json,
+})
+
 export const crearDocumentosComprasService = ({
   crearStorage = crearDocumentStorage,
   generarUuid = randomUUID,
   ahora = () => new Date(),
   validarPdf = validarPdfSubido,
+  extraerDocumentoCompras = extraerDocumentoComprasDefault,
+  validarDatosExtraidos = validarComprasDocumentoOcrInicial,
   logger = console,
 } = {}) => {
+  const extraccionesEnCurso = new Map()
   const crearDocumento = async ({ db, empresaId, usuarioId, file }) => {
     const { pageCount } = await validarPdf({ file })
     if (file.originalname.length > 255) {
@@ -218,7 +250,94 @@ export const crearDocumentosComprasService = ({
     }
   }
 
-  return { crearDocumento, listarPendientes, obtenerDocumento, abrirPdf, eliminarPendiente }
+  const ejecutarExtraccion = async ({ db, empresaId, usuarioId, documentoId }) => {
+    const documento = await db.compras_documentos.findUnique({
+      where: { id: documentoId },
+      select: SELECT_EXTRACCION,
+    })
+    if (!documento) throw new DocumentosComprasError('Documento no encontrado', 404)
+    if (documento.estado !== 'PENDIENTE') {
+      throw new DocumentosComprasError('Sólo se pueden extraer Documentos pendientes', 409)
+    }
+    if (documento.datos_json != null) return proyectarExtraccion(documento, true)
+
+    const pdf = await crearStorage().openReadStream({
+      empresaId,
+      storageKey: documento.pdf_storage_key,
+    })
+
+    let resultado
+    try {
+      resultado = await extraerDocumentoCompras({ pdf })
+    } finally {
+      pdf.destroy?.()
+    }
+    const datos = validarDatosExtraidos(resultado.datos)
+    const fecha = ahora()
+    const metadata = {
+      datos_json: datos,
+      json_schema_version: COMPRAS_DOCUMENTO_SCHEMA_VERSION,
+      ocr_fecha: fecha,
+      ocr_proveedor: 'OPENAI',
+      ocr_modelo: resultado.modelo,
+      json_updated_at: fecha,
+      ocr_por_usuario_id: usuarioId,
+      json_updated_by_usuario_id: usuarioId,
+      updated_at: fecha,
+    }
+
+    const actualizado = await db.compras_documentos.updateMany({
+      where: {
+        id: documentoId,
+        estado: 'PENDIENTE',
+        datos_json: { equals: Prisma.DbNull },
+      },
+      data: metadata,
+    })
+
+    if (actualizado.count !== 1) {
+      const vigente = await db.compras_documentos.findUnique({
+        where: { id: documentoId },
+        select: SELECT_EXTRACCION,
+      })
+      if (vigente?.estado === 'PENDIENTE' && vigente.datos_json != null) {
+        return proyectarExtraccion(vigente, true)
+      }
+      throw new DocumentosComprasError('El Documento cambió durante la extracción', 409)
+    }
+
+    return proyectarExtraccion({
+      ...documento,
+      ...metadata,
+    }, false)
+  }
+
+  const extraerPendiente = async ({ db, empresaId, usuarioId, id }) => {
+    const documentoId = validarDocumentoId(id)
+    const key = `${empresaId}:${documentoId}`
+    const existente = extraccionesEnCurso.get(key)
+    if (existente) {
+      const resultado = await existente
+      return { ...resultado, reutilizado: true }
+    }
+
+    const extraccion = ejecutarExtraccion({ db, empresaId, usuarioId, documentoId })
+    extraccionesEnCurso.set(key, extraccion)
+    try {
+      return await extraccion
+    } finally {
+      extraccionesEnCurso.delete(key)
+    }
+  }
+
+  return {
+    crearDocumento,
+    listarPendientes,
+    obtenerDocumento,
+    abrirPdf,
+    eliminarPendiente,
+    extraerPendiente,
+  }
 }
 
 const documentosComprasService = crearDocumentosComprasService()
