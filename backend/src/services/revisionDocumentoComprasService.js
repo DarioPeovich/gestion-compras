@@ -1,0 +1,297 @@
+import { Prisma } from '@prisma/client'
+
+import { resolverDatosDocumentoCompras } from './resolucionDocumentoComprasService.js'
+import { validarComprasDocumentoV1 } from '../utils/comprasDocumentoV1Validator.js'
+import { normalizarDescripcionProveedor } from '../utils/normalizacionArticulosProveedor.js'
+import { COMPRAS_DOCUMENTO_SCHEMA_VERSION } from '../schemas/comprasDocumentoV1.schema.js'
+
+const UUID_VALIDO = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+const MAXIMO_CANDIDATOS = 5
+const LIMITE_PRESELECCION = 250
+const UMBRAL_SIMILITUD = 0.28
+
+export class RevisionDocumentoComprasError extends Error {
+  constructor(message, status) {
+    super(message)
+    this.name = 'RevisionDocumentoComprasError'
+    this.status = status
+  }
+}
+
+const validarDocumentoId = (id) => {
+  if (typeof id !== 'string' || !UUID_VALIDO.test(id)) {
+    throw new RevisionDocumentoComprasError('El ID de Documento no es válido', 400)
+  }
+  return id.toLowerCase()
+}
+
+const validarNumeroLinea = (valor) => {
+  const texto = String(valor ?? '')
+  const numero = Number(texto)
+  if (!/^\d+$/.test(texto) || !Number.isSafeInteger(numero) || numero <= 0) {
+    throw new RevisionDocumentoComprasError('El número de línea no es válido', 400)
+  }
+  return numero
+}
+
+const validarProveedorId = (valor) => {
+  if (valor == null || valor === '') return null
+  const texto = String(valor)
+  const numero = Number(texto)
+  if (!/^\d+$/.test(texto) || !Number.isSafeInteger(numero) || numero <= 0) {
+    throw new RevisionDocumentoComprasError('El ID de Proveedor no es válido', 400)
+  }
+  return numero
+}
+
+const cargarDocumentoRevisable = async (db, id) => {
+  const documentoId = validarDocumentoId(id)
+  const documento = await db.compras_documentos.findUnique({
+    where: { id: documentoId },
+    select: {
+      id: true,
+      estado: true,
+      pdf_nombre_original: true,
+      pdf_page_count: true,
+      datos_json: true,
+      json_schema_version: true,
+      updated_at: true,
+    },
+  })
+
+  if (!documento) throw new RevisionDocumentoComprasError('Documento no encontrado', 404)
+  if (documento.estado !== 'PENDIENTE') {
+    throw new RevisionDocumentoComprasError('El documento ya fue procesado', 409)
+  }
+  if (documento.datos_json == null) {
+    throw new RevisionDocumentoComprasError('El documento todavía no fue extraído.', 409)
+  }
+  if (documento.json_schema_version !== COMPRAS_DOCUMENTO_SCHEMA_VERSION) {
+    throw new RevisionDocumentoComprasError('El documento tiene un esquema incompatible', 409)
+  }
+
+  try {
+    validarComprasDocumentoV1(documento.datos_json)
+  } catch {
+    throw new RevisionDocumentoComprasError('El documento tiene un esquema incompatible', 409)
+  }
+  return documento
+}
+
+const codigoTipoSugerido = ({ categoriaExtraida, letraExtraida, codigoSesResuelto }) => {
+  if (codigoSesResuelto) return codigoSesResuelto
+  if (categoriaExtraida === 'REMITO') return 'RtoCmp'
+  if (!['A', 'B', 'C'].includes(letraExtraida)) return null
+  const prefijos = {
+    FACTURA: 'FacCmp_',
+    NOTA_CREDITO: 'NCCmp_',
+    NOTA_DEBITO: 'NDCmp_',
+  }
+  const prefijo = prefijos[categoriaExtraida]
+  return prefijo ? `${prefijo}${letraExtraida}` : null
+}
+
+const sugerirTipo = async (db, tipoDocumento) => {
+  const codigo = codigoTipoSugerido(tipoDocumento)
+  if (!codigo) return null
+  const coincidencias = await db.compras_comprobantes_tipo.findMany({
+    where: { descrip_abrev: codigo },
+    select: { id: true, descripcion: true, descrip_abrev: true, letra: true, cbte_fiscal: true },
+    orderBy: { id: 'asc' },
+    take: 2,
+  })
+  if (coincidencias.length !== 1) return null
+  const tipo = coincidencias[0]
+  return {
+    estado: 'SUGERIDO',
+    origen: 'TIPO_Y_LETRA_EXACTOS',
+    tipo: {
+      id: tipo.id,
+      descripcion: tipo.descripcion,
+      descripAbrev: tipo.descrip_abrev,
+      letra: tipo.letra,
+      cbteFiscal: tipo.cbte_fiscal,
+    },
+  }
+}
+
+const proyectarProveedor = (proveedor) => proveedor == null ? null : ({
+  id: proveedor.id,
+  razonSocial: proveedor.razon_social,
+  cuit: proveedor.cuit,
+  condicionPago: proveedor.condicion_pago,
+  diasPago: proveedor.dias_pago,
+  email: proveedor.email,
+  telefono: proveedor.telefono,
+  direccion: proveedor.direccion,
+})
+
+const proyectarSugerenciaArticulo = (lineaOriginal, lineaResuelta) => {
+  if (lineaOriginal.tipoLinea === 'CONCEPTO') {
+    return { numeroLinea: lineaOriginal.numeroLinea, tipoLinea: 'CONCEPTO', sugerencia: null }
+  }
+  const resolucion = lineaResuelta.resolucionArticulo
+  return {
+    numeroLinea: lineaOriginal.numeroLinea,
+    tipoLinea: 'ARTICULO',
+    sugerencia: resolucion.estado === 'RESUELTO'
+      ? {
+          estado: 'SUGERIDO',
+          origen: resolucion.origenMatch,
+          articulo: {
+            articuloId: resolucion.articuloId,
+            codigoSes: resolucion.codigoSes,
+            descripcion: resolucion.descripcionSes,
+          },
+        }
+      : null,
+  }
+}
+
+const crearSugerenciasRevision = async (db, datos) => {
+  const [tipo, resolucion] = await Promise.all([
+    sugerirTipo(db, datos.tipoDocumento),
+    resolverDatosDocumentoCompras({ db, datos }),
+  ])
+  const proveedor = resolucion.proveedorId == null
+    ? null
+    : await db.compras_proveedores.findFirst({
+        where: { id: resolucion.proveedorId, activo: true },
+        select: {
+          id: true,
+          razon_social: true,
+          cuit: true,
+          condicion_pago: true,
+          dias_pago: true,
+          email: true,
+          telefono: true,
+          direccion: true,
+        },
+      })
+
+  return {
+    tipo,
+    proveedor: proveedor == null
+      ? null
+      : { estado: 'SUGERIDO', origen: 'CUIT_EXACTO', proveedor: proyectarProveedor(proveedor) },
+    lineas: datos.lineas.map((linea, index) =>
+      proyectarSugerenciaArticulo(linea, resolucion.datos.lineas[index])),
+  }
+}
+
+const trigramas = (texto) => {
+  const preparado = `  ${texto} `
+  const resultado = new Set()
+  for (let i = 0; i <= preparado.length - 3; i += 1) resultado.add(preparado.slice(i, i + 3))
+  return resultado
+}
+
+const coeficienteDice = (a, b) => {
+  const izquierda = trigramas(a)
+  const derecha = trigramas(b)
+  if (izquierda.size === 0 || derecha.size === 0) return 0
+  let comunes = 0
+  for (const valor of izquierda) if (derecha.has(valor)) comunes += 1
+  return (2 * comunes) / (izquierda.size + derecha.size)
+}
+
+const similitudTokens = (a, b) => {
+  const izquierda = new Set(a.split(/[^A-Z0-9]+/).filter(Boolean))
+  const derecha = new Set(b.split(/[^A-Z0-9]+/).filter(Boolean))
+  if (izquierda.size === 0 || derecha.size === 0) return 0
+  let comunes = 0
+  for (const valor of izquierda) if (derecha.has(valor)) comunes += 1
+  return comunes / new Set([...izquierda, ...derecha]).size
+}
+
+export const calcularSimilitudDescripcion = (consulta, candidato) => {
+  const izquierda = normalizarDescripcionProveedor(consulta)
+  const derecha = normalizarDescripcionProveedor(candidato)
+  if (!izquierda || !derecha) return 0
+  if (izquierda === derecha) return 1
+  return (coeficienteDice(izquierda, derecha) * 0.75) + (similitudTokens(izquierda, derecha) * 0.25)
+}
+
+const preseleccionarArticulos = async (db, descripcion) => {
+  const normalizada = normalizarDescripcionProveedor(descripcion)
+  const tokens = normalizada
+    .split(/[^A-Z0-9]+/)
+    .filter((token) => token.length >= 3)
+    .sort((a, b) => b.length - a.length || a.localeCompare(b))
+    .slice(0, 6)
+  if (!normalizada || tokens.length === 0) return []
+
+  const prefijos = [...new Set(tokens.map((token) => token.slice(0, Math.min(4, token.length))))]
+  const descripcionSql = Prisma.sql`regexp_replace(translate(upper(descripcion), 'ÁÉÍÓÚÜÑ', 'AEIOUUN'), '\\s+', ' ', 'g')`
+  const condiciones = prefijos.map((prefijo) => Prisma.sql`${descripcionSql} LIKE ${`%${prefijo}%`}`)
+
+  return db.$queryRaw(Prisma.sql`
+    SELECT hfsql_articulos_id, descripcion, cod_barras
+    FROM compras_articulos_cache
+    WHERE ${Prisma.join(condiciones, ' OR ')}
+    ORDER BY hfsql_articulos_id ASC
+    LIMIT ${LIMITE_PRESELECCION}
+  `)
+}
+
+const proyectarCandidato = (articulo) => ({
+  articuloId: articulo.hfsql_articulos_id,
+  codigoSes: String(articulo.hfsql_articulos_id),
+  descripcion: articulo.descripcion,
+  codBarras: articulo.cod_barras,
+})
+
+export const crearRevisionDocumentoComprasService = ({
+  preseleccionar = preseleccionarArticulos,
+} = {}) => ({
+  obtenerRevision: async ({ db, id }) => {
+    const documento = await cargarDocumentoRevisable(db, id)
+    const sugerencias = await crearSugerenciasRevision(db, documento.datos_json)
+    return {
+      documento: {
+        id: documento.id,
+        updatedAt: documento.updated_at,
+        nombreOriginal: documento.pdf_nombre_original,
+        estado: documento.estado,
+        pdfPageCount: documento.pdf_page_count,
+      },
+      datos: documento.datos_json,
+      sugerencias,
+    }
+  },
+
+  obtenerCandidatos: async ({ db, id, numeroLinea: valorLinea, proveedorId: valorProveedor }) => {
+    const documento = await cargarDocumentoRevisable(db, id)
+    const numeroLinea = validarNumeroLinea(valorLinea)
+    const linea = documento.datos_json.lineas.find((item) => item.numeroLinea === numeroLinea)
+    if (!linea) throw new RevisionDocumentoComprasError('Línea no encontrada', 404)
+    if (linea.tipoLinea !== 'ARTICULO') {
+      throw new RevisionDocumentoComprasError('La línea no requiere asociación de artículo', 409)
+    }
+
+    const proveedorId = validarProveedorId(valorProveedor)
+    if (proveedorId != null) {
+      const proveedorActivo = await db.compras_proveedores.findFirst({
+        where: { id: proveedorId, activo: true },
+        select: { id: true },
+      })
+      if (!proveedorActivo) throw new RevisionDocumentoComprasError('Proveedor no encontrado o inactivo', 404)
+    }
+
+    const descripcion = normalizarDescripcionProveedor(linea.extraido.descripcion)
+    if (!descripcion) return []
+    const preseleccion = await preseleccionar(db, descripcion)
+    return preseleccion
+      .map((articulo) => ({ articulo, score: calcularSimilitudDescripcion(descripcion, articulo.descripcion) }))
+      .filter(({ score }) => score >= UMBRAL_SIMILITUD)
+      .sort((a, b) =>
+        b.score - a.score
+        || a.articulo.descripcion.localeCompare(b.articulo.descripcion, 'es')
+        || a.articulo.hfsql_articulos_id - b.articulo.hfsql_articulos_id)
+      .slice(0, MAXIMO_CANDIDATOS)
+      .map(({ articulo }) => proyectarCandidato(articulo))
+  },
+})
+
+const revisionDocumentoComprasService = crearRevisionDocumentoComprasService()
+export default revisionDocumentoComprasService

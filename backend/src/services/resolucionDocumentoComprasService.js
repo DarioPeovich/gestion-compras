@@ -3,7 +3,13 @@ import { Prisma } from '@prisma/client'
 
 import { normalizarCuit } from './proveedoresBusquedaService.js'
 import { validarComprasDocumentoV1 } from '../utils/comprasDocumentoV1Validator.js'
+import {
+  normalizarCodigoProveedor,
+  normalizarDescripcionProveedor,
+} from '../utils/normalizacionArticulosProveedor.js'
 import { COMPRAS_DOCUMENTO_SCHEMA_VERSION } from '../schemas/comprasDocumentoV1.schema.js'
+
+export { normalizarCodigoProveedor, normalizarDescripcionProveedor }
 
 export class ResolucionDocumentoComprasError extends Error {
   constructor(message, status) {
@@ -12,16 +18,6 @@ export class ResolucionDocumentoComprasError extends Error {
     this.status = status
   }
 }
-
-const normalizarTexto = (valor) => String(valor ?? '')
-  .normalize('NFKD')
-  .replace(/\p{M}/gu, '')
-  .trim()
-  .replace(/\s+/g, ' ')
-  .toUpperCase()
-
-export const normalizarCodigoProveedor = normalizarTexto
-export const normalizarDescripcionProveedor = normalizarTexto
 
 const RESOLUCION_PENDIENTE = Object.freeze({
   estado: 'PENDIENTE',

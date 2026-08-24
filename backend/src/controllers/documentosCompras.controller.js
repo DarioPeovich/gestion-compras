@@ -1,6 +1,7 @@
 import { unlink } from 'node:fs/promises'
 
 import documentosComprasService from '../services/documentosComprasService.js'
+import revisionDocumentoComprasService from '../services/revisionDocumentoComprasService.js'
 
 const nombreInlineSeguro = (nombreOriginal, documentoId) => {
   const nombre = typeof nombreOriginal === 'string'
@@ -9,7 +10,10 @@ const nombreInlineSeguro = (nombreOriginal, documentoId) => {
   return nombre || `documento-${documentoId}.pdf`
 }
 
-export const crearDocumentosComprasController = ({ service = documentosComprasService } = {}) => ({
+export const crearDocumentosComprasController = ({
+  service = documentosComprasService,
+  revisionService = revisionDocumentoComprasService,
+} = {}) => ({
   crear: async (req, res, next) => {
     try {
       const documento = await service.crearDocumento({
@@ -99,6 +103,32 @@ export const crearDocumentosComprasController = ({ service = documentosComprasSe
       next(error)
     }
   },
+
+  obtenerRevision: async (req, res, next) => {
+    try {
+      const resultado = await revisionService.obtenerRevision({
+        db: req.prismaEmpresa,
+        id: req.params.id,
+      })
+      res.json({ ok: true, ...resultado })
+    } catch (error) {
+      next(error)
+    }
+  },
+
+  obtenerCandidatos: async (req, res, next) => {
+    try {
+      const candidatos = await revisionService.obtenerCandidatos({
+        db: req.prismaEmpresa,
+        id: req.params.id,
+        numeroLinea: req.params.numeroLinea,
+        proveedorId: req.query.proveedorId,
+      })
+      res.json({ ok: true, candidatos })
+    } catch (error) {
+      next(error)
+    }
+  },
 })
 
 const controller = crearDocumentosComprasController()
@@ -109,3 +139,5 @@ export const obtener = controller.obtener
 export const abrirPdf = controller.abrirPdf
 export const eliminar = controller.eliminar
 export const extraer = controller.extraer
+export const obtenerRevision = controller.obtenerRevision
+export const obtenerCandidatos = controller.obtenerCandidatos

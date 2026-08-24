@@ -1,0 +1,287 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import test from 'node:test'
+
+import {
+  calcularSimilitudDescripcion,
+  crearRevisionDocumentoComprasService,
+} from '../src/services/revisionDocumentoComprasService.js'
+
+const DOCUMENTO_ID = '33333333-3333-4333-8333-333333333333'
+const UPDATED_AT = new Date('2026-08-24T10:00:00Z')
+
+const cargarFactura = async () => JSON.parse(await readFile(
+  new URL('./fixtures/comprasDocumentoV1.factura.json', import.meta.url),
+  'utf8',
+))
+
+const crearDb = async ({
+  datos,
+  documento = {},
+  proveedoresPorCuit = [{ id: 7 }],
+  proveedor = {
+    id: 7,
+    razon_social: 'Proveedor SES',
+    cuit: '30712345678',
+    condicion_pago: 'Contado',
+    dias_pago: 0,
+    email: null,
+    telefono: null,
+    direccion: null,
+  },
+  mappingCodigo = null,
+  mappingDescripcion = null,
+  articulo = null,
+  tipos = [{ id: 1, descripcion: 'Factura A', descrip_abrev: 'FacCmp_A', letra: 'A', cbte_fiscal: true }],
+} = {}) => {
+  const datosDocumento = datos ?? await cargarFactura()
+  const llamadas = { queryRaw: 0, codigo: 0, descripcion: 0, cache: 0, escrituras: 0 }
+  const db = {
+    llamadas,
+    compras_documentos: {
+      findUnique: async () => ({
+        id: DOCUMENTO_ID,
+        estado: 'PENDIENTE',
+        pdf_nombre_original: 'factura.pdf',
+        pdf_page_count: 2,
+        datos_json: datosDocumento,
+        json_schema_version: 'compras_documento_v1',
+        updated_at: UPDATED_AT,
+        ...documento,
+      }),
+    },
+    compras_comprobantes_tipo: {
+      findMany: async () => tipos,
+    },
+    compras_proveedores: {
+      findFirst: async ({ where }) => {
+        if (where.id !== proveedor?.id || where.activo !== true) return null
+        return proveedor
+      },
+    },
+    compras_articulos_mapeo_codigo_proveedor: {
+      findFirst: async () => { llamadas.codigo += 1; return mappingCodigo },
+    },
+    compras_articulos_mapeo_descripcion_proveedor: {
+      findFirst: async () => { llamadas.descripcion += 1; return mappingDescripcion },
+    },
+    compras_articulos_cache: {
+      findUnique: async () => { llamadas.cache += 1; return articulo },
+    },
+    $queryRaw: async () => { llamadas.queryRaw += 1; return proveedoresPorCuit },
+  }
+  return db
+}
+
+test('revision valida inexistencia, estado, extracción y schema', async () => {
+  const service = crearRevisionDocumentoComprasService()
+
+  await assert.rejects(
+    service.obtenerRevision({ db: await crearDb(), id: 'invalido' }),
+    (e) => e.status === 400,
+  )
+
+  const inexistente = await crearDb()
+  inexistente.compras_documentos.findUnique = async () => null
+  await assert.rejects(service.obtenerRevision({ db: inexistente, id: DOCUMENTO_ID }), (e) => e.status === 404)
+
+  const procesado = await crearDb({ documento: { estado: 'PROCESADO' } })
+  await assert.rejects(service.obtenerRevision({ db: procesado, id: DOCUMENTO_ID }), (e) => e.status === 409)
+
+  const sinJson = await crearDb({ documento: { datos_json: null } })
+  await assert.rejects(
+    service.obtenerRevision({ db: sinJson, id: DOCUMENTO_ID }),
+    (e) => e.status === 409 && e.message === 'El documento todavía no fue extraído.',
+  )
+
+  const incompatible = await crearDb({ documento: { json_schema_version: 'otro' } })
+  await assert.rejects(service.obtenerRevision({ db: incompatible, id: DOCUMENTO_ID }), (e) => e.status === 409)
+})
+
+test('revision devuelve metadata, JSON intacto y sugerencias nunca confirmadas', async () => {
+  const datos = await cargarFactura()
+  const original = structuredClone(datos)
+  const db = await crearDb({
+    datos,
+    mappingCodigo: { hfsql_articulos_id: 101 },
+    articulo: { hfsql_articulos_id: 101, descripcion: 'Artículo SES' },
+  })
+  const service = crearRevisionDocumentoComprasService()
+  const resultado = await service.obtenerRevision({ db, id: DOCUMENTO_ID })
+
+  assert.equal(resultado.documento.updatedAt, UPDATED_AT)
+  assert.equal(resultado.documento.nombreOriginal, 'factura.pdf')
+  assert.deepEqual(resultado.datos, original)
+  assert.deepEqual(datos, original)
+  assert.equal(resultado.sugerencias.tipo.tipo.descripAbrev, 'FacCmp_A')
+  assert.equal(resultado.sugerencias.proveedor.origen, 'CUIT_EXACTO')
+  assert.equal(resultado.sugerencias.proveedor.proveedor.razonSocial, 'Proveedor SES')
+  assert.equal(resultado.sugerencias.lineas[0].sugerencia.origen, 'CODIGO_PROVEEDOR')
+  assert.equal(resultado.sugerencias.lineas[0].sugerencia.articulo.articuloId, 101)
+  assert.equal(JSON.stringify(resultado).includes('confirmado'), false)
+  assert.equal('update' in db.compras_documentos, false)
+})
+
+test('proveedor con cero o múltiples coincidencias no se sugiere', async () => {
+  const service = crearRevisionDocumentoComprasService()
+  for (const proveedoresPorCuit of [[], [{ id: 7 }, { id: 8 }]]) {
+    const db = await crearDb({ proveedoresPorCuit })
+    const resultado = await service.obtenerRevision({ db, id: DOCUMENTO_ID })
+    assert.equal(resultado.sugerencias.proveedor, null)
+    assert.equal(resultado.sugerencias.lineas.every((linea) => linea.sugerencia == null), true)
+  }
+})
+
+test('codigo sin mapping no cae a descripción', async () => {
+  const db = await crearDb({
+    mappingDescripcion: { hfsql_articulos_id: 202 },
+    articulo: { hfsql_articulos_id: 202, descripcion: 'No usar' },
+  })
+  const resultado = await crearRevisionDocumentoComprasService().obtenerRevision({ db, id: DOCUMENTO_ID })
+  assert.equal(resultado.sugerencias.lineas[0].sugerencia, null)
+  assert.equal(db.llamadas.codigo > 0, true)
+  assert.equal(db.llamadas.descripcion, 0)
+})
+
+test('sin codigo usa mapping exacto por descripción y concepto queda sin sugerencia', async () => {
+  const datos = await cargarFactura()
+  datos.lineas[0].extraido.codigoProveedor = null
+  datos.lineas[1].tipoLinea = 'CONCEPTO'
+  datos.lineas[1].resolucionArticulo.estado = 'NO_APLICA'
+  const db = await crearDb({
+    datos,
+    mappingDescripcion: { hfsql_articulos_id: 202 },
+    articulo: { hfsql_articulos_id: 202, descripcion: 'Artículo por descripción' },
+  })
+  const resultado = await crearRevisionDocumentoComprasService().obtenerRevision({ db, id: DOCUMENTO_ID })
+  assert.equal(resultado.sugerencias.lineas[0].sugerencia.origen, 'DESCRIPCION_APRENDIDA')
+  assert.deepEqual(resultado.sugerencias.lineas[1], {
+    numeroLinea: 2,
+    tipoLinea: 'CONCEPTO',
+    sugerencia: null,
+  })
+})
+
+test('tipo ambiguo o no resoluble queda sin sugerencia', async () => {
+  const ambiguo = await crearDb({ tipos: [
+    { id: 1, descripcion: 'A', descrip_abrev: 'FacCmp_A', letra: 'A', cbte_fiscal: true },
+    { id: 2, descripcion: 'A duplicada', descrip_abrev: 'FacCmp_A', letra: 'A', cbte_fiscal: true },
+  ] })
+  const resultadoAmbiguo = await crearRevisionDocumentoComprasService().obtenerRevision({ db: ambiguo, id: DOCUMENTO_ID })
+  assert.equal(resultadoAmbiguo.sugerencias.tipo, null)
+
+  const datos = await cargarFactura()
+  datos.tipoDocumento.categoriaExtraida = 'NO_IDENTIFICADO'
+  datos.tipoDocumento.letraExtraida = null
+  const noResoluble = await crearDb({ datos })
+  const resultadoNoResoluble = await crearRevisionDocumentoComprasService().obtenerRevision({ db: noResoluble, id: DOCUMENTO_ID })
+  assert.equal(resultadoNoResoluble.sugerencias.tipo, null)
+})
+
+test('fuzzy valida línea inexistente, concepto y descripción vacía', async () => {
+  const service = crearRevisionDocumentoComprasService({ preseleccionar: async () => assert.fail() })
+  const db = await crearDb()
+  await assert.rejects(
+    service.obtenerCandidatos({ db, id: DOCUMENTO_ID, numeroLinea: '1.5' }),
+    (e) => e.status === 400,
+  )
+  await assert.rejects(
+    service.obtenerCandidatos({ db, id: DOCUMENTO_ID, numeroLinea: '99' }),
+    (e) => e.status === 404,
+  )
+
+  const conceptoDatos = await cargarFactura()
+  conceptoDatos.lineas[0].tipoLinea = 'CONCEPTO'
+  conceptoDatos.lineas[0].resolucionArticulo.estado = 'NO_APLICA'
+  const concepto = await crearDb({ datos: conceptoDatos })
+  await assert.rejects(
+    service.obtenerCandidatos({ db: concepto, id: DOCUMENTO_ID, numeroLinea: '1' }),
+    (e) => e.status === 409,
+  )
+
+  const vacioDatos = await cargarFactura()
+  vacioDatos.lineas[0].extraido.descripcion = null
+  const vacio = await crearDb({ datos: vacioDatos })
+  assert.deepEqual(await service.obtenerCandidatos({ db: vacio, id: DOCUMENTO_ID, numeroLinea: '1' }), [])
+})
+
+test('fuzzy devuelve máximo cinco candidatos con orden determinístico y proyección segura', async () => {
+  const candidatos = [
+    'Puma Diesel B10',
+    'Puma Diesel Grado 2 B10',
+    'Diesel Puma B10 Premium',
+    'Puma Super E15',
+    'Puma Diesel B10 Aditivado',
+    'Puma Diesel B10 Extra',
+    'Artículo sin relación',
+  ].map((descripcion, index) => ({
+    hfsql_articulos_id: index + 1,
+    descripcion,
+    cod_barras: index === 0 ? '779000000001' : null,
+    precio_costo: 999,
+    alicuota_iva: 21,
+    stock: 20,
+  }))
+  const datos = await cargarFactura()
+  datos.lineas[0].extraido.descripcion = 'Puma Diesel B10'
+  const db = await crearDb({ datos })
+  const service = crearRevisionDocumentoComprasService({ preseleccionar: async () => candidatos })
+  const resultado = await service.obtenerCandidatos({ db, id: DOCUMENTO_ID, numeroLinea: '1' })
+
+  assert.equal(resultado.length, 5)
+  assert.equal(resultado[0].descripcion, 'Puma Diesel B10')
+  for (const candidato of resultado) {
+    assert.deepEqual(Object.keys(candidato).sort(), ['articuloId', 'codBarras', 'codigoSes', 'descripcion'])
+  }
+})
+
+test('fuzzy filtra resultados sin similitud razonable y soporta líneas repetidas', async () => {
+  const datos = await cargarFactura()
+  datos.lineas[1].extraido.descripcion = datos.lineas[0].extraido.descripcion
+  const db = await crearDb({ datos })
+  let llamadas = 0
+  const service = crearRevisionDocumentoComprasService({
+    preseleccionar: async () => {
+      llamadas += 1
+      return [{ hfsql_articulos_id: 90, descripcion: 'Objeto completamente distinto', cod_barras: null }]
+    },
+  })
+  assert.deepEqual(await service.obtenerCandidatos({ db, id: DOCUMENTO_ID, numeroLinea: '1' }), [])
+  assert.deepEqual(await service.obtenerCandidatos({ db, id: DOCUMENTO_ID, numeroLinea: '2' }), [])
+  assert.equal(llamadas, 2)
+})
+
+test('proveedor draft debe ser entero positivo, existir y estar activo sin persistirse', async () => {
+  const db = await crearDb()
+  const service = crearRevisionDocumentoComprasService({ preseleccionar: async () => [] })
+  await assert.rejects(
+    service.obtenerCandidatos({ db, id: DOCUMENTO_ID, numeroLinea: '1', proveedorId: 'x' }),
+    (e) => e.status === 400,
+  )
+  await assert.rejects(
+    service.obtenerCandidatos({ db, id: DOCUMENTO_ID, numeroLinea: '1', proveedorId: '999' }),
+    (e) => e.status === 404,
+  )
+  assert.deepEqual(
+    await service.obtenerCandidatos({ db, id: DOCUMENTO_ID, numeroLinea: '1', proveedorId: '7' }),
+    [],
+  )
+  assert.equal('update' in db.compras_documentos, false)
+})
+
+test('ranking por descripción es determinístico, tolera diacríticos y prioriza exacto', () => {
+  assert.equal(calcularSimilitudDescripcion('Café molido', 'CAFE MOLIDO'), 1)
+  assert.ok(
+    calcularSimilitudDescripcion('Puma Diesel B10', 'Puma Diesel Grado 2 B10')
+      > calcularSimilitudDescripcion('Puma Diesel B10', 'Aceite multigrado'),
+  )
+})
+
+test('servicio read-only no importa OpenAI ni ejecuta escrituras', async () => {
+  const source = await readFile(
+    new URL('../src/services/revisionDocumentoComprasService.js', import.meta.url),
+    'utf8',
+  )
+  assert.doesNotMatch(source, /openai|extractorDocumento/i)
+  assert.doesNotMatch(source, /\.create(?:Many)?\(|\.update(?:Many)?\(|\.upsert\(|\.delete(?:Many)?\(/)
+})

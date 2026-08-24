@@ -150,3 +150,46 @@ test('controller extraer usa auth y contexto empresarial y devuelve contrato 200
     id: DOCUMENTO_ID,
   })
 })
+
+test('controllers de revisión y candidatos delegan sólo Prisma, ruta y proveedor draft', async () => {
+  const llamadas = []
+  const controller = crearDocumentosComprasController({
+    revisionService: {
+      obtenerRevision: async (args) => {
+        llamadas.push(['revision', args])
+        return { documento: { id: DOCUMENTO_ID }, datos: {}, sugerencias: {} }
+      },
+      obtenerCandidatos: async (args) => {
+        llamadas.push(['candidatos', args])
+        return [{ articuloId: 1 }]
+      },
+    },
+  })
+  const req = {
+    prismaEmpresa: { tenant: 'A' },
+    params: { id: DOCUMENTO_ID, numeroLinea: '2' },
+    query: { proveedorId: '7' },
+  }
+
+  const revision = crearResponseJson()
+  await controller.obtenerRevision(req, revision, assert.fail)
+  assert.deepEqual(revision.body, {
+    ok: true,
+    documento: { id: DOCUMENTO_ID },
+    datos: {},
+    sugerencias: {},
+  })
+
+  const candidatos = crearResponseJson()
+  await controller.obtenerCandidatos(req, candidatos, assert.fail)
+  assert.deepEqual(candidatos.body, { ok: true, candidatos: [{ articuloId: 1 }] })
+  assert.deepEqual(llamadas, [
+    ['revision', { db: req.prismaEmpresa, id: DOCUMENTO_ID }],
+    ['candidatos', {
+      db: req.prismaEmpresa,
+      id: DOCUMENTO_ID,
+      numeroLinea: '2',
+      proveedorId: '7',
+    }],
+  ])
+})

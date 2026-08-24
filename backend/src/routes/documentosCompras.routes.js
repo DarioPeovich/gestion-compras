@@ -7,6 +7,8 @@ import {
   extraer,
   listar,
   obtener,
+  obtenerCandidatos,
+  obtenerRevision,
 } from '../controllers/documentosCompras.controller.js'
 import autenticarRequest from '../middleware/autenticarRequest.js'
 import { procesarUploadDocumento } from '../middleware/documentosUpload.js'
@@ -20,6 +22,8 @@ router.post('/', procesarUploadDocumento, crear)
 router.get('/', listar)
 router.get('/:id/pdf', abrirPdf)
 router.post('/:id/extraer', extraer)
+router.get('/:id/revision', obtenerRevision)
+router.get('/:id/lineas/:numeroLinea/candidatos', obtenerCandidatos)
 router.get('/:id', obtener)
 router.delete('/:id', eliminar)
 
