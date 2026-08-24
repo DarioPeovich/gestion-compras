@@ -127,6 +127,79 @@ test('contrato compras_documento_v1', async (t) => {
 
   await t.test('T. acepta Remito con campos monetarios null', () => debeSerValido(remito))
 
+  await t.test('U. acepta ITC, ICL, IDC e Impuesto Interno como textos observados', () => {
+    const documento = clonar(factura)
+    documento.lineas[0].extraido.tributosExtraidos.push(
+      {
+        codigoObservado: 'ICL',
+        descripcionObservada: 'Impuesto a los Combustibles Líquidos',
+        baseImponible: null,
+        alicuota: null,
+        importe: '0.00',
+      },
+      {
+        codigoObservado: null,
+        descripcionObservada: 'Impuesto Interno',
+        baseImponible: null,
+        alicuota: null,
+        importe: '10.00',
+      },
+    )
+    assert.equal(documento.lineas[0].extraido.tributosExtraidos[0].codigoObservado, 'ITC')
+    assert.equal(documento.lineas[0].extraido.tributosExtraidos[1].codigoObservado, 'IDC')
+    debeSerValido(documento)
+  })
+
+  await t.test('V. acepta nullables documentales y colecciones vacías', () => {
+    const documento = clonar(remito)
+    documento.lineas[0].extraido.tributosExtraidos = [{
+      codigoObservado: null,
+      descripcionObservada: null,
+      baseImponible: null,
+      alicuota: null,
+      importe: '0.00',
+    }]
+    debeSerValido(documento)
+    assert.deepEqual(remito.tributosGlobalesExtraidos, [])
+    assert.deepEqual(remito.totalesExtraidos.tributosTotalesExtraidos, [])
+  })
+
+  await t.test('W. rechaza importe tributario null, numérico o visual', () => {
+    for (const importe of [null, 10, '1.234,56']) {
+      const documento = clonar(factura)
+      documento.lineas[0].extraido.tributosExtraidos[0].importe = importe
+      debeSerInvalido(documento)
+    }
+  })
+
+  await t.test('X. rechaza propiedades desconocidas en tributos observados', () => {
+    const documento = clonar(factura)
+    documento.tributosGlobalesExtraidos[0].clasificacionSes = 'ICL'
+    debeSerInvalido(documento)
+  })
+
+  await t.test('Y. rechaza los campos tributarios especializados anteriores por línea', () => {
+    for (const campo of ['iclImporte', 'idcImporte', 'impuestoInternoImporte']) {
+      const documento = clonar(factura)
+      documento.lineas[0].extraido[campo] = '1.00'
+      debeSerInvalido(documento)
+    }
+  })
+
+  await t.test('Z. rechaza los totales tributarios especializados anteriores', () => {
+    for (const campo of ['icl', 'idc', 'impuestoInterno', 'percepciones', 'otrosTributos']) {
+      const documento = clonar(factura)
+      documento.totalesExtraidos[campo] = '1.00'
+      debeSerInvalido(documento)
+    }
+  })
+
+  await t.test('AA. exige objetos completos también en totales tributarios', () => {
+    const documento = clonar(factura)
+    delete documento.totalesExtraidos.tributosTotalesExtraidos[0].codigoObservado
+    debeSerInvalido(documento)
+  })
+
   await t.test('cumple restricciones estáticas para Structured Outputs strict', () => {
     assert.equal(comprasDocumentoV1Schema.type, 'object')
     assert.equal(comprasDocumentoV1Schema.additionalProperties, false)

@@ -39,9 +39,22 @@
         "netoLinea": "80750.00",
         "ivaAlicuota": "21.00",
         "ivaImporte": "16957.50",
-        "impuestoInternoImporte": "3200.00",
-        "iclImporte": "1200.00",
-        "idcImporte": "2000.00"
+        "tributosExtraidos": [
+          {
+            "codigoObservado": "ITC",
+            "descripcionObservada": null,
+            "baseImponible": null,
+            "alicuota": null,
+            "importe": "1200.00"
+          },
+          {
+            "codigoObservado": "IDC",
+            "descripcionObservada": null,
+            "baseImponible": null,
+            "alicuota": null,
+            "importe": "2000.00"
+          }
+        ]
       },
       "resolucionArticulo": {
         "estado": "RESUELTO",
@@ -66,11 +79,13 @@
     "netoNoGravado": null,
     "exento": null,
     "iva": "16957.50",
-    "impuestoInterno": "3200.00",
-    "icl": "1200.00",
-    "idc": "2000.00",
-    "percepciones": null,
-    "otrosTributos": null,
+    "tributosTotalesExtraidos": [
+      {
+        "codigoObservado": null,
+        "descripcionObservada": "Importe total de otras percepciones",
+        "importe": "3200.00"
+      }
+    ],
     "total": "100907.50"
   },
   "advertencias": []

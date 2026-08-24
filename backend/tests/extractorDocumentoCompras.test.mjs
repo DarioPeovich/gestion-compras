@@ -75,14 +75,19 @@ test('adapter OpenAI construye Files + Responses strict y limpia el archivo remo
   })
 })
 
-test('adapter instruye la semántica tributaria SES para combustibles sin calcular impuestos', () => {
-  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /ITC como ICL/)
-  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /ITC, REG ITC, ICL o Impuesto a los Combustibles Líquidos/)
-  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /ITC ni ICL como IMPUESTO_INTERNO/)
+test('adapter conserva tributos documentales sin traducirlos ni calcularlos', () => {
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /denominación exacta del proveedor/)
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /conservá literalmente ITC y REG ITC/)
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /No reinterpretes ITC como ICL/)
   assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /IDC o Impuesto al Dióxido de Carbono/)
-  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /tipo IDC/)
-  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /concepto independiente identificado como Impuesto Interno/)
-  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /No calcules, sumes ni combines ICL e IDC/)
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /Impuesto Interno.*literalmente/)
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /incluso cuando su importe visible sea cero/)
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /Importe total de otras percepciones/)
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /importe es ilegible no crees la entrada/)
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /No combines ITC e IDC/)
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /no calcules Impuesto Interno/)
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /no sustituyas un total impreso por una suma calculada/)
+  assert.doesNotMatch(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /interpretá ITC como ICL/)
 })
 
 test('adapter detecta refusal, incomplete, salida vacía y JSON inválido', async (t) => {

@@ -12,12 +12,15 @@ Conservá cada renglón del documento como una línea separada y no dedupliques.
 Distinguí ARTICULO de CONCEPTO sólo cuando resulte evidente.
 Conservá descuentos explícitos. precioUnitarioFinal debe ser el precio final efectivo sólo cuando figure o pueda deducirse directamente del mismo renglón, sin reconstruir políticas comerciales.
 Usá fechas YYYY-MM-DD y decimales canónicos con punto, siempre como strings.
-Conservá moneda, IVA, percepciones, impuestos internos, ICL e IDC únicamente cuando estén observados.
-En comprobantes argentinos de combustibles, interpretá ITC como ICL: si el documento informa ITC, REG ITC, ICL o Impuesto a los Combustibles Líquidos, guardá el importe en iclImporte o totalesExtraidos.icl, según corresponda, y usá tipo ICL en tributosGlobalesExtraidos.
-Si el documento informa IDC o Impuesto al Dióxido de Carbono, conservá el importe en idcImporte o totalesExtraidos.idc, según corresponda, y usá tipo IDC en tributosGlobalesExtraidos.
-No clasifiques ITC ni ICL como IMPUESTO_INTERNO y no uses impuestoInternoImporte ni totalesExtraidos.impuestoInterno para esos conceptos.
-Usá impuestoInternoImporte, totalesExtraidos.impuestoInterno o tipo IMPUESTO_INTERNO sólo cuando el documento muestre explícitamente un concepto independiente identificado como Impuesto Interno, no como ITC, ICL ni IDC.
-No calcules, sumes ni combines ICL e IDC para completar Impuesto Interno: el OCR debe conservar exclusivamente los importes y conceptos visibles.
+Conservá moneda, IVA, percepciones y cualquier otro tributo únicamente cuando estén observados.
+Transcribí cada tributo con la denominación exacta del proveedor: usá codigoObservado para siglas o códigos visibles y descripcionObservada para su descripción visible; usá null cuando una de las dos no aparezca.
+Si el documento informa ITC o REG ITC, conservá literalmente ITC y REG ITC. No reinterpretes ITC como ICL ni cambies la denominación del proveedor.
+Si informa IDC o Impuesto al Dióxido de Carbono, conservá literalmente el código y la descripción observados.
+Si informa Impuesto Interno, conservalo literalmente como tributo observado, sin convertirlo a otra clasificación.
+Conservá los tributos impresos por línea en tributosExtraidos y los globales en tributosGlobalesExtraidos, incluso cuando su importe visible sea cero.
+Conservá cada total tributario impreso, incluido "Importe total de otras percepciones", como una entrada independiente de tributosTotalesExtraidos.
+Como cada tributoExtraido requiere un importe visible, si la denominación existe pero el importe es ilegible no crees la entrada: registrá una advertencia sin inventar ni completar el importe.
+No clasifiques tributos según reglas de SES ni conocimiento externo. No combines ITC e IDC, no calcules Impuesto Interno, no completes totales tributarios ausentes y no sustituyas un total impreso por una suma calculada.
 Agregá advertencias breves ante datos ilegibles, incompletos o ambiguos.
 No hagas matching ni completes IDs, códigos o descripciones de SES.
 Las resoluciones de tipo, proveedor y artículos deben quedar PENDIENTES y con datos SES en null; para líneas CONCEPTO usá NO_APLICA.`

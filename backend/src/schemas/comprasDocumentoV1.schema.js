@@ -25,14 +25,6 @@ export const COMPRAS_DOCUMENTO_ENUMS = Object.freeze({
     'BUSQUEDA_APROXIMADA',
     'SELECCION_OPERADOR',
   ],
-  tiposTributo: [
-    'PERCEPCION_IIBB',
-    'PERCEPCION_MUNICIPAL',
-    'IMPUESTO_INTERNO',
-    'ICL',
-    'IDC',
-    'OTRO',
-  ],
   codigosAdvertencia: [
     'CAMPO_ILEGIBLE',
     'VALOR_INCOMPLETO',
@@ -87,7 +79,7 @@ export const comprasDocumentoV1Schema = {
     },
     tributosGlobalesExtraidos: {
       type: 'array',
-      items: { $ref: '#/$defs/tributoGlobal' },
+      items: { $ref: '#/$defs/tributoObservado' },
     },
     totalesExtraidos: { $ref: '#/$defs/totalesExtraidos' },
     advertencias: {
@@ -176,9 +168,7 @@ export const comprasDocumentoV1Schema = {
         'netoLinea',
         'ivaAlicuota',
         'ivaImporte',
-        'impuestoInternoImporte',
-        'iclImporte',
-        'idcImporte',
+        'tributosExtraidos',
       ],
       properties: {
         codigoProveedor: nullableString,
@@ -192,9 +182,10 @@ export const comprasDocumentoV1Schema = {
         netoLinea: nullableDecimal,
         ivaAlicuota: nullableDecimal,
         ivaImporte: nullableDecimal,
-        impuestoInternoImporte: nullableDecimal,
-        iclImporte: nullableDecimal,
-        idcImporte: nullableDecimal,
+        tributosExtraidos: {
+          type: 'array',
+          items: { $ref: '#/$defs/tributoObservado' },
+        },
       },
     },
     resolucionArticulo: {
@@ -230,16 +221,38 @@ export const comprasDocumentoV1Schema = {
         importe: nullableDecimal,
       },
     },
-    tributoGlobal: {
+    tributoObservado: {
       type: 'object',
       additionalProperties: false,
-      required: ['tipo', 'descripcion', 'baseImponible', 'alicuota', 'importe'],
+      required: [
+        'codigoObservado',
+        'descripcionObservada',
+        'baseImponible',
+        'alicuota',
+        'importe',
+      ],
       properties: {
-        tipo: { type: 'string', enum: COMPRAS_DOCUMENTO_ENUMS.tiposTributo },
-        descripcion: nullableString,
+        codigoObservado: nullableString,
+        descripcionObservada: nullableString,
         baseImponible: nullableDecimal,
         alicuota: nullableDecimal,
-        importe: nullableDecimal,
+        importe: {
+          type: 'string',
+          pattern: COMPRAS_DOCUMENTO_DECIMAL_PATTERN,
+        },
+      },
+    },
+    tributoTotalObservado: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['codigoObservado', 'descripcionObservada', 'importe'],
+      properties: {
+        codigoObservado: nullableString,
+        descripcionObservada: nullableString,
+        importe: {
+          type: 'string',
+          pattern: COMPRAS_DOCUMENTO_DECIMAL_PATTERN,
+        },
       },
     },
     totalesExtraidos: {
@@ -250,11 +263,7 @@ export const comprasDocumentoV1Schema = {
         'netoNoGravado',
         'exento',
         'iva',
-        'impuestoInterno',
-        'icl',
-        'idc',
-        'percepciones',
-        'otrosTributos',
+        'tributosTotalesExtraidos',
         'total',
       ],
       properties: {
@@ -262,11 +271,10 @@ export const comprasDocumentoV1Schema = {
         netoNoGravado: nullableDecimal,
         exento: nullableDecimal,
         iva: nullableDecimal,
-        impuestoInterno: nullableDecimal,
-        icl: nullableDecimal,
-        idc: nullableDecimal,
-        percepciones: nullableDecimal,
-        otrosTributos: nullableDecimal,
+        tributosTotalesExtraidos: {
+          type: 'array',
+          items: { $ref: '#/$defs/tributoTotalObservado' },
+        },
         total: nullableDecimal,
       },
     },

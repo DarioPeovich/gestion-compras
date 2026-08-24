@@ -39,9 +39,22 @@
         "netoLinea": "80750.00",
         "ivaAlicuota": "21.00",
         "ivaImporte": "16957.50",
-        "impuestoInternoImporte": "3200.00",
-        "iclImporte": "1200.00",
-        "idcImporte": "2000.00"
+        "tributosExtraidos": [
+          {
+            "codigoObservado": "ITC",
+            "descripcionObservada": null,
+            "baseImponible": null,
+            "alicuota": null,
+            "importe": "1200.00"
+          },
+          {
+            "codigoObservado": "IDC",
+            "descripcionObservada": null,
+            "baseImponible": null,
+            "alicuota": null,
+            "importe": "2000.00"
+          }
+        ]
       },
       "resolucionArticulo": {
         "estado": "PENDIENTE",
@@ -67,9 +80,7 @@
         "netoLinea": "20000.00",
         "ivaAlicuota": "21.00",
         "ivaImporte": "4200.00",
-        "impuestoInternoImporte": null,
-        "iclImporte": null,
-        "idcImporte": null
+        "tributosExtraidos": []
       },
       "resolucionArticulo": {
         "estado": "PENDIENTE",
@@ -90,22 +101,22 @@
   ],
   "tributosGlobalesExtraidos": [
     {
-      "tipo": "PERCEPCION_IIBB",
-      "descripcion": "Percepción IIBB",
+      "codigoObservado": "PERC IIBB",
+      "descripcionObservada": "Percepción IIBB",
       "baseImponible": "100750.00",
       "alicuota": "2.50",
       "importe": "2518.75"
     },
     {
-      "tipo": "ICL",
-      "descripcion": "Impuesto a los combustibles líquidos",
+      "codigoObservado": "ITC",
+      "descripcionObservada": "REG ITC",
       "baseImponible": null,
       "alicuota": null,
       "importe": "1200.00"
     },
     {
-      "tipo": "IDC",
-      "descripcion": "Impuesto al dióxido de carbono",
+      "codigoObservado": "IDC",
+      "descripcionObservada": "Impuesto al Dióxido de Carbono",
       "baseImponible": null,
       "alicuota": null,
       "importe": "2000.00"
@@ -116,11 +127,13 @@
     "netoNoGravado": null,
     "exento": null,
     "iva": "21157.50",
-    "impuestoInterno": "3200.00",
-    "icl": "1200.00",
-    "idc": "2000.00",
-    "percepciones": "2518.75",
-    "otrosTributos": null,
+    "tributosTotalesExtraidos": [
+      {
+        "codigoObservado": null,
+        "descripcionObservada": "Importe total de otras percepciones",
+        "importe": "3200.00"
+      }
+    ],
     "total": "127626.25"
   },
   "advertencias": [

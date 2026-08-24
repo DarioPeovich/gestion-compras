@@ -39,9 +39,7 @@
         "netoLinea": null,
         "ivaAlicuota": null,
         "ivaImporte": null,
-        "impuestoInternoImporte": null,
-        "iclImporte": null,
-        "idcImporte": null
+        "tributosExtraidos": []
       },
       "resolucionArticulo": {
         "estado": "PENDIENTE",
@@ -60,11 +58,7 @@
     "netoNoGravado": null,
     "exento": null,
     "iva": null,
-    "impuestoInterno": null,
-    "icl": null,
-    "idc": null,
-    "percepciones": null,
-    "otrosTributos": null,
+    "tributosTotalesExtraidos": [],
     "total": null
   },
   "advertencias": []
