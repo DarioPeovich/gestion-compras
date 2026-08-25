@@ -1,0 +1,163 @@
+import { proveedoresService } from './api.js'
+import apiClient from './apiClient.js'
+import { articulosService } from './articulosService.js'
+import {
+  AdaptadorDocumentoComprobanteError,
+  cargarContextoSesDocumento,
+  crearPrecargaComprobanteDesdeDocumento,
+  validarDocumentoResueltoParaPrecarga,
+} from './adaptadorDocumentoComprobante.js'
+import { obtenerRevision } from './documentosComprasService.js'
+
+export class PrecargaDocumentoComprobanteError extends Error {
+  constructor(codigo, message, causa = null) {
+    super(message)
+    this.name = 'PrecargaDocumentoComprobanteError'
+    this.codigo = codigo
+    this.causa = causa
+  }
+}
+const errorFuncional = (codigo, message, causa) => (
+  new PrecargaDocumentoComprobanteError(codigo, message, causa)
+)
+
+const leerCatalogo = async (path, mensaje) => {
+  const response = await apiClient(path)
+  if (!response.ok) throw new Error(mensaje)
+  const data = await response.json()
+  if (!Array.isArray(data?.data)) throw new Error(mensaje)
+  return data.data
+}
+
+const cargarTiposComprobanteReal = () => leerCatalogo(
+  '/comprobantes/tipos',
+  'No se pudo cargar el catálogo de tipos de comprobante',
+)
+
+const cargarTiposIvaReal = () => leerCatalogo(
+  '/iva-tipos',
+  'No se pudo cargar el catálogo de IVA',
+)
+
+const normalizarFichaArticulo = (respuesta, articuloId) => {
+  const contenido = respuesta?.data ?? respuesta
+  const lista = Array.isArray(contenido) ? contenido : contenido ? [contenido] : []
+  const coincidencias = lista.filter((articulo) => Number(articulo?.articulos_id) === articuloId)
+  if (coincidencias.length !== 1) throw new Error('La ficha SES del artículo no es única')
+  return coincidencias[0]
+}
+
+const cargarArticuloReal = async ({ proveedorId, articuloId }) => {
+  const respuesta = await articulosService.buscarPorId(articuloId, proveedorId)
+  return normalizarFichaArticulo(respuesta, articuloId)
+}
+
+const uidRuntime = () => globalThis.crypto.randomUUID()
+
+const DEPENDENCIAS_REALES = Object.freeze({
+  cargarRevision: obtenerRevision,
+  cargarTiposComprobante: cargarTiposComprobanteReal,
+  cargarTiposIva: cargarTiposIvaReal,
+  cargarProveedorPorId: proveedoresService.getById,
+  cargarArticuloPorId: cargarArticuloReal,
+  generarUid: uidRuntime,
+  obtenerAhora: () => new Date(),
+})
+
+const cargarCatalogoSeguro = async (cargador, codigo, mensaje) => {
+  try {
+    const catalogo = await cargador()
+    if (!Array.isArray(catalogo) || catalogo.length === 0) throw new Error('Catálogo vacío')
+    return catalogo
+  } catch (cause) {
+    throw errorFuncional(codigo, mensaje, cause)
+  }
+}
+
+export const prepararPrecargaDocumentoComprobante = async (
+  documentoId,
+  dependencias = {},
+) => {
+  if (typeof documentoId !== 'string' || documentoId.trim() === '') {
+    throw errorFuncional('DOCUMENTO_ID_INVALIDO', 'El identificador del documento no es válido')
+  }
+  const deps = { ...DEPENDENCIAS_REALES, ...dependencias }
+
+  let revision
+  try {
+    revision = await deps.cargarRevision(documentoId)
+  } catch (cause) {
+    throw errorFuncional('DOCUMENTO_NO_CARGABLE', 'No se pudo cargar la revisión documental', cause)
+  }
+  if (!revision?.documento || !revision?.datos) {
+    throw errorFuncional('DOCUMENTO_NO_CARGABLE', 'La revisión documental no tiene un contrato válido')
+  }
+  if (revision.documento.estado !== 'PENDIENTE') {
+    throw errorFuncional('DOCUMENTO_NO_RESUELTO', 'El documento no está pendiente de registración')
+  }
+  try {
+    validarDocumentoResueltoParaPrecarga(revision.datos)
+  } catch (cause) {
+    if (cause instanceof AdaptadorDocumentoComprobanteError) throw cause
+    throw errorFuncional('DOCUMENTO_NO_RESUELTO', 'La revisión documental no está completamente resuelta', cause)
+  }
+
+  const [tiposComprobante, tiposIva] = await Promise.all([
+    cargarCatalogoSeguro(
+      deps.cargarTiposComprobante,
+      'TIPO_NO_CARGABLE',
+      'No se pudo cargar el catálogo de tipos de comprobante',
+    ),
+    cargarCatalogoSeguro(
+      deps.cargarTiposIva,
+      'IVA_NO_CARGABLE',
+      'No se pudo cargar el catálogo de IVA',
+    ),
+  ])
+
+  const cargarProveedorSeguro = async (proveedorId) => {
+    try {
+      return await deps.cargarProveedorPorId(proveedorId)
+    } catch (cause) {
+      throw errorFuncional('PROVEEDOR_NO_CARGABLE', 'No se pudo cargar la ficha SES del proveedor', cause)
+    }
+  }
+  const cargarArticuloSeguro = async (identidad) => {
+    try {
+      return await deps.cargarArticuloPorId(identidad)
+    } catch (cause) {
+      throw errorFuncional('ARTICULO_NO_CARGABLE', 'No se pudo cargar una ficha SES de artículo', cause)
+    }
+  }
+
+  let contexto
+  try {
+    contexto = await cargarContextoSesDocumento({
+      datos: revision.datos,
+      cargarProveedorPorId: cargarProveedorSeguro,
+      cargarArticuloPorId: cargarArticuloSeguro,
+    })
+  } catch (cause) {
+    if (
+      cause instanceof AdaptadorDocumentoComprobanteError
+      || cause instanceof PrecargaDocumentoComprobanteError
+    ) throw cause
+    throw errorFuncional('ADAPTACION_INVALIDA', 'No se pudo enriquecer el documento con datos SES', cause)
+  }
+
+  try {
+    return crearPrecargaComprobanteDesdeDocumento({
+      documento: revision.documento,
+      datos: revision.datos,
+      tiposComprobante,
+      tiposIva,
+      proveedor: contexto.proveedor,
+      articulosPorId: contexto.articulosPorId,
+      generarUid: deps.generarUid,
+      ahora: deps.obtenerAhora(),
+    })
+  } catch (cause) {
+    if (cause instanceof AdaptadorDocumentoComprobanteError) throw cause
+    throw errorFuncional('ADAPTACION_INVALIDA', 'No se pudo construir la precarga del comprobante', cause)
+  }
+}

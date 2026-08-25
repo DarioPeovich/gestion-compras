@@ -1,0 +1,394 @@
+const SCHEMA_VERSION = 'compras_documento_v1'
+const MONEDA_SOPORTADA = 'ARS'
+const TOLERANCIA_ALICUOTA = 0.0001
+
+export class AdaptadorDocumentoComprobanteError extends Error {
+  constructor(codigo, message, detalle = {}) {
+    super(message)
+    this.name = 'AdaptadorDocumentoComprobanteError'
+    this.codigo = codigo
+    this.detalle = detalle
+  }
+}
+
+const error = (codigo, message, detalle) => {
+  throw new AdaptadorDocumentoComprobanteError(codigo, message, detalle)
+}
+
+const numeroDecimal = (valor, campo, { minimo = null } = {}) => {
+  if (valor == null || valor === '') error('DATO_DOCUMENTAL_INCOMPLETO', `${campo} no está informado`)
+  const numero = Number(valor)
+  if (!Number.isFinite(numero) || (minimo != null && numero < minimo)) {
+    error('DATO_DOCUMENTAL_INVALIDO', `${campo} no es un decimal válido`, { campo, valor })
+  }
+  return numero
+}
+
+const redondear3 = (valor) => Math.round(valor * 1000) / 1000
+
+export const calcularImportesItemPrecarga = (item) => {
+  const cantidad = Number(item.cantidad)
+  const precio = Number(item.precio_costo)
+  const neto = redondear3(cantidad * precio)
+  const esCombustible = item.es_combustible === true
+  const iclUnit = esCombustible ? Number(item.icl_unit || 0) : 0
+  const idcUnit = esCombustible ? Number(item.idc_unit || 0) : 0
+  const impInternoUnit = esCombustible ? 0 : Number(item.imp_interno_monto || 0)
+
+  return {
+    importe_linea: neto,
+    importe_iva: redondear3((neto * Number(item.alicuota_iva || 0)) / 100),
+    importe_icl: redondear3(iclUnit * cantidad),
+    importe_idc: redondear3(idcUnit * cantidad),
+    importe_imp_interno: redondear3(
+      (esCombustible ? iclUnit + idcUnit : impInternoUnit) * cantidad,
+    ),
+  }
+}
+
+const categoriaPorCodigo = (codigo) => {
+  if (codigo === 'RtoCmp') return 'Remito'
+  if (codigo === 'NDInt_Cmp') return 'Nota de Débito Interna'
+  if (codigo === 'NCInt_Cmp') return 'Nota de Crédito Interna'
+  if (codigo.startsWith('FacCmp_')) return 'Factura'
+  if (codigo.startsWith('NCCmp_')) return 'Nota de Crédito'
+  if (codigo.startsWith('NDCmp_')) return 'Nota de Débito'
+  return null
+}
+
+const resolverTipo = (datos, tiposComprobante) => {
+  const codigo = datos.tipoDocumento.codigoSesResuelto
+  const coincidencias = tiposComprobante.filter((tipo) => tipo.descrip_abrev === codigo)
+  if (coincidencias.length !== 1) {
+    error('TIPO_SES_NO_RESOLUBLE', 'El tipo documental no tiene una coincidencia SES única', { codigo })
+  }
+  const categoria = categoriaPorCodigo(codigo)
+  if (!categoria) error('TIPO_SES_NO_SOPORTADO', 'El tipo SES no pertenece a una categoría soportada', { codigo })
+  return { categoria, tipoId: coincidencias[0].id, codigoSes: codigo, ficha: coincidencias[0] }
+}
+
+const resolverIva = (linea, ficha, tiposIva) => {
+  const observada = linea.extraido.ivaAlicuota
+  if (observada != null && observada !== '') {
+    const alicuota = numeroDecimal(observada, `lineas[${linea.numeroLinea}].ivaAlicuota`, { minimo: 0 })
+    const coincidencias = tiposIva.filter(
+      (tipo) => Math.abs(Number(tipo.alicuota) - alicuota) <= TOLERANCIA_ALICUOTA,
+    )
+    if (coincidencias.length !== 1) {
+      error('IVA_NO_RESOLUBLE', 'La alícuota documental no tiene una coincidencia IVA única', {
+        numeroLinea: linea.numeroLinea,
+        alicuota,
+      })
+    }
+    return {
+      iva_tipo_id: String(coincidencias[0].ivaTiposID),
+      alicuota_iva: Number(coincidencias[0].alicuota),
+    }
+  }
+
+  const ivaTipoId = ficha?.IvaTiposID ?? ficha?.iva_tipos_id
+  const coincidencias = tiposIva.filter(
+    (tipo) => String(tipo.ivaTiposID) === String(ivaTipoId ?? ''),
+  )
+  if (coincidencias.length !== 1) {
+    error('IVA_NO_RESOLUBLE', 'La línea no permite determinar un tipo IVA vigente', {
+      numeroLinea: linea.numeroLinea,
+    })
+  }
+  return {
+    iva_tipo_id: String(coincidencias[0].ivaTiposID),
+    alicuota_iva: Number(coincidencias[0].alicuota),
+  }
+}
+
+const normalizarTexto = (valor) => String(valor ?? '')
+  .normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .trim()
+  .replace(/\s+/g, ' ')
+  .toUpperCase()
+
+const clasificarTributo = (tributo) => {
+  const codigo = normalizarTexto(tributo.codigoObservado)
+  const descripcion = normalizarTexto(tributo.descripcionObservada)
+  if (codigo === 'ITC' || codigo === 'ICL') return 'ICL'
+  if (codigo === 'IDC') return 'IDC'
+  if (codigo === 'IMPUESTO INTERNO' || descripcion === 'IMPUESTO INTERNO') return 'IMPUESTO_INTERNO'
+  return null
+}
+
+const tributosUnitarios = ({ linea, cantidad, esCombustible, advertencias }) => {
+  const reconocidos = { ICL: [], IDC: [], IMPUESTO_INTERNO: [] }
+  for (const tributo of linea.extraido.tributosExtraidos) {
+    const clasificacion = clasificarTributo(tributo)
+    if (clasificacion) reconocidos[clasificacion].push(tributo)
+    else advertencias.push({
+      codigo: 'TRIBUTO_LINEA_NO_ADAPTADO',
+      numeroLinea: linea.numeroLinea,
+      mensaje: 'Un tributo de línea no tiene traducción funcional V1.',
+      tributo,
+    })
+  }
+
+  for (const [clasificacion, encontrados] of Object.entries(reconocidos)) {
+    if (encontrados.length > 1) {
+      error('TRIBUTO_LINEA_AMBIGUO', `La línea contiene más de un tributo ${clasificacion}`, {
+        numeroLinea: linea.numeroLinea,
+      })
+    }
+  }
+
+  const unitario = (tributo) => tributo
+    ? redondear3(numeroDecimal(tributo.importe, 'tributo.importe', { minimo: 0 }) / cantidad)
+    : 0
+
+  if (!esCombustible && (reconocidos.ICL.length || reconocidos.IDC.length)) {
+    advertencias.push({
+      codigo: 'TRIBUTO_INCOMPATIBLE_CON_ARTICULO',
+      numeroLinea: linea.numeroLinea,
+      mensaje: 'El documento informa ITC/ICL o IDC para una ficha SES no combustible.',
+    })
+  }
+  if (esCombustible && reconocidos.IMPUESTO_INTERNO.length) {
+    advertencias.push({
+      codigo: 'TRIBUTO_INCOMPATIBLE_CON_ARTICULO',
+      numeroLinea: linea.numeroLinea,
+      mensaje: 'El Impuesto Interno documental no se aplica automáticamente a un combustible.',
+    })
+  }
+
+  return {
+    icl_unit: esCombustible ? unitario(reconocidos.ICL[0]) : 0,
+    idc_unit: esCombustible ? unitario(reconocidos.IDC[0]) : 0,
+    imp_interno_monto: esCombustible ? 0 : unitario(reconocidos.IMPUESTO_INTERNO[0]),
+  }
+}
+
+export const validarDocumentoResueltoParaPrecarga = (datos) => {
+  if (datos?.schemaVersion !== SCHEMA_VERSION) {
+    error('SCHEMA_DOCUMENTAL_NO_SOPORTADO', 'El documento no usa compras_documento_v1')
+  }
+  if (
+    datos.tipoDocumento?.estadoResolucion !== 'RESUELTO'
+    || !datos.tipoDocumento.codigoSesResuelto
+  ) error('DOCUMENTO_NO_RESUELTO', 'El tipo documental no está resuelto')
+  if (
+    datos.proveedorResuelto?.estado !== 'RESUELTO'
+    || !Number.isInteger(datos.proveedorResuelto.proveedorId)
+    || datos.proveedorResuelto.proveedorId <= 0
+  ) error('DOCUMENTO_NO_RESUELTO', 'El proveedor documental no está resuelto')
+  if (!Array.isArray(datos.lineas) || datos.lineas.length === 0) {
+    error('DOCUMENTO_SIN_LINEAS', 'El documento no contiene líneas')
+  }
+  for (const linea of datos.lineas) {
+    if (linea.tipoLinea === 'ARTICULO' && (
+      linea.resolucionArticulo?.estado !== 'RESUELTO'
+      || !Number.isInteger(linea.resolucionArticulo.articuloId)
+      || linea.resolucionArticulo.articuloId <= 0
+    )) error('DOCUMENTO_NO_RESUELTO', 'Una línea de artículo no está resuelta', { numeroLinea: linea.numeroLinea })
+    if (linea.tipoLinea === 'CONCEPTO' && linea.resolucionArticulo?.estado !== 'NO_APLICA') {
+      error('DOCUMENTO_NO_RESUELTO', 'Una línea concepto no está marcada como NO_APLICA', { numeroLinea: linea.numeroLinea })
+    }
+  }
+}
+
+export const cargarContextoSesDocumento = async ({
+  datos,
+  cargarProveedorPorId,
+  cargarArticuloPorId,
+}) => {
+  validarDocumentoResueltoParaPrecarga(datos)
+  if (typeof cargarProveedorPorId !== 'function' || typeof cargarArticuloPorId !== 'function') {
+    error('CARGADOR_READ_ONLY_INVALIDO', 'Los cargadores SES read-only son obligatorios')
+  }
+  const proveedorId = datos.proveedorResuelto.proveedorId
+  const idsArticulos = [...new Set(datos.lineas
+    .filter((linea) => linea.tipoLinea === 'ARTICULO')
+    .map((linea) => linea.resolucionArticulo.articuloId))]
+
+  const [proveedor, fichas] = await Promise.all([
+    cargarProveedorPorId(proveedorId),
+    Promise.all(idsArticulos.map(async (articuloId) => [
+      articuloId,
+      await cargarArticuloPorId({ proveedorId, articuloId }),
+    ])),
+  ])
+  if (!proveedor || Number(proveedor.id) !== proveedorId) {
+    error('PROVEEDOR_SES_NO_CARGABLE', 'No se pudo cargar la ficha SES del proveedor')
+  }
+  const articulosPorId = Object.fromEntries(fichas)
+  for (const articuloId of idsArticulos) {
+    const ficha = articulosPorId[articuloId]
+    if (!ficha || Number(ficha.articulos_id) !== articuloId) {
+      error('ARTICULO_SES_NO_CARGABLE', 'No se pudo cargar una ficha SES de artículo', { articuloId })
+    }
+  }
+  return { proveedor, articulosPorId }
+}
+
+const periodosDisponibles = (ahora) => Array.from({ length: 3 }, (_, indice) => {
+  const fecha = new Date(ahora.getFullYear(), ahora.getMonth() - indice, 1)
+  return `${String(fecha.getMonth() + 1).padStart(2, '0')}/${fecha.getFullYear()}`
+})
+
+const resolverPeriodo = (datos, ahora, advertencias) => {
+  const disponibles = periodosDisponibles(ahora)
+  const informado = datos.encabezado.periodoFiscal
+  if (informado && disponibles.includes(informado)) return informado
+  if (!informado && datos.encabezado.fechaEmision) {
+    const [anio, mes] = datos.encabezado.fechaEmision.split('-')
+    const derivado = `${mes}/${anio}`
+    if (disponibles.includes(derivado)) return derivado
+  }
+  advertencias.push({
+    codigo: 'PERIODO_FISCAL_REQUIERE_OPERADOR',
+    mensaje: 'El período fiscal documental no está entre las opciones vigentes.',
+    valorDocumental: informado,
+  })
+  return ''
+}
+
+const resolverCodigoArticulo = (ficha) => ficha.cod_ses ?? ficha.codigo_ses
+  ?? ficha.codigoSES ?? ficha.codSES ?? ficha.cod_proveedor ?? ficha.codigo_proveedor
+  ?? ficha.codigoProveedor ?? ficha.codProveedor ?? ficha.cod_barras ?? null
+
+export const crearPrecargaComprobanteDesdeDocumento = ({
+  documento,
+  datos,
+  tiposComprobante,
+  tiposIva,
+  proveedor,
+  articulosPorId,
+  generarUid = (linea) => `documento-${documento.id}-linea-${linea.numeroLinea}`,
+  ahora = new Date(),
+}) => {
+  validarDocumentoResueltoParaPrecarga(datos)
+  if (!documento?.id) error('DOCUMENTO_INVALIDO', 'La metadata del documento no contiene id')
+  const moneda = datos.encabezado.moneda
+  if (moneda != null && moneda !== MONEDA_SOPORTADA) {
+    error('MONEDA_NO_SOPORTADA', `La moneda ${moneda} no está soportada por el formulario actual`)
+  }
+  if (!proveedor || Number(proveedor.id) !== datos.proveedorResuelto.proveedorId) {
+    error('PROVEEDOR_SES_INCONSISTENTE', 'La ficha SES no coincide con el proveedor resuelto')
+  }
+
+  const tipo = resolverTipo(datos, tiposComprobante)
+  const advertencias = []
+  const uids = new Set()
+  const items = datos.lineas.map((linea) => {
+    const cantidad = numeroDecimal(linea.extraido.cantidad, `lineas[${linea.numeroLinea}].cantidad`, { minimo: Number.MIN_VALUE })
+    const precio = numeroDecimal(
+      linea.extraido.precioUnitarioFinal,
+      `lineas[${linea.numeroLinea}].precioUnitarioFinal`,
+      { minimo: 0 },
+    )
+    const ficha = linea.tipoLinea === 'ARTICULO'
+      ? articulosPorId?.[linea.resolucionArticulo.articuloId]
+      : null
+    if (linea.tipoLinea === 'ARTICULO' && (
+      !ficha || Number(ficha.articulos_id) !== linea.resolucionArticulo.articuloId
+    )) error('ARTICULO_SES_INCONSISTENTE', 'La ficha SES no coincide con el artículo resuelto', { numeroLinea: linea.numeroLinea })
+    if (linea.tipoLinea === 'ARTICULO' && typeof ficha.es_combustible !== 'boolean') {
+      error('ARTICULO_SES_INCOMPLETO', 'La ficha SES no informa si el artículo es combustible', {
+        numeroLinea: linea.numeroLinea,
+      })
+    }
+    if (linea.tipoLinea === 'CONCEPTO' && !String(linea.extraido.descripcion ?? '').trim()) {
+      error('CONCEPTO_DOCUMENTAL_INCOMPLETO', 'Una línea concepto no tiene descripción', {
+        numeroLinea: linea.numeroLinea,
+      })
+    }
+
+    const esCombustible = linea.tipoLinea === 'ARTICULO' && ficha.es_combustible === true
+    const iva = resolverIva(linea, ficha, tiposIva)
+    const tributos = tributosUnitarios({ linea, cantidad, esCombustible, advertencias })
+    const uid = String(generarUid(linea))
+    if (!uid || uids.has(uid)) error('UID_LINEA_INVALIDO', 'El generador produjo un _uid vacío o repetido')
+    uids.add(uid)
+
+    if (linea.extraido.unidad) advertencias.push({
+      codigo: 'UNIDAD_NO_REPRESENTADA',
+      numeroLinea: linea.numeroLinea,
+      mensaje: 'La unidad documental se conserva como metadata, pero el formulario no la representa.',
+    })
+
+    const base = {
+      _uid: uid,
+      hfsql_articulos_id: linea.tipoLinea === 'CONCEPTO' ? -99 : ficha.articulos_id,
+      descripcion: linea.tipoLinea === 'CONCEPTO'
+        ? String(linea.extraido.descripcion ?? '').trim()
+        : ficha.descripcion,
+      cod_barras: linea.tipoLinea === 'CONCEPTO' ? null : ficha.cod_barras ?? null,
+      cod_proveedor: linea.tipoLinea === 'CONCEPTO' ? null : (
+        ficha.cod_proveedor ?? ficha.codigo_proveedor ?? ficha.codigoProveedor
+        ?? ficha.codProveedor ?? null
+      ),
+      cod_ses: linea.tipoLinea === 'CONCEPTO' ? null : (
+        ficha.cod_ses ?? ficha.codigo_ses ?? ficha.codigoSES ?? ficha.codSES
+        ?? ficha.articulos_id
+      ),
+      articulo_codigo: linea.tipoLinea === 'CONCEPTO' ? null : resolverCodigoArticulo(ficha),
+      cantidad,
+      precio_costo_original: linea.tipoLinea === 'CONCEPTO' ? 0 : Number(ficha.precio_costo ?? 0),
+      precio_costo: precio,
+      actualizar_costo: false,
+      ...iva,
+      es_combustible: esCombustible,
+      ...tributos,
+    }
+    return { ...base, ...calcularImportesItemPrecarga(base) }
+  })
+
+  const totales = datos.totalesExtraidos
+  const totalManual = numeroDecimal(totales.total, 'totalesExtraidos.total', { minimo: 0 })
+  for (const [campo, codigo] of [['netoNoGravado', 'NETO_NO_GRAVADO_NO_REPRESENTADO'], ['exento', 'EXENTO_NO_REPRESENTADO']]) {
+    if (totales[campo] != null && Number(totales[campo]) !== 0) advertencias.push({
+      codigo,
+      mensaje: `${campo} no tiene un estado específico en el formulario actual.`,
+      valorDocumental: totales[campo],
+    })
+  }
+  if (datos.tributosGlobalesExtraidos.length || totales.tributosTotalesExtraidos.length) {
+    advertencias.push({
+      codigo: 'TRIBUTOS_GLOBALES_NO_DISTRIBUIDOS',
+      mensaje: 'Los tributos globales se conservan para conciliación y no se distribuyen entre líneas.',
+    })
+  }
+
+  return {
+    origen: 'DOCUMENTO_COMPRAS',
+    documentoId: documento.id,
+    tipo,
+    proveedor: { proveedorId: proveedor.id, ficha: proveedor },
+    formulario: {
+      categoria: tipo.categoria,
+      tipoId: String(tipo.tipoId),
+      proveedorId: String(proveedor.id),
+      proveedorSeleccionado: proveedor,
+      puntoVenta: datos.encabezado.puntoVenta == null ? '' : String(datos.encabezado.puntoVenta),
+      nroComprobante: datos.encabezado.numero == null ? '' : String(datos.encabezado.numero),
+      fecha: datos.encabezado.fechaEmision ?? '',
+      fechaVto: datos.encabezado.fechaVencimiento ?? '',
+      periodoFiscal: resolverPeriodo(datos, ahora, advertencias),
+      modoIngreso: 'detallado',
+      items,
+      totalManual,
+      motivo: datos.encabezado.motivo ?? '',
+      actualizarStock: false,
+      sucursalId: '',
+      depositoId: '',
+    },
+    metadataDocumental: {
+      moneda: moneda ?? MONEDA_SOPORTADA,
+      totales: structuredClone(totales),
+      ivaExtraido: structuredClone(datos.ivaExtraido),
+      tributosGlobalesExtraidos: structuredClone(datos.tributosGlobalesExtraidos),
+      unidadesPorLinea: Object.fromEntries(datos.lineas.map((linea) => [
+        linea.numeroLinea,
+        linea.extraido.unidad,
+      ])),
+      advertenciasOrigen: structuredClone(datos.advertencias),
+    },
+    advertencias,
+  }
+}
