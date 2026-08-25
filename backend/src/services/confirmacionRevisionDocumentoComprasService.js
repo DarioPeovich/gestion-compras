@@ -1,0 +1,386 @@
+import { validarComprasDocumentoV1 } from '../utils/comprasDocumentoV1Validator.js'
+import {
+  normalizarCodigoProveedor,
+  normalizarDescripcionProveedor,
+} from '../utils/normalizacionArticulosProveedor.js'
+import { COMPRAS_DOCUMENTO_SCHEMA_VERSION } from '../schemas/comprasDocumentoV1.schema.js'
+
+const UUID_VALIDO = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+const ORIGENES_SELECCION = new Set(['MAPPING_EXISTENTE', 'FUZZY', 'BUSQUEDA_MANUAL'])
+const CLAVES_PAYLOAD = ['articulosConfirmados', 'datos', 'proveedorConfirmado', 'tipoConfirmado', 'updatedAt']
+const RESOLUCION_NO_APLICA = Object.freeze({
+  estado: 'NO_APLICA',
+  articuloId: null,
+  codigoSes: null,
+  descripcionSes: null,
+  esCombustible: null,
+  origenMatch: null,
+})
+
+export class ConfirmacionRevisionDocumentoComprasError extends Error {
+  constructor(message, status) {
+    super(message)
+    this.name = 'ConfirmacionRevisionDocumentoComprasError'
+    this.status = status
+  }
+}
+
+const errorPayload = (mensaje = 'La confirmación de revisión no es válida') => {
+  throw new ConfirmacionRevisionDocumentoComprasError(mensaje, 400)
+}
+
+const enteroPositivo = (valor) => Number.isSafeInteger(valor) && valor > 0
+
+const validarIdDocumento = (id) => {
+  if (typeof id !== 'string' || !UUID_VALIDO.test(id)) errorPayload('El ID de Documento no es válido')
+  return id.toLowerCase()
+}
+
+const objetoPlano = (valor) => valor != null && typeof valor === 'object' && !Array.isArray(valor)
+
+const validarClavesExactas = (objeto, claves) => {
+  if (!objetoPlano(objeto)) return false
+  const recibidas = Object.keys(objeto).sort()
+  return recibidas.length === claves.length && recibidas.every((clave, indice) => clave === claves[indice])
+}
+
+const validarPayload = (payload) => {
+  if (!validarClavesExactas(payload, CLAVES_PAYLOAD)) errorPayload()
+  const fechaVersion = new Date(payload.updatedAt)
+  if (
+    typeof payload.updatedAt !== 'string'
+    || Number.isNaN(fechaVersion.getTime())
+    || fechaVersion.toISOString() !== payload.updatedAt
+  ) errorPayload()
+  if (!objetoPlano(payload.datos)) errorPayload()
+  if (!validarClavesExactas(payload.tipoConfirmado, ['codigoSes', 'tipoId'])) errorPayload()
+  if (!enteroPositivo(payload.tipoConfirmado.tipoId) || typeof payload.tipoConfirmado.codigoSes !== 'string') errorPayload()
+  if (!validarClavesExactas(payload.proveedorConfirmado, ['proveedorId'])) errorPayload()
+  if (!enteroPositivo(payload.proveedorConfirmado.proveedorId)) errorPayload()
+  if (!Array.isArray(payload.articulosConfirmados)) errorPayload()
+
+  const lineas = new Set()
+  for (const confirmacion of payload.articulosConfirmados) {
+    if (!validarClavesExactas(confirmacion, [
+      'articuloId', 'numeroLinea', 'origenSeleccion', 'reemplazoMappingAceptado',
+    ])) errorPayload()
+    if (!enteroPositivo(confirmacion.numeroLinea) || !enteroPositivo(confirmacion.articuloId)) errorPayload()
+    if (!ORIGENES_SELECCION.has(confirmacion.origenSeleccion)) errorPayload()
+    if (typeof confirmacion.reemplazoMappingAceptado !== 'boolean') errorPayload()
+    if (lineas.has(confirmacion.numeroLinea)) errorPayload('Existe una línea de artículo duplicada')
+    lineas.add(confirmacion.numeroLinea)
+  }
+  return { ...payload, fechaVersion }
+}
+
+const validarJson = (datos, mensaje, status = 400) => {
+  try {
+    validarComprasDocumentoV1(datos)
+  } catch {
+    throw new ConfirmacionRevisionDocumentoComprasError(mensaje, status)
+  }
+}
+
+const codigoTipoEsperado = ({ categoriaExtraida, letraExtraida }) => {
+  if (categoriaExtraida === 'REMITO') return 'RtoCmp'
+  const prefijos = {
+    FACTURA: 'FacCmp_',
+    NOTA_CREDITO: 'NCCmp_',
+    NOTA_DEBITO: 'NDCmp_',
+  }
+  const prefijo = prefijos[categoriaExtraida]
+  return prefijo && ['A', 'B', 'C'].includes(letraExtraida) ? `${prefijo}${letraExtraida}` : null
+}
+
+const validarEstructuraLineas = (actuales, corregidas) => {
+  if (actuales.length !== corregidas.length) errorPayload('Las líneas del documento no coinciden con la revisión')
+  for (let indice = 0; indice < actuales.length; indice += 1) {
+    if (
+      actuales[indice].numeroLinea !== corregidas[indice].numeroLinea
+      || actuales[indice].tipoLinea !== corregidas[indice].tipoLinea
+    ) errorPayload('Las líneas del documento no coinciden con la revisión')
+  }
+}
+
+const origenMatchFinal = (origenSeleccion, mapping) => {
+  if (origenSeleccion === 'FUZZY') return 'BUSQUEDA_APROXIMADA'
+  if (origenSeleccion === 'BUSQUEDA_MANUAL') return 'SELECCION_OPERADOR'
+  return mapping
+}
+
+const datosMapping = (linea, proveedorId) => {
+  if (linea.extraido.codigoProveedor != null) {
+    const normalizado = normalizarCodigoProveedor(linea.extraido.codigoProveedor)
+    if (!normalizado) errorPayload('El código de proveedor de una línea no es válido')
+    return {
+      modelo: 'compras_articulos_mapeo_codigo_proveedor',
+      clave: { proveedor_id: proveedorId, codigo_normalizado: normalizado },
+      origen: 'CODIGO_PROVEEDOR',
+      data: {
+        proveedor_id: proveedorId,
+        codigo_proveedor: linea.extraido.codigoProveedor,
+        codigo_normalizado: normalizado,
+      },
+    }
+  }
+
+  const normalizada = normalizarDescripcionProveedor(linea.extraido.descripcion)
+  if (!normalizada) errorPayload('La descripción de una línea no es válida')
+  return {
+    modelo: 'compras_articulos_mapeo_descripcion_proveedor',
+    clave: { proveedor_id: proveedorId, descripcion_normalizada: normalizada },
+    origen: 'DESCRIPCION_APRENDIDA',
+    data: {
+      proveedor_id: proveedorId,
+      descripcion_proveedor: linea.extraido.descripcion,
+      descripcion_normalizada: normalizada,
+    },
+  }
+}
+
+const aprenderMapping = async ({ tx, linea, confirmacion, proveedorId, usuarioId, fecha }) => {
+  const definicion = datosMapping(linea, proveedorId)
+  const repositorio = tx[definicion.modelo]
+  const existente = await repositorio.findFirst({
+    where: definicion.clave,
+    select: { id: true, hfsql_articulos_id: true },
+  })
+
+  if (confirmacion.origenSeleccion === 'MAPPING_EXISTENTE') {
+    if (!existente || existente.hfsql_articulos_id !== confirmacion.articuloId) {
+      throw new ConfirmacionRevisionDocumentoComprasError(
+        'La asociación aprendida cambió. Volvé a cargar la revisión.',
+        409,
+      )
+    }
+    return definicion.origen
+  }
+
+  if (existente?.hfsql_articulos_id === confirmacion.articuloId) return definicion.origen
+  if (existente && !confirmacion.reemplazoMappingAceptado) {
+    throw new ConfirmacionRevisionDocumentoComprasError(
+      'Existe una asociación aprendida diferente para esta línea.',
+      409,
+    )
+  }
+  if (existente) {
+    await repositorio.update({
+      where: { id: existente.id },
+      data: {
+        hfsql_articulos_id: confirmacion.articuloId,
+        confirmado_por: usuarioId,
+        actualizado_en: fecha,
+      },
+    })
+  } else {
+    await repositorio.create({
+      data: {
+        ...definicion.data,
+        hfsql_articulos_id: confirmacion.articuloId,
+        confirmado_por: usuarioId,
+        creado_en: fecha,
+        actualizado_en: fecha,
+      },
+    })
+  }
+  return definicion.origen
+}
+
+const revalidarDuplicado = async ({ tx, datos, proveedorId, tipoId }) => {
+  const { puntoVenta, numero } = datos.encabezado
+  if (!enteroPositivo(puntoVenta) || !enteroPositivo(numero)) {
+    errorPayload('Punto de venta y número son obligatorios para confirmar la revisión')
+  }
+  const esRemito = datos.tipoDocumento.categoriaExtraida === 'REMITO'
+  const existente = esRemito
+    ? await tx.compras_remitos.findUnique({
+        where: {
+          proveedor_id_punto_venta_numero_remito: {
+            proveedor_id: proveedorId,
+            punto_venta: puntoVenta,
+            numero_remito: numero,
+          },
+        },
+        select: { id: true },
+      })
+    : await tx.compras_comprobantes.findFirst({
+        where: {
+          proveedor_id: proveedorId,
+          comprobante_tipo_id: tipoId,
+          punto_venta: puntoVenta,
+          numero_comprobante: numero,
+        },
+        select: { id: true },
+      })
+  if (existente) {
+    throw new ConfirmacionRevisionDocumentoComprasError(
+      esRemito
+        ? 'Ya existe un remito con el mismo proveedor, punto de venta y número'
+        : 'El comprobante ya está registrado',
+      409,
+    )
+  }
+}
+
+export const crearConfirmacionRevisionDocumentoComprasService = ({
+  ahora = () => new Date(),
+} = {}) => ({
+  confirmarRevision: async ({ db, id, usuarioId, payload }) => {
+    const documentoId = validarIdDocumento(id)
+    const entrada = validarPayload(payload)
+
+    return db.$transaction(async (tx) => {
+      const documento = await tx.compras_documentos.findUnique({
+        where: { id: documentoId },
+        select: {
+          id: true,
+          estado: true,
+          datos_json: true,
+          json_schema_version: true,
+          updated_at: true,
+        },
+      })
+      if (!documento) throw new ConfirmacionRevisionDocumentoComprasError('Documento no encontrado', 404)
+      if (documento.estado !== 'PENDIENTE') {
+        throw new ConfirmacionRevisionDocumentoComprasError('El documento ya fue procesado', 409)
+      }
+      if (documento.datos_json == null) {
+        throw new ConfirmacionRevisionDocumentoComprasError('El documento todavía no fue extraído.', 409)
+      }
+      if (documento.json_schema_version !== COMPRAS_DOCUMENTO_SCHEMA_VERSION) {
+        throw new ConfirmacionRevisionDocumentoComprasError('El documento tiene un esquema incompatible', 409)
+      }
+      validarJson(documento.datos_json, 'El documento tiene un esquema incompatible', 409)
+      if (documento.updated_at.getTime() !== entrada.fechaVersion.getTime()) {
+        throw new ConfirmacionRevisionDocumentoComprasError(
+          'El documento fue modificado. Volvé a cargar la revisión.',
+          409,
+        )
+      }
+
+      validarJson(entrada.datos, 'Los datos corregidos del documento no son válidos')
+      validarEstructuraLineas(documento.datos_json.lineas, entrada.datos.lineas)
+
+      const codigoEsperado = codigoTipoEsperado(entrada.datos.tipoDocumento)
+      if (!codigoEsperado || entrada.tipoConfirmado.codigoSes !== codigoEsperado) {
+        errorPayload('El tipo confirmado no es coherente con el documento')
+      }
+      const tipo = await tx.compras_comprobantes_tipo.findUnique({
+        where: { id: entrada.tipoConfirmado.tipoId },
+        select: { id: true, descrip_abrev: true },
+      })
+      if (!tipo || tipo.descrip_abrev !== entrada.tipoConfirmado.codigoSes) {
+        throw new ConfirmacionRevisionDocumentoComprasError('Tipo de comprobante no encontrado', 409)
+      }
+
+      const proveedorId = entrada.proveedorConfirmado.proveedorId
+      const proveedor = await tx.compras_proveedores.findFirst({
+        where: { id: proveedorId, activo: true },
+        select: { id: true },
+      })
+      if (!proveedor) {
+        throw new ConfirmacionRevisionDocumentoComprasError('Proveedor no encontrado o inactivo', 409)
+      }
+
+      await revalidarDuplicado({
+        tx,
+        datos: entrada.datos,
+        proveedorId,
+        tipoId: tipo.id,
+      })
+
+      const confirmaciones = new Map(entrada.articulosConfirmados.map((item) => [item.numeroLinea, item]))
+      const articulosEsperados = entrada.datos.lineas.filter((linea) => linea.tipoLinea === 'ARTICULO')
+      if (confirmaciones.size !== articulosEsperados.length) {
+        errorPayload('Todos los artículos deben estar confirmados')
+      }
+      for (const numeroLinea of confirmaciones.keys()) {
+        const linea = entrada.datos.lineas.find((item) => item.numeroLinea === numeroLinea)
+        if (!linea || linea.tipoLinea !== 'ARTICULO') errorPayload('La línea confirmada no es válida')
+      }
+
+      const idsArticulo = [...new Set(entrada.articulosConfirmados.map((item) => item.articuloId))]
+      const articulos = await tx.compras_articulos_cache.findMany({
+        where: { hfsql_articulos_id: { in: idsArticulo } },
+        select: { hfsql_articulos_id: true, descripcion: true },
+      })
+      const articulosPorId = new Map(articulos.map((articulo) => [articulo.hfsql_articulos_id, articulo]))
+      if (articulosPorId.size !== idsArticulo.length) {
+        throw new ConfirmacionRevisionDocumentoComprasError('Uno o más artículos no existen', 409)
+      }
+
+      const fecha = ahora()
+      const lineasFinales = []
+      for (const linea of entrada.datos.lineas) {
+        if (linea.tipoLinea === 'CONCEPTO') {
+          lineasFinales.push({ ...linea, resolucionArticulo: { ...RESOLUCION_NO_APLICA } })
+          continue
+        }
+        const confirmacion = confirmaciones.get(linea.numeroLinea)
+        const articulo = articulosPorId.get(confirmacion.articuloId)
+        const origenMapping = await aprenderMapping({
+          tx,
+          linea,
+          confirmacion,
+          proveedorId,
+          usuarioId,
+          fecha,
+        })
+        lineasFinales.push({
+          ...linea,
+          resolucionArticulo: {
+            estado: 'RESUELTO',
+            articuloId: articulo.hfsql_articulos_id,
+            codigoSes: String(articulo.hfsql_articulos_id),
+            descripcionSes: articulo.descripcion,
+            esCombustible: null,
+            origenMatch: origenMatchFinal(confirmacion.origenSeleccion, origenMapping),
+          },
+        })
+      }
+
+      const datosFinales = {
+        ...entrada.datos,
+        tipoDocumento: {
+          ...entrada.datos.tipoDocumento,
+          codigoSesResuelto: tipo.descrip_abrev,
+          estadoResolucion: 'RESUELTO',
+        },
+        proveedorResuelto: { estado: 'RESUELTO', proveedorId },
+        lineas: lineasFinales,
+      }
+      validarJson(datosFinales, 'La revisión confirmada no cumple el contrato documental')
+
+      const actualizado = await tx.compras_documentos.updateMany({
+        where: { id: documentoId, estado: 'PENDIENTE', updated_at: documento.updated_at },
+        data: {
+          datos_json: datosFinales,
+          proveedor_id: proveedorId,
+          json_updated_at: fecha,
+          json_updated_by_usuario_id: usuarioId,
+          updated_at: fecha,
+        },
+      })
+      if (actualizado.count !== 1) {
+        throw new ConfirmacionRevisionDocumentoComprasError(
+          'El documento fue modificado. Volvé a cargar la revisión.',
+          409,
+        )
+      }
+
+      return {
+        documento: {
+          id: documentoId,
+          estado: 'PENDIENTE',
+          updatedAt: fecha,
+          proveedorId,
+          listoParaRegistrar: true,
+        },
+        datos: datosFinales,
+      }
+    })
+  },
+})
+
+const confirmacionRevisionDocumentoComprasService = crearConfirmacionRevisionDocumentoComprasService()
+export default confirmacionRevisionDocumentoComprasService

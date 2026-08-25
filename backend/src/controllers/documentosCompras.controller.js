@@ -2,6 +2,7 @@ import { unlink } from 'node:fs/promises'
 
 import documentosComprasService from '../services/documentosComprasService.js'
 import revisionDocumentoComprasService from '../services/revisionDocumentoComprasService.js'
+import confirmacionRevisionDocumentoComprasService from '../services/confirmacionRevisionDocumentoComprasService.js'
 
 const nombreInlineSeguro = (nombreOriginal, documentoId) => {
   const nombre = typeof nombreOriginal === 'string'
@@ -13,6 +14,7 @@ const nombreInlineSeguro = (nombreOriginal, documentoId) => {
 export const crearDocumentosComprasController = ({
   service = documentosComprasService,
   revisionService = revisionDocumentoComprasService,
+  confirmacionService = confirmacionRevisionDocumentoComprasService,
 } = {}) => ({
   crear: async (req, res, next) => {
     try {
@@ -129,6 +131,20 @@ export const crearDocumentosComprasController = ({
       next(error)
     }
   },
+
+  confirmarRevision: async (req, res, next) => {
+    try {
+      const resultado = await confirmacionService.confirmarRevision({
+        db: req.prismaEmpresa,
+        id: req.params.id,
+        usuarioId: req.auth.usuarioId,
+        payload: req.body,
+      })
+      res.json({ ok: true, ...resultado })
+    } catch (error) {
+      next(error)
+    }
+  },
 })
 
 const controller = crearDocumentosComprasController()
@@ -141,3 +157,4 @@ export const eliminar = controller.eliminar
 export const extraer = controller.extraer
 export const obtenerRevision = controller.obtenerRevision
 export const obtenerCandidatos = controller.obtenerCandidatos
+export const confirmarRevision = controller.confirmarRevision

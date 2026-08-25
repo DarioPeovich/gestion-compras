@@ -193,3 +193,32 @@ test('controllers de revisión y candidatos delegan sólo Prisma, ruta y proveed
     }],
   ])
 })
+
+test('controller confirmar revisión delega body, usuario y Prisma empresarial', async () => {
+  let args
+  const resultado = {
+    documento: { id: DOCUMENTO_ID, estado: 'PENDIENTE', listoParaRegistrar: true },
+    datos: { schemaVersion: 'compras_documento_v1' },
+  }
+  const controller = crearDocumentosComprasController({
+    confirmacionService: {
+      confirmarRevision: async (value) => { args = value; return resultado },
+    },
+  })
+  const req = {
+    prismaEmpresa: { tenant: 'A' },
+    auth: { usuarioId: USUARIO_ID },
+    params: { id: DOCUMENTO_ID },
+    body: { updatedAt: 'version' },
+  }
+  const res = crearResponseJson()
+  await controller.confirmarRevision(req, res, assert.fail)
+
+  assert.deepEqual(args, {
+    db: req.prismaEmpresa,
+    id: DOCUMENTO_ID,
+    usuarioId: USUARIO_ID,
+    payload: req.body,
+  })
+  assert.deepEqual(res.body, { ok: true, ...resultado })
+})

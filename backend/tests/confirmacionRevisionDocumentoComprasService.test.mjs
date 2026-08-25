@@ -1,0 +1,349 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import test from 'node:test'
+
+import {
+  ConfirmacionRevisionDocumentoComprasError,
+  crearConfirmacionRevisionDocumentoComprasService,
+} from '../src/services/confirmacionRevisionDocumentoComprasService.js'
+
+const DOCUMENTO_ID = '33333333-3333-4333-8333-333333333333'
+const USUARIO_ID = '22222222-2222-4222-8222-222222222222'
+const UPDATED_AT = new Date('2026-08-24T10:00:00.000Z')
+const FECHA_CONFIRMACION = new Date('2026-08-24T11:00:00.000Z')
+
+const cargarFactura = async () => JSON.parse(await readFile(
+  new URL('./fixtures/comprasDocumentoV1.factura.json', import.meta.url),
+  'utf8',
+))
+
+const crearPayload = async (cambios = {}) => ({
+  updatedAt: UPDATED_AT.toISOString(),
+  datos: await cargarFactura(),
+  tipoConfirmado: { tipoId: 1, codigoSes: 'FacCmp_A' },
+  proveedorConfirmado: { proveedorId: 7 },
+  articulosConfirmados: [
+    {
+      numeroLinea: 1,
+      articuloId: 101,
+      origenSeleccion: 'FUZZY',
+      reemplazoMappingAceptado: false,
+    },
+    {
+      numeroLinea: 2,
+      articuloId: 202,
+      origenSeleccion: 'BUSQUEDA_MANUAL',
+      reemplazoMappingAceptado: false,
+    },
+  ],
+  ...cambios,
+})
+
+const crearRepositorioMapping = (registros, llamadas) => ({
+  findFirst: async ({ where }) => registros.find((item) => Object.entries(where).every(
+    ([clave, valor]) => item[clave] === valor,
+  )) ?? null,
+  create: async ({ data }) => {
+    const registro = { id: BigInt(registros.length + 1), ...data }
+    registros.push(registro)
+    llamadas.push(['create', data])
+    return registro
+  },
+  update: async ({ where, data }) => {
+    const registro = registros.find((item) => item.id === where.id)
+    Object.assign(registro, data)
+    llamadas.push(['update', data])
+    return registro
+  },
+})
+
+const crearDb = async ({
+  documento = {},
+  tipo = { id: 1, descrip_abrev: 'FacCmp_A' },
+  proveedor = { id: 7 },
+  articulos = [
+    { hfsql_articulos_id: 101, descripcion: 'Combustible SES' },
+    { hfsql_articulos_id: 202, descripcion: 'Artículo SES' },
+  ],
+  mappingsCodigo = [],
+  mappingsDescripcion = [],
+  duplicadoComprobante = null,
+  duplicadoRemito = null,
+  updateCount = 1,
+} = {}) => {
+  const datos = await cargarFactura()
+  const llamadas = { codigo: [], descripcion: [], documento: [], duplicado: [] }
+  const db = {
+    llamadas,
+    compras_documentos: {
+      findUnique: async () => ({
+        id: DOCUMENTO_ID,
+        estado: 'PENDIENTE',
+        datos_json: datos,
+        json_schema_version: 'compras_documento_v1',
+        updated_at: UPDATED_AT,
+        ...documento,
+      }),
+      updateMany: async (args) => {
+        llamadas.documento.push(args)
+        return { count: updateCount }
+      },
+    },
+    compras_comprobantes_tipo: {
+      findUnique: async () => tipo,
+    },
+    compras_proveedores: {
+      findFirst: async () => proveedor,
+    },
+    compras_articulos_cache: {
+      findMany: async ({ where }) => articulos.filter((item) => (
+        where.hfsql_articulos_id.in.includes(item.hfsql_articulos_id)
+      )),
+    },
+    compras_articulos_mapeo_codigo_proveedor: null,
+    compras_articulos_mapeo_descripcion_proveedor: null,
+    compras_comprobantes: {
+      findFirst: async (args) => {
+        llamadas.duplicado.push(['comprobante', args])
+        return duplicadoComprobante
+      },
+    },
+    compras_remitos: {
+      findUnique: async (args) => {
+        llamadas.duplicado.push(['remito', args])
+        return duplicadoRemito
+      },
+    },
+    $transaction: async (callback) => callback(db),
+  }
+  db.compras_articulos_mapeo_codigo_proveedor = crearRepositorioMapping(
+    mappingsCodigo,
+    llamadas.codigo,
+  )
+  db.compras_articulos_mapeo_descripcion_proveedor = crearRepositorioMapping(
+    mappingsDescripcion,
+    llamadas.descripcion,
+  )
+  return db
+}
+
+const confirmar = async (db, payload = null, id = DOCUMENTO_ID) => (
+  crearConfirmacionRevisionDocumentoComprasService({ ahora: () => FECHA_CONFIRMACION })
+    .confirmarRevision({
+      db,
+      id,
+      usuarioId: USUARIO_ID,
+      payload: payload ?? await crearPayload(),
+    })
+)
+
+test('valida UUID, existencia, estado, JSON, schema y versión optimista', async () => {
+  await assert.rejects(confirmar(await crearDb(), await crearPayload(), 'invalido'), (e) => e.status === 400)
+
+  const inexistente = await crearDb()
+  inexistente.compras_documentos.findUnique = async () => null
+  await assert.rejects(confirmar(inexistente), (e) => e.status === 404)
+  await assert.rejects(confirmar(await crearDb({ documento: { estado: 'PROCESADO' } })), (e) => e.status === 409)
+  await assert.rejects(confirmar(await crearDb({ documento: { datos_json: null } })), (e) => e.status === 409)
+  await assert.rejects(
+    confirmar(await crearDb({ documento: { json_schema_version: 'otro' } })),
+    (e) => e.status === 409,
+  )
+  const jsonActualInvalido = await cargarFactura()
+  jsonActualInvalido.schemaVersion = 'otro'
+  await assert.rejects(
+    confirmar(await crearDb({ documento: { datos_json: jsonActualInvalido } })),
+    (e) => e.status === 409,
+  )
+
+  const db = await crearDb()
+  const payload = await crearPayload({ updatedAt: '2026-08-24T09:00:00.000Z' })
+  await assert.rejects(
+    confirmar(db, payload),
+    (e) => e.status === 409 && e.message === 'El documento fue modificado. Volvé a cargar la revisión.',
+  )
+  assert.equal(db.llamadas.documento.length, 0)
+})
+
+test('rechaza payload o JSON corregido inválido sin confiar en resoluciones recibidas', async () => {
+  const payloadExtra = await crearPayload()
+  payloadExtra.empresaId = 'no-admitido'
+  await assert.rejects(confirmar(await crearDb(), payloadExtra), (e) => e.status === 400)
+
+  const payloadJson = await crearPayload()
+  payloadJson.datos.schemaVersion = 'otro'
+  await assert.rejects(confirmar(await crearDb(), payloadJson), (e) => e.status === 400)
+
+  const payloadLineas = await crearPayload()
+  payloadLineas.datos.lineas.reverse()
+  await assert.rejects(confirmar(await crearDb(), payloadLineas), (e) => e.status === 400)
+})
+
+test('valida tipo coherente, proveedor activo y catálogos empresariales', async () => {
+  const tipoIncoherente = await crearPayload({
+    tipoConfirmado: { tipoId: 1, codigoSes: 'NCCmp_A' },
+  })
+  await assert.rejects(confirmar(await crearDb(), tipoIncoherente), (e) => e.status === 400)
+  await assert.rejects(confirmar(await crearDb({ tipo: null })), (e) => e.status === 409)
+  await assert.rejects(confirmar(await crearDb({ proveedor: null })), (e) => e.status === 409)
+})
+
+test('valida confirmaciones, números de línea y artículos de cache', async () => {
+  const faltante = await crearPayload({ articulosConfirmados: [] })
+  await assert.rejects(confirmar(await crearDb(), faltante), (e) => e.status === 400)
+
+  const duplicada = await crearPayload()
+  duplicada.articulosConfirmados[1].numeroLinea = 1
+  await assert.rejects(confirmar(await crearDb(), duplicada), (e) => e.status === 400)
+
+  const inexistente = await crearPayload()
+  inexistente.articulosConfirmados[1].numeroLinea = 99
+  await assert.rejects(confirmar(await crearDb(), inexistente), (e) => e.status === 400)
+
+  const invalido = await crearPayload()
+  invalido.articulosConfirmados[0].articuloId = 0
+  await assert.rejects(confirmar(await crearDb(), invalido), (e) => e.status === 400)
+
+  await assert.rejects(
+    confirmar(await crearDb({ articulos: [{ hfsql_articulos_id: 101, descripcion: 'Uno' }] })),
+    (e) => e.status === 409,
+  )
+})
+
+test('confirma atómicamente, aprende sólo por código y reconstruye JSON seguro', async () => {
+  const db = await crearDb()
+  const resultado = await confirmar(db)
+
+  assert.equal(db.llamadas.codigo.length, 2)
+  assert.equal(db.llamadas.descripcion.length, 0)
+  assert.equal(db.llamadas.codigo[0][1].confirmado_por, USUARIO_ID)
+  assert.equal(db.llamadas.codigo[0][1].codigo_normalizado, 'COMB-001')
+  assert.equal(resultado.documento.estado, 'PENDIENTE')
+  assert.equal(resultado.documento.listoParaRegistrar, true)
+  assert.equal(resultado.datos.tipoDocumento.estadoResolucion, 'RESUELTO')
+  assert.equal(resultado.datos.proveedorResuelto.proveedorId, 7)
+  assert.equal(resultado.datos.lineas[0].resolucionArticulo.origenMatch, 'BUSQUEDA_APROXIMADA')
+  assert.equal(resultado.datos.lineas[1].resolucionArticulo.origenMatch, 'SELECCION_OPERADOR')
+  assert.equal(resultado.datos.lineas[0].extraido.tributosExtraidos[0].codigoObservado, 'ITC')
+  assert.equal(resultado.datos.tributosGlobalesExtraidos[2].codigoObservado, 'IDC')
+
+  const escritura = db.llamadas.documento[0]
+  assert.deepEqual(Object.keys(escritura.data).sort(), [
+    'datos_json',
+    'json_updated_at',
+    'json_updated_by_usuario_id',
+    'proveedor_id',
+    'updated_at',
+  ])
+  assert.equal(escritura.data.proveedor_id, 7)
+  assert.equal(escritura.data.json_updated_by_usuario_id, USUARIO_ID)
+})
+
+test('sin código aprende exclusivamente descripción con normalización compartida', async () => {
+  const payload = await crearPayload()
+  payload.datos.lineas[0].extraido.codigoProveedor = null
+  payload.datos.lineas[0].extraido.descripcion = '  Café   MOLIDO  '
+  const db = await crearDb()
+  const resultado = await confirmar(db, payload)
+
+  assert.equal(db.llamadas.descripcion.length, 1)
+  assert.equal(db.llamadas.descripcion[0][1].descripcion_normalizada, 'CAFE MOLIDO')
+  assert.equal(db.llamadas.codigo.length, 1)
+  assert.equal(resultado.datos.lineas[0].resolucionArticulo.origenMatch, 'BUSQUEDA_APROXIMADA')
+})
+
+test('mapping igual no duplica y MAPPING_EXISTENTE se revalida dentro de transacción', async () => {
+  const mappingsCodigo = [
+    { id: 1n, proveedor_id: 7, codigo_normalizado: 'COMB-001', hfsql_articulos_id: 101 },
+    { id: 2n, proveedor_id: 7, codigo_normalizado: 'ART-002', hfsql_articulos_id: 202 },
+  ]
+  const payload = await crearPayload()
+  payload.articulosConfirmados.forEach((item) => { item.origenSeleccion = 'MAPPING_EXISTENTE' })
+  const db = await crearDb({ mappingsCodigo })
+  const resultado = await confirmar(db, payload)
+
+  assert.equal(db.llamadas.codigo.length, 0)
+  assert.equal(resultado.datos.lineas[0].resolucionArticulo.origenMatch, 'CODIGO_PROVEEDOR')
+
+  mappingsCodigo[0].hfsql_articulos_id = 999
+  await assert.rejects(confirmar(await crearDb({ mappingsCodigo }), payload), (e) => e.status === 409)
+})
+
+test('conflicto de mapping exige aceptación explícita y luego actualiza auditoría', async () => {
+  const mappingsCodigo = [
+    { id: 1n, proveedor_id: 7, codigo_normalizado: 'COMB-001', hfsql_articulos_id: 999 },
+  ]
+  await assert.rejects(
+    confirmar(await crearDb({ mappingsCodigo }), await crearPayload()),
+    (e) => e.status === 409 && e.message === 'Existe una asociación aprendida diferente para esta línea.',
+  )
+
+  const payload = await crearPayload()
+  payload.articulosConfirmados[0].reemplazoMappingAceptado = true
+  const db = await crearDb({ mappingsCodigo })
+  await confirmar(db, payload)
+  assert.equal(db.llamadas.codigo[0][0], 'update')
+  assert.equal(db.llamadas.codigo[0][1].hfsql_articulos_id, 101)
+  assert.equal(db.llamadas.codigo[0][1].confirmado_por, USUARIO_ID)
+  assert.equal(db.llamadas.codigo[0][1].actualizado_en, FECHA_CONFIRMACION)
+})
+
+test('revalida duplicado de comprobante y no escribe mappings ni documento', async () => {
+  const db = await crearDb({ duplicadoComprobante: { id: 88 } })
+  await assert.rejects(confirmar(db), (e) => e.status === 409)
+  assert.equal(db.llamadas.codigo.length, 0)
+  assert.equal(db.llamadas.documento.length, 0)
+  assert.equal(db.llamadas.duplicado[0][0], 'comprobante')
+})
+
+test('REMITO usa su regla de duplicado y CONCEPTO queda NO_APLICA sin mapping', async () => {
+  const payload = await crearPayload({
+    tipoConfirmado: { tipoId: 9, codigoSes: 'RtoCmp' },
+  })
+  payload.datos.tipoDocumento.categoriaExtraida = 'REMITO'
+  payload.datos.tipoDocumento.letraExtraida = null
+  payload.datos.lineas[1].tipoLinea = 'CONCEPTO'
+  payload.datos.lineas[1].resolucionArticulo.estado = 'NO_APLICA'
+  payload.articulosConfirmados = [payload.articulosConfirmados[0]]
+  const db = await crearDb({
+    tipo: { id: 9, descrip_abrev: 'RtoCmp' },
+    documento: { datos_json: structuredClone(payload.datos) },
+  })
+  const resultado = await confirmar(db, payload)
+
+  assert.equal(db.llamadas.duplicado[0][0], 'remito')
+  assert.equal(db.llamadas.codigo.length, 1)
+  assert.deepEqual(resultado.datos.lineas[1].resolucionArticulo, {
+    estado: 'NO_APLICA',
+    articuloId: null,
+    codigoSes: null,
+    descripcionSes: null,
+    esCombustible: null,
+    origenMatch: null,
+  })
+
+  await assert.rejects(
+    confirmar(await crearDb({
+      tipo: { id: 9, descrip_abrev: 'RtoCmp' },
+      duplicadoRemito: { id: 5 },
+      documento: { datos_json: structuredClone(payload.datos) },
+    }), payload),
+    (e) => e.status === 409,
+  )
+})
+
+test('líneas repetidas conservan identidad y fallo de persistencia aborta la operación', async () => {
+  const payload = await crearPayload()
+  payload.datos.lineas[1].extraido.codigoProveedor = payload.datos.lineas[0].extraido.codigoProveedor
+  payload.datos.lineas[1].extraido.descripcion = payload.datos.lineas[0].extraido.descripcion
+  payload.articulosConfirmados[1].articuloId = 101
+  const db = await crearDb()
+  const resultado = await confirmar(db, payload)
+  assert.deepEqual(resultado.datos.lineas.map((linea) => linea.numeroLinea), [1, 2])
+  assert.deepEqual(resultado.datos.lineas.map((linea) => linea.resolucionArticulo.articuloId), [101, 101])
+
+  await assert.rejects(
+    confirmar(await crearDb({ updateCount: 0 })),
+    (e) => e.status === 409 && e instanceof ConfirmacionRevisionDocumentoComprasError,
+  )
+})

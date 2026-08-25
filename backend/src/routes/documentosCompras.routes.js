@@ -3,6 +3,7 @@ import { Router } from 'express'
 import {
   abrirPdf,
   crear,
+  confirmarRevision,
   eliminar,
   extraer,
   listar,
@@ -23,6 +24,7 @@ router.get('/', listar)
 router.get('/:id/pdf', abrirPdf)
 router.post('/:id/extraer', extraer)
 router.get('/:id/revision', obtenerRevision)
+router.post('/:id/confirmar-revision', confirmarRevision)
 router.get('/:id/lineas/:numeroLinea/candidatos', obtenerCandidatos)
 router.get('/:id', obtener)
 router.delete('/:id', eliminar)
