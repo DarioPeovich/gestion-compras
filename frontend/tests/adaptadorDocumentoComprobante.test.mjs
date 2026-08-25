@@ -6,6 +6,7 @@ import {
   cargarContextoSesDocumento,
   crearPrecargaComprobanteDesdeDocumento,
 } from '../src/services/adaptadorDocumentoComprobante.js'
+import { diagnosticarPrecargaTributaria } from './helpers/diagnosticoPrecargaTributaria.mjs'
 
 const tipo = { id: 10, descripcion: 'Factura Compra A', descrip_abrev: 'FacCmp_A' }
 const tiposIva = [{ ivaTiposID: 5, alicuota: 21, descripcion: 'IVA 21%' }]
@@ -217,6 +218,53 @@ test('tributos globales no se distribuyen y capacidades ausentes generan warning
   assert.ok(resultado.advertencias.some((w) => w.codigo === 'EXENTO_NO_REPRESENTADO'))
 })
 
+test('percepción IIBB global inequívoca se traslada al pie sin alterar items ni otros impuestos', () => {
+  const datos = datosBase()
+  datos.tributosGlobalesExtraidos = [{
+    codigoObservado: 'PERC IIBB BA COMB',
+    descripcionObservada: 'Percepción de Ingresos Brutos',
+    baseImponible: null,
+    alicuota: '3.4',
+    importe: '2546052.91',
+  }]
+  datos.totalesExtraidos.tributosTotalesExtraidos = [{
+    codigoObservado: null,
+    descripcionObservada: 'Importe total de ingresos brutos',
+    importe: '2546052.91',
+  }]
+  const congelados = structuredClone(datos)
+  Object.freeze(datos.tributosGlobalesExtraidos[0])
+  Object.freeze(datos.tributosGlobalesExtraidos)
+
+  const resultado = crear({ datos })
+
+  assert.deepEqual(resultado.formulario.pieOtros, { iibb: 2546052.91, munic: 0 })
+  assert.equal(resultado.formulario.items[0].precio_costo, 100)
+  assert.equal(resultado.formulario.items[0].precio_costo_original, 706)
+  assert.equal(resultado.formulario.items[0].icl_unit, 0)
+  assert.equal(resultado.formulario.items[0].idc_unit, 0)
+  assert.equal(resultado.formulario.items[0].imp_interno_monto, 0)
+  assert.deepEqual(datos, congelados)
+})
+
+test('suma múltiples IIBB detalladas, evita duplicar el total y conserva cero sin clasificación', () => {
+  const datos = datosBase()
+  datos.tributosGlobalesExtraidos = [
+    tributo('PERC IIBB', 100),
+    tributo(null, 50, 'Percepción Ingresos Brutos'),
+  ]
+  datos.totalesExtraidos.tributosTotalesExtraidos = [{
+    codigoObservado: null, descripcionObservada: 'Importe total de ingresos brutos', importe: '150',
+  }]
+  assert.deepEqual(crear({ datos }).formulario.pieOtros, { iibb: 150, munic: 0 })
+  const soloTotal = datosBase()
+  soloTotal.totalesExtraidos.tributosTotalesExtraidos = [{
+    codigoObservado: null, descripcionObservada: 'Importe total de ingresos brutos', importe: '75',
+  }]
+  assert.deepEqual(crear({ datos: soloTotal }).formulario.pieOtros, { iibb: 75, munic: 0 })
+  assert.deepEqual(crear().formulario.pieOtros, { iibb: 0, munic: 0 })
+})
+
 test('moneda no soportada y documento incompleto son errores bloqueantes', () => {
   const moneda = datosBase()
   moneda.encabezado.moneda = 'USD'
@@ -294,6 +342,62 @@ test('caso sintético Trafigura produce tres combustibles y un concepto', () => 
   assert.equal(resultado.formulario.totalManual, 190575)
   assert.equal(Object.hasOwn(resultado.formulario, 'actualizarStock'), true)
   assert.equal(resultado.formulario.actualizarStock, false)
+})
+
+test('diagnóstico Trafigura descompone exactamente la diferencia residual sin cambiar redondeos', () => {
+  const lineas = [
+    lineaConcepto(1, {
+      unidad: 'KM', cantidad: '45772.000', precioUnitarioFinal: '60.400',
+      netoLinea: '2764628.80', ivaImporte: '580572.05',
+      tributosExtraidos: [tributo('ITC', 0), tributo('IDC', 0)],
+    }),
+    lineaArticulo(2, 6, { extraido: {
+      cantidad: '7005.000', precioUnitarioFinal: '1409.687', netoLinea: '9874857.44',
+      ivaImporte: '2073720.06', tributosExtraidos: [tributo('ITC', 1854370.61), tributo('IDC', 211354.86)],
+    } }),
+    lineaArticulo(3, 3, { extraido: {
+      cantidad: '28727.000', precioUnitarioFinal: '1283.095', netoLinea: '36859461.45',
+      ivaImporte: '7740486.90', tributosExtraidos: [tributo('ITC', 7604640.17), tributo('IDC', 866751.04)],
+    } }),
+    lineaArticulo(4, 1, { extraido: {
+      cantidad: '10040.000', precioUnitarioFinal: '1129.134', netoLinea: '11336505.36',
+      ivaImporte: '2380666.13', tributosExtraidos: [tributo('ITC', 3308661.92), tributo('IDC', 202677.48)],
+    } }),
+  ]
+  const datos = datosBase(lineas)
+  datos.ivaExtraido = [{ alicuota: '21.000', baseImponible: null, importe: '12775445.14' }]
+  datos.tributosGlobalesExtraidos = [{
+    codigoObservado: 'PERC IIBB BA COMB',
+    descripcionObservada: 'Percepcion de Ingresos Burtos - Buenos Aires Combustibles',
+    baseImponible: null,
+    alicuota: '3.400',
+    importe: '2546052.91',
+  }]
+  datos.totalesExtraidos = {
+    netoGravado: '60835453.04', netoNoGravado: '0.00', exento: '0.00',
+    iva: '12775445.14', total: '90205407.17',
+    tributosTotalesExtraidos: [{
+      codigoObservado: null,
+      descripcionObservada: 'Importe total de ingresos brutos',
+      importe: '2546052.91',
+    }],
+  }
+  const dto = crear({
+    datos,
+    articulos: { 6: ficha(6), 3: ficha(3), 1: ficha(1) },
+  })
+  const diagnostico = diagnosticarPrecargaTributaria({ datos, dto })
+
+  assert.deepEqual(diagnostico, {
+    neto: { documental: 60835453.04, calculado: 60835461.66, diferencia: -8.62 },
+    iva: { documental: 12775445.14, calculado: 12775446.949, diferencia: -1.809 },
+    icl: { documental: 12767672.7, calculado: 12767672.692, diferencia: 0.008 },
+    idc: { documental: 1280783.38, calculado: 1280783.384, diferencia: -0.004 },
+    impuestoInterno: { documental: 14048456.08, calculado: 14048456.076, diferencia: 0.004 },
+    percepcionIibb: { documental: 2546052.91, calculado: 2546052.91, diferencia: 0 },
+    percepcionMunicipal: { documental: 0, calculado: 0, diferencia: 0 },
+    total: { documental: 90205407.17, calculado: 90205417.595, diferencia: -10.425 },
+  })
 })
 
 test('transformación pura no muta inputs congelados', () => {

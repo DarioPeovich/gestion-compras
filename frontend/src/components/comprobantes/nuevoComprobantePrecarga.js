@@ -91,6 +91,15 @@ export const prepararDatosInicialesNuevoComprobante = ({
   if (!numeroFinito(formulario.totalManual) || Number(formulario.totalManual) < 0) {
     errorPrecarga('TOTAL_INVALIDO', 'El total inicial no es válido')
   }
+  const pieOtros = formulario.pieOtros ?? {}
+  if (
+    !numeroFinito(pieOtros.iibb ?? 0)
+    || Number(pieOtros.iibb ?? 0) < 0
+    || !numeroFinito(pieOtros.munic ?? 0)
+    || Number(pieOtros.munic ?? 0) < 0
+  ) {
+    errorPrecarga('PERCEPCION_INVALIDA', 'Las percepciones iniciales no son válidas')
+  }
 
   return {
     categoria,
@@ -104,6 +113,10 @@ export const prepararDatosInicialesNuevoComprobante = ({
     periodoFiscal: texto(formulario.periodoFiscal),
     modoIngreso: formulario.modoIngreso,
     items: formulario.items.map((item) => ({ ...item })),
+    pieOtros: {
+      iibb: Number(pieOtros.iibb ?? 0),
+      munic: Number(pieOtros.munic ?? 0),
+    },
     totalManual: Number(formulario.totalManual ?? 0),
     motivo: texto(formulario.motivo),
     actualizarStock: formulario.actualizarStock === true,

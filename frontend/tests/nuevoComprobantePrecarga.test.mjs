@@ -53,6 +53,7 @@ const crearDto = (overrides = {}) => ({
     periodoFiscal: '08/2026',
     modoIngreso: 'detallado',
     items: [item('linea-1')],
+    pieOtros: { iibb: 2546052.91, munic: 0 },
     totalManual: 2208,
     motivo: '',
     actualizarStock: false,
@@ -90,6 +91,7 @@ test('prepara encabezado, tipo, proveedor y decisiones operativas del DTO válid
     actualizarStock: resultado.actualizarStock,
     sucursalId: resultado.sucursalId,
     depositoId: resultado.depositoId,
+    pieOtros: resultado.pieOtros,
   }, {
     categoria: 'Factura',
     tipoId: '10',
@@ -104,6 +106,7 @@ test('prepara encabezado, tipo, proveedor y decisiones operativas del DTO válid
     actualizarStock: false,
     sucursalId: '',
     depositoId: '',
+    pieOtros: { iibb: 2546052.91, munic: 0 },
   })
   assert.equal(resultado.proveedorSeleccionado.id, 20)
 })
@@ -139,6 +142,11 @@ test('preserva conceptos y artículos repetidos como líneas independientes', ()
 
 test('admite periodoFiscal vacío sin autocompletarlo', () => {
   assert.equal(preparar(crearDto({ periodoFiscal: '' })).periodoFiscal, '')
+})
+
+test('precarga IIBB global y mantiene percepción municipal en cero', () => {
+  const resultado = preparar(crearDto())
+  assert.deepEqual(resultado.pieOtros, { iibb: 2546052.91, munic: 0 })
 })
 
 test('rechaza categoría inválida antes de producir valores aplicables', () => {

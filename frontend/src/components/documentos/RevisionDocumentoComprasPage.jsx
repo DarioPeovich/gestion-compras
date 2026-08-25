@@ -43,6 +43,11 @@ import {
   seleccionarAsociacion,
   TOTALES_DOCUMENTALES,
 } from './revisionDocumentoComprasState.js'
+import {
+  puedeContinuarIngresoDocumento,
+  revisionDocumentalPersistida,
+  rutaIngresoDocumentoCompras,
+} from './ingresoDocumentoComprasState.js'
 
 const valorVisible = (valor) => valor == null || valor === '' ? '—' : String(valor)
 const enteroPositivo = (valor) => Number.isSafeInteger(Number(valor)) && Number(valor) > 0
@@ -163,7 +168,7 @@ export default function RevisionDocumentoComprasPage() {
         estado: CONFIRMACION_REVISION_ESTADOS.INACTIVA,
         mensaje: '',
       })
-      setRevisionPersistida(false)
+      setRevisionPersistida(revisionDocumentalPersistida(resultado))
     } catch (error) {
       setErrorCarga(error?.message || 'No se pudo cargar la revisión del documento.')
     } finally {
@@ -417,6 +422,12 @@ export default function RevisionDocumentoComprasPage() {
     () => estado ? calcularProgresoRevision(estado, duplicado) : null,
     [duplicado, estado],
   )
+  const puedeContinuarIngreso = puedeContinuarIngresoDocumento({
+    documento,
+    revisionPersistida,
+    dirty,
+    progreso,
+  })
 
   const cancelar = () => {
     if (debeConfirmarSalida(dirty)) setCancelacionAbierta(true)
@@ -462,6 +473,14 @@ export default function RevisionDocumentoComprasPage() {
     } finally {
       liberarConfirmacion(confirmacionEnCursoRef)
     }
+  }
+
+  const continuar = () => {
+    if (puedeContinuarIngreso) {
+      navigate(rutaIngresoDocumentoCompras(documentoId))
+      return
+    }
+    void confirmarRevisionActual()
   }
 
   if (cargando) return <p className="py-16 text-center text-sm text-slate-600">Cargando revisión…</p>
@@ -976,9 +995,9 @@ export default function RevisionDocumentoComprasPage() {
               disabled={
                 !progreso.completa
                 || confirmacionRevision.estado === CONFIRMACION_REVISION_ESTADOS.GUARDANDO
-                || revisionPersistida
+                || (revisionPersistida && !puedeContinuarIngreso)
               }
-              onClick={() => void confirmarRevisionActual()}
+              onClick={continuar}
             >
               {confirmacionRevision.estado === CONFIRMACION_REVISION_ESTADOS.GUARDANDO
                 ? 'Guardando revisión...'

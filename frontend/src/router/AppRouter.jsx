@@ -7,6 +7,7 @@ import AdminPage from '../components/admin/AdminPage.jsx'
 import UsuariosEmpresaPage from '../components/usuarios/UsuariosEmpresaPage.jsx'
 import DocumentosComprasPage from '../components/documentos/DocumentosComprasPage.jsx'
 import RevisionDocumentoComprasPage from '../components/documentos/RevisionDocumentoComprasPage.jsx'
+import IngresoDocumentoComprasPage from '../components/documentos/IngresoDocumentoComprasPage.jsx'
 import ProveedoresList from '../components/proveedores/ProveedoresList.jsx'
 import ArticulosList from '../components/articulos/ArticulosList.jsx'
 import NuevoComprobante from '../components/comprobantes/NuevoComprobante.jsx'
@@ -396,6 +397,15 @@ export default function AppRouter() {
           element={
             <SESLayout>
               <RevisionDocumentoComprasPage />
+            </SESLayout>
+          }
+        />
+
+        <Route
+          path="/documentos-compras/:documentoId/ingresar"
+          element={
+            <SESLayout>
+              <IngresoDocumentoComprasPage />
             </SESLayout>
           }
         />

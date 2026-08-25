@@ -117,6 +117,31 @@ const clasificarTributo = (tributo) => {
   return null
 }
 
+const clasificarPercepcionGlobal = (tributo) => {
+  const texto = `${normalizarTexto(tributo.codigoObservado)} ${normalizarTexto(tributo.descripcionObservada)}`
+  if (/\bIIBB\b/.test(texto) || texto.includes('INGRESOS BRUTOS') || texto.includes('INGRESOS BURTOS')) {
+    return 'IIBB'
+  }
+  if (texto.includes('MUNICIP')) return 'MUNICIPAL'
+  return null
+}
+
+const resolverPercepcionesGlobales = (datos) => {
+  const acumular = (tributos) => tributos.reduce((resultado, tributo) => {
+    const clasificacion = clasificarPercepcionGlobal(tributo)
+    if (!clasificacion) return resultado
+    resultado[clasificacion] += numeroDecimal(tributo.importe, 'tributoGlobal.importe', { minimo: 0 })
+    return resultado
+  }, { IIBB: 0, MUNICIPAL: 0 })
+
+  const detalladas = acumular(datos.tributosGlobalesExtraidos)
+  const totales = acumular(datos.totalesExtraidos.tributosTotalesExtraidos)
+  return {
+    iibb: detalladas.IIBB || totales.IIBB,
+    munic: detalladas.MUNICIPAL || totales.MUNICIPAL,
+  }
+}
+
 const tributosUnitarios = ({ linea, cantidad, esCombustible, advertencias }) => {
   const reconocidos = { ICL: [], IDC: [], IMPUESTO_INTERNO: [] }
   for (const tributo of linea.extraido.tributosExtraidos) {
@@ -341,6 +366,7 @@ export const crearPrecargaComprobanteDesdeDocumento = ({
 
   const totales = datos.totalesExtraidos
   const totalManual = numeroDecimal(totales.total, 'totalesExtraidos.total', { minimo: 0 })
+  const pieOtros = resolverPercepcionesGlobales(datos)
   for (const [campo, codigo] of [['netoNoGravado', 'NETO_NO_GRAVADO_NO_REPRESENTADO'], ['exento', 'EXENTO_NO_REPRESENTADO']]) {
     if (totales[campo] != null && Number(totales[campo]) !== 0) advertencias.push({
       codigo,
@@ -372,6 +398,7 @@ export const crearPrecargaComprobanteDesdeDocumento = ({
       periodoFiscal: resolverPeriodo(datos, ahora, advertencias),
       modoIngreso: 'detallado',
       items,
+      pieOtros,
       totalManual,
       motivo: datos.encabezado.motivo ?? '',
       actualizarStock: false,

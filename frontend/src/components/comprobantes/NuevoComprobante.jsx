@@ -481,7 +481,7 @@ export default function NuevoComprobante({ onCancelar, datosIniciales = null }) 
         setPeriodoFiscal(precarga.periodoFiscal);
         setModoIngreso(precarga.modoIngreso);
         setItems(precarga.items);
-        setPieOtros({ ...PIE_OTROS_INICIAL });
+        setPieOtros({ ...PIE_OTROS_INICIAL, ...precarga.pieOtros });
         setTotalManual(precarga.totalManual);
         setMotivo(precarga.motivo);
         setActualizarStock(precarga.actualizarStock);
