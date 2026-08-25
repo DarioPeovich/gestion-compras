@@ -1,0 +1,191 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+import {
+  NuevoComprobantePrecargaError,
+  prepararDatosInicialesNuevoComprobante,
+} from '../src/components/comprobantes/nuevoComprobantePrecarga.js'
+
+const tiposTodos = [
+  { id: 10, descrip_abrev: 'FacCmp_A' },
+  { id: 20, descrip_abrev: 'NCCmp_A' },
+]
+const tiposIva = [{ ivaTiposID: 5, alicuota: 21 }]
+const categorias = {
+  Factura: { filtroTipo: (tipo) => tipo.descrip_abrev.startsWith('FacCmp_') },
+  'Nota de Crédito': { filtroTipo: (tipo) => tipo.descrip_abrev.startsWith('NCCmp_') },
+}
+
+const item = (uid, overrides = {}) => ({
+  _uid: uid,
+  hfsql_articulos_id: 6,
+  descripcion: 'ION Puma Diesel B10',
+  cantidad: 2,
+  precio_costo_original: 700,
+  precio_costo: 900,
+  actualizar_costo: false,
+  iva_tipo_id: '5',
+  alicuota_iva: 21,
+  es_combustible: true,
+  icl_unit: 10,
+  idc_unit: 5,
+  imp_interno_monto: 0,
+  importe_linea: 1800,
+  importe_iva: 378,
+  importe_icl: 20,
+  importe_idc: 10,
+  importe_imp_interno: 0,
+  ...overrides,
+})
+
+const crearDto = (overrides = {}) => ({
+  origen: 'IGNORADO_POR_EL_FORMULARIO',
+  documentoId: 'tambien-ignorado',
+  formulario: {
+    categoria: 'Factura',
+    tipoId: '10',
+    proveedorId: '20',
+    proveedorSeleccionado: { id: 20, razon_social: 'Trafigura Argentina S.A.' },
+    puntoVenta: '4',
+    nroComprobante: '12345',
+    fecha: '2026-08-20',
+    fechaVto: '2026-09-20',
+    periodoFiscal: '08/2026',
+    modoIngreso: 'detallado',
+    items: [item('linea-1')],
+    totalManual: 2208,
+    motivo: '',
+    actualizarStock: false,
+    sucursalId: '',
+    depositoId: '',
+    ...overrides,
+  },
+})
+
+const preparar = (datosIniciales) => prepararDatosInicialesNuevoComprobante({
+  datosIniciales,
+  categorias,
+  tiposTodos,
+  tiposIva,
+})
+
+test('null no produce una precarga ni altera defaults manuales', () => {
+  assert.equal(preparar(null), null)
+})
+
+test('prepara encabezado, tipo, proveedor y decisiones operativas del DTO válido', () => {
+  const resultado = preparar(crearDto())
+
+  assert.deepEqual({
+    categoria: resultado.categoria,
+    tipoId: resultado.tipoId,
+    proveedorId: resultado.proveedorId,
+    puntoVenta: resultado.puntoVenta,
+    nroComprobante: resultado.nroComprobante,
+    fecha: resultado.fecha,
+    fechaVto: resultado.fechaVto,
+    periodoFiscal: resultado.periodoFiscal,
+    modoIngreso: resultado.modoIngreso,
+    totalManual: resultado.totalManual,
+    actualizarStock: resultado.actualizarStock,
+    sucursalId: resultado.sucursalId,
+    depositoId: resultado.depositoId,
+  }, {
+    categoria: 'Factura',
+    tipoId: '10',
+    proveedorId: '20',
+    puntoVenta: '4',
+    nroComprobante: '12345',
+    fecha: '2026-08-20',
+    fechaVto: '2026-09-20',
+    periodoFiscal: '08/2026',
+    modoIngreso: 'detallado',
+    totalManual: 2208,
+    actualizarStock: false,
+    sucursalId: '',
+    depositoId: '',
+  })
+  assert.equal(resultado.proveedorSeleccionado.id, 20)
+})
+
+test('preserva identidad, importes, tributos, uid y actualizar_costo del item', () => {
+  const original = item('ses-6')
+  const resultado = preparar(crearDto({ items: [original] })).items[0]
+
+  assert.deepEqual(resultado, original)
+  assert.notEqual(resultado, original)
+  assert.equal(resultado.actualizar_costo, false)
+})
+
+test('preserva conceptos y artículos repetidos como líneas independientes', () => {
+  const resultado = preparar(crearDto({
+    items: [
+      item('repetido-1'),
+      item('repetido-2', { cantidad: 3, precio_costo: 850 }),
+      item('concepto', {
+        hfsql_articulos_id: -99,
+        descripcion: 'Flete',
+        es_combustible: false,
+        precio_costo_original: 0,
+      }),
+    ],
+  }))
+
+  assert.deepEqual(resultado.items.map((fila) => fila._uid), ['repetido-1', 'repetido-2', 'concepto'])
+  assert.deepEqual(resultado.items.map((fila) => fila.hfsql_articulos_id), [6, 6, -99])
+  assert.equal(resultado.items[1].cantidad, 3)
+  assert.equal(resultado.items[2].descripcion, 'Flete')
+})
+
+test('admite periodoFiscal vacío sin autocompletarlo', () => {
+  assert.equal(preparar(crearDto({ periodoFiscal: '' })).periodoFiscal, '')
+})
+
+test('rechaza categoría inválida antes de producir valores aplicables', () => {
+  assert.throws(
+    () => preparar(crearDto({ categoria: 'OCR' })),
+    (error) => error instanceof NuevoComprobantePrecargaError && error.codigo === 'CATEGORIA_INVALIDA',
+  )
+})
+
+test('rechaza tipo inexistente o ajeno a la categoría', () => {
+  assert.throws(() => preparar(crearDto({ tipoId: '999' })), (error) => error.codigo === 'TIPO_INVALIDO')
+  assert.throws(() => preparar(crearDto({ tipoId: '20' })), (error) => error.codigo === 'TIPO_INVALIDO')
+})
+
+test('rechaza proveedor inconsistente, UID repetido e item inválido', () => {
+  assert.throws(
+    () => preparar(crearDto({ proveedorSeleccionado: { id: 21 } })),
+    (error) => error.codigo === 'PROVEEDOR_INVALIDO',
+  )
+  assert.throws(
+    () => preparar(crearDto({ items: [item('igual'), item('igual')] })),
+    (error) => error.codigo === 'UID_REPETIDO',
+  )
+  assert.throws(
+    () => preparar(crearDto({ items: [item('invalido', { cantidad: 0 })] })),
+    (error) => error.codigo === 'ITEM_INVALIDO',
+  )
+})
+
+test('rechaza IVA ajeno al catálogo y total inválido', () => {
+  assert.throws(
+    () => preparar(crearDto({ items: [item('iva', { iva_tipo_id: '999' })] })),
+    (error) => error.codigo === 'IVA_INVALIDO',
+  )
+  assert.throws(() => preparar(crearDto({ totalManual: -1 })), (error) => error.codigo === 'TOTAL_INVALIDO')
+})
+
+test('no muta datos iniciales congelados', () => {
+  const dto = crearDto()
+  Object.freeze(dto.formulario.proveedorSeleccionado)
+  Object.freeze(dto.formulario.items[0])
+  Object.freeze(dto.formulario.items)
+  Object.freeze(dto.formulario)
+  Object.freeze(dto)
+
+  const resultado = preparar(dto)
+  assert.equal(resultado.items[0].descripcion, 'ION Puma Diesel B10')
+  assert.notEqual(resultado.items, dto.formulario.items)
+  assert.notEqual(resultado.proveedorSeleccionado, dto.formulario.proveedorSeleccionado)
+})

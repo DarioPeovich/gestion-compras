@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { NumericFormat } from "react-number-format";
 import { FileText } from "lucide-react";
 
@@ -13,6 +13,7 @@ import SESResumenSection from "./SESResumenSection.jsx";
 import SESConfirmDialog from "../ui/feedback/SESConfirmDialog.jsx";
 import useSESToast from "../ui/feedback/useSESToast";
 import apiClient from "../../services/apiClient.js";
+import { prepararDatosInicialesNuevoComprobante } from "./nuevoComprobantePrecarga.js";
 
 const CONFIG_CATEGORIAS = {
   Factura: {
@@ -282,8 +283,9 @@ const NumInput = ({
 );
 
 // =============================================================================
-export default function NuevoComprobante({ onCancelar }) {
+export default function NuevoComprobante({ onCancelar, datosIniciales = null }) {
   const { showToast } = useSESToast();
+  const precargaIntentadaRef = useRef(false);
 
   // ── Tipo / cabecera ──────────────────────────────────────────────────────────
   const [tiposTodos, setTiposTodos] = useState([]);
@@ -450,6 +452,51 @@ export default function NuevoComprobante({ onCancelar }) {
       .then((d) => setTiposIva(d.data || []))
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (
+      datosIniciales == null
+      || precargaIntentadaRef.current
+      || tiposTodos.length === 0
+      || tiposIva.length === 0
+    ) return;
+
+    precargaIntentadaRef.current = true;
+    try {
+      const precarga = prepararDatosInicialesNuevoComprobante({
+        datosIniciales,
+        categorias: CONFIG_CATEGORIAS,
+        tiposTodos,
+        tiposIva,
+      });
+      const aplicarPrecarga = () => {
+        setCategoria(precarga.categoria);
+        setTipoId(precarga.tipoId);
+        setProveedorId(precarga.proveedorId);
+        setProveedorSeleccionado(precarga.proveedorSeleccionado);
+        setPuntoVenta(precarga.puntoVenta);
+        setNroComprobante(precarga.nroComprobante);
+        setFecha(precarga.fecha);
+        setFechaVto(precarga.fechaVto);
+        setPeriodoFiscal(precarga.periodoFiscal);
+        setModoIngreso(precarga.modoIngreso);
+        setItems(precarga.items);
+        setPieOtros({ ...PIE_OTROS_INICIAL });
+        setTotalManual(precarga.totalManual);
+        setMotivo(precarga.motivo);
+        setActualizarStock(precarga.actualizarStock);
+        setSucursalId(precarga.sucursalId);
+        setDepositoId(precarga.depositoId);
+        setErrores({});
+      };
+      queueMicrotask(aplicarPrecarga);
+    } catch (error) {
+      showToast({
+        type: "error",
+        message: error.message || "No se pudieron aplicar los datos iniciales",
+      });
+    }
+  }, [datosIniciales, showToast, tiposIva, tiposTodos]);
 
   useEffect(() => {
     if ((!esRemito && !actualizarStock) || sucursales.length > 0) return;
