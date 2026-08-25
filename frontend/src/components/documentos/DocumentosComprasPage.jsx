@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Eye, FileText, Trash2, Upload } from 'lucide-react'
+import { Eye, FileText, LoaderCircle, Trash2, Upload } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
 import SESBadge from '../ui/feedback/SESBadge'
 import SESButton from '../ui/actions/SESButton'
 import SESConfirmDialog from '../ui/feedback/SESConfirmDialog'
@@ -8,6 +9,7 @@ import SESTable from '../ui/data/SESTable'
 import useSESToast from '../ui/feedback/useSESToast'
 import {
   eliminarDocumento,
+  extraerDocumento,
   listarPendientes,
   obtenerPdf,
   subirPdf,
@@ -19,6 +21,12 @@ import {
   formatearFecha,
   nombreDocumento,
 } from './documentosPresentacion'
+import {
+  ESTADO_EXTRACCION,
+  puedeRegistrarDocumento,
+  reservarExtraccion,
+  resolverEstadoExtraccion,
+} from './documentosExtraccionState'
 
 const mensajeSeguro = (error, predeterminado) => {
   if ([400, 404, 409].includes(error?.status) && error?.message) {
@@ -28,10 +36,12 @@ const mensajeSeguro = (error, predeterminado) => {
 }
 
 export default function DocumentosComprasPage() {
+  const navigate = useNavigate()
   const { showToast } = useSESToast()
   const inputArchivoRef = useRef(null)
   const blobUrlRef = useRef(null)
   const solicitudPdfRef = useRef(0)
+  const extraccionesEnCursoRef = useRef(new Set())
   const [documentos, setDocumentos] = useState([])
   const [cargando, setCargando] = useState(true)
   const [errorCarga, setErrorCarga] = useState('')
@@ -43,6 +53,7 @@ export default function DocumentosComprasPage() {
   const [errorPdf, setErrorPdf] = useState('')
   const [documentoEliminar, setDocumentoEliminar] = useState(null)
   const [eliminando, setEliminando] = useState(false)
+  const [estadoExtraccionPorId, setEstadoExtraccionPorId] = useState({})
 
   const cargarDocumentos = useCallback(async () => {
     setCargando(true)
@@ -119,15 +130,48 @@ export default function DocumentosComprasPage() {
     if (inputArchivoRef.current) inputArchivoRef.current.value = ''
   }
 
+  const procesarDocumento = useCallback(async (documentoId) => {
+    if (!reservarExtraccion(extraccionesEnCursoRef.current, documentoId)) return
+    setEstadoExtraccionPorId((actual) => ({
+      ...actual,
+      [documentoId]: ESTADO_EXTRACCION.EXTRAYENDO,
+    }))
+
+    try {
+      const resultado = await extraerDocumento(documentoId)
+      setDocumentos((actuales) => actuales.map((documento) => (
+        documento.id === documentoId
+          ? { ...documento, ...resultado.documento, tieneJson: true }
+          : documento
+      )))
+      setEstadoExtraccionPorId((actual) => {
+        const siguiente = { ...actual }
+        delete siguiente[documentoId]
+        return siguiente
+      })
+      showToast({ type: 'success', message: 'Datos extraídos correctamente.' })
+    } catch {
+      setEstadoExtraccionPorId((actual) => ({
+        ...actual,
+        [documentoId]: ESTADO_EXTRACCION.ERROR,
+      }))
+      showToast({ type: 'error', message: 'No se pudieron extraer los datos.' })
+    } finally {
+      extraccionesEnCursoRef.current.delete(documentoId)
+    }
+  }, [showToast])
+
   const confirmarSubida = async () => {
     if (!archivo || subiendo) return
 
     setSubiendo(true)
     try {
-      await subirPdf(archivo)
+      const documento = await subirPdf(archivo)
       cancelarArchivo()
       showToast({ type: 'success', message: 'Documento subido correctamente.' })
-      await cargarDocumentos()
+      setDocumentos((actuales) => [documento, ...actuales.filter(({ id }) => id !== documento.id)])
+      setSubiendo(false)
+      void procesarDocumento(documento.id)
     } catch (error) {
       showToast({
         type: 'error',
@@ -226,7 +270,18 @@ export default function DocumentosComprasPage() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200">
-            {documentos.map((documento) => (
+            {documentos.map((documento) => {
+              const estadoExtraccion = resolverEstadoExtraccion(
+                documento,
+                estadoExtraccionPorId[documento.id],
+              )
+              const extrayendo = estadoExtraccion === ESTADO_EXTRACCION.EXTRAYENDO
+              const listoParaRegistrar = puedeRegistrarDocumento(
+                documento,
+                estadoExtraccionPorId[documento.id],
+              )
+
+              return (
               <tr key={documento.id} className="text-sm text-slate-700">
                 <td className="px-4 py-3">
                   <p className="max-w-xs truncate font-medium text-slate-900">{nombreDocumento(documento)}</p>
@@ -235,9 +290,42 @@ export default function DocumentosComprasPage() {
                 <td className="whitespace-nowrap px-4 py-3">{formatearFecha(documento.createdAt)}</td>
                 <td className="px-4 py-3">{documento.pdfPageCount ?? '—'}</td>
                 <td className="px-4 py-3">{etiquetaOrigen(documento.origen)}</td>
-                <td className="px-4 py-3"><SESBadge variant="warning">Pendiente</SESBadge></td>
+                <td className="px-4 py-3">
+                  <div className="flex flex-col items-start gap-1">
+                    <SESBadge variant="warning">Pendiente</SESBadge>
+                    {extrayendo && (
+                      <span className="inline-flex items-center gap-1 text-xs text-blue-700">
+                        <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
+                        Procesando documento...
+                      </span>
+                    )}
+                    {estadoExtraccion === ESTADO_EXTRACCION.LISTO && (
+                      <span className="text-xs font-medium text-emerald-700">Listo para registrar</span>
+                    )}
+                    {estadoExtraccion === ESTADO_EXTRACCION.ERROR && (
+                      <span className="text-xs font-medium text-red-700">No se pudieron extraer los datos.</span>
+                    )}
+                  </div>
+                </td>
                 <td className="px-4 py-3">
                   <div className="flex justify-end gap-2">
+                    {listoParaRegistrar ? (
+                      <SESButton
+                        size="sm"
+                        onClick={() => navigate(`/documentos-compras/${documento.id}/revisar`)}
+                        disabled={cargandoPdf || eliminando}
+                      >
+                        Registrar en Compras
+                      </SESButton>
+                    ) : !extrayendo && (
+                      <SESButton
+                        size="sm"
+                        onClick={() => void procesarDocumento(documento.id)}
+                        disabled={cargandoPdf || eliminando}
+                      >
+                        {estadoExtraccion === ESTADO_EXTRACCION.ERROR ? 'Reintentar' : 'Procesar'}
+                      </SESButton>
+                    )}
                     <SESButton
                       variant="secondary"
                       size="sm"
@@ -251,7 +339,7 @@ export default function DocumentosComprasPage() {
                       variant="danger"
                       size="sm"
                       onClick={() => setDocumentoEliminar(documento)}
-                      disabled={eliminando}
+                      disabled={eliminando || extrayendo}
                     >
                       <Trash2 className="h-4 w-4" />
                       Eliminar
@@ -259,7 +347,8 @@ export default function DocumentosComprasPage() {
                   </div>
                 </td>
               </tr>
-            ))}
+              )
+            })}
           </tbody>
         </SESTable>
       )}

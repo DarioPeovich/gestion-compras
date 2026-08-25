@@ -60,6 +60,104 @@ export const obtenerDocumento = async (documentoId) => {
   return data.documento
 }
 
+export const obtenerRevision = async (documentoId) => {
+  const response = await apiClient(`/documentos-compras/${documentoId}/revision`)
+  const data = await leerJson(response, 'No se pudo cargar la revisión del documento.')
+
+  if (
+    data.ok !== true
+    || !data.documento || typeof data.documento !== 'object'
+    || !data.datos || typeof data.datos !== 'object'
+    || !data.sugerencias || typeof data.sugerencias !== 'object'
+  ) {
+    throw new DocumentosComprasServiceError(
+      'La respuesta de revisión no es válida.',
+      response.status,
+    )
+  }
+
+  return {
+    documento: data.documento,
+    datos: data.datos,
+    sugerencias: data.sugerencias,
+  }
+}
+
+export const obtenerCandidatos = async (documentoId, numeroLinea, proveedorId = null) => {
+  const query = proveedorId == null || proveedorId === ''
+    ? ''
+    : `?proveedorId=${encodeURIComponent(proveedorId)}`
+  const response = await apiClient(
+    `/documentos-compras/${documentoId}/lineas/${numeroLinea}/candidatos${query}`,
+  )
+  const data = await leerJson(response, 'No se pudieron cargar candidatos para la línea.')
+
+  if (!Array.isArray(data.candidatos)) {
+    throw new DocumentosComprasServiceError(
+      'La respuesta de candidatos no es válida.',
+      response.status,
+    )
+  }
+
+  return data.candidatos.slice(0, 5)
+}
+
+export const confirmarRevision = async (documentoId, payload) => {
+  const response = await apiClient(`/documentos-compras/${documentoId}/confirmar-revision`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  const data = await leerJson(response, 'No se pudo confirmar la revisión.')
+
+  if (
+    !data.documento || typeof data.documento !== 'object'
+    || data.documento.id !== documentoId
+    || data.documento.estado !== 'PENDIENTE'
+    || data.documento.listoParaRegistrar !== true
+    || typeof data.documento.updatedAt !== 'string'
+    || !data.datos || typeof data.datos !== 'object'
+  ) {
+    throw new DocumentosComprasServiceError(
+      'La respuesta de confirmación no es válida.',
+      response.status,
+    )
+  }
+
+  return {
+    documento: data.documento,
+    datos: data.datos,
+  }
+}
+
+export const verificarDuplicadoDocumento = async ({
+  proveedorId,
+  puntoVenta,
+  numeroComprobante,
+  comprobanteTipoId,
+}) => {
+  const query = new URLSearchParams({
+    proveedor_id: String(proveedorId),
+    punto_venta: String(puntoVenta),
+    numero_comprobante: String(numeroComprobante),
+    comprobante_tipo_id: String(comprobanteTipoId),
+  })
+  const response = await apiClient(`/comprobantes/verificar-duplicado?${query}`)
+  const data = await leerJson(response, 'No se pudo verificar si el comprobante ya existe.')
+
+  if (typeof data.duplicado !== 'boolean') {
+    throw new DocumentosComprasServiceError(
+      'La respuesta de verificación de duplicado no es válida.',
+      response.status,
+    )
+  }
+
+  return {
+    duplicado: data.duplicado,
+    comprobanteId: data.comprobante_id ?? null,
+  }
+}
+
 export const subirPdf = async (archivo) => {
   const formData = new FormData()
   formData.append('archivo', archivo)
@@ -78,6 +176,30 @@ export const subirPdf = async (archivo) => {
   }
 
   return data.documento
+}
+
+export const extraerDocumento = async (documentoId) => {
+  const response = await apiClient(`/documentos-compras/${documentoId}/extraer`, {
+    method: 'POST',
+  })
+  const data = await leerJson(response, 'No se pudieron extraer los datos.')
+
+  if (
+    !data.documento || typeof data.documento !== 'object'
+    || typeof data.reutilizado !== 'boolean'
+    || !data.datos || typeof data.datos !== 'object'
+  ) {
+    throw new DocumentosComprasServiceError(
+      'La respuesta de extracción no es válida.',
+      response.status,
+    )
+  }
+
+  return {
+    reutilizado: data.reutilizado,
+    documento: data.documento,
+    datos: data.datos,
+  }
 }
 
 export const eliminarDocumento = async (documentoId) => {

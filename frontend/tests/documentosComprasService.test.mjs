@@ -4,11 +4,16 @@ import test from 'node:test'
 import { suscribirSesionInvalida } from '../src/services/apiClient.js'
 import {
   DocumentosComprasServiceError,
+  confirmarRevision,
   eliminarDocumento,
+  extraerDocumento,
   listarPendientes,
+  obtenerCandidatos,
   obtenerDocumento,
   obtenerPdf,
+  obtenerRevision,
   subirPdf,
+  verificarDuplicadoDocumento,
 } from '../src/services/documentosComprasService.js'
 
 const DOCUMENTO = {
@@ -57,6 +62,162 @@ test('obtenerDocumento consulta el detalle por id', async () => {
   })
 })
 
+test('obtenerRevision carga documento, datos y sugerencias sin transformarlos', async () => {
+  const revision = {
+    documento: DOCUMENTO,
+    datos: { schemaVersion: 'compras_documento_v1', lineas: [] },
+    sugerencias: { tipo: null, proveedor: null, lineas: [] },
+  }
+  await conFetch(async (url, options) => {
+    assert.equal(url, `http://localhost:3000/api/documentos-compras/${DOCUMENTO.id}/revision`)
+    assert.equal(options.credentials, 'include')
+    return respuestaJson({ ok: true, ...revision })
+  }, async () => {
+    assert.deepEqual(await obtenerRevision(DOCUMENTO.id), revision)
+  })
+})
+
+test('obtenerCandidatos preserva la línea, admite proveedor draft y limita a cinco', async () => {
+  const candidatos = Array.from({ length: 7 }, (_, index) => ({ articuloId: index + 1 }))
+  const urls = []
+  await conFetch(async (url) => {
+    urls.push(url)
+    return respuestaJson({ ok: true, candidatos })
+  }, async () => {
+    assert.equal((await obtenerCandidatos(DOCUMENTO.id, 2)).length, 5)
+    assert.equal((await obtenerCandidatos(DOCUMENTO.id, 2, '7/8')).length, 5)
+  })
+  assert.deepEqual(urls, [
+    `http://localhost:3000/api/documentos-compras/${DOCUMENTO.id}/lineas/2/candidatos`,
+    `http://localhost:3000/api/documentos-compras/${DOCUMENTO.id}/lineas/2/candidatos?proveedorId=7%2F8`,
+  ])
+})
+
+test('obtenerRevision conserva el status y mensaje funcional del backend', async () => {
+  await conFetch(
+    async () => respuestaJson({ ok: false, error: 'El documento todavía no fue extraído.' }, 409),
+    async () => {
+      await assert.rejects(
+        obtenerRevision(DOCUMENTO.id),
+        (error) => error instanceof DocumentosComprasServiceError
+          && error.status === 409
+          && error.message === 'El documento todavía no fue extraído.',
+      )
+    },
+  )
+})
+
+test('confirmarRevision envía POST y exclusivamente el payload documental esperado', async () => {
+  const payload = {
+    updatedAt: '2026-08-24T10:00:00.000Z',
+    datos: { schemaVersion: 'compras_documento_v1', lineas: [] },
+    tipoConfirmado: { tipoId: 1, codigoSes: 'FacCmp_A' },
+    proveedorConfirmado: { proveedorId: 7 },
+    articulosConfirmados: [],
+  }
+  const documento = {
+    id: DOCUMENTO.id,
+    estado: 'PENDIENTE',
+    updatedAt: '2026-08-24T11:00:00.000Z',
+    proveedorId: 7,
+    listoParaRegistrar: true,
+  }
+
+  await conFetch(async (url, options) => {
+    assert.equal(url, `http://localhost:3000/api/documentos-compras/${DOCUMENTO.id}/confirmar-revision`)
+    assert.equal(options.method, 'POST')
+    assert.equal(options.credentials, 'include')
+    assert.equal(options.headers.get('Content-Type'), 'application/json')
+    assert.deepEqual(JSON.parse(options.body), payload)
+    assert.deepEqual(Object.keys(JSON.parse(options.body)).sort(), [
+      'articulosConfirmados',
+      'datos',
+      'proveedorConfirmado',
+      'tipoConfirmado',
+      'updatedAt',
+    ])
+    return respuestaJson({ ok: true, documento, datos: payload.datos })
+  }, async () => {
+    assert.deepEqual(await confirmarRevision(DOCUMENTO.id, payload), {
+      documento,
+      datos: payload.datos,
+    })
+  })
+})
+
+test('confirmarRevision conserva 409 funcional y normaliza contratos inválidos', async () => {
+  await conFetch(
+    async () => respuestaJson({
+      ok: false,
+      error: 'El documento fue modificado. Volvé a cargar la revisión.',
+    }, 409),
+    async () => assert.rejects(
+      confirmarRevision(DOCUMENTO.id, {}),
+      (error) => error instanceof DocumentosComprasServiceError
+        && error.status === 409
+        && error.message === 'El documento fue modificado. Volvé a cargar la revisión.',
+    ),
+  )
+
+  await conFetch(
+    async () => respuestaJson({ ok: true, documento: DOCUMENTO, datos: {} }),
+    async () => assert.rejects(
+      confirmarRevision(DOCUMENTO.id, {}),
+      (error) => error instanceof DocumentosComprasServiceError
+        && error.message === 'La respuesta de confirmación no es válida.',
+    ),
+  )
+})
+
+test('obtenerCandidatos rechaza una respuesta inválida conservando su status', async () => {
+  await conFetch(
+    async () => respuestaJson({ ok: true, candidatos: null }, 200),
+    async () => {
+      await assert.rejects(
+        obtenerCandidatos(DOCUMENTO.id, 1),
+        (error) => error instanceof DocumentosComprasServiceError
+          && error.status === 200
+          && error.message === 'La respuesta de candidatos no es válida.',
+      )
+    },
+  )
+})
+
+test('verificarDuplicadoDocumento reutiliza el contrato empresarial existente', async () => {
+  await conFetch(async (url, options) => {
+    assert.equal(
+      url,
+      'http://localhost:3000/api/comprobantes/verificar-duplicado?proveedor_id=20&punto_venta=1111&numero_comprobante=197635&comprobante_tipo_id=10',
+    )
+    assert.equal(options.credentials, 'include')
+    return respuestaJson({ ok: true, duplicado: true, comprobante_id: 77 })
+  }, async () => {
+    assert.deepEqual(await verificarDuplicadoDocumento({
+      proveedorId: 20,
+      puntoVenta: 1111,
+      numeroComprobante: 197635,
+      comprobanteTipoId: 10,
+    }), { duplicado: true, comprobanteId: 77 })
+  })
+})
+
+test('verificarDuplicadoDocumento rechaza un contrato inválido con status seguro', async () => {
+  await conFetch(
+    async () => respuestaJson({ ok: true, duplicado: 'no' }),
+    async () => assert.rejects(
+      verificarDuplicadoDocumento({
+        proveedorId: 20,
+        puntoVenta: 1,
+        numeroComprobante: 2,
+        comprobanteTipoId: 10,
+      }),
+      (error) => error instanceof DocumentosComprasServiceError
+        && error.status === 200
+        && error.message === 'La respuesta de verificación de duplicado no es válida.',
+    ),
+  )
+})
+
 test('subirPdf envía únicamente el archivo en FormData sin fijar Content-Type', async () => {
   const archivo = new Blob(['%PDF-1.4'], { type: 'application/pdf' })
 
@@ -74,6 +235,46 @@ test('subirPdf envía únicamente el archivo en FormData sin fijar Content-Type'
   }, async () => {
     assert.deepEqual(await subirPdf(archivo), DOCUMENTO)
   })
+})
+
+test('extraerDocumento usa POST con el id en la URL y sin body', async () => {
+  const extraccion = {
+    reutilizado: false,
+    documento: { id: DOCUMENTO.id, estado: 'PENDIENTE', tieneJson: true },
+    datos: { schemaVersion: 'compras_documento_v1', lineas: [] },
+  }
+
+  await conFetch(async (url, options) => {
+    assert.equal(url, `http://localhost:3000/api/documentos-compras/${DOCUMENTO.id}/extraer`)
+    assert.equal(options.method, 'POST')
+    assert.equal(options.credentials, 'include')
+    assert.equal(options.body, undefined)
+    return respuestaJson({ ok: true, ...extraccion })
+  }, async () => {
+    assert.deepEqual(await extraerDocumento(DOCUMENTO.id), extraccion)
+  })
+})
+
+test('extraerDocumento normaliza errores y rechaza contratos inválidos', async () => {
+  await conFetch(
+    async () => respuestaJson({ ok: false, error: 'No disponible' }, 409),
+    async () => assert.rejects(
+      extraerDocumento(DOCUMENTO.id),
+      (error) => error instanceof DocumentosComprasServiceError
+        && error.status === 409
+        && error.message === 'No disponible',
+    ),
+  )
+
+  await conFetch(
+    async () => respuestaJson({ ok: true, reutilizado: false, documento: DOCUMENTO, datos: null }),
+    async () => assert.rejects(
+      extraerDocumento(DOCUMENTO.id),
+      (error) => error instanceof DocumentosComprasServiceError
+        && error.status === 200
+        && error.message === 'La respuesta de extracción no es válida.',
+    ),
+  )
 })
 
 test('eliminarDocumento conserva DELETE y no envía body', async () => {
