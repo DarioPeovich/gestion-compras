@@ -479,6 +479,31 @@ test('frontera Prisma recibe neto Trafigura correcto antes de la escala históri
   assert.equal(detalle.importe_iva, '7740488.713650')
 })
 
+test('frontera Prisma recibe ajuste y derivados recalculados sin confiar en frontend', async () => {
+  const db = crearDb({ nombre: 'BD_A' })
+  const resultado = await ejecutarController(registrarComprobante, {
+    db,
+    body: bodyIntegrado({
+      actualizar_stock: false,
+      deposito_id: null,
+      items: [{
+        ...bodyIntegrado().items[0],
+        cantidad: 28727,
+        precio_costo: 1283.095,
+        ajuste_precision_neto: '-8.615000',
+        importe_linea: 999,
+        importe_iva: 999,
+        actualizar_costo: false,
+      }],
+    }),
+  })
+  const detalle = db.eventos.find(([evento]) => evento === 'crearDetalle')[1].data[0]
+  assert.equal(resultado.res.statusCode, 201)
+  assert.equal(detalle.ajuste_precision_neto, '-8.615000')
+  assert.equal(detalle.importe_linea, '36859461.450000')
+  assert.equal(detalle.importe_iva, '7740486.904500')
+})
+
 test('POST no definitivo confirma por GET con la misma URL y operacionID', async () => {
   const db = crearDb({ nombre: 'BD_A' })
   let operacionId
@@ -681,16 +706,16 @@ test('aislamiento PostgreSQL real revierte cabecera, detalle y movimiento CC', a
           estado_integracion: 'NO_REQUIERE',
         },
       })
-      await tx.compras_comprobantes_detalle.create({
-        data: {
-          comprobante_id: comprobante.id,
-          hfsql_articulos_id: 1,
-          articulo_descrip: 'TRANSITORIO',
-          cantidad: 1,
-          precio_costo: 10,
-          importe_linea: 10,
-        },
-      })
+      await tx.$executeRaw`
+        INSERT INTO compras_comprobantes_detalle (
+          comprobante_id,
+          hfsql_articulos_id,
+          articulo_descrip,
+          cantidad,
+          precio_costo,
+          importe_linea
+        ) VALUES (${comprobante.id}, 1, 'TRANSITORIO', 1, 10, 10)
+      `
       await tx.compras_cc_movimientos.create({
         data: {
           proveedor_id: proveedor.id,

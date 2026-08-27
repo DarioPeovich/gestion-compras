@@ -7,6 +7,10 @@ const migrationUrl = new URL(
   '../prisma/migrations/20260827000000_precision_economica_compras_6_decimales/migration.sql',
   import.meta.url,
 )
+const ajusteMigrationUrl = new URL(
+  '../prisma/migrations/20260827001000_ajuste_precision_neto_comprobantes/migration.sql',
+  import.meta.url,
+)
 
 const obtenerModelo = (schema, nombre) => {
   const coincidencia = schema.match(new RegExp(`model ${nombre} \\{([\\s\\S]*?)\\n\\}`))
@@ -58,7 +62,7 @@ test('schema conserva seis decimales y capacidad entera en los 17 campos económ
   }
 
   assert.equal(cantidadCampos, 17)
-  assert.doesNotMatch(schema, /ajuste_precision_neto|neto_proveedor|neto_documental|diferencia_redondeo/)
+  assert.doesNotMatch(schema, /neto_proveedor|neto_documental|diferencia_redondeo/)
 })
 
 test('migración amplía exclusivamente los 17 tipos sin operaciones destructivas', async () => {
@@ -69,4 +73,24 @@ test('migración amplía exclusivamente los 17 tipos sin operaciones destructiva
   assert.equal(alteraciones.filter(([, , , escala]) => escala === '6').length, 17)
   assert.doesNotMatch(sql, /\b(?:DROP|DELETE|TRUNCATE|UPDATE|INSERT|CREATE)\b/i)
   assert.doesNotMatch(sql, /ajuste_precision_neto|neto_proveedor|neto_documental|diferencia_redondeo/)
+})
+
+test('ajuste de precisión neto es Decimal obligatorio con default cero y migración incremental segura', async () => {
+  const [schema, sql] = await Promise.all([
+    readFile(schemaUrl, 'utf8'),
+    readFile(ajusteMigrationUrl, 'utf8'),
+  ])
+  const detalle = obtenerModelo(schema, 'compras_comprobantes_detalle')
+
+  assert.match(
+    detalle,
+    /^\s*ajuste_precision_neto\s+Decimal\s+@default\(0\)\s+@db\.Decimal\(18, 6\)/m,
+  )
+  assert.equal((sql.match(/ADD COLUMN/g) ?? []).length, 1)
+  assert.match(
+    sql,
+    /ADD COLUMN "ajuste_precision_neto" DECIMAL\(18,6\) NOT NULL DEFAULT 0;/,
+  )
+  assert.doesNotMatch(sql, /\b(?:DROP|DELETE|TRUNCATE|UPDATE|INSERT|CREATE)\b/i)
+  assert.doesNotMatch(sql, /neto_proveedor|neto_documental|diferencia_redondeo/)
 })

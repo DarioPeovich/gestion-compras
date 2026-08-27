@@ -7,6 +7,7 @@ import {
   absDecimal,
   agruparIvaDecimal,
   calcularImpuestoInterno,
+  calcularImporteLineaAjustado,
   calcularIva,
   calcularLineaComprobanteDecimal,
   calcularNetoLinea,
@@ -87,6 +88,67 @@ test('calcula neto Trafigura exactamente', () => {
   }), '36859470.065000')
 })
 
+test('aplica ajuste de precisión al neto antes de calcular IVA', () => {
+  assert.equal(calcularImporteLineaAjustado({
+    netoCalculado: '36859470.065000',
+    ajustePrecisionNeto: '-8.615000',
+  }), '36859461.450000')
+
+  const linea = calcularLineaComprobanteDecimal({
+    cantidad: '28727.000000',
+    precio_costo: '1283.095000',
+    ajuste_precision_neto: '-8.615000',
+    alicuota_iva: '21',
+    es_combustible: false,
+  })
+  assert.equal(linea.ajuste_precision_neto, '-8.615000')
+  assert.equal(linea.importe_linea, '36859461.450000')
+  assert.equal(linea.importe_iva, '7740486.904500')
+})
+
+test('admite ajuste positivo y normaliza ausencia, null y ceros al mismo resultado', () => {
+  const base = {
+    cantidad: '2',
+    precio_costo: '10',
+    alicuota_iva: '21',
+    es_combustible: false,
+  }
+  const positivo = calcularLineaComprobanteDecimal({
+    ...base,
+    ajuste_precision_neto: '0.125',
+  })
+  assert.equal(positivo.importe_linea, '20.125000')
+  assert.equal(positivo.importe_iva, '4.226250')
+
+  const variantes = [undefined, null, 0, '0', '0.000000']
+    .map((ajuste) => calcularLineaComprobanteDecimal({
+      ...base,
+      ajuste_precision_neto: ajuste,
+    }))
+  for (const resultado of variantes) {
+    assert.equal(resultado.ajuste_precision_neto, '0.000000')
+    assert.equal(resultado.importe_linea, '20.000000')
+    assert.equal(resultado.importe_iva, '4.200000')
+  }
+})
+
+test('ajuste cambia neto e IVA pero no ICL, IDC ni impuesto interno combustible', () => {
+  const linea = calcularLineaComprobanteDecimal({
+    cantidad: '2',
+    precio_costo: '100',
+    ajuste_precision_neto: '-0.5',
+    alicuota_iva: '21',
+    es_combustible: true,
+    icl_unit: '3.1',
+    idc_unit: '0.5',
+  })
+  assert.equal(linea.importe_linea, '199.500000')
+  assert.equal(linea.importe_iva, '41.895000')
+  assert.equal(linea.importe_icl, '6.200000')
+  assert.equal(linea.importe_idc, '1.000000')
+  assert.equal(linea.importe_imp_interno, '7.200000')
+})
+
 test('calcula IVA Trafigura sin redondear previamente la base', () => {
   assert.equal(calcularIva({
     base: '36859461.450000',
@@ -129,6 +191,7 @@ test('calcula una línea completa combustible con strings canónicos', () => {
   }), {
     cantidad: '2.000000',
     precio_costo: '100.125000',
+    ajuste_precision_neto: '0.000000',
     importe_linea: '200.250000',
     importe_iva: '42.052500',
     importe_icl: '6.200000',

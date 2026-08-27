@@ -48,6 +48,7 @@ test('recalcula línea, IVA, subtotal y total ignorando derivados recibidos', ()
     ...item(),
     cantidad: '2.000000',
     precio_costo: '10.000000',
+    ajuste_precision_neto: '0.000000',
     alicuota_iva: '21.000000',
     importe_linea: '20.000000',
     importe_iva: '4.200000',
@@ -177,6 +178,39 @@ test('caso Trafigura conserva neto interno de seis decimales', () => {
   })
   assert.equal(resultado.itemsCalculados[0].importe_linea, '36859470.065000')
   assert.equal(resultado.itemsCalculados[0].importe_iva, '7740488.713650')
+})
+
+test('caso Trafigura aplica ajuste negativo a neto, IVA, subtotal y total', () => {
+  const resultado = calcular({
+    items: [item({
+      cantidad: 28727,
+      precio_costo: 1283.095,
+      ajuste_precision_neto: '-8.615000',
+      alicuota_iva: 21,
+    })],
+  })
+  assert.equal(resultado.itemsCalculados[0].ajuste_precision_neto, '-8.615000')
+  assert.equal(resultado.itemsCalculados[0].importe_linea, '36859461.450000')
+  assert.equal(resultado.itemsCalculados[0].importe_iva, '7740486.904500')
+  assert.equal(resultado.subtotal, '36859461.450000')
+  assert.equal(resultado.total, '44599948.354500')
+})
+
+test('IVA agrupado y total usan netos ajustados sin sumar el ajuste dos veces', () => {
+  const resultado = calcular({
+    items: [
+      item({ cantidad: 2, precio_costo: 10, ajuste_precision_neto: '0.125' }),
+      item({ hfsql_articulos_id: 11, cantidad: 1, precio_costo: 5 }),
+    ],
+  })
+  assert.equal(resultado.subtotal, '25.125000')
+  assert.deepEqual(resultado.ivaDetalle, [{
+    iva_tipo_id: '1',
+    alicuota: '21.000000',
+    base_imponible: '25.125000',
+    importe_iva: '5.276250',
+  }])
+  assert.equal(resultado.total, '30.401250')
 })
 
 test('rechaza payload económico inválido con error funcional 400', () => {

@@ -80,6 +80,11 @@ const calcularItem = (item, indice) => {
     calculados = calcularLineaComprobanteDecimal({
       cantidad: normalizarEconomico(item.cantidad, `${prefijo}.cantidad`),
       precio_costo: normalizarEconomico(item.precio_costo, `${prefijo}.precio_costo`),
+      ajuste_precision_neto: normalizarEconomico(
+        item.ajuste_precision_neto,
+        `${prefijo}.ajuste_precision_neto`,
+        '0',
+      ),
       alicuota_iva: normalizarEconomico(item.alicuota_iva, `${prefijo}.alicuota_iva`, '0'),
       es_combustible: esCombustible,
       icl_unit: iclUnit,

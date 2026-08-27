@@ -364,6 +364,7 @@ export const registrarComprobante = async (req, res, next) => {
             // Frontera temporal: Prisma acepta strings y la DB aplica aún sus escalas históricas.
             cantidad:            i.cantidad,
             precio_costo:        i.precio_costo,
+            ajuste_precision_neto: i.ajuste_precision_neto,
             importe_linea:       i.importe_linea,
             alicuota_iva:        i.alicuota_iva,
             importe_iva:         i.importe_iva,

@@ -87,6 +87,11 @@ export const calcularNetoLinea = ({ cantidad, precioUnitario }) => multiplicarDe
   decimalDesde(precioUnitario, 'precioUnitario'),
 )
 
+export const calcularImporteLineaAjustado = ({
+  netoCalculado,
+  ajustePrecisionNeto = '0',
+}) => sumarDecimal(netoCalculado, ajustePrecisionNeto ?? '0')
+
 export const calcularIva = ({ base, alicuota }) => decimalAString6(
   decimalDesde(base, 'base')
     .times(decimalDesde(alicuota, 'alicuota'))
@@ -113,6 +118,7 @@ export const calcularImpuestoInterno = ({
 export const calcularLineaComprobanteDecimal = ({
   cantidad,
   precio_costo,
+  ajuste_precision_neto = '0',
   alicuota_iva,
   es_combustible,
   icl_unit = '0',
@@ -121,9 +127,17 @@ export const calcularLineaComprobanteDecimal = ({
 }) => {
   const cantidadCanonica = decimalAString6(decimalDesde(cantidad, 'cantidad'))
   const precioCanonico = decimalAString6(decimalDesde(precio_costo, 'precio_costo'))
-  const importeLinea = calcularNetoLinea({
+  const netoCalculado = calcularNetoLinea({
     cantidad: cantidadCanonica,
     precioUnitario: precioCanonico,
+  })
+  const ajusteCanonico = decimalAString6(decimalDesde(
+    ajuste_precision_neto ?? '0',
+    'ajuste_precision_neto',
+  ))
+  const importeLinea = calcularImporteLineaAjustado({
+    netoCalculado,
+    ajustePrecisionNeto: ajusteCanonico,
   })
   const importeIcl = es_combustible === true
     ? calcularTributoUnitario({ cantidad: cantidadCanonica, importeUnitario: icl_unit })
@@ -135,6 +149,7 @@ export const calcularLineaComprobanteDecimal = ({
   return {
     cantidad: cantidadCanonica,
     precio_costo: precioCanonico,
+    ajuste_precision_neto: ajusteCanonico,
     importe_linea: importeLinea,
     importe_iva: calcularIva({ base: importeLinea, alicuota: alicuota_iva }),
     importe_icl: importeIcl,
