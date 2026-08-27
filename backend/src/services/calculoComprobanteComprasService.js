@@ -1,0 +1,191 @@
+import {
+  agruparIvaDecimal,
+  calcularLineaComprobanteDecimal,
+  calcularTotalComprobanteDecimal,
+  compararDecimal,
+  decimalAString6,
+  decimalDesde,
+  sumarDecimal,
+  sumarNetosLineas,
+  sumarTotalesTributos,
+} from '../utils/decimalCompras.js'
+
+const TRIBUTO_IVA_DEFAULT = 1
+const TRIBUTO_IIBB = 5
+const TRIBUTO_MUNICIPAL = 7
+
+export class CalculoComprobanteComprasError extends Error {
+  constructor(message) {
+    super(message)
+    this.name = 'CalculoComprobanteComprasError'
+    this.status = 400
+  }
+}
+
+const normalizarEconomico = (valor, campo, valorDefault) => {
+  const efectivo = valor === null || valor === undefined ? valorDefault : valor
+  if (efectivo === undefined) throw new CalculoComprobanteComprasError(`${campo} es obligatorio`)
+  try {
+    return decimalAString6(decimalDesde(efectivo, campo))
+  } catch {
+    throw new CalculoComprobanteComprasError(`${campo} debe ser un decimal válido`)
+  }
+}
+
+const exigirNoNegativo = (valor, campo) => {
+  if (compararDecimal(valor, '0') < 0) {
+    throw new CalculoComprobanteComprasError(`${campo} no puede ser negativo`)
+  }
+  return valor
+}
+
+const calcularItem = (item, indice) => {
+  const prefijo = `items[${indice}]`
+  const esConcepto = String(item.hfsql_articulos_id) === '-99'
+  const esCombustible = !esConcepto && item.es_combustible === true
+  if (!esConcepto && typeof item.es_combustible !== 'boolean') {
+    throw new CalculoComprobanteComprasError(
+      'es_combustible debe ser booleano para todos los artículos vinculados',
+    )
+  }
+  if (!esConcepto && !esCombustible) {
+    const iclInformado = normalizarEconomico(item.icl_unit, `${prefijo}.icl_unit`, '0')
+    const idcInformado = normalizarEconomico(item.idc_unit, `${prefijo}.idc_unit`, '0')
+    if (compararDecimal(iclInformado, '0') !== 0 || compararDecimal(idcInformado, '0') !== 0) {
+      throw new CalculoComprobanteComprasError(
+        'Un artículo no combustible no puede informar ICL ni IDC',
+      )
+    }
+  }
+
+  const iclUnit = exigirNoNegativo(
+    normalizarEconomico(esCombustible ? item.icl_unit : '0', `${prefijo}.icl_unit`, '0'),
+    `${prefijo}.icl_unit`,
+  )
+  const idcUnit = exigirNoNegativo(
+    normalizarEconomico(esCombustible ? item.idc_unit : '0', `${prefijo}.idc_unit`, '0'),
+    `${prefijo}.idc_unit`,
+  )
+  const impInternoMonto = exigirNoNegativo(
+    normalizarEconomico(
+      esCombustible || esConcepto ? '0' : item.imp_interno_monto,
+      `${prefijo}.imp_interno_monto`,
+      '0',
+    ),
+    `${prefijo}.imp_interno_monto`,
+  )
+
+  let calculados
+  try {
+    calculados = calcularLineaComprobanteDecimal({
+      cantidad: normalizarEconomico(item.cantidad, `${prefijo}.cantidad`),
+      precio_costo: normalizarEconomico(item.precio_costo, `${prefijo}.precio_costo`),
+      alicuota_iva: normalizarEconomico(item.alicuota_iva, `${prefijo}.alicuota_iva`, '0'),
+      es_combustible: esCombustible,
+      icl_unit: iclUnit,
+      idc_unit: idcUnit,
+      imp_interno_monto: impInternoMonto,
+    })
+  } catch (error) {
+    if (error instanceof CalculoComprobanteComprasError) throw error
+    throw new CalculoComprobanteComprasError(`${prefijo} contiene valores económicos inválidos`)
+  }
+
+  return {
+    ...item,
+    ...calculados,
+    iva_tipo_id: item.iva_tipo_id ?? TRIBUTO_IVA_DEFAULT,
+    alicuota_iva: normalizarEconomico(item.alicuota_iva, `${prefijo}.alicuota_iva`, '0'),
+    es_combustible: esCombustible,
+    icl_unit: iclUnit,
+    idc_unit: idcUnit,
+    imp_interno_monto: impInternoMonto,
+  }
+}
+
+const normalizarIvaManual = (filas) => filas
+  .map((fila, indice) => ({
+    iva_tipo_id: fila.iva_tipo_id ?? TRIBUTO_IVA_DEFAULT,
+    alicuota: normalizarEconomico(fila.alicuota, `iva_detalle_manual[${indice}].alicuota`, '0'),
+    base_imponible: normalizarEconomico(fila.base_imponible, `iva_detalle_manual[${indice}].base_imponible`, '0'),
+    importe_iva: normalizarEconomico(fila.importe_iva, `iva_detalle_manual[${indice}].importe_iva`, '0'),
+  }))
+  .filter((fila) => compararDecimal(fila.importe_iva, '0') > 0)
+
+const normalizarPercepciones = (percepciones) => percepciones.map((percepcion, indice) => ({
+  ...percepcion,
+  importe: exigirNoNegativo(
+    normalizarEconomico(percepcion.importe, `percepciones[${indice}].importe`, '0'),
+    `percepciones[${indice}].importe`,
+  ),
+}))
+
+export const calcularComprobanteCompras = ({
+  items = [],
+  percepciones = [],
+  ivaDetalleManual = [],
+  pieOtros = {},
+  subtotalInformado,
+  totalInformado,
+}) => {
+  const itemsCalculados = items.map(calcularItem)
+  const esDetallado = itemsCalculados.length > 0
+  const percepcionesCalculadas = normalizarPercepciones(percepciones)
+  const subtotal = esDetallado
+    ? sumarNetosLineas(itemsCalculados)
+    : normalizarEconomico(subtotalInformado, 'subtotal', '0')
+  const ivaDetalle = esDetallado
+    ? agruparIvaDecimal(itemsCalculados
+      .filter((item) => compararDecimal(item.importe_iva, '0') !== 0)
+      .map((item) => ({
+        iva_tipo_id: item.iva_tipo_id,
+        alicuota: item.alicuota_iva,
+        importe_linea: item.importe_linea,
+        importe_iva: item.importe_iva,
+      })))
+    : normalizarIvaManual(ivaDetalleManual)
+  const totalIva = sumarDecimal(...ivaDetalle.map((fila) => fila.importe_iva))
+  const totalesTributos = esDetallado
+    ? sumarTotalesTributos(itemsCalculados)
+    : {
+        importe_icl: normalizarEconomico(pieOtros.icl, 'pie_otros.icl', '0'),
+        importe_idc: normalizarEconomico(pieOtros.idc, 'pie_otros.idc', '0'),
+        importe_imp_interno: normalizarEconomico(pieOtros.imp_interno, 'pie_otros.imp_interno', '0'),
+      }
+  const percepcionIibb = sumarDecimal(...percepcionesCalculadas
+    .filter((percepcion) => Number(percepcion.tributo_id) === TRIBUTO_IIBB)
+    .map((percepcion) => percepcion.importe))
+  const percepcionMunicipal = sumarDecimal(...percepcionesCalculadas
+    .filter((percepcion) => Number(percepcion.tributo_id) === TRIBUTO_MUNICIPAL)
+    .map((percepcion) => percepcion.importe))
+  const otrasPercepciones = sumarDecimal(...percepcionesCalculadas
+    .filter((percepcion) => ![TRIBUTO_IIBB, TRIBUTO_MUNICIPAL].includes(Number(percepcion.tributo_id)))
+    .map((percepcion) => percepcion.importe))
+  const hayComponentesCalculables = esDetallado
+    || ivaDetalle.length > 0
+    || percepcionesCalculadas.length > 0
+    || compararDecimal(totalesTributos.importe_imp_interno, '0') !== 0
+  const totalBase = calcularTotalComprobanteDecimal({
+    subtotal,
+    iva: totalIva,
+    impuestoInterno: totalesTributos.importe_imp_interno,
+    percepcionIibb,
+    percepcionMunicipal,
+  })
+  const total = hayComponentesCalculables
+    ? sumarDecimal(totalBase, otrasPercepciones)
+    : normalizarEconomico(totalInformado, 'total', subtotal)
+
+  return {
+    itemsCalculados,
+    ivaDetalle,
+    percepcionesCalculadas,
+    subtotal,
+    totalIva,
+    ...totalesTributos,
+    percepcionIibb,
+    percepcionMunicipal,
+    totalPercepciones: sumarDecimal(percepcionIibb, percepcionMunicipal, otrasPercepciones),
+    total,
+  }
+}

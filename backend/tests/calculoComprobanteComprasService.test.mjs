@@ -1,0 +1,213 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+import {
+  CalculoComprobanteComprasError,
+  calcularComprobanteCompras,
+} from '../src/services/calculoComprobanteComprasService.js'
+
+const item = (cambios = {}) => ({
+  hfsql_articulos_id: 10,
+  cantidad: 2,
+  precio_costo: 10,
+  alicuota_iva: 21,
+  iva_tipo_id: 1,
+  es_combustible: false,
+  icl_unit: 0,
+  idc_unit: 0,
+  imp_interno_monto: 0,
+  importe_linea: 999,
+  importe_iva: 999,
+  importe_icl: 999,
+  importe_idc: 999,
+  importe_imp_interno: 999,
+  ...cambios,
+})
+
+const calcular = (cambios = {}) => calcularComprobanteCompras({
+  items: [item()],
+  percepciones: [],
+  ivaDetalleManual: [],
+  pieOtros: {},
+  subtotalInformado: 999,
+  totalInformado: 999,
+  ...cambios,
+})
+
+const deepFreeze = (valor) => {
+  if (valor && typeof valor === 'object' && !Object.isFrozen(valor)) {
+    Object.freeze(valor)
+    Object.values(valor).forEach(deepFreeze)
+  }
+  return valor
+}
+
+test('recalcula línea, IVA, subtotal y total ignorando derivados recibidos', () => {
+  const resultado = calcular()
+  assert.deepEqual(resultado.itemsCalculados[0], {
+    ...item(),
+    cantidad: '2.000000',
+    precio_costo: '10.000000',
+    alicuota_iva: '21.000000',
+    importe_linea: '20.000000',
+    importe_iva: '4.200000',
+    importe_icl: '0.000000',
+    importe_idc: '0.000000',
+    importe_imp_interno: '0.000000',
+    icl_unit: '0.000000',
+    idc_unit: '0.000000',
+    imp_interno_monto: '0.000000',
+  })
+  assert.equal(resultado.subtotal, '20.000000')
+  assert.equal(resultado.totalIva, '4.200000')
+  assert.equal(resultado.total, '24.200000')
+})
+
+test('agrupa varias líneas por tipo y alícuota y separa otra alícuota', () => {
+  const resultado = calcular({
+    items: [
+      item({ cantidad: 1, precio_costo: 100, alicuota_iva: 21, iva_tipo_id: 1 }),
+      item({ hfsql_articulos_id: 11, cantidad: 2, precio_costo: 50, alicuota_iva: '21.00', iva_tipo_id: 1 }),
+      item({ hfsql_articulos_id: 12, cantidad: 1, precio_costo: 80, alicuota_iva: 10.5, iva_tipo_id: 2 }),
+    ],
+  })
+  assert.deepEqual(resultado.ivaDetalle, [
+    { iva_tipo_id: '1', alicuota: '21.000000', base_imponible: '200.000000', importe_iva: '42.000000' },
+    { iva_tipo_id: '2', alicuota: '10.500000', base_imponible: '80.000000', importe_iva: '8.400000' },
+  ])
+  assert.equal(resultado.subtotal, '280.000000')
+  assert.equal(resultado.total, '330.400000')
+})
+
+test('combustible recalcula ICL, IDC e impuesto interno sin doble suma en total', () => {
+  const resultado = calcular({
+    items: [item({
+      cantidad: '2.5',
+      precio_costo: '100',
+      es_combustible: true,
+      icl_unit: '3.1',
+      idc_unit: '0.5',
+      imp_interno_monto: 999,
+    })],
+  })
+  assert.equal(resultado.importe_icl, '7.750000')
+  assert.equal(resultado.importe_idc, '1.250000')
+  assert.equal(resultado.importe_imp_interno, '9.000000')
+  assert.equal(resultado.total, '311.500000')
+})
+
+test('no combustible calcula impuesto interno unitario', () => {
+  const resultado = calcular({
+    items: [item({ cantidad: '3.5', precio_costo: '10', imp_interno_monto: '2.25' })],
+  })
+  assert.equal(resultado.itemsCalculados[0].importe_imp_interno, '7.875000')
+  assert.equal(resultado.total, '50.225000')
+})
+
+test('concepto usa cantidad, precio e IVA pero fuerza tributos de combustible a cero', () => {
+  const resultado = calcular({
+    items: [item({
+      hfsql_articulos_id: -99,
+      cantidad: 1,
+      precio_costo: 50,
+      es_combustible: true,
+      icl_unit: 100,
+      idc_unit: 100,
+      imp_interno_monto: 100,
+    })],
+  })
+  assert.equal(resultado.itemsCalculados[0].importe_linea, '50.000000')
+  assert.equal(resultado.itemsCalculados[0].importe_iva, '10.500000')
+  assert.equal(resultado.itemsCalculados[0].importe_imp_interno, '0.000000')
+})
+
+test('preserva líneas repetidas como cálculos independientes', () => {
+  const resultado = calcular({
+    items: [
+      item({ cantidad: 1, precio_costo: 10, actualizar_costo: true }),
+      item({ cantidad: 3, precio_costo: 20, actualizar_costo: false }),
+    ],
+  })
+  assert.equal(resultado.itemsCalculados.length, 2)
+  assert.deepEqual(resultado.itemsCalculados.map((linea) => linea.importe_linea), [
+    '10.000000',
+    '60.000000',
+  ])
+  assert.deepEqual(resultado.itemsCalculados.map((linea) => linea.actualizar_costo), [true, false])
+})
+
+test('normaliza IIBB, municipal y otras percepciones globales', () => {
+  const resultado = calcular({
+    percepciones: [
+      { tributo_id: 5, importe: '3.1' },
+      { tributo_id: 7, importe: '0.2' },
+      { tributo_id: 99, importe: '0.1' },
+    ],
+  })
+  assert.equal(resultado.percepcionIibb, '3.100000')
+  assert.equal(resultado.percepcionMunicipal, '0.200000')
+  assert.equal(resultado.totalPercepciones, '3.400000')
+  assert.equal(resultado.total, '27.600000')
+})
+
+test('conserva cero y modo sin detalle mantiene total informado no derivable', () => {
+  const resultado = calcular({
+    items: [],
+    subtotalInformado: 0,
+    totalInformado: '100.000000',
+  })
+  assert.equal(resultado.subtotal, '0.000000')
+  assert.equal(resultado.total, '100.000000')
+})
+
+test('modo manual calcula componentes cuando existen filas IVA y pie', () => {
+  const resultado = calcular({
+    items: [],
+    subtotalInformado: 100,
+    totalInformado: 999,
+    ivaDetalleManual: [{ iva_tipo_id: 1, alicuota: 21, base_imponible: 100, importe_iva: 21 }],
+    pieOtros: { imp_interno: 5 },
+  })
+  assert.equal(resultado.total, '126.000000')
+})
+
+test('caso Trafigura conserva neto interno de seis decimales', () => {
+  const resultado = calcular({
+    items: [item({ cantidad: 28727, precio_costo: 1283.095, alicuota_iva: 21 })],
+  })
+  assert.equal(resultado.itemsCalculados[0].importe_linea, '36859470.065000')
+  assert.equal(resultado.itemsCalculados[0].importe_iva, '7740488.713650')
+})
+
+test('rechaza payload económico inválido con error funcional 400', () => {
+  assert.throws(
+    () => calcular({ items: [item({ cantidad: '1.234,56' })] }),
+    (error) => error instanceof CalculoComprobanteComprasError && error.status === 400,
+  )
+  assert.throws(
+    () => calcular({ items: [item({ es_combustible: false, icl_unit: 1 })] }),
+    /no combustible/,
+  )
+})
+
+test('service no muta inputs congelados', () => {
+  const entrada = deepFreeze({
+    items: [item()],
+    percepciones: [{ tributo_id: 5, importe: '1.2' }],
+    ivaDetalleManual: [],
+    pieOtros: {},
+    subtotalInformado: 999,
+    totalInformado: 999,
+  })
+  const copia = structuredClone(entrada)
+  calcularComprobanteCompras(entrada)
+  assert.deepEqual(entrada, copia)
+})
+
+test('admite valores negativos matemáticos cuando no contradicen tributos', () => {
+  const resultado = calcular({
+    items: [item({ cantidad: -2, precio_costo: 10, alicuota_iva: 21 })],
+  })
+  assert.equal(resultado.subtotal, '-20.000000')
+  assert.equal(resultado.total, '-24.200000')
+})

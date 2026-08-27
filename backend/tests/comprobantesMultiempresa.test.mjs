@@ -407,6 +407,78 @@ test('Empresa B alinea Prisma B, proveedor B, operacionID B y WinDev B', async (
   )
 })
 
+test('backend recalcula derivados económicos y conserva respuesta HTTP numérica', async () => {
+  const db = crearDb({ nombre: 'BD_A' })
+  const resultado = await ejecutarController(registrarComprobante, {
+    db,
+    windevApiUrl: URL_A,
+    body: bodyIntegrado({
+      actualizar_stock: false,
+      deposito_id: null,
+      total: 999,
+      subtotal: 999,
+      items: [{
+        ...bodyIntegrado().items[0],
+        importe_linea: 999,
+        importe_iva: 999,
+        importe_icl: 999,
+        importe_idc: 999,
+        importe_imp_interno: 999,
+        actualizar_costo: false,
+      }],
+    }),
+  })
+
+  assert.equal(resultado.res.statusCode, 201)
+  assert.equal(resultado.res.body.comprobante.total, 24.2)
+  assert.equal(typeof resultado.res.body.comprobante.total, 'number')
+  const cabecera = db.eventos.find(([evento]) => evento === 'crearCabecera')[1]
+  const detalle = db.eventos.find(([evento]) => evento === 'crearDetalle')[1].data[0]
+  const iva = db.eventos.find(([evento]) => evento === 'crearIva')[1].data[0]
+  assert.equal(cabecera.subtotal, '20.000000')
+  assert.equal(cabecera.total, '24.200000')
+  assert.equal(cabecera.saldo, '24.200000')
+  assert.equal(detalle.importe_linea, '20.000000')
+  assert.equal(detalle.importe_iva, '4.200000')
+  assert.equal(detalle.importe_icl, '0.000000')
+  assert.equal(iva.base_imponible, '20.000000')
+  assert.equal(iva.importe_iva, '4.200000')
+})
+
+test('payload económico inválido devuelve 400 sin filtrar detalle técnico', async () => {
+  const db = crearDb({ nombre: 'BD_A' })
+  const resultado = await ejecutarController(registrarComprobante, {
+    db,
+    body: bodyIntegrado({
+      items: [{ ...bodyIntegrado().items[0], cantidad: '1.234,56' }],
+    }),
+  })
+  assert.equal(resultado.res.statusCode, 400)
+  assert.match(resultado.res.body.error, /decimal válido|valores económicos inválidos/)
+  assert.equal(resultado.error, undefined)
+})
+
+test('frontera Prisma recibe neto Trafigura correcto antes de la escala histórica', async () => {
+  const db = crearDb({ nombre: 'BD_A' })
+  const resultado = await ejecutarController(registrarComprobante, {
+    db,
+    body: bodyIntegrado({
+      actualizar_stock: false,
+      deposito_id: null,
+      items: [{
+        ...bodyIntegrado().items[0],
+        cantidad: 28727,
+        precio_costo: 1283.095,
+        actualizar_costo: false,
+      }],
+    }),
+  })
+  const detalle = db.eventos.find(([evento]) => evento === 'crearDetalle')[1].data[0]
+  assert.equal(resultado.res.statusCode, 201)
+  assert.equal(detalle.importe_linea, '36859470.065000')
+  assert.equal(detalle.importe_iva, '7740488.713650')
+})
+
 test('POST no definitivo confirma por GET con la misma URL y operacionID', async () => {
   const db = crearDb({ nombre: 'BD_A' })
   let operacionId

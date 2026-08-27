@@ -9,6 +9,11 @@ import {
   obtenerSiguienteNumeracionInterna,
   validarDatosNotaInterna,
 } from '../services/numeracionInternaService.js'
+import {
+  CalculoComprobanteComprasError,
+  calcularComprobanteCompras,
+} from '../services/calculoComprobanteComprasService.js'
+import { compararDecimal, restarDecimal, sumarDecimal } from '../utils/decimalCompras.js'
 
 // IDs en tributosSubTabla.fic de HFSQL
 const TRIBUTO_IVA         = 1
@@ -261,71 +266,15 @@ export const registrarComprobante = async (req, res, next) => {
         error: 'deposito_id es obligatorio y debe ser un entero positivo cuando se actualiza stock',
       })
     }
-    const itemsNormalizados = []
-    for (const item of items) {
-      const esManual = Number(item.hfsql_articulos_id) === -99
-      if (!esManual && typeof item.es_combustible !== 'boolean') {
-        return res.status(400).json({
-          ok: false,
-          error: 'es_combustible debe ser booleano para todos los artículos vinculados',
-        })
-      }
-
-      const cantidad = Number(item.cantidad)
-      const esCombustible = item.es_combustible === true
-      const iclInformado = Number(item.icl_unit || 0)
-      const idcInformado = Number(item.idc_unit || 0)
-      const impInternoInformado = Number(item.imp_interno_monto || 0)
-      if (
-        !Number.isFinite(iclInformado) || iclInformado < 0 ||
-        !Number.isFinite(idcInformado) || idcInformado < 0 ||
-        !Number.isFinite(impInternoInformado) || impInternoInformado < 0
-      ) {
-        return res.status(400).json({
-          ok: false,
-          error: 'ICL, IDC e Impuesto Interno deben ser valores numéricos no negativos',
-        })
-      }
-      if (!esCombustible && (iclInformado !== 0 || idcInformado !== 0)) {
-        return res.status(400).json({
-          ok: false,
-          error: 'Un artículo no combustible no puede informar ICL ni IDC',
-        })
-      }
-
-      const iclUnit = esCombustible ? iclInformado : 0
-      const idcUnit = esCombustible ? idcInformado : 0
-      const impInternoUnit = esCombustible ? 0 : impInternoInformado
-      const importeIcl = Math.round(iclUnit * cantidad * 1000) / 1000
-      const importeIdc = Math.round(idcUnit * cantidad * 1000) / 1000
-      const importeImpInterno = Math.round(
-        (esCombustible ? iclUnit + idcUnit : impInternoUnit) * cantidad * 1000
-      ) / 1000
-      const importesCoherentes = [
-        ['importe_icl', importeIcl],
-        ['importe_idc', importeIdc],
-        ['importe_imp_interno', importeImpInterno],
-      ].every(([campo, esperado]) =>
-        Math.abs(Number(item[campo] || 0) - esperado) <= 0.001
-      )
-      if (!importesCoherentes) {
-        return res.status(400).json({
-          ok: false,
-          error: 'Los importes de ICL, IDC o Impuesto Interno son inconsistentes',
-        })
-      }
-
-      itemsNormalizados.push({
-        ...item,
-        es_combustible: esCombustible,
-        icl_unit: iclUnit,
-        idc_unit: idcUnit,
-        imp_interno_monto: impInternoUnit,
-        importe_icl: importeIcl,
-        importe_idc: importeIdc,
-        importe_imp_interno: importeImpInterno,
-      })
-    }
+    const calculo = calcularComprobanteCompras({
+      items,
+      percepciones,
+      ivaDetalleManual: iva_detalle_manual,
+      pieOtros: pie_otros,
+      subtotalInformado: subtotal,
+      totalInformado: total,
+    })
+    const itemsNormalizados = calculo.itemsCalculados
 
     const itemsReales = itemsNormalizados.filter(i => Number(i.hfsql_articulos_id) !== -99)
     const hayIntegracionWinDev = itemsReales.length > 0 && (
@@ -365,57 +314,12 @@ export const registrarComprobante = async (req, res, next) => {
       }
     }
 
-    // ── Subtotal desde líneas o desde body ───────────────────────────────
-    const subtotalCalc = itemsNormalizados.length > 0
-      ? itemsNormalizados.reduce((s, i) => s + Number(i.importe_linea || 0), 0)
-      : Number(subtotal) || 0
-
-    // ── IVA agrupado: desde iva_detalle_manual (simplificado/ajuste) o desde items
-    let ivaFilasParaGrabar = []
-    if (iva_detalle_manual && iva_detalle_manual.length > 0) {
-      ivaFilasParaGrabar = iva_detalle_manual
-        .filter(f => Number(f.importe_iva || 0) > 0)
-        .map(f => ({
-          iva_tipo_id:    Number(f.iva_tipo_id) || TRIBUTO_IVA,
-          alicuota:       Number(f.alicuota),
-          base_imponible: Number(f.base_imponible),
-          importe_iva:    Number(f.importe_iva),
-        }))
-    } else {
-      // Calcular desde items (modo detallado)
-      const map = {}
-      for (const i of itemsNormalizados) {
-        const alicuota  = Number(i.alicuota_iva  || 0)
-        const ivaTipoId = Number(i.iva_tipo_id   || TRIBUTO_IVA)
-        const iva       = Number(i.importe_iva   || 0)
-        if (iva > 0) {
-          const key = `${ivaTipoId}|${alicuota}`
-          if (!map[key]) map[key] = { iva_tipo_id: ivaTipoId, alicuota, base_imponible: 0, importe_iva: 0 }
-          map[key].base_imponible += Number(i.importe_linea || 0)
-          map[key].importe_iva    += iva
-        }
-      }
-      ivaFilasParaGrabar = Object.values(map)
-    }
-
-    // ── Totales de tributos: desde pie_otros (simplificado) o desde items (detallado)
-    const totalIVA    = ivaFilasParaGrabar.reduce((s, f) => s + f.importe_iva, 0)
-    const esIngresoDetallado = modo_ingreso === 'detallado'
-    const totalICL = esIngresoDetallado
-      ? itemsNormalizados.reduce((s, i) => s + Number(i.importe_icl || 0), 0)
-      : Number(pie_otros?.icl || 0)
-    const totalIDC = esIngresoDetallado
-      ? itemsNormalizados.reduce((s, i) => s + Number(i.importe_idc || 0), 0)
-      : Number(pie_otros?.idc || 0)
-    const totalImpInt = esIngresoDetallado
-      ? itemsNormalizados.reduce((s, i) => s + Number(i.importe_imp_interno || 0), 0)
-      : Number(pie_otros?.imp_interno || 0)
-
-    // Percepciones manuales
-    const totalPercepciones = percepciones.reduce((s, p) => s + Number(p.importe || 0), 0)
-
-    const totalCalc = Number(total) ||
-      subtotalCalc + totalIVA + totalImpInt + totalPercepciones
+    const subtotalCalc = calculo.subtotal
+    const ivaFilasParaGrabar = calculo.ivaDetalle
+    const totalICL = calculo.importe_icl
+    const totalIDC = calculo.importe_idc
+    const totalImpInt = calculo.importe_imp_interno
+    const totalCalc = calculo.total
 
     // ── Transacción principal ─────────────────────────────────────────────
     const resultado = await db.$transaction(async (tx) => {
@@ -457,14 +361,15 @@ export const registrarComprobante = async (req, res, next) => {
             hfsql_articulos_id:  Number(i.hfsql_articulos_id),
             articulo_codigo:     i.articulo_codigo || null,
             articulo_descrip:    String(i.articulo_descrip),
-            cantidad:            Number(i.cantidad),
-            precio_costo:        Number(i.precio_costo),
-            importe_linea:       Number(i.importe_linea) || Number(i.cantidad) * Number(i.precio_costo),
-            alicuota_iva:        Number(i.alicuota_iva        || 0),
-            importe_iva:         Number(i.importe_iva         || 0),
-            importe_icl:         Number(i.importe_icl         || 0),
-            importe_idc:         Number(i.importe_idc         || 0),
-            importe_imp_interno: Number(i.importe_imp_interno || 0),
+            // Frontera temporal: Prisma acepta strings y la DB aplica aún sus escalas históricas.
+            cantidad:            i.cantidad,
+            precio_costo:        i.precio_costo,
+            importe_linea:       i.importe_linea,
+            alicuota_iva:        i.alicuota_iva,
+            importe_iva:         i.importe_iva,
+            importe_icl:         i.importe_icl,
+            importe_idc:         i.importe_idc,
+            importe_imp_interno: i.importe_imp_interno,
           }))
         })
       }
@@ -487,10 +392,10 @@ export const registrarComprobante = async (req, res, next) => {
         { tributo_id: TRIBUTO_ICL,         importe: totalICL    },
         { tributo_id: TRIBUTO_IDC,         importe: totalIDC    },
         { tributo_id: TRIBUTO_IMP_INTERNO, importe: totalImpInt },
-        ...percepciones
-          .filter(p => Number(p.importe || 0) > 0)
-          .map(p => ({ tributo_id: Number(p.tributo_id), importe: Number(p.importe) })),
-      ].filter(r => r.importe > 0)
+        ...calculo.percepcionesCalculadas
+          .filter(p => compararDecimal(p.importe, '0') > 0)
+          .map(p => ({ tributo_id: Number(p.tributo_id), importe: p.importe })),
+      ].filter(r => compararDecimal(r.importe, '0') > 0)
 
       if (tributoRows.length > 0) {
         await tx.compras_comprobantes_tributos_detalle.createMany({
@@ -519,10 +424,10 @@ export const registrarComprobante = async (req, res, next) => {
           where:   { proveedor_id: Number(proveedor_id) },
           orderBy: { id: 'desc' },
         })
-        const saldoAnterior = Number(ultimoMov?.saldo_acumulado || 0)
-        const debito        = factor === 1  ? totalCalc : 0
-        const credito       = factor === -1 ? totalCalc : 0
-        const saldoNuevo    = saldoAnterior + debito - credito
+        const saldoAnterior = ultimoMov?.saldo_acumulado?.toString?.() ?? '0'
+        const debito = factor === 1 ? totalCalc : '0.000000'
+        const credito = factor === -1 ? totalCalc : '0.000000'
+        const saldoNuevo = restarDecimal(sumarDecimal(saldoAnterior, debito), credito)
 
         await tx.compras_cc_movimientos.create({
           data: {
@@ -622,8 +527,8 @@ export const registrarComprobante = async (req, res, next) => {
     const comprobanteRespuesta = {
       id: resultado.comprobante.id,
       comprobante_tipo: tipo.descrip_abrev,
-      total: totalCalc,
-      saldo: totalCalc,
+      total: Number(totalCalc),
+      saldo: Number(totalCalc),
       estado: 'CONFIRMADO',
     }
     const datosRespuestaNotaInterna = esNotaInterna
@@ -657,6 +562,13 @@ export const registrarComprobante = async (req, res, next) => {
     })
 
   } catch (error) {
+    if (error instanceof CalculoComprobanteComprasError) {
+      return res.status(error.status).json({
+        ok: false,
+        error: error.message,
+      })
+    }
+
     if (error instanceof ValidacionNotaInternaError) {
       return res.status(error.statusCode).json({
         ok: false,
