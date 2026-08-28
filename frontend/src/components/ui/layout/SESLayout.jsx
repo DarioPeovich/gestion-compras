@@ -14,8 +14,8 @@ import {
 import { cn } from "@/lib/utils";
 
 const menuPrincipal = [
-  { label: "Nuevo comprobante", to: "/comprobantes", icon: FileText },
-  { label: "Comprobantes", to: "/comprobantes", icon: FileText },
+  { label: "Nuevo comprobante", to: "/comprobantes/nuevo", icon: FileText, end: true },
+  { label: "Comprobantes", to: "/comprobantes", icon: FileText, end: true },
   { label: "Documentos de Compras", to: "/documentos-compras", icon: FileText },
   { label: "Órdenes de compra", to: "/ordenes-compra", icon: ShoppingCart },
   { label: "Recepciones", to: "/recepciones", icon: Package },
@@ -56,6 +56,7 @@ export default function SESLayout({ children }) {
               <NavLink
                 key={item.label}
                 to={item.to}
+                end={item.end}
                 className={({ isActive }) =>
                   cn(
                     "flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium transition",

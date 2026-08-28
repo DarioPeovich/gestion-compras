@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Eye, FileText, LoaderCircle, Trash2, Upload } from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
+import { ArrowLeft, Eye, FileText, LoaderCircle, Trash2, Upload } from 'lucide-react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import SESBadge from '../ui/feedback/SESBadge'
 import SESButton from '../ui/actions/SESButton'
 import SESConfirmDialog from '../ui/feedback/SESConfirmDialog'
@@ -27,6 +27,10 @@ import {
   reservarExtraccion,
   resolverEstadoExtraccion,
 } from './documentosExtraccionState'
+import {
+  vieneDeNuevoComprobante,
+  volverANuevoComprobante,
+} from './documentosComprasNavegacion'
 
 const mensajeSeguro = (error, predeterminado) => {
   if ([400, 404, 409].includes(error?.status) && error?.message) {
@@ -37,6 +41,8 @@ const mensajeSeguro = (error, predeterminado) => {
 
 export default function DocumentosComprasPage() {
   const navigate = useNavigate()
+  const location = useLocation()
+  const mostrarVolverANuevoComprobante = vieneDeNuevoComprobante(location.state)
   const { showToast } = useSESToast()
   const inputArchivoRef = useRef(null)
   const blobUrlRef = useRef(null)
@@ -208,6 +214,12 @@ export default function DocumentosComprasPage() {
       icon={FileText}
       actions={(
         <>
+          {mostrarVolverANuevoComprobante && (
+            <SESButton variant="secondary" onClick={() => volverANuevoComprobante(navigate)}>
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              Volver a Nuevo comprobante
+            </SESButton>
+          )}
           <input
             ref={inputArchivoRef}
             className="hidden"

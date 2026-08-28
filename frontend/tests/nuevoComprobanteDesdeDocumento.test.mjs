@@ -75,6 +75,24 @@ test('sólo el contenedor manual conecta la ruta documental', async () => {
     'utf8',
   )
 
-  assert.match(router, /onDesdeDocumento=\{\(\) => navigate\('\/documentos-compras'\)\}/)
+  assert.match(router, /onDesdeDocumento=\{\(\) => navigate\('\/documentos-compras', \{[\s\S]*state: \{ origen: ORIGEN_NUEVO_COMPROBANTE \}/)
   assert.doesNotMatch(ingreso, /onDesdeDocumento=/)
+})
+
+test('la ruta directa reutiliza las verificaciones y cancelar vuelve al listado', async () => {
+  const router = await readFile(
+    new URL('../src/router/AppRouter.jsx', import.meta.url),
+    'utf8',
+  )
+  const layout = await readFile(
+    new URL('../src/components/ui/layout/SESLayout.jsx', import.meta.url),
+    'utf8',
+  )
+
+  assert.match(router, /useEffect\(\(\) => \{[\s\S]*window\.setTimeout\(verificarPendientes, 0\)[\s\S]*window\.clearTimeout\(verificacionId\)/)
+  assert.match(router, /path="\/comprobantes\/nuevo"[\s\S]*<ComprobantesPage iniciarAlta/)
+  assert.match(router, /onCancelar=\{\(\) => iniciarAlta \? navigate\('\/comprobantes'\) : setModo\('lista'\)\}/)
+  assert.match(layout, /label: "Nuevo comprobante", to: "\/comprobantes\/nuevo"[\s\S]*end: true/)
+  assert.match(layout, /label: "Comprobantes", to: "\/comprobantes"[\s\S]*end: true/)
+  assert.match(layout, /end=\{item\.end\}/)
 })

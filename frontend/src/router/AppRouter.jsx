@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { BrowserRouter, Routes, Route, NavLink, Navigate, useNavigate } from 'react-router-dom'
 import SESLayout from "@/components/ui/layout/SESLayout.jsx";
 
@@ -15,6 +15,7 @@ import UIDesign from '../components/ui/UIDesign.jsx'
 import SESConfirmDialog from '../components/ui/feedback/SESConfirmDialog.jsx'
 import { ESTADOS_AUTH, useAuth } from '../context/AuthContext.jsx'
 import apiClient from '../services/apiClient.js'
+import { ORIGEN_NUEVO_COMPROBANTE } from '../components/documentos/documentosComprasNavegacion.js'
 import {
   MOTIVOS_INDISPONIBILIDAD,
   verificarDisponibilidadCompras,
@@ -128,7 +129,7 @@ function Layout({ children }) {
   )
 }
 
-function ComprobantesPage() {
+function ComprobantesPage({ iniciarAlta = false }) {
 
   const navigate = useNavigate()
   const [modo, setModo] = useState('lista')
@@ -137,7 +138,7 @@ function ComprobantesPage() {
   const [avisoDisponibilidad, setAvisoDisponibilidad] = useState(null)
   const [avisoGestionVentas, setAvisoGestionVentas] = useState(null)
 
-  const verificarPendientes = async () => {
+  const verificarPendientes = useCallback(async () => {
     setVerificandoPendientes(true)
     setAvisoPendientes(null)
     setAvisoDisponibilidad(null)
@@ -183,7 +184,13 @@ function ComprobantesPage() {
     } finally {
       setVerificandoPendientes(false)
     }
-  }
+  }, [])
+
+  useEffect(() => {
+    if (!iniciarAlta) return undefined
+    const verificacionId = window.setTimeout(verificarPendientes, 0)
+    return () => window.clearTimeout(verificacionId)
+  }, [iniciarAlta, verificarPendientes])
 
   const detallePendientes = avisoPendientes?.length
     ? avisoPendientes.map((pendiente) =>
@@ -216,8 +223,10 @@ function ComprobantesPage() {
   if (modo === 'nuevo') {
     return (
       <NuevoComprobante
-        onCancelar={() => setModo('lista')}
-        onDesdeDocumento={() => navigate('/documentos-compras')}
+        onCancelar={() => iniciarAlta ? navigate('/comprobantes') : setModo('lista')}
+        onDesdeDocumento={() => navigate('/documentos-compras', {
+          state: { origen: ORIGEN_NUEVO_COMPROBANTE },
+        })}
       />
     )
   }
@@ -386,6 +395,15 @@ export default function AppRouter() {
                   </SESLayout>
                 )
               : <Navigate to="/" replace />
+          }
+        />
+
+        <Route
+          path="/comprobantes/nuevo"
+          element={
+            <SESLayout>
+              <ComprobantesPage iniciarAlta />
+            </SESLayout>
           }
         />
 
