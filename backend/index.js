@@ -13,22 +13,15 @@ import authRouter from './src/routes/auth.routes.js'
 import adminRouter from './src/routes/admin.routes.js'
 import usuariosEmpresaRouter from './src/routes/usuariosEmpresa.routes.js'
 import documentosComprasRouter from './src/routes/documentosCompras.routes.js'
+import { crearCorsOptions } from './src/config/corsConfig.js'
 import { desconectarPrismasEmpresa } from './src/config/prismaEmpresaManager.js'
 
 import { errorHandler } from './src/middleware/errorHandler.js'
 
 const app = express()
 const PORT = process.env.PORT || 3000
-const FRONTEND_ORIGIN = process.env.SES_FRONTEND_ORIGIN?.trim()
 
-if (!FRONTEND_ORIGIN) {
-  throw new Error('SES_FRONTEND_ORIGIN no está configurada')
-}
-
-app.use(cors({
-  origin: FRONTEND_ORIGIN,
-  credentials: true,
-}))
+app.use(cors(crearCorsOptions()))
 app.use(express.json())
 
 // Rutas

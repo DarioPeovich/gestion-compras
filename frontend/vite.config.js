@@ -4,6 +4,10 @@ import tailwindcss from '@tailwindcss/vite'
 import path from 'node:path'
 
 export default defineConfig({
+  server: {
+    host: true,
+  },
+
   plugins: [
     react(),
     tailwindcss(),
