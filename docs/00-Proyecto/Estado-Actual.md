@@ -2,7 +2,7 @@
 
 Versión vigente: **Compras v1.1.0**
 
-Última actualización: **21/08/2026**
+Última actualización: **28/08/2026**
 
 ## Punto de corte y etapa vigente
 
@@ -10,8 +10,8 @@ Versión vigente: **Compras v1.1.0**
 Compras V1
     ✅ cerrado
 
-Foco funcional de producto
-    Infraestructura Documental / Importación Inteligente
+Flujo documental de Compras
+    ✅ OCR → revisión/matching → comprobante → stock → documento PROCESADO
 
 Infraestructura de identidad y empresa
     ✅ autenticación backend/frontend, sesiones, contextoEmpresa y Prisma dinámico
@@ -28,16 +28,13 @@ Infraestructura backend multiempresa
 Infraestructura GroupWare
     ✅ preparada
 
-Próximo bloque arquitectónico
-    ⚪ Repositorio Documental
-
 Próximo foco
-    diseño del Repositorio Documental
+    ⚪ cierre administrativo y deudas evolutivas priorizadas en Roadmap
 ```
 
 La primera versión productiva de `NuevoComprobante.jsx` y la consolidación estructural de Compras V1 están cerradas. Las mejoras incrementales registradas no reabren esa etapa.
 
-La infraestructura de identidad no constituye un módulo prioritario independiente: apareció durante el diseño del portal y la captura móvil del futuro Repositorio Documental.
+El circuito documental de Compras está implementado y validado de extremo a extremo. La captura móvil, la reserva previa del documento por operador y la Alta Inteligente de Artículos permanecen como evoluciones separadas.
 
 ## Backend
 
@@ -47,7 +44,7 @@ Estado aproximado: **80 %**
 
 - Sincronización automática e incremental de Proveedores con caché operativa PostgreSQL
 - Consultas empresariales de Artículos contra WinDev como fuente maestra
-- `compras_articulos_cache` reservada principalmente para futura Importación Inteligente/OCR, fuera de las búsquedas operativas actuales
+- `compras_articulos_cache` utilizada como catálogo auxiliar del matching documental, fuera de las búsquedas operativas actuales
 - Tipos de comprobantes
 - Facturas
 - Notas de Crédito
@@ -70,6 +67,11 @@ Estado aproximado: **80 %**
 - Baseline empresarial `20260817000000_baseline_compras` validado y adopción formal de Prisma Migrate en `compras_dev`
 - Migración `20260819000000_formularios_generales` aplicada en `compras_dev`
 - FORM Administrativo para las series generales de `NDInt_Cmp` y `NCInt_Cmp`
+- Modelo, almacenamiento local, runtime y API de Documentos de Compras
+- Extracción con OpenAI Responses API y Structured Outputs mediante `compras_documento_v1`
+- Resolución, revisión, matching y aprendizaje de equivalencias de artículos
+- Cierre transaccional opcional de `documento_id` durante `POST /api/comprobantes/registrar`
+- Motor económico decimal a seis decimales con `decimal.js` y `ROUND_HALF_UP`
 
 ### Pendiente
 
@@ -77,7 +79,6 @@ Estado aproximado: **80 %**
 - Recepciones
 - Cuenta Corriente
 - Pagos
-- Infraestructura Documental / Importación Inteligente
 - Libro IVA Compras
 - Recuperación y cambio o reset administrativo de contraseñas
 - Permisos granulares por módulo y acción
@@ -86,6 +87,8 @@ Estado aproximado: **80 %**
 - Integración de `idExternal`, actualmente ausente de `ses_usuarios` y de los contratos administrativos
 - Provisioning de nuevas bases empresariales
 - Automatización de despliegue de migraciones sobre múltiples bases empresariales
+- Reserva o toma lógica de documentos por operador antes de confirmar, con expiración y liberación
+- Escalabilidad del matching fuzzy para catálogos grandes (`pg_trgm`, índices o estrategia equivalente a evaluar)
 
 ### Estado de Prisma Migrate para bases empresariales
 
@@ -131,6 +134,10 @@ Estado: **Consolidación del frontend v1 finalizada**
 - Identidad real de empresa y usuario, y cierre de sesión, integrados en `SESTopBar`
 - Panel global independiente para CRUD de empresas y usuarios por `ADMIN_SES`
 - Panel empresarial `Configuración → Usuarios` para administrar usuarios de la propia empresa por `ADMIN_EMPRESA`
+- Bandeja de Documentos de Compras, subida de PDF, extracción y estados operativos
+- Revisión/matching con resolución de tipo, proveedor, duplicado y artículos
+- Precarga documental desacoplada mediante `datosIniciales` y `documentoId` opcional
+- Salida post-registro separada mediante `onRegistrado`, con regreso a bandeja para 201/202
 
 ### Selección y sincronización de proveedores
 
@@ -244,6 +251,12 @@ El frontend de Remitos está finalizado para su alcance actual:
 
 La asociación con Facturas u Órdenes de Compra y la reversa o compensación de stock no forman parte de este cierre.
 
+### Cuenta Corriente
+
+El alta de comprobantes que corresponde afectar cuenta corriente ya crea `compras_cc_movimientos` dentro de la transacción local. El módulo completo de consulta/reporte, aplicaciones y pagos continúa pendiente. La tabla conserva físicamente `saldo_acumulado` y el alta vigente lo calcula a partir del último movimiento; no fue eliminado.
+
+La decisión funcional para la evolución es que el saldo general del proveedor se reconstruya desde débitos y créditos y no dependa de `saldo_acumulado` como fuente de verdad. Resolver esa deuda, incluida concurrencia y orden de movimientos, pertenece al futuro módulo de Cuenta Corriente.
+
 ### Total Factura
 
 En modo detallado, `sumaCalculada` utiliza `subtotalNeto` e IVA directo de los ítems. En modo simplificado utiliza la base y el IVA de las filas manuales. Esto reduce la dependencia de estado derivado potencialmente desactualizado.
@@ -283,45 +296,38 @@ Para Facturas y Notas de Crédito, Total Factura es obligatorio, debe ser positi
 - Reversa o anulación de stock en WinDev.
 - Reintentos o compensación de operaciones con resultado incierto.
 - Órdenes de Compra, Recepciones, Cuenta Corriente y Pagos a Proveedores.
-- Infraestructura Documental / Importación Inteligente y Libro IVA Compras.
+- Libro IVA Compras.
 - Documentación detallada del frontend y documentación final DOCX.
 
 ---
 
 ## Infraestructura Documental / Importación Inteligente
 
-Esta es la etapa vigente. Su arquitectura conceptual es:
+Estado: **IMPLEMENTADA Y VALIDADA END-TO-END**.
+
+La base empresarial contiene `compras_documentos`, mapeos aprendidos por proveedor y las migraciones `20260822000000_documentos_compras`, `20260827000000_precision_economica_compras_6_decimales` y `20260827001000_ajuste_precision_neto_comprobantes`. El PDF final se conserva fuera de PostgreSQL mediante un storage configurable; la base persiste su clave, hash, metadatos, estado y JSON estructurado.
+
+El circuito vigente es:
 
 ```text
-Repositorio Documental
-        ↓
-mecanismos de captura
-        ├── PC
-        ├── QR temporal
-        └── portal móvil
-                ↓
-          identidad/autenticación
-
-Documento
-        ↓
-Importación Inteligente
-        ↓
-OCR / IA
-        ↓
-JSON estructurado
-        ↓
-matching de artículos
-        ↓
-revisión del operador
-        ↓
-precarga de NuevoComprobante
+PDF_SUBIDO o CAPTURA_MOVIL
+→ compras_documentos PENDIENTE
+→ PDF final en storage
+→ extracción OpenAI / compras_documento_v1
+→ resolución determinística y candidatos
+→ revisión y matching del operador
+→ aprendizaje por proveedor
+→ adaptador de precarga genérica
+→ NuevoComprobante
+→ PostgreSQL + WinDev/stock
+→ compras_documentos PROCESADO
 ```
 
-OCR es una capacidad dentro de este flujo y no constituye por sí solo la arquitectura documental.
+OpenAI se consume exclusivamente desde backend. La API key se obtiene de `OPENAI_API_KEY`, el modelo de `OPENAI_DOCUMENT_MODEL` y el timeout de `OPENAI_DOCUMENT_TIMEOUT_MS`; no hay secretos hardcodeados, expuestos al frontend ni persistidos en la base empresarial. Cambiar cuenta, proyecto, key o modelo no exige alterar el contrato documental ni los datos. La implementación utiliza Responses API con Structured Outputs y schema versionado.
 
-Todavía no existe un diseño físico definitivo para la entidad Documento, tablas del repositorio, almacenamiento, estados, captura desde PC o celular, QR temporal, portal móvil ni bandeja de documentos pendientes. Estos elementos son próximos diseños; no son funcionalidades implementadas.
+La bandeja permite subir PDF, ejecutar o reintentar la extracción, revisar y continuar al ingreso. El OCR conserva literalmente tributos observados mediante `tributosGlobalesExtraidos`/`tributosExtraidos`, `codigoObservado`, `descripcionObservada` e `importe`; una sigla impresa como ITC no se reinterpreta durante la extracción. La traducción al modelo tributario SES ocurre posteriormente en el adaptador.
 
-### Reglas funcionales de matching definidas
+### Matching vigente
 
 1. Cuando el comprobante informa código del artículo del proveedor, `proveedorId + codigoProveedor` es la fuente de verdad.
 2. Si no existe `codigoProveedor`, se utiliza `proveedorId + descripcionNormalizada` contra mapeos aprendidos.
@@ -329,11 +335,41 @@ Todavía no existe un diseño físico definitivo para la entidad Documento, tabl
 4. El código de barras no es criterio inicial para OCR de compras porque normalmente no aparece en facturas de proveedor.
 5. IA/OCR tiene como responsabilidad principal la extracción estructurada.
 6. La decisión de equivalencia pertenece a SES y no se delega a la IA como fuente de verdad.
-7. Las equivalencias confirmadas por el operador podrán alimentar mapeos para futuras importaciones.
+7. Las equivalencias confirmadas por el operador alimentan mapeos para importaciones futuras.
+
+WinDev/HFSQL sigue siendo la fuente maestra de Artículos. `compras_articulos_cache` es soporte local para resolución y candidatos, no el maestro ni un destino de altas. Para catálogos grandes queda pendiente evaluar `pg_trgm`, índices o una estrategia equivalente.
+
+### Precisión económica
+
+La autoridad económica interna trabaja a seis decimales mediante `decimal.js` y `ROUND_HALF_UP`; `Number` binario no se utiliza como autoridad monetaria. La presentación visual puede redondear sin cambiar la precisión persistida.
+
+```text
+neto_calculado = cantidad × precio_costo
+importe_linea = neto_calculado + ajuste_precision_neto
+importe_iva = importe_linea × alicuota / 100
+```
+
+`neto_calculado` no se persiste. `ajuste_precision_neto` expresa exclusivamente la diferencia de precisión de una línea del proveedor; puede ser cero, positivo o negativo y no es descuento, bonificación, impuesto ni redondeo global. Editar cantidad o precio lo reinicia. El OCR puede conservar `netoLinea`; el adaptador calcula con decimal exacto `netoLinea - cantidad × precioUnitarioFinal` y entrega el ajuste al contrato genérico. `NuevoComprobante` no conoce `netoLinea` ni conceptos OCR.
+
+Las discrepancias globales mínimas no se redistribuyen artificialmente entre líneas. Una validación real presentó un residual aproximado de 0,0065 dentro de la tolerancia visual, sin convertir ese valor particular en regla universal.
+
+### Cierre transaccional y concurrencia
+
+`POST /api/comprobantes/registrar` acepta `documento_id` opcional. El alta manual no lo requiere; en el alta documental, cabecera, detalle, IVA, tributos, movimiento de cuenta corriente y cierre documental participan en la misma transacción PostgreSQL. El `updateMany` condicionado exige documento `PENDIENTE`, sin comprobante ni remito, y lo lleva a `PROCESADO` con `comprobante_id`, `procesado_at` y `procesado_por_usuario_id`. Si `count !== 1`, responde 409 con `DOCUMENTO_CIERRE_CONFLICTO` y revierte.
+
+El 409 fiscal por `P2002` no utiliza ese código: el frontend abandona el ingreso sólo ante conflicto documental y permanece en el formulario ante duplicado fiscal. HTTP 201 y 202 representan registro local exitoso; 202 significa integración WinDev incierta/PENDIENTE, no fallo, y el documento también queda `PROCESADO`.
+
+La reconciliación conserva documento y comprobante cuando WinDev confirma `APLICADA`. Ante `ERROR` o `NO_ENCONTRADA`, libera primero el documento, lo devuelve a `PENDIENTE`, limpia vínculo y auditoría y luego elimina dependencias/comprobante. Esta secuencia respeta la FK `RESTRICT` y la coherencia funcional.
+
+UNIQUE, FK, CHECK, validaciones y cierre condicionado impiden persistir dos cierres concurrentes. Todavía no existe una reserva previa por operador: dos personas pueden abrir y revisar el mismo documento antes de que una confirme. Se mantiene como pendiente un claim/lock lógico con expiración y liberación.
+
+### Validación end-to-end
+
+Se validó en desarrollo una factura real de prueba: PDF, OCR estructurado, matching y aprendizaje, precarga, registro PostgreSQL, integración WinDev `APLICADA`, movimiento de stock y documento `PROCESADO`. Se procesaron tres artículos físicos y se excluyó correctamente una línea concepto del stock; el ensayo no actualizó costos. La normalización backend también quedó validada: `iva_tipo_id` acepta `"3"` o `3`, persiste un entero positivo y rechaza valores inválidos con 400 antes de abrir la transacción.
 
 ### Alta Inteligente de Artículos
 
-Estado: **PREVISTA / NO INICIADA**. Es una definición conceptual futura, subordinada en prioridad a Documentos de Compras. No existen actualmente endpoint Node de alta, FORM web de Artículos, contrato definitivo, integración OpenAI ni scanner implementado. Después de completar Documentos de Compras se decidirá si avanzar con esta funcionalidad o cerrar primero el circuito administrativo de Compras —Orden de Pago, Cuenta Corriente y Tesorería—; no se afirma que sea la etapa inmediatamente posterior.
+Estado: **PREVISTA / NO INICIADA**. Es una definición conceptual futura que reutilizará la infraestructura de Documentos de Compras ya terminada. No existen actualmente endpoint Node de alta, FORM web de Artículos, contrato definitivo, integración OpenAI ni scanner implementado. El foco vigente es cerrar el circuito administrativo de Compras —Orden de Pago, Cuenta Corriente y Tesorería—; Alta Inteligente no se declara como etapa inmediatamente posterior.
 
 La infraestructura móvil debe diseñarse considerando una posible reutilización, sin confundir tres procesos distintos:
 
@@ -413,7 +449,7 @@ También se validó manualmente la recuperación después de F5 y el logout, inc
 
 El circuito empresarial de usuarios se validó realmente con login `ADMIN_EMPRESA`, listado, alta, edición, promoción `USUARIO → ADMIN_EMPRESA`, activación y desactivación, login de un segundo administrador, autoprotección dependiente de la identidad autenticada, desactivación de otro administrador cuando existía uno adicional activo y posterior reactivación. Al cierre del hito, backend ejecuta 188 pruebas (186 aprobadas, 0 fallidas y 2 omitidas preexistentes) y frontend 35 pruebas (35 aprobadas, 0 fallidas y 0 omitidas), con build correcto.
 
-Ya operan con este contexto Proveedores, sincronización de Proveedores, Artículos, Sucursales, Depósitos, IVA Tipos, Status WinDev, Remitos, Comprobantes, numeración interna y FORM Administrativo. Sucursales, Depósitos e IVA Tipos son endpoints protegidos que sólo requieren autenticación y contexto; no utilizan PostgreSQL. Artículos continúa consultando WinDev como fuente maestra; `compras_articulos_cache` no participa en las búsquedas operativas y queda reservada principalmente para el futuro OCR / Importación Inteligente.
+Ya operan con este contexto Proveedores, sincronización de Proveedores, Artículos, Sucursales, Depósitos, IVA Tipos, Status WinDev, Remitos, Comprobantes, Documentos de Compras, numeración interna y FORM Administrativo. Sucursales, Depósitos e IVA Tipos son endpoints protegidos que sólo requieren autenticación y contexto; no utilizan PostgreSQL. Artículos continúa consultando WinDev como fuente maestra; `compras_articulos_cache` no participa en las búsquedas operativas y se utiliza como catálogo auxiliar del matching documental.
 
 **Backend multiempresa: CERRADO CON DEUDAS NO BLOQUEANTES.** La auditoría final confirmó que no quedan flujos empresariales activos dependientes de Prisma monobase, `WINDEV_API_URL`, localhost o infraestructura elegida desde el request. Permanecen como deudas no bloqueantes: `cargaArticulos.js`, inactivo y fuera del startup; `test.routes`/`test.controller`, no montados; el endpoint diagnóstico protegido `GET /api/auth/contexto-empresa/prisma`; y `GET /api/status`, health general que usa deliberadamente el Prisma fijo para ejecutar sólo una comprobación PostgreSQL.
 

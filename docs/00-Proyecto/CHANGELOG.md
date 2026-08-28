@@ -2,6 +2,20 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Cierre end-to-end de Documentos de Compras — 28/08/2026
+
+- Se incorporó el modelo documental empresarial, sus migraciones Prisma, el storage de PDF configurable por `SES_DOCUMENT_STORAGE_ROOT` y la bandeja frontend de documentos pendientes.
+- La extracción se ejecuta exclusivamente en backend mediante OpenAI Responses API y Structured Outputs con el contrato versionado `compras_documento_v1`. La configuración utiliza `OPENAI_API_KEY`, `OPENAI_DOCUMENT_MODEL` y `OPENAI_DOCUMENT_TIMEOUT_MS`; ninguna credencial se expone al frontend ni se documenta con valores reales.
+- El flujo permite subir PDF, extraer, resolver tipo y proveedor, detectar duplicados, revisar líneas, asociar artículos manualmente o mediante mapeos aprendidos y reconstruir esas confirmaciones después de recargar.
+- `compras_articulos_cache` se utiliza como catálogo auxiliar de candidatos para el matching; WinDev/HFSQL continúa siendo la fuente maestra de artículos y la caché no participa como maestro ni en las búsquedas operativas ordinarias.
+- Los tributos globales extraídos conservan literalmente `codigoObservado`, `descripcionObservada`, `importe` y demás evidencia disponible. La interpretación tributaria posterior no se delega al extractor.
+- Se consolidó el cálculo económico con `decimal.js`, seis decimales y `ROUND_HALF_UP`. `ajuste_precision_neto` expresa exclusivamente `netoFiscalObjetivo - sumaNetoCalculado`, mientras que el adaptador documental transporta `netoLinea` por renglón sin repartir el residual entre artículos.
+- `NuevoComprobante` admite una entrada genérica controlada mediante `datosIniciales` y `documentoId`; el componente no conoce detalles de OCR y conserva el ingreso manual existente.
+- El alta con `documento_id` bloquea reintentos concurrentes, crea comprobante y dependencias y marca el documento `PROCESADO` dentro de la misma transacción PostgreSQL. Un `409` documental se distingue de un duplicado fiscal y no existe todavía un claim previo por operador.
+- La respuesta es `201` cuando no se requiere WinDev o la integración queda `APLICADA`, y `202` cuando queda `PENDIENTE`. Si la reconciliación posterior elimina un comprobante por `ERROR` o `NO_ENCONTRADA`, libera también su documento para volver a `PENDIENTE`.
+- Se validó end-to-end un documento real de Trafigura: proveedor, tipo, tres artículos, control sin duplicado, revisión persistida, comprobante PostgreSQL, operación WinDev/HFSQL y documento procesado. La corrección final normalizó `iva_tipo_id` al entero exigido por Prisma antes de persistir.
+- WinDev mantiene idempotencia por `operacionID`, pero PostgreSQL y HFSQL no forman una transacción distribuida. Permanece como deuda evolutiva la idempotencia local general ante pérdida de respuesta fuera del cierre documental protegido.
+
 ## Autenticación, multiempresa y administración global/empresarial terminadas
 
 - Se cerró la infraestructura base de identidad con Prisma independiente para `SES_GLOBAL`, roles `ADMIN_SES`, `ADMIN_EMPRESA` y `USUARIO`, contraseñas Argon2id y sesiones de ocho horas mediante cookie HTTP-only, token aleatorio y persistencia exclusiva de su hash SHA-256 con revocación.

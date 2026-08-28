@@ -540,8 +540,28 @@ transacción. Prisma revierte cabecera y dependencias; no existe una eliminació
 compensatoria manual posterior al POST. Ante `INCIERTA`, la transacción confirma
 el comprobante, conserva el mismo `operacion_id` y no repite el POST.
 
+La transacción interactiva PostgreSQL permanece abierta mientras se realiza el
+POST a WinDev y, si hace falta, sus consultas acotadas de confirmación. Es una
+decisión operativa vigente con timeout limitado, no atomicidad distribuida, y
+debe considerarse si el protocolo se rediseña en el futuro.
+
 Las respuestas exitosas exponen el comprobante en `comprobante`, no en el
 contrato histórico `data.data`.
+
+### Cierre proveniente de Documento de Compras
+
+Cuando el alta incluye `documento_id`, la misma transacción PostgreSQL valida
+que el documento siga `PENDIENTE`, corresponda al proveedor y tenga revisión
+confirmada. Luego de crear el comprobante, lo vincula y marca el documento
+`PROCESADO`. La actualización condicional evita el doble cierre concurrente;
+un conflicto devuelve `409` con `DOCUMENTO_CIERRE_CONFLICTO`, distinto del
+duplicado fiscal. La reserva o claim previo por operador no está implementada.
+
+La semántica HTTP no cambia por el origen documental: `201` corresponde a
+`NO_REQUIERE` o `APLICADA`; `202` conserva comprobante y documento procesado
+cuando WinDev queda `PENDIENTE`. No existe una transacción distribuida entre
+PostgreSQL y HFSQL: la consistencia externa depende de `operacionID`, de la
+idempotencia WinDev y del mecanismo de reconciliación.
 
 ### Cliente WinDev
 
@@ -605,8 +625,8 @@ UUID y no utiliza jobs, cron, colas ni procesos en segundo plano.
 | Resultado de la consulta | Acción |
 |---|---|
 | `APLICADA` | Conserva el comprobante, marca `APLICADA`, completa la fecha de stock si los indicadores lo demuestran y permite continuar. |
-| `ERROR` | Elimina comprobante y dependencias dentro de una transacción y permite continuar. |
-| `NO_ENCONTRADA` | Después de agotar las consultas limitadas, trata la operación como no aplicada, elimina transaccionalmente y permite continuar. |
+| `ERROR` | Elimina comprobante y dependencias dentro de una transacción, libera el documento vinculado y permite continuar. |
+| `NO_ENCONTRADA` | Después de agotar las consultas limitadas, trata la operación como no aplicada, elimina transaccionalmente, libera el documento vinculado y permite continuar. |
 | `RECIBIDA` o `PROCESANDO` sin resolución | Conserva `PENDIENTE` y bloquea el ingreso. |
 | Timeout, conexión fallida, HTTP inválido, cuerpo vacío, JSON inválido o respuesta inesperada | Conserva `PENDIENTE`, bloquea e informa al operador. |
 
@@ -617,11 +637,13 @@ incertidumbre de infraestructura sin alterar el comportamiento del alta.
 
 La eliminación sólo ocurre ante `ERROR` o `NO_ENCONTRADA` confirmados:
 
-1. `compras_cc_movimientos` se elimina explícitamente porque su relación no usa
+1. si existe un `compras_documentos` vinculado, vuelve a `PENDIENTE` y limpia
+   comprobante, procesamiento y usuario de procesamiento;
+2. `compras_cc_movimientos` se elimina explícitamente porque su relación no usa
    cascada;
-2. se elimina la cabecera de `compras_comprobantes` todavía marcada como
+3. se elimina la cabecera de `compras_comprobantes` todavía marcada como
    `PENDIENTE`;
-3. PostgreSQL elimina por `ON DELETE CASCADE` las filas de
+4. PostgreSQL elimina por `ON DELETE CASCADE` las filas de
    `compras_comprobantes_detalle`, `compras_comprobantes_iva_detalle`,
    `compras_comprobantes_tributos_detalle` y `compras_remitos_asociados`.
 
@@ -816,7 +838,7 @@ El GET declara dinámicamente `GPU_User`, `GPU_User_Group`, `GPU_Group` y `GPU_W
 
 El contrato completo, los estados funcionales y las pruebas manuales mediante WDTestREST se encuentran en `03-API-REST.md`.
 
-El backend ya dispone del modelo real de empresas, usuarios y sesiones en `SES_GLOBAL`, autenticación y contexto empresarial; el frontend de login, recuperación y logout también está operativo. `ADMIN_SES` dispone del CRUD global de empresas y usuarios empresariales, y `ADMIN_EMPRESA` administra usuarios exclusivamente dentro de su empresa. Continúan pendientes permisos más granulares, recuperación/reset de contraseñas, auditoría administrativa, provisioning y la integración operativa que utilice `GPU_WebUser.IDExternal` para vincular una identidad WinDev con un usuario SES real. `idExternal` aún no existe en `ses_usuarios` ni forma parte de esos contratos. Esta necesidad no sustituye a Infraestructura Documental como etapa prioritaria.
+El backend ya dispone del modelo real de empresas, usuarios y sesiones en `SES_GLOBAL`, autenticación y contexto empresarial; el frontend de login, recuperación y logout también está operativo. `ADMIN_SES` dispone del CRUD global de empresas y usuarios empresariales, y `ADMIN_EMPRESA` administra usuarios exclusivamente dentro de su empresa. Continúan pendientes permisos más granulares, recuperación/reset de contraseñas, auditoría administrativa, provisioning y la integración operativa que utilice `GPU_WebUser.IDExternal` para vincular una identidad WinDev con un usuario SES real. `idExternal` aún no existe en `ses_usuarios` ni forma parte de esos contratos. Infraestructura Documental ya está implementada y no depende de esta vinculación futura.
 
 ---
 

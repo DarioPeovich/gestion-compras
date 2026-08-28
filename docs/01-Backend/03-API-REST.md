@@ -178,6 +178,40 @@ Los Remitos:
 
 ---
 
+# Documentos de Compras
+
+Todos los endpoints de `/api/documentos-compras` requieren sesión, contexto empresarial y Prisma de la empresa efectiva. Ningún parámetro del cliente selecciona base, empresa ni storage.
+
+| Método y ruta | Función |
+|---|---|
+| `POST /api/documentos-compras` | Recibe un PDF, lo almacena y crea el documento `PENDIENTE`. |
+| `GET /api/documentos-compras` | Lista la bandeja pendiente. |
+| `GET /api/documentos-compras/:id` | Obtiene metadatos y estado. |
+| `GET /api/documentos-compras/:id/pdf` | Entrega el PDF inline. |
+| `DELETE /api/documentos-compras/:id` | Elimina exclusivamente un documento todavía pendiente. |
+| `POST /api/documentos-compras/:id/extraer` | Ejecuta la extracción estructurada y persiste su resultado versionado. |
+| `GET /api/documentos-compras/:id/revision` | Reconstruye identidad, duplicado y matching vigente. |
+| `GET /api/documentos-compras/:id/lineas/:numeroLinea/candidatos` | Devuelve candidatos para una línea. |
+| `POST /api/documentos-compras/:id/confirmar-revision` | Confirma identidad y artículos y aprende los mapeos correspondientes. |
+
+La extracción usa OpenAI Responses API y Structured Outputs en backend. `OPENAI_API_KEY`, `OPENAI_DOCUMENT_MODEL` y `OPENAI_DOCUMENT_TIMEOUT_MS` son configuración del proceso servidor y nunca forman parte del contrato frontend.
+
+`compras_documento_v1` conserva los tributos tal como fueron observados (`codigoObservado`, `descripcionObservada`, `importe` y evidencia disponible). La resolución tributaria de negocio no se inventa durante OCR. Para artículos se prioriza mapeo por código de proveedor, luego descripción normalizada y finalmente candidatos fuzzy de `compras_articulos_cache`; WinDev/HFSQL continúa siendo el maestro.
+
+## Cierre mediante POST /api/comprobantes/registrar
+
+El alta manual continúa aceptando su contrato histórico. El flujo documental agrega opcionalmente `documento_id`, valida que el documento siga pendiente, corresponda al proveedor y posea revisión confirmada, y dentro de la misma transacción crea el comprobante y marca el documento `PROCESADO`.
+
+- `201`: alta confirmada sin integración o con WinDev `APLICADA`.
+- `202`: comprobante persistido con integración WinDev `PENDIENTE`.
+- `409` con código `DOCUMENTO_CIERRE_CONFLICTO`: el documento ya fue procesado o fue tomado concurrentemente; es distinto del `409` por duplicado fiscal.
+
+Si la reconciliación elimina posteriormente un comprobante `PENDIENTE` por resultado WinDev `ERROR` o `NO_ENCONTRADA`, libera en la misma transacción el documento vinculado y lo devuelve a `PENDIENTE`. La protección vigente evita el doble cierre, pero no implementa todavía reserva/claim previo por operador.
+
+Los valores económicos del alta se normalizan con `decimal.js`, seis decimales y `ROUND_HALF_UP`. El frontend documental entrega `netoLinea`; backend persiste `ajuste_precision_neto = netoFiscalObjetivo - netoCalculado` sin distribuir residuales entre artículos. `iva_tipo_id` se convierte al entero requerido antes de construir el `create` Prisma.
+
+---
+
 # Identidad GroupWare ↔ usuario SES
 
 La infraestructura de estos endpoints apareció como prerrequisito durante el diseño del portal y la captura móvil del Repositorio Documental. No constituye un módulo funcional prioritario independiente.

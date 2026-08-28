@@ -211,9 +211,9 @@ Se validó satisfactoriamente una Nota de Débito fiscal A con:
 
 ## Infraestructura Documental / Importación Inteligente
 
-Estado: arquitectura conceptual y próximos diseños; no implementado.
+Estado: **IMPLEMENTADA Y VALIDADA END-TO-END PARA DOCUMENTOS DE COMPRAS**.
 
-Esta etapa busca recibir documentos, extraer información estructurada, asistir la equivalencia de artículos y precargar `NuevoComprobante` para revisión del operador. OCR es una capacidad del flujo y no representa por sí solo toda la arquitectura.
+El circuito recibe PDF, conserva el original, extrae información estructurada, resuelve identidad, asiste la equivalencia de artículos, exige revisión del operador, precarga `NuevoComprobante` y cierra el documento junto con el comprobante. OCR es una capacidad interna y no representa por sí solo toda la arquitectura.
 
 ```text
 Documento
@@ -228,10 +228,16 @@ matching de artículos
     ↓
 revisión del operador
     ↓
-precarga de NuevoComprobante
+precarga genérica de NuevoComprobante
+    ↓
+comprobante PostgreSQL + integración WinDev
+    ↓
+documento PROCESADO
 ```
 
-No existe todavía diseño físico definitivo de la entidad Documento, tablas, almacenamiento, estados, mecanismos de captura, QR, portal móvil ni bandeja de documentos pendientes.
+`compras_documentos` conserva metadatos, huella SHA-256, JSON versionado, auditoría y vínculo final; el PDF reside en el storage configurado por `SES_DOCUMENT_STORAGE_ROOT`. La bandeja, la subida desde PC y los estados `PENDIENTE`/`PROCESADO` están operativos. QR temporal, portal móvil y reserva/claim por operador permanecen futuros.
+
+La extracción utiliza OpenAI Responses API con Structured Outputs y contrato `compras_documento_v1`. API key, modelo y timeout son configuración exclusiva del backend. Los tributos extraídos preservan literalmente código, descripción e importe observados; una clasificación tributaria posterior pertenece a SES y no al modelo.
 
 ### Reglas de matching
 
@@ -241,7 +247,29 @@ No existe todavía diseño físico definitivo de la entidad Documento, tablas, a
 4. El código de barras no es criterio inicial para OCR de compras porque normalmente no aparece en las facturas de proveedor.
 5. IA/OCR tiene como responsabilidad principal la extracción estructurada.
 6. La equivalencia entre el artículo informado y el artículo SES es una decisión de SES; la IA no es fuente de verdad para esa decisión.
-7. Las equivalencias confirmadas por el operador podrán alimentar un mecanismo de aprendizaje o mapeo para futuras importaciones.
+7. Las equivalencias confirmadas por el operador alimentan mapeos persistidos y se reconstruyen automáticamente como confirmadas.
+
+`compras_articulos_cache` sólo aporta candidatos fuzzy; no es fuente maestra ni reemplaza las búsquedas operativas contra WinDev/HFSQL. El crecimiento futuro del catálogo requerirá revisar la performance de esa búsqueda aproximada.
+
+### Precisión económica y adaptación
+
+Los cálculos usan `decimal.js`, escala de seis decimales y `ROUND_HALF_UP`. Cada línea puede transportar `netoLinea`, y backend persiste:
+
+```text
+ajuste_precision_neto = netoFiscalObjetivo - netoCalculado
+```
+
+El ajuste no modifica cantidad ni costo, no redistribuye el residual entre líneas y no se confunde con IVA o tributos. En la validación real se conservó de forma explícita un residual aproximado de `0,0065`, sin reparto artificial.
+
+### Cierre transaccional
+
+`NuevoComprobante` recibe `datosIniciales` y `documentoId` como entrada genérica y controlada; no conoce OpenAI ni reglas internas de matching. Con `documento_id`, backend verifica documento pendiente, proveedor y revisión, registra el comprobante y lo marca `PROCESADO` dentro de una única transacción PostgreSQL. La condición `PENDIENTE` protege contra doble submit y concurrencia; un `409` documental se distingue mediante `DOCUMENTO_CIERRE_CONFLICTO` del duplicado fiscal.
+
+El alta responde `201` para `NO_REQUIERE`/`APLICADA` y `202` para integración `PENDIENTE`. Si la reconciliación resuelve `ERROR` o `NO_ENCONTRADA`, elimina el comprobante pendiente y libera el documento para volver a procesarlo. WinDev es idempotente por `operacionID`, pero no existe transacción distribuida PostgreSQL–HFSQL.
+
+### Evidencia funcional
+
+Se validó el circuito real con un documento de Trafigura: proveedor y tipo resueltos, tres artículos confirmados, ausencia de duplicado, revisión persistida y reconstruible, comprobante creado, operación WinDev/HFSQL aplicada y documento procesado. La corrección final convirtió `iva_tipo_id` extraído como string al entero requerido por Prisma.
 
 ### Identidad como prerrequisito de captura
 
@@ -249,7 +277,7 @@ La necesidad de identidad y autenticación surgió durante el diseño del portal
 
 ## Alta Inteligente de Artículos — definición futura
 
-Estado: **PREVISTA / NO INICIADA**. No es la próxima funcionalidad: la autenticación/sesión ya fue completada y primero corresponde Documentos de Compras. Al completar Documentos se decidirá si avanzar con Alta Inteligente o cerrar antes el circuito administrativo de Compras.
+Estado: **PREVISTA / NO INICIADA**. Reutilizará la infraestructura documental ya terminada, pero el foco vigente es el cierre administrativo de Compras; su prioridad posterior deberá decidirse explícitamente.
 
 ### Sesión de captura y propuesta
 

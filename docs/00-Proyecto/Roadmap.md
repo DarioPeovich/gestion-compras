@@ -1,13 +1,13 @@
 # ROADMAP
 
 Última actualización:
-2026-08-21
+2026-08-28
 
 Versión del producto:
 Compras v1.1.0
 
 Próximo objetivo:
-Diseño de la entidad y del Repositorio Documental
+Cierre administrativo de Compras y deudas evolutivas priorizadas
 
 Estado general:
 🟡 Desarrollo activo
@@ -112,19 +112,25 @@ Versión del módulo: Compras v1.1.0
 
 ✔ Primera validación real multiempresa con Puma 7 y 50, usuario Admin y operaciones empresariales sobre `compras_dev`
 
+✔ Infraestructura Documental: modelo, migraciones, storage, runtime, bandeja y subida de PDF
+
+✔ OCR OpenAI con Responses API, Structured Outputs y contrato `compras_documento_v1`
+
+✔ Revisión, matching, aprendizaje y precarga externa de `NuevoComprobante`
+
+✔ Motor decimal backend a seis decimales y persistencia de `ajuste_precision_neto`
+
+✔ Cierre transaccional Documento → Comprobante, semántica 201/202 y reconciliación documental
+
+✔ Validación real end-to-end hasta PostgreSQL, WinDev, stock y documento `PROCESADO`
+
 Deudas no bloqueantes: job `cargaArticulos.js` inactivo y monobase, router/controlador de test no montados, endpoint diagnóstico protegido `/api/auth/contexto-empresa/prisma` y health general deliberadamente conectado mediante Prisma fijo.
 
 La autenticación, las sesiones, la resolución multiempresa, el CRUD global de Empresas/Usuarios y la administración empresarial de usuarios están finalizados. Pendientes de plataforma: permisos granulares, recuperación/reset de contraseñas, auditoría administrativa completa, soporte multiempresa para un mismo login, integración de `idExternal`, provisioning empresarial, runner de migraciones para múltiples empresas y endurecimiento atómico futuro de la regla del último administrador.
 
 La integración de comprobantes quedó completamente implementada y validada. `operacionID`, rollback transaccional, reconciliación y bloqueo operativo no forman parte del trabajo pendiente.
 
-Etapa funcional vigente:
-
-1. Infraestructura Documental / Importación Inteligente.
-2. Diseño de la entidad y del Repositorio Documental.
-3. Definición de almacenamiento, metadatos, ciclo de vida y mecanismos de captura.
-
-Orden de Pago, Cuenta Corriente, Órdenes de Compra y los demás módulos continúan en el roadmap general, pero no son el objetivo inmediato.
+La infraestructura documental de Compras dejó de ser etapa futura. El roadmap vuelve a concentrarse en lo que falta: Cuenta Corriente/Orden de Pago, Órdenes de Compra y Recepciones, Libro IVA Compras, reserva concurrente de documentos y deudas evolutivas de plataforma e integración.
 
 ---
 
@@ -210,6 +216,8 @@ Estado
 
 ⚪ No iniciado
 
+El alta de comprobantes ya persiste movimientos y la tabla conserva `saldo_acumulado`. El módulo deberá definir consultas, aplicaciones y pagos y reconstruir el saldo general desde débitos/créditos, sin tratar ese acumulado legacy como fuente de verdad.
+
 ---
 
 # Etapa 5
@@ -242,7 +250,7 @@ Infraestructura Documental / Importación Inteligente
 
 Estado
 
-🟡 Etapa actual — arquitectura conceptual y próximos diseños
+✅ Implementada y validada end-to-end para Documentos de Compras
 
 OCR es una capacidad del flujo de Importación Inteligente; no constituye por sí solo la arquitectura documental.
 
@@ -273,28 +281,33 @@ revisión del operador
 precarga de NuevoComprobante
 ```
 
-Próximos diseños y desarrollos:
+Completado:
 
-1. Diseñar la entidad y el Repositorio Documental.
-2. Definir almacenamiento físico y metadatos.
-3. Definir estados y ciclo de vida.
-4. Definir captura desde PC, QR temporal y portal móvil.
-5. Reutilizar la autenticación frontend y la autorización ya implementadas en el futuro flujo de captura.
-6. Implementar OCR y extracción estructurada.
-7. Implementar matching y aprendizaje de equivalencias.
-8. Integrar la revisión con la precarga de `NuevoComprobante`.
-9. Validar el flujo `captura → documento → OCR → matching → revisión → comprobante`.
+1. Modelo físico, migraciones Prisma y repositorio de archivos configurable por empresa.
+2. Bandeja, subida PDF y ciclo documental `PENDIENTE → PROCESADO`.
+3. Extracción backend con OpenAI Responses API y Structured Outputs (`compras_documento_v1`).
+4. Resolución determinística, revisión, matching y aprendizaje de equivalencias.
+5. Validación temprana de duplicados y reconstrucción de revisión persistida.
+6. Precarga genérica de `NuevoComprobante` sin acoplarlo al origen documental.
+7. Cierre transaccional Documento → Comprobante, con respuesta `201/202` según el resultado WinDev.
+8. Validación real end-to-end con un comprobante de Trafigura.
 
-Todavía no existe diseño físico definitivo para Documento, tablas, almacenamiento, estados, captura, QR, portal móvil ni bandeja de pendientes. Esta sección no declara funcionalidades implementadas.
+Pendientes evolutivos de esta infraestructura:
 
-Reglas de matching definidas:
+1. Reserva/claim de documento por operador para coordinación multiusuario.
+2. Captura mediante QR temporal y portal móvil; `CAPTURA_MOVIL` está contemplado en el modelo, pero esos canales no están implementados.
+3. Idempotencia local general ante pérdida de respuesta fuera de la protección documental ya existente.
+4. Revisión de performance del matching fuzzy cuando crezcan los catálogos.
+5. Auditoría read-only más detallada en HFSQL si una conciliación operativa lo requiere.
+
+Reglas de matching vigentes:
 
 - `proveedorId + codigoProveedor` es la fuente de verdad cuando existe código del proveedor.
 - Sin `codigoProveedor`, se utiliza `proveedorId + descripcionNormalizada` contra mapeos aprendidos.
 - Sin mapeo aprendido, se buscan candidatos de forma aproximada en la caché de artículos.
 - El código de barras no es criterio inicial de OCR para facturas de proveedor.
 - IA/OCR extrae información estructurada; SES decide la equivalencia de artículos.
-- Las confirmaciones del operador podrán alimentar futuros mapeos.
+- Las confirmaciones del operador alimentan los mapeos aprendidos y se reconstruyen como asociaciones confirmadas.
 
 ## Funcionalidad futura: Alta Inteligente de Artículos
 
@@ -302,10 +315,10 @@ Estado: **PREVISTA / NO INICIADA**.
 
 Prioridad vigente:
 
-1. Infraestructura Documental / Documentos de Compras.
-2. Al completar Documentos de Compras, decidir entre Alta Inteligente de Artículos y el cierre previo del circuito administrativo de Compras.
+1. Cierre administrativo de Compras: Cuenta Corriente, Orden de Pago y decisiones asociadas de Tesorería.
+2. Priorizar posteriormente Alta Inteligente de Artículos frente a las demás deudas evolutivas.
 
-Alta Inteligente queda subordinada a Documentos de Compras y no se declara como siguiente etapa obligatoria. El circuito administrativo mantiene visibles Orden de Pago, Cuenta Corriente de Proveedores y Tesorería.
+Alta Inteligente reutilizará la infraestructura documental ya implementada, pero no se declara como siguiente etapa obligatoria.
 
 Alcance conceptual futuro:
 

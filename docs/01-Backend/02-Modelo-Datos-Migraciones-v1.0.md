@@ -4,7 +4,7 @@
 
 **Estado:** En desarrollo
 
-**Versión:** 0.2
+**Versión:** 0.4
 
 **Última actualización:** Agosto 2026
 
@@ -23,6 +23,7 @@
 | 0.1 | Julio 2026 | Filosofía del modelo, Arquitectura del dominio y Dominios funcionales. |
 | 0.2 | Agosto 2026 | Adopción formal de Prisma Migrate, baseline empresarial y relación con multiempresa. |
 | 0.3 | Agosto 2026 | Migración posterior al baseline, FORM Administrativo e infraestructura Prisma empresarial. |
+| 0.4 | Agosto 2026 | Modelo documental, mapeos de artículos y persistencia económica a seis decimales. |
 
 ---
 
@@ -353,6 +354,12 @@ Comprobante
     └──► Cuenta Corriente
 ```
 
+El origen documental se representa mediante `compras_documentos`, entidad permanente que conserva metadatos y referencias del PDF almacenado fuera de PostgreSQL, JSON extraído versionado, auditoría mediante UUID externos de `SES_GLOBAL` y un vínculo exclusivo con el comprobante o remito resultante. El documento permanece `PENDIENTE` hasta su cierre y luego queda `PROCESADO`.
+
+Las equivalencias confirmadas se conservan en `compras_articulos_mapeo_codigo_proveedor` y `compras_articulos_mapeo_descripcion_proveedor`. Ambas relacionan proveedor y evidencia normalizada con el identificador maestro HFSQL; no convierten a PostgreSQL en maestro de artículos. `compras_articulos_cache` es sólo un catálogo auxiliar para candidatos aproximados.
+
+Los importes económicos de comprobantes, detalle, IVA, tributos y cuenta corriente se persisten con seis decimales. `compras_comprobantes_detalle.ajuste_precision_neto` registra exclusivamente la diferencia entre el neto fiscal objetivo de la línea y el neto recalculado; no redistribuye el residual ni altera costo o cantidad.
+
 ## 4.6 Modelo de Remitos
 
 Los remitos constituyen un dominio independiente con cabecera, detalle, estado documental, actualización de stock e identificador de integración (operacionID).
@@ -506,7 +513,13 @@ backend/prisma/migrations/
 ├── migration_lock.toml
 ├── 20260817000000_baseline_compras/
 │   └── migration.sql
-└── 20260819000000_formularios_generales/
+├── 20260819000000_formularios_generales/
+│   └── migration.sql
+├── 20260822000000_documentos_compras/
+│   └── migration.sql
+├── 20260827000000_precision_economica_compras_6_decimales/
+│   └── migration.sql
+└── 20260827001000_ajuste_precision_neto_comprobantes/
     └── migration.sql
 ```
 
@@ -570,6 +583,12 @@ La verificación posterior informó `Database schema is up to date!`, sin migrac
 La migración `20260819000000_formularios_generales` fue validada sobre `ses_compras_baseline_test` y aplicada mediante `prisma migrate deploy` en `compras_dev` el 19/08/2026. Volvió nullable `compras_formularios.puesto_emision_id`, instaló la unicidad parcial de formularios generales y convirtió exclusivamente las filas históricas de `NDInt_Cmp` y `NCInt_Cmp` del puesto 1 a `NULL`, preservando prefijos y contadores.
 
 Después del despliegue, `prisma migrate status` informó `Database schema is up to date`. El baseline permaneció inmutable.
+
+### Evoluciones documentales y económicas
+
+`20260822000000_documentos_compras` incorporó `compras_documentos`, sus restricciones e índices y los mapeos aprendidos de artículos. El PDF no se guarda en la base: `pdf_storage_key` referencia el storage empresarial y `pdf_sha256` permite conservar su huella.
+
+`20260827000000_precision_economica_compras_6_decimales` amplió a seis decimales los importes económicos de comprobantes y cuenta corriente. `20260827001000_ajuste_precision_neto_comprobantes` agregó el ajuste explícito por línea. Ambas migraciones fueron verificadas desde cero y como upgrade controlado antes de su despliegue; el cálculo runtime correspondiente utiliza `decimal.js` con `ROUND_HALF_UP`.
 
 ## 8.6 Flujo oficial para cambios futuros
 
@@ -694,7 +713,7 @@ Se prevé incorporar:
 - Recepciones.
 - Pagos a Proveedores.
 - Libro IVA Compras.
-- OCR de comprobantes.
+- Captura móvil y reserva multiusuario de documentos.
 - Conciliación automática Node–WinDev.
 
 ## 10.3 Principios de crecimiento
@@ -708,7 +727,7 @@ Toda ampliación deberá respetar los principios definidos en este documento:
 
 ## 10.4 Estado del documento
 
-Con esta versión queda documentada la arquitectura conceptual del modelo de datos del backend del módulo Compras.
+Con esta versión queda documentado el modelo vigente del backend de Compras, incluida su infraestructura documental y su precisión económica.
 
 ---
 
