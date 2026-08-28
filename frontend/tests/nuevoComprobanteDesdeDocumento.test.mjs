@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import test from 'node:test'
+
+import {
+  confirmarCargaDesdeDocumento,
+  solicitarCargaDesdeDocumento,
+} from '../src/components/comprobantes/nuevoComprobanteDesdeDocumento.js'
+
+test('un formulario vacío navega directamente una sola vez', () => {
+  let navegaciones = 0
+  let confirmaciones = 0
+
+  solicitarCargaDesdeDocumento({
+    tieneDatosIngresados: false,
+    onDesdeDocumento: () => { navegaciones += 1 },
+    onRequiereConfirmacion: () => { confirmaciones += 1 },
+  })
+
+  assert.equal(navegaciones, 1)
+  assert.equal(confirmaciones, 0)
+})
+
+test('un formulario con datos exige confirmación antes de navegar', () => {
+  let navegaciones = 0
+  let confirmaciones = 0
+
+  solicitarCargaDesdeDocumento({
+    tieneDatosIngresados: true,
+    onDesdeDocumento: () => { navegaciones += 1 },
+    onRequiereConfirmacion: () => { confirmaciones += 1 },
+  })
+
+  assert.equal(navegaciones, 0)
+  assert.equal(confirmaciones, 1)
+})
+
+test('confirmar el descarte navega exactamente una vez', () => {
+  let navegaciones = 0
+
+  confirmarCargaDesdeDocumento(() => { navegaciones += 1 })
+
+  assert.equal(navegaciones, 1)
+})
+
+test('sin callback no navega ni solicita confirmación', () => {
+  let confirmaciones = 0
+
+  solicitarCargaDesdeDocumento({
+    tieneDatosIngresados: true,
+    onRequiereConfirmacion: () => { confirmaciones += 1 },
+  })
+
+  assert.equal(confirmaciones, 0)
+})
+
+test('NuevoComprobante muestra la acción sólo cuando recibe el callback', async () => {
+  const source = await readFile(
+    new URL('../src/components/comprobantes/NuevoComprobante.jsx', import.meta.url),
+    'utf8',
+  )
+
+  assert.match(source, /typeof onDesdeDocumento === "function"[\s\S]*Desde documento/)
+  assert.match(source, /title="Cargar desde documento"/)
+  assert.match(source, /onCancel=\{\(\) => setConfirmacionDesdeDocumentoAbierta\(false\)\}/)
+})
+
+test('sólo el contenedor manual conecta la ruta documental', async () => {
+  const router = await readFile(
+    new URL('../src/router/AppRouter.jsx', import.meta.url),
+    'utf8',
+  )
+  const ingreso = await readFile(
+    new URL('../src/components/documentos/IngresoDocumentoComprasPage.jsx', import.meta.url),
+    'utf8',
+  )
+
+  assert.match(router, /onDesdeDocumento=\{\(\) => navigate\('\/documentos-compras'\)\}/)
+  assert.doesNotMatch(ingreso, /onDesdeDocumento=/)
+})

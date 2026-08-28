@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { BrowserRouter, Routes, Route, NavLink, Navigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, NavLink, Navigate, useNavigate } from 'react-router-dom'
 import SESLayout from "@/components/ui/layout/SESLayout.jsx";
 
 import LoginPage from '../components/auth/LoginPage.jsx'
@@ -130,6 +130,7 @@ function Layout({ children }) {
 
 function ComprobantesPage() {
 
+  const navigate = useNavigate()
   const [modo, setModo] = useState('lista')
   const [verificandoPendientes, setVerificandoPendientes] = useState(false)
   const [avisoPendientes, setAvisoPendientes] = useState(null)
@@ -213,7 +214,12 @@ function ComprobantesPage() {
     : 'No fue posible confirmar la disponibilidad del servicio Gestión Ventas.\n\nEl ingreso de nuevos comprobantes no puede continuar hasta verificar el estado del servicio.\n\nComuníquese con el responsable del sistema.'
 
   if (modo === 'nuevo') {
-    return <NuevoComprobante onCancelar={() => setModo('lista')} />
+    return (
+      <NuevoComprobante
+        onCancelar={() => setModo('lista')}
+        onDesdeDocumento={() => navigate('/documentos-compras')}
+      />
+    )
   }
 
   return (

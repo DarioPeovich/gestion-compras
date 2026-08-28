@@ -4,6 +4,8 @@ import { FileText } from "lucide-react";
 
 import SESWorkspace from "../ui/layout/SESWorkspace";
 import SESSection from "../ui/layout/SESSection";
+import SESActionBar from "../ui/layout/SESActionBar";
+import SESButton from "../ui/actions/SESButton";
 import SESFormRow from "../ui/forms/SESFormRow";
 import SESComprobanteSection from "./SESComprobanteSection.jsx";
 import SESFooterActions from "./SESFooterActions.jsx";
@@ -31,6 +33,10 @@ import {
   completarRegistroExitoso,
   esConflictoCierreDocumento,
 } from "./nuevoComprobanteDocumento.js";
+import {
+  confirmarCargaDesdeDocumento,
+  solicitarCargaDesdeDocumento,
+} from "./nuevoComprobanteDesdeDocumento.js";
 
 const CONFIG_CATEGORIAS = {
   Factura: {
@@ -265,6 +271,7 @@ const NumInput = ({
 export default function NuevoComprobante({
   onCancelar,
   onRegistrado,
+  onDesdeDocumento,
   datosIniciales = null,
   documentoId = null,
 }) {
@@ -319,6 +326,7 @@ export default function NuevoComprobante({
 
   // ── UI ───────────────────────────────────────────────────────────────────────
   const [cargando, setCargando] = useState(false);
+  const [confirmacionDesdeDocumentoAbierta, setConfirmacionDesdeDocumentoAbierta] = useState(false);
 
   // ── Columnas sticky ──────────────────────────────────────────────────────────
   // ── Derivados ────────────────────────────────────────────────────────────────
@@ -365,6 +373,19 @@ export default function NuevoComprobante({
     toNum(importeTotal) !== 0 ||
     actualizarStock ||
     Boolean(sucursalId);
+
+  const cargarDesdeDocumento = () => {
+    solicitarCargaDesdeDocumento({
+      tieneDatosIngresados,
+      onDesdeDocumento,
+      onRequiereConfirmacion: () => setConfirmacionDesdeDocumentoAbierta(true),
+    });
+  };
+
+  const confirmarDescarteParaDocumento = () => {
+    setConfirmacionDesdeDocumentoAbierta(false);
+    confirmarCargaDesdeDocumento(onDesdeDocumento);
+  };
 
   useEffect(() => {
     if (tiposFiltrados.length === 1) {
@@ -1182,6 +1203,14 @@ export default function NuevoComprobante({
       title={encabezado.title}
       subtitle={encabezado.subtitle}
     >
+      {typeof onDesdeDocumento === "function" && (
+        <SESActionBar align="end" className="pt-0">
+          <SESButton variant="secondary" onClick={cargarDesdeDocumento} disabled={cargando}>
+            Desde documento
+          </SESButton>
+        </SESActionBar>
+      )}
+
       <SESSection
         variant="premium"
         title={encabezadoSeccionDocumento.title}
@@ -1354,6 +1383,16 @@ export default function NuevoComprobante({
         cargando={cargando}
         tieneDatosIngresados={tieneDatosIngresados}
         confirmarLabel={esRemito ? "Confirmar remito" : "Confirmar comprobante"}
+      />
+
+      <SESConfirmDialog
+        open={confirmacionDesdeDocumentoAbierta}
+        title="Cargar desde documento"
+        message="Al continuar se descartarán los datos ingresados en este comprobante."
+        confirmLabel="Continuar"
+        cancelLabel="Cancelar"
+        onConfirm={confirmarDescarteParaDocumento}
+        onCancel={() => setConfirmacionDesdeDocumentoAbierta(false)}
       />
 
       <SESConfirmDialog
