@@ -1,3 +1,5 @@
+import { normalizarAjusteItem } from './nuevoComprobanteAjuste.js'
+
 export class NuevoComprobantePrecargaError extends Error {
   constructor(codigo, message) {
     super(message)
@@ -112,7 +114,7 @@ export const prepararDatosInicialesNuevoComprobante = ({
     fechaVto: texto(formulario.fechaVto),
     periodoFiscal: texto(formulario.periodoFiscal),
     modoIngreso: formulario.modoIngreso,
-    items: formulario.items.map((item) => ({ ...item })),
+    items: formulario.items.map(normalizarAjusteItem),
     pieOtros: {
       iibb: Number(pieOtros.iibb ?? 0),
       munic: Number(pieOtros.munic ?? 0),

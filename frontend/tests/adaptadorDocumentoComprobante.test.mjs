@@ -125,6 +125,7 @@ test('crea una precarga funcional sin mutar identidad, precio ni decisiones oper
   assert.equal(item.cantidad, 10)
   assert.equal(item.precio_costo, 100)
   assert.equal(item.precio_costo_original, 706)
+  assert.equal(item.ajuste_precision_neto, '0.000000')
   assert.equal(item.actualizar_costo, false)
   assert.equal(item.iva_tipo_id, '5')
   assert.equal(item.importe_iva, 210)
@@ -132,6 +133,45 @@ test('crea una precarga funcional sin mutar identidad, precio ni decisiones oper
   assert.equal(resultado.formulario.actualizarStock, false)
   assert.equal(resultado.formulario.sucursalId, '')
   assert.equal(resultado.formulario.depositoId, '')
+})
+
+test('deriva por línea ajustes negativo, positivo y cero explícito usando netoLinea observado', () => {
+  const datos = datosBase([
+    lineaArticulo(1, 6, { extraido: {
+      cantidad: '28727', precioUnitarioFinal: '1283.095', netoLinea: '36859461.45',
+    } }),
+    lineaArticulo(2, 3, { extraido: {
+      cantidad: '2', precioUnitarioFinal: '10', netoLinea: '20.125',
+    } }),
+    lineaArticulo(3, 1, { extraido: {
+      cantidad: '1', precioUnitarioFinal: '10', netoLinea: '0',
+    } }),
+  ])
+  const items = crear({ datos, articulos: { 1: ficha(1), 3: ficha(3), 6: ficha(6) } }).formulario.items
+  assert.deepEqual(items.map((item) => item.ajuste_precision_neto), [
+    '-8.615000', '0.125000', '-10.000000',
+  ])
+  assert.deepEqual(items.map((item) => item.cantidad), [28727, 2, 1])
+  assert.deepEqual(items.map((item) => item.precio_costo), [1283.095, 10, 10])
+})
+
+test('ausencia de netoLinea produce cero y no distribuye diferencia de cabecera', () => {
+  const datos = datosBase([
+    lineaArticulo(1, 6, { extraido: {
+      cantidad: '2', precioUnitarioFinal: '10', netoLinea: '20.125',
+    } }),
+    lineaArticulo(2, 3, { extraido: {
+      cantidad: '3', precioUnitarioFinal: '7', netoLinea: null,
+    } }),
+    lineaArticulo(3, 1, { extraido: {
+      cantidad: '4', precioUnitarioFinal: '8', netoLinea: undefined,
+    } }),
+  ])
+  datos.totalesExtraidos.total = '999999.99'
+  const items = crear({ datos, articulos: { 1: ficha(1), 3: ficha(3), 6: ficha(6) } }).formulario.items
+  assert.deepEqual(items.map((item) => item.ajuste_precision_neto), [
+    '0.125000', '0.000000', '0.000000',
+  ])
 })
 
 test('enriquecimiento read-only usa IDs resueltos, preserva repetidos y omite conceptos', async () => {

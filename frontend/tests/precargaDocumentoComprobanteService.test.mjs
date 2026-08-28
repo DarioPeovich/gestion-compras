@@ -158,6 +158,18 @@ test('orquesta Trafigura sintética mediante lecturas únicas y devuelve DTO dir
   assert.ok(resultado.formulario.items.every((x) => x.actualizar_costo === false))
 })
 
+test('preserva ajuste decimal exacto desde adaptador hasta datosIniciales', async () => {
+  const revisionDatos = datos([articulo(1, 6, {
+    cantidad: '28727',
+    precioUnitarioFinal: '1283.095',
+    netoLinea: '36859461.45',
+  })])
+  const { dependencias } = crearDependencias({ revisionDatos })
+  const resultado = await prepararPrecargaDocumentoComprobante('doc-ajuste', dependencias)
+  assert.equal(resultado.formulario.items[0].ajuste_precision_neto, '-8.615000')
+  assert.equal(typeof resultado.formulario.items[0].ajuste_precision_neto, 'string')
+})
+
 test('deduplica artículo repetido y conserva líneas, cantidades, precios y uid', async () => {
   const revisionDatos = datos([
     articulo(1, 6, { cantidad: '2', precioUnitarioFinal: '100' }),

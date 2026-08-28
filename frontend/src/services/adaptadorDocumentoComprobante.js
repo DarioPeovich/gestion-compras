@@ -1,3 +1,5 @@
+import { calcularAjustePrecisionNeto } from '../utils/decimalDocumentos.js'
+
 const SCHEMA_VERSION = 'compras_documento_v1'
 const MONEDA_SOPORTADA = 'ARS'
 const TOLERANCIA_ALICUOTA = 0.0001
@@ -307,6 +309,14 @@ export const crearPrecargaComprobanteDesdeDocumento = ({
       `lineas[${linea.numeroLinea}].precioUnitarioFinal`,
       { minimo: 0 },
     )
+    const ajustePrecisionNeto = linea.extraido.netoLinea === null
+      || linea.extraido.netoLinea === undefined
+      ? '0.000000'
+      : calcularAjustePrecisionNeto({
+        cantidad: linea.extraido.cantidad,
+        precioCosto: linea.extraido.precioUnitarioFinal,
+        netoLinea: linea.extraido.netoLinea,
+      })
     const ficha = linea.tipoLinea === 'ARTICULO'
       ? articulosPorId?.[linea.resolucionArticulo.articuloId]
       : null
@@ -356,6 +366,7 @@ export const crearPrecargaComprobanteDesdeDocumento = ({
       cantidad,
       precio_costo_original: linea.tipoLinea === 'CONCEPTO' ? 0 : Number(ficha.precio_costo ?? 0),
       precio_costo: precio,
+      ajuste_precision_neto: ajustePrecisionNeto,
       actualizar_costo: false,
       ...iva,
       es_combustible: esCombustible,

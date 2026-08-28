@@ -23,6 +23,7 @@ const item = (uid, overrides = {}) => ({
   cantidad: 2,
   precio_costo_original: 700,
   precio_costo: 900,
+  ajuste_precision_neto: '-8.615000',
   actualizar_costo: false,
   iva_tipo_id: '5',
   alicuota_iva: 21,
@@ -118,6 +119,16 @@ test('preserva identidad, importes, tributos, uid y actualizar_costo del item', 
   assert.deepEqual(resultado, original)
   assert.notEqual(resultado, original)
   assert.equal(resultado.actualizar_costo, false)
+  assert.equal(resultado.ajuste_precision_neto, '-8.615000')
+})
+
+test('inicializa ajuste en cero cuando datosIniciales no lo informa', () => {
+  const original = item('sin-ajuste')
+  delete original.ajuste_precision_neto
+  assert.equal(
+    preparar(crearDto({ items: [original] })).items[0].ajuste_precision_neto,
+    '0.000000',
+  )
 })
 
 test('preserva conceptos y artículos repetidos como líneas independientes', () => {

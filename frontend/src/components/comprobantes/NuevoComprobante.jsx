@@ -14,6 +14,11 @@ import SESConfirmDialog from "../ui/feedback/SESConfirmDialog.jsx";
 import useSESToast from "../ui/feedback/useSESToast";
 import apiClient from "../../services/apiClient.js";
 import { prepararDatosInicialesNuevoComprobante } from "./nuevoComprobantePrecarga.js";
+import {
+  AJUSTE_PRECISION_NETO_CERO,
+  actualizarCampoItem,
+  ajustePrecisionNetoParaPayload,
+} from "./nuevoComprobanteAjuste.js";
 
 const CONFIG_CATEGORIAS = {
   Factura: {
@@ -582,7 +587,7 @@ export default function NuevoComprobante({ onCancelar, datosIniciales = null }) 
           const protegido = { ...it, icl_unit: 0, idc_unit: 0 };
           return { ...protegido, ...calcularImportesLinea(protegido) };
         }
-        const updated = { ...it, [campo]: valor };
+        const updated = actualizarCampoItem(it, campo, valor);
         if (
           [
             "cantidad", "precio_costo", "icl_unit", "idc_unit",
@@ -642,6 +647,7 @@ export default function NuevoComprobante({ onCancelar, datosIniciales = null }) 
       cantidad: 1,
       precio_costo_original: 0,
       precio_costo: 0,
+      ajuste_precision_neto: AJUSTE_PRECISION_NETO_CERO,
       actualizar_costo: false,
       iva_tipo_id: String(td.ivaTiposID),
       alicuota_iva: toNum(td.alicuota),
@@ -1026,6 +1032,7 @@ export default function NuevoComprobante({ onCancelar, datosIniciales = null }) 
           articulo_descrip: i.descripcion,
           cantidad: toNum(i.cantidad),
           precio_costo: toNum(i.precio_costo),
+          ajuste_precision_neto: ajustePrecisionNetoParaPayload(i),
           importe_linea: toNum(i.importe_linea),
           iva_tipo_id: i.iva_tipo_id || null,
           alicuota_iva: toNum(i.alicuota_iva),

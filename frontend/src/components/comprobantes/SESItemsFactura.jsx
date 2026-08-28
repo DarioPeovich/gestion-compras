@@ -64,6 +64,7 @@ export default function SESItemsFactura({
                   precio_costo_original: articulo.precio_costo,
                   precio_costo:
                     articulo.precio_costo_proveedor || articulo.precio_costo || 0,
+                  ajuste_precision_neto: "0.000000",
                   actualizar_costo: false,
                   iva_tipo_id: String(
                     articulo.IvaTiposID ?? articulo.iva_tipos_id ??
