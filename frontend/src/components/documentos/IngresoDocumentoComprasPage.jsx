@@ -75,6 +75,7 @@ export default function IngresoDocumentoComprasPage() {
       )}
       <NuevoComprobante
         datosIniciales={estado.dto}
+        documentoId={idValido}
         onCancelar={() => navigate(rutaRevision)}
       />
     </div>

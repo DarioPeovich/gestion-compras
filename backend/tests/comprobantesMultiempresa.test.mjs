@@ -15,6 +15,17 @@ import {
 
 const URL_A = 'http://comprobantes-a.test'
 const URL_B = 'https://comprobantes-b.test/instalacion'
+const DOCUMENTO_ID = '11111111-1111-4111-8111-111111111111'
+const USUARIO_ID = '22222222-2222-4222-8222-222222222222'
+
+const datosDocumentoConfirmado = () => ({
+  tipoDocumento: { estadoResolucion: 'RESUELTO', codigoSesResuelto: 'FacCmp_A' },
+  proveedorResuelto: { estado: 'RESUELTO', proveedorId: 10 },
+  lineas: [{
+    tipoLinea: 'ARTICULO',
+    resolucionArticulo: { estado: 'RESUELTO', articuloId: 500 },
+  }],
+})
 
 const TIPO_FISCAL = {
   id: 1,
@@ -89,6 +100,9 @@ const crearDb = ({
   duplicado = null,
   pendientes = [],
   ultimoNumero = 0,
+  documento = null,
+  cierreDocumentoCount = 1,
+  falloCabecera = null,
 } = {}) => {
   const eventos = []
   const comprobanteBase = {
@@ -121,6 +135,7 @@ const crearDb = ({
     compras_comprobantes: {
       create: async ({ data }) => {
         eventos.push(['crearCabecera', data])
+        if (falloCabecera) throw falloCabecera
         return { ...comprobanteBase, ...data }
       },
       update: async (args) => {
@@ -148,6 +163,16 @@ const crearDb = ({
       },
       create: async (args) => eventos.push(['crearMovimiento', args]),
       deleteMany: async (args) => eventos.push(['eliminarMovimientos', args]),
+    },
+    compras_documentos: {
+      findUnique: async (args) => {
+        eventos.push(['buscarDocumento', args])
+        return documento
+      },
+      updateMany: async (args) => {
+        eventos.push(['actualizarDocumento', args])
+        return { count: cierreDocumentoCount }
+      },
     },
   }
 
@@ -207,6 +232,7 @@ const ejecutarController = async (controller, opciones) => {
     body = {},
     query = {},
     params = {},
+    auth = { usuarioId: USUARIO_ID },
     fetchImpl = async () => { throw new Error('WinDev no esperado') },
   } = opciones
   const windevApiUrl = Object.hasOwn(opciones, 'windevApiUrl')
@@ -228,6 +254,7 @@ const ejecutarController = async (controller, opciones) => {
     body,
     query,
     params,
+    auth,
   }
   const res = crearRes()
   let error
@@ -547,6 +574,25 @@ test('ERROR de WinDev conserva 502 y rollback lógico de la transacción', async
   assert.match(resultado.res.body.operacionID, /^[0-9a-f-]{36}$/)
 })
 
+test('ERROR de WinDev no alcanza a cerrar el documento asociado', async () => {
+  const documento = {
+    id: DOCUMENTO_ID, estado: 'PENDIENTE', proveedor_id: 10,
+    comprobante_id: null, remito_id: null, datos_json: datosDocumentoConfirmado(),
+  }
+  const db = crearDb({ nombre: 'BD_A', documento })
+  const resultado = await ejecutarController(registrarComprobante, {
+    db,
+    body: bodyIntegrado({ documento_id: DOCUMENTO_ID }),
+    fetchImpl: async () => respuestaWinDev({
+      ok: false, estado: 'ERROR', error: 'Operación rechazada',
+    }, 422),
+  })
+
+  assert.equal(resultado.res.statusCode, 502)
+  assert.equal(db.eventos.some(([evento, args]) =>
+    evento === 'actualizarDocumento' && args.data.estado === 'PROCESADO'), false)
+})
+
 test('operación no confirmable conserva comprobante PENDIENTE y respuesta 202', async () => {
   const db = crearDb({ nombre: 'BD_A' })
   const setTimeoutAnterior = globalThis.setTimeout
@@ -567,6 +613,28 @@ test('operación no confirmable conserva comprobante PENDIENTE y respuesta 202',
     assert.equal(resultado.res.body.registrado, true)
     assert.equal(resultado.urls.length, 6)
     assert.equal(db.eventos.some(([tipo]) => tipo === 'actualizarComprobanteTx'), false)
+  } finally {
+    globalThis.setTimeout = setTimeoutAnterior
+  }
+})
+
+test('respuesta 202 cierra el documento y conserva integración PENDIENTE', async () => {
+  const documento = {
+    id: DOCUMENTO_ID, estado: 'PENDIENTE', proveedor_id: 10,
+    comprobante_id: null, remito_id: null, datos_json: datosDocumentoConfirmado(),
+  }
+  const db = crearDb({ nombre: 'BD_A', documento })
+  const setTimeoutAnterior = globalThis.setTimeout
+  globalThis.setTimeout = (callback) => { callback(); return 1 }
+  try {
+    const resultado = await ejecutarController(registrarComprobante, {
+      db,
+      body: bodyIntegrado({ documento_id: DOCUMENTO_ID }),
+      fetchImpl: async () => { throw new TypeError('ECONNREFUSED') },
+    })
+    assert.equal(resultado.res.statusCode, 202)
+    assert.ok(db.eventos.some(([evento, args]) =>
+      evento === 'actualizarDocumento' && args.data.estado === 'PROCESADO'))
   } finally {
     globalThis.setTimeout = setTimeoutAnterior
   }
@@ -638,6 +706,34 @@ test('reconciliación usa DB y WinDev empresariales y marca APLICADA', async () 
   assert.equal(resultado.urls[0].url, `${URL_A}/apicompras/operaciones/${pendiente.operacion_id}`)
   assert.deepEqual(resultado.res.body.resueltos, [{ id: 90, estado: 'APLICADA' }])
   assert.ok(db.eventos.some(([tipo]) => tipo === 'actualizarComprobante'))
+  assert.equal(db.eventos.some(([tipo]) => tipo === 'actualizarDocumento'), false)
+})
+
+test('reconciliación NO_ENCONTRADA libera el documento antes de eliminar el comprobante', async () => {
+  const pendiente = {
+    id: 92,
+    punto_venta: 1,
+    numero_comprobante: 102,
+    fecha: new Date('2026-08-18'),
+    total: 10,
+    operacion_id: '33333333-3333-4333-8333-333333333333',
+    compras_proveedores: { razon_social: 'Proveedor A' },
+    compras_comprobantes_tipo: { descrip_abrev: 'FacCmp_A' },
+  }
+  const db = crearDb({ nombre: 'BD_A', pendientes: [pendiente] })
+  const resultado = await ejecutarController(reconciliarPendientes, {
+    db,
+    fetchImpl: async () => respuestaWinDev({
+      ok: false, estado: 'NO_ENCONTRADA', operacionID: pendiente.operacion_id,
+    }),
+  })
+
+  assert.equal(resultado.res.body.resueltos[0].estado, 'NO_ENCONTRADA')
+  const reapertura = db.eventos.find(([tipo]) => tipo === 'actualizarDocumento')
+  const eliminacion = db.eventos.findIndex(([tipo]) => tipo === 'eliminarComprobante')
+  assert.equal(reapertura[1].data.procesado_at, null)
+  assert.equal(reapertura[1].data.procesado_por_usuario_id, null)
+  assert.ok(db.eventos.indexOf(reapertura) < eliminacion)
 })
 
 test('reconciliación ERROR elimina comprobante y movimiento en la DB empresarial', async () => {
@@ -670,6 +766,133 @@ test('reconciliación ERROR elimina comprobante y movimiento en la DB empresaria
   }])
   assert.ok(db.eventos.some(([tipo]) => tipo === 'eliminarMovimientos'))
   assert.ok(db.eventos.some(([tipo]) => tipo === 'eliminarComprobante'))
+  assert.ok(db.eventos.some(([tipo, args]) =>
+    tipo === 'actualizarDocumento'
+      && args.data.estado === 'PENDIENTE'
+      && args.data.comprobante_id === null))
+})
+
+test('registro manual preserva el contrato sin documento_id', async () => {
+  const db = crearDb({ nombre: 'BD_A' })
+  const resultado = await ejecutarController(registrarComprobante, {
+    db,
+    body: bodyIntegrado({ actualizar_stock: false, items: [] }),
+  })
+
+  assert.equal(resultado.res.statusCode, 201)
+  assert.equal(db.eventos.some(([evento]) => evento === 'buscarDocumento'), false)
+  assert.equal(db.eventos.some(([evento]) => evento === 'actualizarDocumento'), false)
+})
+
+test('cierra documento confirmado en la misma transacción del comprobante', async () => {
+  const documento = {
+    id: DOCUMENTO_ID,
+    estado: 'PENDIENTE',
+    proveedor_id: 10,
+    comprobante_id: null,
+    remito_id: null,
+    datos_json: datosDocumentoConfirmado(),
+  }
+  const db = crearDb({ nombre: 'BD_A', documento })
+  const resultado = await ejecutarController(registrarComprobante, {
+    db,
+    body: bodyIntegrado({ documento_id: DOCUMENTO_ID, actualizar_stock: false, items: [] }),
+  })
+
+  assert.equal(resultado.res.statusCode, 201)
+  const cierre = db.eventos.find(([evento, args]) =>
+    evento === 'actualizarDocumento' && args.data.estado === 'PROCESADO')
+  assert.equal(cierre[1].where.id, DOCUMENTO_ID)
+  assert.equal(cierre[1].data.comprobante_id, 101)
+  assert.equal(cierre[1].data.procesado_por_usuario_id, USUARIO_ID)
+})
+
+for (const caso of [
+  ['inexistente', null, 404],
+  ['ya procesado', {
+    id: DOCUMENTO_ID, estado: 'PROCESADO', proveedor_id: 10,
+    comprobante_id: 99, remito_id: null, datos_json: datosDocumentoConfirmado(),
+  }, 409],
+  ['asociado a remito', {
+    id: DOCUMENTO_ID, estado: 'PROCESADO', proveedor_id: 10,
+    comprobante_id: null, remito_id: 88, datos_json: datosDocumentoConfirmado(),
+  }, 409],
+  ['proveedor distinto', {
+    id: DOCUMENTO_ID, estado: 'PENDIENTE', proveedor_id: 20,
+    comprobante_id: null, remito_id: null, datos_json: datosDocumentoConfirmado(),
+  }, 409],
+  ['revisión incompleta', {
+    id: DOCUMENTO_ID, estado: 'PENDIENTE', proveedor_id: 10,
+    comprobante_id: null, remito_id: null, datos_json: {},
+  }, 409],
+]) {
+  test(`rechaza documento ${caso[0]} antes de crear el comprobante`, async () => {
+    const db = crearDb({ nombre: 'BD_A', documento: caso[1] })
+    const resultado = await ejecutarController(registrarComprobante, {
+      db,
+      body: bodyIntegrado({ documento_id: DOCUMENTO_ID, actualizar_stock: false, items: [] }),
+    })
+    assert.equal(resultado.res.statusCode, caso[2])
+    assert.equal(db.eventos.some(([evento]) => evento === 'crearCabecera'), false)
+  })
+}
+
+test('rechaza UUID documental inválido', async () => {
+  const db = crearDb({ nombre: 'BD_A' })
+  const resultado = await ejecutarController(registrarComprobante, {
+    db,
+    body: bodyIntegrado({ documento_id: 'no-es-uuid', actualizar_stock: false, items: [] }),
+  })
+  assert.equal(resultado.res.statusCode, 400)
+  assert.equal(db.eventos.some(([evento]) => evento === 'crearCabecera'), false)
+})
+
+test('la actualización condicional protege de doble procesamiento', async () => {
+  const documento = {
+    id: DOCUMENTO_ID, estado: 'PENDIENTE', proveedor_id: 10,
+    comprobante_id: null, remito_id: null, datos_json: datosDocumentoConfirmado(),
+  }
+  const db = crearDb({ nombre: 'BD_A', documento, cierreDocumentoCount: 0 })
+  const resultado = await ejecutarController(registrarComprobante, {
+    db,
+    body: bodyIntegrado({ documento_id: DOCUMENTO_ID, actualizar_stock: false, items: [] }),
+  })
+  assert.equal(resultado.res.statusCode, 409)
+  assert.match(resultado.res.body.error, /otra operación/)
+  assert.equal(resultado.res.body.codigo, 'DOCUMENTO_CIERRE_CONFLICTO')
+})
+
+test('duplicado fiscal conserva su 409 sin código de conflicto documental', async () => {
+  const documento = {
+    id: DOCUMENTO_ID, estado: 'PENDIENTE', proveedor_id: 10,
+    comprobante_id: null, remito_id: null, datos_json: datosDocumentoConfirmado(),
+  }
+  const errorDuplicado = Object.assign(new Error('Unique constraint'), { code: 'P2002' })
+  const db = crearDb({ nombre: 'BD_A', documento, falloCabecera: errorDuplicado })
+  const resultado = await ejecutarController(registrarComprobante, {
+    db,
+    body: bodyIntegrado({ documento_id: DOCUMENTO_ID, actualizar_stock: false, items: [] }),
+  })
+  assert.equal(resultado.res.statusCode, 409)
+  assert.equal(
+    resultado.res.body.error,
+    'Comprobante duplicado (mismo proveedor, punto de venta y número)',
+  )
+  assert.equal(Object.hasOwn(resultado.res.body, 'codigo'), false)
+})
+
+test('un fallo PostgreSQL no ejecuta el cierre documental', async () => {
+  const documento = {
+    id: DOCUMENTO_ID, estado: 'PENDIENTE', proveedor_id: 10,
+    comprobante_id: null, remito_id: null, datos_json: datosDocumentoConfirmado(),
+  }
+  const db = crearDb({ nombre: 'BD_A', documento, falloCabecera: new Error('DB caída') })
+  const resultado = await ejecutarController(registrarComprobante, {
+    db,
+    body: bodyIntegrado({ documento_id: DOCUMENTO_ID, actualizar_stock: false, items: [] }),
+  })
+  assert.equal(resultado.error?.message, 'DB caída')
+  assert.equal(db.eventos.some(([evento]) => evento === 'actualizarDocumento'), false)
 })
 
 test('aislamiento PostgreSQL real revierte cabecera, detalle y movimiento CC', async () => {

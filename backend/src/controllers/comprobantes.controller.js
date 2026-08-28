@@ -14,6 +14,10 @@ import {
   calcularComprobanteCompras,
 } from '../services/calculoComprobanteComprasService.js'
 import { compararDecimal, restarDecimal, sumarDecimal } from '../utils/decimalCompras.js'
+import {
+  DocumentosComprasError,
+  validarDocumentoId,
+} from '../services/documentosComprasService.js'
 
 // IDs en tributosSubTabla.fic de HFSQL
 const TRIBUTO_IVA         = 1
@@ -22,6 +26,7 @@ const TRIBUTO_IDC         = 9   // Imp. Dióxido de Carbono
 const TRIBUTO_IMP_INTERNO = 4
 const TIMEOUT_TRANSACCION_COMPROBANTE_MS = 40000
 const TIPOS_NOTA_INTERNA = new Set(['NDInt_Cmp', 'NCInt_Cmp'])
+const CODIGO_CONFLICTO_CIERRE_DOCUMENTO = 'DOCUMENTO_CIERRE_CONFLICTO'
 
 const obtenerWindevUrlEmpresarial = (windevApiUrl) => {
   if (typeof windevApiUrl !== 'string' || windevApiUrl.trim() === '') {
@@ -53,6 +58,32 @@ class WinDevIntegrationError extends Error {
     this.operacionId = operacionId
     this.resultado = resultado
   }
+}
+
+class CierreDocumentoError extends Error {
+  constructor(message, status = 409) {
+    super(message)
+    this.name = 'CierreDocumentoError'
+    this.status = status
+    this.codigo = status === 409 ? CODIGO_CONFLICTO_CIERRE_DOCUMENTO : undefined
+  }
+}
+
+const revisionDocumentoConfirmada = (datos) => {
+  if (!datos || typeof datos !== 'object') return false
+  if (datos.tipoDocumento?.estadoResolucion !== 'RESUELTO') return false
+  if (datos.proveedorResuelto?.estado !== 'RESUELTO') return false
+  if (!Number.isInteger(Number(datos.proveedorResuelto?.proveedorId))
+    || Number(datos.proveedorResuelto.proveedorId) <= 0) return false
+  if (!Array.isArray(datos.lineas)) return false
+
+  return datos.lineas.every((linea) => {
+    const resolucion = linea?.resolucionArticulo
+    if (linea?.tipoLinea === 'CONCEPTO') return resolucion?.estado === 'NO_APLICA'
+    return resolucion?.estado === 'RESUELTO'
+      && Number.isInteger(Number(resolucion.articuloId))
+      && Number(resolucion.articuloId) > 0
+  })
 }
 // Percepciones manuales (vienen en body.percepciones[])
 // TRIBUTO_IIBB  = 5  → tributo_id en el array
@@ -102,6 +133,19 @@ export const verificarDuplicado = async (req, res, next) => {
 
 const eliminarComprobantePendiente = async (db, comprobanteId) => {
   await db.$transaction(async (tx) => {
+    await tx.compras_documentos.updateMany({
+      where: {
+        comprobante_id: comprobanteId,
+        estado: 'PROCESADO',
+      },
+      data: {
+        estado: 'PENDIENTE',
+        comprobante_id: null,
+        procesado_at: null,
+        procesado_por_usuario_id: null,
+        updated_at: new Date(),
+      },
+    })
     await tx.compras_cc_movimientos.deleteMany({
       where: { comprobante_id: comprobanteId },
     })
@@ -228,6 +272,7 @@ export const registrarComprobante = async (req, res, next) => {
     pie_otros,               // { icl, idc, imp_interno, iibb, munic }
     modo_ingreso,            // 'detallado' | 'simplificado'
     periodo_fiscal,          // 'MM/YYYY' — período de imputación fiscal
+    documento_id,
   } = req.body
 
   if (!comprobante_tipo_id || !proveedor_id || !fecha || !usuario_id) {
@@ -238,6 +283,7 @@ export const registrarComprobante = async (req, res, next) => {
   }
 
   try {
+    const documentoId = documento_id == null ? null : validarDocumentoId(documento_id)
     const tipo = await db.compras_comprobantes_tipo.findUnique({
       where: { id: Number(comprobante_tipo_id) }
     })
@@ -323,6 +369,37 @@ export const registrarComprobante = async (req, res, next) => {
 
     // ── Transacción principal ─────────────────────────────────────────────
     const resultado = await db.$transaction(async (tx) => {
+      let documento = null
+      if (documentoId) {
+        documento = await tx.compras_documentos.findUnique({
+          where: { id: documentoId },
+          select: {
+            id: true,
+            estado: true,
+            proveedor_id: true,
+            comprobante_id: true,
+            remito_id: true,
+            datos_json: true,
+          },
+        })
+        if (!documento) {
+          throw new CierreDocumentoError('Documento de compras no encontrado', 404)
+        }
+        if (documento.estado !== 'PENDIENTE'
+          || documento.comprobante_id != null
+          || documento.remito_id != null) {
+          throw new CierreDocumentoError('El documento de compras ya fue procesado')
+        }
+        if (Number(documento.proveedor_id) !== Number(proveedor_id)) {
+          throw new CierreDocumentoError('El proveedor del documento no coincide con el comprobante')
+        }
+        if (!revisionDocumentoConfirmada(documento.datos_json)
+          || Number(documento.datos_json.proveedorResuelto.proveedorId) !== Number(proveedor_id)
+          || documento.datos_json.tipoDocumento.codigoSesResuelto !== tipo.descrip_abrev) {
+          throw new CierreDocumentoError('La revisión del documento no está confirmada')
+        }
+      }
+
       const numeracionInterna = esNotaInterna
         ? await obtenerSiguienteNumeracionInterna(tx, {
             puestoEmisionId: null,
@@ -515,6 +592,27 @@ export const registrarComprobante = async (req, res, next) => {
         }
       }
 
+      if (documentoId) {
+        const cierre = await tx.compras_documentos.updateMany({
+          where: {
+            id: documentoId,
+            estado: 'PENDIENTE',
+            comprobante_id: null,
+            remito_id: null,
+          },
+          data: {
+            estado: 'PROCESADO',
+            comprobante_id: comprobante.id,
+            procesado_at: new Date(),
+            procesado_por_usuario_id: req.auth.usuarioId,
+            updated_at: new Date(),
+          },
+        })
+        if (cierre.count !== 1) {
+          throw new CierreDocumentoError('El documento de compras fue procesado por otra operación')
+        }
+      }
+
       return {
         comprobante: comprobanteFinal,
         integracion,
@@ -563,6 +661,21 @@ export const registrarComprobante = async (req, res, next) => {
     })
 
   } catch (error) {
+    if (error instanceof CierreDocumentoError) {
+      return res.status(error.status).json({
+        ok: false,
+        error: error.message,
+        ...(error.codigo ? { codigo: error.codigo } : {}),
+      })
+    }
+
+    if (error instanceof DocumentosComprasError) {
+      return res.status(error.status).json({
+        ok: false,
+        error: error.message,
+      })
+    }
+
     if (error instanceof CalculoComprobanteComprasError) {
       return res.status(error.status).json({
         ok: false,

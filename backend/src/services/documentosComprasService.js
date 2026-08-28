@@ -18,7 +18,7 @@ export class DocumentosComprasError extends Error {
   }
 }
 
-const validarDocumentoId = (id) => {
+export const validarDocumentoId = (id) => {
   if (typeof id !== 'string' || !UUID_VALIDO.test(id)) {
     throw new DocumentosComprasError('El ID de Documento no es válido', 400)
   }

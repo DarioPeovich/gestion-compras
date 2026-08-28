@@ -26,6 +26,10 @@ import {
   calcularResumenVisual,
   calcularTotalesIvaVisual,
 } from "./nuevoComprobanteCalculosVisuales.js";
+import {
+  agregarDocumentoAlPayload,
+  esConflictoCierreDocumento,
+} from "./nuevoComprobanteDocumento.js";
 
 const CONFIG_CATEGORIAS = {
   Factura: {
@@ -257,7 +261,7 @@ const NumInput = ({
 );
 
 // =============================================================================
-export default function NuevoComprobante({ onCancelar, datosIniciales = null }) {
+export default function NuevoComprobante({ onCancelar, datosIniciales = null, documentoId = null }) {
   const { showToast } = useSESToast();
   const precargaIntentadaRef = useRef(false);
 
@@ -1087,15 +1091,17 @@ export default function NuevoComprobante({ onCancelar, datosIniciales = null }) 
         remitos_ids: [],
       };
 
+      const bodyRegistro = agregarDocumentoAlPayload(body, documentoId);
       const res = await apiClient("/comprobantes/registrar", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify(bodyRegistro),
       });
       const data = await res.json();
 
       if (!res.ok || !data.ok) {
         alert(data.error || "Error al registrar el comprobante");
+        if (esConflictoCierreDocumento(res.status, data.codigo, documentoId)) onCancelar();
         return;
       }
 
