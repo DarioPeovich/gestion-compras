@@ -54,14 +54,14 @@ test('sin callback no navega ni solicita confirmación', () => {
   assert.equal(confirmaciones, 0)
 })
 
-test('NuevoComprobante muestra la acción sólo cuando recibe el callback', async () => {
+test('NuevoComprobante muestra Importar PDF sólo cuando recibe el callback', async () => {
   const source = await readFile(
     new URL('../src/components/comprobantes/NuevoComprobante.jsx', import.meta.url),
     'utf8',
   )
 
-  assert.match(source, /typeof onDesdeDocumento === "function"[\s\S]*Desde documento/)
-  assert.match(source, /title="Cargar desde documento"/)
+  assert.match(source, /typeof onDesdeDocumento === "function"[\s\S]*¿Tenés el comprobante en PDF\?[\s\S]*Importalo para precargar automáticamente los datos de la compra\.[\s\S]*Importar PDF/)
+  assert.match(source, /title="Importar PDF"/)
   assert.match(source, /onCancel=\{\(\) => setConfirmacionDesdeDocumentoAbierta\(false\)\}/)
 })
 

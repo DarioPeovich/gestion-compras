@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { NumericFormat } from "react-number-format";
-import { FileText } from "lucide-react";
+import { FileText, Upload } from "lucide-react";
 
 import SESWorkspace from "../ui/layout/SESWorkspace";
 import SESSection from "../ui/layout/SESSection";
@@ -1204,11 +1204,20 @@ export default function NuevoComprobante({
       subtitle={encabezado.subtitle}
     >
       {typeof onDesdeDocumento === "function" && (
-        <SESActionBar align="end" className="pt-0">
-          <SESButton variant="secondary" onClick={cargarDesdeDocumento} disabled={cargando}>
-            Desde documento
-          </SESButton>
-        </SESActionBar>
+        <div className="flex flex-col gap-4 rounded-2xl border border-blue-200 bg-blue-50/70 p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="font-semibold text-slate-800">¿Tenés el comprobante en PDF?</p>
+            <p className="mt-1 text-sm text-slate-600">
+              Importalo para precargar automáticamente los datos de la compra.
+            </p>
+          </div>
+          <SESActionBar align="start" className="shrink-0 pt-0">
+            <SESButton variant="secondary" onClick={cargarDesdeDocumento} disabled={cargando}>
+              <Upload className="h-4 w-4" aria-hidden="true" />
+              Importar PDF
+            </SESButton>
+          </SESActionBar>
+        </div>
       )}
 
       <SESSection
@@ -1387,7 +1396,7 @@ export default function NuevoComprobante({
 
       <SESConfirmDialog
         open={confirmacionDesdeDocumentoAbierta}
-        title="Cargar desde documento"
+        title="Importar PDF"
         message="Al continuar se descartarán los datos ingresados en este comprobante."
         confirmLabel="Continuar"
         cancelLabel="Cancelar"
