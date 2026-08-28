@@ -19,6 +19,13 @@ import {
   actualizarCampoItem,
   ajustePrecisionNetoParaPayload,
 } from "./nuevoComprobanteAjuste.js";
+import {
+  calcularDiferenciaVisual,
+  calcularImportesLineaVisual,
+  calcularIvaAgrupadoVisual,
+  calcularResumenVisual,
+  calcularTotalesIvaVisual,
+} from "./nuevoComprobanteCalculosVisuales.js";
 
 const CONFIG_CATEGORIAS = {
   Factura: {
@@ -184,24 +191,7 @@ const resolverCodigoArticulo = (item) => {
 };
 
 // ─── Cálculo de línea ─────────────────────────────────────────────────────────
-const calcularImportesLinea = (item) => {
-  const cant = toNum(item.cantidad);
-  const costo = toNum(item.precio_costo);
-  const neto = Math.round(cant * costo * 1000) / 1000;
-  const icl_unit = toNum(item.icl_unit);
-  const idc_unit = toNum(item.idc_unit);
-  const imp_interno_unit = toNum(item.imp_interno_monto);
-  const esCombustible = item.es_combustible === true;
-  return {
-    importe_linea: neto,
-    importe_iva: Math.round(((neto * toNum(item.alicuota_iva)) / 100) * 1000) / 1000,
-    importe_icl: esCombustible ? Math.round(icl_unit * cant * 1000) / 1000 : 0,
-    importe_idc: esCombustible ? Math.round(idc_unit * cant * 1000) / 1000 : 0,
-    importe_imp_interno: esCombustible
-      ? Math.round((icl_unit + idc_unit) * cant * 1000) / 1000
-      : Math.round(imp_interno_unit * cant * 1000) / 1000,
-  };
-};
+const calcularImportesLinea = calcularImportesLineaVisual;
 
 const evaluarActualizacionCosto = (items, indiceSeleccionado) => {
   const linea = items[indiceSeleccionado];
@@ -240,28 +230,7 @@ const evaluarActualizacionCosto = (items, indiceSeleccionado) => {
 };
 
 // ─── IVA agrupado desde items ─────────────────────────────────────────────────
-const calcularIvaAgrupado = (items) => {
-  const map = {};
-  for (const i of items) {
-    const alic = toNum(i.alicuota_iva);
-    const ivaTid = String(i.iva_tipo_id ?? "");
-    const iva = toNum(i.importe_iva);
-    if (iva > 0) {
-      const key = `${ivaTid}|${alic}`;
-      if (!map[key])
-        map[key] = { base: 0, monto: 0, alicuota: alic, iva_tipo_id: ivaTid };
-      map[key].base += toNum(i.importe_linea);
-      map[key].monto += iva;
-    }
-  }
-  return Object.values(map).map((v) => ({
-    _uid: `iva-${v.iva_tipo_id}-${v.alicuota}`,
-    iva_tipo_id: v.iva_tipo_id,
-    alicuota: v.alicuota,
-    base_imponible: v.base,
-    importe_iva: v.monto,
-  }));
-};
+const calcularIvaAgrupado = calcularIvaAgrupadoVisual;
 
 // ─── Estado inicial pie ───────────────────────────────────────────────────────
 const PIE_OTROS_INICIAL = { icl: 0, idc: 0, imp_interno: 0, iibb: 0, munic: 0 };
@@ -403,7 +372,12 @@ export default function NuevoComprobante({ onCancelar, datosIniciales = null }) 
     llevaItems && hayItemsReales && !actualizarStock;
 
   // ── Totales desde items ───────────────────────────────────────────────────────
-  const subtotalNeto = items.reduce((s, i) => s + toNum(i.importe_linea), 0);
+  const resumenDetallado = calcularResumenVisual({
+    items,
+    percepcionIibb: pieOtros.iibb,
+    percepcionMunicipal: pieOtros.munic,
+  });
+  const subtotalNeto = resumenDetallado.subtotal;
   const totalICL_det = items.reduce((s, i) => s + toNum(i.importe_icl), 0);
   const totalIDC_det = items.reduce((s, i) => s + toNum(i.importe_idc), 0);
   const totalImpInt_det = items.reduce(
@@ -423,19 +397,24 @@ export default function NuevoComprobante({ onCancelar, datosIniciales = null }) 
         : toNum(pieOtros.imp_interno);
 
   // ── Totales del pie ───────────────────────────────────────────────────────────
-  const totalIvaFilas = ivaFilas.reduce((s, f) => s + toNum(f.importe_iva), 0);
-  const totalBaseFilas = ivaFilas.reduce((s, f) => s + toNum(f.base_imponible), 0);
-  const totalIvaItems = items.reduce((s, i) => s + toNum(i.importe_iva), 0);
+  const totalesIvaDetallado = calcularTotalesIvaVisual(ivaFilas);
+  const totalIvaFilas = usaIngresoDetallado
+    ? totalesIvaDetallado.iva
+    : ivaFilas.reduce((s, f) => s + toNum(f.importe_iva), 0);
+  const totalBaseFilas = usaIngresoDetallado
+    ? totalesIvaDetallado.base
+    : ivaFilas.reduce((s, f) => s + toNum(f.base_imponible), 0);
+  const totalIvaItems = resumenDetallado.iva;
   const baseEfectiva = usaIngresoDetallado ? subtotalNeto : totalBaseFilas;
   const ivaEfectivo = usaIngresoDetallado ? totalIvaItems : totalIvaFilas;
-  const sumaCalculada =
-    baseEfectiva +
-    ivaEfectivo +
-    pieImpInterno +
-    toNum(pieOtros.iibb) +
-    toNum(pieOtros.munic);
+  const sumaCalculada = usaIngresoDetallado
+    ? resumenDetallado.total
+    : baseEfectiva + ivaEfectivo + pieImpInterno
+      + toNum(pieOtros.iibb) + toNum(pieOtros.munic);
 
-  const diferencia = totalManual > 0 ? totalManual - sumaCalculada : null;
+  const diferencia = totalManual > 0
+    ? calcularDiferenciaVisual(totalManual, sumaCalculada)
+    : null;
 
   // ── Sincronizar ivaFilas con items (detallado) ────────────────────────────────
   useEffect(() => {
@@ -485,7 +464,10 @@ export default function NuevoComprobante({ onCancelar, datosIniciales = null }) 
         setFechaVto(precarga.fechaVto);
         setPeriodoFiscal(precarga.periodoFiscal);
         setModoIngreso(precarga.modoIngreso);
-        setItems(precarga.items);
+        setItems(precarga.items.map((item) => ({
+          ...item,
+          ...calcularImportesLinea(item),
+        })));
         setPieOtros({ ...PIE_OTROS_INICIAL, ...precarga.pieOtros });
         setTotalManual(precarga.totalManual);
         setMotivo(precarga.motivo);
@@ -768,7 +750,7 @@ export default function NuevoComprobante({ onCancelar, datosIniciales = null }) 
       if (!Number.isFinite(totalManual) || totalManual <= 0) {
         errs.totalManual = "Ingresá el Total Factura.";
       } else if (
-        Number.isFinite(sumaCalculada) &&
+        Number.isFinite(toNum(sumaCalculada)) &&
         Math.abs(totalManual - sumaCalculada) > 0.05
       ) {
         errs.totalManual = "El Total Factura no coincide con el total calculado.";
@@ -1024,8 +1006,8 @@ export default function NuevoComprobante({ onCancelar, datosIniciales = null }) 
       let subtotal, total, itemsBody, percepcionesBody, ivaDetalleBody;
 
       if (llevaItems && modoIngreso === "detallado") {
-        subtotal = subtotalNeto;
-        total = totalManual > 0 ? totalManual : sumaCalculada;
+        subtotal = toNum(subtotalNeto);
+        total = totalManual > 0 ? totalManual : toNum(sumaCalculada);
         itemsBody = items.map((i) => ({
           hfsql_articulos_id: i.hfsql_articulos_id,
           articulo_codigo: i.cod_barras || null,
