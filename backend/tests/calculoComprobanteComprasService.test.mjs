@@ -73,8 +73,8 @@ test('agrupa varias líneas por tipo y alícuota y separa otra alícuota', () =>
     ],
   })
   assert.deepEqual(resultado.ivaDetalle, [
-    { iva_tipo_id: '1', alicuota: '21.000000', base_imponible: '200.000000', importe_iva: '42.000000' },
-    { iva_tipo_id: '2', alicuota: '10.500000', base_imponible: '80.000000', importe_iva: '8.400000' },
+    { iva_tipo_id: 1, alicuota: '21.000000', base_imponible: '200.000000', importe_iva: '42.000000' },
+    { iva_tipo_id: 2, alicuota: '10.500000', base_imponible: '80.000000', importe_iva: '8.400000' },
   ])
   assert.equal(resultado.subtotal, '280.000000')
   assert.equal(resultado.total, '330.400000')
@@ -166,9 +166,10 @@ test('modo manual calcula componentes cuando existen filas IVA y pie', () => {
     items: [],
     subtotalInformado: 100,
     totalInformado: 999,
-    ivaDetalleManual: [{ iva_tipo_id: 1, alicuota: 21, base_imponible: 100, importe_iva: 21 }],
+    ivaDetalleManual: [{ iva_tipo_id: '3', alicuota: 21, base_imponible: 100, importe_iva: 21 }],
     pieOtros: { imp_interno: 5 },
   })
+  assert.equal(resultado.ivaDetalle[0].iva_tipo_id, 3)
   assert.equal(resultado.total, '126.000000')
 })
 
@@ -205,12 +206,33 @@ test('IVA agrupado y total usan netos ajustados sin sumar el ajuste dos veces', 
   })
   assert.equal(resultado.subtotal, '25.125000')
   assert.deepEqual(resultado.ivaDetalle, [{
-    iva_tipo_id: '1',
+    iva_tipo_id: 1,
     alicuota: '21.000000',
     base_imponible: '25.125000',
     importe_iva: '5.276250',
   }])
   assert.equal(resultado.total, '30.401250')
+})
+
+test('normaliza iva_tipo_id string o numérico a entero positivo', () => {
+  const desdeTexto = calcular({ items: [item({ iva_tipo_id: '3' })] })
+  const desdeNumero = calcular({ items: [item({ iva_tipo_id: 3 })] })
+
+  assert.equal(desdeTexto.itemsCalculados[0].iva_tipo_id, 3)
+  assert.equal(desdeTexto.ivaDetalle[0].iva_tipo_id, 3)
+  assert.equal(desdeNumero.itemsCalculados[0].iva_tipo_id, 3)
+  assert.equal(desdeNumero.ivaDetalle[0].iva_tipo_id, 3)
+})
+
+test('rechaza iva_tipo_id que no sea un entero positivo', () => {
+  for (const ivaTipoId of [null, '', 'abc', '3.5', NaN, Infinity, 0, -1]) {
+    assert.throws(
+      () => calcular({ items: [item({ iva_tipo_id: ivaTipoId })] }),
+      (error) => error instanceof CalculoComprobanteComprasError
+        && error.status === 400
+        && /iva_tipo_id debe ser un entero positivo/.test(error.message),
+    )
+  }
 })
 
 test('rechaza payload económico inválido con error funcional 400', () => {

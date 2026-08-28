@@ -28,6 +28,7 @@ import {
 } from "./nuevoComprobanteCalculosVisuales.js";
 import {
   agregarDocumentoAlPayload,
+  completarRegistroExitoso,
   esConflictoCierreDocumento,
 } from "./nuevoComprobanteDocumento.js";
 
@@ -261,7 +262,12 @@ const NumInput = ({
 );
 
 // =============================================================================
-export default function NuevoComprobante({ onCancelar, datosIniciales = null, documentoId = null }) {
+export default function NuevoComprobante({
+  onCancelar,
+  onRegistrado,
+  datosIniciales = null,
+  documentoId = null,
+}) {
   const { showToast } = useSESToast();
   const precargaIntentadaRef = useRef(false);
 
@@ -1003,7 +1009,7 @@ export default function NuevoComprobante({ onCancelar, datosIniciales = null, do
             </span>
           ),
         });
-        onCancelar();
+        completarRegistroExitoso({ resultado: data, onRegistrado, onCancelar });
         return;
       }
 
@@ -1125,7 +1131,7 @@ export default function NuevoComprobante({ onCancelar, datosIniciales = null, do
           </span>
         ),
       });
-      onCancelar();
+      completarRegistroExitoso({ resultado: data, onRegistrado, onCancelar });
     } catch (err) {
       alert("Error al registrar el comprobante: " + err.message);
     } finally {

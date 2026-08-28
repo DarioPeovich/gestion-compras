@@ -4,6 +4,7 @@ import test from 'node:test'
 
 import {
   agregarDocumentoAlPayload,
+  completarRegistroExitoso,
   esConflictoCierreDocumento,
 } from '../src/components/comprobantes/nuevoComprobanteDocumento.js'
 
@@ -45,12 +46,45 @@ test('un 409 fiscal con documentoId no se clasifica como cierre documental', () 
   )
 })
 
-test('IngresoDocumentoComprasPage pasa el UUID explícitamente al formulario genérico', async () => {
+for (const status of [201, 202]) {
+  test(`registro documental HTTP ${status} usa onRegistrado sin cancelar`, () => {
+    const llamadas = []
+    const resultado = { status, registrado: true }
+    completarRegistroExitoso({
+      resultado,
+      onRegistrado: (data) => llamadas.push(['registrado', data]),
+      onCancelar: () => llamadas.push(['cancelado']),
+    })
+    assert.deepEqual(llamadas, [['registrado', resultado]])
+  })
+}
+
+test('sin onRegistrado conserva la salida legacy por onCancelar', () => {
+  const llamadas = []
+  completarRegistroExitoso({
+    resultado: { status: 201 },
+    onCancelar: () => llamadas.push('cancelado'),
+  })
+  assert.deepEqual(llamadas, ['cancelado'])
+})
+
+test('cancelar el formulario sigue usando onCancelar sin involucrar onRegistrado', async () => {
+  const source = await readFile(
+    new URL('../src/components/comprobantes/NuevoComprobante.jsx', import.meta.url),
+    'utf8',
+  )
+  assert.match(source, /<SESFooterActions\s+[\s\S]*?onCancelar=\{onCancelar\}/)
+  assert.doesNotMatch(source, /<SESFooterActions\s+[\s\S]*?onRegistrado=/)
+})
+
+test('IngresoDocumentoComprasPage separa cancelación y registro exitoso', async () => {
   const source = await readFile(
     new URL('../src/components/documentos/IngresoDocumentoComprasPage.jsx', import.meta.url),
     'utf8',
   )
   assert.match(source, /<NuevoComprobante[\s\S]*documentoId=\{idValido\}/)
+  assert.match(source, /onCancelar=\{\(\) => navigate\(rutaRevision\)\}/)
+  assert.match(source, /onRegistrado=\{\(\) => navigate\('\/documentos-compras'\)\}/)
 })
 
 test('NuevoComprobante conserva 201/202 como éxito y sale ante 409 documental', async () => {
@@ -61,6 +95,6 @@ test('NuevoComprobante conserva 201/202 como éxito y sale ante 409 documental',
   assert.match(source, /agregarDocumentoAlPayload\(body, documentoId\)/)
   assert.match(source, /if \(!res\.ok \|\| !data\.ok\)/)
   assert.match(source, /esConflictoCierreDocumento\(res\.status, data\.codigo, documentoId\).*onCancelar\(\)/)
-  assert.match(source, /showToast\([\s\S]*onCancelar\(\)/)
+  assert.match(source, /showToast\([\s\S]*completarRegistroExitoso\(\{ resultado: data, onRegistrado, onCancelar \}\)/)
   assert.doesNotMatch(source, /if \(esOCR\)/)
 })

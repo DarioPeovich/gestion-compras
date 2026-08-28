@@ -77,6 +77,7 @@ export default function IngresoDocumentoComprasPage() {
         datosIniciales={estado.dto}
         documentoId={idValido}
         onCancelar={() => navigate(rutaRevision)}
+        onRegistrado={() => navigate('/documentos-compras')}
       />
     </div>
   )

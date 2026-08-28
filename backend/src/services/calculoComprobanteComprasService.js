@@ -10,7 +10,6 @@ import {
   sumarTotalesTributos,
 } from '../utils/decimalCompras.js'
 
-const TRIBUTO_IVA_DEFAULT = 1
 const TRIBUTO_IIBB = 5
 const TRIBUTO_MUNICIPAL = 7
 
@@ -37,6 +36,20 @@ const exigirNoNegativo = (valor, campo) => {
     throw new CalculoComprobanteComprasError(`${campo} no puede ser negativo`)
   }
   return valor
+}
+
+const normalizarIdEnteroPositivo = (valor, campo) => {
+  const esNumeroValido = typeof valor === 'number'
+    && Number.isSafeInteger(valor)
+    && valor > 0
+  const texto = typeof valor === 'string' ? valor.trim() : ''
+  const numeroDesdeTexto = /^[1-9]\d*$/.test(texto) ? Number(texto) : NaN
+  const esTextoValido = Number.isSafeInteger(numeroDesdeTexto) && numeroDesdeTexto > 0
+
+  if (!esNumeroValido && !esTextoValido) {
+    throw new CalculoComprobanteComprasError(`${campo} debe ser un entero positivo`)
+  }
+  return esNumeroValido ? valor : numeroDesdeTexto
 }
 
 const calcularItem = (item, indice) => {
@@ -99,7 +112,7 @@ const calcularItem = (item, indice) => {
   return {
     ...item,
     ...calculados,
-    iva_tipo_id: item.iva_tipo_id ?? TRIBUTO_IVA_DEFAULT,
+    iva_tipo_id: normalizarIdEnteroPositivo(item.iva_tipo_id, `${prefijo}.iva_tipo_id`),
     alicuota_iva: normalizarEconomico(item.alicuota_iva, `${prefijo}.alicuota_iva`, '0'),
     es_combustible: esCombustible,
     icl_unit: iclUnit,
@@ -110,7 +123,10 @@ const calcularItem = (item, indice) => {
 
 const normalizarIvaManual = (filas) => filas
   .map((fila, indice) => ({
-    iva_tipo_id: fila.iva_tipo_id ?? TRIBUTO_IVA_DEFAULT,
+    iva_tipo_id: normalizarIdEnteroPositivo(
+      fila.iva_tipo_id,
+      `iva_detalle_manual[${indice}].iva_tipo_id`,
+    ),
     alicuota: normalizarEconomico(fila.alicuota, `iva_detalle_manual[${indice}].alicuota`, '0'),
     base_imponible: normalizarEconomico(fila.base_imponible, `iva_detalle_manual[${indice}].base_imponible`, '0'),
     importe_iva: normalizarEconomico(fila.importe_iva, `iva_detalle_manual[${indice}].importe_iva`, '0'),
@@ -139,7 +155,7 @@ export const calcularComprobanteCompras = ({
   const subtotal = esDetallado
     ? sumarNetosLineas(itemsCalculados)
     : normalizarEconomico(subtotalInformado, 'subtotal', '0')
-  const ivaDetalle = esDetallado
+  const ivaDetalleCalculado = esDetallado
     ? agruparIvaDecimal(itemsCalculados
       .filter((item) => compararDecimal(item.importe_iva, '0') !== 0)
       .map((item) => ({
@@ -149,6 +165,13 @@ export const calcularComprobanteCompras = ({
         importe_iva: item.importe_iva,
       })))
     : normalizarIvaManual(ivaDetalleManual)
+  const ivaDetalle = ivaDetalleCalculado.map((fila, indice) => ({
+    ...fila,
+    iva_tipo_id: normalizarIdEnteroPositivo(
+      fila.iva_tipo_id,
+      `iva_detalle[${indice}].iva_tipo_id`,
+    ),
+  }))
   const totalIva = sumarDecimal(...ivaDetalle.map((fila) => fila.importe_iva))
   const totalesTributos = esDetallado
     ? sumarTotalesTributos(itemsCalculados)

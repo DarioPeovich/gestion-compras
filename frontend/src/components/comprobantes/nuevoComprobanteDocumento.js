@@ -10,3 +10,11 @@ export const esConflictoCierreDocumento = (status, codigo, documentoId) =>
   && codigo === CODIGO_CONFLICTO_CIERRE_DOCUMENTO
   && typeof documentoId === 'string'
   && documentoId.trim() !== ''
+
+export const completarRegistroExitoso = ({ resultado, onRegistrado, onCancelar }) => {
+  if (typeof onRegistrado === 'function') {
+    onRegistrado(resultado)
+    return
+  }
+  onCancelar()
+}

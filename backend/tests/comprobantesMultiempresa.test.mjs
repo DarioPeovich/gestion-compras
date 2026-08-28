@@ -472,6 +472,44 @@ test('backend recalcula derivados económicos y conserva respuesta HTTP numéric
   assert.equal(iva.importe_iva, '4.200000')
 })
 
+test('Prisma recibe iva_tipo_id entero cuando el contrato HTTP envía string o número', async () => {
+  for (const ivaTipoId of ['3', 3]) {
+    const db = crearDb({ nombre: 'BD_A' })
+    const resultado = await ejecutarController(registrarComprobante, {
+      db,
+      windevApiUrl: undefined,
+      body: bodyIntegrado({
+        actualizar_stock: false,
+        deposito_id: null,
+        items: [{
+          ...bodyIntegrado().items[0],
+          iva_tipo_id: ivaTipoId,
+          actualizar_costo: false,
+        }],
+      }),
+    })
+
+    assert.equal(resultado.res.statusCode, 201)
+    const iva = db.eventos.find(([evento]) => evento === 'crearIva')[1].data[0]
+    assert.equal(iva.iva_tipo_id, 3)
+    assert.equal(typeof iva.iva_tipo_id, 'number')
+  }
+})
+
+test('iva_tipo_id inválido devuelve 400 antes de abrir la transacción', async () => {
+  const db = crearDb({ nombre: 'BD_A' })
+  const resultado = await ejecutarController(registrarComprobante, {
+    db,
+    body: bodyIntegrado({
+      items: [{ ...bodyIntegrado().items[0], iva_tipo_id: '3.5' }],
+    }),
+  })
+
+  assert.equal(resultado.res.statusCode, 400)
+  assert.match(resultado.res.body.error, /iva_tipo_id debe ser un entero positivo/)
+  assert.equal(db.eventos.some(([evento]) => evento === 'transaccion'), false)
+})
+
 test('payload económico inválido devuelve 400 sin filtrar detalle técnico', async () => {
   const db = crearDb({ nombre: 'BD_A' })
   const resultado = await ejecutarController(registrarComprobante, {
