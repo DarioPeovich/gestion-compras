@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
-import { BrowserRouter, Routes, Route, NavLink, Navigate, useNavigate } from 'react-router-dom'
+import { Routes, Route, NavLink, Navigate, useNavigate } from 'react-router-dom'
 import SESLayout from "@/components/ui/layout/SESLayout.jsx";
 
 import LoginPage from '../components/auth/LoginPage.jsx'
 import AdminPage from '../components/admin/AdminPage.jsx'
+import SESCapturaInicioPage from '../components/captura/SESCapturaInicioPage.jsx'
+import SESCapturaLayout from '../components/captura/SESCapturaLayout.jsx'
+import SESCapturaNoEncontradaPage from '../components/captura/SESCapturaNoEncontradaPage.jsx'
+import SESCapturaSinEmpresaPage from '../components/captura/SESCapturaSinEmpresaPage.jsx'
 import UsuariosEmpresaPage from '../components/usuarios/UsuariosEmpresaPage.jsx'
 import DocumentosComprasPage from '../components/documentos/DocumentosComprasPage.jsx'
 import RevisionDocumentoComprasPage from '../components/documentos/RevisionDocumentoComprasPage.jsx'
@@ -324,13 +328,30 @@ export default function AppRouter() {
   }
 
   if (usuario?.rol === 'ADMIN_SES') {
-    return <AdminPage usuario={usuario} onCerrarSesion={cerrarSesion} />
+    return (
+      <Routes>
+        <Route
+          path="/captura"
+          element={
+            <SESCapturaLayout>
+              <SESCapturaSinEmpresaPage />
+            </SESCapturaLayout>
+          }
+        />
+        <Route
+          path="/captura/*"
+          element={
+            <SESCapturaLayout>
+              <SESCapturaNoEncontradaPage />
+            </SESCapturaLayout>
+          }
+        />
+        <Route path="*" element={<AdminPage usuario={usuario} onCerrarSesion={cerrarSesion} />} />
+      </Routes>
+    )
   }
 
   return (
-
-    <BrowserRouter>
-
       <Routes>
 
         <Route
@@ -435,6 +456,24 @@ export default function AppRouter() {
         />
 
         <Route
+          path="/captura"
+          element={
+            <SESCapturaLayout>
+              <SESCapturaInicioPage />
+            </SESCapturaLayout>
+          }
+        />
+
+        <Route
+          path="/captura/*"
+          element={
+            <SESCapturaLayout>
+              <SESCapturaNoEncontradaPage />
+            </SESCapturaLayout>
+          }
+        />
+
+        <Route
           path="/ui"
           element={
             <SESLayout>
@@ -444,8 +483,5 @@ export default function AppRouter() {
         />
 
       </Routes>
-
-    </BrowserRouter>
-
   )
 }

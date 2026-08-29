@@ -116,7 +116,7 @@ export default function LoginPage() {
             SES ERP
           </p>
           <h1 className="mt-2 text-2xl font-bold text-slate-900">
-            Acceso a Compras
+            Acceso a SES
           </h1>
           <p className="mt-2 text-sm text-slate-500">
             Ingresá tus credenciales para continuar.
