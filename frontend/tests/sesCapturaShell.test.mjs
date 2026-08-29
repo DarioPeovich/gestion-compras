@@ -4,7 +4,7 @@ import test from 'node:test'
 
 const leer = (ruta) => readFile(new URL(ruta, import.meta.url), 'utf8')
 
-const [app, router, login, layout, inicio, opcion, sinEmpresa, noEncontrada] = await Promise.all([
+const [app, router, login, layout, inicio, opcion, sinEmpresa, noEncontrada, capturaComprobante] = await Promise.all([
   leer('../src/App.jsx'),
   leer('../src/router/AppRouter.jsx'),
   leer('../src/components/auth/LoginPage.jsx'),
@@ -13,6 +13,7 @@ const [app, router, login, layout, inicio, opcion, sinEmpresa, noEncontrada] = a
   leer('../src/components/captura/SESCapturaOpcion.jsx'),
   leer('../src/components/captura/SESCapturaSinEmpresaPage.jsx'),
   leer('../src/components/captura/SESCapturaNoEncontradaPage.jsx'),
+  leer('../src/components/captura/comprobantes/CapturaComprobantePage.jsx'),
 ])
 
 test('BrowserRouter envuelve auth y existe una sola vez en la aplicación', () => {
@@ -33,13 +34,22 @@ test('la ruta empresarial de captura usa su propio layout y conserva el shell de
   assert.match(layout, /usuario\.login/)
 })
 
-test('SES Captura reutiliza cerrarSesion y expone una opción no interactiva', () => {
+test('SES Captura reutiliza cerrarSesion y expone la opción de comprobantes', () => {
   assert.match(layout, /const \{ empresa, usuario, cerrarSesion \} = useAuth\(\)/)
   assert.match(layout, /await cerrarSesion\(\)/)
   assert.match(inicio, /titulo="Comprobante de Compras"/)
   assert.match(inicio, /Fotografiá una factura, nota de crédito u otro comprobante para enviarlo a Compras\./)
-  assert.match(inicio, /disabled/)
+  assert.match(inicio, /navigate\('\/captura\/comprobantes\/nueva'\)/)
   assert.match(opcion, /aria-disabled="true"/)
+  assert.doesNotMatch(inicio, /Disponible próximamente|disabled/)
+})
+
+test('la captura multipágina usa SESCapturaLayout y opera sólo con archivos locales', () => {
+  assert.match(router, /path="\/captura\/comprobantes\/nueva"[\s\S]*<SESCapturaLayout>[\s\S]*<CapturaComprobantePage/)
+  assert.doesNotMatch(capturaComprobante, /apiClient|fetch\(|FormData|localStorage|sessionStorage|getUserMedia|MediaDevices/)
+  assert.match(capturaComprobante, /accept="image\/\*"[\s\S]*capture="environment"/)
+  assert.match(capturaComprobante, /crearPreviewCaptura\(file\)/)
+  assert.match(capturaComprobante, /liberarPreviewCaptura/)
 })
 
 test('ADMIN_SES recibe una explicación sin selector y las rutas desconocidas tienen retorno', () => {

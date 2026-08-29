@@ -1,0 +1,291 @@
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowUp,
+  Camera,
+  ImagePlus,
+  RefreshCw,
+  RotateCw,
+  Trash2,
+} from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+
+import {
+  MAX_PAGINAS_CAPTURA,
+  agregarPaginaCaptura,
+  crearPreviewCaptura,
+  crearPaginaCaptura,
+  eliminarPaginaCaptura,
+  girarPaginaCaptura,
+  liberarPreviewCaptura,
+  liberarPreviewsCaptura,
+  moverPaginaCaptura,
+  registrarDimensionesCaptura,
+  reemplazarPaginaCaptura,
+  validarArchivoCaptura,
+} from './capturaComprobanteState.js'
+
+const formatearBytes = (bytes) => {
+  if (!Number.isFinite(bytes) || bytes < 1) return '0 bytes'
+  const unidades = ['bytes', 'KB', 'MB', 'GB']
+  const indice = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), unidades.length - 1)
+  const valor = bytes / (1024 ** indice)
+  return `${valor.toLocaleString('es-AR', { maximumFractionDigits: indice === 0 ? 0 : 1 })} ${unidades[indice]}`
+}
+
+export default function CapturaComprobantePage() {
+  const navigate = useNavigate()
+  const [paginas, setPaginas] = useState([])
+  const [errorArchivo, setErrorArchivo] = useState('')
+  const [confirmandoSalida, setConfirmandoSalida] = useState(false)
+  const paginasRef = useRef(paginas)
+  const inputCamaraRef = useRef(null)
+  const inputGaleriaRef = useRef(null)
+  const reemplazoIdRef = useRef(null)
+
+  useEffect(() => {
+    paginasRef.current = paginas
+  }, [paginas])
+
+  useEffect(() => () => {
+    liberarPreviewsCaptura(paginasRef.current)
+  }, [])
+
+  const abrirSelector = (tipo, reemplazoId = null) => {
+    if (reemplazoId === null && paginas.length >= MAX_PAGINAS_CAPTURA) return
+    reemplazoIdRef.current = reemplazoId
+    const input = tipo === 'camara' ? inputCamaraRef.current : inputGaleriaRef.current
+    input?.click()
+  }
+
+  const procesarSeleccion = (event) => {
+    const input = event.currentTarget
+    const file = input.files?.[0]
+    input.value = ''
+    if (!file) {
+      reemplazoIdRef.current = null
+      return
+    }
+
+    const error = validarArchivoCaptura(file)
+    if (error) {
+      setErrorArchivo(error)
+      reemplazoIdRef.current = null
+      return
+    }
+
+    setErrorArchivo('')
+    const previewUrl = crearPreviewCaptura(file)
+    const reemplazoId = reemplazoIdRef.current
+    reemplazoIdRef.current = null
+
+    if (reemplazoId !== null) {
+      const anterior = paginas.find((pagina) => pagina.idLocal === reemplazoId)
+      if (!anterior) {
+        liberarPreviewCaptura(previewUrl)
+        return
+      }
+      liberarPreviewCaptura(anterior.previewUrl)
+      setPaginas((actuales) => reemplazarPaginaCaptura(actuales, reemplazoId, { file, previewUrl }))
+      return
+    }
+
+    setPaginas((actuales) => {
+      if (actuales.length >= MAX_PAGINAS_CAPTURA) {
+        liberarPreviewCaptura(previewUrl)
+        return actuales
+      }
+      return agregarPaginaCaptura(actuales, crearPaginaCaptura({ file, previewUrl }))
+    })
+  }
+
+  const eliminarPagina = (pagina) => {
+    liberarPreviewCaptura(pagina.previewUrl)
+    setPaginas((actuales) => eliminarPaginaCaptura(actuales, pagina.idLocal))
+  }
+
+  const volver = () => {
+    if (paginas.length > 0) {
+      setConfirmandoSalida(true)
+      return
+    }
+    navigate('/captura')
+  }
+
+  const salir = () => {
+    liberarPreviewsCaptura(paginas)
+    setPaginas([])
+    navigate('/captura')
+  }
+
+  const limiteAlcanzado = paginas.length >= MAX_PAGINAS_CAPTURA
+
+  return (
+    <section aria-labelledby="captura-comprobante-titulo">
+      <button
+        type="button"
+        onClick={volver}
+        className="inline-flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-semibold text-blue-700 hover:bg-blue-50"
+      >
+        <ArrowLeft size={18} />
+        Volver
+      </button>
+
+      <div className="mt-4">
+        <p className="text-sm font-medium text-blue-700">Nueva captura</p>
+        <h2 id="captura-comprobante-titulo" className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
+          Comprobante de Compras
+        </h2>
+        <p className="mt-2 text-sm leading-6 text-slate-600">
+          Fotografiá cada página del comprobante antes de enviarlo a Compras.
+        </p>
+      </div>
+
+      <input
+        ref={inputCamaraRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="sr-only"
+        aria-label="Tomar foto"
+        onChange={procesarSeleccion}
+      />
+      <input
+        ref={inputGaleriaRef}
+        type="file"
+        accept="image/*"
+        className="sr-only"
+        aria-label="Elegir imagen"
+        onChange={procesarSeleccion}
+      />
+
+      <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <button
+          type="button"
+          onClick={() => abrirSelector('camara')}
+          disabled={limiteAlcanzado}
+          className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:bg-slate-300"
+        >
+          <Camera size={20} />
+          {paginas.length > 0 ? 'Agregar página' : 'Tomar foto'}
+        </button>
+        <button
+          type="button"
+          onClick={() => abrirSelector('galeria')}
+          disabled={limiteAlcanzado}
+          className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-800 hover:border-blue-300 hover:bg-blue-50 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
+        >
+          <ImagePlus size={20} />
+          Elegir imagen
+        </button>
+      </div>
+
+      {errorArchivo && (
+        <p role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {errorArchivo}
+        </p>
+      )}
+
+      {limiteAlcanzado && (
+        <p className="mt-4 rounded-xl bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800">
+          Alcanzaste el máximo de 10 páginas.
+        </p>
+      )}
+
+      {paginas.length === 0 ? (
+        <div className="mt-8 rounded-2xl border border-dashed border-slate-300 bg-white px-5 py-10 text-center">
+          <Camera className="mx-auto h-9 w-9 text-slate-400" />
+          <p className="mt-3 text-sm font-medium text-slate-700">Todavía no capturaste ninguna página.</p>
+        </div>
+      ) : (
+        <ol className="mt-8 space-y-5">
+          {paginas.map((pagina, indice) => (
+            <li key={pagina.idLocal} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+              <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+                <h3 className="font-semibold text-slate-900">Página {indice + 1}</h3>
+                <span className="text-xs font-medium text-slate-500">{indice + 1} de {paginas.length}</span>
+              </div>
+
+              <div className="flex h-56 items-center justify-center overflow-hidden bg-slate-100 p-3">
+                <img
+                  src={pagina.previewUrl}
+                  alt={`Página ${indice + 1} del comprobante`}
+                  className="h-48 w-48 object-contain transition-transform"
+                  style={{ transform: `rotate(${pagina.rotationQuarterTurns * 90}deg)` }}
+                  onLoad={(event) => {
+                    const { naturalWidth, naturalHeight } = event.currentTarget
+                    setPaginas((actuales) => registrarDimensionesCaptura(
+                      actuales,
+                      pagina.idLocal,
+                      naturalWidth,
+                      naturalHeight,
+                    ))
+                  }}
+                />
+              </div>
+
+              <div className="px-4 py-4">
+                <p className="break-words text-xs leading-5 text-slate-500">
+                  {pagina.file.type || 'Tipo no informado'} · {formatearBytes(pagina.file.size)}
+                  {pagina.dimensiones
+                    ? ` · ${pagina.dimensiones.ancho} × ${pagina.dimensiones.alto}`
+                    : ' · Dimensiones pendientes'}
+                </p>
+
+                <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  <button type="button" onClick={() => abrirSelector('camara', pagina.idLocal)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-300 px-3 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                    <RefreshCw size={17} /> Repetir
+                  </button>
+                  <button type="button" onClick={() => abrirSelector('galeria', pagina.idLocal)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-300 px-3 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                    <ImagePlus size={17} /> Cambiar imagen
+                  </button>
+                  <button type="button" onClick={() => setPaginas((actuales) => girarPaginaCaptura(actuales, pagina.idLocal))} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-300 px-3 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                    <RotateCw size={17} /> Girar
+                  </button>
+                  <button type="button" aria-label={`Mover antes la página ${indice + 1}`} onClick={() => setPaginas((actuales) => moverPaginaCaptura(actuales, indice, -1))} disabled={indice === 0} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-300 px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40">
+                    <ArrowUp size={17} /> Mover antes
+                  </button>
+                  <button type="button" aria-label={`Mover después la página ${indice + 1}`} onClick={() => setPaginas((actuales) => moverPaginaCaptura(actuales, indice, 1))} disabled={indice === paginas.length - 1} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-300 px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40">
+                    <ArrowDown size={17} /> Mover después
+                  </button>
+                  <button type="button" onClick={() => eliminarPagina(pagina)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-red-200 px-3 text-sm font-medium text-red-700 hover:bg-red-50">
+                    <Trash2 size={17} /> Eliminar
+                  </button>
+                </div>
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+
+      <div className="mt-8 rounded-2xl border border-slate-200 bg-slate-50 px-5 py-5 text-center">
+        <button type="button" disabled className="min-h-12 w-full rounded-xl bg-slate-300 px-5 py-3 text-sm font-semibold text-slate-600 sm:w-auto">
+          Finalizar y enviar
+        </button>
+        <p className="mt-3 text-sm text-slate-600">
+          El envío a Compras se habilitará en el siguiente paso.
+        </p>
+      </div>
+
+      {confirmandoSalida && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-4 sm:items-center" role="dialog" aria-modal="true" aria-labelledby="confirmar-salida-titulo">
+          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl">
+            <h3 id="confirmar-salida-titulo" className="text-lg font-semibold text-slate-900">¿Salir de la captura?</h3>
+            <p className="mt-2 text-sm leading-6 text-slate-600">
+              Si volvés ahora, se perderán las páginas capturadas.
+            </p>
+            <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button type="button" onClick={() => setConfirmandoSalida(false)} className="min-h-11 rounded-xl border border-slate-300 px-4 text-sm font-semibold text-slate-700">
+                Seguir capturando
+              </button>
+              <button type="button" onClick={salir} className="min-h-11 rounded-xl bg-red-700 px-4 text-sm font-semibold text-white">
+                Salir
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  )
+}

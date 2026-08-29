@@ -8,6 +8,7 @@ import SESCapturaInicioPage from '../components/captura/SESCapturaInicioPage.jsx
 import SESCapturaLayout from '../components/captura/SESCapturaLayout.jsx'
 import SESCapturaNoEncontradaPage from '../components/captura/SESCapturaNoEncontradaPage.jsx'
 import SESCapturaSinEmpresaPage from '../components/captura/SESCapturaSinEmpresaPage.jsx'
+import CapturaComprobantePage from '../components/captura/comprobantes/CapturaComprobantePage.jsx'
 import UsuariosEmpresaPage from '../components/usuarios/UsuariosEmpresaPage.jsx'
 import DocumentosComprasPage from '../components/documentos/DocumentosComprasPage.jsx'
 import RevisionDocumentoComprasPage from '../components/documentos/RevisionDocumentoComprasPage.jsx'
@@ -416,6 +417,15 @@ export default function AppRouter() {
                   </SESLayout>
                 )
               : <Navigate to="/" replace />
+          }
+        />
+
+        <Route
+          path="/captura/comprobantes/nueva"
+          element={
+            <SESCapturaLayout>
+              <CapturaComprobantePage />
+            </SESCapturaLayout>
           }
         />
 

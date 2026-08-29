@@ -1,8 +1,11 @@
 import { FileText } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
 
 import SESCapturaOpcion from './SESCapturaOpcion.jsx'
 
 export default function SESCapturaInicioPage() {
+  const navigate = useNavigate()
+
   return (
     <section aria-labelledby="captura-inicio-titulo">
       <p className="text-sm font-medium text-blue-700">Elegí una tarea</p>
@@ -18,7 +21,7 @@ export default function SESCapturaInicioPage() {
           icon={FileText}
           titulo="Comprobante de Compras"
           descripcion="Fotografiá una factura, nota de crédito u otro comprobante para enviarlo a Compras."
-          disabled
+          onClick={() => navigate('/captura/comprobantes/nueva')}
         />
       </div>
     </section>
