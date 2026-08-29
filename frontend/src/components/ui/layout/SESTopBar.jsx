@@ -12,6 +12,8 @@ import useSESToast from "@/components/ui/feedback/useSESToast";
   
   export default function SESTopBar({
     module = "Compras",
+    onMenuClick,
+    menuExpanded = false,
   }) {
     const { empresa, usuario, cerrarSesion } = useAuth();
     const { showToast } = useSESToast();
@@ -45,7 +47,14 @@ import useSESToast from "@/components/ui/feedback/useSESToast";
         <div className="flex h-full items-center justify-between px-8">
   
           <div className="flex items-center gap-6">
-            <button className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-800">
+            <button
+              type="button"
+              aria-label="Abrir menú de navegación"
+              aria-controls="ses-menu-movil"
+              aria-expanded={menuExpanded}
+              onClick={onMenuClick}
+              className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+            >
               <Menu size={22} />
             </button>
   

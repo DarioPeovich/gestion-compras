@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { NavLink } from "react-router-dom";
 import SESTopBar from "@/components/ui/layout/SESTopBar.jsx";
 import { useAuth } from "@/context/AuthContext.jsx";
@@ -9,6 +10,7 @@ import {
   BarChart3,
   Users,
   ChevronLeft,
+  X,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -24,9 +26,91 @@ const menuPrincipal = [
   { label: "Reportes", to: "/reportes", icon: BarChart3 },
 ];
 
+function EnlacesMenu({ onNavigate }) {
+  return menuPrincipal.map((item) => {
+    const Icon = item.icon;
+
+    return (
+      <NavLink
+        key={item.label}
+        to={item.to}
+        end={item.end}
+        onClick={onNavigate}
+        className={({ isActive }) =>
+          cn(
+            "flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium transition",
+            isActive
+              ? "bg-blue-600 text-white shadow-[0_8px_18px_rgba(37,99,235,.35)]"
+              : "text-slate-300 hover:bg-slate-800 hover:text-white"
+          )
+        }
+      >
+        <Icon size={19} />
+        <span>{item.label}</span>
+      </NavLink>
+    );
+  });
+}
+
+function EnlaceUsuarios({ onNavigate }) {
+  return (
+    <NavLink
+      to="/usuarios"
+      onClick={onNavigate}
+      className={({ isActive }) =>
+        cn(
+          "flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium transition",
+          isActive
+            ? "bg-blue-600 text-white shadow-[0_8px_18px_rgba(37,99,235,.35)]"
+            : "text-slate-300 hover:bg-slate-800 hover:text-white"
+        )
+      }
+    >
+      <Users size={19} />
+      <span>Usuarios</span>
+    </NavLink>
+  );
+}
+
 export default function SESLayout({ children }) {
   const { usuario } = useAuth();
+  const [menuMovilAbierto, setMenuMovilAbierto] = useState(false);
   const puedeAdministrarUsuarios = usuario?.rol === "ADMIN_EMPRESA";
+
+  useEffect(() => {
+    if (!menuMovilAbierto) return undefined;
+
+    const overflowAnterior = document.body.style.overflow;
+    const cerrarConEscape = (event) => {
+      if (event.key === "Escape") setMenuMovilAbierto(false);
+    };
+
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", cerrarConEscape);
+
+    return () => {
+      document.body.style.overflow = overflowAnterior;
+      window.removeEventListener("keydown", cerrarConEscape);
+    };
+  }, [menuMovilAbierto]);
+
+  useEffect(() => {
+    const viewportEscritorio = window.matchMedia("(min-width: 1024px)");
+    const cerrarAlMostrarSidebar = (event) => {
+      if (event.matches) setMenuMovilAbierto(false);
+    };
+
+    viewportEscritorio.addEventListener("change", cerrarAlMostrarSidebar);
+    return () => viewportEscritorio.removeEventListener("change", cerrarAlMostrarSidebar);
+  }, []);
+
+  const abrirMenuMovil = () => {
+    if (window.matchMedia("(max-width: 1023px)").matches) {
+      setMenuMovilAbierto(true);
+    }
+  };
+
+  const cerrarMenuMovil = () => setMenuMovilAbierto(false);
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900">
@@ -49,28 +133,7 @@ export default function SESLayout({ children }) {
             Compras
           </div>
 
-          {menuPrincipal.map((item) => {
-            const Icon = item.icon;
-
-            return (
-              <NavLink
-                key={item.label}
-                to={item.to}
-                end={item.end}
-                className={({ isActive }) =>
-                  cn(
-                    "flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium transition",
-                    isActive
-                      ? "bg-blue-600 text-white shadow-[0_8px_18px_rgba(37,99,235,.35)]"
-                      : "text-slate-300 hover:bg-slate-800 hover:text-white"
-                  )
-                }
-              >
-                <Icon size={19} />
-                <span>{item.label}</span>
-              </NavLink>
-            );
-          })}
+          <EnlacesMenu />
         </nav>
 
         <div className="border-t border-slate-800 p-3">
@@ -79,20 +142,7 @@ export default function SESLayout({ children }) {
               <div className="mb-2 px-4 text-xs font-semibold uppercase tracking-wider text-slate-500">
                 Configuración
               </div>
-              <NavLink
-                to="/usuarios"
-                className={({ isActive }) =>
-                  cn(
-                    "flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium transition",
-                    isActive
-                      ? "bg-blue-600 text-white shadow-[0_8px_18px_rgba(37,99,235,.35)]"
-                      : "text-slate-300 hover:bg-slate-800 hover:text-white"
-                  )
-                }
-              >
-                <Users size={19} />
-                <span>Usuarios</span>
-              </NavLink>
+              <EnlaceUsuarios />
             </>
           )}
 
@@ -103,8 +153,58 @@ export default function SESLayout({ children }) {
         </div>
       </aside>
 
+      {menuMovilAbierto && (
+        <div className="fixed inset-0 z-50 lg:hidden">
+          <button
+            type="button"
+            aria-label="Cerrar menú"
+            className="absolute inset-0 bg-slate-950/60"
+            onClick={cerrarMenuMovil}
+          />
+
+          <aside
+            id="ses-menu-movil"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Menú de navegación"
+            className="relative z-10 flex h-full w-[min(18rem,85vw)] flex-col bg-slate-900 text-white shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-4 px-7 py-7">
+              <div>
+                <div className="text-2xl font-bold tracking-tight">SES ERP</div>
+                <div className="mt-1 text-sm text-slate-400">Módulo de Compras</div>
+              </div>
+              <button
+                type="button"
+                aria-label="Cerrar menú"
+                onClick={cerrarMenuMovil}
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-300 hover:bg-slate-800 hover:text-white"
+              >
+                <X size={22} />
+              </button>
+            </div>
+
+            <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 pb-4">
+              <div className="mb-3 px-4 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Compras
+              </div>
+              <EnlacesMenu onNavigate={cerrarMenuMovil} />
+            </nav>
+
+            {puedeAdministrarUsuarios && (
+              <div className="border-t border-slate-800 p-3">
+                <div className="mb-2 px-4 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Configuración
+                </div>
+                <EnlaceUsuarios onNavigate={cerrarMenuMovil} />
+              </div>
+            )}
+          </aside>
+        </div>
+      )}
+
       <div className="lg:pl-72">
-  <SESTopBar />
+  <SESTopBar onMenuClick={abrirMenuMovil} menuExpanded={menuMovilAbierto} />
   <main className="p-8">
     {children}
   </main>
