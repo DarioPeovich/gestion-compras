@@ -22,6 +22,7 @@ import {
   liberarPreviewsCaptura,
   moverPaginaCaptura,
   registrarDimensionesCaptura,
+  registrarDimensionesNoDisponibles,
   reemplazarPaginaCaptura,
   validarArchivoCaptura,
 } from './capturaComprobanteState.js'
@@ -32,6 +33,15 @@ const formatearBytes = (bytes) => {
   const indice = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), unidades.length - 1)
   const valor = bytes / (1024 ** indice)
   return `${valor.toLocaleString('es-AR', { maximumFractionDigits: indice === 0 ? 0 : 1 })} ${unidades[indice]}`
+}
+
+const informarErrorCaptura = (error, file) => {
+  console.error('[SES Captura] No se pudo preparar la imagen', {
+    error,
+    nombre: file?.name,
+    tipo: file?.type,
+    tamanio: file?.size,
+  })
 }
 
 export default function CapturaComprobantePage() {
@@ -62,7 +72,6 @@ export default function CapturaComprobantePage() {
   const procesarSeleccion = (event) => {
     const input = event.currentTarget
     const file = input.files?.[0]
-    input.value = ''
     if (!file) {
       reemplazoIdRef.current = null
       return
@@ -76,28 +85,37 @@ export default function CapturaComprobantePage() {
     }
 
     setErrorArchivo('')
-    const previewUrl = crearPreviewCaptura(file)
     const reemplazoId = reemplazoIdRef.current
     reemplazoIdRef.current = null
 
-    if (reemplazoId !== null) {
-      const anterior = paginas.find((pagina) => pagina.idLocal === reemplazoId)
-      if (!anterior) {
-        liberarPreviewCaptura(previewUrl)
+    let previewUrl
+    try {
+      previewUrl = crearPreviewCaptura(file)
+
+      if (reemplazoId !== null) {
+        const anterior = paginas.find((pagina) => pagina.idLocal === reemplazoId)
+        if (!anterior) {
+          liberarPreviewCaptura(previewUrl)
+          return
+        }
+        liberarPreviewCaptura(anterior.previewUrl)
+        setPaginas((actuales) => reemplazarPaginaCaptura(actuales, reemplazoId, { file, previewUrl }))
         return
       }
-      liberarPreviewCaptura(anterior.previewUrl)
-      setPaginas((actuales) => reemplazarPaginaCaptura(actuales, reemplazoId, { file, previewUrl }))
-      return
-    }
 
-    setPaginas((actuales) => {
-      if (actuales.length >= MAX_PAGINAS_CAPTURA) {
-        liberarPreviewCaptura(previewUrl)
-        return actuales
-      }
-      return agregarPaginaCaptura(actuales, crearPaginaCaptura({ file, previewUrl }))
-    })
+      const nuevaPagina = crearPaginaCaptura({ file, previewUrl })
+      setPaginas((actuales) => {
+        if (actuales.length >= MAX_PAGINAS_CAPTURA) {
+          liberarPreviewCaptura(previewUrl)
+          return actuales
+        }
+        return agregarPaginaCaptura(actuales, nuevaPagina)
+      })
+    } catch (errorPreparacion) {
+      if (previewUrl) liberarPreviewCaptura(previewUrl)
+      informarErrorCaptura(errorPreparacion, file)
+      setErrorArchivo('No pudimos preparar la imagen. Intentá nuevamente.')
+    }
   }
 
   const eliminarPagina = (pagina) => {
@@ -149,6 +167,7 @@ export default function CapturaComprobantePage() {
         capture="environment"
         className="sr-only"
         aria-label="Tomar foto"
+        onClick={(event) => { event.currentTarget.value = '' }}
         onChange={procesarSeleccion}
       />
       <input
@@ -157,6 +176,7 @@ export default function CapturaComprobantePage() {
         accept="image/*"
         className="sr-only"
         aria-label="Elegir imagen"
+        onClick={(event) => { event.currentTarget.value = '' }}
         onChange={procesarSeleccion}
       />
 
@@ -222,15 +242,20 @@ export default function CapturaComprobantePage() {
                       naturalHeight,
                     ))
                   }}
+                  onError={() => {
+                    setPaginas((actuales) => registrarDimensionesNoDisponibles(actuales, pagina.idLocal))
+                  }}
                 />
               </div>
 
               <div className="px-4 py-4">
                 <p className="break-words text-xs leading-5 text-slate-500">
                   {pagina.file.type || 'Tipo no informado'} · {formatearBytes(pagina.file.size)}
-                  {pagina.dimensiones
+                  {pagina.dimensiones && typeof pagina.dimensiones === 'object'
                     ? ` · ${pagina.dimensiones.ancho} × ${pagina.dimensiones.alto}`
-                    : ' · Dimensiones pendientes'}
+                    : pagina.dimensiones === false
+                      ? ' · Dimensiones no disponibles'
+                      : ' · Dimensiones pendientes'}
                 </p>
 
                 <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">

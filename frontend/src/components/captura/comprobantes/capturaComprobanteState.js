@@ -1,5 +1,24 @@
 export const MAX_PAGINAS_CAPTURA = 10
 
+let secuenciaIdLocal = 0
+
+// Identificador efímero para páginas locales; no es apto para persistencia ni seguridad.
+export const generarIdLocalCaptura = ({
+  cryptoImpl = globalThis.crypto,
+  ahora = Date.now,
+  aleatorio = Math.random,
+} = {}) => {
+  if (typeof cryptoImpl?.randomUUID === 'function') return cryptoImpl.randomUUID()
+
+  secuenciaIdLocal += 1
+  return [
+    'captura',
+    ahora().toString(36),
+    secuenciaIdLocal.toString(36),
+    aleatorio().toString(36).slice(2, 10),
+  ].join('-')
+}
+
 export const crearPreviewCaptura = (file, crearObjectUrl = URL.createObjectURL) => crearObjectUrl(file)
 
 export const liberarPreviewCaptura = (previewUrl, revocarObjectUrl = URL.revokeObjectURL) => {
@@ -16,7 +35,7 @@ export const validarArchivoCaptura = (file) => (
     : null
 )
 
-export const crearPaginaCaptura = ({ file, previewUrl, idLocal = crypto.randomUUID() }) => ({
+export const crearPaginaCaptura = ({ file, previewUrl, idLocal = generarIdLocalCaptura() }) => ({
   idLocal,
   file,
   previewUrl,
@@ -67,5 +86,11 @@ export const girarPaginaCaptura = (paginas, idLocal) => paginas.map(
 export const registrarDimensionesCaptura = (paginas, idLocal, ancho, alto) => paginas.map(
   (pagina) => pagina.idLocal === idLocal && pagina.dimensiones === null
     ? { ...pagina, dimensiones: { ancho, alto } }
+    : pagina,
+)
+
+export const registrarDimensionesNoDisponibles = (paginas, idLocal) => paginas.map(
+  (pagina) => pagina.idLocal === idLocal && pagina.dimensiones === null
+    ? { ...pagina, dimensiones: false }
     : pagina,
 )

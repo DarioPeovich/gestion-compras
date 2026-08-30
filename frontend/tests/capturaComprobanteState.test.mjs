@@ -8,9 +8,11 @@ import {
   crearPaginaCaptura,
   eliminarPaginaCaptura,
   girarPaginaCaptura,
+  generarIdLocalCaptura,
   liberarPreviewCaptura,
   liberarPreviewsCaptura,
   moverPaginaCaptura,
+  registrarDimensionesNoDisponibles,
   reemplazarPaginaCaptura,
   validarArchivoCaptura,
 } from '../src/components/captura/comprobantes/capturaComprobanteState.js'
@@ -30,6 +32,30 @@ test('agrega páginas al final y respeta el máximo de diez', () => {
 
   assert.deepEqual(paginas.map((item) => item.idLocal), Array.from({ length: 10 }, (_, i) => `pagina-${i + 1}`))
   assert.strictEqual(agregarPaginaCaptura(paginas, pagina(11)), paginas)
+})
+
+test('genera id local con randomUUID cuando está disponible', () => {
+  const idLocal = generarIdLocalCaptura({
+    cryptoImpl: { randomUUID: () => 'uuid-disponible' },
+  })
+
+  assert.equal(idLocal, 'uuid-disponible')
+})
+
+test('crea una página con fallback cuando randomUUID no está disponible', () => {
+  const resultado = crearPaginaCaptura({
+    file: archivo('android.jpg'),
+    previewUrl: 'blob:android',
+    idLocal: generarIdLocalCaptura({
+      cryptoImpl: {},
+      ahora: () => 1_700_000_000_000,
+      aleatorio: () => 0.123456789,
+    }),
+  })
+
+  assert.match(resultado.idLocal, /^captura-[a-z0-9]+-[a-z0-9]+-[a-z0-9]+$/)
+  assert.equal(resultado.file.name, 'android.jpg')
+  assert.equal(resultado.previewUrl, 'blob:android')
 })
 
 test('reemplaza archivo y preview conservando identidad y posición y resetea rotación', () => {
@@ -88,4 +114,13 @@ test('libera todas las previews conservadas al desmontar', () => {
 test('rechaza un MIME no imagen y admite un tipo no informado', () => {
   assert.equal(validarArchivoCaptura(archivo('texto.txt', 'text/plain')), 'El archivo seleccionado no es una imagen.')
   assert.equal(validarArchivoCaptura(archivo('captura-sin-tipo', '')), null)
+})
+
+test('un fallo de dimensiones no elimina una página válida', () => {
+  const iniciales = agregarPaginaCaptura([], pagina(1))
+  const resultado = registrarDimensionesNoDisponibles(iniciales, 'pagina-1')
+
+  assert.equal(resultado.length, 1)
+  assert.equal(resultado[0].file.name, '1.jpg')
+  assert.equal(resultado[0].dimensiones, false)
 })
