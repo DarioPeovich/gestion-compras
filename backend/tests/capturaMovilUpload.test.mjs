@@ -9,8 +9,10 @@ import multer from 'multer'
 
 import {
   CAPTURA_MOVIL_MAX_ARCHIVOS,
+  CAPTURA_MOVIL_MAX_BYTES_POR_CAMPO,
   CAPTURA_MOVIL_MAX_BYTES_POR_IMAGEN,
   CAPTURA_MOVIL_MAX_BYTES_TOTALES,
+  CAPTURA_MOVIL_LIMITE_PARTES,
   CapturaMovilUploadError,
   crearProcesarUploadCapturaMovil,
   limpiarArchivosCapturaMovil,
@@ -141,7 +143,7 @@ test('middleware construye páginas y cleanup elimina originales de éxito', asy
   await assert.rejects(stat(filePath), (fsError) => fsError.code === 'ENOENT')
 })
 
-test('Multer real acepta 1/10 imágenes y rechaza 11 o campo incorrecto sin dejar temporales', async (t) => {
+test('Multer real aplica límites multipart y no deja temporales ante errores', async (t) => {
   const uploadRoot = path.join(tmpdir(), 'ses-compras-captura-movil-upload')
   const listarTemporales = async () => readdir(uploadRoot).catch((error) => {
     if (error.code === 'ENOENT') return []
@@ -171,16 +173,34 @@ test('Multer real acepta 1/10 imágenes y rechaza 11 o campo incorrecto sin deja
 
   const una = new FormData()
   agregarImagenes(una, 1)
-  una.append('rotaciones', '[3]')
   const respuestaUna = await enviar(una)
   assert.equal(respuestaUna.status, 201)
-  assert.deepEqual((await respuestaUna.json()).paginas.map(({ rotationQuarterTurns }) => rotationQuarterTurns), [3])
+  assert.deepEqual((await respuestaUna.json()).paginas.map(({ rotationQuarterTurns }) => rotationQuarterTurns), [0])
 
   const diez = new FormData()
   agregarImagenes(diez, 10)
+  diez.append('rotaciones', JSON.stringify(Array.from({ length: 10 }, (_, index) => index % 4)))
   const respuestaDiez = await enviar(diez)
   assert.equal(respuestaDiez.status, 201)
-  assert.equal((await respuestaDiez.json()).paginas.length, 10)
+  assert.deepEqual(
+    (await respuestaDiez.json()).paginas.map(({ rotationQuarterTurns }) => rotationQuarterTurns),
+    [0, 1, 2, 3, 0, 1, 2, 3, 0, 1],
+  )
+
+  const camposExcedidos = new FormData()
+  agregarImagenes(camposExcedidos, 1)
+  camposExcedidos.append('rotaciones', '[0]')
+  camposExcedidos.append('extra', 'no-admitido')
+  const respuestaCamposExcedidos = await enviar(camposExcedidos)
+  assert.equal(respuestaCamposExcedidos.status, 400)
+  assert.equal((await respuestaCamposExcedidos.json()).code, 'CAPTURA_DEMASIADOS_CAMPOS')
+
+  const campoExcedido = new FormData()
+  agregarImagenes(campoExcedido, 1)
+  campoExcedido.append('rotaciones', '0'.repeat(CAPTURA_MOVIL_MAX_BYTES_POR_CAMPO + 1))
+  const respuestaCampoExcedido = await enviar(campoExcedido)
+  assert.equal(respuestaCampoExcedido.status, 400)
+  assert.equal((await respuestaCampoExcedido.json()).code, 'CAPTURA_TAMANIO_CAMPO_EXCEDIDO')
 
   const once = new FormData()
   agregarImagenes(once, 11)
@@ -195,4 +215,45 @@ test('Multer real acepta 1/10 imágenes y rechaza 11 o campo incorrecto sin deja
   assert.equal((await respuestaIncorrecta.json()).code, 'CAPTURA_CAMPO_IMAGEN_INVALIDO')
 
   assert.deepEqual((await listarTemporales()).sort(), iniciales)
+})
+
+test('Multer real traduce el exceso de partes y limpia archivos temporales', async (t) => {
+  assert.equal(CAPTURA_MOVIL_LIMITE_PARTES, 12)
+  const root = await mkdtemp(path.join(tmpdir(), 'ses-captura-partes-test-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const multerUpload = multer({
+    dest: root,
+    limits: {
+      files: CAPTURA_MOVIL_MAX_ARCHIVOS,
+      fileSize: CAPTURA_MOVIL_MAX_BYTES_POR_IMAGEN,
+      fields: 10,
+      fieldSize: CAPTURA_MOVIL_MAX_BYTES_POR_CAMPO,
+      parts: 2,
+    },
+  })
+  const app = express()
+  app.post('/captura', crearProcesarUploadCapturaMovil({ multerUpload }), async (req, res) => {
+    await limpiarArchivosCapturaMovil(req.files)
+    res.status(201).end()
+  })
+  app.use((error, req, res, next) => {
+    void limpiarArchivosCapturaMovil(req.files).then(() => {
+      res.status(error.status || 500).json({ code: error.code })
+    })
+  })
+  const server = app.listen(0, '127.0.0.1')
+  await new Promise((resolve) => server.once('listening', resolve))
+  t.after(() => new Promise((resolve) => server.close(resolve)))
+
+  const form = new FormData()
+  form.append('imagenes', new Blob(['imagen'], { type: 'image/jpeg' }), 'imagen.jpg')
+  form.append('rotaciones', '[0]')
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/captura`, {
+    method: 'POST',
+    body: form,
+  })
+
+  assert.equal(response.status, 400)
+  assert.equal((await response.json()).code, 'CAPTURA_DEMASIADAS_PARTES')
+  assert.deepEqual(await readdir(root), [])
 })

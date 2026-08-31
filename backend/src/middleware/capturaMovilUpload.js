@@ -7,12 +7,19 @@ import multer from 'multer'
 export const CAPTURA_MOVIL_MAX_ARCHIVOS = 10
 export const CAPTURA_MOVIL_MAX_BYTES_POR_IMAGEN = 10 * 1024 * 1024
 export const CAPTURA_MOVIL_MAX_BYTES_TOTALES = 60 * 1024 * 1024
+export const CAPTURA_MOVIL_MAX_CAMPOS = 1
+export const CAPTURA_MOVIL_MAX_BYTES_POR_CAMPO = 4096
+// Busboy emite partsLimit al alcanzar el valor configurado: 12 permite las 11 partes válidas.
+export const CAPTURA_MOVIL_LIMITE_PARTES = 12
 
 const upload = multer({
   dest: path.join(tmpdir(), 'ses-compras-captura-movil-upload'),
   limits: {
     files: CAPTURA_MOVIL_MAX_ARCHIVOS,
     fileSize: CAPTURA_MOVIL_MAX_BYTES_POR_IMAGEN,
+    fields: CAPTURA_MOVIL_MAX_CAMPOS,
+    fieldSize: CAPTURA_MOVIL_MAX_BYTES_POR_CAMPO,
+    parts: CAPTURA_MOVIL_LIMITE_PARTES,
   },
 })
 
@@ -110,6 +117,18 @@ const traducirErrorMulter = (error) => {
   }
   if (error.code === 'LIMIT_FILE_COUNT') {
     return errorCaptura('CAPTURA_DEMASIADAS_IMAGENES', 'La captura admite hasta 10 imágenes')
+  }
+  if (error.code === 'LIMIT_FIELD_COUNT') {
+    return errorCaptura('CAPTURA_DEMASIADOS_CAMPOS', 'La captura contiene demasiados campos')
+  }
+  if (error.code === 'LIMIT_FIELD_VALUE') {
+    return errorCaptura(
+      'CAPTURA_TAMANIO_CAMPO_EXCEDIDO',
+      'Un campo de la captura supera el tamaño máximo permitido',
+    )
+  }
+  if (error.code === 'LIMIT_PART_COUNT') {
+    return errorCaptura('CAPTURA_DEMASIADAS_PARTES', 'La captura contiene demasiadas partes')
   }
   if (error.code === 'LIMIT_UNEXPECTED_FILE') {
     if (error.field === 'imagenes') {
