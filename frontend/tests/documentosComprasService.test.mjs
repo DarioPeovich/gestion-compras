@@ -5,6 +5,7 @@ import { suscribirSesionInvalida } from '../src/services/apiClient.js'
 import {
   DocumentosComprasServiceError,
   confirmarRevision,
+  crearDocumentoDesdeCapturaMovil,
   eliminarDocumento,
   extraerDocumento,
   listarPendientes,
@@ -39,6 +40,58 @@ const conFetch = async (fetchImpl, prueba) => {
 const respuestaJson = (data, status = 200) => new Response(JSON.stringify(data), {
   status,
   headers: { 'Content-Type': 'application/json' },
+})
+
+const documentoCapturaMovil = (cantidadPaginas) => ({
+  ...DOCUMENTO,
+  origen: 'CAPTURA_MOVIL',
+  pdfPageCount: cantidadPaginas,
+  tieneJson: false,
+})
+
+test('crearDocumentoDesdeCapturaMovil envía una imagen y su rotación como multipart', async () => {
+  const file = new Blob(['imagen-1'], { type: 'image/jpeg' })
+  Object.defineProperty(file, 'name', { value: 'pagina-1.jpg' })
+
+  await conFetch(async (url, options) => {
+    assert.equal(url, 'http://localhost:3000/api/documentos-compras/captura-movil')
+    assert.equal(options.method, 'POST')
+    assert.equal(options.credentials, 'include')
+    assert.equal(options.headers.has('Content-Type'), false)
+    assert.ok(options.body instanceof FormData)
+    assert.equal(options.body.getAll('imagenes').length, 1)
+    assert.equal(options.body.get('imagenes').name, 'pagina-1.jpg')
+    assert.equal(options.body.get('rotaciones'), '[2]')
+    return respuestaJson({ ok: true, documento: documentoCapturaMovil(1) }, 201)
+  }, async () => {
+    const documento = await crearDocumentoDesdeCapturaMovil([
+      { file, rotationQuarterTurns: 2 },
+    ])
+    assert.equal(documento.origen, 'CAPTURA_MOVIL')
+  })
+})
+
+test('crearDocumentoDesdeCapturaMovil conserva orden visual y rotaciones de varias páginas', async () => {
+  const files = ['primera', 'segunda', 'tercera'].map((nombre) => {
+    const file = new Blob([nombre], { type: 'image/jpeg' })
+    Object.defineProperty(file, 'name', { value: `${nombre}.jpg` })
+    return file
+  })
+
+  await conFetch(async (url, options) => {
+    assert.equal(url, 'http://localhost:3000/api/documentos-compras/captura-movil')
+    assert.deepEqual(
+      options.body.getAll('imagenes').map((archivo) => archivo.name),
+      ['primera.jpg', 'segunda.jpg', 'tercera.jpg'],
+    )
+    assert.equal(options.body.get('rotaciones'), '[0,3,1]')
+    return respuestaJson({ ok: true, documento: documentoCapturaMovil(3) }, 201)
+  }, async () => {
+    await crearDocumentoDesdeCapturaMovil(files.map((file, indice) => ({
+      file,
+      rotationQuarterTurns: [0, 3, 1][indice],
+    })))
+  })
 })
 
 test('listarPendientes usa transporte autenticado y devuelve documentos', async () => {

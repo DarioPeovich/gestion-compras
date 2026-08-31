@@ -1,5 +1,12 @@
 export const MAX_PAGINAS_CAPTURA = 10
 
+export const ESTADO_ENVIO_CAPTURA = Object.freeze({
+  CAPTURANDO: 'CAPTURANDO',
+  ENVIANDO: 'ENVIANDO',
+  EXITO: 'EXITO',
+  ERROR: 'ERROR',
+})
+
 let secuenciaIdLocal = 0
 
 // Identificador efímero para páginas locales; no es apto para persistencia ni seguridad.
@@ -27,6 +34,34 @@ export const liberarPreviewCaptura = (previewUrl, revocarObjectUrl = URL.revokeO
 
 export const liberarPreviewsCaptura = (paginas, revocarObjectUrl = URL.revokeObjectURL) => {
   paginas.forEach((pagina) => liberarPreviewCaptura(pagina.previewUrl, revocarObjectUrl))
+}
+
+export const reiniciarPaginasCaptura = (paginas, revocarObjectUrl = URL.revokeObjectURL) => {
+  liberarPreviewsCaptura(paginas, revocarObjectUrl)
+  return []
+}
+
+export const reservarEnvioCaptura = (control) => {
+  if (control.current) return false
+  control.current = true
+  return true
+}
+
+export const liberarEnvioCaptura = (control) => {
+  control.current = false
+}
+
+export const ejecutarEnvioCaptura = async ({ paginas, enviar, onEstado }) => {
+  onEstado(ESTADO_ENVIO_CAPTURA.ENVIANDO)
+
+  try {
+    const documento = await enviar(paginas)
+    onEstado(ESTADO_ENVIO_CAPTURA.EXITO)
+    return documento
+  } catch (error) {
+    onEstado(ESTADO_ENVIO_CAPTURA.ERROR)
+    throw error
+  }
 }
 
 export const validarArchivoCaptura = (file) => (

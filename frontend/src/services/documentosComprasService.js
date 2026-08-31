@@ -178,6 +178,39 @@ export const subirPdf = async (archivo) => {
   return data.documento
 }
 
+export const crearDocumentoDesdeCapturaMovil = async (paginas) => {
+  const formData = new FormData()
+
+  paginas.forEach((pagina, indice) => {
+    formData.append('imagenes', pagina.file, pagina.file.name || `pagina-${indice + 1}`)
+  })
+  formData.append(
+    'rotaciones',
+    JSON.stringify(paginas.map((pagina) => pagina.rotationQuarterTurns)),
+  )
+
+  const response = await apiClient('/documentos-compras/captura-movil', {
+    method: 'POST',
+    body: formData,
+  })
+  const data = await leerJson(response, 'No se pudo enviar el comprobante.')
+
+  if (
+    !data.documento || typeof data.documento !== 'object'
+    || data.documento.origen !== 'CAPTURA_MOVIL'
+    || data.documento.estado !== 'PENDIENTE'
+    || data.documento.pdfPageCount !== paginas.length
+    || data.documento.tieneJson !== false
+  ) {
+    throw new DocumentosComprasServiceError(
+      'La respuesta del documento no es válida.',
+      response.status,
+    )
+  }
+
+  return data.documento
+}
+
 export const extraerDocumento = async (documentoId) => {
   const response = await apiClient(`/documentos-compras/${documentoId}/extraer`, {
     method: 'POST',

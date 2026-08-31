@@ -2,19 +2,24 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
+  ESTADO_ENVIO_CAPTURA,
   MAX_PAGINAS_CAPTURA,
   agregarPaginaCaptura,
   crearPreviewCaptura,
   crearPaginaCaptura,
   eliminarPaginaCaptura,
+  ejecutarEnvioCaptura,
   girarPaginaCaptura,
   generarIdLocalCaptura,
   liberarPreviewCaptura,
+  liberarEnvioCaptura,
   liberarPreviewsCaptura,
   moverPaginaCaptura,
   registrarDimensionesNoDisponibles,
+  reiniciarPaginasCaptura,
   reemplazarPaginaCaptura,
   validarArchivoCaptura,
+  reservarEnvioCaptura,
 } from '../src/components/captura/comprobantes/capturaComprobanteState.js'
 
 const archivo = (name, type = 'image/jpeg') => ({ name, type, size: 1024 })
@@ -123,4 +128,67 @@ test('un fallo de dimensiones no elimina una página válida', () => {
   assert.equal(resultado.length, 1)
   assert.equal(resultado[0].file.name, '1.jpg')
   assert.equal(resultado[0].dimensiones, false)
+})
+
+test('transiciona el envío a enviando y éxito', async () => {
+  const estados = []
+  const paginas = [pagina(1)]
+  const documento = { id: 'documento-1' }
+
+  const resultado = await ejecutarEnvioCaptura({
+    paginas,
+    enviar: async (recibidas) => {
+      assert.strictEqual(recibidas, paginas)
+      return documento
+    },
+    onEstado: (estado) => estados.push(estado),
+  })
+
+  assert.strictEqual(resultado, documento)
+  assert.deepEqual(estados, [ESTADO_ENVIO_CAPTURA.ENVIANDO, ESTADO_ENVIO_CAPTURA.EXITO])
+})
+
+test('transiciona a error sin alterar las páginas y permite reintentar', async () => {
+  const estados = []
+  const paginas = [pagina(1), pagina(2)]
+  let intentos = 0
+  const enviar = async () => {
+    intentos += 1
+    if (intentos === 1) throw new Error('fallo transitorio')
+    return { id: 'documento-2' }
+  }
+
+  await assert.rejects(
+    ejecutarEnvioCaptura({ paginas, enviar, onEstado: (estado) => estados.push(estado) }),
+    /fallo transitorio/,
+  )
+  assert.deepEqual(paginas.map((item) => item.idLocal), ['pagina-1', 'pagina-2'])
+
+  await ejecutarEnvioCaptura({ paginas, enviar, onEstado: (estado) => estados.push(estado) })
+  assert.equal(intentos, 2)
+  assert.deepEqual(estados, [
+    ESTADO_ENVIO_CAPTURA.ENVIANDO,
+    ESTADO_ENVIO_CAPTURA.ERROR,
+    ESTADO_ENVIO_CAPTURA.ENVIANDO,
+    ESTADO_ENVIO_CAPTURA.EXITO,
+  ])
+})
+
+test('impide una segunda reserva simultánea y libera el control', () => {
+  const control = { current: false }
+  assert.equal(reservarEnvioCaptura(control), true)
+  assert.equal(reservarEnvioCaptura(control), false)
+  liberarEnvioCaptura(control)
+  assert.equal(reservarEnvioCaptura(control), true)
+})
+
+test('reinicia la captura y revoca todas las previews', () => {
+  const revocados = []
+  const resultado = reiniciarPaginasCaptura(
+    [pagina(1), pagina(2)],
+    (previewUrl) => revocados.push(previewUrl),
+  )
+
+  assert.deepEqual(resultado, [])
+  assert.deepEqual(revocados, ['blob:1', 'blob:2'])
 })

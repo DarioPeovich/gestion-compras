@@ -44,12 +44,17 @@ test('SES Captura reutiliza cerrarSesion y expone la opción de comprobantes', (
   assert.doesNotMatch(inicio, /Disponible próximamente|disabled/)
 })
 
-test('la captura multipágina usa SESCapturaLayout y opera sólo con archivos locales', () => {
+test('la captura multipágina usa SESCapturaLayout y envía mediante el servicio documental', () => {
   assert.match(router, /path="\/captura\/comprobantes\/nueva"[\s\S]*<SESCapturaLayout>[\s\S]*<CapturaComprobantePage/)
   assert.doesNotMatch(capturaComprobante, /apiClient|fetch\(|FormData|localStorage|sessionStorage|getUserMedia|MediaDevices/)
   assert.match(capturaComprobante, /accept="image\/\*"[\s\S]*capture="environment"/)
   assert.match(capturaComprobante, /crearPreviewCaptura\(file\)/)
   assert.match(capturaComprobante, /liberarPreviewCaptura/)
+  assert.match(capturaComprobante, /crearDocumentoDesdeCapturaMovil/)
+  assert.match(capturaComprobante, /Enviando comprobante…/)
+  assert.match(capturaComprobante, /Comprobante enviado/)
+  assert.match(capturaComprobante, /navigate\('\/captura'\)/)
+  assert.doesNotMatch(capturaComprobante, /extraerDocumento|\/extraer|NuevoComprobante/)
 })
 
 test('ADMIN_SES recibe una explicación sin selector y las rutas desconocidas tienen retorno', () => {

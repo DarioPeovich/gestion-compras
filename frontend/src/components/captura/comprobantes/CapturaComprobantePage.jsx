@@ -12,18 +12,28 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import {
+  DocumentosComprasServiceError,
+  crearDocumentoDesdeCapturaMovil,
+} from '../../../services/documentosComprasService.js'
+
+import {
+  ESTADO_ENVIO_CAPTURA,
   MAX_PAGINAS_CAPTURA,
   agregarPaginaCaptura,
   crearPreviewCaptura,
   crearPaginaCaptura,
   eliminarPaginaCaptura,
+  ejecutarEnvioCaptura,
   girarPaginaCaptura,
   liberarPreviewCaptura,
+  liberarEnvioCaptura,
   liberarPreviewsCaptura,
   moverPaginaCaptura,
   registrarDimensionesCaptura,
   registrarDimensionesNoDisponibles,
+  reiniciarPaginasCaptura,
   reemplazarPaginaCaptura,
+  reservarEnvioCaptura,
   validarArchivoCaptura,
 } from './capturaComprobanteState.js'
 
@@ -48,11 +58,16 @@ export default function CapturaComprobantePage() {
   const navigate = useNavigate()
   const [paginas, setPaginas] = useState([])
   const [errorArchivo, setErrorArchivo] = useState('')
+  const [errorEnvio, setErrorEnvio] = useState('')
+  const [estadoEnvio, setEstadoEnvio] = useState(ESTADO_ENVIO_CAPTURA.CAPTURANDO)
   const [confirmandoSalida, setConfirmandoSalida] = useState(false)
   const paginasRef = useRef(paginas)
   const inputCamaraRef = useRef(null)
   const inputGaleriaRef = useRef(null)
   const reemplazoIdRef = useRef(null)
+  const envioEnCursoRef = useRef(false)
+
+  const enviando = estadoEnvio === ESTADO_ENVIO_CAPTURA.ENVIANDO
 
   useEffect(() => {
     paginasRef.current = paginas
@@ -63,6 +78,7 @@ export default function CapturaComprobantePage() {
   }, [])
 
   const abrirSelector = (tipo, reemplazoId = null) => {
+    if (enviando) return
     if (reemplazoId === null && paginas.length >= MAX_PAGINAS_CAPTURA) return
     reemplazoIdRef.current = reemplazoId
     const input = tipo === 'camara' ? inputCamaraRef.current : inputGaleriaRef.current
@@ -119,11 +135,13 @@ export default function CapturaComprobantePage() {
   }
 
   const eliminarPagina = (pagina) => {
+    if (enviando) return
     liberarPreviewCaptura(pagina.previewUrl)
     setPaginas((actuales) => eliminarPaginaCaptura(actuales, pagina.idLocal))
   }
 
   const volver = () => {
+    if (enviando) return
     if (paginas.length > 0) {
       setConfirmandoSalida(true)
       return
@@ -137,13 +155,63 @@ export default function CapturaComprobantePage() {
     navigate('/captura')
   }
 
+  const finalizarEnvio = async () => {
+    if (paginas.length === 0 || !reservarEnvioCaptura(envioEnCursoRef)) return
+
+    setErrorEnvio('')
+    try {
+      await ejecutarEnvioCaptura({
+        paginas,
+        enviar: crearDocumentoDesdeCapturaMovil,
+        onEstado: setEstadoEnvio,
+      })
+    } catch (error) {
+      setErrorEnvio(
+        error instanceof DocumentosComprasServiceError
+          ? error.message
+          : 'Revisá la conexión e intentá nuevamente.',
+      )
+    } finally {
+      liberarEnvioCaptura(envioEnCursoRef)
+    }
+  }
+
+  const capturarOtro = () => {
+    setPaginas((actuales) => reiniciarPaginasCaptura(actuales))
+    setErrorArchivo('')
+    setErrorEnvio('')
+    setEstadoEnvio(ESTADO_ENVIO_CAPTURA.CAPTURANDO)
+  }
+
   const limiteAlcanzado = paginas.length >= MAX_PAGINAS_CAPTURA
+
+  if (estadoEnvio === ESTADO_ENVIO_CAPTURA.EXITO) {
+    return (
+      <section aria-labelledby="captura-enviada-titulo" className="rounded-2xl border border-emerald-200 bg-white px-5 py-8 text-center shadow-sm">
+        <h2 id="captura-enviada-titulo" className="text-2xl font-bold tracking-tight text-slate-900">
+          Comprobante enviado
+        </h2>
+        <p className="mt-3 text-sm leading-6 text-slate-600">
+          Ya está disponible en Documentos de Compras para continuar su procesamiento.
+        </p>
+        <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-center">
+          <button type="button" onClick={capturarOtro} className="min-h-12 rounded-xl bg-blue-700 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-800">
+            Capturar otro
+          </button>
+          <button type="button" onClick={() => navigate('/captura')} className="min-h-12 rounded-xl border border-slate-300 px-5 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+            Volver a Captura
+          </button>
+        </div>
+      </section>
+    )
+  }
 
   return (
     <section aria-labelledby="captura-comprobante-titulo">
       <button
         type="button"
         onClick={volver}
+        disabled={enviando}
         className="inline-flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-semibold text-blue-700 hover:bg-blue-50"
       >
         <ArrowLeft size={18} />
@@ -169,6 +237,7 @@ export default function CapturaComprobantePage() {
         aria-label="Tomar foto"
         onClick={(event) => { event.currentTarget.value = '' }}
         onChange={procesarSeleccion}
+        disabled={enviando}
       />
       <input
         ref={inputGaleriaRef}
@@ -178,13 +247,14 @@ export default function CapturaComprobantePage() {
         aria-label="Elegir imagen"
         onClick={(event) => { event.currentTarget.value = '' }}
         onChange={procesarSeleccion}
+        disabled={enviando}
       />
 
       <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
         <button
           type="button"
           onClick={() => abrirSelector('camara')}
-          disabled={limiteAlcanzado}
+          disabled={limiteAlcanzado || enviando}
           className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:bg-slate-300"
         >
           <Camera size={20} />
@@ -193,7 +263,7 @@ export default function CapturaComprobantePage() {
         <button
           type="button"
           onClick={() => abrirSelector('galeria')}
-          disabled={limiteAlcanzado}
+          disabled={limiteAlcanzado || enviando}
           className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-800 hover:border-blue-300 hover:bg-blue-50 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
         >
           <ImagePlus size={20} />
@@ -259,22 +329,22 @@ export default function CapturaComprobantePage() {
                 </p>
 
                 <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
-                  <button type="button" onClick={() => abrirSelector('camara', pagina.idLocal)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-300 px-3 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                  <button type="button" disabled={enviando} onClick={() => abrirSelector('camara', pagina.idLocal)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-300 px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40">
                     <RefreshCw size={17} /> Repetir
                   </button>
-                  <button type="button" onClick={() => abrirSelector('galeria', pagina.idLocal)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-300 px-3 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                  <button type="button" disabled={enviando} onClick={() => abrirSelector('galeria', pagina.idLocal)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-300 px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40">
                     <ImagePlus size={17} /> Cambiar imagen
                   </button>
-                  <button type="button" onClick={() => setPaginas((actuales) => girarPaginaCaptura(actuales, pagina.idLocal))} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-300 px-3 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                  <button type="button" disabled={enviando} onClick={() => setPaginas((actuales) => girarPaginaCaptura(actuales, pagina.idLocal))} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-300 px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40">
                     <RotateCw size={17} /> Girar
                   </button>
-                  <button type="button" aria-label={`Mover antes la página ${indice + 1}`} onClick={() => setPaginas((actuales) => moverPaginaCaptura(actuales, indice, -1))} disabled={indice === 0} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-300 px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40">
+                  <button type="button" aria-label={`Mover antes la página ${indice + 1}`} onClick={() => setPaginas((actuales) => moverPaginaCaptura(actuales, indice, -1))} disabled={enviando || indice === 0} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-300 px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40">
                     <ArrowUp size={17} /> Mover antes
                   </button>
-                  <button type="button" aria-label={`Mover después la página ${indice + 1}`} onClick={() => setPaginas((actuales) => moverPaginaCaptura(actuales, indice, 1))} disabled={indice === paginas.length - 1} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-300 px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40">
+                  <button type="button" aria-label={`Mover después la página ${indice + 1}`} onClick={() => setPaginas((actuales) => moverPaginaCaptura(actuales, indice, 1))} disabled={enviando || indice === paginas.length - 1} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-300 px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40">
                     <ArrowDown size={17} /> Mover después
                   </button>
-                  <button type="button" onClick={() => eliminarPagina(pagina)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-red-200 px-3 text-sm font-medium text-red-700 hover:bg-red-50">
+                  <button type="button" disabled={enviando} onClick={() => eliminarPagina(pagina)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-red-200 px-3 text-sm font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40">
                     <Trash2 size={17} /> Eliminar
                   </button>
                 </div>
@@ -285,12 +355,16 @@ export default function CapturaComprobantePage() {
       )}
 
       <div className="mt-8 rounded-2xl border border-slate-200 bg-slate-50 px-5 py-5 text-center">
-        <button type="button" disabled className="min-h-12 w-full rounded-xl bg-slate-300 px-5 py-3 text-sm font-semibold text-slate-600 sm:w-auto">
-          Finalizar y enviar
+        <button type="button" onClick={finalizarEnvio} disabled={paginas.length === 0 || enviando} className="min-h-12 w-full rounded-xl bg-blue-700 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600 sm:w-auto">
+          {enviando ? 'Enviando comprobante…' : 'Finalizar y enviar'}
         </button>
-        <p className="mt-3 text-sm text-slate-600">
-          El envío a Compras se habilitará en el siguiente paso.
-        </p>
+        {enviando && <p className="mt-3 text-sm text-slate-600">Preparando y enviando las páginas en el orden actual.</p>}
+        {estadoEnvio === ESTADO_ENVIO_CAPTURA.ERROR && (
+          <div role="alert" className="mt-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            <p className="font-semibold">No pudimos enviar el comprobante.</p>
+            {errorEnvio && <p className="mt-1">{errorEnvio}</p>}
+          </div>
+        )}
       </div>
 
       {confirmandoSalida && (
