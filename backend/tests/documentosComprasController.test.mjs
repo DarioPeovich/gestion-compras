@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { mkdtemp, stat, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { Writable } from 'node:stream'
@@ -45,6 +45,71 @@ test('controller alta usa auth/contexto, devuelve 201 y limpia temporal', async 
     usuarioId: USUARIO_ID,
     file: req.file,
   })
+  await assert.rejects(stat(filePath), (error) => error.code === 'ENOENT')
+})
+
+test('controller captura móvil usa sesión/contexto, devuelve 201 y limpia todas las imágenes', async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), 'ses-controller-captura-'))
+  const paths = [path.join(root, '1.jpg'), path.join(root, '2.png')]
+  await Promise.all(paths.map((filePath) => writeFile(filePath, 'temporal')))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  let args
+  const controller = crearDocumentosComprasController({
+    service: {
+      crearDocumentoDesdeCapturaMovil: async (value) => {
+        args = value
+        return { id: DOCUMENTO_ID, origen: 'CAPTURA_MOVIL', estado: 'PENDIENTE' }
+      },
+    },
+  })
+  const req = {
+    prismaEmpresa: { tenant: 'A' },
+    contextoEmpresa: { empresaId: EMPRESA_ID },
+    auth: { usuarioId: USUARIO_ID },
+    files: paths.map((filePath) => ({ path: filePath })),
+    capturaMovilPaginas: paths.map((filePath, index) => ({
+      path: filePath,
+      rotationQuarterTurns: index,
+    })),
+    body: { empresaId: 'ignorado-por-controller', origen: 'PDF_SUBIDO' },
+  }
+  const res = crearResponseJson()
+
+  await controller.crearDesdeCapturaMovil(req, res, assert.fail)
+
+  assert.equal(res.statusCode, 201)
+  assert.equal(res.body.documento.origen, 'CAPTURA_MOVIL')
+  assert.deepEqual(args, {
+    db: req.prismaEmpresa,
+    empresaId: EMPRESA_ID,
+    usuarioId: USUARIO_ID,
+    paginas: req.capturaMovilPaginas,
+  })
+  for (const filePath of paths) {
+    await assert.rejects(stat(filePath), (error) => error.code === 'ENOENT')
+  }
+})
+
+test('controller captura móvil limpia originales cuando falla el caso de uso', async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), 'ses-controller-captura-error-'))
+  const filePath = path.join(root, 'captura.jpg')
+  await writeFile(filePath, 'temporal')
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const errorEsperado = new Error('falla controlada')
+  const controller = crearDocumentosComprasController({
+    service: { crearDocumentoDesdeCapturaMovil: async () => { throw errorEsperado } },
+  })
+  let errorRecibido
+
+  await controller.crearDesdeCapturaMovil({
+    prismaEmpresa: {},
+    contextoEmpresa: { empresaId: EMPRESA_ID },
+    auth: { usuarioId: USUARIO_ID },
+    files: [{ path: filePath }],
+    capturaMovilPaginas: [{ path: filePath, rotationQuarterTurns: 0 }],
+  }, crearResponseJson(), (error) => { errorRecibido = error })
+
+  assert.equal(errorRecibido, errorEsperado)
   await assert.rejects(stat(filePath), (error) => error.code === 'ENOENT')
 })
 

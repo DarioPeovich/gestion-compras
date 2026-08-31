@@ -1,5 +1,6 @@
 import { unlink } from 'node:fs/promises'
 
+import { limpiarArchivosCapturaMovil } from '../middleware/capturaMovilUpload.js'
 import documentosComprasService from '../services/documentosComprasService.js'
 import revisionDocumentoComprasService from '../services/revisionDocumentoComprasService.js'
 import confirmacionRevisionDocumentoComprasService from '../services/confirmacionRevisionDocumentoComprasService.js'
@@ -31,6 +32,22 @@ export const crearDocumentosComprasController = ({
       if (req.file?.path) {
         await unlink(req.file.path).catch(() => {})
       }
+    }
+  },
+
+  crearDesdeCapturaMovil: async (req, res, next) => {
+    try {
+      const documento = await service.crearDocumentoDesdeCapturaMovil({
+        db: req.prismaEmpresa,
+        empresaId: req.contextoEmpresa.empresaId,
+        usuarioId: req.auth.usuarioId,
+        paginas: req.capturaMovilPaginas,
+      })
+      res.status(201).json({ ok: true, documento })
+    } catch (error) {
+      next(error)
+    } finally {
+      await limpiarArchivosCapturaMovil(req.files)
     }
   },
 
@@ -150,6 +167,7 @@ export const crearDocumentosComprasController = ({
 const controller = crearDocumentosComprasController()
 
 export const crear = controller.crear
+export const crearDesdeCapturaMovil = controller.crearDesdeCapturaMovil
 export const listar = controller.listar
 export const obtener = controller.obtener
 export const abrirPdf = controller.abrirPdf

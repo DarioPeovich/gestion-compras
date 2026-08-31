@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto'
+import { stat } from 'node:fs/promises'
 import { Prisma } from '@prisma/client'
 
+import {
+  CapturaMovilPdfError,
+  generarPdfDesdeImagenes as generarPdfCapturaDefault,
+} from './capturaMovilPdfService.js'
 import { crearDocumentStorage, crearStorageKeyDocumento } from './documentStorage.js'
 import extraerDocumentoComprasDefault from './extractorDocumentoCompras.js'
 import resolucionDocumentoComprasService from './resolucionDocumentoComprasService.js'
@@ -11,10 +16,11 @@ import { COMPRAS_DOCUMENTO_SCHEMA_VERSION } from '../schemas/comprasDocumentoV1.
 const UUID_VALIDO = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 export class DocumentosComprasError extends Error {
-  constructor(message, status) {
+  constructor(message, status, code) {
     super(message)
     this.name = 'DocumentosComprasError'
     this.status = status
+    if (code) this.code = code
   }
 }
 
@@ -94,6 +100,55 @@ const SELECT_EXTRACCION = {
   ocr_modelo: true,
 }
 
+const validarPdfCapturaGenerado = async ({ pathPdfTemporal, pageCount }) => {
+  if (typeof pathPdfTemporal !== 'string' || !Number.isInteger(pageCount) || pageCount < 1 || pageCount > 10) {
+    throw new Error('Resultado inválido del motor PDF de captura')
+  }
+  const fileStat = await stat(pathPdfTemporal)
+  if (!fileStat.isFile() || fileStat.size <= 0) {
+    throw new Error('El motor de captura no generó un PDF válido')
+  }
+}
+
+const traducirErrorCaptura = (error) => {
+  if (!(error instanceof CapturaMovilPdfError)) return error
+  if (error.code === 'UNSUPPORTED_IMAGE_FORMAT') {
+    return new DocumentosComprasError(
+      'Una imagen tiene un formato no admitido',
+      400,
+      'CAPTURA_FORMATO_NO_ADMITIDO',
+    )
+  }
+  if (error.code === 'INVALID_PAGE_COUNT') {
+    return new DocumentosComprasError(
+      'La cantidad de imágenes no es válida',
+      400,
+      'CAPTURA_CANTIDAD_INVALIDA',
+    )
+  }
+  if (error.code === 'INVALID_ROTATION') {
+    return new DocumentosComprasError(
+      'Las rotaciones no son válidas',
+      400,
+      'CAPTURA_ROTACIONES_INVALIDAS',
+    )
+  }
+  if ([
+    'IMAGE_NOT_FOUND',
+    'IMAGE_READ_ERROR',
+    'IMAGE_NOT_REGULAR_FILE',
+    'INVALID_IMAGE',
+    'INVALID_IMAGE_DIMENSIONS',
+  ].includes(error.code)) {
+    return new DocumentosComprasError(
+      'Una imagen está corrupta o no puede procesarse',
+      400,
+      'CAPTURA_IMAGEN_INVALIDA',
+    )
+  }
+  return error
+}
+
 const proyectarExtraccion = (documento, reutilizado) => ({
   reutilizado,
   documento: {
@@ -116,29 +171,34 @@ export const crearDocumentosComprasService = ({
   extraerDocumentoCompras = extraerDocumentoComprasDefault,
   validarDatosExtraidos = validarComprasDocumentoOcrInicial,
   resolverDocumentoCompras = resolucionDocumentoComprasService.resolverDocumento,
+  generarPdfCaptura = generarPdfCapturaDefault,
+  validarPdfCaptura = validarPdfCapturaGenerado,
   logger = console,
 } = {}) => {
   const extraccionesEnCurso = new Map()
-  const crearDocumento = async ({ db, empresaId, usuarioId, file }) => {
-    const { pageCount } = await validarPdf({ file })
-    if (file.originalname.length > 255) {
-      throw new DocumentosComprasError('El nombre original del archivo es demasiado largo', 400)
-    }
-
+  const persistirPdfDocumento = async ({
+    db,
+    empresaId,
+    usuarioId,
+    pathPdf,
+    pageCount,
+    origen,
+    nombreOriginal,
+  }) => {
     const id = generarUuid()
     const storageKey = crearStorageKeyDocumento({ documentoId: id, fecha: ahora() })
     const storage = crearStorage()
-    const metadata = await storage.put({ empresaId, storageKey, sourcePath: file.path })
+    const metadata = await storage.put({ empresaId, storageKey, sourcePath: pathPdf })
 
     try {
       const documento = await db.compras_documentos.create({
         data: {
           id,
           clase: 'COMPROBANTE_COMPRAS',
-          origen: 'PDF_SUBIDO',
+          origen,
           estado: 'PENDIENTE',
           pdf_storage_key: storageKey,
-          pdf_nombre_original: file.originalname,
+          pdf_nombre_original: nombreOriginal,
           pdf_mime_type: 'application/pdf',
           pdf_size_bytes: BigInt(metadata.sizeBytes),
           pdf_sha256: metadata.sha256,
@@ -155,6 +215,49 @@ export const crearDocumentosComprasService = ({
         logger.error('No se pudo compensar el PDF después de fallar el alta documental')
       }
       throw error
+    }
+  }
+
+  const crearDocumento = async ({ db, empresaId, usuarioId, file }) => {
+    const { pageCount } = await validarPdf({ file })
+    if (file.originalname.length > 255) {
+      throw new DocumentosComprasError('El nombre original del archivo es demasiado largo', 400)
+    }
+    return persistirPdfDocumento({
+      db,
+      empresaId,
+      usuarioId,
+      pathPdf: file.path,
+      pageCount,
+      origen: 'PDF_SUBIDO',
+      nombreOriginal: file.originalname,
+    })
+  }
+
+  const crearDocumentoDesdeCapturaMovil = async ({ db, empresaId, usuarioId, paginas }) => {
+    let resultado
+    try {
+      resultado = await generarPdfCaptura({ paginas })
+      await validarPdfCaptura(resultado)
+      return await persistirPdfDocumento({
+        db,
+        empresaId,
+        usuarioId,
+        pathPdf: resultado.pathPdfTemporal,
+        pageCount: resultado.pageCount,
+        origen: 'CAPTURA_MOVIL',
+        nombreOriginal: null,
+      })
+    } catch (error) {
+      throw traducirErrorCaptura(error)
+    } finally {
+      if (resultado?.cleanup) {
+        try {
+          await resultado.cleanup()
+        } catch {
+          logger.error('No se pudieron limpiar los temporales del PDF de captura móvil')
+        }
+      }
     }
   }
 
@@ -340,6 +443,7 @@ export const crearDocumentosComprasService = ({
 
   return {
     crearDocumento,
+    crearDocumentoDesdeCapturaMovil,
     listarPendientes,
     obtenerDocumento,
     abrirPdf,

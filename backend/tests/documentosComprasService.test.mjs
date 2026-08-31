@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { Readable } from 'node:stream'
 import test from 'node:test'
 
+import { CapturaMovilPdfError } from '../src/services/capturaMovilPdfService.js'
 import {
   crearDocumentosComprasService,
   DocumentosComprasError,
@@ -100,6 +104,134 @@ test('alta documental persiste contrato fijo y compensa si falla DB', async () =
     file: { path: 'temporal', originalname: 'factura.pdf' },
   }), /DB fail/)
   assert.equal(storage.llamadas.at(-1)[0], 'delete')
+})
+
+test('captura móvil persiste PDF final como PENDIENTE sin nombre original y limpia motor', async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), 'ses-documento-captura-service-'))
+  const pdfPath = path.join(root, 'captura.pdf')
+  await writeFile(pdfPath, '%PDF-captura')
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const storage = crearStorageMock()
+  let createArgs
+  let cleanupCount = 0
+  const service = crearDocumentosComprasService({
+    crearStorage: () => storage,
+    generarUuid: () => DOCUMENTO_ID,
+    ahora: () => new Date('2026-08-22T12:00:00Z'),
+    generarPdfCaptura: async () => ({
+      pathPdfTemporal: pdfPath,
+      pageCount: 2,
+      cleanup: async () => { cleanupCount += 1 },
+    }),
+  })
+  const db = {
+    compras_documentos: {
+      create: async (args) => {
+        createArgs = args
+        return documento({ origen: 'CAPTURA_MOVIL', pdf_nombre_original: null, pdf_page_count: 2 })
+      },
+    },
+  }
+
+  const result = await service.crearDocumentoDesdeCapturaMovil({
+    db,
+    empresaId: OTRA_EMPRESA_ID,
+    usuarioId: USUARIO_ID,
+    paginas: [{ path: 'original-temporal.jpg', rotationQuarterTurns: 1 }],
+  })
+
+  assert.equal(result.origen, 'CAPTURA_MOVIL')
+  assert.equal(result.pdfNombreOriginal, null)
+  assert.equal(result.estado, 'PENDIENTE')
+  assert.deepEqual(storage.llamadas[0], ['put', {
+    empresaId: OTRA_EMPRESA_ID,
+    storageKey: STORAGE_KEY,
+    sourcePath: pdfPath,
+  }])
+  assert.deepEqual(createArgs.data, {
+    id: DOCUMENTO_ID,
+    clase: 'COMPROBANTE_COMPRAS',
+    origen: 'CAPTURA_MOVIL',
+    estado: 'PENDIENTE',
+    pdf_storage_key: STORAGE_KEY,
+    pdf_nombre_original: null,
+    pdf_mime_type: 'application/pdf',
+    pdf_size_bytes: 123n,
+    pdf_sha256: 'a'.repeat(64),
+    pdf_page_count: 2,
+    creado_por_usuario_id: USUARIO_ID,
+  })
+  assert.equal(cleanupCount, 1)
+})
+
+test('captura móvil no crea fila si storage falla y compensa storage si Prisma falla', async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), 'ses-documento-captura-fallas-'))
+  const pdfPath = path.join(root, 'captura.pdf')
+  await writeFile(pdfPath, '%PDF-captura')
+  t.after(() => rm(root, { recursive: true, force: true }))
+  let cleanupCount = 0
+  let createCount = 0
+  const resultadoMotor = () => ({
+    pathPdfTemporal: pdfPath,
+    pageCount: 1,
+    cleanup: async () => { cleanupCount += 1 },
+  })
+  const storageFalla = crearStorageMock()
+  storageFalla.put = async () => { throw new Error('storage fail') }
+  const serviceStorageFalla = crearDocumentosComprasService({
+    crearStorage: () => storageFalla,
+    generarPdfCaptura: async () => resultadoMotor(),
+  })
+  const db = { compras_documentos: { create: async () => { createCount += 1 } } }
+
+  await assert.rejects(serviceStorageFalla.crearDocumentoDesdeCapturaMovil({
+    db,
+    empresaId: EMPRESA_ID,
+    usuarioId: USUARIO_ID,
+    paginas: [{}],
+  }), /storage fail/)
+  assert.equal(createCount, 0)
+  assert.equal(cleanupCount, 1)
+
+  const storage = crearStorageMock()
+  const servicePrismaFalla = crearDocumentosComprasService({
+    crearStorage: () => storage,
+    generarUuid: () => DOCUMENTO_ID,
+    ahora: () => new Date('2026-08-22T12:00:00Z'),
+    generarPdfCaptura: async () => resultadoMotor(),
+  })
+  await assert.rejects(servicePrismaFalla.crearDocumentoDesdeCapturaMovil({
+    db: { compras_documentos: { create: async () => { throw new Error('DB fail') } } },
+    empresaId: EMPRESA_ID,
+    usuarioId: USUARIO_ID,
+    paginas: [{}],
+  }), /DB fail/)
+  assert.equal(storage.llamadas.at(-1)[0], 'delete')
+  assert.equal(cleanupCount, 2)
+})
+
+test('captura móvil traduce errores funcionales del motor sin filtrar su causa', async () => {
+  const service = crearDocumentosComprasService({
+    generarPdfCaptura: async () => {
+      throw new CapturaMovilPdfError(
+        'UNSUPPORTED_IMAGE_FORMAT',
+        'detalle interno D:\\temporal.webp',
+      )
+    },
+  })
+
+  await assert.rejects(service.crearDocumentoDesdeCapturaMovil({
+    db: {},
+    empresaId: EMPRESA_ID,
+    usuarioId: USUARIO_ID,
+    paginas: [{}],
+  }), (error) => {
+    assert.ok(error instanceof DocumentosComprasError)
+    assert.equal(error.status, 400)
+    assert.equal(error.code, 'CAPTURA_FORMATO_NO_ADMITIDO')
+    assert.doesNotMatch(error.message, /temporal|webp|[A-Z]:\\/i)
+    return true
+  })
 })
 
 test('listado consulta sólo pendientes, orden DESC y no expone storageKey', async () => {

@@ -3,6 +3,7 @@ import { Router } from 'express'
 import {
   abrirPdf,
   crear,
+  crearDesdeCapturaMovil,
   confirmarRevision,
   eliminar,
   extraer,
@@ -12,6 +13,7 @@ import {
   obtenerRevision,
 } from '../controllers/documentosCompras.controller.js'
 import autenticarRequest from '../middleware/autenticarRequest.js'
+import { procesarUploadCapturaMovil } from '../middleware/capturaMovilUpload.js'
 import { procesarUploadDocumento } from '../middleware/documentosUpload.js'
 import resolverContextoEmpresa from '../middleware/resolverContextoEmpresa.js'
 import resolverPrismaEmpresa from '../middleware/resolverPrismaEmpresa.js'
@@ -20,6 +22,7 @@ const router = Router()
 
 router.use(autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa)
 router.post('/', procesarUploadDocumento, crear)
+router.post('/captura-movil', procesarUploadCapturaMovil, crearDesdeCapturaMovil)
 router.get('/', listar)
 router.get('/:id/pdf', abrirPdf)
 router.post('/:id/extraer', extraer)
