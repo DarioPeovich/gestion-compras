@@ -4,9 +4,9 @@
 
 **Estado:** En desarrollo
 
-**Versión:** 0.4
+**Versión:** 0.5
 
-**Última actualización:** Agosto 2026
+**Última actualización:** Septiembre 2026
 
 > Documento vivo.
 >
@@ -24,6 +24,7 @@
 | 0.2 | Agosto 2026 | Adopción formal de Prisma Migrate, baseline empresarial y relación con multiempresa. |
 | 0.3 | Agosto 2026 | Migración posterior al baseline, FORM Administrativo e infraestructura Prisma empresarial. |
 | 0.4 | Agosto 2026 | Modelo documental, mapeos de artículos y persistencia económica a seis decimales. |
+| 0.5 | Septiembre 2026 | Rol de `compras_articulos_cache`, status y sincronización empresarial de artículos. |
 
 ---
 
@@ -357,6 +358,10 @@ Comprobante
 El origen documental se representa mediante `compras_documentos`, entidad permanente que conserva metadatos y referencias del PDF almacenado fuera de PostgreSQL, JSON extraído versionado, auditoría mediante UUID externos de `SES_GLOBAL` y un vínculo exclusivo con el comprobante o remito resultante. El documento permanece `PENDIENTE` hasta su cierre y luego queda `PROCESADO`.
 
 Las equivalencias confirmadas se conservan en `compras_articulos_mapeo_codigo_proveedor` y `compras_articulos_mapeo_descripcion_proveedor`. Ambas relacionan proveedor y evidencia normalizada con el identificador maestro HFSQL; no convierten a PostgreSQL en maestro de artículos. `compras_articulos_cache` es sólo un catálogo auxiliar para candidatos aproximados.
+
+`compras_articulos_cache` mantiene un snapshot independiente dentro de cada base empresarial. WinDev/HFSQL es la fuente de verdad del maestro; la caché sirve para matching documental, búsqueda fuzzy e identificación local y no debe considerarse autoridad sobre costo, impuestos u otra información económica que requiera vigencia inmediata. La sincronización hace upsert por `hfsql_articulos_id`, conserva campos no modelados en `extra`, no elimina automáticamente ausentes y persiste `updated_at_hfsql` sin desplazar los componentes del timestamp naive recibido.
+
+`compras_sync_status`, con `proceso = articulos`, registra estado, cursor, estimación, registros procesados, inicio, finalización y último error de la ejecución correspondiente a esa base empresarial. El registro es operativo y no convierte la caché en fuente maestra.
 
 Los importes económicos de comprobantes, detalle, IVA, tributos y cuenta corriente se persisten con seis decimales. `compras_comprobantes_detalle.ajuste_precision_neto` registra exclusivamente la diferencia entre el neto fiscal objetivo de la línea y el neto recalculado; no redistribuye el residual ni altera costo o cantidad.
 

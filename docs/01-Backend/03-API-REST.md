@@ -125,6 +125,37 @@ La futura sucursal predeterminada, las sucursales autorizadas y la sucursal acti
 
 ---
 
+# Sincronización empresarial de artículos
+
+`POST /api/sync/articulos` requiere sesión empresarial y ejecuta:
+
+```text
+autenticarRequest
+→ resolverContextoEmpresa
+→ resolverPrismaEmpresa
+→ req.prismaEmpresa
+→ req.contextoEmpresa.windevApiUrl
+```
+
+La operación sincroniza una sola empresa: la resuelta desde la sesión. No recorre todas las empresas de `SES_GLOBAL`, no acepta base ni URL WinDev desde el request y no se inicia automáticamente durante el bootstrap.
+
+Si `compras_articulos_cache` está vacía, consulta `GET /apicompras/articulos/count` y recorre `GET /apicompras/articulos/inicial/:desde/:hasta` en rangos de 2.000 IDs hasta recibir la cantidad informada, tolerando huecos. Si existe información local con una fecha válida, consulta `GET /apicompras/articulos/sync/:AAAAMMDDHHMMSS` desde `MAX(updated_at_hfsql)`.
+
+Respuesta exitosa:
+
+```json
+{
+  "ok": true,
+  "sincronizados": 12339,
+  "tipo": "completa",
+  "desde": null
+}
+```
+
+En una ejecución incremental, `tipo` es `incremental` y `desde` contiene el cursor HFSQL utilizado. Cada lote se persiste transaccionalmente mediante upsert; no se eliminan artículos ausentes. El avance y los errores se registran en `compras_sync_status` bajo `proceso = articulos`.
+
+---
+
 # Endpoint de Remitos
 
 ## POST /api/remitos/registrar

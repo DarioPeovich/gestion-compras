@@ -100,6 +100,46 @@ Actualmente los procesos principales son:
 - Sincronización de proveedores.
 - Consulta de operaciones.
 
+## Sincronización multiempresa de artículos
+
+El mecanismo vigente es `POST /api/sync/articulos`. Opera sobre una única empresa determinada por la sesión:
+
+```text
+sesión
+→ autenticarRequest
+→ resolverContextoEmpresa
+→ resolverPrismaEmpresa
+→ req.contextoEmpresa.windevApiUrl
+→ WinDev/HFSQL empresarial
+→ req.prismaEmpresa
+→ compras_articulos_cache empresarial
+```
+
+WinDev/HFSQL es la fuente de verdad. `compras_articulos_cache` es un snapshot auxiliar para matching documental, búsqueda fuzzy e identificación local; no es autoridad sobre precio costo, impuestos ni otros datos económicos que deban consultarse con vigencia inmediata.
+
+La carga inicial consulta:
+
+```text
+GET /apicompras/articulos/count
+GET /apicompras/articulos/inicial/:desde/:hasta
+```
+
+Los rangos contienen 2.000 IDs. `count` expresa cantidad de artículos y no `MAX(hfsql_articulos_id)`, por lo que el proceso continúa a través de huecos hasta alcanzar el total informado. La persistencia usa upsert por `hfsql_articulos_id` y una transacción por lote, sin borrado automático de ausentes.
+
+Cuando la caché ya contiene artículos, el incremental consulta:
+
+```text
+GET /apicompras/articulos/sync/:AAAAMMDDHHMMSS
+```
+
+El cursor se obtiene de `MAX(updated_at_hfsql)`. La fecha de HFSQL es un timestamp naive: se preservan sus componentes de fecha y hora sin aplicar desplazamientos de zona. El estado se registra en `compras_sync_status` con `proceso = articulos`.
+
+La exclusión concurrente se aplica por `postgresDatabase`: solicitudes simultáneas para la misma base comparten la ejecución, mientras bases diferentes pueden sincronizarse independientemente. El endpoint no recorre todas las empresas y el bootstrap no lo ejecuta automáticamente.
+
+`backend/src/jobs/cargaArticulos.js` permanece como antecedente legado monobase. Sirvió como referencia conceptual de endpoints, rangos, mapeo e incremental, pero está inactivo, fuera del startup y no es el mecanismo productivo multiempresa.
+
+La prueba controlada en **SES TEST E2E** cargó 12.339 IDs distintos en `compras_e2e`, con mínimo 1, máximo 13.378 y status completo; `compras_dev` conservó 12.339 registros. Permanecen pendientes la prueba incremental real y la revisión de la política histórica de automatización, periodicidad y mantenimiento de cachés para todas las empresas activas.
+
 ## Clasificación de artículos combustibles
 
 Todos los endpoints de consulta de artículos devuelven los siguientes campos:

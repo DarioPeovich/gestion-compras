@@ -2,7 +2,7 @@
 
 Versión vigente: **Compras v1.1.0**
 
-Última actualización: **28/08/2026**
+Última actualización: **01/09/2026**
 
 ## Punto de corte y etapa vigente
 
@@ -44,6 +44,7 @@ Estado aproximado: **80 %**
 
 - Sincronización automática e incremental de Proveedores con caché operativa PostgreSQL
 - Consultas empresariales de Artículos contra WinDev como fuente maestra
+- Sincronización explícita multiempresa de Artículos mediante `POST /api/sync/articulos`
 - `compras_articulos_cache` utilizada como catálogo auxiliar del matching documental, fuera de las búsquedas operativas actuales
 - Tipos de comprobantes
 - Facturas
@@ -72,6 +73,16 @@ Estado aproximado: **80 %**
 - Resolución, revisión, matching y aprendizaje de equivalencias de artículos
 - Cierre transaccional opcional de `documento_id` durante `POST /api/comprobantes/registrar`
 - Motor económico decimal a seis decimales con `decimal.js` y `ROUND_HALF_UP`
+
+### Sincronización empresarial de artículos
+
+`POST /api/sync/articulos` sincroniza exclusivamente la empresa de la sesión mediante la cadena `autenticarRequest → resolverContextoEmpresa → resolverPrismaEmpresa`. Usa `req.contextoEmpresa.windevApiUrl` para consultar el maestro WinDev/HFSQL y `req.prismaEmpresa` para escribir `compras_articulos_cache` en la base indicada por `req.contextoEmpresa.postgresDatabase`. No acepta selectores de infraestructura desde el request, no recorre `SES_GLOBAL` y no se ejecuta desde el bootstrap.
+
+La carga inicial obtiene el total con `/apicompras/articulos/count` y recorre `/apicompras/articulos/inicial/:desde/:hasta` en rangos de 2.000 IDs. El total es una cantidad, no un máximo de ID: se toleran huecos hasta alcanzar la cantidad informada. Con una caché existente, el incremental consulta `/apicompras/articulos/sync/:AAAAMMDDHHMMSS` desde `MAX(updated_at_hfsql)`, conservando la fecha HFSQL como timestamp naive sin desplazamiento horario.
+
+La persistencia hace upsert por `hfsql_articulos_id`, utiliza una transacción por lote, no elimina ausentes y registra el proceso `articulos` en `compras_sync_status`. Las solicitudes concurrentes para la misma `postgresDatabase` comparten la ejecución en curso; empresas distintas permanecen independientes.
+
+La validación real en **SES TEST E2E** cargó 12.339 registros distintos en `compras_e2e` (`MIN = 1`, `MAX = 13378`) y dejó status completo. `compras_dev` conservó sus 12.339 registros. Quedan pendientes la prueba incremental real y la revisión de la política histórica de ejecución automática/periódica para todas las empresas activas.
 
 ### Pendiente
 

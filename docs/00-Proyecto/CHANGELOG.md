@@ -2,6 +2,17 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Sincronización multiempresa de artículos — 01/09/2026
+
+- Se incorporó `POST /api/sync/articulos` como sincronización explícita de una única empresa, determinada exclusivamente por la sesión, `req.contextoEmpresa` y `req.prismaEmpresa`.
+- WinDev/HFSQL permanece como fuente de verdad del maestro. `compras_articulos_cache` es un snapshot auxiliar empresarial para matching documental, búsqueda fuzzy e identificación local; no es autoridad sobre costo, impuestos ni otros datos económicos que requieran vigencia inmediata.
+- La carga inicial consulta `GET /apicompras/articulos/count` y recorre `GET /apicompras/articulos/inicial/:desde/:hasta` en rangos de 2.000 IDs. El proceso tolera huecos y no supone que el total informado coincida con `MAX(hfsql_articulos_id)`.
+- Cuando la caché ya contiene datos, el incremental parte de `MAX(updated_at_hfsql)` y consulta `GET /apicompras/articulos/sync/:AAAAMMDDHHMMSS`. La fecha HFSQL se trata como timestamp naive, preservando sus componentes sin desplazamiento horario.
+- Cada lote utiliza upsert por `hfsql_articulos_id` dentro de una transacción, sin borrar automáticamente artículos ausentes. El progreso queda en `compras_sync_status` con `proceso = articulos`, y las ejecuciones concurrentes sobre la misma `postgresDatabase` se coalescen.
+- La prueba controlada sobre **SES TEST E2E** y `compras_e2e` cargó 12.339 artículos y 12.339 IDs distintos, con mínimo 1, máximo 13.378 y status completo; `compras_dev` permaneció en 12.339 registros, confirmando el aislamiento empresarial.
+- `backend/src/jobs/cargaArticulos.js` continúa como antecedente legado monobase, inactivo y fuera del startup. No es el mecanismo productivo multiempresa actual.
+- Quedan pendientes una prueba incremental real separada y recuperar/definir la política histórica de disparo automático, periodicidad y mantenimiento de las cachés de todas las empresas activas. Este cierre no establece esa política futura.
+
 ## Cierre end-to-end de Documentos de Compras — 28/08/2026
 
 - Se incorporó el modelo documental empresarial, sus migraciones Prisma, el storage de PDF configurable por `SES_DOCUMENT_STORAGE_ROOT` y la bandeja frontend de documentos pendientes.

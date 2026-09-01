@@ -1,7 +1,7 @@
 # ROADMAP
 
 Última actualización:
-2026-08-28
+2026-09-01
 
 Versión del producto:
 Compras v1.1.0
@@ -33,6 +33,8 @@ Versión del módulo: Compras v1.1.0
 ✔ Sincronización automática e incremental de proveedores con caché PostgreSQL y actualización manual compartida
 
 ✔ Consultas empresariales de Artículos contra WinDev como fuente maestra
+
+✔ Sincronización explícita multiempresa de `compras_articulos_cache` mediante `POST /api/sync/articulos`, con carga inicial por rangos, incremental por fecha HFSQL y aislamiento validado en `compras_e2e`
 
 ✔ NuevoComprobante
 
@@ -125,6 +127,8 @@ Versión del módulo: Compras v1.1.0
 ✔ Validación real end-to-end hasta PostgreSQL, WinDev, stock y documento `PROCESADO`
 
 Deudas no bloqueantes: job `cargaArticulos.js` inactivo y monobase, router/controlador de test no montados, endpoint diagnóstico protegido `/api/auth/contexto-empresa/prisma` y health general deliberadamente conectado mediante Prisma fijo.
+
+Pendientes de sincronización de artículos: ejecutar una prueba incremental real y revisar/recuperar la política histórica de disparo automático, periodicidad y mantenimiento de cachés para todas las empresas activas. El endpoint actual opera una sola empresa por sesión y no define todavía esa política global.
 
 La autenticación, las sesiones, la resolución multiempresa, el CRUD global de Empresas/Usuarios y la administración empresarial de usuarios están finalizados. Pendientes de plataforma: permisos granulares, recuperación/reset de contraseñas, auditoría administrativa completa, soporte multiempresa para un mismo login, integración de `idExternal`, provisioning empresarial, runner de migraciones para múltiples empresas y endurecimiento atómico futuro de la regla del último administrador.
 

@@ -61,6 +61,27 @@ El orden de resultados es:
 
 La selección conserva el `id` local de `compras_proveedores`. El frontend envía `proveedor_id` y el backend persiste y relaciona el comprobante mediante ese mismo identificador. El contrato de comprobantes no cambió; la razón social y el CUIT son datos descriptivos y no se utilizan como claves de negocio.
 
+## Sincronización de artículos y rol de la caché
+
+WinDev/HFSQL continúa siendo la fuente de verdad del maestro de artículos. `NuevoComprobante` y las operaciones económicas consultan WinDev cuando necesitan información vigente; `compras_articulos_cache` no constituye autoridad sobre precio costo, impuestos ni otros atributos económicos actuales.
+
+La caché es un snapshot auxiliar por empresa, necesario especialmente para el matching documental local. `POST /api/sync/articulos` la actualiza exclusivamente para la empresa de la sesión. Una base empresarial nueva o de pruebas debe sincronizarla antes de utilizar plenamente el circuito:
+
+```text
+OCR
+→ proveedor
+→ código de proveedor aprendido
+→ mapping
+→ compras_articulos_cache
+→ candidato fuzzy/local
+→ selección del operador
+→ aprendizaje del mapping
+```
+
+La confirmación de revisión exige que cada `hfsql_articulos_id` seleccionado exista en `compras_articulos_cache`. Esto valida una identidad conocida por el snapshot; no transforma a PostgreSQL en maestro.
+
+La carga inicial trabaja por rangos de 2.000 IDs y tolera huecos. El incremental usa `MAX(updated_at_hfsql)` como cursor. No se borran automáticamente artículos ausentes y no existe todavía una política cerrada de ejecución automática o periódica para todas las empresas.
+
 ## Notas internas y Notas de Débito sin artículos
 
 Estado: ✅ Implementado y validado para Nota de Débito fiscal, Nota de Débito interna y Nota de Crédito interna
