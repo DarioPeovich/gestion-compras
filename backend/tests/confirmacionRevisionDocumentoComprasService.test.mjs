@@ -17,6 +17,28 @@ const cargarFactura = async () => JSON.parse(await readFile(
   'utf8',
 ))
 
+const convertirFacturaV2 = (datos) => {
+  const resultado = structuredClone(datos)
+  resultado.schemaVersion = 'compras_documento_v2'
+  resultado.estructuraColumnasEconomicas = [{
+    ordenColumna: 4,
+    encabezadoGrupoObservado: null,
+    encabezadoObservado: 'P.UNIT',
+    semantica: 'PRECIO_UNITARIO_LISTA',
+    clasificacionSemantica: 'DIRECTA',
+    fundamento: null,
+  }]
+  for (const linea of resultado.lineas) {
+    linea.extraido.importeTotalLinea = null
+    linea.extraido.valoresEconomicosObservados = [{
+      ordenColumna: 4,
+      valorObservado: linea.extraido.precioUnitarioLista,
+      valorDecimal: linea.extraido.precioUnitarioLista,
+    }]
+  }
+  return resultado
+}
+
 const crearPayload = async (cambios = {}) => ({
   updatedAt: UPDATED_AT.toISOString(),
   datos: await cargarFactura(),
@@ -237,6 +259,25 @@ test('confirma atómicamente, aprende sólo por código y reconstruye JSON segur
   ])
   assert.equal(escritura.data.proveedor_id, 7)
   assert.equal(escritura.data.json_updated_by_usuario_id, USUARIO_ID)
+})
+
+test('confirmación acepta v2 y conserva evidencia económica al reconstruir', async () => {
+  const datos = convertirFacturaV2(await cargarFactura())
+  const db = await crearDb({
+    documento: {
+      datos_json: datos,
+      json_schema_version: 'compras_documento_v2',
+    },
+  })
+  const payload = await crearPayload({ datos: structuredClone(datos) })
+  const resultado = await confirmar(db, payload)
+
+  assert.equal(resultado.datos.schemaVersion, 'compras_documento_v2')
+  assert.deepEqual(resultado.datos.estructuraColumnasEconomicas, datos.estructuraColumnasEconomicas)
+  assert.deepEqual(
+    resultado.datos.lineas[0].extraido.valoresEconomicosObservados,
+    datos.lineas[0].extraido.valoresEconomicosObservados,
+  )
 })
 
 test('sin código aprende exclusivamente descripción con normalización compartida', async () => {

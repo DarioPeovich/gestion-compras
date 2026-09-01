@@ -15,6 +15,28 @@ const cargarFactura = async () => JSON.parse(await readFile(
   'utf8',
 ))
 
+const convertirFacturaV2 = (datos) => {
+  const resultado = structuredClone(datos)
+  resultado.schemaVersion = 'compras_documento_v2'
+  resultado.estructuraColumnasEconomicas = [{
+    ordenColumna: 4,
+    encabezadoGrupoObservado: null,
+    encabezadoObservado: 'P.UNIT',
+    semantica: 'PRECIO_UNITARIO_LISTA',
+    clasificacionSemantica: 'DIRECTA',
+    fundamento: null,
+  }]
+  for (const linea of resultado.lineas) {
+    linea.extraido.importeTotalLinea = null
+    linea.extraido.valoresEconomicosObservados = [{
+      ordenColumna: 4,
+      valorObservado: linea.extraido.precioUnitarioLista,
+      valorDecimal: linea.extraido.precioUnitarioLista,
+    }]
+  }
+  return resultado
+}
+
 const crearDb = async ({
   datos,
   documento = {},
@@ -120,6 +142,20 @@ test('revision devuelve metadata, JSON intacto y sugerencias nunca confirmadas',
   assert.equal(resultado.sugerencias.lineas[0].sugerencia.articulo.articuloId, 101)
   assert.equal(JSON.stringify(resultado).includes('confirmado'), false)
   assert.equal('update' in db.compras_documentos, false)
+})
+
+test('revision acepta contrato v2 y conserva su evidencia económica', async () => {
+  const datos = convertirFacturaV2(await cargarFactura())
+  const db = await crearDb({
+    datos,
+    documento: { json_schema_version: 'compras_documento_v2' },
+  })
+  const resultado = await crearRevisionDocumentoComprasService().obtenerRevision({ db, id: DOCUMENTO_ID })
+  assert.deepEqual(resultado.datos.estructuraColumnasEconomicas, datos.estructuraColumnasEconomicas)
+  assert.deepEqual(
+    resultado.datos.lineas[0].extraido.valoresEconomicosObservados,
+    datos.lineas[0].extraido.valoresEconomicosObservados,
+  )
 })
 
 test('proveedor con cero o múltiples coincidencias no se sugiere', async () => {

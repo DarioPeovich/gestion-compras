@@ -1,9 +1,8 @@
 import { Prisma } from '@prisma/client'
 
 import { resolverDatosDocumentoCompras } from './resolucionDocumentoComprasService.js'
-import { validarComprasDocumentoV1 } from '../utils/comprasDocumentoV1Validator.js'
+import { validarDocumentoCompras } from '../utils/documentoComprasValidator.js'
 import { normalizarDescripcionProveedor } from '../utils/normalizacionArticulosProveedor.js'
-import { COMPRAS_DOCUMENTO_SCHEMA_VERSION } from '../schemas/comprasDocumentoV1.schema.js'
 
 const UUID_VALIDO = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const MAXIMO_CANDIDATOS = 5
@@ -66,12 +65,11 @@ const cargarDocumentoRevisable = async (db, id) => {
   if (documento.datos_json == null) {
     throw new RevisionDocumentoComprasError('El documento todavía no fue extraído.', 409)
   }
-  if (documento.json_schema_version !== COMPRAS_DOCUMENTO_SCHEMA_VERSION) {
-    throw new RevisionDocumentoComprasError('El documento tiene un esquema incompatible', 409)
-  }
-
   try {
-    validarComprasDocumentoV1(documento.datos_json)
+    validarDocumentoCompras({
+      datos: documento.datos_json,
+      jsonSchemaVersion: documento.json_schema_version,
+    })
   } catch {
     throw new RevisionDocumentoComprasError('El documento tiene un esquema incompatible', 409)
   }

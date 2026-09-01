@@ -1,9 +1,8 @@
-import { validarComprasDocumentoV1 } from '../utils/comprasDocumentoV1Validator.js'
+import { validarDocumentoCompras } from '../utils/documentoComprasValidator.js'
 import {
   normalizarCodigoProveedor,
   normalizarDescripcionProveedor,
 } from '../utils/normalizacionArticulosProveedor.js'
-import { COMPRAS_DOCUMENTO_SCHEMA_VERSION } from '../schemas/comprasDocumentoV1.schema.js'
 
 const UUID_VALIDO = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const ORIGENES_SELECCION = new Set(['MAPPING_EXISTENTE', 'FUZZY', 'BUSQUEDA_MANUAL'])
@@ -73,9 +72,9 @@ const validarPayload = (payload) => {
   return { ...payload, fechaVersion }
 }
 
-const validarJson = (datos, mensaje, status = 400) => {
+const validarJson = (datos, jsonSchemaVersion, mensaje, status = 400) => {
   try {
-    validarComprasDocumentoV1(datos)
+    validarDocumentoCompras({ datos, jsonSchemaVersion })
   } catch {
     throw new ConfirmacionRevisionDocumentoComprasError(mensaje, status)
   }
@@ -247,10 +246,12 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
       if (documento.datos_json == null) {
         throw new ConfirmacionRevisionDocumentoComprasError('El documento todavía no fue extraído.', 409)
       }
-      if (documento.json_schema_version !== COMPRAS_DOCUMENTO_SCHEMA_VERSION) {
-        throw new ConfirmacionRevisionDocumentoComprasError('El documento tiene un esquema incompatible', 409)
-      }
-      validarJson(documento.datos_json, 'El documento tiene un esquema incompatible', 409)
+      validarJson(
+        documento.datos_json,
+        documento.json_schema_version,
+        'El documento tiene un esquema incompatible',
+        409,
+      )
       if (documento.updated_at.getTime() !== entrada.fechaVersion.getTime()) {
         throw new ConfirmacionRevisionDocumentoComprasError(
           'El documento fue modificado. Volvé a cargar la revisión.',
@@ -258,7 +259,11 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
         )
       }
 
-      validarJson(entrada.datos, 'Los datos corregidos del documento no son válidos')
+      validarJson(
+        entrada.datos,
+        documento.json_schema_version,
+        'Los datos corregidos del documento no son válidos',
+      )
       validarEstructuraLineas(documento.datos_json.lineas, entrada.datos.lineas)
 
       const codigoEsperado = codigoTipoEsperado(entrada.datos.tipoDocumento)
@@ -349,7 +354,11 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
         proveedorResuelto: { estado: 'RESUELTO', proveedorId },
         lineas: lineasFinales,
       }
-      validarJson(datosFinales, 'La revisión confirmada no cumple el contrato documental')
+      validarJson(
+        datosFinales,
+        documento.json_schema_version,
+        'La revisión confirmada no cumple el contrato documental',
+      )
 
       const actualizado = await tx.compras_documentos.updateMany({
         where: { id: documentoId, estado: 'PENDIENTE', updated_at: documento.updated_at },

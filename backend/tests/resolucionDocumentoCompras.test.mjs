@@ -20,6 +20,28 @@ const factura = async () => JSON.parse(await readFile(
   'utf8',
 ))
 
+const facturaV2 = async () => {
+  const datos = await factura()
+  datos.schemaVersion = 'compras_documento_v2'
+  datos.estructuraColumnasEconomicas = [{
+    ordenColumna: 4,
+    encabezadoGrupoObservado: null,
+    encabezadoObservado: 'P.UNIT',
+    semantica: 'PRECIO_UNITARIO_LISTA',
+    clasificacionSemantica: 'DIRECTA',
+    fundamento: null,
+  }]
+  for (const linea of datos.lineas) {
+    linea.extraido.importeTotalLinea = null
+    linea.extraido.valoresEconomicosObservados = [{
+      ordenColumna: 4,
+      valorObservado: linea.extraido.precioUnitarioLista,
+      valorDecimal: linea.extraido.precioUnitarioLista,
+    }]
+  }
+  return datos
+}
+
 const crearDbResolucion = ({ proveedorId = 42, mappingCodigo, mappingDescripcion, articulo } = {}) => {
   const llamadas = { codigo: [], descripcion: [], articulos: [], escriturasMapping: 0 }
   return {
@@ -170,6 +192,16 @@ test('resultado valida compras_documento_v1 y no crea mappings', async () => {
   const resultado = await resolverDatosDocumentoCompras({ db, datos: await factura() })
   assert.equal(validarComprasDocumentoV1(resultado.datos), resultado.datos)
   assert.equal(db.llamadas.escriturasMapping, 0)
+})
+
+test('resolución acepta v2 y conserva evidencia económica', async () => {
+  const datos = await facturaV2()
+  const evidencia = structuredClone(datos.lineas.map((linea) => linea.extraido.valoresEconomicosObservados))
+  const resultado = await resolverDatosDocumentoCompras({ db: crearDbResolucion(), datos })
+  assert.deepEqual(
+    resultado.datos.lineas.map((linea) => linea.extraido.valoresEconomicosObservados),
+    evidencia,
+  )
 })
 
 test('persistencia es transaccional, coherente con proveedor_id e idempotente', async () => {

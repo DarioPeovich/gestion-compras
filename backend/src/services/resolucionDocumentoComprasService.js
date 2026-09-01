@@ -2,12 +2,11 @@ import { isDeepStrictEqual } from 'node:util'
 import { Prisma } from '@prisma/client'
 
 import { normalizarCuit } from './proveedoresBusquedaService.js'
-import { validarComprasDocumentoV1 } from '../utils/comprasDocumentoV1Validator.js'
+import { validarDocumentoCompras } from '../utils/documentoComprasValidator.js'
 import {
   normalizarCodigoProveedor,
   normalizarDescripcionProveedor,
 } from '../utils/normalizacionArticulosProveedor.js'
-import { COMPRAS_DOCUMENTO_SCHEMA_VERSION } from '../schemas/comprasDocumentoV1.schema.js'
 
 export { normalizarCodigoProveedor, normalizarDescripcionProveedor }
 
@@ -90,7 +89,7 @@ const buscarArticuloMapeado = async ({ db, proveedorId, linea }) => {
 }
 
 export const resolverDatosDocumentoCompras = async ({ db, datos }) => {
-  validarComprasDocumentoV1(datos)
+  validarDocumentoCompras({ datos, jsonSchemaVersion: datos?.schemaVersion })
   const proveedorId = await buscarProveedorUnicoPorCuit(db, datos.proveedorExtraido.cuit)
   const lineas = []
 
@@ -112,7 +111,7 @@ export const resolverDatosDocumentoCompras = async ({ db, datos }) => {
       : { estado: 'RESUELTO', proveedorId },
     lineas,
   }
-  validarComprasDocumentoV1(resultado)
+  validarDocumentoCompras({ datos: resultado, jsonSchemaVersion: resultado.schemaVersion })
   return { datos: resultado, proveedorId }
 }
 
@@ -140,10 +139,16 @@ export const crearResolucionDocumentoComprasService = ({
     if (documento.estado !== 'PENDIENTE') {
       throw new ResolucionDocumentoComprasError('Sólo se pueden resolver Documentos pendientes', 409)
     }
-    if (
-      documento.datos_json == null
-      || documento.json_schema_version !== COMPRAS_DOCUMENTO_SCHEMA_VERSION
-    ) {
+    if (documento.datos_json == null) {
+      throw new ResolucionDocumentoComprasError('El Documento no tiene una extracción válida', 409)
+    }
+
+    try {
+      validarDocumentoCompras({
+        datos: documento.datos_json,
+        jsonSchemaVersion: documento.json_schema_version,
+      })
+    } catch {
       throw new ResolucionDocumentoComprasError('El Documento no tiene una extracción válida', 409)
     }
 
