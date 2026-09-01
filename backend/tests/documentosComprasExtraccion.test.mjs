@@ -5,6 +5,7 @@ import test from 'node:test'
 import { Prisma } from '@prisma/client'
 
 import { crearDocumentosComprasService } from '../src/services/documentosComprasService.js'
+import { crearDocumentoV2DesdeFixture } from './helpers/comprasDocumentoV2Sintetico.mjs'
 
 const EMPRESA_ID = '11111111-1111-4111-8111-111111111111'
 const USUARIO_ID = '22222222-2222-4222-8222-222222222222'
@@ -120,7 +121,7 @@ for (const [nombre, fixture] of [
   ['Remito', 'comprasDocumentoV1.remito.json'],
 ]) {
   test(`extracción válida de ${nombre} persiste JSON y metadatos sin cambiar estado ni proveedor`, async () => {
-    const datos = await leerFixture(fixture)
+    const datos = await crearDocumentoV2DesdeFixture(fixture)
     const deps = crearDependencias(datos)
     const db = crearDb(crearDocumento())
     const result = await crearDocumentosComprasService(deps.opciones).extraerPendiente({
@@ -137,7 +138,7 @@ for (const [nombre, fixture] of [
     })
     assert.deepEqual(update.data, {
       datos_json: datos,
-      json_schema_version: 'compras_documento_v1',
+      json_schema_version: 'compras_documento_v2',
       ocr_fecha: FECHA,
       ocr_proveedor: 'OPENAI',
       ocr_modelo: 'modelo-test',
@@ -175,7 +176,7 @@ test('fallo OpenAI o salida AJV inválida no persisten datos_json', async () => 
 })
 
 test('coalescing evita doble OpenAI simultáneo dentro del proceso', async () => {
-  const factura = await leerFixture('comprasDocumentoV1.factura.json')
+  const factura = await crearDocumentoV2DesdeFixture()
   let resolver
   let llamadas = 0
   const pendiente = new Promise((resolve) => { resolver = resolve })
@@ -200,7 +201,7 @@ test('coalescing evita doble OpenAI simultáneo dentro del proceso', async () =>
 })
 
 test('contrato permite CONCEPTO con NO_APLICA y conserva resoluciones OCR sin IDs SES', async () => {
-  const datos = await leerFixture('comprasDocumentoV1.factura.json')
+  const datos = await crearDocumentoV2DesdeFixture()
   datos.lineas[0].tipoLinea = 'CONCEPTO'
   datos.lineas[0].resolucionArticulo.estado = 'NO_APLICA'
   const deps = crearDependencias(datos)
@@ -215,7 +216,16 @@ test('contrato permite CONCEPTO con NO_APLICA y conserva resoluciones OCR sin ID
 })
 
 test('rechaza resoluciones SES producidas durante OCR inicial', async () => {
-  const resuelta = await leerFixture('comprasDocumentoV1.facturaResuelta.json')
+  const resuelta = await crearDocumentoV2DesdeFixture()
+  resuelta.proveedorResuelto = { estado: 'RESUELTO', proveedorId: 7 }
+  resuelta.lineas[0].resolucionArticulo = {
+    estado: 'RESUELTO',
+    articuloId: 101,
+    codigoSes: '101',
+    descripcionSes: 'Artículo SES',
+    esCombustible: false,
+    origenMatch: 'SELECCION_OPERADOR',
+  }
   const deps = crearDependencias(resuelta)
   const db = crearDb(crearDocumento())
   await assert.rejects(crearDocumentosComprasService(deps.opciones).extraerPendiente({

@@ -7,10 +7,14 @@ import {
   ExtractorDocumentoComprasError,
   INSTRUCCIONES_EXTRACCION_DOCUMENTO,
 } from '../src/services/extractorDocumentoCompras.js'
-import { comprasDocumentoV1Schema } from '../src/schemas/comprasDocumentoV1.schema.js'
+import { comprasDocumentoV2Schema } from '../src/schemas/comprasDocumentoV2.schema.js'
+import {
+  crearAmbiguoV2Sintetico,
+  crearLincolnV2Sintetico,
+} from './helpers/comprasDocumentoV2Sintetico.mjs'
 
 const config = { apiKey: 'clave-de-prueba', model: 'modelo-documental-test', timeoutMs: 4321 }
-const salida = { schemaVersion: 'compras_documento_v1' }
+const salida = await crearLincolnV2Sintetico()
 
 const crearClienteFake = (response, { createError, responseError } = {}) => {
   const llamadas = { uploads: [], responses: [], deletes: [] }
@@ -61,9 +65,9 @@ test('adapter OpenAI construye Files + Responses strict y limpia el archivo remo
   assert.equal(request.input[0].content[0].detail, 'high')
   assert.deepEqual(request.text.format, {
     type: 'json_schema',
-    name: 'compras_documento_v1',
+    name: 'compras_documento_v2',
     strict: true,
-    schema: comprasDocumentoV1Schema,
+    schema: comprasDocumentoV2Schema,
   })
   assert.equal(request.store, false)
   assert.deepEqual(fake.llamadas.deletes, ['file-test'])
@@ -88,6 +92,79 @@ test('adapter conserva tributos documentales sin traducirlos ni calcularlos', ()
   assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /no calcules Impuesto Interno/)
   assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /no sustituyas un total impreso por una suma calculada/)
   assert.doesNotMatch(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /interpretá ITC como ICL/)
+})
+
+test('prompt v2 separa evidencia, interpretación y proyección sin inventar valores', () => {
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /Primero conservá lo observado y después interpretá/)
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /estructuraColumnasEconomicas/)
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /valoresEconomicosObservados/)
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /encabezado es evidencia, no autoridad semántica/)
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /Nunca clasifiques una columna sólo porque se llame PRECIO/)
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /INFERIDA_DOCUMENTO/)
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /AMBIGUA con semantica null/)
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /Una celda vacía debe estar presente/)
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /valorObservado conserva el texto visible/)
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /valorDecimal contiene el decimal canónico/)
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /S\/CARGO.*no lo conviertas en cero/)
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /No lo calcules como importeTotalLinea dividido cantidad/)
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /nunca para fabricar importes faltantes/)
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /no distribuyas tributos globales/)
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /0\.006 no debe corregirse/)
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /SEMANTICA_ECONOMICA_AMBIGUA/)
+})
+
+test('adapter acepta evidencia v2 sintética, ambigüedad y celda vacía', async () => {
+  const ambiguo = await crearAmbiguoV2Sintetico()
+  const fake = crearClienteFake({
+    id: 'resp-ambiguo',
+    status: 'completed',
+    output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(ambiguo) }] }],
+  })
+  const extractor = crearExtractorDocumentoCompras({
+    obtenerConfig: () => config,
+    crearCliente: () => fake.cliente,
+  })
+  const resultado = await extractor({ pdf: Readable.from('pdf') })
+
+  assert.equal(resultado.datos.estructuraColumnasEconomicas[0].clasificacionSemantica, 'AMBIGUA')
+  assert.equal(resultado.datos.estructuraColumnasEconomicas[0].semantica, null)
+  assert.deepEqual(resultado.datos.lineas[0].extraido.valoresEconomicosObservados[0], {
+    ordenColumna: 4,
+    valorObservado: 'S/CARGO',
+    valorDecimal: null,
+  })
+  assert.equal(salida.lineas[1].extraido.valoresEconomicosObservados[1].valorDecimal, null)
+  assert.equal(salida.lineas[2].extraido.cantidad, '0.006')
+})
+
+test('adapter rechaza salida v2 que viola integridad sin repararla', async (t) => {
+  const casos = [
+    ['contradicción evidencia/proyección', (datos) => {
+      datos.lineas[0].extraido.valoresEconomicosObservados[0].valorDecimal = '999.99'
+    }],
+    ['celda faltante', (datos) => {
+      datos.lineas[0].extraido.valoresEconomicosObservados.pop()
+    }],
+  ]
+  for (const [nombre, mutar] of casos) {
+    await t.test(nombre, async () => {
+      const datos = structuredClone(salida)
+      mutar(datos)
+      const fake = crearClienteFake({
+        status: 'completed',
+        output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(datos) }] }],
+      })
+      const extractor = crearExtractorDocumentoCompras({
+        obtenerConfig: () => config,
+        crearCliente: () => fake.cliente,
+      })
+      await assert.rejects(
+        extractor({ pdf: Readable.from('pdf') }),
+        (error) => error.code === 'OPENAI_INVALID_OUTPUT' && error.status === 502,
+      )
+      assert.deepEqual(fake.llamadas.deletes, ['file-test'])
+    })
+  }
 })
 
 test('adapter detecta refusal, incomplete, salida vacía y JSON inválido', async (t) => {

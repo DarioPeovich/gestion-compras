@@ -2,28 +2,50 @@ import OpenAI from 'openai'
 
 import { obtenerOpenAIDocumentosConfig } from '../config/openaiDocumentosConfig.js'
 import {
-  COMPRAS_DOCUMENTO_SCHEMA_VERSION,
-  comprasDocumentoV1Schema,
-} from '../schemas/comprasDocumentoV1.schema.js'
+  COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION,
+  comprasDocumentoV2Schema,
+} from '../schemas/comprasDocumentoV2.schema.js'
+import { validarDocumentoCompras } from '../utils/documentoComprasValidator.js'
 
-export const INSTRUCCIONES_EXTRACCION_DOCUMENTO = `Extraé exclusivamente la información visible del Documento de Compras adjunto.
-No inventes datos: usá null cuando un campo no esté presente o sea ilegible.
-Conservá cada renglón del documento como una línea separada y no dedupliques.
-Distinguí ARTICULO de CONCEPTO sólo cuando resulte evidente.
-Conservá descuentos explícitos. precioUnitarioFinal debe ser el precio final efectivo sólo cuando figure o pueda deducirse directamente del mismo renglón, sin reconstruir políticas comerciales.
-Usá fechas YYYY-MM-DD y decimales canónicos con punto, siempre como strings.
-Conservá moneda, IVA, percepciones y cualquier otro tributo únicamente cuando estén observados.
-Transcribí cada tributo con la denominación exacta del proveedor: usá codigoObservado para siglas o códigos visibles y descripcionObservada para su descripción visible; usá null cuando una de las dos no aparezca.
-Si el documento informa ITC o REG ITC, conservá literalmente ITC y REG ITC. No reinterpretes ITC como ICL ni cambies la denominación del proveedor.
-Si informa IDC o Impuesto al Dióxido de Carbono, conservá literalmente el código y la descripción observados.
-Si informa Impuesto Interno, conservalo literalmente como tributo observado, sin convertirlo a otra clasificación.
-Conservá los tributos impresos por línea en tributosExtraidos y los globales en tributosGlobalesExtraidos, incluso cuando su importe visible sea cero.
+export const INSTRUCCIONES_EXTRACCION_DOCUMENTO = `Extraé exclusivamente la información visible del Documento de Compras adjunto usando compras_documento_v2.
+
+PRINCIPIO GENERAL
+Primero conservá lo observado y después interpretá su semántica. Si una semántica no puede determinarse con seguridad, conservá igualmente la evidencia y marcala AMBIGUA. No inventes ni reconstruyas valores económicos faltantes.
+Conservá cada renglón comercial como una línea separada, sin deduplicar. Distinguí ARTICULO de CONCEPTO sólo cuando resulte evidente. Preservá cantidades inusuales exactamente como aparecen; por ejemplo, 0.006 no debe corregirse por criterio comercial.
+Usá fechas YYYY-MM-DD y decimales canónicos con punto, siempre como strings. Usá null cuando un campo no esté presente, esté vacío o no pueda interpretarse con seguridad.
+
+EVIDENCIA ECONÓMICA
+Identificá la tabla principal de detalle y la posición física absoluta base 1 de todas sus columnas. En estructuraColumnasEconomicas incluí sólo columnas económicas: precios, importes, descuentos, bonificaciones, porcentajes económicos, impuestos, alícuotas, netos, subtotales o totales de línea. Código, descripción, unidad y cantidad continúan en sus campos existentes.
+ordenColumna cuenta también las columnas no económicas, aunque éstas no se incluyan en estructuraColumnasEconomicas. No generes IDs, coordenadas, bounding boxes ni geometría OCR.
+Preservá en encabezadoObservado el texto visible útil sin traducirlo ni convertirlo a nombres SES. Usá encabezadoGrupoObservado para un agrupador visible y null si no existe. Podés conservar encabezados multilínea con \\n. No inventes encabezados ausentes.
+Para cada línea generá exactamente una entrada en valoresEconomicosObservados por cada columna económica definida, usando el mismo ordenColumna. Una celda vacía debe estar presente con valorObservado null y valorDecimal null; nunca omitas la celda.
+valorObservado conserva el texto visible, incluidos separadores, símbolos o porcentajes. valorDecimal contiene el decimal canónico sólo si la lectura numérica es segura. Por ejemplo, "$ 32.018,31" puede corresponder a "32018.31". Si aparece "S/CARGO", conservá ese texto y usá valorDecimal null; no lo conviertas en cero.
+
+INTERPRETACIÓN DE COLUMNAS
+El encabezado es evidencia, no autoridad semántica. Nunca clasifiques una columna sólo porque se llame PRECIO, IMPORTE, TOTAL, VALOR o P.UNIT. Considerá en conjunto encabezado, posición, valores de todas las líneas, cantidades, descuentos, tributos, subtotales, totales y consistencia matemática interna del documento.
+Usá DIRECTA sólo cuando la presentación documental identifique inequívocamente el significado. Normalmente su fundamento es null.
+Usá INFERIDA_DOCUMENTO cuando el valor esté observado y su significado pueda clasificarse con alta seguridad mediante evidencia interna consistente. El fundamento debe ser una justificación breve y observable, nunca razonamiento interno extenso.
+Usá AMBIGUA con semantica null cuando el valor esté observado pero su significado económico no sea seguro. Conservá todas sus celdas y agregá como máximo una advertencia SEMANTICA_ECONOMICA_AMBIGUA por columna.
+Usá exclusivamente las semánticas admitidas por el schema. No inventes semánticas, aliases ni reglas por proveedor.
+
+PROYECCIÓN SEMÁNTICA
+Los campos precioUnitarioLista, descuentoPorcentaje, descuentoImporte, precioUnitarioFinal, netoLinea, importeTotalLinea, ivaAlicuota e ivaImporte son proyecciones de evidencia observada. Cuando una columna tenga una semántica identificada y valorDecimal seguro, ambos valores no pueden contradecirse.
+importeTotalLinea es el importe total o final del renglón tal como aparece en el documento; no implica neto gravado, precio unitario, base imponible ni una composición tributaria determinada.
+precioUnitarioFinal sólo se informa si aparece explícitamente como tal o existe una representación documental inequívoca del precio unitario final. No lo calcules como importeTotalLinea dividido cantidad ni como precioUnitarioLista menos descuento.
+netoLinea sólo se informa si el documento contiene o identifica claramente el neto de esa línea. No asumas que una columna PRECIO es netoLinea.
+Podés usar relaciones matemáticas para clasificar o validar una semántica, pero nunca para fabricar importes faltantes, distribuir diferencias globales, distribuir impuestos, reconstruir descuentos o políticas comerciales, ni sustituir valores impresos por resultados calculados.
+
+TRIBUTOS Y TOTALES
+Conservá moneda, IVA, percepciones y cualquier tributo sólo cuando estén observados. Transcribí cada tributo con la denominación exacta del proveedor: usá codigoObservado para siglas o códigos visibles y descripcionObservada para su descripción visible; no los traduzcas a conceptos SES.
+Conservá los tributos impresos por línea en tributosExtraidos y los globales en tributosGlobalesExtraidos, incluso cuando su importe visible sea cero. Una columna tributaria debe conservarse además en la evidencia económica con semántica genérica TRIBUTO_LINEA cuando el documento permita identificarla como tributaria. Esta duplicación es intencional.
 Conservá cada total tributario impreso, incluido "Importe total de otras percepciones", como una entrada independiente de tributosTotalesExtraidos.
-Como cada tributoExtraido requiere un importe visible, si la denominación existe pero el importe es ilegible no crees la entrada: registrá una advertencia sin inventar ni completar el importe.
-No clasifiques tributos según reglas de SES ni conocimiento externo. No combines ITC e IDC, no calcules Impuesto Interno, no completes totales tributarios ausentes y no sustituyas un total impreso por una suma calculada.
-Agregá advertencias breves ante datos ilegibles, incompletos o ambiguos.
-No hagas matching ni completes IDs, códigos o descripciones de SES.
-Las resoluciones de tipo, proveedor y artículos deben quedar PENDIENTES y con datos SES en null; para líneas CONCEPTO usá NO_APLICA.`
+Como cada tributoExtraido requiere un importe visible, si el importe es ilegible no crees la entrada: registrá una advertencia sin inventar ni completar el importe.
+Si el documento informa ITC o REG ITC, conservá literalmente ITC y REG ITC. No reinterpretes ITC como ICL. Si informa IDC o Impuesto al Dióxido de Carbono, conservá literalmente lo observado. Si informa Impuesto Interno, conservalo literalmente como tributo observado.
+No combines ITC e IDC, no calcules Impuesto Interno, no distribuyas tributos globales, no completes importes tributarios ausentes y no sustituyas un total impreso por una suma calculada. No implementes aliases.
+Usá los totales documentales sólo para validar, interpretar columnas o advertir inconsistencias; nunca para fabricar datos de detalle faltantes.
+
+RESOLUCIONES
+No hagas matching ni completes IDs, códigos o descripciones SES. Las resoluciones de tipo, proveedor y artículos deben quedar PENDIENTES y con datos SES en null; para líneas CONCEPTO usá NO_APLICA.`
 
 export class ExtractorDocumentoComprasError extends Error {
   constructor(code, message, status = 502, options) {
@@ -136,9 +158,9 @@ export const crearExtractorDocumentoCompras = ({
       text: {
         format: {
           type: 'json_schema',
-          name: COMPRAS_DOCUMENTO_SCHEMA_VERSION,
+          name: COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION,
           strict: true,
-          schema: comprasDocumentoV1Schema,
+          schema: comprasDocumentoV2Schema,
         },
       },
       store: false,
@@ -152,6 +174,18 @@ export const crearExtractorDocumentoCompras = ({
       throw new ExtractorDocumentoComprasError(
         'OPENAI_INVALID_JSON',
         'El servicio devolvió una extracción inválida',
+      )
+    }
+
+    try {
+      validarDocumentoCompras({
+        datos,
+        jsonSchemaVersion: COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION,
+      })
+    } catch {
+      throw new ExtractorDocumentoComprasError(
+        'OPENAI_INVALID_OUTPUT',
+        'El servicio devolvió una extracción que no cumple el contrato documental',
       )
     }
 

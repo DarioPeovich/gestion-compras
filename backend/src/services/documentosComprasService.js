@@ -10,8 +10,8 @@ import { crearDocumentStorage, crearStorageKeyDocumento } from './documentStorag
 import extraerDocumentoComprasDefault from './extractorDocumentoCompras.js'
 import resolucionDocumentoComprasService from './resolucionDocumentoComprasService.js'
 import { validarPdfSubido } from '../utils/pdfValidation.js'
-import { validarComprasDocumentoOcrInicial } from '../utils/comprasDocumentoV1Validator.js'
-import { COMPRAS_DOCUMENTO_SCHEMA_VERSION } from '../schemas/comprasDocumentoV1.schema.js'
+import { validarDocumentoComprasOcrInicial } from '../utils/documentoComprasValidator.js'
+import { COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION } from '../schemas/comprasDocumentoV2.schema.js'
 
 const UUID_VALIDO = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
@@ -169,7 +169,10 @@ export const crearDocumentosComprasService = ({
   ahora = () => new Date(),
   validarPdf = validarPdfSubido,
   extraerDocumentoCompras = extraerDocumentoComprasDefault,
-  validarDatosExtraidos = validarComprasDocumentoOcrInicial,
+  validarDatosExtraidos = (datos) => validarDocumentoComprasOcrInicial({
+    datos,
+    jsonSchemaVersion: COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION,
+  }),
   resolverDocumentoCompras = resolucionDocumentoComprasService.resolverDocumento,
   generarPdfCaptura = generarPdfCapturaDefault,
   validarPdfCaptura = validarPdfCapturaGenerado,
@@ -381,7 +384,7 @@ export const crearDocumentosComprasService = ({
     const fecha = ahora()
     const metadata = {
       datos_json: datos,
-      json_schema_version: COMPRAS_DOCUMENTO_SCHEMA_VERSION,
+      json_schema_version: COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION,
       ocr_fecha: fecha,
       ocr_proveedor: 'OPENAI',
       ocr_modelo: resultado.modelo,
