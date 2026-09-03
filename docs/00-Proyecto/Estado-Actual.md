@@ -340,7 +340,7 @@ La bandeja permite subir PDF, ejecutar o reintentar la extracción, revisar y co
 
 ### Matching vigente
 
-1. Cuando el comprobante informa código del artículo del proveedor, `proveedorId + codigoProveedor` es la fuente de verdad.
+1. Cuando el comprobante informa código del artículo del proveedor, el mapeo aprendido `proveedorId + codigoProveedor` es la primera evidencia de resolución; la relación maestra proveedor-artículo continúa en WinDev/HFSQL.
 2. Si no existe `codigoProveedor`, se utiliza `proveedorId + descripcionNormalizada` contra mapeos aprendidos.
 3. Si tampoco existe un mapeo, se realiza una búsqueda aproximada sobre la caché de artículos para ofrecer candidatos al operador.
 4. El código de barras no es criterio inicial para OCR de compras porque normalmente no aparece en facturas de proveedor.
@@ -348,7 +348,7 @@ La bandeja permite subir PDF, ejecutar o reintentar la extracción, revisar y co
 6. La decisión de equivalencia pertenece a SES y no se delega a la IA como fuente de verdad.
 7. Las equivalencias confirmadas por el operador alimentan mapeos para importaciones futuras.
 
-WinDev/HFSQL sigue siendo la fuente maestra de Artículos. `compras_articulos_cache` es soporte local para resolución y candidatos, no el maestro ni un destino de altas. Para catálogos grandes queda pendiente evaluar `pg_trgm`, índices o una estrategia equivalente.
+WinDev/HFSQL es la única fuente de verdad actual de los dominios maestros todavía no migrados, incluidos artículos, relaciones proveedor-artículo, `PackCompra`, fiscalidad, costos/precios y presentaciones. `compras_articulos_cache` es un índice reconstruible de identificación, búsqueda y matching, no el maestro ni un destino de altas; identificado el artículo, los datos vigentes se consultan en WinDev. La regla rectora y la transición futura de autoridad están documentadas en `docs/01-Backend/05-Integracion-Node-WinDev.md`. Para catálogos grandes queda pendiente evaluar `pg_trgm`, índices o una estrategia equivalente.
 
 ### Precisión económica
 

@@ -115,7 +115,23 @@ sesión
 → compras_articulos_cache empresarial
 ```
 
-WinDev/HFSQL es la fuente de verdad. `compras_articulos_cache` es un snapshot auxiliar para matching documental, búsqueda fuzzy e identificación local; no es autoridad sobre precio costo, impuestos ni otros datos económicos que deban consultarse con vigencia inmediata.
+### Fuente de verdad de maestros durante la transición
+
+Mientras un dominio maestro no haya sido migrado formalmente, WinDev/HFSQL es su única fuente de verdad. Esto comprende actualmente artículos, relaciones proveedor-artículo, `PackCompra`, datos fiscales, costos y precios maestros, presentaciones y los restantes atributos maestros administrados por SES/WinDev. PostgreSQL no debe funcionar como un segundo maestro paralelo.
+
+Las tablas sincronizadas desde HFSQL son índices auxiliares, cachés de lectura o proyecciones reconstruibles. Rige esta prueba de responsabilidad: si borrar una caché ocasionara la pérdida de información empresarial que no puede reconstruirse desde la fuente de verdad, esa tabla dejó de actuar como caché y su diseño debe revisarse.
+
+En particular, `compras_articulos_cache` debe evolucionar como índice mínimo de identificación, búsqueda y matching OCR/fuzzy, no como réplica completa de `articulos` ni como autoridad para IVA, costos, precios, impuestos, `PackCompra`, presentaciones u otros datos maestros económicos. Una vez identificado el `hfsql_articulos_id`, toda operación que necesite valores vigentes debe obtenerlos de WinDev/HFSQL. Por lo tanto, agregar, quitar, renombrar o cambiar el tipo de un campo del maestro HFSQL sólo justifica modificar esta caché si ese campo es realmente necesario para su función de índice; no existe una obligación de replicar el esquema completo.
+
+`PackCompra` pertenece conceptualmente a la relación proveedor-artículo mantenida en WinDev/HFSQL. Si Compras/OCR confirma información maestra válida que deba conservarse, la escritura definitiva debe realizarse mediante WinDev sobre HFSQL y cualquier proyección PostgreSQL debe refrescarse después desde esa fuente.
+
+La migración futura de un dominio maestro a PostgreSQL deberá transferir explícitamente la fuente de verdad (`HFSQL maestro → migración → PostgreSQL maestro`). Hasta entonces no se mantendrán dos maestros indefinidamente sincronizados.
+
+```text
+texto OCR → candidato SES 7035 en índice PostgreSQL
+          → consulta del artículo 7035 en WinDev/HFSQL
+          → datos maestros vigentes
+```
 
 La carga inicial consulta:
 

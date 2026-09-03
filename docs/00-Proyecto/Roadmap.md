@@ -306,12 +306,14 @@ Pendientes evolutivos de esta infraestructura:
 
 Reglas de matching vigentes:
 
-- `proveedorId + codigoProveedor` es la fuente de verdad cuando existe código del proveedor.
+- El mapeo aprendido `proveedorId + codigoProveedor` es la primera evidencia de resolución cuando existe código del proveedor; no sustituye la relación maestra proveedor-artículo de WinDev/HFSQL.
 - Sin `codigoProveedor`, se utiliza `proveedorId + descripcionNormalizada` contra mapeos aprendidos.
 - Sin mapeo aprendido, se buscan candidatos de forma aproximada en la caché de artículos.
 - El código de barras no es criterio inicial de OCR para facturas de proveedor.
 - IA/OCR extrae información estructurada; SES decide la equivalencia de artículos.
 - Las confirmaciones del operador alimentan los mapeos aprendidos y se reconstruyen como asociaciones confirmadas.
+
+La reducción futura de `compras_articulos_cache` deberá preservar sólo los campos cuya necesidad de identificación, búsqueda, matching o control incremental esté demostrada. No se replicarán cambios del maestro HFSQL por defecto. Cuando un dominio migre definitivamente a PostgreSQL, el cambio de fuente de verdad deberá ser una etapa explícita, sin mantener maestros paralelos indefinidamente.
 
 ## Funcionalidad futura: Alta Inteligente de Artículos
 

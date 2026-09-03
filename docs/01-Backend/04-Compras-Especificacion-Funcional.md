@@ -262,7 +262,7 @@ La extracción utiliza OpenAI Responses API con Structured Outputs y contrato `c
 
 ### Reglas de matching
 
-1. Si el comprobante informa código de artículo del proveedor, `proveedorId + codigoProveedor` es la fuente de verdad.
+1. Si el comprobante informa código de artículo del proveedor, el mapeo aprendido `proveedorId + codigoProveedor` es la primera evidencia de resolución; no reemplaza a la relación maestra proveedor-artículo de WinDev/HFSQL.
 2. Si no existe `codigoProveedor`, se utiliza `proveedorId + descripcionNormalizada` contra los mapeos aprendidos.
 3. Si tampoco existe un mapeo aprendido, se realiza una búsqueda aproximada sobre la caché de artículos para ofrecer candidatos al operador.
 4. El código de barras no es criterio inicial para OCR de compras porque normalmente no aparece en las facturas de proveedor.

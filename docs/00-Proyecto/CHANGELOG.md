@@ -2,6 +2,13 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Decisión rectora sobre maestros y cachés — 03/09/2026
+
+- Durante la transición, WinDev/HFSQL queda formalizado como única fuente de verdad de cada dominio maestro todavía no migrado; PostgreSQL sólo conserva índices, cachés o proyecciones reconstruibles.
+- `compras_articulos_cache` se delimita como índice de identificación, búsqueda y matching. Los valores económicos y maestros vigentes se obtienen de WinDev/HFSQL después de identificar el artículo; los cambios del esquema maestro no deben propagarse a la caché salvo necesidad real del índice.
+- `PackCompra` y la relación proveedor-artículo pertenecen al maestro WinDev/HFSQL. Una migración futura de autoridad a PostgreSQL deberá ser explícita y eliminar la convivencia indefinida de dos maestros.
+- Se corrigió la documentación de matching: los mapeos aprendidos por proveedor son evidencia prioritaria de resolución OCR, no una fuente maestra alternativa.
+
 ## Sincronización multiempresa de artículos — 01/09/2026
 
 - Se incorporó `POST /api/sync/articulos` como sincronización explícita de una única empresa, determinada exclusivamente por la sesión, `req.contextoEmpresa` y `req.prismaEmpresa`.
