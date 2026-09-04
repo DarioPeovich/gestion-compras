@@ -3,6 +3,115 @@ const ORIGENES_MAPPING_APRENDIDO = new Set([
   'DESCRIPCION_APRENDIDA',
 ])
 
+export const MAESTRO_ARTICULO_PROVEEDOR_ESTADOS = Object.freeze({
+  IDLE: 'IDLE',
+  CARGANDO: 'CARGANDO',
+  CARGADO: 'CARGADO',
+  ERROR: 'ERROR',
+})
+
+export const crearEstadoMaestroArticuloProveedor = (extras = {}) => ({
+  estado: MAESTRO_ARTICULO_PROVEEDOR_ESTADOS.IDLE,
+  proveedorId: null,
+  articuloId: null,
+  requestId: null,
+  codigoProveedor: undefined,
+  packCompra: undefined,
+  packCantidad: undefined,
+  relacionExiste: undefined,
+  error: '',
+  ...extras,
+})
+
+const claveMaestroArticuloProveedor = (proveedorId, articuloId) => (
+  `${proveedorId}:${articuloId}`
+)
+
+export const normalizarFichaMaestraArticuloProveedor = (respuesta, articuloId) => {
+  const contenido = respuesta?.data ?? respuesta
+  const lista = Array.isArray(contenido) ? contenido : contenido ? [contenido] : []
+  const coincidencias = lista.filter((articulo) => Number(articulo?.articulos_id) === Number(articuloId))
+  if (coincidencias.length !== 1) throw new Error('La ficha SES del artículo no es única')
+  return coincidencias[0]
+}
+
+export const crearLectorMaestroArticuloProveedor = (buscarPorId) => {
+  const solicitudes = new Map()
+  return {
+    cargar: ({ proveedorId, articuloId }) => {
+      const clave = claveMaestroArticuloProveedor(proveedorId, articuloId)
+      if (!solicitudes.has(clave)) {
+        solicitudes.set(clave, Promise.resolve(buscarPorId(articuloId, proveedorId))
+          .then((respuesta) => normalizarFichaMaestraArticuloProveedor(respuesta, articuloId)))
+      }
+      return solicitudes.get(clave)
+    },
+    limpiar: () => solicitudes.clear(),
+  }
+}
+
+export const iniciarCargaMaestroArticuloProveedor = (
+  estadoLinea,
+  proveedorId,
+  articuloId,
+  requestId,
+) => ({
+  ...estadoLinea,
+  maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor({
+    estado: MAESTRO_ARTICULO_PROVEEDOR_ESTADOS.CARGANDO,
+    proveedorId,
+    articuloId,
+    requestId,
+  }),
+})
+
+export const completarCargaMaestroArticuloProveedor = (
+  estadoLinea,
+  { proveedorId, articuloId, requestId, ficha },
+) => {
+  const maestro = estadoLinea.maestroArticuloProveedor
+  if (
+    maestro?.proveedorId !== proveedorId
+    || maestro?.articuloId !== articuloId
+    || maestro?.requestId !== requestId
+  ) return estadoLinea
+  return {
+    ...estadoLinea,
+    maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor({
+      estado: MAESTRO_ARTICULO_PROVEEDOR_ESTADOS.CARGADO,
+      proveedorId,
+      articuloId,
+      requestId,
+      codigoProveedor: ficha.artic_proveed_id,
+      packCompra: ficha.pack_compra,
+      packCantidad: ficha.pack_cantidad,
+      relacionExiste: ficha.relacion_existe,
+    }),
+  }
+}
+
+export const fallarCargaMaestroArticuloProveedor = (
+  estadoLinea,
+  { proveedorId, articuloId, requestId, error },
+) => {
+  const maestro = estadoLinea.maestroArticuloProveedor
+  if (
+    maestro?.proveedorId !== proveedorId
+    || maestro?.articuloId !== articuloId
+    || maestro?.requestId !== requestId
+  ) return estadoLinea
+  return {
+    ...estadoLinea,
+    maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor({
+      estado: MAESTRO_ARTICULO_PROVEEDOR_ESTADOS.ERROR,
+      proveedorId,
+      articuloId,
+      requestId,
+      error,
+    }),
+  }
+}
+
 export const esMappingAprendido = (sugerencia) => (
   ORIGENES_MAPPING_APRENDIDO.has(sugerencia?.origen)
 )
@@ -53,6 +162,7 @@ export const crearEstadoRevision = ({ datos, sugerencias }) => {
       error: '',
       buscandoManual: false,
       mostrarAlternativas: false,
+      maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor(),
     }]
     })),
   }
@@ -65,6 +175,7 @@ export const seleccionarAsociacion = (estadoLinea, articulo, origenSeleccion = n
   mappingAprendido: false,
   origenSeleccion: articulo ? origenSeleccion : null,
   reemplazoMappingAceptado: false,
+  maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor(),
 })
 
 export const confirmarAsociacion = (estadoLinea) => ({
@@ -119,6 +230,7 @@ export const cambiarProveedorLocal = (estado, proveedor) => ({
       requestKey: null,
       error: '',
       mostrarAlternativas: false,
+      maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor(),
     },
   ])),
 })
@@ -130,6 +242,7 @@ export const cambiarArticuloLocal = (estadoLinea) => ({
   origenSeleccion: null,
   reemplazoMappingAceptado: false,
   mostrarAlternativas: true,
+  maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor(),
 })
 
 export const aceptarReemplazoMapping = (estadoLinea) => ({

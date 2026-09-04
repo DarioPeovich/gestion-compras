@@ -10,14 +10,18 @@ import {
   clasificarErrorConfirmacion,
   CONFIRMACION_REVISION_ESTADOS,
   confirmarAsociacion,
+  completarCargaMaestroArticuloProveedor,
   construirPayloadConfirmacion,
   crearEstadoDuplicado,
+  crearEstadoMaestroArticuloProveedor,
   crearEstadoRevision,
+  crearLectorMaestroArticuloProveedor,
   debeConfirmarSalida,
   DUPLICADO_ESTADOS,
   esMappingAprendido,
   etiquetaTributoObservado,
   incorporarCandidatos,
+  iniciarCargaMaestroArticuloProveedor,
   iniciarCambioProveedorLocal,
   liberarConfirmacion,
   reservarConfirmacion,
@@ -136,6 +140,145 @@ test('tipo, proveedor y sugerencias no determinísticas requieren confirmación 
   const seleccionado = seleccionarAsociacion(estado.lineas[2], { articuloId: 200 })
   assert.equal(seleccionado.confirmado, false)
   assert.equal(confirmarAsociacion(seleccionado).confirmado, true)
+})
+
+test('conserva literalmente la relación maestra existente y la inexistente', () => {
+  const base = crearEstadoMaestroArticuloProveedor()
+  const cargando = iniciarCargaMaestroArticuloProveedor(
+    { maestroArticuloProveedor: base },
+    20,
+    100,
+    1,
+  )
+  const existente = completarCargaMaestroArticuloProveedor(cargando, {
+    proveedorId: 20,
+    articuloId: 100,
+    requestId: 1,
+    ficha: {
+      artic_proveed_id: '030648',
+      pack_compra: 24,
+      pack_cantidad: 1,
+      relacion_existe: true,
+    },
+  })
+  const inexistente = completarCargaMaestroArticuloProveedor(cargando, {
+    proveedorId: 20,
+    articuloId: 100,
+    requestId: 1,
+    ficha: {
+      artic_proveed_id: '',
+      pack_compra: 0,
+      pack_cantidad: 1,
+      relacion_existe: false,
+    },
+  })
+
+  assert.deepEqual(existente.maestroArticuloProveedor, {
+    estado: 'CARGADO',
+    proveedorId: 20,
+    articuloId: 100,
+    requestId: 1,
+    codigoProveedor: '030648',
+    packCompra: 24,
+    packCantidad: 1,
+    relacionExiste: true,
+    error: '',
+  })
+  assert.equal(inexistente.maestroArticuloProveedor.codigoProveedor, '')
+  assert.equal(inexistente.maestroArticuloProveedor.packCompra, 0)
+  assert.equal(inexistente.maestroArticuloProveedor.relacionExiste, false)
+})
+
+test('deduplica lecturas maestras por proveedor y artículo y normaliza objeto o array', async () => {
+  const llamadas = []
+  const lector = crearLectorMaestroArticuloProveedor(async (articuloId, proveedorId) => {
+    llamadas.push({ articuloId, proveedorId })
+    return { data: [{ articulos_id: articuloId, relacion_existe: true }] }
+  })
+
+  const [primera, segunda] = await Promise.all([
+    lector.cargar({ proveedorId: 20, articuloId: 100 }),
+    lector.cargar({ proveedorId: 20, articuloId: 100 }),
+  ])
+
+  assert.equal(primera, segunda)
+  assert.deepEqual(llamadas, [{ articuloId: 100, proveedorId: 20 }])
+
+  const lineaUno = iniciarCargaMaestroArticuloProveedor(
+    { maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor() },
+    20,
+    100,
+    10,
+  )
+  const lineaDos = iniciarCargaMaestroArticuloProveedor(
+    { maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor() },
+    20,
+    100,
+    11,
+  )
+  assert.equal(lineaUno.maestroArticuloProveedor.requestId, 10)
+  assert.equal(lineaDos.maestroArticuloProveedor.requestId, 11)
+})
+
+test('una respuesta maestra tardía no reemplaza la consulta vigente', () => {
+  const anterior = iniciarCargaMaestroArticuloProveedor(
+    { maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor() },
+    20,
+    100,
+    1,
+  )
+  const vigente = iniciarCargaMaestroArticuloProveedor(anterior, 20, 300, 2)
+  const resultado = completarCargaMaestroArticuloProveedor(vigente, {
+    proveedorId: 20,
+    articuloId: 100,
+    requestId: 1,
+    ficha: { artic_proveed_id: 'ANTERIOR', relacion_existe: true },
+  })
+
+  assert.strictEqual(resultado, vigente)
+  assert.equal(resultado.maestroArticuloProveedor.articuloId, 300)
+  assert.equal(resultado.maestroArticuloProveedor.codigoProveedor, undefined)
+})
+
+test('una respuesta ABA no reemplaza una nueva solicitud de la misma combinación', () => {
+  const base = { maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor() }
+  const solicitudA = iniciarCargaMaestroArticuloProveedor(base, 20, 100, 10)
+  const otraCombinacion = iniciarCargaMaestroArticuloProveedor(solicitudA, 20, 300, 11)
+  const solicitudB = iniciarCargaMaestroArticuloProveedor(otraCombinacion, 20, 100, 12)
+
+  const respuestaA = completarCargaMaestroArticuloProveedor(solicitudB, {
+    proveedorId: 20,
+    articuloId: 100,
+    requestId: 10,
+    ficha: { artic_proveed_id: 'VIEJO', pack_compra: 6, relacion_existe: true },
+  })
+  assert.strictEqual(respuestaA, solicitudB)
+  assert.equal(respuestaA.maestroArticuloProveedor.codigoProveedor, undefined)
+
+  const respuestaB = completarCargaMaestroArticuloProveedor(respuestaA, {
+    proveedorId: 20,
+    articuloId: 100,
+    requestId: 12,
+    ficha: { artic_proveed_id: 'VIGENTE', pack_compra: 24, relacion_existe: true },
+  })
+  assert.equal(respuestaB.maestroArticuloProveedor.codigoProveedor, 'VIGENTE')
+  assert.equal(respuestaB.maestroArticuloProveedor.packCompra, 24)
+})
+
+test('una respuesta del proveedor anterior no reemplaza la carga vigente', () => {
+  const base = { maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor() }
+  const proveedorAnterior = iniciarCargaMaestroArticuloProveedor(base, 20, 100, 20)
+  const proveedorVigente = iniciarCargaMaestroArticuloProveedor(proveedorAnterior, 21, 100, 21)
+  const resultado = completarCargaMaestroArticuloProveedor(proveedorVigente, {
+    proveedorId: 20,
+    articuloId: 100,
+    requestId: 20,
+    ficha: { artic_proveed_id: 'ANTERIOR', relacion_existe: true },
+  })
+
+  assert.strictEqual(resultado, proveedorVigente)
+  assert.equal(resultado.maestroArticuloProveedor.proveedorId, 21)
+  assert.equal(resultado.maestroArticuloProveedor.codigoProveedor, undefined)
 })
 
 test('un mapping por código inicia confirmado y cuenta en el progreso', () => {
@@ -342,6 +485,7 @@ test('cambiar un artículo confirmado reabre alternativas sin perder estado inde
   assert.equal(cambiado.mostrarAlternativas, true)
   assert.equal(cambiado.seleccionado.articuloId, 100)
   assert.equal(estado.lineas[2].mostrarAlternativas, false)
+  assert.deepEqual(cambiado.maestroArticuloProveedor, crearEstadoMaestroArticuloProveedor())
 
   const nuevaSeleccion = seleccionarAsociacion(cambiado, { articuloId: 300 })
   assert.equal(confirmarAsociacion(nuevaSeleccion).confirmado, true)
@@ -370,6 +514,7 @@ test('cambiar proveedor invalida todas las asociaciones de artículos locales', 
     assert.equal(linea.seleccionado, null)
     assert.equal(linea.confirmado, linea.tipoLinea === 'CONCEPTO')
     assert.deepEqual(linea.candidatos, [])
+    assert.deepEqual(linea.maestroArticuloProveedor, crearEstadoMaestroArticuloProveedor())
   }
 })
 

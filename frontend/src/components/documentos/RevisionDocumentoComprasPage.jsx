@@ -14,6 +14,7 @@ import SESInput from '../ui/forms/SESInput.jsx'
 import SESSelect from '../ui/forms/SESSelect.jsx'
 import SESSection from '../ui/layout/SESSection.jsx'
 import PdfPreviewDialog from './PdfPreviewDialog.jsx'
+import { articulosService } from '../../services/articulosService.js'
 import {
   confirmarRevision,
   obtenerCandidatos,
@@ -29,15 +30,20 @@ import {
   clasificarErrorConfirmacion,
   CONFIRMACION_REVISION_ESTADOS,
   confirmarAsociacion,
+  completarCargaMaestroArticuloProveedor,
   construirPayloadConfirmacion,
   crearEstadoDuplicado,
   crearEstadoRevision,
+  crearLectorMaestroArticuloProveedor,
   debeConfirmarSalida,
   DUPLICADO_ESTADOS,
   etiquetaTributoObservado,
+  fallarCargaMaestroArticuloProveedor,
   incorporarCandidatos,
+  iniciarCargaMaestroArticuloProveedor,
   iniciarCambioProveedorLocal,
   liberarConfirmacion,
+  MAESTRO_ARTICULO_PROVEEDOR_ESTADOS,
   resolverEstadoDuplicado,
   reservarConfirmacion,
   seleccionarAsociacion,
@@ -130,6 +136,11 @@ export default function RevisionDocumentoComprasPage() {
   const solicitudCandidatosRef = useRef(0)
   const solicitudDuplicadoRef = useRef(0)
   const confirmacionEnCursoRef = useRef(false)
+  const solicitudMaestroRef = useRef(0)
+  const lectorMaestroRef = useRef(null)
+  if (lectorMaestroRef.current === null) {
+    lectorMaestroRef.current = crearLectorMaestroArticuloProveedor(articulosService.buscarPorId)
+  }
   const [documento, setDocumento] = useState(null)
   const [estado, setEstado] = useState(null)
   const [duplicado, setDuplicado] = useState(crearEstadoDuplicado())
@@ -158,6 +169,7 @@ export default function RevisionDocumentoComprasPage() {
     setErrorCarga('')
     try {
       const resultado = await obtenerRevision(documentoId)
+      lectorMaestroRef.current.limpiar()
       setDocumento(resultado.documento)
       setEstado(crearEstadoRevision(resultado))
       setDuplicado(crearEstadoDuplicado())
@@ -246,6 +258,80 @@ export default function RevisionDocumentoComprasPage() {
     }, 0)
     return () => clearTimeout(inicio)
   }, [documentoId, estado])
+
+  useEffect(() => {
+    if (!estado) return
+    const proveedorId = estado.proveedor.seleccionado?.id
+    if (!proveedorId) return
+    const pendientes = Object.entries(estado.lineas).filter(([, linea]) => {
+      const articuloId = linea.seleccionado?.articuloId
+      if (linea.tipoLinea !== 'ARTICULO' || !articuloId) return false
+      const maestro = linea.maestroArticuloProveedor
+      const mismaConsulta = maestro?.proveedorId === proveedorId
+        && maestro?.articuloId === articuloId
+      return !mismaConsulta || maestro.estado === MAESTRO_ARTICULO_PROVEEDOR_ESTADOS.IDLE
+    })
+
+    const inicio = setTimeout(() => {
+      for (const [numeroLinea, linea] of pendientes) {
+        const articuloId = linea.seleccionado.articuloId
+        solicitudMaestroRef.current += 1
+        const requestId = solicitudMaestroRef.current
+        setEstado((actual) => ({
+          ...actual,
+          lineas: {
+            ...actual.lineas,
+            [numeroLinea]: iniciarCargaMaestroArticuloProveedor(
+              actual.lineas[numeroLinea],
+              proveedorId,
+              articuloId,
+              requestId,
+            ),
+          },
+        }))
+        lectorMaestroRef.current.cargar({ proveedorId, articuloId })
+          .then((ficha) => setEstado((actual) => {
+            const vigente = actual.lineas[numeroLinea]
+            if (
+              actual.proveedor.seleccionado?.id !== proveedorId
+              || vigente.seleccionado?.articuloId !== articuloId
+            ) return actual
+            return {
+              ...actual,
+              lineas: {
+                ...actual.lineas,
+                [numeroLinea]: completarCargaMaestroArticuloProveedor(vigente, {
+                  proveedorId,
+                  articuloId,
+                  requestId,
+                  ficha,
+                }),
+              },
+            }
+          }))
+          .catch((error) => setEstado((actual) => {
+            const vigente = actual.lineas[numeroLinea]
+            if (
+              actual.proveedor.seleccionado?.id !== proveedorId
+              || vigente.seleccionado?.articuloId !== articuloId
+            ) return actual
+            return {
+              ...actual,
+              lineas: {
+                ...actual.lineas,
+                [numeroLinea]: fallarCargaMaestroArticuloProveedor(vigente, {
+                  proveedorId,
+                  articuloId,
+                  requestId,
+                  error: error?.message || 'No se pudo cargar la ficha maestra.',
+                }),
+              },
+            }
+          }))
+      }
+    }, 0)
+    return () => clearTimeout(inicio)
+  }, [estado])
 
   const proveedorIdDuplicado = estado?.proveedor.confirmado
     ? estado.proveedor.seleccionado?.id
@@ -401,6 +487,7 @@ export default function RevisionDocumentoComprasPage() {
   }
 
   const cambiarProveedor = (proveedor) => {
+    lectorMaestroRef.current.limpiar()
     setEstado((actual) => cambiarProveedorLocal(actual, proveedorParaSelector(proveedor)))
     setSelectorProveedorAbierto(false)
     setAvisoProveedor('Al cambiar el proveedor deben revisarse nuevamente las asociaciones de artículos.')
@@ -853,6 +940,25 @@ export default function RevisionDocumentoComprasPage() {
                     )}
 
                     {estadoLinea.error && <p className="mt-2 text-sm text-red-700">{estadoLinea.error}</p>}
+                    {estadoLinea.seleccionado && (
+                      <div className="mt-2 rounded-md border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600">
+                        {estadoLinea.maestroArticuloProveedor.estado === MAESTRO_ARTICULO_PROVEEDOR_ESTADOS.CARGANDO && (
+                          <p>Cargando ficha maestra…</p>
+                        )}
+                        {estadoLinea.maestroArticuloProveedor.estado === MAESTRO_ARTICULO_PROVEEDOR_ESTADOS.ERROR && (
+                          <p className="text-red-700">{estadoLinea.maestroArticuloProveedor.error}</p>
+                        )}
+                        {estadoLinea.maestroArticuloProveedor.estado === MAESTRO_ARTICULO_PROVEEDOR_ESTADOS.CARGADO && (
+                          <div className="flex flex-wrap gap-x-4 gap-y-1">
+                            <span>Código proveedor documento: {valorVisible(linea.extraido.codigoProveedor)}</span>
+                            <span>Código proveedor maestro: {valorVisible(estadoLinea.maestroArticuloProveedor.codigoProveedor)}</span>
+                            <span>Pack compra maestro: {valorVisible(estadoLinea.maestroArticuloProveedor.packCompra)}</span>
+                            <span>Pack artículo SES: {valorVisible(estadoLinea.maestroArticuloProveedor.packCantidad)}</span>
+                            <span>Relación maestro: {estadoLinea.maestroArticuloProveedor.relacionExiste === true ? 'Sí' : estadoLinea.maestroArticuloProveedor.relacionExiste === false ? 'No' : '—'}</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
                     {estadoLinea.buscandoManual && proveedorSeleccionado?.id && (
                       <div className="mt-3 rounded-lg border border-slate-100 bg-white p-3">
                         <BuscadorArticulos
