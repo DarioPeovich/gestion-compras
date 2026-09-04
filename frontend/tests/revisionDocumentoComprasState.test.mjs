@@ -121,6 +121,24 @@ test('una revisión persistida completa reconstruye progreso sin modificar los d
   assert.deepEqual(datosResueltos, originales)
 })
 
+test('reconstruye la decisión persistida y usa false para documentos anteriores', () => {
+  const persistidos = structuredClone(datosResueltos)
+  persistidos.lineas[0].actualizacionArticuloProveedor = {
+    actualizarCodigoProveedor: true,
+  }
+  const reabierta = crearEstadoRevision({ datos: persistidos, sugerencias })
+  const anterior = crearEstadoRevision({ datos: datosResueltos, sugerencias })
+
+  assert.equal(
+    reabierta.lineas[1].actualizacionArticuloProveedor.actualizarCodigoProveedor,
+    true,
+  )
+  assert.equal(
+    anterior.lineas[1].actualizacionArticuloProveedor.actualizarCodigoProveedor,
+    false,
+  )
+})
+
 test('Cambiar reabre tipo y proveedor persistidos sin alterar datos_json', () => {
   const estado = crearEstadoRevision({ datos: datosResueltos, sugerencias })
   const tipoCambiado = cambiarTipoLocal(estado)
@@ -260,9 +278,13 @@ test('reinicia la decisión al invalidar o iniciar una nueva lectura maestra', (
   }, true)
   const invalidada = reiniciarActualizacionArticuloProveedor(marcada)
   const cargando = iniciarCargaMaestroArticuloProveedor(marcada, 20, 100, 5)
+  const reabierta = iniciarCargaMaestroArticuloProveedor(marcada, 20, 100, 6, {
+    conservarActualizacion: true,
+  })
 
   assert.equal(invalidada.actualizacionArticuloProveedor.actualizarCodigoProveedor, false)
   assert.equal(cargando.actualizacionArticuloProveedor.actualizarCodigoProveedor, false)
+  assert.equal(reabierta.actualizacionArticuloProveedor.actualizarCodigoProveedor, true)
 })
 
 test('cambiar el código documental reinicia la decisión tomada sobre el valor anterior', () => {
@@ -491,22 +513,29 @@ test('construye payload exacto con mapping, fuzzy, manual y excluye conceptos', 
       articuloId: 100,
       origenSeleccion: 'MAPPING_EXISTENTE',
       reemplazoMappingAceptado: false,
+      actualizacionArticuloProveedor: { actualizarCodigoProveedor: false },
     },
     {
       numeroLinea: 2,
       articuloId: 200,
       origenSeleccion: 'FUZZY',
       reemplazoMappingAceptado: false,
+      actualizacionArticuloProveedor: { actualizarCodigoProveedor: false },
     },
     {
       numeroLinea: 4,
       articuloId: 400,
       origenSeleccion: 'BUSQUEDA_MANUAL',
       reemplazoMappingAceptado: true,
+      actualizacionArticuloProveedor: { actualizarCodigoProveedor: true },
     },
   ])
   assert.equal(payload.datos.lineas[3].extraido.tributosExtraidos[0].codigoObservado, 'ITC')
-  assert.equal('actualizacionArticuloProveedor' in payload.articulosConfirmados[2], false)
+  assert.deepEqual(Object.keys(payload.articulosConfirmados[2].actualizacionArticuloProveedor), [
+    'actualizarCodigoProveedor',
+  ])
+  assert.equal('codigoProveedor' in payload.articulosConfirmados[2].actualizacionArticuloProveedor, false)
+  assert.equal('maestroArticuloProveedor' in payload.articulosConfirmados[2], false)
 })
 
 test('no construye payload con tipo, proveedor, artículo o revisión incompletos', () => {

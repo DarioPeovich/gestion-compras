@@ -274,6 +274,15 @@ test('despacho versionado conserva v1 y separa contratos', async (t) => {
     }), { name: 'DocumentoComprasValidationError', code: 'INVALID_STRUCTURED_OUTPUT' })
   })
 
+  await t.test('una línea null llega al validador OCR y produce el error contractual', () => {
+    const datos = structuredClone(fixtureV1)
+    datos.lineas = [null]
+    assert.throws(() => validarDocumentoCompras({
+      datos,
+      jsonSchemaVersion: 'compras_documento_v1',
+    }), { name: 'ComprasDocumentoV1ValidationError', code: 'INVALID_STRUCTURED_OUTPUT' })
+  })
+
   await t.test('v1 no valida como v2 y v2 no valida como v1', () => {
     assert.throws(() => validarComprasDocumentoV2(fixtureV1))
     assert.throws(() => validarComprasDocumentoV1(crearV2()))

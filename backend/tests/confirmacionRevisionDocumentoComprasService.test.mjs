@@ -246,6 +246,9 @@ test('confirma atómicamente, aprende sólo por código y reconstruye JSON segur
   assert.equal(resultado.datos.proveedorResuelto.proveedorId, 7)
   assert.equal(resultado.datos.lineas[0].resolucionArticulo.origenMatch, 'BUSQUEDA_APROXIMADA')
   assert.equal(resultado.datos.lineas[1].resolucionArticulo.origenMatch, 'SELECCION_OPERADOR')
+  assert.deepEqual(resultado.datos.lineas[0].actualizacionArticuloProveedor, {
+    actualizarCodigoProveedor: false,
+  })
   assert.equal(resultado.datos.lineas[0].extraido.tributosExtraidos[0].codigoObservado, 'ITC')
   assert.equal(resultado.datos.tributosGlobalesExtraidos[2].codigoObservado, 'IDC')
 
@@ -259,6 +262,67 @@ test('confirma atómicamente, aprende sólo por código y reconstruye JSON segur
   ])
   assert.equal(escritura.data.proveedor_id, 7)
   assert.equal(escritura.data.json_updated_by_usuario_id, USUARIO_ID)
+})
+
+test('acepta y persiste la decisión booleana sin alterar ni duplicar la evidencia', async () => {
+  const payload = await crearPayload()
+  payload.articulosConfirmados[0].actualizacionArticuloProveedor = {
+    actualizarCodigoProveedor: true,
+  }
+  payload.articulosConfirmados[1].actualizacionArticuloProveedor = {
+    actualizarCodigoProveedor: false,
+  }
+  const evidencia = structuredClone(payload.datos.lineas.map((linea) => linea.extraido))
+  const db = await crearDb()
+  const resultado = await confirmar(db, payload)
+
+  assert.deepEqual(resultado.datos.lineas.map(
+    (linea) => linea.actualizacionArticuloProveedor,
+  ), [
+    { actualizarCodigoProveedor: true },
+    { actualizarCodigoProveedor: false },
+  ])
+  assert.deepEqual(resultado.datos.lineas.map((linea) => linea.extraido), evidencia)
+  assert.deepEqual(
+    db.llamadas.documento[0].data.datos_json.lineas[0].actualizacionArticuloProveedor,
+    { actualizarCodigoProveedor: true },
+  )
+  assert.equal(
+    'codigoProveedor' in resultado.datos.lineas[0].actualizacionArticuloProveedor,
+    false,
+  )
+})
+
+test('rechaza decisiones inválidas o true sin artículo/código documental utilizable', async () => {
+  const tipoInvalido = await crearPayload()
+  tipoInvalido.articulosConfirmados[0].actualizacionArticuloProveedor = {
+    actualizarCodigoProveedor: 'sí',
+  }
+  await assert.rejects(confirmar(await crearDb(), tipoInvalido), (e) => e.status === 400)
+
+  const campoExtra = await crearPayload()
+  campoExtra.articulosConfirmados[0].actualizacionArticuloProveedor = {
+    actualizarCodigoProveedor: true,
+    codigoProveedor: 'DUPLICADO',
+  }
+  await assert.rejects(confirmar(await crearDb(), campoExtra), (e) => e.status === 400)
+
+  const sinArticulo = await crearPayload()
+  sinArticulo.articulosConfirmados[0].articuloId = null
+  sinArticulo.articulosConfirmados[0].actualizacionArticuloProveedor = {
+    actualizarCodigoProveedor: true,
+  }
+  await assert.rejects(confirmar(await crearDb(), sinArticulo), (e) => e.status === 400)
+
+  const sinCodigo = await crearPayload()
+  sinCodigo.datos.lineas[0].extraido.codigoProveedor = '   '
+  sinCodigo.articulosConfirmados[0].actualizacionArticuloProveedor = {
+    actualizarCodigoProveedor: true,
+  }
+  await assert.rejects(
+    confirmar(await crearDb(), sinCodigo),
+    (e) => e.status === 400 && e.message.includes('código de proveedor documental'),
+  )
 })
 
 test('confirmación acepta v2 y conserva evidencia económica al reconstruir', async () => {

@@ -117,9 +117,12 @@ export const iniciarCargaMaestroArticuloProveedor = (
   proveedorId,
   articuloId,
   requestId,
+  { conservarActualizacion = false } = {},
 ) => ({
   ...estadoLinea,
-  actualizacionArticuloProveedor: crearEstadoActualizacionArticuloProveedor(),
+  actualizacionArticuloProveedor: conservarActualizacion
+    ? estadoLinea.actualizacionArticuloProveedor
+    : crearEstadoActualizacionArticuloProveedor(),
   maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor({
     estado: MAESTRO_ARTICULO_PROVEEDOR_ESTADOS.CARGANDO,
     proveedorId,
@@ -226,7 +229,10 @@ export const crearEstadoRevision = ({ datos, sugerencias }) => {
       buscandoManual: false,
       mostrarAlternativas: false,
       maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor(),
-      actualizacionArticuloProveedor: crearEstadoActualizacionArticuloProveedor(),
+      actualizacionArticuloProveedor: {
+        actualizarCodigoProveedor:
+          linea.actualizacionArticuloProveedor?.actualizarCodigoProveedor === true,
+      },
     }]
     })),
   }
@@ -371,6 +377,10 @@ export const construirPayloadConfirmacion = ({ documento, estado, duplicado }) =
           articuloId: confirmacion.seleccionado.articuloId,
           origenSeleccion: confirmacion.origenSeleccion,
           reemplazoMappingAceptado: confirmacion.reemplazoMappingAceptado === true,
+          actualizacionArticuloProveedor: {
+            actualizarCodigoProveedor:
+              confirmacion.actualizacionArticuloProveedor.actualizarCodigoProveedor === true,
+          },
         }
       }),
   }

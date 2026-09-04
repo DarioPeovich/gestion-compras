@@ -291,6 +291,13 @@ export default function RevisionDocumentoComprasPage() {
               proveedorId,
               articuloId,
               requestId,
+              {
+                conservarActualizacion:
+                  actual.lineas[numeroLinea].maestroArticuloProveedor.estado
+                    === MAESTRO_ARTICULO_PROVEEDOR_ESTADOS.IDLE
+                  && actual.lineas[numeroLinea].actualizacionArticuloProveedor
+                    .actualizarCodigoProveedor === true,
+              },
             ),
           },
         }))

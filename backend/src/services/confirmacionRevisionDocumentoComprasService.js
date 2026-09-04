@@ -59,17 +59,34 @@ const validarPayload = (payload) => {
   if (!Array.isArray(payload.articulosConfirmados)) errorPayload()
 
   const lineas = new Set()
-  for (const confirmacion of payload.articulosConfirmados) {
-    if (!validarClavesExactas(confirmacion, [
-      'articuloId', 'numeroLinea', 'origenSeleccion', 'reemplazoMappingAceptado',
-    ])) errorPayload()
+  const articulosConfirmados = payload.articulosConfirmados.map((confirmacion) => {
+    if (!objetoPlano(confirmacion)) errorPayload()
+    const clavesBase = ['articuloId', 'numeroLinea', 'origenSeleccion', 'reemplazoMappingAceptado']
+    const tieneActualizacion = Object.hasOwn(confirmacion, 'actualizacionArticuloProveedor')
+    if (!validarClavesExactas(confirmacion, tieneActualizacion
+      ? ['actualizacionArticuloProveedor', ...clavesBase]
+      : clavesBase)) errorPayload()
     if (!enteroPositivo(confirmacion.numeroLinea) || !enteroPositivo(confirmacion.articuloId)) errorPayload()
     if (!ORIGENES_SELECCION.has(confirmacion.origenSeleccion)) errorPayload()
     if (typeof confirmacion.reemplazoMappingAceptado !== 'boolean') errorPayload()
+    if (tieneActualizacion && !validarClavesExactas(
+      confirmacion.actualizacionArticuloProveedor,
+      ['actualizarCodigoProveedor'],
+    )) errorPayload('La decisión sobre el código de proveedor no es válida')
+    const actualizarCodigoProveedor = tieneActualizacion
+      ? confirmacion.actualizacionArticuloProveedor.actualizarCodigoProveedor
+      : false
+    if (typeof actualizarCodigoProveedor !== 'boolean') {
+      errorPayload('La decisión sobre el código de proveedor debe ser booleana')
+    }
     if (lineas.has(confirmacion.numeroLinea)) errorPayload('Existe una línea de artículo duplicada')
     lineas.add(confirmacion.numeroLinea)
-  }
-  return { ...payload, fechaVersion }
+    return {
+      ...confirmacion,
+      actualizacionArticuloProveedor: { actualizarCodigoProveedor },
+    }
+  })
+  return { ...payload, articulosConfirmados, fechaVersion }
 }
 
 const validarJson = (datos, jsonSchemaVersion, mensaje, status = 400) => {
@@ -302,6 +319,13 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
       for (const numeroLinea of confirmaciones.keys()) {
         const linea = entrada.datos.lineas.find((item) => item.numeroLinea === numeroLinea)
         if (!linea || linea.tipoLinea !== 'ARTICULO') errorPayload('La línea confirmada no es válida')
+        const confirmacion = confirmaciones.get(numeroLinea)
+        if (
+          confirmacion.actualizacionArticuloProveedor.actualizarCodigoProveedor
+          && !normalizarCodigoProveedor(linea.extraido.codigoProveedor)
+        ) {
+          errorPayload('La línea debe tener un código de proveedor documental para guardarlo')
+        }
       }
 
       const idsArticulo = [...new Set(entrada.articulosConfirmados.map((item) => item.articuloId))]
@@ -318,7 +342,9 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
       const lineasFinales = []
       for (const linea of entrada.datos.lineas) {
         if (linea.tipoLinea === 'CONCEPTO') {
-          lineasFinales.push({ ...linea, resolucionArticulo: { ...RESOLUCION_NO_APLICA } })
+          const lineaConcepto = { ...linea }
+          delete lineaConcepto.actualizacionArticuloProveedor
+          lineasFinales.push({ ...lineaConcepto, resolucionArticulo: { ...RESOLUCION_NO_APLICA } })
           continue
         }
         const confirmacion = confirmaciones.get(linea.numeroLinea)
@@ -340,6 +366,10 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
             descripcionSes: articulo.descripcion,
             esCombustible: null,
             origenMatch: origenMatchFinal(confirmacion.origenSeleccion, origenMapping),
+          },
+          actualizacionArticuloProveedor: {
+            actualizarCodigoProveedor:
+              confirmacion.actualizacionArticuloProveedor.actualizarCodigoProveedor,
           },
         })
       }
