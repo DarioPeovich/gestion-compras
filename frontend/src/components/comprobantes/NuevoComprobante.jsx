@@ -1058,6 +1058,8 @@ export default function NuevoComprobante({
           idc_unit: toNum(i.idc_unit),
           imp_interno_monto: toNum(i.imp_interno_monto),
           actualizar_costo: i.actualizar_costo,
+          codigo_proveedor: i.codigoProveedor,
+          actualizar_codigo_proveedor: i.actualizarCodigoProveedor === true,
         }));
         percepcionesBody = [
           toNum(pieOtros.iibb) > 0

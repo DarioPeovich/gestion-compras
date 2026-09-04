@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 
 import {
@@ -27,6 +28,8 @@ const item = (uid, overrides = {}) => ({
   precio_costo: 900,
   ajuste_precision_neto: '-8.615000',
   actualizar_costo: false,
+  codigoProveedor: '030648',
+  actualizarCodigoProveedor: false,
   iva_tipo_id: '5',
   alicuota_iva: 21,
   es_combustible: true,
@@ -123,7 +126,29 @@ test('preserva identidad, importes, tributos, uid y actualizar_costo del item', 
   assert.equal(resultado.pack_cantidad, 6)
   assert.equal(resultado.pack_compra, 24)
   assert.equal(resultado.actualizar_costo, false)
+  assert.equal(resultado.codigoProveedor, '030648')
+  assert.equal(resultado.actualizarCodigoProveedor, false)
   assert.equal(resultado.ajuste_precision_neto, '-8.615000')
+})
+
+test('la frontera HTTP traduce la decisión y una línea manual nueva no altera las existentes', async () => {
+  const nuevoComprobante = await readFile(
+    new URL('../src/components/comprobantes/NuevoComprobante.jsx', import.meta.url),
+    'utf8',
+  )
+  const itemsFactura = await readFile(
+    new URL('../src/components/comprobantes/SESItemsFactura.jsx', import.meta.url),
+    'utf8',
+  )
+
+  assert.match(nuevoComprobante, /codigo_proveedor:\s*i\.codigoProveedor/)
+  assert.match(
+    nuevoComprobante,
+    /actualizar_codigo_proveedor:\s*i\.actualizarCodigoProveedor === true/,
+  )
+  assert.match(itemsFactura, /codigoProveedor:\s*null/)
+  assert.match(itemsFactura, /actualizarCodigoProveedor:\s*false/)
+  assert.match(itemsFactura, /return \[\s*\.\.\.prev,/)
 })
 
 test('inicializa ajuste en cero cuando datosIniciales no lo informa', () => {

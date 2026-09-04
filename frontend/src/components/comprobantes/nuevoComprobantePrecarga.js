@@ -38,6 +38,9 @@ const validarItem = (item, tiposIva, indice) => {
   if (typeof item.actualizar_costo !== 'boolean') {
     errorPrecarga('ITEM_INVALIDO', `El item ${indice + 1} no define actualizar_costo`)
   }
+  if (typeof item.actualizarCodigoProveedor !== 'boolean') {
+    errorPrecarga('ITEM_INVALIDO', `El item ${indice + 1} no define actualizarCodigoProveedor`)
+  }
 }
 
 export const prepararDatosInicialesNuevoComprobante = ({

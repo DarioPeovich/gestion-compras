@@ -312,6 +312,19 @@ export const registrarComprobante = async (req, res, next) => {
         error: 'deposito_id es obligatorio y debe ser un entero positivo cuando se actualiza stock',
       })
     }
+    for (const item of items) {
+      if (item.actualizar_codigo_proveedor !== true) continue
+      if (
+        Number(item.hfsql_articulos_id) === -99
+        || typeof item.codigo_proveedor !== 'string'
+        || !item.codigo_proveedor.trim()
+      ) {
+        return res.status(400).json({
+          ok: false,
+          error: 'codigo_proveedor es obligatorio para actualizar el código de un artículo',
+        })
+      }
+    }
     const calculo = calcularComprobanteCompras({
       items,
       percepciones,
@@ -324,7 +337,9 @@ export const registrarComprobante = async (req, res, next) => {
 
     const itemsReales = itemsNormalizados.filter(i => Number(i.hfsql_articulos_id) !== -99)
     const hayIntegracionWinDev = itemsReales.length > 0 && (
-      actualizarStock || itemsReales.some(i => i.actualizar_costo === true)
+      actualizarStock
+      || itemsReales.some(i => i.actualizar_costo === true)
+      || itemsReales.some(i => i.actualizar_codigo_proveedor === true)
     )
     const operacionId = hayIntegracionWinDev ? randomUUID() : null
 
@@ -554,6 +569,8 @@ export const registrarComprobante = async (req, res, next) => {
               cantidad: Number(i.cantidad),
               precioCosto: Number(i.precio_costo),
               actualizarCosto: i.actualizar_costo === true,
+              codigoProveedor: i.codigo_proveedor,
+              actualizarCodigoProveedor: i.actualizar_codigo_proveedor === true,
               proveedoresID: Number(proveedorHfsqlId),
               impTransfComb: iclUnit,
               impDioxidoCarbono: idcUnit,

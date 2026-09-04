@@ -363,6 +363,9 @@ export const crearPrecargaComprobanteDesdeDocumento = ({
         ficha.cod_proveedor ?? ficha.codigo_proveedor ?? ficha.codigoProveedor
         ?? ficha.codProveedor ?? null
       ),
+      codigoProveedor: linea.tipoLinea === 'CONCEPTO' ? null : linea.extraido.codigoProveedor,
+      actualizarCodigoProveedor: linea.tipoLinea === 'ARTICULO'
+        && linea.actualizacionArticuloProveedor?.actualizarCodigoProveedor === true,
       cod_ses: linea.tipoLinea === 'CONCEPTO' ? null : (
         ficha.cod_ses ?? ficha.codigo_ses ?? ficha.codigoSES ?? ficha.codSES
         ?? ficha.articulos_id

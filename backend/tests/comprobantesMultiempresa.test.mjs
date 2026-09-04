@@ -85,6 +85,8 @@ const bodyIntegrado = (cambios = {}) => ({
     importe_idc: 0,
     importe_imp_interno: 0,
     actualizar_costo: true,
+    codigo_proveedor: null,
+    actualizar_codigo_proveedor: false,
   }],
   percepciones: [],
   remitos_ids: [],
@@ -457,6 +459,8 @@ test('backend recalcula derivados económicos y conserva respuesta HTTP numéric
   })
 
   assert.equal(resultado.res.statusCode, 201)
+  assert.equal(resultado.urls.length, 0)
+  assert.equal(resultado.res.body.estadoIntegracion, 'NO_REQUIERE')
   assert.equal(resultado.res.body.comprobante.total, 24.2)
   assert.equal(typeof resultado.res.body.comprobante.total, 'number')
   const cabecera = db.eventos.find(([evento]) => evento === 'crearCabecera')[1]
@@ -470,6 +474,82 @@ test('backend recalcula derivados económicos y conserva respuesta HTTP numéric
   assert.equal(detalle.importe_icl, '0.000000')
   assert.equal(iva.base_imponible, '20.000000')
   assert.equal(iva.importe_iva, '4.200000')
+})
+
+test('integra código proveedor sin stock ni costo y conserva literalmente su valor', async () => {
+  const db = crearDb({ nombre: 'BD_A' })
+  const resultado = await ejecutarController(registrarComprobante, {
+    db,
+    windevApiUrl: URL_A,
+    body: bodyIntegrado({
+      actualizar_stock: false,
+      deposito_id: null,
+      items: [{
+        ...bodyIntegrado().items[0],
+        actualizar_costo: false,
+        codigo_proveedor: '  Ab-001  ',
+        actualizar_codigo_proveedor: true,
+      }],
+    }),
+    fetchImpl: async () => respuestaWinDev({ ok: true, estado: 'APLICADA' }),
+  })
+  const payload = JSON.parse(resultado.urls[0].options.body)
+
+  assert.equal(resultado.res.statusCode, 201)
+  assert.equal(resultado.urls.length, 1)
+  assert.equal(payload.actualizarStock, false)
+  assert.equal(payload.items[0].actualizarCosto, false)
+  assert.equal(payload.items[0].codigoProveedor, '  Ab-001  ')
+  assert.equal(payload.items[0].actualizarCodigoProveedor, true)
+})
+
+test('rechaza actualización de código sin valor utilizable antes de integrar', async () => {
+  const db = crearDb({ nombre: 'BD_A' })
+  const resultado = await ejecutarController(registrarComprobante, {
+    db,
+    windevApiUrl: URL_A,
+    body: bodyIntegrado({
+      actualizar_stock: false,
+      deposito_id: null,
+      items: [{
+        ...bodyIntegrado().items[0],
+        actualizar_costo: false,
+        codigo_proveedor: '   ',
+        actualizar_codigo_proveedor: true,
+      }],
+    }),
+  })
+
+  assert.equal(resultado.res.statusCode, 400)
+  assert.match(resultado.res.body.error, /codigo_proveedor es obligatorio/)
+  assert.equal(resultado.urls.length, 0)
+  assert.equal(db.eventos.some(([evento]) => evento === 'transaccion'), false)
+})
+
+test('un concepto sin intención no activa integración WinDev', async () => {
+  const db = crearDb({ nombre: 'BD_A' })
+  const resultado = await ejecutarController(registrarComprobante, {
+    db,
+    windevApiUrl: URL_A,
+    body: bodyIntegrado({
+      actualizar_stock: false,
+      deposito_id: null,
+      items: [{
+        ...bodyIntegrado().items[0],
+        hfsql_articulos_id: -99,
+        articulo_codigo: null,
+        articulo_descrip: 'Flete',
+        es_combustible: false,
+        actualizar_costo: false,
+        codigo_proveedor: null,
+        actualizar_codigo_proveedor: false,
+      }],
+    }),
+  })
+
+  assert.equal(resultado.res.statusCode, 201)
+  assert.equal(resultado.urls.length, 0)
+  assert.equal(resultado.res.body.estadoIntegracion, 'NO_REQUIERE')
 })
 
 test('Prisma recibe iva_tipo_id entero cuando el contrato HTTP envía string o número', async () => {

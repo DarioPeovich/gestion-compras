@@ -65,6 +65,10 @@ const lineaArticulo = (numeroLinea, articuloId, overrides = {}) => ({
     esCombustible: null,
     origenMatch: 'SELECCION_OPERADOR',
   },
+  actualizacionArticuloProveedor: {
+    actualizarCodigoProveedor:
+      overrides.actualizarCodigoProveedor === true,
+  },
 })
 
 const lineaConcepto = (numeroLinea, overrides = {}) => ({
@@ -131,12 +135,29 @@ test('crea una precarga funcional sin mutar identidad, precio ni decisiones oper
   assert.equal(item.precio_costo_original, 706)
   assert.equal(item.ajuste_precision_neto, '0.000000')
   assert.equal(item.actualizar_costo, false)
+  assert.equal(item.actualizarCodigoProveedor, false)
   assert.equal(item.iva_tipo_id, '5')
   assert.equal(item.importe_iva, 210)
   assert.equal(resultado.formulario.totalManual, 1210)
   assert.equal(resultado.formulario.actualizarStock, false)
   assert.equal(resultado.formulario.sucursalId, '')
   assert.equal(resultado.formulario.depositoId, '')
+})
+
+test('transporta literalmente el código documental autorizado sin usar el código de la ficha', () => {
+  const datos = datosBase([lineaArticulo(1, 6, {
+    extraido: { codigoProveedor: '  Ab-001  ' },
+    actualizarCodigoProveedor: true,
+  })])
+  const resultado = crear({
+    datos,
+    articulos: { 6: ficha(6, { cod_proveedor: 'CODIGO-MAESTRO' }) },
+  })
+  const item = resultado.formulario.items[0]
+
+  assert.equal(item.codigoProveedor, '  Ab-001  ')
+  assert.equal(item.actualizarCodigoProveedor, true)
+  assert.equal(item.cod_proveedor, 'CODIGO-MAESTRO')
 })
 
 test('acepta v2 sin alterar las proyecciones operativas de v1 y rechaza versiones desconocidas', () => {

@@ -174,6 +174,17 @@ test('preserva ajuste decimal exacto desde adaptador hasta datosIniciales', asyn
   assert.equal(typeof resultado.formulario.items[0].ajuste_precision_neto, 'string')
 })
 
+test('preserva código documental y decisión durante toda la preparación async', async () => {
+  const linea = articulo(1, 6, { codigoProveedor: '  Ab-001  ' })
+  linea.actualizacionArticuloProveedor = { actualizarCodigoProveedor: true }
+  const { dependencias } = crearDependencias({ revisionDatos: datos([linea]) })
+  const resultado = await prepararPrecargaDocumentoComprobante('doc-codigo', dependencias)
+
+  assert.equal(resultado.formulario.items[0].codigoProveedor, '  Ab-001  ')
+  assert.equal(resultado.formulario.items[0].actualizarCodigoProveedor, true)
+  assert.equal(resultado.formulario.items[0].cod_proveedor, 'P-6')
+})
+
 test('deduplica artículo repetido y conserva líneas, cantidades, precios y uid', async () => {
   const revisionDatos = datos([
     articulo(1, 6, { cantidad: '2', precioUnitarioFinal: '100' }),
