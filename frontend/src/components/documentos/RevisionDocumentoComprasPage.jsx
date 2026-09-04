@@ -28,6 +28,8 @@ import {
   cambiarProveedorLocal,
   cambiarTipoLocal,
   clasificarErrorConfirmacion,
+  COMPARACION_CODIGO_PROVEEDOR_ESTADOS,
+  compararCodigoProveedor,
   CONFIRMACION_REVISION_ESTADOS,
   confirmarAsociacion,
   completarCargaMaestroArticuloProveedor,
@@ -38,14 +40,17 @@ import {
   debeConfirmarSalida,
   DUPLICADO_ESTADOS,
   etiquetaTributoObservado,
+  establecerActualizacionCodigoProveedor,
   fallarCargaMaestroArticuloProveedor,
   incorporarCandidatos,
   iniciarCargaMaestroArticuloProveedor,
   iniciarCambioProveedorLocal,
   liberarConfirmacion,
   MAESTRO_ARTICULO_PROVEEDOR_ESTADOS,
+  permiteActualizarCodigoProveedor,
   resolverEstadoDuplicado,
   reservarConfirmacion,
+  reiniciarActualizacionArticuloProveedor,
   seleccionarAsociacion,
   TOTALES_DOCUMENTALES,
 } from './revisionDocumentoComprasState.js'
@@ -447,7 +452,7 @@ export default function RevisionDocumentoComprasPage() {
       lineas: invalidaIdentidad ? {
         ...actual.lineas,
         [numeroLinea]: {
-          ...actual.lineas[numeroLinea],
+          ...reiniciarActualizacionArticuloProveedor(actual.lineas[numeroLinea]),
           sugerencia: null,
           candidatos: [],
           seleccionado: null,
@@ -829,7 +834,11 @@ export default function RevisionDocumentoComprasPage() {
       >
         <div className="space-y-3">
           {estado.datosDraft.lineas.map((linea) => {
-            const estadoLinea = estado.lineas[linea.numeroLinea]
+          const estadoLinea = estado.lineas[linea.numeroLinea]
+          const comparacionCodigoProveedor = compararCodigoProveedor({
+            codigoDocumento: linea.extraido.codigoProveedor,
+            maestroArticuloProveedor: estadoLinea.maestroArticuloProveedor,
+          })
             const esConcepto = linea.tipoLinea === 'CONCEPTO'
             const detalleAbierto = Boolean(detalleLineas[linea.numeroLinea])
             const opciones = estadoLinea.seleccionado
@@ -943,18 +952,55 @@ export default function RevisionDocumentoComprasPage() {
                     {estadoLinea.seleccionado && (
                       <div className="mt-2 rounded-md border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600">
                         {estadoLinea.maestroArticuloProveedor.estado === MAESTRO_ARTICULO_PROVEEDOR_ESTADOS.CARGANDO && (
-                          <p>Cargando ficha maestra…</p>
+                          <p>Cargando datos registrados...</p>
                         )}
                         {estadoLinea.maestroArticuloProveedor.estado === MAESTRO_ARTICULO_PROVEEDOR_ESTADOS.ERROR && (
-                          <p className="text-red-700">{estadoLinea.maestroArticuloProveedor.error}</p>
+                          <p className="text-red-700">No se pudo consultar el código registrado.</p>
                         )}
                         {estadoLinea.maestroArticuloProveedor.estado === MAESTRO_ARTICULO_PROVEEDOR_ESTADOS.CARGADO && (
-                          <div className="flex flex-wrap gap-x-4 gap-y-1">
-                            <span>Código proveedor documento: {valorVisible(linea.extraido.codigoProveedor)}</span>
-                            <span>Código proveedor maestro: {valorVisible(estadoLinea.maestroArticuloProveedor.codigoProveedor)}</span>
-                            <span>Pack compra maestro: {valorVisible(estadoLinea.maestroArticuloProveedor.packCompra)}</span>
-                            <span>Pack artículo SES: {valorVisible(estadoLinea.maestroArticuloProveedor.packCantidad)}</span>
-                            <span>Relación maestro: {estadoLinea.maestroArticuloProveedor.relacionExiste === true ? 'Sí' : estadoLinea.maestroArticuloProveedor.relacionExiste === false ? 'No' : '—'}</span>
+                          <div className="space-y-2">
+                            <p className="font-semibold text-slate-700">Código del proveedor</p>
+                            {comparacionCodigoProveedor === COMPARACION_CODIGO_PROVEEDOR_ESTADOS.COINCIDE && (
+                              <p className="text-emerald-700">{valorVisible(linea.extraido.codigoProveedor)} ✓</p>
+                            )}
+                            {comparacionCodigoProveedor === COMPARACION_CODIGO_PROVEEDOR_ESTADOS.DIFERENTE && (
+                              <div>
+                                <p>Factura: {valorVisible(linea.extraido.codigoProveedor)}</p>
+                                <p>Registrado: {valorVisible(estadoLinea.maestroArticuloProveedor.codigoProveedor)}</p>
+                              </div>
+                            )}
+                            {comparacionCodigoProveedor === COMPARACION_CODIGO_PROVEEDOR_ESTADOS.RELACION_INEXISTENTE && (
+                              <div>
+                                <p>Factura: {valorVisible(linea.extraido.codigoProveedor)}</p>
+                                <p>Este artículo todavía no tiene un código registrado para este proveedor.</p>
+                              </div>
+                            )}
+                            {comparacionCodigoProveedor === COMPARACION_CODIGO_PROVEEDOR_ESTADOS.MAESTRO_SIN_CODIGO && (
+                              <div>
+                                <p>Factura: {valorVisible(linea.extraido.codigoProveedor)}</p>
+                                <p>Registrado: —</p>
+                              </div>
+                            )}
+                            {comparacionCodigoProveedor === COMPARACION_CODIGO_PROVEEDOR_ESTADOS.SIN_CODIGO_DOCUMENTO && (
+                              <p>Código del proveedor: —</p>
+                            )}
+                            {permiteActualizarCodigoProveedor(comparacionCodigoProveedor) && (
+                              <label className="flex items-center gap-2 text-slate-700">
+                                <input
+                                  type="checkbox"
+                                  checked={estadoLinea.actualizacionArticuloProveedor.actualizarCodigoProveedor}
+                                  onChange={(event) => cambiarEstadoLinea(
+                                    linea.numeroLinea,
+                                    (actual) => establecerActualizacionCodigoProveedor(actual, event.target.checked),
+                                  )}
+                                />
+                                Guardar el código {valorVisible(linea.extraido.codigoProveedor)}
+                              </label>
+                            )}
+                            <div className="flex flex-wrap gap-x-4 gap-y-1">
+                              <span>Presentación de compra: {valorVisible(estadoLinea.maestroArticuloProveedor.packCompra)}</span>
+                              <span>Unidades por artículo SES: {valorVisible(estadoLinea.maestroArticuloProveedor.packCantidad)}</span>
+                            </div>
                           </div>
                         )}
                       </div>

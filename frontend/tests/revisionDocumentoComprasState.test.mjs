@@ -8,11 +8,14 @@ import {
   cambiarProveedorLocal,
   cambiarTipoLocal,
   clasificarErrorConfirmacion,
+  COMPARACION_CODIGO_PROVEEDOR_ESTADOS,
+  compararCodigoProveedor,
   CONFIRMACION_REVISION_ESTADOS,
   confirmarAsociacion,
   completarCargaMaestroArticuloProveedor,
   construirPayloadConfirmacion,
   crearEstadoDuplicado,
+  crearEstadoActualizacionArticuloProveedor,
   crearEstadoMaestroArticuloProveedor,
   crearEstadoRevision,
   crearLectorMaestroArticuloProveedor,
@@ -20,11 +23,14 @@ import {
   DUPLICADO_ESTADOS,
   esMappingAprendido,
   etiquetaTributoObservado,
+  establecerActualizacionCodigoProveedor,
   incorporarCandidatos,
   iniciarCargaMaestroArticuloProveedor,
   iniciarCambioProveedorLocal,
   liberarConfirmacion,
+  permiteActualizarCodigoProveedor,
   reservarConfirmacion,
+  reiniciarActualizacionArticuloProveedor,
   resolverEstadoDuplicado,
   seleccionarAsociacion,
   TOTALES_DOCUMENTALES,
@@ -187,6 +193,85 @@ test('conserva literalmente la relación maestra existente y la inexistente', ()
   assert.equal(inexistente.maestroArticuloProveedor.codigoProveedor, '')
   assert.equal(inexistente.maestroArticuloProveedor.packCompra, 0)
   assert.equal(inexistente.maestroArticuloProveedor.relacionExiste, false)
+})
+
+test('clasifica la comparación conservadora del código proveedor', () => {
+  const maestro = (extras) => crearEstadoMaestroArticuloProveedor({
+    estado: 'CARGADO',
+    relacionExiste: true,
+    ...extras,
+  })
+
+  assert.equal(compararCodigoProveedor({ codigoDocumento: '   ', maestroArticuloProveedor: maestro() }),
+    COMPARACION_CODIGO_PROVEEDOR_ESTADOS.SIN_CODIGO_DOCUMENTO)
+  assert.equal(compararCodigoProveedor({
+    codigoDocumento: ' árt-  001 ',
+    maestroArticuloProveedor: maestro({ codigoProveedor: 'ART- 001' }),
+  }), COMPARACION_CODIGO_PROVEEDOR_ESTADOS.COINCIDE)
+  assert.equal(compararCodigoProveedor({
+    codigoDocumento: 'ART-001',
+    maestroArticuloProveedor: maestro({ codigoProveedor: 'ART-002' }),
+  }), COMPARACION_CODIGO_PROVEEDOR_ESTADOS.DIFERENTE)
+  assert.equal(compararCodigoProveedor({
+    codigoDocumento: 'ART-001',
+    maestroArticuloProveedor: maestro({ relacionExiste: false }),
+  }), COMPARACION_CODIGO_PROVEEDOR_ESTADOS.RELACION_INEXISTENTE)
+  assert.equal(compararCodigoProveedor({
+    codigoDocumento: 'ART-001',
+    maestroArticuloProveedor: maestro({ codigoProveedor: null }),
+  }), COMPARACION_CODIGO_PROVEEDOR_ESTADOS.MAESTRO_SIN_CODIGO)
+})
+
+test('un maestro no confiable no permite decidir una actualización', () => {
+  for (const estado of ['IDLE', 'CARGANDO', 'ERROR']) {
+    assert.equal(compararCodigoProveedor({
+      codigoDocumento: 'ART-001',
+      maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor({ estado }),
+    }), COMPARACION_CODIGO_PROVEEDOR_ESTADOS.MAESTRO_NO_DISPONIBLE)
+  }
+  assert.equal(compararCodigoProveedor({
+    codigoDocumento: 'ART-001',
+    maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor({ estado: 'CARGADO' }),
+  }), COMPARACION_CODIGO_PROVEEDOR_ESTADOS.MAESTRO_NO_DISPONIBLE)
+  assert.equal(permiteActualizarCodigoProveedor(
+    COMPARACION_CODIGO_PROVEEDOR_ESTADOS.MAESTRO_NO_DISPONIBLE,
+  ), false)
+  assert.equal(permiteActualizarCodigoProveedor(
+    COMPARACION_CODIGO_PROVEEDOR_ESTADOS.DIFERENTE,
+  ), true)
+})
+
+test('marca y desmarca localmente la actualización sin modificar evidencia ni maestro', () => {
+  const linea = {
+    actualizacionArticuloProveedor: crearEstadoActualizacionArticuloProveedor(),
+    maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor({ codigoProveedor: 'MAESTRO' }),
+  }
+  const marcado = establecerActualizacionCodigoProveedor(linea, true)
+  const desmarcado = establecerActualizacionCodigoProveedor(marcado, false)
+
+  assert.equal(marcado.actualizacionArticuloProveedor.actualizarCodigoProveedor, true)
+  assert.equal(desmarcado.actualizacionArticuloProveedor.actualizarCodigoProveedor, false)
+  assert.strictEqual(marcado.maestroArticuloProveedor, linea.maestroArticuloProveedor)
+})
+
+test('reinicia la decisión al invalidar o iniciar una nueva lectura maestra', () => {
+  const marcada = establecerActualizacionCodigoProveedor({
+    maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor(),
+  }, true)
+  const invalidada = reiniciarActualizacionArticuloProveedor(marcada)
+  const cargando = iniciarCargaMaestroArticuloProveedor(marcada, 20, 100, 5)
+
+  assert.equal(invalidada.actualizacionArticuloProveedor.actualizarCodigoProveedor, false)
+  assert.equal(cargando.actualizacionArticuloProveedor.actualizarCodigoProveedor, false)
+})
+
+test('cambiar el código documental reinicia la decisión tomada sobre el valor anterior', () => {
+  const marcada = establecerActualizacionCodigoProveedor({
+    maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor(),
+  }, true)
+  const trasEditarCodigo = reiniciarActualizacionArticuloProveedor(marcada)
+
+  assert.equal(trasEditarCodigo.actualizacionArticuloProveedor.actualizarCodigoProveedor, false)
 })
 
 test('deduplica lecturas maestras por proveedor y artículo y normaliza objeto o array', async () => {
@@ -388,6 +473,7 @@ test('construye payload exacto con mapping, fuzzy, manual y excluye conceptos', 
     'BUSQUEDA_MANUAL',
   ))
   revision.lineas[4] = aceptarReemplazoMapping(revision.lineas[4])
+  revision.lineas[4] = establecerActualizacionCodigoProveedor(revision.lineas[4], true)
   const documento = { updatedAt: '2026-08-24T10:00:00.000Z' }
   const payload = construirPayloadConfirmacion({
     documento,
@@ -420,6 +506,7 @@ test('construye payload exacto con mapping, fuzzy, manual y excluye conceptos', 
     },
   ])
   assert.equal(payload.datos.lineas[3].extraido.tributosExtraidos[0].codigoObservado, 'ITC')
+  assert.equal('actualizacionArticuloProveedor' in payload.articulosConfirmados[2], false)
 })
 
 test('no construye payload con tipo, proveedor, artículo o revisión incompletos', () => {
@@ -479,6 +566,7 @@ test('cambiar un artículo confirmado reabre alternativas sin perder estado inde
       } : linea),
     },
   })
+  estado.lineas[1] = establecerActualizacionCodigoProveedor(estado.lineas[1], true)
   const cambiado = cambiarArticuloLocal(estado.lineas[1])
   assert.equal(cambiado.confirmado, false)
   assert.equal(cambiado.mappingAprendido, false)
@@ -486,6 +574,7 @@ test('cambiar un artículo confirmado reabre alternativas sin perder estado inde
   assert.equal(cambiado.seleccionado.articuloId, 100)
   assert.equal(estado.lineas[2].mostrarAlternativas, false)
   assert.deepEqual(cambiado.maestroArticuloProveedor, crearEstadoMaestroArticuloProveedor())
+  assert.deepEqual(cambiado.actualizacionArticuloProveedor, crearEstadoActualizacionArticuloProveedor())
 
   const nuevaSeleccion = seleccionarAsociacion(cambiado, { articuloId: 300 })
   assert.equal(confirmarAsociacion(nuevaSeleccion).confirmado, true)
@@ -504,6 +593,8 @@ test('cada línea repetida mantiene estado independiente y los conceptos no exig
 test('cambiar proveedor invalida todas las asociaciones de artículos locales', () => {
   const estado = crearEstadoRevision({ datos, sugerencias })
   estado.lineas[1] = confirmarAsociacion(estado.lineas[1])
+  estado.lineas[1] = establecerActualizacionCodigoProveedor(estado.lineas[1], true)
+  estado.lineas[2] = establecerActualizacionCodigoProveedor(estado.lineas[2], true)
   estado.lineas[2].candidatos = [{ articuloId: 200 }]
 
   const cambiado = cambiarProveedorLocal(estado, { id: 21, razonSocial: 'Otro' })
@@ -515,6 +606,7 @@ test('cambiar proveedor invalida todas las asociaciones de artículos locales', 
     assert.equal(linea.confirmado, linea.tipoLinea === 'CONCEPTO')
     assert.deepEqual(linea.candidatos, [])
     assert.deepEqual(linea.maestroArticuloProveedor, crearEstadoMaestroArticuloProveedor())
+    assert.deepEqual(linea.actualizacionArticuloProveedor, crearEstadoActualizacionArticuloProveedor())
   }
 })
 

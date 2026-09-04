@@ -10,6 +10,68 @@ export const MAESTRO_ARTICULO_PROVEEDOR_ESTADOS = Object.freeze({
   ERROR: 'ERROR',
 })
 
+export const COMPARACION_CODIGO_PROVEEDOR_ESTADOS = Object.freeze({
+  SIN_CODIGO_DOCUMENTO: 'SIN_CODIGO_DOCUMENTO',
+  COINCIDE: 'COINCIDE',
+  DIFERENTE: 'DIFERENTE',
+  RELACION_INEXISTENTE: 'RELACION_INEXISTENTE',
+  MAESTRO_SIN_CODIGO: 'MAESTRO_SIN_CODIGO',
+  MAESTRO_NO_DISPONIBLE: 'MAESTRO_NO_DISPONIBLE',
+})
+
+export const crearEstadoActualizacionArticuloProveedor = () => ({
+  actualizarCodigoProveedor: false,
+})
+
+export const reiniciarActualizacionArticuloProveedor = (estadoLinea) => ({
+  ...estadoLinea,
+  actualizacionArticuloProveedor: crearEstadoActualizacionArticuloProveedor(),
+})
+
+const normalizarCodigoProveedorParaComparacion = (valor) => String(valor ?? '')
+  .normalize('NFKD')
+  .replace(/\p{M}/gu, '')
+  .trim()
+  .replace(/\s+/g, ' ')
+  .toUpperCase()
+
+export const compararCodigoProveedor = ({ codigoDocumento, maestroArticuloProveedor }) => {
+  const documentoNormalizado = normalizarCodigoProveedorParaComparacion(codigoDocumento)
+  if (!documentoNormalizado) return COMPARACION_CODIGO_PROVEEDOR_ESTADOS.SIN_CODIGO_DOCUMENTO
+  if (maestroArticuloProveedor?.estado !== MAESTRO_ARTICULO_PROVEEDOR_ESTADOS.CARGADO) {
+    return COMPARACION_CODIGO_PROVEEDOR_ESTADOS.MAESTRO_NO_DISPONIBLE
+  }
+  if (typeof maestroArticuloProveedor.relacionExiste !== 'boolean') {
+    return COMPARACION_CODIGO_PROVEEDOR_ESTADOS.MAESTRO_NO_DISPONIBLE
+  }
+  if (maestroArticuloProveedor.relacionExiste === false) {
+    return COMPARACION_CODIGO_PROVEEDOR_ESTADOS.RELACION_INEXISTENTE
+  }
+  const maestroNormalizado = normalizarCodigoProveedorParaComparacion(
+    maestroArticuloProveedor.codigoProveedor,
+  )
+  if (maestroArticuloProveedor.relacionExiste === true && !maestroNormalizado) {
+    return COMPARACION_CODIGO_PROVEEDOR_ESTADOS.MAESTRO_SIN_CODIGO
+  }
+  if (maestroArticuloProveedor.relacionExiste === true && documentoNormalizado === maestroNormalizado) {
+    return COMPARACION_CODIGO_PROVEEDOR_ESTADOS.COINCIDE
+  }
+  return COMPARACION_CODIGO_PROVEEDOR_ESTADOS.DIFERENTE
+}
+
+export const permiteActualizarCodigoProveedor = (comparacion) => [
+  COMPARACION_CODIGO_PROVEEDOR_ESTADOS.DIFERENTE,
+  COMPARACION_CODIGO_PROVEEDOR_ESTADOS.RELACION_INEXISTENTE,
+  COMPARACION_CODIGO_PROVEEDOR_ESTADOS.MAESTRO_SIN_CODIGO,
+].includes(comparacion)
+
+export const establecerActualizacionCodigoProveedor = (estadoLinea, actualizar) => ({
+  ...estadoLinea,
+  actualizacionArticuloProveedor: {
+    actualizarCodigoProveedor: actualizar === true,
+  },
+})
+
 export const crearEstadoMaestroArticuloProveedor = (extras = {}) => ({
   estado: MAESTRO_ARTICULO_PROVEEDOR_ESTADOS.IDLE,
   proveedorId: null,
@@ -57,6 +119,7 @@ export const iniciarCargaMaestroArticuloProveedor = (
   requestId,
 ) => ({
   ...estadoLinea,
+  actualizacionArticuloProveedor: crearEstadoActualizacionArticuloProveedor(),
   maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor({
     estado: MAESTRO_ARTICULO_PROVEEDOR_ESTADOS.CARGANDO,
     proveedorId,
@@ -163,6 +226,7 @@ export const crearEstadoRevision = ({ datos, sugerencias }) => {
       buscandoManual: false,
       mostrarAlternativas: false,
       maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor(),
+      actualizacionArticuloProveedor: crearEstadoActualizacionArticuloProveedor(),
     }]
     })),
   }
@@ -176,6 +240,7 @@ export const seleccionarAsociacion = (estadoLinea, articulo, origenSeleccion = n
   origenSeleccion: articulo ? origenSeleccion : null,
   reemplazoMappingAceptado: false,
   maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor(),
+  actualizacionArticuloProveedor: crearEstadoActualizacionArticuloProveedor(),
 })
 
 export const confirmarAsociacion = (estadoLinea) => ({
@@ -231,6 +296,7 @@ export const cambiarProveedorLocal = (estado, proveedor) => ({
       error: '',
       mostrarAlternativas: false,
       maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor(),
+      actualizacionArticuloProveedor: crearEstadoActualizacionArticuloProveedor(),
     },
   ])),
 })
@@ -243,6 +309,7 @@ export const cambiarArticuloLocal = (estadoLinea) => ({
   reemplazoMappingAceptado: false,
   mostrarAlternativas: true,
   maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor(),
+  actualizacionArticuloProveedor: crearEstadoActualizacionArticuloProveedor(),
 })
 
 export const aceptarReemplazoMapping = (estadoLinea) => ({
