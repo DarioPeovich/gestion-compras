@@ -16,6 +16,8 @@ const ficha = (id) => ({
   cod_barras: `779${id}`,
   cod_proveedor: `P-${id}`,
   cod_ses: String(id),
+  pack_cantidad: 6,
+  pack_compra: 24,
   precio_costo: 700 + id,
   IvaTiposID: 5,
   alicuota_iva: 21,
@@ -151,6 +153,8 @@ test('orquesta Trafigura sintética mediante lecturas únicas y devuelve DTO dir
   assert.equal(resultado.documentoId, 'doc-trafigura')
   assert.equal(resultado.formulario.items.length, 4)
   assert.deepEqual(resultado.formulario.items.map((x) => x.hfsql_articulos_id), [6, 3, 1, -99])
+  assert.equal(resultado.formulario.items[0].pack_cantidad, 6)
+  assert.equal(resultado.formulario.items[0].pack_compra, 24)
   assert.equal(resultado.formulario.totalManual, 190575)
   assert.equal(resultado.formulario.actualizarStock, false)
   assert.equal(resultado.formulario.sucursalId, '')

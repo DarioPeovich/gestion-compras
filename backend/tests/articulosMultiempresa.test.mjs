@@ -16,6 +16,8 @@ const ARTICULO = {
   articulos_id: 101,
   descripcion: 'Artículo de prueba',
   cod_barras: '779000000001',
+  pack_cantidad: 6,
+  pack_compra: 24,
   precio_costo: 123.45,
   alicuota_iva: 21,
   esCombustible: false,

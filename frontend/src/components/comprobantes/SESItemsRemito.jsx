@@ -30,6 +30,8 @@ export default function SESItemsRemito({
                   hfsql_articulos_id: articulo.articulos_id,
                   descripcion: articulo.descripcion,
                   cod_barras: articulo.cod_barras,
+                  pack_cantidad: articulo.pack_cantidad,
+                  pack_compra: articulo.pack_compra,
                   cod_proveedor:
                     articulo.cod_proveedor ?? articulo.codigo_proveedor ??
                     articulo.codigoProveedor ?? articulo.codProveedor ?? null,

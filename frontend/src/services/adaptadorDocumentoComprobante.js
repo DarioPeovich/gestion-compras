@@ -1,6 +1,9 @@
 import { calcularAjustePrecisionNeto } from '../utils/decimalDocumentos.js'
 
-const SCHEMA_VERSION = 'compras_documento_v1'
+const SCHEMA_VERSIONS_SOPORTADAS = new Set([
+  'compras_documento_v1',
+  'compras_documento_v2',
+])
 const MONEDA_SOPORTADA = 'ARS'
 const TOLERANCIA_ALICUOTA = 0.0001
 
@@ -192,8 +195,8 @@ const tributosUnitarios = ({ linea, cantidad, esCombustible, advertencias }) => 
 }
 
 export const validarDocumentoResueltoParaPrecarga = (datos) => {
-  if (datos?.schemaVersion !== SCHEMA_VERSION) {
-    error('SCHEMA_DOCUMENTAL_NO_SOPORTADO', 'El documento no usa compras_documento_v1')
+  if (!SCHEMA_VERSIONS_SOPORTADAS.has(datos?.schemaVersion)) {
+    error('SCHEMA_DOCUMENTAL_NO_SOPORTADO', 'La versión del documento no está soportada')
   }
   if (
     datos.tipoDocumento?.estadoResolucion !== 'RESUELTO'
@@ -354,6 +357,8 @@ export const crearPrecargaComprobanteDesdeDocumento = ({
         ? String(linea.extraido.descripcion ?? '').trim()
         : ficha.descripcion,
       cod_barras: linea.tipoLinea === 'CONCEPTO' ? null : ficha.cod_barras ?? null,
+      pack_cantidad: linea.tipoLinea === 'CONCEPTO' ? null : ficha.pack_cantidad,
+      pack_compra: linea.tipoLinea === 'CONCEPTO' ? null : ficha.pack_compra,
       cod_proveedor: linea.tipoLinea === 'CONCEPTO' ? null : (
         ficha.cod_proveedor ?? ficha.codigo_proveedor ?? ficha.codigoProveedor
         ?? ficha.codProveedor ?? null

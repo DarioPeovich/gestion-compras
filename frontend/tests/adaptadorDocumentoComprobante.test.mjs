@@ -17,6 +17,8 @@ const ficha = (id, overrides = {}) => ({
   cod_barras: `779${id}`,
   cod_proveedor: `P-${id}`,
   cod_ses: String(id),
+  pack_cantidad: 6,
+  pack_compra: 24,
   precio_costo: 700 + id,
   IvaTiposID: 5,
   alicuota_iva: 21,
@@ -122,6 +124,8 @@ test('crea una precarga funcional sin mutar identidad, precio ni decisiones oper
   assert.equal(resultado.formulario.proveedorSeleccionado, proveedor)
   assert.equal(item.hfsql_articulos_id, 6)
   assert.equal(item.descripcion, 'Artículo SES 6')
+  assert.equal(item.pack_cantidad, 6)
+  assert.equal(item.pack_compra, 24)
   assert.equal(item.cantidad, 10)
   assert.equal(item.precio_costo, 100)
   assert.equal(item.precio_costo_original, 706)
@@ -133,6 +137,55 @@ test('crea una precarga funcional sin mutar identidad, precio ni decisiones oper
   assert.equal(resultado.formulario.actualizarStock, false)
   assert.equal(resultado.formulario.sucursalId, '')
   assert.equal(resultado.formulario.depositoId, '')
+})
+
+test('acepta v2 sin alterar las proyecciones operativas de v1 y rechaza versiones desconocidas', () => {
+  const datosV1 = datosBase([lineaArticulo(1, 6, { extraido: {
+    netoLinea: '1000.125000',
+    tributosExtraidos: [tributo('ITC', 120), tributo('IDC', 30)],
+  } })])
+  datosV1.totalesExtraidos.total = '1360.125000'
+
+  const datosV2 = structuredClone(datosV1)
+  datosV2.schemaVersion = 'compras_documento_v2'
+  datosV2.estructuraColumnasEconomicas = [{
+    ordenColumna: 1,
+    encabezadoGrupoObservado: null,
+    encabezadoObservado: 'Total línea',
+    semantica: 'IMPORTE_TOTAL_LINEA',
+    clasificacionSemantica: 'DIRECTA',
+    fundamento: 'Encabezado observado',
+  }]
+  datosV2.lineas[0].extraido.importeTotalLinea = '999999.99'
+  datosV2.lineas[0].extraido.valoresEconomicosObservados = [{
+    ordenColumna: 1,
+    valorObservado: '999999,99',
+    valorDecimal: '999999.99',
+  }]
+
+  const precargaV1 = crear({ datos: datosV1 })
+  const precargaV2 = crear({ datos: datosV2 })
+  const camposOperativos = (precarga) => {
+    const item = precarga.formulario.items[0]
+    return {
+      cantidad: item.cantidad,
+      precio_costo: item.precio_costo,
+      ajuste_precision_neto: item.ajuste_precision_neto,
+      iva_tipo_id: item.iva_tipo_id,
+      importe_iva: item.importe_iva,
+      icl_unit: item.icl_unit,
+      idc_unit: item.idc_unit,
+      imp_interno_monto: item.imp_interno_monto,
+      totalManual: precarga.formulario.totalManual,
+    }
+  }
+
+  assert.deepEqual(camposOperativos(precargaV2), camposOperativos(precargaV1))
+  assert.throws(
+    () => crear({ datos: { ...datosV1, schemaVersion: 'compras_documento_v999' } }),
+    (e) => e instanceof AdaptadorDocumentoComprobanteError
+      && e.codigo === 'SCHEMA_DOCUMENTAL_NO_SOPORTADO',
+  )
 })
 
 test('deriva por línea ajustes negativo, positivo y cero explícito usando netoLinea observado', () => {
@@ -193,6 +246,8 @@ test('concepto usa -99, precio documental y nunca actualiza costo', () => {
   const resultado = crear({ datos: datosBase([lineaConcepto(1)]) , articulos: {} })
   const item = resultado.formulario.items[0]
   assert.equal(item.hfsql_articulos_id, -99)
+  assert.equal(item.pack_cantidad, null)
+  assert.equal(item.pack_compra, null)
   assert.equal(item.descripcion, 'Flete Zona 5')
   assert.equal(item.precio_costo, 100)
   assert.equal(item.precio_costo_original, 0)

@@ -20,6 +20,8 @@ const item = (uid, overrides = {}) => ({
   _uid: uid,
   hfsql_articulos_id: 6,
   descripcion: 'ION Puma Diesel B10',
+  pack_cantidad: 6,
+  pack_compra: 24,
   cantidad: 2,
   precio_costo_original: 700,
   precio_costo: 900,
@@ -118,6 +120,8 @@ test('preserva identidad, importes, tributos, uid y actualizar_costo del item', 
 
   assert.deepEqual(resultado, original)
   assert.notEqual(resultado, original)
+  assert.equal(resultado.pack_cantidad, 6)
+  assert.equal(resultado.pack_compra, 24)
   assert.equal(resultado.actualizar_costo, false)
   assert.equal(resultado.ajuste_precision_neto, '-8.615000')
 })
