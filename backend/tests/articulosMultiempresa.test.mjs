@@ -18,6 +18,7 @@ const ARTICULO = {
   cod_barras: '779000000001',
   pack_cantidad: 6,
   pack_compra: 24,
+  relacion_existe: true,
   precio_costo: 123.45,
   alicuota_iva: 21,
   esCombustible: false,
@@ -71,17 +72,12 @@ const reqEmpresa = ({ windevApiUrl = URL_EMPRESA_1, db = {} } = {}) => ({
   body: { windevApiUrl: URL_EMPRESA_2, postgresDatabase: 'BD_MALICIOSA', empresaId: 'otra' },
 })
 
-test('descripción, ID y Código Proveedor usan la URL empresarial y conservan contrato', async () => {
+test('descripción y Código Proveedor usan la URL empresarial y conservan contrato', async () => {
   const casos = [
     {
       controller: buscarPorDescripcion,
       req: { params: { proveedorId: '7' }, query: { texto: 'café molido' } },
       ruta: '/apicompras/articulos/por-descripcion/7/caf%C3%A9%20molido',
-    },
-    {
-      controller: buscarPorId,
-      req: { params: { proveedorId: '7', articuloId: '101' }, query: {} },
-      ruta: '/apicompras/articulos/por-id/7/101',
     },
     {
       controller: buscarPorCodigoProveedor,
@@ -96,6 +92,36 @@ test('descripción, ID y Código Proveedor usan la URL empresarial y conservan c
     assert.deepEqual(resultado.res.body, { ok: true, data: [ARTICULO] })
     assert.equal(resultado.urls[0], `${URL_EMPRESA_1}${caso.ruta}`)
   }
+})
+
+test('ID traduce proveedor PostgreSQL a HFSQL y conserva íntegra la respuesta WinDev', async () => {
+  const consultas = []
+  const db = {
+    compras_proveedores: {
+      findUnique: async (args) => {
+        consultas.push(args)
+        return { hfsql_proveedores_id: 7001 }
+      },
+    },
+  }
+  const resultado = await ejecutar(buscarPorId, {
+    ...reqEmpresa({ db }),
+    params: { proveedorId: '7', articuloId: '101' },
+    query: {},
+  })
+
+  assert.deepEqual(consultas, [{
+    where: { id: 7 },
+    select: { hfsql_proveedores_id: true },
+  }])
+  assert.equal(
+    resultado.urls[0],
+    `${URL_EMPRESA_1}/apicompras/articulos/por-id/7001/101`,
+  )
+  assert.deepEqual(resultado.res.body, { ok: true, data: [ARTICULO] })
+  assert.equal(resultado.res.body.data[0].pack_cantidad, 6)
+  assert.equal(resultado.res.body.data[0].pack_compra, 24)
+  assert.equal(resultado.res.body.data[0].relacion_existe, true)
 })
 
 test('Código de Barras traduce proveedor con el Prisma empresarial', async () => {
@@ -154,20 +180,26 @@ test('Código SES traduce proveedor con el Prisma empresarial y conserva validac
 
 test('dos empresas usan exclusivamente sus respectivas URLs WinDev', async () => {
   const req1 = {
-    ...reqEmpresa({ windevApiUrl: URL_EMPRESA_1 }),
+    ...reqEmpresa({
+      windevApiUrl: URL_EMPRESA_1,
+      db: { compras_proveedores: { findUnique: async () => ({ hfsql_proveedores_id: 1001 }) } },
+    }),
     params: { proveedorId: '1', articuloId: '10' },
     query: {},
   }
   const req2 = {
-    ...reqEmpresa({ windevApiUrl: URL_EMPRESA_2 }),
+    ...reqEmpresa({
+      windevApiUrl: URL_EMPRESA_2,
+      db: { compras_proveedores: { findUnique: async () => ({ hfsql_proveedores_id: 2002 }) } },
+    }),
     params: { proveedorId: '2', articuloId: '20' },
     query: {},
   }
 
   const empresa1 = await ejecutar(buscarPorId, req1)
   const empresa2 = await ejecutar(buscarPorId, req2)
-  assert.equal(empresa1.urls[0], `${URL_EMPRESA_1}/apicompras/articulos/por-id/1/10`)
-  assert.equal(empresa2.urls[0], `${URL_EMPRESA_2}/apicompras/articulos/por-id/2/20`)
+  assert.equal(empresa1.urls[0], `${URL_EMPRESA_1}/apicompras/articulos/por-id/1001/10`)
+  assert.equal(empresa2.urls[0], `${URL_EMPRESA_2}/apicompras/articulos/por-id/2002/20`)
 })
 
 test('dos bases empresariales traducen proveedor mediante su propio Prisma', async () => {
@@ -219,7 +251,10 @@ test('URL empresarial faltante o inválida falla sin usar entorno ni localhost',
   try {
     for (const windevApiUrl of [undefined, '', 'ftp://empresa.local', 'no-es-url']) {
       const resultado = await ejecutar(buscarPorId, {
-        ...reqEmpresa({ windevApiUrl }),
+        ...reqEmpresa({
+          windevApiUrl,
+          db: { compras_proveedores: { findUnique: async () => ({ hfsql_proveedores_id: 1001 }) } },
+        }),
         contextoEmpresa: { postgresDatabase: 'BD_EMPRESA', windevApiUrl },
         params: { proveedorId: '1', articuloId: '10' },
         query: {},

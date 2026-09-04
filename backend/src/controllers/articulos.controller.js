@@ -140,18 +140,38 @@ export const buscarPorDescripcion = async (req, res, next) => {
   }
 }
 export const buscarPorId = async (req, res, next) => {
-    try {
-      const { proveedorId, articuloId } = req.params
-      const url = construirUrlArticulos(req.contextoEmpresa.windevApiUrl, [
-        'por-id',
-        proveedorId,
-        articuloId,
-      ])
-      const response = await fetch(url)
-      if (!response.ok) throw new Error('Error al llamar a WinDev API')
-      const data = await response.json()
-      res.json({ ok: true, data })
-    } catch (error) {
-      next(error)
+  try {
+    const { proveedorId, articuloId } = req.params
+    const proveedorLocalId = Number(proveedorId)
+    const proveedor = await req.prismaEmpresa.compras_proveedores.findUnique({
+      where: { id: proveedorLocalId },
+      select: { hfsql_proveedores_id: true },
+    })
+    if (!proveedor) {
+      return res.status(404).json({
+        ok: false,
+        error: 'Proveedor no encontrado',
+      })
     }
+
+    const proveedorHfsqlId = Number(proveedor.hfsql_proveedores_id)
+    if (!Number.isInteger(proveedorHfsqlId) || proveedorHfsqlId <= 0) {
+      return res.status(422).json({
+        ok: false,
+        error: 'El proveedor no tiene un ID HFSQL válido asociado',
+      })
+    }
+
+    const url = construirUrlArticulos(req.contextoEmpresa.windevApiUrl, [
+      'por-id',
+      proveedorHfsqlId,
+      articuloId,
+    ])
+    const response = await fetch(url)
+    if (!response.ok) throw new Error('Error al llamar a WinDev API')
+    const data = await response.json()
+    res.json({ ok: true, data })
+  } catch (error) {
+    next(error)
   }
+}
