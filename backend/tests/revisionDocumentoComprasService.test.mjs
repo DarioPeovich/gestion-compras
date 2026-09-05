@@ -50,6 +50,7 @@ const crearDb = async ({
     email: null,
     telefono: null,
     direccion: null,
+    semantica_cantidad_default: null,
   },
   mappingCodigo = null,
   mappingDescripcion = null,
@@ -138,10 +139,35 @@ test('revision devuelve metadata, JSON intacto y sugerencias nunca confirmadas',
   assert.equal(resultado.sugerencias.tipo.tipo.descripAbrev, 'FacCmp_A')
   assert.equal(resultado.sugerencias.proveedor.origen, 'CUIT_EXACTO')
   assert.equal(resultado.sugerencias.proveedor.proveedor.razonSocial, 'Proveedor SES')
+  assert.equal(resultado.sugerencias.proveedor.proveedor.semanticaCantidadDefault, null)
   assert.equal(resultado.sugerencias.lineas[0].sugerencia.origen, 'CODIGO_PROVEEDOR')
   assert.equal(resultado.sugerencias.lineas[0].sugerencia.articulo.articuloId, 101)
   assert.equal(JSON.stringify(resultado).includes('confirmado'), false)
   assert.equal('update' in db.compras_documentos, false)
+})
+
+test('revision transporta literalmente el default de cantidad del proveedor', async () => {
+  for (const semantica_cantidad_default of [null, 'UNIDADES', 'PACK']) {
+    const db = await crearDb({
+      proveedor: {
+        id: 7,
+        razon_social: 'Proveedor SES',
+        cuit: '30712345678',
+        condicion_pago: 'Contado',
+        dias_pago: 0,
+        email: null,
+        telefono: null,
+        direccion: null,
+        semantica_cantidad_default,
+      },
+    })
+    const resultado = await crearRevisionDocumentoComprasService()
+      .obtenerRevision({ db, id: DOCUMENTO_ID })
+    assert.equal(
+      resultado.sugerencias.proveedor.proveedor.semanticaCantidadDefault,
+      semantica_cantidad_default,
+    )
+  }
 })
 
 test('revision acepta contrato v2 y conserva su evidencia económica', async () => {

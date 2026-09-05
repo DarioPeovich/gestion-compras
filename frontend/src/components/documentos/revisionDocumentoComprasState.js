@@ -196,6 +196,12 @@ export const crearEstadoRevision = ({ datos, sugerencias }) => {
 
   return {
     datosDraft: structuredClone(datos),
+    resolucionCantidadDocumento: datos.resolucionCantidadDocumento == null
+      ? null
+      : {
+          semanticaCantidad: datos.resolucionCantidadDocumento.semanticaCantidad,
+          guardarComoDefaultProveedor: false,
+        },
     tipo: {
       sugerencia: sugerencias.tipo ?? null,
       seleccionado: tipoSugerido,
@@ -351,7 +357,7 @@ export const construirPayloadConfirmacion = ({ documento, estado, duplicado }) =
     throw new RevisionDocumentoComprasStateError('La revisión no conserva identidades SES válidas')
   }
 
-  return {
+  const payload = {
     updatedAt: documento.updatedAt,
     datos: estado.datosDraft,
     tipoConfirmado: {
@@ -384,6 +390,14 @@ export const construirPayloadConfirmacion = ({ documento, estado, duplicado }) =
         }
       }),
   }
+  if (estado.resolucionCantidadDocumento != null) {
+    payload.resolucionCantidadDocumento = {
+      semanticaCantidad: estado.resolucionCantidadDocumento.semanticaCantidad,
+      guardarComoDefaultProveedor:
+        estado.resolucionCantidadDocumento.guardarComoDefaultProveedor === true,
+    }
+  }
+  return payload
 }
 
 export const CONFIRMACION_REVISION_ESTADOS = Object.freeze({

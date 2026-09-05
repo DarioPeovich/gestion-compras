@@ -139,6 +139,30 @@ test('reconstruye la decisión persistida y usa false para documentos anteriores
   )
 })
 
+test('reconstruye la semántica de cantidad persistida sin aplicar el default del proveedor', () => {
+  const persistidos = structuredClone(datosResueltos)
+  persistidos.resolucionCantidadDocumento = { semanticaCantidad: 'PACK' }
+  persistidos.lineas[0].actualizacionArticuloProveedor = {
+    actualizarCodigoProveedor: true,
+  }
+  const sugerenciasConDefault = structuredClone(sugerencias)
+  sugerenciasConDefault.proveedor.proveedor.semanticaCantidadDefault = 'UNIDADES'
+
+  const reabierta = crearEstadoRevision({ datos: persistidos, sugerencias: sugerenciasConDefault })
+  const anterior = crearEstadoRevision({ datos: datosResueltos, sugerencias: sugerenciasConDefault })
+
+  assert.deepEqual(reabierta.resolucionCantidadDocumento, {
+    semanticaCantidad: 'PACK',
+    guardarComoDefaultProveedor: false,
+  })
+  assert.equal(anterior.resolucionCantidadDocumento, null)
+  assert.equal(reabierta.proveedor.seleccionado.semanticaCantidadDefault, 'UNIDADES')
+  assert.equal(
+    reabierta.lineas[1].actualizacionArticuloProveedor.actualizarCodigoProveedor,
+    true,
+  )
+})
+
 test('Cambiar reabre tipo y proveedor persistidos sin alterar datos_json', () => {
   const estado = crearEstadoRevision({ datos: datosResueltos, sugerencias })
   const tipoCambiado = cambiarTipoLocal(estado)
@@ -536,6 +560,22 @@ test('construye payload exacto con mapping, fuzzy, manual y excluye conceptos', 
   ])
   assert.equal('codigoProveedor' in payload.articulosConfirmados[2].actualizacionArticuloProveedor, false)
   assert.equal('maestroArticuloProveedor' in payload.articulosConfirmados[2], false)
+  assert.equal('resolucionCantidadDocumento' in payload, false)
+
+  revision.resolucionCantidadDocumento = {
+    semanticaCantidad: 'PACK',
+    guardarComoDefaultProveedor: true,
+  }
+  const payloadConCantidad = construirPayloadConfirmacion({
+    documento,
+    estado: revision,
+    duplicado: resolverEstadoDuplicado({ duplicado: false, comprobanteId: null }),
+  })
+  assert.deepEqual(payloadConCantidad.resolucionCantidadDocumento, {
+    semanticaCantidad: 'PACK',
+    guardarComoDefaultProveedor: true,
+  })
+  assert.equal('resolucionCantidadDocumento' in payloadConCantidad.datos, false)
 })
 
 test('no construye payload con tipo, proveedor, artículo o revisión incompletos', () => {

@@ -73,6 +73,8 @@ const proveedorParaSelector = (proveedor) => proveedor == null ? null : ({
   ...proveedor,
   razon_social: proveedor.razon_social ?? proveedor.razonSocial,
   condicion_pago: proveedor.condicion_pago ?? proveedor.condicionPago,
+  semanticaCantidadDefault:
+    proveedor.semanticaCantidadDefault ?? proveedor.semantica_cantidad_default ?? null,
 })
 
 const articuloDesdeBusqueda = (articulo) => ({

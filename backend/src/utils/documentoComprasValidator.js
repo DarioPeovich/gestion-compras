@@ -27,33 +27,47 @@ export class DocumentoComprasValidationError extends Error {
 export const esVersionDocumentoComprasSoportada = (jsonSchemaVersion) =>
   VALIDADORES.has(jsonSchemaVersion)
 
-const separarActualizacionArticuloProveedor = (datos) => {
-  if (!Array.isArray(datos?.lineas)) return datos
-  return {
-    ...datos,
-    lineas: datos.lineas.map((linea) => {
-      if (linea == null || typeof linea !== 'object' || Array.isArray(linea)) return linea
-      if (!Object.hasOwn(linea, 'actualizacionArticuloProveedor')) return linea
-      const actualizacion = linea.actualizacionArticuloProveedor
-      if (
-        linea.tipoLinea !== 'ARTICULO'
-        || actualizacion == null
-        || typeof actualizacion !== 'object'
-        || Array.isArray(actualizacion)
-        || Object.keys(actualizacion).length !== 1
-        || typeof actualizacion.actualizarCodigoProveedor !== 'boolean'
-      ) throw new DocumentoComprasValidationError()
-      const copia = { ...linea }
-      delete copia.actualizacionArticuloProveedor
-      return copia
-    }),
+const validarResolucionCantidadDocumento = (resolucion) => {
+  if (
+    resolucion == null
+    || typeof resolucion !== 'object'
+    || Array.isArray(resolucion)
+    || Object.keys(resolucion).length !== 1
+    || !['UNIDADES', 'PACK'].includes(resolucion.semanticaCantidad)
+  ) throw new DocumentoComprasValidationError()
+}
+
+const separarExtensionesOperacionales = (datos) => {
+  if (datos == null || typeof datos !== 'object' || Array.isArray(datos)) return datos
+  const copiaDatos = { ...datos }
+  if (Object.hasOwn(datos, 'resolucionCantidadDocumento')) {
+    validarResolucionCantidadDocumento(datos.resolucionCantidadDocumento)
+    delete copiaDatos.resolucionCantidadDocumento
   }
+  if (!Array.isArray(datos.lineas)) return copiaDatos
+  copiaDatos.lineas = datos.lineas.map((linea) => {
+    if (linea == null || typeof linea !== 'object' || Array.isArray(linea)) return linea
+    if (!Object.hasOwn(linea, 'actualizacionArticuloProveedor')) return linea
+    const actualizacion = linea.actualizacionArticuloProveedor
+    if (
+      linea.tipoLinea !== 'ARTICULO'
+      || actualizacion == null
+      || typeof actualizacion !== 'object'
+      || Array.isArray(actualizacion)
+      || Object.keys(actualizacion).length !== 1
+      || typeof actualizacion.actualizarCodigoProveedor !== 'boolean'
+    ) throw new DocumentoComprasValidationError()
+    const copia = { ...linea }
+    delete copia.actualizacionArticuloProveedor
+    return copia
+  })
+  return copiaDatos
 }
 
 export const validarDocumentoCompras = ({ datos, jsonSchemaVersion }) => {
   const validar = VALIDADORES.get(jsonSchemaVersion)
   if (!validar) throw new DocumentoComprasValidationError()
-  validar(separarActualizacionArticuloProveedor(datos))
+  validar(separarExtensionesOperacionales(datos))
   return datos
 }
 

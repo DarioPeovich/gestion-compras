@@ -122,6 +122,7 @@ const proyectarProveedor = (proveedor) => proveedor == null ? null : ({
   email: proveedor.email,
   telefono: proveedor.telefono,
   direccion: proveedor.direccion,
+  semanticaCantidadDefault: proveedor.semantica_cantidad_default,
 })
 
 const proyectarSugerenciaArticulo = (lineaOriginal, lineaResuelta) => {
@@ -164,6 +165,7 @@ const crearSugerenciasRevision = async (db, datos) => {
           email: true,
           telefono: true,
           direccion: true,
+          semantica_cantidad_default: true,
         },
       })
 

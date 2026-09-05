@@ -7,6 +7,7 @@ import {
 const UUID_VALIDO = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const ORIGENES_SELECCION = new Set(['MAPPING_EXISTENTE', 'FUZZY', 'BUSQUEDA_MANUAL'])
 const CLAVES_PAYLOAD = ['articulosConfirmados', 'datos', 'proveedorConfirmado', 'tipoConfirmado', 'updatedAt']
+const SEMANTICAS_CANTIDAD = new Set(['UNIDADES', 'PACK'])
 const RESOLUCION_NO_APLICA = Object.freeze({
   estado: 'NO_APLICA',
   articuloId: null,
@@ -44,7 +45,14 @@ const validarClavesExactas = (objeto, claves) => {
 }
 
 const validarPayload = (payload) => {
-  if (!validarClavesExactas(payload, CLAVES_PAYLOAD)) errorPayload()
+  const tieneResolucionCantidad = objetoPlano(payload)
+    && Object.hasOwn(payload, 'resolucionCantidadDocumento')
+  if (!validarClavesExactas(
+    payload,
+    tieneResolucionCantidad
+      ? [...CLAVES_PAYLOAD, 'resolucionCantidadDocumento'].sort()
+      : CLAVES_PAYLOAD,
+  )) errorPayload()
   const fechaVersion = new Date(payload.updatedAt)
   if (
     typeof payload.updatedAt !== 'string'
@@ -57,6 +65,16 @@ const validarPayload = (payload) => {
   if (!validarClavesExactas(payload.proveedorConfirmado, ['proveedorId'])) errorPayload()
   if (!enteroPositivo(payload.proveedorConfirmado.proveedorId)) errorPayload()
   if (!Array.isArray(payload.articulosConfirmados)) errorPayload()
+  let resolucionCantidadDocumento = null
+  if (tieneResolucionCantidad) {
+    const resolucion = payload.resolucionCantidadDocumento
+    if (
+      !validarClavesExactas(resolucion, ['guardarComoDefaultProveedor', 'semanticaCantidad'])
+      || !SEMANTICAS_CANTIDAD.has(resolucion.semanticaCantidad)
+      || typeof resolucion.guardarComoDefaultProveedor !== 'boolean'
+    ) errorPayload('La resolución de cantidad del documento no es válida')
+    resolucionCantidadDocumento = { ...resolucion }
+  }
 
   const lineas = new Set()
   const articulosConfirmados = payload.articulosConfirmados.map((confirmacion) => {
@@ -86,7 +104,7 @@ const validarPayload = (payload) => {
       actualizacionArticuloProveedor: { actualizarCodigoProveedor },
     }
   })
-  return { ...payload, articulosConfirmados, fechaVersion }
+  return { ...payload, articulosConfirmados, fechaVersion, resolucionCantidadDocumento }
 }
 
 const validarJson = (datos, jsonSchemaVersion, mensaje, status = 400) => {
@@ -304,6 +322,16 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
         throw new ConfirmacionRevisionDocumentoComprasError('Proveedor no encontrado o inactivo', 409)
       }
 
+      if (entrada.resolucionCantidadDocumento?.guardarComoDefaultProveedor === true) {
+        await tx.compras_proveedores.update({
+          where: { id: proveedor.id },
+          data: {
+            semantica_cantidad_default:
+              entrada.resolucionCantidadDocumento.semanticaCantidad,
+          },
+        })
+      }
+
       await revalidarDuplicado({
         tx,
         datos: entrada.datos,
@@ -383,6 +411,11 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
         },
         proveedorResuelto: { estado: 'RESUELTO', proveedorId },
         lineas: lineasFinales,
+      }
+      if (entrada.resolucionCantidadDocumento != null) {
+        datosFinales.resolucionCantidadDocumento = {
+          semanticaCantidad: entrada.resolucionCantidadDocumento.semanticaCantidad,
+        }
       }
       validarJson(
         datosFinales,

@@ -26,7 +26,8 @@ export const buscarProveedoresEnCache = async (db, texto) => {
       dias_pago,
       email,
       telefono,
-      direccion
+      direccion,
+      semantica_cantidad_default
     FROM compras_proveedores
     WHERE activo = TRUE
       AND (

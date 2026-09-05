@@ -61,6 +61,7 @@ model compras_proveedores {
   updated_at_hfsql                              DateTime?                                       @db.Timestamp(6)
   created_at                                    DateTime                                        @default(now()) @db.Timestamp(6)
   updated_at                                    DateTime                                        @default(now()) @db.Timestamp(6)
+  semantica_cantidad_default                    String?                                         @db.VarChar(10)
   compras_cc_aplicaciones                       compras_cc_aplicaciones[]
   compras_cc_movimientos                        compras_cc_movimientos[]
   compras_comprobantes                          compras_comprobantes[]

@@ -283,6 +283,37 @@ test('despacho versionado conserva v1 y separa contratos', async (t) => {
     }), { name: 'ComprasDocumentoV1ValidationError', code: 'INVALID_STRUCTURED_OUTPUT' })
   })
 
+  await t.test('extensión operacional de cantidad acepta ausencia, UNIDADES y PACK sin modificar el original', () => {
+    assert.equal(validarDocumentoCompras({
+      datos: fixtureV1,
+      jsonSchemaVersion: 'compras_documento_v1',
+    }), fixtureV1)
+    for (const semanticaCantidad of ['UNIDADES', 'PACK']) {
+      const datos = crearV2()
+      datos.resolucionCantidadDocumento = { semanticaCantidad }
+      const original = structuredClone(datos)
+      assert.equal(validarDocumentoCompras({
+        datos,
+        jsonSchemaVersion: COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION,
+      }), datos)
+      assert.deepEqual(datos, original)
+    }
+  })
+
+  await t.test('extensión operacional de cantidad rechaza valor desconocido y claves adicionales', () => {
+    for (const resolucionCantidadDocumento of [
+      { semanticaCantidad: 'BULTOS' },
+      { semanticaCantidad: 'PACK', guardarComoDefaultProveedor: true },
+    ]) {
+      const datos = crearV2()
+      datos.resolucionCantidadDocumento = resolucionCantidadDocumento
+      assert.throws(() => validarDocumentoCompras({
+        datos,
+        jsonSchemaVersion: COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION,
+      }), { name: 'DocumentoComprasValidationError', code: 'INVALID_STRUCTURED_OUTPUT' })
+    }
+  })
+
   await t.test('v1 no valida como v2 y v2 no valida como v1', () => {
     assert.throws(() => validarComprasDocumentoV2(fixtureV1))
     assert.throws(() => validarComprasDocumentoV1(crearV2()))
@@ -292,6 +323,8 @@ test('despacho versionado conserva v1 y separa contratos', async (t) => {
     assert.equal(comprasDocumentoV1Schema.properties.estructuraColumnasEconomicas, undefined)
     assert.equal(comprasDocumentoV1Schema.$defs.lineaExtraida.properties.importeTotalLinea, undefined)
     assert.equal(comprasDocumentoV1Schema.$defs.lineaExtraida.properties.valoresEconomicosObservados, undefined)
+    assert.equal(comprasDocumentoV1Schema.properties.resolucionCantidadDocumento, undefined)
+    assert.equal(comprasDocumentoV2Schema.properties.resolucionCantidadDocumento, undefined)
   })
 })
 

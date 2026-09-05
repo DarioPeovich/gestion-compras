@@ -94,7 +94,7 @@ const crearDb = async ({
   updateCount = 1,
 } = {}) => {
   const datos = await cargarFactura()
-  const llamadas = { codigo: [], descripcion: [], documento: [], duplicado: [] }
+  const llamadas = { codigo: [], descripcion: [], documento: [], duplicado: [], proveedor: [] }
   const db = {
     llamadas,
     compras_documentos: {
@@ -116,6 +116,10 @@ const crearDb = async ({
     },
     compras_proveedores: {
       findFirst: async () => proveedor,
+      update: async (args) => {
+        llamadas.proveedor.push(args)
+        return { ...proveedor, ...args.data }
+      },
     },
     compras_articulos_cache: {
       findMany: async ({ where }) => articulos.filter((item) => (
@@ -199,6 +203,81 @@ test('rechaza payload o JSON corregido inválido sin confiar en resoluciones rec
   const payloadLineas = await crearPayload()
   payloadLineas.datos.lineas.reverse()
   await assert.rejects(confirmar(await crearDb(), payloadLineas), (e) => e.status === 400)
+})
+
+test('resolución de cantidad ausente conserva el comportamiento anterior', async () => {
+  const db = await crearDb()
+  const resultado = await confirmar(db)
+
+  assert.equal('resolucionCantidadDocumento' in resultado.datos, false)
+  assert.equal(db.llamadas.proveedor.length, 0)
+})
+
+test('persiste UNIDADES o PACK en el documento sin actualizar el default si no se autoriza', async () => {
+  for (const semanticaCantidad of ['UNIDADES', 'PACK']) {
+    const payload = await crearPayload({
+      resolucionCantidadDocumento: {
+        semanticaCantidad,
+        guardarComoDefaultProveedor: false,
+      },
+    })
+    const db = await crearDb()
+    const resultado = await confirmar(db, payload)
+
+    assert.deepEqual(resultado.datos.resolucionCantidadDocumento, { semanticaCantidad })
+    assert.deepEqual(
+      db.llamadas.documento[0].data.datos_json.resolucionCantidadDocumento,
+      { semanticaCantidad },
+    )
+    assert.equal(db.llamadas.proveedor.length, 0)
+    assert.equal('guardarComoDefaultProveedor' in resultado.datos.resolucionCantidadDocumento, false)
+  }
+})
+
+test('autorización explícita actualiza el default del proveedor confirmado dentro de la transacción', async () => {
+  for (const semanticaCantidad of ['UNIDADES', 'PACK']) {
+    const payload = await crearPayload({
+      resolucionCantidadDocumento: {
+        semanticaCantidad,
+        guardarComoDefaultProveedor: true,
+      },
+    })
+    const db = await crearDb()
+    const resultado = await confirmar(db, payload)
+
+    assert.deepEqual(db.llamadas.proveedor, [{
+      where: { id: 7 },
+      data: { semantica_cantidad_default: semanticaCantidad },
+    }])
+    assert.deepEqual(resultado.datos.resolucionCantidadDocumento, { semanticaCantidad })
+  }
+})
+
+test('rechaza resolución de cantidad inválida, incompleta o con propiedades extra', async () => {
+  for (const resolucionCantidadDocumento of [
+    { semanticaCantidad: 'BULTOS', guardarComoDefaultProveedor: false },
+    { semanticaCantidad: 'PACK' },
+    { semanticaCantidad: 'PACK', guardarComoDefaultProveedor: false, proveedorId: 99 },
+  ]) {
+    await assert.rejects(
+      confirmar(await crearDb(), await crearPayload({ resolucionCantidadDocumento })),
+      (e) => e.status === 400,
+    )
+  }
+})
+
+test('un conflicto de persistencia aborta la operación que incluye el default del proveedor', async () => {
+  const payload = await crearPayload({
+    resolucionCantidadDocumento: {
+      semanticaCantidad: 'PACK',
+      guardarComoDefaultProveedor: true,
+    },
+  })
+  const db = await crearDb({ updateCount: 0 })
+
+  await assert.rejects(confirmar(db, payload), (e) => e.status === 409)
+  assert.deepEqual(db.llamadas.proveedor[0].where, { id: 7 })
+  assert.equal(db.llamadas.documento.length, 1)
 })
 
 test('valida tipo coherente, proveedor activo y catálogos empresariales', async () => {

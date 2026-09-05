@@ -44,6 +44,7 @@ test('la consulta parametrizada limita resultados y selecciona sólo los campos 
   assert.match(sql, /regexp_replace/)
   assert.match(sql, /LIMIT/)
   assert.match(sql, /hfsql_proveedores_id/)
+  assert.match(sql, /semantica_cantidad_default/)
   assert.doesNotMatch(sql, /contactos/)
   assert.equal(LIMITE_BUSQUEDA_PROVEEDORES, 20)
 })
