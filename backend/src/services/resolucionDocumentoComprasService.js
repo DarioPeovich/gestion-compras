@@ -88,9 +88,11 @@ const buscarArticuloMapeado = async ({ db, proveedorId, linea }) => {
   }
 }
 
-export const resolverDatosDocumentoCompras = async ({ db, datos }) => {
+export const resolverDatosDocumentoCompras = async ({ db, datos, proveedorIdPreferido = null }) => {
   validarDocumentoCompras({ datos, jsonSchemaVersion: datos?.schemaVersion })
-  const proveedorId = await buscarProveedorUnicoPorCuit(db, datos.proveedorExtraido.cuit)
+  const proveedorId = Number.isSafeInteger(proveedorIdPreferido) && proveedorIdPreferido > 0
+    ? proveedorIdPreferido
+    : await buscarProveedorUnicoPorCuit(db, datos.proveedorExtraido.cuit)
   const lineas = []
 
   for (const linea of datos.lineas) {

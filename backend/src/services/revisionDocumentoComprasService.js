@@ -147,15 +147,30 @@ const proyectarSugerenciaArticulo = (lineaOriginal, lineaResuelta) => {
   }
 }
 
+const proveedorIdPersistido = (datos) => {
+  const proveedorId = datos.proveedorResuelto?.proveedorId
+  return datos.proveedorResuelto?.estado === 'RESUELTO'
+    && Number.isSafeInteger(proveedorId)
+    && proveedorId > 0
+    ? proveedorId
+    : null
+}
+
 const crearSugerenciasRevision = async (db, datos) => {
+  const proveedorPersistido = proveedorIdPersistido(datos)
   const [tipo, resolucion] = await Promise.all([
     sugerirTipo(db, datos.tipoDocumento),
-    resolverDatosDocumentoCompras({ db, datos }),
+    resolverDatosDocumentoCompras({
+      db,
+      datos,
+      proveedorIdPreferido: proveedorPersistido,
+    }),
   ])
-  const proveedor = resolucion.proveedorId == null
+  const proveedorId = proveedorPersistido ?? resolucion.proveedorId
+  const proveedor = proveedorId == null
     ? null
     : await db.compras_proveedores.findFirst({
-        where: { id: resolucion.proveedorId, activo: true },
+        where: { id: proveedorId, activo: true },
         select: {
           id: true,
           razon_social: true,
@@ -173,9 +188,17 @@ const crearSugerenciasRevision = async (db, datos) => {
     tipo,
     proveedor: proveedor == null
       ? null
-      : { estado: 'SUGERIDO', origen: 'CUIT_EXACTO', proveedor: proyectarProveedor(proveedor) },
-    lineas: datos.lineas.map((linea, index) =>
-      proyectarSugerenciaArticulo(linea, resolucion.datos.lineas[index])),
+      : {
+          estado: 'SUGERIDO',
+          origen: proveedorPersistido == null ? 'CUIT_EXACTO' : 'RESOLUCION_PERSISTIDA',
+          proveedor: proyectarProveedor(proveedor),
+        },
+    lineas: datos.lineas.map((linea, index) => proyectarSugerenciaArticulo(
+      linea,
+      linea.resolucionArticulo?.estado === 'RESUELTO'
+        ? linea
+        : resolucion.datos.lineas[index],
+    )),
   }
 }
 

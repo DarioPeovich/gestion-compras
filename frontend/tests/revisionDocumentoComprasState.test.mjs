@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 
 import {
@@ -13,6 +14,7 @@ import {
   CONFIRMACION_REVISION_ESTADOS,
   confirmarAsociacion,
   completarCargaMaestroArticuloProveedor,
+  continuarRevisionDocumentoCompras,
   construirPayloadConfirmacion,
   crearEstadoDuplicado,
   crearEstadoActualizacionArticuloProveedor,
@@ -24,14 +26,17 @@ import {
   esMappingAprendido,
   etiquetaTributoObservado,
   establecerActualizacionCodigoProveedor,
+  establecerRecordarSemanticaCantidadLocal,
   incorporarCandidatos,
   iniciarCargaMaestroArticuloProveedor,
   iniciarCambioProveedorLocal,
   liberarConfirmacion,
   permiteActualizarCodigoProveedor,
   reservarConfirmacion,
+  RESOLUCION_CANTIDAD_ORIGENES,
   reiniciarActualizacionArticuloProveedor,
   resolverEstadoDuplicado,
+  seleccionarSemanticaCantidadLocal,
   seleccionarAsociacion,
   TOTALES_DOCUMENTALES,
 } from '../src/components/documentos/revisionDocumentoComprasState.js'
@@ -54,6 +59,70 @@ const sugerencias = {
     { numeroLinea: 3, sugerencia: null },
   ],
 }
+
+test('Review muestra una sola decisión accesible de cantidad junto al proveedor', async () => {
+  const fuente = await readFile(
+    new URL('../src/components/documentos/RevisionDocumentoComprasPage.jsx', import.meta.url),
+    'utf8',
+  )
+  assert.equal(
+    fuente.match(/¿Cómo expresa las cantidades este proveedor\?/g)?.length,
+    1,
+  )
+  assert.match(fuente, /type="radio"/)
+  assert.match(fuente, /\['UNIDADES', 'Unidades'\]/)
+  assert.match(fuente, /\['PACK', 'Pack'\]/)
+  assert.match(fuente, /label="Recordar para este proveedor"/)
+  const cierreProteccionHistorica = fuente.indexOf('</fieldset>', fuente.indexOf('disabled={revisionPersistida}'))
+  assert.ok(cierreProteccionHistorica < fuente.indexOf('¿Cómo expresa las cantidades este proveedor?'))
+  assert.match(fuente, /revisionPersistida && !semanticaCantidadModificada/)
+  assert.doesNotMatch(fuente, /Guardar decisión/)
+  assert.match(fuente, /revisionPersistida\s*\? 'Continuar al ingreso'/)
+})
+
+test('Continuar al ingreso confirma cambios pendientes y navega sólo después del éxito', async () => {
+  const eventos = []
+  const resultado = await continuarRevisionDocumentoCompras({
+    puedeContinuarIngreso: false,
+    confirmarRevision: async () => {
+      eventos.push('confirmar-revision')
+      return true
+    },
+    navegarIngreso: () => eventos.push('navegar-ingreso'),
+  })
+
+  assert.equal(resultado, true)
+  assert.deepEqual(eventos, ['confirmar-revision', 'navegar-ingreso'])
+})
+
+test('Continuar al ingreso navega directamente cuando no hay cambios pendientes', async () => {
+  let confirmaciones = 0
+  let navegaciones = 0
+  const resultado = await continuarRevisionDocumentoCompras({
+    puedeContinuarIngreso: true,
+    confirmarRevision: async () => {
+      confirmaciones += 1
+      return true
+    },
+    navegarIngreso: () => { navegaciones += 1 },
+  })
+
+  assert.equal(resultado, true)
+  assert.equal(confirmaciones, 0)
+  assert.equal(navegaciones, 1)
+})
+
+test('Continuar al ingreso no navega cuando confirmar-revision falla', async () => {
+  let navegaciones = 0
+  const resultado = await continuarRevisionDocumentoCompras({
+    puedeContinuarIngreso: false,
+    confirmarRevision: async () => false,
+    navegarIngreso: () => { navegaciones += 1 },
+  })
+
+  assert.equal(resultado, false)
+  assert.equal(navegaciones, 0)
+})
 
 const datosResueltos = {
   ...datos,
@@ -121,6 +190,128 @@ test('una revisión persistida completa reconstruye progreso sin modificar los d
   assert.deepEqual(datosResueltos, originales)
 })
 
+test('reapertura permite aceptar PACK con o sin default y continuar al ingreso', async () => {
+  const cantidades = ['1', '2', '3', '4', '0.006', '6']
+  const origenes = [
+    'SELECCION_OPERADOR',
+    'BUSQUEDA_APROXIMADA',
+    'CODIGO_PROVEEDOR',
+    'DESCRIPCION_APRENDIDA',
+    'SELECCION_OPERADOR',
+    'BUSQUEDA_APROXIMADA',
+  ]
+  const datosLincoln = {
+    ...structuredClone(datosResueltos),
+    proveedorExtraido: { razonSocial: 'Lincoln Refrescos', cuit: '30523837538' },
+    proveedorResuelto: { estado: 'RESUELTO', proveedorId: 149 },
+    lineas: cantidades.map((cantidad, indice) => ({
+      numeroLinea: indice + 1,
+      tipoLinea: 'ARTICULO',
+      extraido: { descripcion: `Línea ${indice + 1}`, cantidad },
+      resolucionArticulo: {
+        estado: 'RESUELTO',
+        articuloId: 500 + indice,
+        codigoSes: String(500 + indice),
+        descripcionSes: `Artículo ${indice + 1}`,
+        esCombustible: null,
+        origenMatch: origenes[indice],
+      },
+      ...(indice === 4 ? {
+        actualizacionArticuloProveedor: { actualizarCodigoProveedor: true },
+      } : {}),
+    })),
+  }
+  const cantidadesOriginales = datosLincoln.lineas.map((linea) => linea.extraido.cantidad)
+  const sugerenciasLincoln = {
+    ...structuredClone(sugerencias),
+    proveedor: {
+      estado: 'SUGERIDO',
+      origen: 'RESOLUCION_PERSISTIDA',
+      proveedor: {
+        id: 149,
+        razonSocial: 'Lincoln refrescos s.c.c.',
+        cuit: '30538375388',
+        semanticaCantidadDefault: null,
+      },
+    },
+    lineas: datosLincoln.lineas.map((linea) => ({
+      numeroLinea: linea.numeroLinea,
+      sugerencia: {
+        origen: linea.resolucionArticulo.origenMatch,
+        articulo: {
+          articuloId: linea.resolucionArticulo.articuloId,
+          codigoSes: linea.resolucionArticulo.codigoSes,
+          descripcion: linea.resolucionArticulo.descripcionSes,
+        },
+      },
+    })),
+  }
+  const estado = crearEstadoRevision({ datos: datosLincoln, sugerencias: sugerenciasLincoln })
+
+  assert.equal(estado.proveedor.seleccionado.id, 149)
+  assert.equal(estado.proveedor.confirmado, true)
+  assert.equal(estado.proveedor.resolucionPersistidaInconsistente, false)
+  assert.deepEqual(
+    Object.values(estado.lineas).map((linea) => linea.origenSeleccion),
+    ['BUSQUEDA_MANUAL', 'FUZZY', 'MAPPING_EXISTENTE', 'MAPPING_EXISTENTE', 'BUSQUEDA_MANUAL', 'FUZZY'],
+  )
+  assert.equal(Object.values(estado.lineas).every((linea) => linea.confirmado), true)
+  assert.deepEqual(
+    calcularProgresoRevision(estado, crearEstadoDuplicado(DUPLICADO_ESTADOS.SIN_DUPLICADO)),
+    { articulos: 6, confirmados: 6, completa: true },
+  )
+  assert.equal(estado.resolucionCantidadDocumento, null)
+  assert.equal(estado.lineas[5].actualizacionArticuloProveedor.actualizarCodigoProveedor, true)
+  assert.deepEqual(
+    estado.datosDraft.lineas.map((linea) => linea.extraido.cantidad),
+    cantidadesOriginales,
+  )
+
+  const conPack = seleccionarSemanticaCantidadLocal(estado, 'PACK')
+  const payload = construirPayloadConfirmacion({
+    documento: { updatedAt: '2026-09-05T03:32:54.570Z' },
+    estado: conPack,
+    duplicado: crearEstadoDuplicado(DUPLICADO_ESTADOS.SIN_DUPLICADO),
+  })
+  assert.deepEqual(payload.resolucionCantidadDocumento, {
+    semanticaCantidad: 'PACK',
+    guardarComoDefaultProveedor: false,
+  })
+  assert.equal(payload.proveedorConfirmado.proveedorId, 149)
+  assert.equal(payload.articulosConfirmados.length, 6)
+  assert.equal(
+    payload.articulosConfirmados[4].actualizacionArticuloProveedor.actualizarCodigoProveedor,
+    true,
+  )
+  assert.deepEqual(
+    payload.datos.lineas.map((linea) => linea.extraido.cantidad),
+    cantidadesOriginales,
+  )
+
+  for (const recordar of [false, true]) {
+    const estadoAceptado = establecerRecordarSemanticaCantidadLocal(conPack, recordar)
+    let payloadEnviado = null
+    let navego = false
+    await continuarRevisionDocumentoCompras({
+      puedeContinuarIngreso: false,
+      confirmarRevision: async () => {
+        payloadEnviado = construirPayloadConfirmacion({
+          documento: { updatedAt: '2026-09-05T03:32:54.570Z' },
+          estado: estadoAceptado,
+          duplicado: crearEstadoDuplicado(DUPLICADO_ESTADOS.SIN_DUPLICADO),
+        })
+        return true
+      },
+      navegarIngreso: () => { navego = true },
+    })
+    assert.deepEqual(payloadEnviado.resolucionCantidadDocumento, {
+      semanticaCantidad: 'PACK',
+      guardarComoDefaultProveedor: recordar,
+    })
+    assert.equal(navego, true)
+  }
+})
+
 test('reconstruye la decisión persistida y usa false para documentos anteriores', () => {
   const persistidos = structuredClone(datosResueltos)
   persistidos.lineas[0].actualizacionArticuloProveedor = {
@@ -154,13 +345,108 @@ test('reconstruye la semántica de cantidad persistida sin aplicar el default de
   assert.deepEqual(reabierta.resolucionCantidadDocumento, {
     semanticaCantidad: 'PACK',
     guardarComoDefaultProveedor: false,
+    origen: RESOLUCION_CANTIDAD_ORIGENES.DOCUMENTO_PERSISTIDO,
   })
-  assert.equal(anterior.resolucionCantidadDocumento, null)
+  assert.deepEqual(anterior.resolucionCantidadDocumento, {
+    semanticaCantidad: 'UNIDADES',
+    guardarComoDefaultProveedor: false,
+    origen: RESOLUCION_CANTIDAD_ORIGENES.DEFAULT_PROVEEDOR,
+  })
   assert.equal(reabierta.proveedor.seleccionado.semanticaCantidadDefault, 'UNIDADES')
   assert.equal(
     reabierta.lineas[1].actualizacionArticuloProveedor.actualizarCodigoProveedor,
     true,
   )
+})
+
+test('inicializa cantidad sin decisión, desde default PACK o desde default UNIDADES', () => {
+  const sinDefault = crearEstadoRevision({ datos: datosResueltos, sugerencias })
+  assert.equal(sinDefault.resolucionCantidadDocumento, null)
+
+  for (const semanticaCantidad of ['PACK', 'UNIDADES']) {
+    const sugerenciasConDefault = structuredClone(sugerencias)
+    sugerenciasConDefault.proveedor.proveedor.semanticaCantidadDefault = semanticaCantidad
+    const estado = crearEstadoRevision({ datos: datosResueltos, sugerencias: sugerenciasConDefault })
+    assert.deepEqual(estado.resolucionCantidadDocumento, {
+      semanticaCantidad,
+      guardarComoDefaultProveedor: false,
+      origen: RESOLUCION_CANTIDAD_ORIGENES.DEFAULT_PROVEEDOR,
+    })
+  }
+})
+
+test('la decisión histórica prevalece sobre un default contrario y recordar inicia false', () => {
+  for (const [documentoSemantica, proveedorDefault] of [
+    ['PACK', 'UNIDADES'],
+    ['UNIDADES', 'PACK'],
+  ]) {
+    const documento = structuredClone(datosResueltos)
+    documento.resolucionCantidadDocumento = { semanticaCantidad: documentoSemantica }
+    const sugerenciasConDefault = structuredClone(sugerencias)
+    sugerenciasConDefault.proveedor.proveedor.semanticaCantidadDefault = proveedorDefault
+    const estado = crearEstadoRevision({ datos: documento, sugerencias: sugerenciasConDefault })
+
+    assert.equal(estado.resolucionCantidadDocumento.semanticaCantidad, documentoSemantica)
+    assert.equal(estado.resolucionCantidadDocumento.guardarComoDefaultProveedor, false)
+    assert.equal(
+      estado.resolucionCantidadDocumento.origen,
+      RESOLUCION_CANTIDAD_ORIGENES.DOCUMENTO_PERSISTIDO,
+    )
+  }
+})
+
+test('seleccionar semántica sólo cambia la decisión documental y recordar requiere acción explícita', () => {
+  const original = structuredClone(datosResueltos)
+  const base = crearEstadoRevision({
+    datos: datosResueltos,
+    sugerencias: {
+      ...sugerencias,
+      proveedor: {
+        ...sugerencias.proveedor,
+        proveedor: { ...sugerencias.proveedor.proveedor, semanticaCantidadDefault: 'PACK' },
+      },
+    },
+  })
+  const unidades = seleccionarSemanticaCantidadLocal(base, 'UNIDADES')
+  const recordar = establecerRecordarSemanticaCantidadLocal(unidades, true)
+
+  assert.deepEqual(unidades.resolucionCantidadDocumento, {
+    semanticaCantidad: 'UNIDADES',
+    guardarComoDefaultProveedor: false,
+    origen: RESOLUCION_CANTIDAD_ORIGENES.OPERADOR,
+  })
+  assert.equal(recordar.resolucionCantidadDocumento.guardarComoDefaultProveedor, true)
+  assert.equal(base.proveedor.seleccionado.semanticaCantidadDefault, 'PACK')
+  assert.deepEqual(datosResueltos, original)
+})
+
+test('cambiar proveedor actualiza sólo defaults implícitos y conserva decisiones explícitas', () => {
+  const conDefault = crearEstadoRevision({
+    datos: datosResueltos,
+    sugerencias: {
+      ...sugerencias,
+      proveedor: {
+        ...sugerencias.proveedor,
+        proveedor: { ...sugerencias.proveedor.proveedor, semanticaCantidadDefault: 'PACK' },
+      },
+    },
+  })
+  const nuevoProveedor = { id: 21, razonSocial: 'Otro', semanticaCantidadDefault: 'UNIDADES' }
+  const actualizado = cambiarProveedorLocal(conDefault, nuevoProveedor)
+  assert.equal(actualizado.resolucionCantidadDocumento.semanticaCantidad, 'UNIDADES')
+  assert.equal(
+    actualizado.resolucionCantidadDocumento.origen,
+    RESOLUCION_CANTIDAD_ORIGENES.DEFAULT_PROVEEDOR,
+  )
+
+  const explicita = establecerRecordarSemanticaCantidadLocal(
+    seleccionarSemanticaCantidadLocal(conDefault, 'PACK'),
+    true,
+  )
+  const preservada = cambiarProveedorLocal(explicita, nuevoProveedor)
+  assert.equal(preservada.resolucionCantidadDocumento.semanticaCantidad, 'PACK')
+  assert.equal(preservada.resolucionCantidadDocumento.origen, RESOLUCION_CANTIDAD_ORIGENES.OPERADOR)
+  assert.equal(preservada.resolucionCantidadDocumento.guardarComoDefaultProveedor, false)
 })
 
 test('Cambiar reabre tipo y proveedor persistidos sin alterar datos_json', () => {

@@ -9,6 +9,7 @@ import SESBadge from '../ui/feedback/SESBadge.jsx'
 import SESConfirmDialog from '../ui/feedback/SESConfirmDialog.jsx'
 import useSESToast from '../ui/feedback/useSESToast.js'
 import SESField from '../ui/forms/SESField.jsx'
+import SESCheckbox from '../ui/forms/SESCheckbox.jsx'
 import SESFormRow from '../ui/forms/SESFormRow.jsx'
 import SESInput from '../ui/forms/SESInput.jsx'
 import SESSelect from '../ui/forms/SESSelect.jsx'
@@ -33,6 +34,7 @@ import {
   CONFIRMACION_REVISION_ESTADOS,
   confirmarAsociacion,
   completarCargaMaestroArticuloProveedor,
+  continuarRevisionDocumentoCompras,
   construirPayloadConfirmacion,
   crearEstadoDuplicado,
   crearEstadoRevision,
@@ -51,7 +53,9 @@ import {
   resolverEstadoDuplicado,
   reservarConfirmacion,
   reiniciarActualizacionArticuloProveedor,
+  seleccionarSemanticaCantidadLocal,
   seleccionarAsociacion,
+  establecerRecordarSemanticaCantidadLocal,
   TOTALES_DOCUMENTALES,
 } from './revisionDocumentoComprasState.js'
 import {
@@ -170,6 +174,7 @@ export default function RevisionDocumentoComprasPage() {
     mensaje: '',
   })
   const [revisionPersistida, setRevisionPersistida] = useState(false)
+  const [semanticaCantidadModificada, setSemanticaCantidadModificada] = useState(false)
 
   const cargarRevision = useCallback(async () => {
     setCargando(true)
@@ -188,6 +193,7 @@ export default function RevisionDocumentoComprasPage() {
         mensaje: '',
       })
       setRevisionPersistida(revisionDocumentalPersistida(resultado))
+      setSemanticaCantidadModificada(false)
     } catch (error) {
       setErrorCarga(error?.message || 'No se pudo cargar la revisión del documento.')
     } finally {
@@ -536,7 +542,10 @@ export default function RevisionDocumentoComprasPage() {
   }
 
   const confirmarRevisionActual = async () => {
-    if (revisionPersistida || !reservarConfirmacion(confirmacionEnCursoRef)) return
+    if (
+      (revisionPersistida && !semanticaCantidadModificada)
+      || !reservarConfirmacion(confirmacionEnCursoRef)
+    ) return false
 
     let payload
     try {
@@ -547,7 +556,7 @@ export default function RevisionDocumentoComprasPage() {
         estado: CONFIRMACION_REVISION_ESTADOS.ERROR,
         mensaje: error.message,
       })
-      return
+      return false
     }
 
     setConfirmacionRevision({
@@ -560,28 +569,31 @@ export default function RevisionDocumentoComprasPage() {
       setEstado((actual) => ({ ...actual, datosDraft: resultado.datos }))
       setDirty(false)
       setRevisionPersistida(true)
+      setSemanticaCantidadModificada(false)
       setConfirmacionRevision({
         estado: CONFIRMACION_REVISION_ESTADOS.PERSISTIDA,
         mensaje: '',
       })
       showToast({ type: 'success', message: 'Revisión confirmada correctamente.' })
+      return true
     } catch (error) {
       const clasificado = clasificarErrorConfirmacion(error)
       setConfirmacionRevision(clasificado)
       if (clasificado.estado === CONFIRMACION_REVISION_ESTADOS.DUPLICADO) {
         setDuplicado(crearEstadoDuplicado(DUPLICADO_ESTADOS.DUPLICADO))
       }
+      return false
     } finally {
       liberarConfirmacion(confirmacionEnCursoRef)
     }
   }
 
   const continuar = () => {
-    if (puedeContinuarIngreso) {
-      navigate(rutaIngresoDocumentoCompras(documentoId))
-      return
-    }
-    void confirmarRevisionActual()
+    void continuarRevisionDocumentoCompras({
+      puedeContinuarIngreso,
+      confirmarRevision: confirmarRevisionActual,
+      navegarIngreso: () => navigate(rutaIngresoDocumentoCompras(documentoId)),
+    })
   }
 
   if (cargando) return <p className="py-16 text-center text-sm text-slate-600">Cargando revisión…</p>
@@ -629,8 +641,8 @@ export default function RevisionDocumentoComprasPage() {
         </div>
       </SESSection>
 
-      <fieldset disabled={revisionPersistida} className="contents">
       <SESSection variant="executive" title="Identificación" subtitle="Confirmá tipo y proveedor antes de validar el comprobante">
+        <fieldset disabled={revisionPersistida} className="contents">
         <div className="grid gap-4 lg:grid-cols-2">
           <div className="rounded-lg border border-slate-100 bg-slate-50/30 p-3">
             <div className="flex items-start justify-between gap-3">
@@ -761,7 +773,50 @@ export default function RevisionDocumentoComprasPage() {
             </SESFormRow>
           </div>
         )}
+        </fieldset>
 
+        <fieldset className="mt-3 rounded-lg border border-slate-200 bg-white px-4 py-3">
+          <legend className="px-1 text-sm font-semibold text-slate-800">
+            ¿Cómo expresa las cantidades este proveedor?
+          </legend>
+          <div className="mt-1 flex flex-wrap items-center gap-x-6 gap-y-3">
+            {[
+              ['UNIDADES', 'Unidades'],
+              ['PACK', 'Pack'],
+            ].map(([valor, etiqueta]) => (
+              <label key={valor} className="inline-flex cursor-pointer items-center gap-2 text-sm text-slate-700">
+                <input
+                  type="radio"
+                  name="semantica-cantidad-documento"
+                  value={valor}
+                  checked={estado.resolucionCantidadDocumento?.semanticaCantidad === valor}
+                  onChange={() => {
+                    setEstado((actual) => seleccionarSemanticaCantidadLocal(actual, valor))
+                    setSemanticaCantidadModificada(true)
+                    setDirty(true)
+                  }}
+                  className="h-4 w-4 border-slate-300 text-blue-600 focus:ring-2 focus:ring-blue-100"
+                />
+                {etiqueta}
+              </label>
+            ))}
+            <SESCheckbox
+              label="Recordar para este proveedor"
+              checked={
+                estado.resolucionCantidadDocumento?.guardarComoDefaultProveedor === true
+              }
+              disabled={estado.resolucionCantidadDocumento == null}
+              onChange={(event) => {
+                const recordar = event.target.checked
+                setEstado((actual) => establecerRecordarSemanticaCantidadLocal(actual, recordar))
+                setSemanticaCantidadModificada(true)
+                setDirty(true)
+              }}
+            />
+          </div>
+        </fieldset>
+
+        <fieldset disabled={revisionPersistida} className="contents">
         <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg bg-slate-50 px-3 py-2 text-sm">
           <span className="font-medium text-slate-700">Duplicado:</span>
           {duplicado.estado === DUPLICADO_ESTADOS.SIN_DATOS && <span className="text-slate-500">Confirmá tipo, proveedor, PV y número.</span>}
@@ -781,7 +836,10 @@ export default function RevisionDocumentoComprasPage() {
             </>
           )}
         </div>
+        </fieldset>
       </SESSection>
+
+      <fieldset disabled={revisionPersistida} className="contents">
 
       {confirmacionRevision.estado !== CONFIRMACION_REVISION_ESTADOS.INACTIVA
         && confirmacionRevision.estado !== CONFIRMACION_REVISION_ESTADOS.GUARDANDO
@@ -1155,7 +1213,7 @@ export default function RevisionDocumentoComprasPage() {
               disabled={
                 !progreso.completa
                 || confirmacionRevision.estado === CONFIRMACION_REVISION_ESTADOS.GUARDANDO
-                || (revisionPersistida && !puedeContinuarIngreso)
+                || (revisionPersistida && !puedeContinuarIngreso && !semanticaCantidadModificada)
               }
               onClick={continuar}
             >

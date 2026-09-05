@@ -23,6 +23,65 @@ export const crearEstadoActualizacionArticuloProveedor = () => ({
   actualizarCodigoProveedor: false,
 })
 
+export const RESOLUCION_CANTIDAD_ORIGENES = Object.freeze({
+  DOCUMENTO_PERSISTIDO: 'DOCUMENTO_PERSISTIDO',
+  DEFAULT_PROVEEDOR: 'DEFAULT_PROVEEDOR',
+  OPERADOR: 'OPERADOR',
+})
+
+const semanticaCantidadValida = (valor) => ['UNIDADES', 'PACK'].includes(valor)
+
+const crearResolucionCantidadInicial = (datos, proveedor) => {
+  const persistida = datos.resolucionCantidadDocumento?.semanticaCantidad
+  if (semanticaCantidadValida(persistida)) {
+    return {
+      semanticaCantidad: persistida,
+      guardarComoDefaultProveedor: false,
+      origen: RESOLUCION_CANTIDAD_ORIGENES.DOCUMENTO_PERSISTIDO,
+    }
+  }
+  const proveedorDefault = proveedor?.semanticaCantidadDefault
+  return semanticaCantidadValida(proveedorDefault)
+    ? {
+        semanticaCantidad: proveedorDefault,
+        guardarComoDefaultProveedor: false,
+        origen: RESOLUCION_CANTIDAD_ORIGENES.DEFAULT_PROVEEDOR,
+      }
+    : null
+}
+
+export const seleccionarSemanticaCantidadLocal = (estado, semanticaCantidad) => ({
+  ...estado,
+  resolucionCantidadDocumento: {
+    semanticaCantidad,
+    guardarComoDefaultProveedor: false,
+    origen: RESOLUCION_CANTIDAD_ORIGENES.OPERADOR,
+  },
+})
+
+export const establecerRecordarSemanticaCantidadLocal = (estado, recordar) => ({
+  ...estado,
+  resolucionCantidadDocumento: estado.resolucionCantidadDocumento == null
+    ? null
+    : {
+        ...estado.resolucionCantidadDocumento,
+        guardarComoDefaultProveedor: recordar === true,
+      },
+})
+
+export const continuarRevisionDocumentoCompras = async ({
+  puedeContinuarIngreso,
+  confirmarRevision,
+  navegarIngreso,
+}) => {
+  if (!puedeContinuarIngreso) {
+    const confirmada = await confirmarRevision()
+    if (!confirmada) return false
+  }
+  navegarIngreso()
+  return true
+}
+
 export const reiniciarActualizacionArticuloProveedor = (estadoLinea) => ({
   ...estadoLinea,
   actualizacionArticuloProveedor: crearEstadoActualizacionArticuloProveedor(),
@@ -182,6 +241,13 @@ export const esMappingAprendido = (sugerencia) => (
   ORIGENES_MAPPING_APRENDIDO.has(sugerencia?.origen)
 )
 
+const origenSeleccionPersistido = (origenMatch) => ({
+  CODIGO_PROVEEDOR: 'MAPPING_EXISTENTE',
+  DESCRIPCION_APRENDIDA: 'MAPPING_EXISTENTE',
+  BUSQUEDA_APROXIMADA: 'FUZZY',
+  SELECCION_OPERADOR: 'BUSQUEDA_MANUAL',
+}[origenMatch] ?? null)
+
 export const crearEstadoRevision = ({ datos, sugerencias }) => {
   const tipoSugerido = sugerencias.tipo?.tipo ?? null
   const proveedorSugerido = sugerencias.proveedor?.proveedor ?? null
@@ -196,12 +262,7 @@ export const crearEstadoRevision = ({ datos, sugerencias }) => {
 
   return {
     datosDraft: structuredClone(datos),
-    resolucionCantidadDocumento: datos.resolucionCantidadDocumento == null
-      ? null
-      : {
-          semanticaCantidad: datos.resolucionCantidadDocumento.semanticaCantidad,
-          guardarComoDefaultProveedor: false,
-        },
+    resolucionCantidadDocumento: crearResolucionCantidadInicial(datos, proveedorSugerido),
     tipo: {
       sugerencia: sugerencias.tipo ?? null,
       seleccionado: tipoSugerido,
@@ -218,15 +279,32 @@ export const crearEstadoRevision = ({ datos, sugerencias }) => {
     const sugerencia = sugerencias.lineas?.find(
       (item) => item.numeroLinea === linea.numeroLinea,
     )?.sugerencia ?? null
+    const resolucionPersistida = linea.tipoLinea === 'ARTICULO'
+      && linea.resolucionArticulo?.estado === 'RESUELTO'
+      && Number.isSafeInteger(linea.resolucionArticulo.articuloId)
+      && linea.resolucionArticulo.articuloId > 0
+    const seleccionPersistida = resolucionPersistida
+      ? {
+          articuloId: linea.resolucionArticulo.articuloId,
+          codigoSes: linea.resolucionArticulo.codigoSes,
+          descripcion: linea.resolucionArticulo.descripcionSes,
+        }
+      : null
+    const origenPersistido = resolucionPersistida
+      ? origenSeleccionPersistido(linea.resolucionArticulo.origenMatch)
+      : null
     const mappingAprendido = esMappingAprendido(sugerencia)
     return [linea.numeroLinea, {
       tipoLinea: linea.tipoLinea,
       sugerencia,
       candidatos: [],
-      seleccionado: sugerencia?.articulo ?? null,
-      confirmado: linea.tipoLinea === 'CONCEPTO' || mappingAprendido,
-      mappingAprendido,
-      origenSeleccion: mappingAprendido ? 'MAPPING_EXISTENTE' : null,
+      seleccionado: seleccionPersistida ?? sugerencia?.articulo ?? null,
+      confirmado: linea.tipoLinea === 'CONCEPTO' || (resolucionPersistida && origenPersistido != null)
+        || mappingAprendido,
+      mappingAprendido: resolucionPersistida
+        ? origenPersistido === 'MAPPING_EXISTENTE'
+        : mappingAprendido,
+      origenSeleccion: origenPersistido ?? (mappingAprendido ? 'MAPPING_EXISTENTE' : null),
       reemplazoMappingAceptado: false,
       cargando: false,
       solicitado: false,
@@ -284,34 +362,47 @@ export const incorporarCandidatos = (estadoLinea, candidatos) => ({
   candidatos: candidatos.slice(0, 5),
 })
 
-export const cambiarProveedorLocal = (estado, proveedor) => ({
-  ...estado,
-  proveedor: {
-    sugerencia: null,
-    seleccionado: proveedor,
-    confirmado: false,
-  },
-  lineas: Object.fromEntries(Object.entries(estado.lineas).map(([numero, linea]) => [
-    numero,
-    {
-      ...linea,
+export const cambiarProveedorLocal = (estado, proveedor) => {
+  const origenCantidad = estado.resolucionCantidadDocumento?.origen
+  const conservarCantidad = [
+    RESOLUCION_CANTIDAD_ORIGENES.DOCUMENTO_PERSISTIDO,
+    RESOLUCION_CANTIDAD_ORIGENES.OPERADOR,
+  ].includes(origenCantidad)
+  return {
+    ...estado,
+    resolucionCantidadDocumento: conservarCantidad
+      ? {
+          ...estado.resolucionCantidadDocumento,
+          guardarComoDefaultProveedor: false,
+        }
+      : crearResolucionCantidadInicial({}, proveedor),
+    proveedor: {
       sugerencia: null,
-      candidatos: [],
-      seleccionado: null,
-      confirmado: linea.tipoLinea === 'CONCEPTO',
-      mappingAprendido: false,
-      origenSeleccion: null,
-      reemplazoMappingAceptado: false,
-      cargando: false,
-      solicitado: false,
-      requestKey: null,
-      error: '',
-      mostrarAlternativas: false,
-      maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor(),
-      actualizacionArticuloProveedor: crearEstadoActualizacionArticuloProveedor(),
+      seleccionado: proveedor,
+      confirmado: false,
     },
-  ])),
-})
+    lineas: Object.fromEntries(Object.entries(estado.lineas).map(([numero, linea]) => [
+      numero,
+      {
+        ...linea,
+        sugerencia: null,
+        candidatos: [],
+        seleccionado: null,
+        confirmado: linea.tipoLinea === 'CONCEPTO',
+        mappingAprendido: false,
+        origenSeleccion: null,
+        reemplazoMappingAceptado: false,
+        cargando: false,
+        solicitado: false,
+        requestKey: null,
+        error: '',
+        mostrarAlternativas: false,
+        maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor(),
+        actualizacionArticuloProveedor: crearEstadoActualizacionArticuloProveedor(),
+      },
+    ])),
+  }
+}
 
 export const cambiarArticuloLocal = (estadoLinea) => ({
   ...estadoLinea,

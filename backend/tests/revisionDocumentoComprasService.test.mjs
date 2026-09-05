@@ -170,6 +170,53 @@ test('revision transporta literalmente el default de cantidad del proveedor', as
   }
 })
 
+test('reapertura prioriza proveedor y artículos persistidos sobre una nueva resolución OCR', async () => {
+  const datos = await cargarFactura()
+  datos.proveedorExtraido.cuit = '30523837538'
+  datos.proveedorResuelto = { estado: 'RESUELTO', proveedorId: 7 }
+  datos.lineas[0].resolucionArticulo = {
+    estado: 'RESUELTO',
+    articuloId: 526,
+    codigoSes: '526',
+    descripcionSes: 'Artículo persistido manual',
+    esCombustible: null,
+    origenMatch: 'SELECCION_OPERADOR',
+  }
+  datos.lineas[1].resolucionArticulo = {
+    estado: 'RESUELTO',
+    articuloId: 527,
+    codigoSes: '527',
+    descripcionSes: 'Artículo persistido fuzzy',
+    esCombustible: null,
+    origenMatch: 'BUSQUEDA_APROXIMADA',
+  }
+  const original = structuredClone(datos)
+  const db = await crearDb({ datos, proveedoresPorCuit: [{ id: 99 }] })
+  const resultado = await crearRevisionDocumentoComprasService()
+    .obtenerRevision({ db, id: DOCUMENTO_ID })
+
+  assert.equal(resultado.sugerencias.proveedor.origen, 'RESOLUCION_PERSISTIDA')
+  assert.equal(resultado.sugerencias.proveedor.proveedor.id, 7)
+  assert.equal(db.llamadas.queryRaw, 0)
+  assert.equal(resultado.sugerencias.lineas[0].sugerencia.articulo.articuloId, 526)
+  assert.equal(resultado.sugerencias.lineas[0].sugerencia.origen, 'SELECCION_OPERADOR')
+  assert.equal(resultado.sugerencias.lineas[1].sugerencia.articulo.articuloId, 527)
+  assert.equal(resultado.sugerencias.lineas[1].sugerencia.origen, 'BUSQUEDA_APROXIMADA')
+  assert.deepEqual(resultado.datos, original)
+})
+
+test('proveedor persistido inexistente queda inconsistente y no cae al encontrado por CUIT', async () => {
+  const datos = await cargarFactura()
+  datos.proveedorResuelto = { estado: 'RESUELTO', proveedorId: 99 }
+  const db = await crearDb({ datos, proveedor: null, proveedoresPorCuit: [{ id: 7 }] })
+  const resultado = await crearRevisionDocumentoComprasService()
+    .obtenerRevision({ db, id: DOCUMENTO_ID })
+
+  assert.equal(resultado.sugerencias.proveedor, null)
+  assert.equal(db.llamadas.queryRaw, 0)
+  assert.deepEqual(resultado.datos.proveedorResuelto, { estado: 'RESUELTO', proveedorId: 99 })
+})
+
 test('revision acepta contrato v2 y conserva su evidencia económica', async () => {
   const datos = convertirFacturaV2(await cargarFactura())
   const db = await crearDb({
