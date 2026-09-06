@@ -19,6 +19,29 @@ const crearResponseJson = () => ({
   json(body) { this.body = body; return this },
 })
 
+test('controller Evaluator delega el cálculo puro y devuelve la resolución sin mapear', async () => {
+  const entrada = {
+    semanticaCantidad: 'PACK', cantidadDocumental: '3',
+    packVenta: '4', packCompra: '24', relacionProveedorDisponible: true,
+  }
+  const resolucionCantidad = {
+    estado: 'PROPUESTA', cantidadSesPropuesta: '18.000000',
+    cantidadSesConfirmada: null, origen: 'EVALUADOR', motivo: null,
+  }
+  let recibida
+  const controller = crearDocumentosComprasController({
+    evaluadorCantidadService: {
+      evaluarCantidad: (valor) => { recibida = valor; return resolucionCantidad },
+    },
+  })
+  const res = crearResponseJson()
+
+  await controller.evaluarCantidad({ body: entrada }, res, assert.fail)
+
+  assert.strictEqual(recibida, entrada)
+  assert.deepEqual(res.body, { ok: true, resolucionCantidad })
+})
+
 test('controller alta usa auth/contexto, devuelve 201 y limpia temporal', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'ses-controller-upload-'))
   const filePath = path.join(root, 'upload.tmp')

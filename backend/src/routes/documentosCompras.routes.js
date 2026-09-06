@@ -5,6 +5,7 @@ import {
   crear,
   crearDesdeCapturaMovil,
   confirmarRevision,
+  evaluarCantidad,
   eliminar,
   extraer,
   listar,
@@ -24,6 +25,7 @@ router.use(autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa)
 router.post('/', procesarUploadDocumento, crear)
 router.post('/captura-movil', procesarUploadCapturaMovil, crearDesdeCapturaMovil)
 router.get('/', listar)
+router.post('/evaluar-cantidad', evaluarCantidad)
 router.get('/:id/pdf', abrirPdf)
 router.post('/:id/extraer', extraer)
 router.get('/:id/revision', obtenerRevision)

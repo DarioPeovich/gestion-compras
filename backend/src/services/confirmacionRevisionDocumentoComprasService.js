@@ -3,6 +3,7 @@ import {
   normalizarCodigoProveedor,
   normalizarDescripcionProveedor,
 } from '../utils/normalizacionArticulosProveedor.js'
+import { decimalAString6, decimalDesde } from '../utils/decimalCompras.js'
 
 const UUID_VALIDO = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const ORIGENES_SELECCION = new Set(['MAPPING_EXISTENTE', 'FUZZY', 'BUSQUEDA_MANUAL'])
@@ -30,6 +31,40 @@ const errorPayload = (mensaje = 'La confirmación de revisión no es válida') =
 }
 
 const enteroPositivo = (valor) => Number.isSafeInteger(valor) && valor > 0
+
+const normalizarCantidadSes = (valor) => {
+  try {
+    const decimal = decimalDesde(valor, 'cantidadSesConfirmada')
+    if (!decimal.greaterThan(0) || decimal.decimalPlaces() > 6 || !decimal.abs().lessThan('100000000')) {
+      errorPayload('La Cantidad SES debe ser positiva y representable')
+    }
+    return decimalAString6(decimal)
+  } catch (error) {
+    if (error instanceof ConfirmacionRevisionDocumentoComprasError) throw error
+    errorPayload('La Cantidad SES debe ser un decimal válido')
+  }
+}
+
+const validarResolucionCantidadLinea = (resolucion) => {
+  if (!validarClavesExactas(resolucion, [
+    'cantidadSesConfirmada',
+    'cantidadSesPropuesta',
+    'estado',
+    'motivo',
+    'origen',
+  ]) || resolucion.estado !== 'CONFIRMADA' || !['EVALUADOR', 'OPERADOR'].includes(resolucion.origen)) {
+    errorPayload('La resolución de Cantidad SES no es válida')
+  }
+  const confirmada = normalizarCantidadSes(resolucion.cantidadSesConfirmada)
+  const propuesta = resolucion.cantidadSesPropuesta == null
+    ? null
+    : normalizarCantidadSes(resolucion.cantidadSesPropuesta)
+  if (resolucion.origen === 'EVALUADOR' && propuesta !== confirmada) {
+    errorPayload('La Cantidad SES automática no coincide con su propuesta')
+  }
+  if (resolucion.motivo !== null) errorPayload('Una Cantidad SES confirmada no puede ser ambigua')
+  return { ...resolucion, cantidadSesPropuesta: propuesta, cantidadSesConfirmada: confirmada }
+}
 
 const validarIdDocumento = (id) => {
   if (typeof id !== 'string' || !UUID_VALIDO.test(id)) errorPayload('El ID de Documento no es válido')
@@ -79,7 +114,7 @@ const validarPayload = (payload) => {
   const lineas = new Set()
   const articulosConfirmados = payload.articulosConfirmados.map((confirmacion) => {
     if (!objetoPlano(confirmacion)) errorPayload()
-    const clavesBase = ['articuloId', 'numeroLinea', 'origenSeleccion', 'reemplazoMappingAceptado']
+    const clavesBase = ['articuloId', 'numeroLinea', 'origenSeleccion', 'reemplazoMappingAceptado', 'resolucionCantidad']
     const tieneActualizacion = Object.hasOwn(confirmacion, 'actualizacionArticuloProveedor')
     if (!validarClavesExactas(confirmacion, tieneActualizacion
       ? ['actualizacionArticuloProveedor', ...clavesBase]
@@ -102,6 +137,7 @@ const validarPayload = (payload) => {
     return {
       ...confirmacion,
       actualizacionArticuloProveedor: { actualizarCodigoProveedor },
+      resolucionCantidad: validarResolucionCantidadLinea(confirmacion.resolucionCantidad),
     }
   })
   return { ...payload, articulosConfirmados, fechaVersion, resolucionCantidadDocumento }
@@ -399,6 +435,7 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
             actualizarCodigoProveedor:
               confirmacion.actualizacionArticuloProveedor.actualizarCodigoProveedor,
           },
+          resolucionCantidad: confirmacion.resolucionCantidad,
         })
       }
 

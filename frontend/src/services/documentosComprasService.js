@@ -130,6 +130,22 @@ export const confirmarRevision = async (documentoId, payload) => {
   }
 }
 
+export const evaluarCantidadDocumento = async (entrada) => {
+  const response = await apiClient('/documentos-compras/evaluar-cantidad', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(entrada),
+  })
+  const data = await leerJson(response, 'No se pudo evaluar la cantidad SES.')
+  if (!data.resolucionCantidad || typeof data.resolucionCantidad !== 'object') {
+    throw new DocumentosComprasServiceError(
+      'La respuesta de evaluación de cantidad no es válida.',
+      response.status,
+    )
+  }
+  return data.resolucionCantidad
+}
+
 export const verificarDuplicadoDocumento = async ({
   proveedorId,
   puntoVenta,

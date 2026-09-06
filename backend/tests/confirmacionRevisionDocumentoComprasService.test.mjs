@@ -50,12 +50,20 @@ const crearPayload = async (cambios = {}) => ({
       articuloId: 101,
       origenSeleccion: 'FUZZY',
       reemplazoMappingAceptado: false,
+      resolucionCantidad: {
+        estado: 'CONFIRMADA', cantidadSesPropuesta: '1.000000',
+        cantidadSesConfirmada: '1.000000', origen: 'EVALUADOR', motivo: null,
+      },
     },
     {
       numeroLinea: 2,
       articuloId: 202,
       origenSeleccion: 'BUSQUEDA_MANUAL',
       reemplazoMappingAceptado: false,
+      resolucionCantidad: {
+        estado: 'CONFIRMADA', cantidadSesPropuesta: null,
+        cantidadSesConfirmada: '1.000000', origen: 'OPERADOR', motivo: null,
+      },
     },
   ],
   ...cambios,
@@ -162,6 +170,32 @@ const confirmar = async (db, payload = null, id = DOCUMENTO_ID) => (
       payload: payload ?? await crearPayload(),
     })
 )
+
+test('persiste una corrección sólo de Cantidad SES sobre revisión confirmada manteniendo semántica', async () => {
+  const inicial = await crearPayload({ resolucionCantidadDocumento: {
+    semanticaCantidad: 'UNIDADES', guardarComoDefaultProveedor: false,
+  } })
+  const primera = await confirmar(await crearDb(), inicial)
+  const db = await crearDb({ documento: {
+    datos_json: primera.datos, updated_at: FECHA_CONFIRMACION,
+  } })
+  const payload = await crearPayload({
+    datos: primera.datos, updatedAt: FECHA_CONFIRMACION.toISOString(),
+  })
+  payload.articulosConfirmados[0].resolucionCantidad = {
+    ...primera.datos.lineas[0].resolucionCantidad,
+    cantidadSesConfirmada: '6', origen: 'OPERADOR',
+  }
+  const resultado = await confirmar(db, payload)
+  const persistidos = db.llamadas.documento[0].data.datos_json
+  assert.deepEqual(persistidos.resolucionCantidadDocumento, { semanticaCantidad: 'UNIDADES' })
+  assert.deepEqual(persistidos.lineas[0].resolucionCantidad, {
+    estado: 'CONFIRMADA', cantidadSesPropuesta: '1.000000',
+    cantidadSesConfirmada: '6.000000', origen: 'OPERADOR', motivo: null,
+  })
+  assert.deepEqual(resultado.datos, persistidos)
+  assert.deepEqual(persistidos.lineas[0].extraido, primera.datos.lineas[0].extraido)
+})
 
 test('valida UUID, existencia, estado, JSON, schema y versión optimista', async () => {
   await assert.rejects(confirmar(await crearDb(), await crearPayload(), 'invalido'), (e) => e.status === 400)
@@ -328,6 +362,16 @@ test('confirma atómicamente, aprende sólo por código y reconstruye JSON segur
   assert.deepEqual(resultado.datos.lineas[0].actualizacionArticuloProveedor, {
     actualizarCodigoProveedor: false,
   })
+  assert.deepEqual(resultado.datos.lineas.slice(0, 2).map((linea) => linea.resolucionCantidad), [
+    {
+      estado: 'CONFIRMADA', cantidadSesPropuesta: '1.000000',
+      cantidadSesConfirmada: '1.000000', origen: 'EVALUADOR', motivo: null,
+    },
+    {
+      estado: 'CONFIRMADA', cantidadSesPropuesta: null,
+      cantidadSesConfirmada: '1.000000', origen: 'OPERADOR', motivo: null,
+    },
+  ])
   assert.equal(resultado.datos.lineas[0].extraido.tributosExtraidos[0].codigoObservado, 'ITC')
   assert.equal(resultado.datos.tributosGlobalesExtraidos[2].codigoObservado, 'IDC')
 
@@ -341,6 +385,26 @@ test('confirma atómicamente, aprende sólo por código y reconstruye JSON segur
   ])
   assert.equal(escritura.data.proveedor_id, 7)
   assert.equal(escritura.data.json_updated_by_usuario_id, USUARIO_ID)
+})
+
+test('rechaza resoluciones de Cantidad SES ausentes, no positivas o contractualmente inválidas', async () => {
+  const sinResolucion = await crearPayload()
+  delete sinResolucion.articulosConfirmados[0].resolucionCantidad
+  await assert.rejects(confirmar(await crearDb(), sinResolucion), (e) => e.status === 400)
+
+  for (const cantidadSesConfirmada of ['0', '-1', '1.0000001', '100000000']) {
+    const payload = await crearPayload()
+    payload.articulosConfirmados[0].resolucionCantidad.cantidadSesConfirmada = cantidadSesConfirmada
+    await assert.rejects(confirmar(await crearDb(), payload), (e) => e.status === 400)
+  }
+
+  const automaticaDistinta = await crearPayload()
+  automaticaDistinta.articulosConfirmados[0].resolucionCantidad.cantidadSesConfirmada = '2'
+  await assert.rejects(confirmar(await crearDb(), automaticaDistinta), (e) => e.status === 400)
+
+  const campoExtra = await crearPayload()
+  campoExtra.articulosConfirmados[0].resolucionCantidad.unidadesFisicas = '1'
+  await assert.rejects(confirmar(await crearDb(), campoExtra), (e) => e.status === 400)
 })
 
 test('acepta y persiste la decisión booleana sin alterar ni duplicar la evidencia', async () => {

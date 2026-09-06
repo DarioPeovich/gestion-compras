@@ -7,6 +7,7 @@ import {
   confirmarRevision,
   crearDocumentoDesdeCapturaMovil,
   eliminarDocumento,
+  evaluarCantidadDocumento,
   extraerDocumento,
   listarPendientes,
   obtenerCandidatos,
@@ -127,6 +128,34 @@ test('obtenerRevision carga documento, datos y sugerencias sin transformarlos', 
     return respuestaJson({ ok: true, ...revision })
   }, async () => {
     assert.deepEqual(await obtenerRevision(DOCUMENTO.id), revision)
+  })
+})
+
+test('evaluarCantidadDocumento delega el cálculo al backend y conserva la resolución', async () => {
+  const entrada = {
+    semanticaCantidad: 'PACK',
+    cantidadDocumental: '3',
+    packVenta: '4',
+    packCompra: '24',
+    relacionProveedorDisponible: true,
+  }
+  const resolucionCantidad = {
+    estado: 'PROPUESTA',
+    cantidadSesPropuesta: '18.000000',
+    cantidadSesConfirmada: null,
+    origen: 'EVALUADOR',
+    motivo: null,
+  }
+
+  await conFetch(async (url, options) => {
+    assert.equal(url, 'http://localhost:3000/api/documentos-compras/evaluar-cantidad')
+    assert.equal(options.method, 'POST')
+    assert.equal(options.credentials, 'include')
+    assert.equal(options.headers.get('Content-Type'), 'application/json')
+    assert.deepEqual(JSON.parse(options.body), entrada)
+    return respuestaJson({ ok: true, resolucionCantidad })
+  }, async () => {
+    assert.deepEqual(await evaluarCantidadDocumento(entrada), resolucionCantidad)
   })
 })
 

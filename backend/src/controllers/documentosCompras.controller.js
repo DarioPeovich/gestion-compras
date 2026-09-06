@@ -4,6 +4,7 @@ import { limpiarArchivosCapturaMovil } from '../middleware/capturaMovilUpload.js
 import documentosComprasService from '../services/documentosComprasService.js'
 import revisionDocumentoComprasService from '../services/revisionDocumentoComprasService.js'
 import confirmacionRevisionDocumentoComprasService from '../services/confirmacionRevisionDocumentoComprasService.js'
+import evaluadorCantidadDocumentoComprasService from '../services/evaluadorCantidadDocumentoComprasService.js'
 
 const nombreInlineSeguro = (nombreOriginal, documentoId) => {
   const nombre = typeof nombreOriginal === 'string'
@@ -16,6 +17,7 @@ export const crearDocumentosComprasController = ({
   service = documentosComprasService,
   revisionService = revisionDocumentoComprasService,
   confirmacionService = confirmacionRevisionDocumentoComprasService,
+  evaluadorCantidadService = evaluadorCantidadDocumentoComprasService,
 } = {}) => ({
   crear: async (req, res, next) => {
     try {
@@ -149,6 +151,15 @@ export const crearDocumentosComprasController = ({
     }
   },
 
+  evaluarCantidad: async (req, res, next) => {
+    try {
+      const resolucionCantidad = evaluadorCantidadService.evaluarCantidad(req.body ?? {})
+      res.json({ ok: true, resolucionCantidad })
+    } catch (error) {
+      next(error)
+    }
+  },
+
   confirmarRevision: async (req, res, next) => {
     try {
       const resultado = await confirmacionService.confirmarRevision({
@@ -175,4 +186,5 @@ export const eliminar = controller.eliminar
 export const extraer = controller.extraer
 export const obtenerRevision = controller.obtenerRevision
 export const obtenerCandidatos = controller.obtenerCandidatos
+export const evaluarCantidad = controller.evaluarCantidad
 export const confirmarRevision = controller.confirmarRevision

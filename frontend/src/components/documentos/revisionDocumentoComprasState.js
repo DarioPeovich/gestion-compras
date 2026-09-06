@@ -29,6 +29,55 @@ export const RESOLUCION_CANTIDAD_ORIGENES = Object.freeze({
   OPERADOR: 'OPERADOR',
 })
 
+export const cantidadSesValida = (valor) => {
+  if (typeof valor !== 'string') return false
+  const coincidencia = /^(\d+)(?:\.(\d{1,6}))?$/.exec(valor.trim())
+  if (!coincidencia || !/[1-9]/.test(valor)) return false
+  return (coincidencia[1].replace(/^0+/, '') || '0').length <= 8
+}
+
+export const puedeConfirmarCambiosRevision = ({
+  revisionPersistida, semanticaCantidadModificada, cantidadSesModificada,
+}) => !revisionPersistida || semanticaCantidadModificada || cantidadSesModificada
+
+export const aplicarEvaluacionCantidad = (estadoLinea, resolucionCantidad, evaluacionKey) => {
+  if (estadoLinea.resolucionCantidad?.estado === 'CONFIRMADA') return estadoLinea
+  return {
+    ...estadoLinea,
+    resolucionCantidad,
+    evaluacionCantidadKey: evaluacionKey,
+    evaluandoCantidad: false,
+    errorCantidad: '',
+  }
+}
+
+export const editarCantidadSes = (estadoLinea, cantidadSesConfirmada) => ({
+  ...estadoLinea,
+  resolucionCantidad: {
+    estado: 'CONFIRMADA',
+    cantidadSesPropuesta: estadoLinea.resolucionCantidad?.cantidadSesPropuesta ?? null,
+    cantidadSesConfirmada,
+    origen: 'OPERADOR',
+    motivo: null,
+  },
+  evaluandoCantidad: false,
+  errorCantidad: '',
+})
+
+const resolucionCantidadConfirmable = (resolucion) => {
+  if (resolucion?.estado === 'PROPUESTA' && cantidadSesValida(resolucion.cantidadSesPropuesta)) {
+    return {
+      ...resolucion,
+      estado: 'CONFIRMADA',
+      cantidadSesConfirmada: resolucion.cantidadSesPropuesta,
+    }
+  }
+  if (resolucion?.estado === 'CONFIRMADA' && cantidadSesValida(resolucion.cantidadSesConfirmada)) {
+    return { ...resolucion }
+  }
+  return null
+}
+
 const semanticaCantidadValida = (valor) => ['UNIDADES', 'PACK'].includes(valor)
 
 const crearResolucionCantidadInicial = (datos, proveedor) => {
@@ -57,6 +106,17 @@ export const seleccionarSemanticaCantidadLocal = (estado, semanticaCantidad) => 
     guardarComoDefaultProveedor: false,
     origen: RESOLUCION_CANTIDAD_ORIGENES.OPERADOR,
   },
+  lineas: Object.fromEntries(Object.entries(estado.lineas).map(([numero, linea]) => [
+    numero,
+    linea.resolucionCantidad?.estado === 'CONFIRMADA'
+      ? linea
+      : {
+        ...linea,
+        resolucionCantidad: null,
+        evaluacionCantidadKey: null,
+        evaluacionCantidadRequestId: null,
+      },
+  ])),
 })
 
 export const establecerRecordarSemanticaCantidadLocal = (estado, recordar) => ({
@@ -317,6 +377,11 @@ export const crearEstadoRevision = ({ datos, sugerencias }) => {
         actualizarCodigoProveedor:
           linea.actualizacionArticuloProveedor?.actualizarCodigoProveedor === true,
       },
+      resolucionCantidad: linea.resolucionCantidad ?? null,
+      evaluacionCantidadKey: null,
+      evaluacionCantidadRequestId: null,
+      evaluandoCantidad: false,
+      errorCantidad: '',
     }]
     })),
   }
@@ -331,6 +396,11 @@ export const seleccionarAsociacion = (estadoLinea, articulo, origenSeleccion = n
   reemplazoMappingAceptado: false,
   maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor(),
   actualizacionArticuloProveedor: crearEstadoActualizacionArticuloProveedor(),
+  resolucionCantidad: estadoLinea.resolucionCantidad?.origen === 'OPERADOR'
+    ? estadoLinea.resolucionCantidad
+    : null,
+  evaluacionCantidadKey: null,
+  evaluacionCantidadRequestId: null,
 })
 
 export const confirmarAsociacion = (estadoLinea) => ({
@@ -399,6 +469,11 @@ export const cambiarProveedorLocal = (estado, proveedor) => {
         mostrarAlternativas: false,
         maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor(),
         actualizacionArticuloProveedor: crearEstadoActualizacionArticuloProveedor(),
+        resolucionCantidad: linea.resolucionCantidad?.origen === 'OPERADOR'
+          ? linea.resolucionCantidad
+          : null,
+        evaluacionCantidadKey: null,
+        evaluacionCantidadRequestId: null,
       },
     ])),
   }
@@ -413,6 +488,11 @@ export const cambiarArticuloLocal = (estadoLinea) => ({
   mostrarAlternativas: true,
   maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor(),
   actualizacionArticuloProveedor: crearEstadoActualizacionArticuloProveedor(),
+  resolucionCantidad: estadoLinea.resolucionCantidad?.origen === 'OPERADOR'
+    ? estadoLinea.resolucionCantidad
+    : null,
+  evaluacionCantidadKey: null,
+  evaluacionCantidadRequestId: null,
 })
 
 export const aceptarReemplazoMapping = (estadoLinea) => ({
@@ -478,6 +558,7 @@ export const construirPayloadConfirmacion = ({ documento, estado, duplicado }) =
             actualizarCodigoProveedor:
               confirmacion.actualizacionArticuloProveedor.actualizarCodigoProveedor === true,
           },
+          resolucionCantidad: resolucionCantidadConfirmable(confirmacion.resolucionCantidad),
         }
       }),
   }
@@ -549,12 +630,17 @@ export const calcularProgresoRevision = (
 ) => {
   const articulos = datosDraft.lineas.filter((linea) => linea.tipoLinea === 'ARTICULO')
   const confirmados = articulos.filter((linea) => lineas[linea.numeroLinea]?.confirmado).length
+  const cantidadesConfirmables = articulos.filter((linea) => (
+    resolucionCantidadConfirmable(lineas[linea.numeroLinea]?.resolucionCantidad) != null
+  )).length
   return {
     articulos: articulos.length,
     confirmados,
+    cantidadesConfirmables,
     completa: tipo.confirmado
       && proveedor.confirmado
       && confirmados === articulos.length
+      && cantidadesConfirmables === articulos.length
       && duplicado.estado === DUPLICADO_ESTADOS.SIN_DUPLICADO,
   }
 }

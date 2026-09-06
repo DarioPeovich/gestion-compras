@@ -37,6 +37,28 @@ const validarResolucionCantidadDocumento = (resolucion) => {
   ) throw new DocumentoComprasValidationError()
 }
 
+const validarResolucionCantidadLinea = (resolucion) => {
+  const decimalCanonicoPositivo = (valor) => (
+    typeof valor === 'string'
+    && /^(?:0|[1-9]\d{0,7})\.\d{6}$/.test(valor)
+    && /[1-9]/.test(valor)
+  )
+  if (
+    resolucion == null
+    || typeof resolucion !== 'object'
+    || Array.isArray(resolucion)
+    || Object.keys(resolucion).sort().join(',') !== 'cantidadSesConfirmada,cantidadSesPropuesta,estado,motivo,origen'
+    || resolucion.estado !== 'CONFIRMADA'
+    || !['EVALUADOR', 'OPERADOR'].includes(resolucion.origen)
+    || !decimalCanonicoPositivo(resolucion.cantidadSesConfirmada)
+    || (resolucion.cantidadSesPropuesta !== null
+      && !decimalCanonicoPositivo(resolucion.cantidadSesPropuesta))
+    || (resolucion.origen === 'EVALUADOR'
+      && resolucion.cantidadSesPropuesta !== resolucion.cantidadSesConfirmada)
+    || resolucion.motivo !== null
+  ) throw new DocumentoComprasValidationError()
+}
+
 const separarExtensionesOperacionales = (datos) => {
   if (datos == null || typeof datos !== 'object' || Array.isArray(datos)) return datos
   const copiaDatos = { ...datos }
@@ -47,18 +69,27 @@ const separarExtensionesOperacionales = (datos) => {
   if (!Array.isArray(datos.lineas)) return copiaDatos
   copiaDatos.lineas = datos.lineas.map((linea) => {
     if (linea == null || typeof linea !== 'object' || Array.isArray(linea)) return linea
-    if (!Object.hasOwn(linea, 'actualizacionArticuloProveedor')) return linea
-    const actualizacion = linea.actualizacionArticuloProveedor
-    if (
-      linea.tipoLinea !== 'ARTICULO'
-      || actualizacion == null
-      || typeof actualizacion !== 'object'
-      || Array.isArray(actualizacion)
-      || Object.keys(actualizacion).length !== 1
-      || typeof actualizacion.actualizarCodigoProveedor !== 'boolean'
-    ) throw new DocumentoComprasValidationError()
+    const tieneActualizacion = Object.hasOwn(linea, 'actualizacionArticuloProveedor')
+    const tieneResolucionCantidad = Object.hasOwn(linea, 'resolucionCantidad')
+    if (!tieneActualizacion && !tieneResolucionCantidad) return linea
     const copia = { ...linea }
-    delete copia.actualizacionArticuloProveedor
+    if (tieneActualizacion) {
+      const actualizacion = linea.actualizacionArticuloProveedor
+      if (
+        linea.tipoLinea !== 'ARTICULO'
+        || actualizacion == null
+        || typeof actualizacion !== 'object'
+        || Array.isArray(actualizacion)
+        || Object.keys(actualizacion).length !== 1
+        || typeof actualizacion.actualizarCodigoProveedor !== 'boolean'
+      ) throw new DocumentoComprasValidationError()
+      delete copia.actualizacionArticuloProveedor
+    }
+    if (tieneResolucionCantidad) {
+      if (linea.tipoLinea !== 'ARTICULO') throw new DocumentoComprasValidationError()
+      validarResolucionCantidadLinea(linea.resolucionCantidad)
+      delete copia.resolucionCantidad
+    }
     return copia
   })
   return copiaDatos

@@ -314,6 +314,48 @@ test('despacho versionado conserva v1 y separa contratos', async (t) => {
     }
   })
 
+  await t.test('resolución operacional por línea se valida fuera de los schemas OCR', () => {
+    const datos = crearV2()
+    datos.lineas[0].resolucionCantidad = {
+      estado: 'CONFIRMADA',
+      cantidadSesPropuesta: '0.144000',
+      cantidadSesConfirmada: '6.000000',
+      origen: 'OPERADOR',
+      motivo: null,
+    }
+    const original = structuredClone(datos)
+
+    assert.equal(validarDocumentoCompras({
+      datos,
+      jsonSchemaVersion: COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION,
+    }), datos)
+    assert.deepEqual(datos, original)
+    assert.equal(comprasDocumentoV1Schema.$defs.linea.properties?.resolucionCantidad, undefined)
+    assert.equal(comprasDocumentoV2Schema.$defs.linea.properties?.resolucionCantidad, undefined)
+  })
+
+  await t.test('resolución operacional por línea rechaza conceptos, estados y propiedades extra', () => {
+    for (const mutar of [
+      (datos) => { datos.lineas[0].resolucionCantidad.estado = 'PROPUESTA' },
+      (datos) => { datos.lineas[0].resolucionCantidad.packCompra = '24' },
+      (datos) => { datos.lineas[0].tipoLinea = 'CONCEPTO' },
+      (datos) => { datos.lineas[0].resolucionCantidad.cantidadSesConfirmada = '0.000000' },
+      (datos) => { datos.lineas[0].resolucionCantidad.cantidadSesConfirmada = '18' },
+      (datos) => { datos.lineas[0].resolucionCantidad.cantidadSesConfirmada = '19.000000' },
+    ]) {
+      const datos = crearV2()
+      datos.lineas[0].resolucionCantidad = {
+        estado: 'CONFIRMADA', cantidadSesPropuesta: '18.000000',
+        cantidadSesConfirmada: '18.000000', origen: 'EVALUADOR', motivo: null,
+      }
+      mutar(datos)
+      assert.throws(() => validarDocumentoCompras({
+        datos,
+        jsonSchemaVersion: COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION,
+      }), { name: 'DocumentoComprasValidationError', code: 'INVALID_STRUCTURED_OUTPUT' })
+    }
+  })
+
   await t.test('v1 no valida como v2 y v2 no valida como v1', () => {
     assert.throws(() => validarComprasDocumentoV2(fixtureV1))
     assert.throws(() => validarComprasDocumentoV1(crearV2()))

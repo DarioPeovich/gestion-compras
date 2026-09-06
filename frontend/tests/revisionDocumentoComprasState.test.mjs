@@ -4,6 +4,7 @@ import test from 'node:test'
 
 import {
   aceptarReemplazoMapping,
+  aplicarEvaluacionCantidad,
   calcularProgresoRevision,
   cambiarArticuloLocal,
   cambiarProveedorLocal,
@@ -26,6 +27,8 @@ import {
   esMappingAprendido,
   etiquetaTributoObservado,
   establecerActualizacionCodigoProveedor,
+  editarCantidadSes,
+  puedeConfirmarCambiosRevision,
   establecerRecordarSemanticaCantidadLocal,
   incorporarCandidatos,
   iniciarCargaMaestroArticuloProveedor,
@@ -44,8 +47,8 @@ import {
 const datos = {
   encabezado: {},
   lineas: [
-    { numeroLinea: 1, tipoLinea: 'ARTICULO', extraido: { descripcion: 'Repetido' } },
-    { numeroLinea: 2, tipoLinea: 'ARTICULO', extraido: { descripcion: 'Repetido' } },
+    { numeroLinea: 1, tipoLinea: 'ARTICULO', extraido: { descripcion: 'Repetido' }, resolucionCantidad: { estado: 'CONFIRMADA', cantidadSesPropuesta: '1.000000', cantidadSesConfirmada: '1.000000', origen: 'EVALUADOR', motivo: null } },
+    { numeroLinea: 2, tipoLinea: 'ARTICULO', extraido: { descripcion: 'Repetido' }, resolucionCantidad: { estado: 'CONFIRMADA', cantidadSesPropuesta: null, cantidadSesConfirmada: '1.000000', origen: 'OPERADOR', motivo: null } },
     { numeroLinea: 3, tipoLinea: 'CONCEPTO', extraido: { descripcion: 'Flete' } },
   ],
 }
@@ -75,9 +78,66 @@ test('Review muestra una sola decisión accesible de cantidad junto al proveedor
   assert.match(fuente, /label="Recordar para este proveedor"/)
   const cierreProteccionHistorica = fuente.indexOf('</fieldset>', fuente.indexOf('disabled={revisionPersistida}'))
   assert.ok(cierreProteccionHistorica < fuente.indexOf('¿Cómo expresa las cantidades este proveedor?'))
-  assert.match(fuente, /revisionPersistida && !semanticaCantidadModificada/)
+  assert.match(fuente, /!puedeContinuarIngreso && !puedeConfirmarCambios/)
+  assert.match(fuente, /setCantidadSesModificada\(true\)/)
   assert.doesNotMatch(fuente, /Guardar decisión/)
   assert.match(fuente, /revisionPersistida\s*\? 'Continuar al ingreso'/)
+})
+
+test('reapertura permite confirmar sólo Cantidad SES sin cambiar semántica', async () => {
+  const persistidos = {
+    ...datosResueltos,
+    resolucionCantidadDocumento: { semanticaCantidad: 'UNIDADES' },
+    lineas: datosResueltos.lineas.map((linea) => linea.tipoLinea === 'ARTICULO' ? {
+      ...linea,
+      resolucionArticulo: {
+        estado: 'RESUELTO', articuloId: 100 + linea.numeroLinea,
+        codigoSes: String(100 + linea.numeroLinea), descripcionSes: 'Artículo',
+        origenMatch: 'SELECCION_OPERADOR',
+      },
+    } : linea),
+  }
+  const estado = crearEstadoRevision({ datos: persistidos, sugerencias })
+  const semanticaAnterior = estado.resolucionCantidadDocumento
+  estado.lineas[1] = editarCantidadSes(estado.lineas[1], '6')
+  const puedeConfirmar = puedeConfirmarCambiosRevision({
+    revisionPersistida: true, semanticaCantidadModificada: false, cantidadSesModificada: true,
+  })
+  assert.equal(puedeConfirmar, true)
+  assert.equal(puedeConfirmarCambiosRevision({
+    revisionPersistida: true, semanticaCantidadModificada: false, cantidadSesModificada: false,
+  }), false)
+  assert.equal(puedeConfirmarCambiosRevision({
+    revisionPersistida: true, semanticaCantidadModificada: true, cantidadSesModificada: false,
+  }), true)
+  const eventos = []
+  await continuarRevisionDocumentoCompras({
+    puedeContinuarIngreso: false,
+    confirmarRevision: async () => {
+      assert.equal(puedeConfirmar, true)
+      const payload = construirPayloadConfirmacion({
+        documento: { updatedAt: '2026-08-24T10:00:00.000Z' }, estado,
+        duplicado: crearEstadoDuplicado(DUPLICADO_ESTADOS.SIN_DUPLICADO),
+      })
+      assert.equal(payload.articulosConfirmados[0].resolucionCantidad.cantidadSesConfirmada, '6')
+      assert.equal(payload.articulosConfirmados[0].resolucionCantidad.origen, 'OPERADOR')
+      eventos.push('confirmar')
+      return true
+    },
+    navegarIngreso: () => eventos.push('navegar'),
+  })
+  assert.deepEqual(eventos, ['confirmar', 'navegar'])
+  assert.deepEqual(estado.resolucionCantidadDocumento, semanticaAnterior)
+  const reabierto = crearEstadoRevision({ datos: {
+    ...persistidos,
+    lineas: persistidos.lineas.map((linea) => linea.numeroLinea === 1
+      ? { ...linea, resolucionCantidad: estado.lineas[1].resolucionCantidad }
+      : linea),
+  }, sugerencias })
+  assert.strictEqual(aplicarEvaluacionCantidad(reabierto.lineas[1], {
+    estado: 'PROPUESTA', cantidadSesPropuesta: '99.000000',
+    cantidadSesConfirmada: null, origen: 'EVALUADOR', motivo: null,
+  }), reabierto.lineas[1])
 })
 
 test('Continuar al ingreso confirma cambios pendientes y navega sólo después del éxito', async () => {
@@ -186,7 +246,7 @@ test('una revisión persistida completa reconstruye progreso sin modificar los d
     crearEstadoDuplicado(DUPLICADO_ESTADOS.SIN_DUPLICADO),
   )
 
-  assert.deepEqual(progreso, { articulos: 2, confirmados: 2, completa: true })
+  assert.deepEqual(progreso, { articulos: 2, confirmados: 2, cantidadesConfirmables: 2, completa: true })
   assert.deepEqual(datosResueltos, originales)
 })
 
@@ -258,7 +318,7 @@ test('reapertura permite aceptar PACK con o sin default y continuar al ingreso',
   assert.equal(Object.values(estado.lineas).every((linea) => linea.confirmado), true)
   assert.deepEqual(
     calcularProgresoRevision(estado, crearEstadoDuplicado(DUPLICADO_ESTADOS.SIN_DUPLICADO)),
-    { articulos: 6, confirmados: 6, completa: true },
+    { articulos: 6, confirmados: 6, cantidadesConfirmables: 0, completa: false },
   )
   assert.equal(estado.resolucionCantidadDocumento, null)
   assert.equal(estado.lineas[5].actualizacionArticuloProveedor.actualizarCodigoProveedor, true)
@@ -268,6 +328,17 @@ test('reapertura permite aceptar PACK con o sin default y continuar al ingreso',
   )
 
   const conPack = seleccionarSemanticaCantidadLocal(estado, 'PACK')
+  for (const linea of datosLincoln.lineas) {
+    conPack.lineas[linea.numeroLinea] = linea.numeroLinea === 5
+      ? editarCantidadSes({ ...conPack.lineas[linea.numeroLinea], resolucionCantidad: {
+          estado: 'AMBIGUA', cantidadSesPropuesta: '0.144000', cantidadSesConfirmada: null,
+          origen: 'EVALUADOR', motivo: 'REQUIERE_REVISION_OPERADOR',
+        } }, '6')
+      : aplicarEvaluacionCantidad(conPack.lineas[linea.numeroLinea], {
+          estado: 'PROPUESTA', cantidadSesPropuesta: `${linea.numeroLinea}.000000`,
+          cantidadSesConfirmada: null, origen: 'EVALUADOR', motivo: null,
+        }, `pack-${linea.numeroLinea}`)
+  }
   const payload = construirPayloadConfirmacion({
     documento: { updatedAt: '2026-09-05T03:32:54.570Z' },
     estado: conPack,
@@ -418,6 +489,41 @@ test('seleccionar semántica sólo cambia la decisión documental y recordar req
   assert.equal(recordar.resolucionCantidadDocumento.guardarComoDefaultProveedor, true)
   assert.equal(base.proveedor.seleccionado.semanticaCantidadDefault, 'PACK')
   assert.deepEqual(datosResueltos, original)
+})
+
+test('una nueva evaluación reemplaza propuestas pero nunca un override manual', () => {
+  const propuestaAnterior = {
+    resolucionCantidad: {
+      estado: 'PROPUESTA', cantidadSesPropuesta: '5.000000',
+      cantidadSesConfirmada: null, origen: 'EVALUADOR', motivo: null,
+    },
+  }
+  const evaluacionPack = {
+    estado: 'PROPUESTA', cantidadSesPropuesta: '18.000000',
+    cantidadSesConfirmada: null, origen: 'EVALUADOR', motivo: null,
+  }
+  const manual = editarCantidadSes(propuestaAnterior, '6')
+
+  assert.deepEqual(aplicarEvaluacionCantidad(propuestaAnterior, evaluacionPack).resolucionCantidad,
+    evaluacionPack)
+  assert.strictEqual(aplicarEvaluacionCantidad(manual, evaluacionPack), manual)
+  assert.equal(manual.resolucionCantidad.cantidadSesPropuesta, '5.000000')
+  assert.equal(manual.resolucionCantidad.cantidadSesConfirmada, '6')
+  assert.equal(manual.resolucionCantidad.origen, 'OPERADOR')
+})
+
+test('cambiar semántica invalida propuestas automáticas y conserva cantidades manuales', () => {
+  const estado = crearEstadoRevision({ datos: datosResueltos, sugerencias })
+  estado.lineas[1].resolucionCantidad = {
+    estado: 'PROPUESTA', cantidadSesPropuesta: '5.000000',
+    cantidadSesConfirmada: null, origen: 'EVALUADOR', motivo: null,
+  }
+  estado.lineas[2] = editarCantidadSes(estado.lineas[2], '6')
+  const actualizado = seleccionarSemanticaCantidadLocal(estado, 'PACK')
+
+  assert.equal(actualizado.lineas[1].resolucionCantidad, null)
+  assert.deepEqual(actualizado.lineas[2].resolucionCantidad, estado.lineas[2].resolucionCantidad)
+  assert.deepEqual(actualizado.datosDraft.lineas, estado.datosDraft.lineas)
 })
 
 test('cambiar proveedor actualiza sólo defaults implícitos y conserva decisiones explícitas', () => {
@@ -799,11 +905,13 @@ test('construye payload exacto con mapping, fuzzy, manual y excluye conceptos', 
     { articuloId: 200 },
     'FUZZY',
   ))
+  revision.lineas[2] = editarCantidadSes(revision.lineas[2], '2')
   revision.lineas[4] = confirmarAsociacion(seleccionarAsociacion(
     revision.lineas[4],
     { articuloId: 400 },
     'BUSQUEDA_MANUAL',
   ))
+  revision.lineas[4] = editarCantidadSes(revision.lineas[4], '4')
   revision.lineas[4] = aceptarReemplazoMapping(revision.lineas[4])
   revision.lineas[4] = establecerActualizacionCodigoProveedor(revision.lineas[4], true)
   const documento = { updatedAt: '2026-08-24T10:00:00.000Z' }
@@ -824,6 +932,7 @@ test('construye payload exacto con mapping, fuzzy, manual y excluye conceptos', 
       origenSeleccion: 'MAPPING_EXISTENTE',
       reemplazoMappingAceptado: false,
       actualizacionArticuloProveedor: { actualizarCodigoProveedor: false },
+      resolucionCantidad: datos.lineas[0].resolucionCantidad,
     },
     {
       numeroLinea: 2,
@@ -831,6 +940,7 @@ test('construye payload exacto con mapping, fuzzy, manual y excluye conceptos', 
       origenSeleccion: 'FUZZY',
       reemplazoMappingAceptado: false,
       actualizacionArticuloProveedor: { actualizarCodigoProveedor: false },
+      resolucionCantidad: revision.lineas[2].resolucionCantidad,
     },
     {
       numeroLinea: 4,
@@ -838,6 +948,7 @@ test('construye payload exacto con mapping, fuzzy, manual y excluye conceptos', 
       origenSeleccion: 'BUSQUEDA_MANUAL',
       reemplazoMappingAceptado: true,
       actualizacionArticuloProveedor: { actualizarCodigoProveedor: true },
+      resolucionCantidad: revision.lineas[4].resolucionCantidad,
     },
   ])
   assert.equal(payload.datos.lineas[3].extraido.tributosExtraidos[0].codigoObservado, 'ITC')
@@ -922,6 +1033,10 @@ test('cambiar un artículo confirmado reabre alternativas sin perder estado inde
     },
   })
   estado.lineas[1] = establecerActualizacionCodigoProveedor(estado.lineas[1], true)
+  estado.lineas[1].resolucionCantidad = {
+    estado: 'PROPUESTA', cantidadSesPropuesta: '5.000000',
+    cantidadSesConfirmada: null, origen: 'EVALUADOR', motivo: null,
+  }
   const cambiado = cambiarArticuloLocal(estado.lineas[1])
   assert.equal(cambiado.confirmado, false)
   assert.equal(cambiado.mappingAprendido, false)
@@ -930,10 +1045,17 @@ test('cambiar un artículo confirmado reabre alternativas sin perder estado inde
   assert.equal(estado.lineas[2].mostrarAlternativas, false)
   assert.deepEqual(cambiado.maestroArticuloProveedor, crearEstadoMaestroArticuloProveedor())
   assert.deepEqual(cambiado.actualizacionArticuloProveedor, crearEstadoActualizacionArticuloProveedor())
+  assert.equal(cambiado.resolucionCantidad, null)
 
   const nuevaSeleccion = seleccionarAsociacion(cambiado, { articuloId: 300 })
   assert.equal(confirmarAsociacion(nuevaSeleccion).confirmado, true)
   assert.equal(nuevaSeleccion.mappingAprendido, false)
+
+  const manual = editarCantidadSes(estado.lineas[1], '6')
+  assert.deepEqual(
+    seleccionarAsociacion(manual, { articuloId: 400 }).resolucionCantidad,
+    manual.resolucionCantidad,
+  )
 })
 
 test('cada línea repetida mantiene estado independiente y los conceptos no exigen matching', () => {
@@ -988,6 +1110,7 @@ test('el progreso mixto cuenta mappings y deja fuzzy pendiente por cada línea r
   assert.deepEqual(calcularProgresoRevision(revision), {
     articulos: 2,
     confirmados: 1,
+    cantidadesConfirmables: 2,
     completa: false,
   })
   assert.equal(revision.lineas[1].confirmado, true)
@@ -1011,6 +1134,7 @@ test('el progreso sólo se completa con tipo, proveedor y todos los artículos c
   })), {
     articulos: 2,
     confirmados: 2,
+    cantidadesConfirmables: 2,
     completa: true,
   })
 })

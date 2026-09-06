@@ -18,6 +18,7 @@ import PdfPreviewDialog from './PdfPreviewDialog.jsx'
 import { articulosService } from '../../services/articulosService.js'
 import {
   confirmarRevision,
+  evaluarCantidadDocumento,
   obtenerCandidatos,
   obtenerPdf,
   obtenerRevision,
@@ -56,6 +57,9 @@ import {
   seleccionarSemanticaCantidadLocal,
   seleccionarAsociacion,
   establecerRecordarSemanticaCantidadLocal,
+  aplicarEvaluacionCantidad,
+  editarCantidadSes,
+  puedeConfirmarCambiosRevision,
   TOTALES_DOCUMENTALES,
 } from './revisionDocumentoComprasState.js'
 import {
@@ -72,6 +76,16 @@ const importeVisible = (valor) => {
   if (!Number.isFinite(numero)) return valorVisible(valor)
   return numero.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 6 })
 }
+
+const mensajeCantidadAmbigua = (motivo) => ({
+  SEMANTICA_NO_DEFINIDA: 'Definí si la factura expresa unidades o packs.',
+  CANTIDAD_DOCUMENTAL_INVALIDA: 'La cantidad de factura no es válida.',
+  PACK_VENTA_INVALIDO: 'No hay una presentación de venta válida.',
+  PACK_COMPRA_INVALIDO: 'No hay una presentación de compra válida.',
+  RELACION_PROVEEDOR_NO_DISPONIBLE: 'No está disponible la relación con este proveedor.',
+  RESULTADO_NO_REPRESENTABLE: 'El resultado no puede representarse con la precisión admitida.',
+  REQUIERE_REVISION_OPERADOR: 'Revisá la Cantidad SES antes de continuar.',
+}[motivo] ?? 'Informá una Cantidad SES válida para continuar.')
 
 const proveedorParaSelector = (proveedor) => proveedor == null ? null : ({
   ...proveedor,
@@ -148,6 +162,7 @@ export default function RevisionDocumentoComprasPage() {
   const solicitudDuplicadoRef = useRef(0)
   const confirmacionEnCursoRef = useRef(false)
   const solicitudMaestroRef = useRef(0)
+  const solicitudCantidadRef = useRef(0)
   const lectorMaestroRef = useRef(null)
   if (lectorMaestroRef.current === null) {
     lectorMaestroRef.current = crearLectorMaestroArticuloProveedor(articulosService.buscarPorId)
@@ -175,6 +190,7 @@ export default function RevisionDocumentoComprasPage() {
   })
   const [revisionPersistida, setRevisionPersistida] = useState(false)
   const [semanticaCantidadModificada, setSemanticaCantidadModificada] = useState(false)
+  const [cantidadSesModificada, setCantidadSesModificada] = useState(false)
 
   const cargarRevision = useCallback(async () => {
     setCargando(true)
@@ -194,6 +210,7 @@ export default function RevisionDocumentoComprasPage() {
       })
       setRevisionPersistida(revisionDocumentalPersistida(resultado))
       setSemanticaCantidadModificada(false)
+      setCantidadSesModificada(false)
     } catch (error) {
       setErrorCarga(error?.message || 'No se pudo cargar la revisión del documento.')
     } finally {
@@ -348,6 +365,100 @@ export default function RevisionDocumentoComprasPage() {
               },
             }
           }))
+      }
+    }, 0)
+    return () => clearTimeout(inicio)
+  }, [estado])
+
+  useEffect(() => {
+    if (!estado) return
+    const semanticaCantidad = estado.resolucionCantidadDocumento?.semanticaCantidad ?? null
+    const pendientes = estado.datosDraft.lineas.filter((linea) => {
+      if (linea.tipoLinea !== 'ARTICULO') return false
+      const estadoLinea = estado.lineas[linea.numeroLinea]
+      if (
+        estadoLinea.resolucionCantidad?.estado === 'CONFIRMADA'
+        || estadoLinea.maestroArticuloProveedor.estado !== MAESTRO_ARTICULO_PROVEEDOR_ESTADOS.CARGADO
+      ) return false
+      const maestro = estadoLinea.maestroArticuloProveedor
+      const key = [
+        semanticaCantidad,
+        linea.extraido.cantidad,
+        maestro.packCantidad,
+        maestro.packCompra,
+        maestro.relacionExiste,
+      ].join(':')
+      return estadoLinea.evaluacionCantidadKey !== key
+    })
+    if (pendientes.length === 0) return
+
+    const inicio = setTimeout(() => {
+      for (const linea of pendientes) {
+        const estadoLinea = estado.lineas[linea.numeroLinea]
+        const maestro = estadoLinea.maestroArticuloProveedor
+        const evaluacionCantidadKey = [
+          semanticaCantidad,
+          linea.extraido.cantidad,
+          maestro.packCantidad,
+          maestro.packCompra,
+          maestro.relacionExiste,
+        ].join(':')
+        solicitudCantidadRef.current += 1
+        const evaluacionCantidadRequestId = solicitudCantidadRef.current
+        setEstado((actual) => ({
+          ...actual,
+          lineas: {
+            ...actual.lineas,
+            [linea.numeroLinea]: {
+              ...actual.lineas[linea.numeroLinea],
+              evaluacionCantidadKey,
+              evaluacionCantidadRequestId,
+              evaluandoCantidad: true,
+              errorCantidad: '',
+            },
+          },
+        }))
+        evaluarCantidadDocumento({
+          cantidadDocumental: linea.extraido.cantidad,
+          semanticaCantidad,
+          packVenta: maestro.packCantidad,
+          packCompra: maestro.packCompra,
+          relacionProveedorDisponible: maestro.relacionExiste,
+        }).then((resolucionCantidad) => setEstado((actual) => {
+          const vigente = actual.lineas[linea.numeroLinea]
+          if (
+            vigente.evaluacionCantidadKey !== evaluacionCantidadKey
+            || vigente.evaluacionCantidadRequestId !== evaluacionCantidadRequestId
+          ) return actual
+          return {
+            ...actual,
+            lineas: {
+              ...actual.lineas,
+              [linea.numeroLinea]: aplicarEvaluacionCantidad(
+                vigente,
+                resolucionCantidad,
+                evaluacionCantidadKey,
+              ),
+            },
+          }
+        })).catch((error) => setEstado((actual) => {
+          const vigente = actual.lineas[linea.numeroLinea]
+          if (
+            vigente.evaluacionCantidadKey !== evaluacionCantidadKey
+            || vigente.evaluacionCantidadRequestId !== evaluacionCantidadRequestId
+          ) return actual
+          return {
+            ...actual,
+            lineas: {
+              ...actual.lineas,
+              [linea.numeroLinea]: {
+                ...vigente,
+                evaluandoCantidad: false,
+                errorCantidad: error?.message || 'No se pudo evaluar la Cantidad SES.',
+              },
+            },
+          }
+        }))
       }
     }, 0)
     return () => clearTimeout(inicio)
@@ -541,9 +652,13 @@ export default function RevisionDocumentoComprasPage() {
     else navigate('/documentos-compras')
   }
 
+  const puedeConfirmarCambios = puedeConfirmarCambiosRevision({
+    revisionPersistida, semanticaCantidadModificada, cantidadSesModificada,
+  })
+
   const confirmarRevisionActual = async () => {
     if (
-      (revisionPersistida && !semanticaCantidadModificada)
+      !puedeConfirmarCambios
       || !reservarConfirmacion(confirmacionEnCursoRef)
     ) return false
 
@@ -570,6 +685,7 @@ export default function RevisionDocumentoComprasPage() {
       setDirty(false)
       setRevisionPersistida(true)
       setSemanticaCantidadModificada(false)
+      setCantidadSesModificada(false)
       setConfirmacionRevision({
         estado: CONFIRMACION_REVISION_ESTADOS.PERSISTIDA,
         mensaje: '',
@@ -894,6 +1010,8 @@ export default function RevisionDocumentoComprasPage() {
         )}
       </SESSection>
 
+      </fieldset>
+
       <SESSection
         variant="executive"
         title="Artículos y conceptos"
@@ -914,6 +1032,7 @@ export default function RevisionDocumentoComprasPage() {
               : estadoLinea.candidatos
             return (
               <article key={linea.numeroLinea} className="rounded-lg border border-slate-100 bg-slate-50/30 px-4 py-3">
+                <fieldset disabled={revisionPersistida} className="contents">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-xs font-semibold uppercase text-slate-500">
@@ -1163,11 +1282,59 @@ export default function RevisionDocumentoComprasPage() {
                     )}
                   </div>
                 )}
+                </fieldset>
+                {!esConcepto && (
+                  <div className="mt-3 grid gap-3 border-t border-slate-200 pt-3 sm:grid-cols-2">
+                    <div>
+                      <p className="text-xs font-semibold uppercase text-slate-500">Cantidad factura</p>
+                      <p className="mt-1 font-medium text-slate-800">{valorVisible(linea.extraido.cantidad)}</p>
+                    </div>
+                    <SESField label="Cantidad SES">
+                      <SESInput
+                        inputMode="decimal"
+                        value={
+                          estadoLinea.resolucionCantidad?.cantidadSesConfirmada
+                          ?? estadoLinea.resolucionCantidad?.cantidadSesPropuesta
+                          ?? ''
+                        }
+                        onChange={(event) => {
+                          cambiarEstadoLinea(
+                            linea.numeroLinea,
+                            (actual) => editarCantidadSes(actual, event.target.value),
+                          )
+                          setCantidadSesModificada(true)
+                          setDirty(true)
+                        }}
+                      />
+                    </SESField>
+                    <div className="sm:col-span-2">
+                      {estadoLinea.evaluandoCantidad && (
+                        <p className="text-xs text-blue-700">Evaluando Cantidad SES…</p>
+                      )}
+                      {estadoLinea.errorCantidad && (
+                        <p className="text-xs text-red-700">{estadoLinea.errorCantidad}</p>
+                      )}
+                      {estadoLinea.resolucionCantidad?.estado === 'PROPUESTA' && (
+                        <p className="text-xs text-emerald-700">Propuesta calculada automáticamente.</p>
+                      )}
+                      {estadoLinea.resolucionCantidad?.estado === 'AMBIGUA' && (
+                        <p className="text-xs text-amber-700">
+                          {mensajeCantidadAmbigua(estadoLinea.resolucionCantidad.motivo)}
+                        </p>
+                      )}
+                      {estadoLinea.resolucionCantidad?.origen === 'OPERADOR' && (
+                        <p className="text-xs text-slate-600">Cantidad indicada por el operador.</p>
+                      )}
+                    </div>
+                  </div>
+                )}
               </article>
             )
           })}
         </div>
       </SESSection>
+
+      <fieldset disabled={revisionPersistida} className="contents">
 
       <SESSection
         variant="executive"
@@ -1213,7 +1380,7 @@ export default function RevisionDocumentoComprasPage() {
               disabled={
                 !progreso.completa
                 || confirmacionRevision.estado === CONFIRMACION_REVISION_ESTADOS.GUARDANDO
-                || (revisionPersistida && !puedeContinuarIngreso && !semanticaCantidadModificada)
+                || (!puedeContinuarIngreso && !puedeConfirmarCambios)
               }
               onClick={continuar}
             >
