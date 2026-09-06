@@ -57,6 +57,12 @@ const lineaArticulo = (numeroLinea, articuloId, overrides = {}) => ({
   numeroLinea,
   tipoLinea: 'ARTICULO',
   extraido: extraido(overrides.extraido),
+  resolucionCantidad: {
+    estado: 'CONFIRMADA',
+    cantidadSesPropuesta: null,
+    cantidadSesConfirmada: `${(overrides.extraido?.cantidad ?? '10').split('.')[0]}.${((overrides.extraido?.cantidad ?? '10').split('.')[1] ?? '').padEnd(6, '0')}`,
+    origen: 'OPERADOR', motivo: null,
+  },
   resolucionArticulo: {
     estado: 'RESUELTO',
     articuloId,
@@ -142,6 +148,62 @@ test('crea una precarga funcional sin mutar identidad, precio ni decisiones oper
   assert.equal(resultado.formulario.actualizarStock, false)
   assert.equal(resultado.formulario.sucursalId, '')
   assert.equal(resultado.formulario.depositoId, '')
+})
+
+test('cantidad operacional usa exclusivamente la confirmada automática o manual y preserva evidencia', () => {
+  for (const [evidencia, propuesta, confirmada, origen, esperado] of [
+    ['3', '18.000000', '18.000000', 'EVALUADOR', 18],
+    ['0.006', '0.144000', '6.000000', 'OPERADOR', 6],
+    ['10', null, '0.500000', 'OPERADOR', 0.5],
+  ]) {
+    const linea = lineaArticulo(1, 6, { extraido: { cantidad: evidencia } })
+    linea.resolucionCantidad = {
+      estado: 'CONFIRMADA', cantidadSesPropuesta: propuesta,
+      cantidadSesConfirmada: confirmada, origen, motivo: null,
+    }
+    const original = structuredClone(linea)
+    Object.freeze(linea.extraido)
+    const item = crear({ datos: datosBase([linea]) }).formulario.items[0]
+    assert.equal(item.cantidad, esperado)
+    assert.equal(typeof item.cantidad, 'number')
+    assert.deepEqual(linea, original)
+  }
+})
+
+test('rechaza ausencia de resolución, confirmada ausente y propuesta sin confirmar sin fallback OCR', () => {
+  for (const resolucion of [
+    undefined,
+    { estado: 'CONFIRMADA', cantidadSesPropuesta: '18.000000' },
+    { estado: 'PROPUESTA', cantidadSesPropuesta: '18.000000', cantidadSesConfirmada: null },
+    { estado: 'PROPUESTA', cantidadSesPropuesta: '18.000000', cantidadSesConfirmada: '18.000000' },
+  ]) {
+    const linea = lineaArticulo(1, 6, { extraido: { cantidad: '10' } })
+    if (resolucion === undefined) delete linea.resolucionCantidad
+    else linea.resolucionCantidad = resolucion
+    assert.throws(() => crear({ datos: datosBase([linea]) }), (e) => (
+      e instanceof AdaptadorDocumentoComprobanteError
+      && e.codigo === 'CANTIDAD_SES_NO_CONFIRMADA'
+      && /Review/.test(e.message)
+    ))
+    assert.equal(linea.extraido.cantidad, '10')
+  }
+})
+
+test('rechaza cantidad confirmada cero, negativa, inválida o fuera del contrato canónico', () => {
+  for (const valor of [null, '', '0.000000', '-1.000000', 'inválida', 'NaN', 'Infinity',
+    '1.0000001', '100000000.000000', '6', 6, ' 6.000000 ', '1e1']) {
+    const linea = lineaArticulo(1, 6)
+    linea.resolucionCantidad.cantidadSesConfirmada = valor
+    assert.throws(() => crear({ datos: datosBase([linea]) }),
+      (e) => e.codigo === 'CANTIDAD_SES_NO_CONFIRMADA')
+  }
+})
+
+test('cantidad resuelta no agrega fallback cuando falta precioUnitarioFinal', () => {
+  const linea = lineaArticulo(1, 6, { extraido: { cantidad: '0.006', precioUnitarioFinal: null } })
+  linea.resolucionCantidad.cantidadSesConfirmada = '6.000000'
+  assert.throws(() => crear({ datos: datosBase([linea]) }),
+    (e) => e.codigo === 'DATO_DOCUMENTAL_INCOMPLETO' && /precioUnitarioFinal/.test(e.message))
 })
 
 test('transporta literalmente el código documental autorizado sin usar el código de la ficha', () => {
@@ -267,6 +329,7 @@ test('concepto usa -99, precio documental y nunca actualiza costo', () => {
   const resultado = crear({ datos: datosBase([lineaConcepto(1)]) , articulos: {} })
   const item = resultado.formulario.items[0]
   assert.equal(item.hfsql_articulos_id, -99)
+  assert.equal(item.cantidad, 10)
   assert.equal(item.pack_cantidad, null)
   assert.equal(item.pack_compra, null)
   assert.equal(item.descripcion, 'Flete Zona 5')

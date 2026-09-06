@@ -29,6 +29,23 @@ const numeroDecimal = (valor, campo, { minimo = null } = {}) => {
   return numero
 }
 
+const cantidadSesConfirmada = (linea) => {
+  const resolucion = linea.resolucionCantidad
+  const cantidad = resolucion?.cantidadSesConfirmada
+  if (
+    resolucion?.estado !== 'CONFIRMADA'
+    || typeof cantidad !== 'string'
+    || !/^(?:0|[1-9]\d{0,7})\.\d{6}$/.test(cantidad)
+    || !/[1-9]/.test(cantidad)
+  ) {
+    error('CANTIDAD_SES_NO_CONFIRMADA',
+      `La línea ${linea.numeroLinea} requiere una Cantidad SES positiva y válida confirmada en Review`,
+      { numeroLinea: linea.numeroLinea })
+  }
+  // Frontera de transporte del formulario actual; no calcula ni infiere cantidad.
+  return Number(cantidad)
+}
+
 const redondear3 = (valor) => Math.round(valor * 1000) / 1000
 
 export const calcularImportesItemPrecarga = (item) => {
@@ -306,7 +323,9 @@ export const crearPrecargaComprobanteDesdeDocumento = ({
   const advertencias = []
   const uids = new Set()
   const items = datos.lineas.map((linea) => {
-    const cantidad = numeroDecimal(linea.extraido.cantidad, `lineas[${linea.numeroLinea}].cantidad`, { minimo: Number.MIN_VALUE })
+    const cantidad = linea.tipoLinea === 'ARTICULO'
+      ? cantidadSesConfirmada(linea)
+      : numeroDecimal(linea.extraido.cantidad, `lineas[${linea.numeroLinea}].cantidad`, { minimo: Number.MIN_VALUE })
     const precio = numeroDecimal(
       linea.extraido.precioUnitarioFinal,
       `lineas[${linea.numeroLinea}].precioUnitarioFinal`,

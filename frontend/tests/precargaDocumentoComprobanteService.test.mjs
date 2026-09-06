@@ -38,6 +38,11 @@ const extraido = (overrides = {}) => ({
 })
 const articulo = (numeroLinea, articuloId, overrides = {}) => ({
   numeroLinea, tipoLinea: 'ARTICULO', extraido: extraido(overrides),
+  resolucionCantidad: {
+    estado: 'CONFIRMADA', cantidadSesPropuesta: null,
+    cantidadSesConfirmada: `${(overrides.cantidad ?? '10').split('.')[0]}.${((overrides.cantidad ?? '10').split('.')[1] ?? '').padEnd(6, '0')}`,
+    origen: 'OPERADOR', motivo: null,
+  },
   resolucionArticulo: {
     estado: 'RESUELTO', articuloId, codigoSes: String(articuloId),
     descripcionSes: `Artículo ${articuloId}`, esCombustible: null,
