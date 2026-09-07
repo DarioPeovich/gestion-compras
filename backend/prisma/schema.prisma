@@ -71,6 +71,7 @@ model compras_proveedores {
   compras_documentos                            compras_documentos[]
   compras_articulos_mapeo_codigo_proveedor      compras_articulos_mapeo_codigo_proveedor[]
   compras_articulos_mapeo_descripcion_proveedor compras_articulos_mapeo_descripcion_proveedor[]
+  compras_tributos_mapeo_proveedor              compras_tributos_mapeo_proveedor[]
 
   @@index([activo], map: "idx_compras_proveedores_activo")
   @@index([cuit], map: "idx_compras_proveedores_cuit")
@@ -411,4 +412,21 @@ model compras_articulos_mapeo_descripcion_proveedor {
 
   @@unique([proveedor_id, descripcion_normalizada], map: "uq_art_map_descrip_prov_clave")
   @@index([hfsql_articulos_id], map: "ix_art_map_descrip_hfsql")
+}
+
+/// Asociación reutilizable y corregible entre un concepto tributario documental
+/// normalizado por proveedor y un tributo externo del catálogo WinDev/HFSQL.
+model compras_tributos_mapeo_proveedor {
+  id                       BigInt              @id @default(autoincrement())
+  proveedor_id             Int
+  concepto_normalizado     String              @db.VarChar(500)
+  concepto_original_ultimo String              @db.VarChar(500)
+  tributos_subtabla_id     Int
+  activo                   Boolean             @default(true)
+  created_at               DateTime            @default(now()) @db.Timestamptz(6)
+  updated_at               DateTime            @default(now()) @db.Timestamptz(6)
+  proveedor                compras_proveedores @relation(fields: [proveedor_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "compras_tributos_mapeo_proveedor_fk")
+
+  @@unique([proveedor_id, concepto_normalizado], map: "uq_tributos_mapeo_prov_concepto")
+  @@index([tributos_subtabla_id], map: "ix_tributos_mapeo_subtabla")
 }
