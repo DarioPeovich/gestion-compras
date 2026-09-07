@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import test from 'node:test'
+
+import { getTributos } from '../src/controllers/tributos.controller.js'
+
+const catalogo = [{
+  tributosSubTablaID: 5,
+  tributosTablaID: 2,
+  tributoNombre: 'Ing.Brutos Pcia.Bs.As.',
+  tributoNombreAbrev: 'IIBB',
+  tributoAfipId: 2,
+  tributoTablaDescripcion: 'Impuestos Provinciales',
+}]
+
+const ejecutar = async (windevApiUrl, respuesta = catalogo) => {
+  const fetchAnterior = globalThis.fetch
+  const urls = []
+  globalThis.fetch = async (url) => {
+    urls.push(String(url))
+    if (respuesta instanceof Error) throw respuesta
+    return { json: async () => respuesta }
+  }
+  const req = {
+    contextoEmpresa: { windevApiUrl },
+    body: { windevApiUrl: 'https://body-no-permitido.test' },
+    query: { windevApiUrl: 'https://query-no-permitida.test' },
+    params: { windevApiUrl: 'https://params-no-permitida.test' },
+  }
+  const res = { body: undefined, json(body) { this.body = body; return this } }
+  let error
+  try {
+    await getTributos(req, res, (valor) => { error = valor })
+  } finally {
+    globalThis.fetch = fetchAnterior
+  }
+  return { res, error, urls }
+}
+
+test('ruta tributos exige autenticación y contexto sin Prisma empresarial', async () => {
+  const rutas = await readFile(new URL('../src/routes/tributos.routes.js', import.meta.url), 'utf8')
+  assert.match(rutas, /router\.use\(autenticarRequest, resolverContextoEmpresa\)/)
+  assert.ok(rutas.indexOf('router.use(') < rutas.indexOf('router.get('))
+  assert.doesNotMatch(rutas, /resolverPrismaEmpresa/)
+})
+
+test('cada empresa usa exclusivamente su URL y el catálogo conserva su contrato', async () => {
+  const empresaA = await ejecutar('https://empresa-a.test')
+  const empresaB = await ejecutar('https://empresa-b.test/instalacion/')
+  assert.equal(empresaA.urls[0], 'https://empresa-a.test/apicompras/tributos')
+  assert.equal(empresaB.urls[0], 'https://empresa-b.test/instalacion/apicompras/tributos')
+  assert.deepEqual(empresaA.res.body, { ok: true, data: catalogo })
+  assert.deepEqual(empresaB.res.body, { ok: true, data: catalogo })
+})
+
+test('ignora URL global, no usa fallback y propaga errores al middleware', async () => {
+  const anterior = process.env.WINDEV_API_URL
+  process.env.WINDEV_API_URL = 'http://entorno-no-permitido.test'
+  try {
+    const valido = await ejecutar('https://empresa.test')
+    assert.equal(valido.urls[0], 'https://empresa.test/apicompras/tributos')
+    for (const windevApiUrl of [undefined, '', 'ftp://empresa.test', 'no-es-url']) {
+      const invalido = await ejecutar(windevApiUrl)
+      assert.ok(invalido.error)
+      assert.equal(invalido.urls.length, 0)
+    }
+    const inaccesible = await ejecutar('https://empresa.test', new Error('WinDev inaccesible'))
+    assert.match(inaccesible.error?.message, /WinDev inaccesible/)
+    assert.equal(inaccesible.res.body, undefined)
+  } finally {
+    if (anterior === undefined) delete process.env.WINDEV_API_URL
+    else process.env.WINDEV_API_URL = anterior
+  }
+})
+
+test('controlador no hardcodea IDs ni usa env o localhost', async () => {
+  const controlador = await readFile(new URL('../src/controllers/tributos.controller.js', import.meta.url), 'utf8')
+  assert.doesNotMatch(controlador, /process\.env\.WINDEV_API_URL|localhost|127\.0\.0\.1/)
+  assert.doesNotMatch(controlador, /TRIBUTO_|tributosSubTablaID\s*[:=]\s*\d/)
+})
