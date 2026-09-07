@@ -1,4 +1,4 @@
-import { validarDocumentoCompras } from '../utils/documentoComprasValidator.js'
+import { validarDocumentoCompras, actualizacionArticuloProveedorValida } from '../utils/documentoComprasValidator.js'
 import {
   normalizarCodigoProveedor,
   normalizarDescripcionProveedor,
@@ -122,10 +122,9 @@ const validarPayload = (payload) => {
     if (!enteroPositivo(confirmacion.numeroLinea) || !enteroPositivo(confirmacion.articuloId)) errorPayload()
     if (!ORIGENES_SELECCION.has(confirmacion.origenSeleccion)) errorPayload()
     if (typeof confirmacion.reemplazoMappingAceptado !== 'boolean') errorPayload()
-    if (tieneActualizacion && !validarClavesExactas(
+    if (tieneActualizacion && !actualizacionArticuloProveedorValida(
       confirmacion.actualizacionArticuloProveedor,
-      ['actualizarCodigoProveedor'],
-    )) errorPayload('La decisión sobre el código de proveedor no es válida')
+    )) errorPayload('La decisión sobre código de proveedor o Pack Compra no es válida')
     const actualizarCodigoProveedor = tieneActualizacion
       ? confirmacion.actualizacionArticuloProveedor.actualizarCodigoProveedor
       : false
@@ -136,7 +135,8 @@ const validarPayload = (payload) => {
     lineas.add(confirmacion.numeroLinea)
     return {
       ...confirmacion,
-      actualizacionArticuloProveedor: { actualizarCodigoProveedor },
+      actualizacionArticuloProveedor: tieneActualizacion
+        ? { ...confirmacion.actualizacionArticuloProveedor } : { actualizarCodigoProveedor },
       resolucionCantidad: validarResolucionCantidadLinea(confirmacion.resolucionCantidad),
     }
   })
@@ -432,8 +432,7 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
             origenMatch: origenMatchFinal(confirmacion.origenSeleccion, origenMapping),
           },
           actualizacionArticuloProveedor: {
-            actualizarCodigoProveedor:
-              confirmacion.actualizacionArticuloProveedor.actualizarCodigoProveedor,
+            ...confirmacion.actualizacionArticuloProveedor,
           },
           resolucionCantidad: confirmacion.resolucionCantidad,
         })

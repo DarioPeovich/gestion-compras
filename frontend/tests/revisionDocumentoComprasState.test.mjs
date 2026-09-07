@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
+import { evaluarCantidadDocumentoCompras } from '../../backend/src/services/evaluadorCantidadDocumentoComprasService.js'
 
 import {
   aceptarReemplazoMapping,
@@ -28,6 +29,11 @@ import {
   etiquetaTributoObservado,
   establecerActualizacionCodigoProveedor,
   editarCantidadSes,
+  editarPackCompra,
+  establecerActualizacionPackCompra,
+  obtenerPackCompraEfectivo,
+  packCompraMaestroValido,
+  entradaEvaluacionCantidad,
   puedeConfirmarCambiosRevision,
   establecerRecordarSemanticaCantidadLocal,
   incorporarCandidatos,
@@ -52,6 +58,234 @@ const datos = {
     { numeroLinea: 3, tipoLinea: 'CONCEPTO', extraido: { descripcion: 'Flete' } },
   ],
 }
+
+const cargarMaestroParaDefaults = (linea, ficha, codigoDocumento = 'ABC', requestId = 1) => (
+  completarCargaMaestroArticuloProveedor(
+    iniciarCargaMaestroArticuloProveedor(linea, 20, 100, requestId),
+    { proveedorId: 20, articuloId: 100, requestId, ficha, codigoDocumento },
+  )
+)
+
+test('default de código sólo propone aprender novedades válidas y respeta destildado durante recargas', () => {
+  for (const [relacion_existe, artic_proveed_id, codigoDocumento, esperado] of [
+    [false, null, 'ABC', true], [true, null, 'ABC', true],
+    [true, 'XYZ', 'ABC', true], [true, 'ABC', 'ABC', false],
+    [true, ' abc ', 'ABC', false], [false, null, '', false],
+  ]) {
+    const ficha = { relacion_existe, artic_proveed_id, pack_compra: 24 }
+    let linea = cargarMaestroParaDefaults({}, ficha, codigoDocumento)
+    assert.equal(linea.actualizacionArticuloProveedor.actualizarCodigoProveedor, esperado)
+    linea = establecerActualizacionCodigoProveedor(linea, false)
+    linea = cargarMaestroParaDefaults(linea, ficha, codigoDocumento, 2)
+    assert.equal(linea.actualizacionArticuloProveedor.actualizarCodigoProveedor, false)
+    assert.equal(linea.codigoProveedorDecisionExplicita, true)
+  }
+})
+
+test('Pack Compra propone aprender sólo diferencias y mantiene la excepción operacional destildada', () => {
+  const ficha = { relacion_existe: true, artic_proveed_id: 'ABC', pack_compra: 24 }
+  const original = cargarMaestroParaDefaults({}, ficha)
+  assert.equal(editarPackCompra(original, '24.000000').actualizacionArticuloProveedor.actualizarPackCompra, false)
+  assert.equal(editarPackCompra(original, '00024').actualizacionArticuloProveedor.actualizarPackCompra, false)
+  assert.equal(editarPackCompra(original, 'inválido').actualizacionArticuloProveedor.actualizarPackCompra, false)
+  let linea = editarPackCompra(original, '30')
+  assert.equal(linea.actualizacionArticuloProveedor.actualizarPackCompra, true)
+  assert.equal(linea.actualizacionArticuloProveedor.actualizarCodigoProveedor, false)
+  linea = establecerActualizacionPackCompra(linea, false)
+  linea = cargarMaestroParaDefaults(linea, ficha, 'ABC', 2)
+  assert.equal(obtenerPackCompraEfectivo(linea), '30')
+  assert.equal(linea.actualizacionArticuloProveedor.actualizarPackCompra, false)
+  linea = editarPackCompra(linea, '30.000000')
+  assert.equal(linea.actualizacionArticuloProveedor.actualizarPackCompra, false)
+  linea = establecerActualizacionCodigoProveedor(linea, true)
+  assert.equal(linea.actualizacionArticuloProveedor.actualizarCodigoProveedor, true)
+  assert.equal(linea.actualizacionArticuloProveedor.actualizarPackCompra, false)
+  for (const maestro of [
+    { relacion_existe: false, pack_compra: null },
+    { relacion_existe: true, pack_compra: 0 },
+  ]) {
+    const nueva = editarPackCompra(cargarMaestroParaDefaults({}, maestro), '24')
+    assert.equal(nueva.actualizacionArticuloProveedor.actualizarPackCompra, true)
+  }
+})
+
+test('Pack Compra persistido destildado se conserva sólo para el mismo valor; cada novedad inicia aprendizaje', () => {
+  const decision = { actualizarCodigoProveedor: false, actualizarPackCompra: false,
+    packCompra: '24.000000', usarPackCompra: true }
+  const persistidos = { ...datos, lineas: [{ ...datos.lineas[0], actualizacionArticuloProveedor: decision }] }
+  const estado = crearEstadoRevision({ datos: persistidos, sugerencias })
+  const ficha = { relacion_existe: true, artic_proveed_id: 'ABC', pack_compra: 24 }
+  let linea = cargarMaestroParaDefaults(estado.lineas[1], ficha)
+  assert.equal(linea.actualizacionArticuloProveedor.actualizarPackCompra, false)
+  linea = editarPackCompra(linea, '024.000')
+  assert.equal(linea.actualizacionArticuloProveedor.actualizarPackCompra, false)
+  linea = editarPackCompra(linea, '25')
+  assert.equal(linea.actualizacionArticuloProveedor.packCompra, '25')
+  assert.equal(linea.actualizacionArticuloProveedor.usarPackCompra, true)
+  assert.equal(linea.actualizacionArticuloProveedor.actualizarPackCompra, true)
+  assert.equal(linea.packCompraDecisionExplicita, false)
+  linea = establecerActualizacionPackCompra(linea, false)
+  linea = aplicarEvaluacionCantidad(linea, { estado: 'PROPUESTA', cantidadSesPropuesta: '25.000000',
+    cantidadSesConfirmada: null, origen: 'EVALUADOR', motivo: null })
+  linea = cargarMaestroParaDefaults(linea, ficha, 'ABC', 2)
+  assert.equal(linea.actualizacionArticuloProveedor.actualizarPackCompra, false)
+  linea = editarPackCompra(linea, '25.000000')
+  assert.equal(linea.actualizacionArticuloProveedor.actualizarPackCompra, false)
+  linea = editarPackCompra(linea, '26')
+  assert.equal(linea.actualizacionArticuloProveedor.actualizarPackCompra, true)
+  assert.equal(linea.actualizacionArticuloProveedor.actualizarCodigoProveedor, false)
+  linea = editarPackCompra(linea, '24')
+  assert.equal(linea.actualizacionArticuloProveedor.actualizarPackCompra, false)
+})
+
+test('código persistido destildado admite aprendizaje tras cambiar efectivamente de ABC a XYZ', () => {
+  const persistidos = { ...datos, lineas: [{ ...datos.lineas[0],
+    actualizacionArticuloProveedor: { actualizarCodigoProveedor: false } }] }
+  const estado = crearEstadoRevision({ datos: persistidos, sugerencias })
+  const ficha = { relacion_existe: true, artic_proveed_id: 'ABC' }
+  let linea = cargarMaestroParaDefaults(estado.lineas[1], ficha, 'ABC')
+  assert.equal(linea.actualizacionArticuloProveedor.actualizarCodigoProveedor, false)
+  linea = reiniciarActualizacionArticuloProveedor(linea)
+  linea = cargarMaestroParaDefaults(linea, ficha, 'XYZ', 2)
+  assert.equal(linea.actualizacionArticuloProveedor.actualizarCodigoProveedor, true)
+  linea = establecerActualizacionCodigoProveedor(linea, false)
+  linea = cargarMaestroParaDefaults(linea, ficha, 'XYZ', 3)
+  assert.equal(linea.actualizacionArticuloProveedor.actualizarCodigoProveedor, false)
+})
+
+test('reapertura preserva true y false persistidos para código y Pack Compra incluso tras carga y evaluación', () => {
+  for (const actualizarCodigoProveedor of [false, true]) {
+    for (const actualizarPackCompra of [false, true]) {
+      const decision = { actualizarCodigoProveedor, actualizarPackCompra,
+        packCompra: '30.000000', usarPackCompra: true }
+      const persistidos = { ...datos, lineas: [{ ...datos.lineas[0], actualizacionArticuloProveedor: decision }] }
+      const estado = crearEstadoRevision({ datos: persistidos, sugerencias })
+      let linea = cargarMaestroParaDefaults(estado.lineas[1], {
+        relacion_existe: true, artic_proveed_id: 'OTRO', pack_compra: 24,
+      })
+      linea = aplicarEvaluacionCantidad(linea, {
+        estado: 'PROPUESTA', cantidadSesPropuesta: '30.000000', cantidadSesConfirmada: null,
+        origen: 'EVALUADOR', motivo: null,
+      })
+      assert.deepEqual(linea.actualizacionArticuloProveedor, decision)
+      assert.deepEqual(persistidos.lineas[0].actualizacionArticuloProveedor, decision)
+    }
+  }
+})
+
+test('Pack Compra operacional resuelve sin relación, reevalúa y respeta override manual', () => {
+  const evidencia = { extraido: { cantidad: '2' } }
+  let linea = {
+    maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor({
+      estado: 'CARGADO', relacionExiste: false, packCompra: null, packCantidad: 0,
+    }),
+    actualizacionArticuloProveedor: { actualizarCodigoProveedor: false },
+  }
+  const evaluarLinea = (actual, semantica = 'PACK') => evaluarCantidadDocumentoCompras(
+    entradaEvaluacionCantidad(evidencia, actual, semantica),
+  )
+  assert.equal(evaluarLinea(linea).estado, 'AMBIGUA')
+  assert.equal(evaluarLinea(linea, 'UNIDADES').cantidadSesPropuesta, '2.000000')
+  assert.equal(packCompraMaestroValido(linea), false)
+  linea = editarPackCompra(linea, '24')
+  assert.equal(linea.actualizacionArticuloProveedor.actualizarPackCompra, true)
+  assert.equal(linea.maestroArticuloProveedor.relacionExiste, false)
+  assert.equal(linea.maestroArticuloProveedor.packCompra, null)
+  assert.equal(evaluarLinea(linea).cantidadSesPropuesta, '48.000000')
+  assert.equal(evaluarCantidadDocumentoCompras(entradaEvaluacionCantidad(
+    { extraido: { cantidad: '1' } }, linea, 'PACK',
+  )).cantidadSesPropuesta, '24.000000')
+  linea = aplicarEvaluacionCantidad(linea, evaluarLinea(linea), 'anterior')
+  linea = editarPackCompra(linea, '12')
+  assert.equal(linea.resolucionCantidad, null)
+  assert.equal(linea.evaluacionCantidadKey, null)
+  assert.equal(evaluarLinea(linea).cantidadSesPropuesta, '24.000000')
+  linea = editarCantidadSes(linea, '6')
+  linea = editarPackCompra(linea, '24')
+  assert.strictEqual(aplicarEvaluacionCantidad(linea, evaluarLinea(linea)), linea)
+  assert.equal(linea.resolucionCantidad.cantidadSesConfirmada, '6')
+  linea = establecerActualizacionPackCompra(linea, true)
+  assert.equal(linea.actualizacionArticuloProveedor.actualizarPackCompra, true)
+  assert.equal(linea.actualizacionArticuloProveedor.actualizarCodigoProveedor, false)
+  linea = establecerActualizacionCodigoProveedor(linea, true)
+  assert.equal(linea.actualizacionArticuloProveedor.actualizarPackCompra, true)
+  linea = reiniciarActualizacionArticuloProveedor(linea)
+  assert.equal(linea.actualizacionArticuloProveedor.actualizarCodigoProveedor, false)
+  assert.equal(linea.actualizacionArticuloProveedor.packCompra, '24')
+  assert.equal(linea.actualizacionArticuloProveedor.actualizarPackCompra, true)
+  assert.deepEqual(evidencia, { extraido: { cantidad: '2' } })
+})
+
+test('maestro válido no pide Pack Compra; decisión persistida tiene precedencia y PACK < 1 sigue ambiguo', () => {
+  const linea = {
+    maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor({
+      estado: 'CARGADO', relacionExiste: true, packCompra: 24, packCantidad: 0,
+    }),
+    actualizacionArticuloProveedor: { actualizarCodigoProveedor: false },
+  }
+  assert.equal(packCompraMaestroValido(linea), true)
+  assert.equal(obtenerPackCompraEfectivo(linea), 24)
+  assert.equal(obtenerPackCompraEfectivo(editarPackCompra(linea, '12')), '12')
+  const resultado = evaluarCantidadDocumentoCompras(entradaEvaluacionCantidad(
+    { extraido: { cantidad: '0.006' } }, linea, 'PACK',
+  ))
+  assert.equal(resultado.cantidadSesPropuesta, '0.144000')
+  assert.equal(resultado.estado, 'AMBIGUA')
+  assert.equal(resultado.motivo, 'REQUIERE_REVISION_OPERADOR')
+})
+
+test('Pack Compra se reconstruye al reabrir y no se pierde al cargar ficha maestra', () => {
+  const decision = {
+    actualizarCodigoProveedor: false, packCompra: '24.000000',
+    usarPackCompra: true, actualizarPackCompra: false,
+  }
+  const persistidos = { ...datos, lineas: datos.lineas.map((linea) => ({
+    ...linea, ...(linea.tipoLinea === 'ARTICULO' ? { actualizacionArticuloProveedor: decision } : {}),
+  })) }
+  const estado = crearEstadoRevision({ datos: persistidos, sugerencias })
+  assert.deepEqual(estado.lineas[1].actualizacionArticuloProveedor, decision)
+  const cargando = iniciarCargaMaestroArticuloProveedor(estado.lineas[1], 20, 100, 1,
+    { conservarActualizacion: true })
+  const cargada = completarCargaMaestroArticuloProveedor(cargando, {
+    proveedorId: 20, articuloId: 100, requestId: 1,
+    ficha: { relacion_existe: true, pack_compra: 12, pack_cantidad: 0 },
+  })
+  assert.equal(obtenerPackCompraEfectivo(cargada), '24.000000')
+  assert.deepEqual(cargada.actualizacionArticuloProveedor, decision)
+})
+
+test('confirmación de Review transporta Pack Compra canónico sin exigir guardar maestro', () => {
+  const documentoDatos = {
+    ...datosResueltos,
+    resolucionCantidadDocumento: { semanticaCantidad: 'PACK' },
+    lineas: [{
+      ...datos.lineas[0],
+      extraido: { cantidad: '1' },
+      resolucionArticulo: { estado: 'RESUELTO', articuloId: 100,
+        codigoSes: '100', descripcionSes: 'Artículo', origenMatch: 'SELECCION_OPERADOR' },
+    }],
+  }
+  const estado = crearEstadoRevision({ datos: documentoDatos, sugerencias })
+  estado.lineas[1].maestroArticuloProveedor = crearEstadoMaestroArticuloProveedor({
+    estado: 'CARGADO', relacionExiste: false, packCompra: null, packCantidad: 0,
+  })
+  estado.lineas[1] = editarPackCompra(estado.lineas[1], '24')
+  estado.lineas[1] = establecerActualizacionPackCompra(estado.lineas[1], false)
+  estado.lineas[1] = aplicarEvaluacionCantidad(estado.lineas[1], evaluarCantidadDocumentoCompras(
+    entradaEvaluacionCantidad(documentoDatos.lineas[0], estado.lineas[1], 'PACK'),
+  ))
+  const payload = construirPayloadConfirmacion({
+    documento: { updatedAt: '2026-08-24T10:00:00.000Z' }, estado,
+    duplicado: crearEstadoDuplicado(DUPLICADO_ESTADOS.SIN_DUPLICADO),
+  })
+  assert.deepEqual(payload.articulosConfirmados[0].actualizacionArticuloProveedor, {
+    actualizarCodigoProveedor: false, packCompra: '24.000000',
+    usarPackCompra: true, actualizarPackCompra: false,
+  })
+  assert.equal(payload.articulosConfirmados[0].resolucionCantidad.cantidadSesConfirmada, '24.000000')
+  assert.equal(payload.articulosConfirmados[0].resolucionCantidad.origen, 'EVALUADOR')
+  assert.deepEqual(documentoDatos.lineas[0].extraido, { cantidad: '1' })
+})
 
 const sugerencias = {
   tipo: { tipo: { id: 10, descripcion: 'Factura A', descripAbrev: 'FacCmp_A' } },
@@ -688,7 +922,7 @@ test('marca y desmarca localmente la actualización sin modificar evidencia ni m
   assert.strictEqual(marcado.maestroArticuloProveedor, linea.maestroArticuloProveedor)
 })
 
-test('reinicia la decisión al invalidar o iniciar una nueva lectura maestra', () => {
+test('invalidar código reinicia la decisión, pero recargar maestro conserva la decisión explícita', () => {
   const marcada = establecerActualizacionCodigoProveedor({
     maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor(),
   }, true)
@@ -699,7 +933,7 @@ test('reinicia la decisión al invalidar o iniciar una nueva lectura maestra', (
   })
 
   assert.equal(invalidada.actualizacionArticuloProveedor.actualizarCodigoProveedor, false)
-  assert.equal(cargando.actualizacionArticuloProveedor.actualizarCodigoProveedor, false)
+  assert.equal(cargando.actualizacionArticuloProveedor.actualizarCodigoProveedor, true)
   assert.equal(reabierta.actualizacionArticuloProveedor.actualizarCodigoProveedor, true)
 })
 

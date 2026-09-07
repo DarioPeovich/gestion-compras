@@ -59,6 +59,19 @@ const validarResolucionCantidadLinea = (resolucion) => {
   ) throw new DocumentoComprasValidationError()
 }
 
+export const actualizacionArticuloProveedorValida = (valor) => {
+  if (!valor || typeof valor !== 'object' || Array.isArray(valor)
+    || typeof valor.actualizarCodigoProveedor !== 'boolean') return false
+  const claves = Object.keys(valor).sort().join(',')
+  if (claves === 'actualizarCodigoProveedor') return true
+  return claves === 'actualizarCodigoProveedor,actualizarPackCompra,packCompra,usarPackCompra'
+    && valor.usarPackCompra === true
+    && typeof valor.actualizarPackCompra === 'boolean'
+    && typeof valor.packCompra === 'string'
+    && /^(?:0|[1-9]\d{0,7})\.\d{6}$/.test(valor.packCompra)
+    && /[1-9]/.test(valor.packCompra)
+}
+
 const separarExtensionesOperacionales = (datos) => {
   if (datos == null || typeof datos !== 'object' || Array.isArray(datos)) return datos
   const copiaDatos = { ...datos }
@@ -77,11 +90,7 @@ const separarExtensionesOperacionales = (datos) => {
       const actualizacion = linea.actualizacionArticuloProveedor
       if (
         linea.tipoLinea !== 'ARTICULO'
-        || actualizacion == null
-        || typeof actualizacion !== 'object'
-        || Array.isArray(actualizacion)
-        || Object.keys(actualizacion).length !== 1
-        || typeof actualizacion.actualizarCodigoProveedor !== 'boolean'
+        || !actualizacionArticuloProveedorValida(actualizacion)
       ) throw new DocumentoComprasValidationError()
       delete copia.actualizacionArticuloProveedor
     }

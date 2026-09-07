@@ -197,6 +197,44 @@ test('persiste una corrección sólo de Cantidad SES sobre revisión confirmada 
   assert.deepEqual(persistidos.lineas[0].extraido, primera.datos.lineas[0].extraido)
 })
 
+test('persiste Pack Compra operacional con guardar opcional sin escribir el maestro', async () => {
+  for (const actualizarPackCompra of [false, true]) {
+    const db = await crearDb()
+    const payload = await crearPayload()
+    const extraidoOriginal = structuredClone(payload.datos.lineas[0].extraido)
+    const decision = {
+      actualizarCodigoProveedor: false,
+      packCompra: '24.000000', usarPackCompra: true, actualizarPackCompra,
+    }
+    payload.articulosConfirmados[0].actualizacionArticuloProveedor = decision
+    const resultado = await confirmar(db, payload)
+    assert.deepEqual(resultado.datos.lineas[0].actualizacionArticuloProveedor, decision)
+    assert.deepEqual(db.llamadas.documento[0].data.datos_json.lineas[0].actualizacionArticuloProveedor, decision)
+    assert.deepEqual(resultado.datos.lineas[0].extraido, extraidoOriginal)
+    assert.deepEqual(db.llamadas.proveedor, [])
+    const reabrir = await crearPayload({ datos: resultado.datos })
+    reabrir.articulosConfirmados[0].actualizacionArticuloProveedor = decision
+    const segunda = await confirmar(await crearDb({ documento: { datos_json: resultado.datos } }), reabrir)
+    assert.deepEqual(segunda.datos.lineas[0].actualizacionArticuloProveedor, decision)
+  }
+})
+
+test('rechaza contrato Pack Compra inválido o incompleto sin alterar schemas OCR', async () => {
+  const base = {
+    actualizarCodigoProveedor: false, packCompra: '24.000000',
+    usarPackCompra: true, actualizarPackCompra: false,
+  }
+  for (const cambios of [
+    { packCompra: '0.000000' }, { packCompra: '-1.000000' }, { packCompra: '24' },
+    { packCompra: null }, { packCompra: '1.0000001' }, { usarPackCompra: false },
+    { actualizarPackCompra: 'true' }, { campoExtra: true },
+  ]) {
+    const payload = await crearPayload()
+    payload.articulosConfirmados[0].actualizacionArticuloProveedor = { ...base, ...cambios }
+    await assert.rejects(confirmar(await crearDb(), payload), (e) => e.status === 400)
+  }
+})
+
 test('valida UUID, existencia, estado, JSON, schema y versión optimista', async () => {
   await assert.rejects(confirmar(await crearDb(), await crearPayload(), 'invalido'), (e) => e.status === 400)
 

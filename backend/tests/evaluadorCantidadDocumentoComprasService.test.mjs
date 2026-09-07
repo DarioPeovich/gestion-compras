@@ -26,6 +26,30 @@ test('evalúa PACK mediante pack compra y pack venta', () => {
   assert.equal(evaluar({ cantidadDocumental: '2', semanticaCantidad: 'PACK', packVenta: '1' }).cantidadSesPropuesta, '48.000000')
 })
 
+test('Pack Venta cero, null o no positivo usa uno; positivo se respeta', () => {
+  for (const packVenta of [0, '0', null, -2]) {
+    const resultado = evaluar({ packVenta })
+    assert.equal(resultado.estado, 'PROPUESTA')
+    assert.equal(resultado.cantidadSesPropuesta, '20.000000')
+  }
+  assert.equal(evaluar({ packVenta: 4 }).cantidadSesPropuesta, '5.000000')
+})
+
+test('PACK usa Pack Venta efectivo sin aplicar default a Pack Compra', () => {
+  for (const packVenta of [0, null]) {
+    assert.equal(evaluar({ cantidadDocumental: '2', semanticaCantidad: 'PACK', packVenta })
+      .cantidadSesPropuesta, '48.000000')
+    for (const packCompra of [0, null, -1, 'inválido']) {
+      const resultado = evaluar({ semanticaCantidad: 'PACK', packVenta, packCompra })
+      assert.equal(resultado.estado, 'AMBIGUA')
+      assert.equal(resultado.motivo, RESOLUCION_CANTIDAD_MOTIVOS.PACK_COMPRA_INVALIDO)
+      assert.equal(resultado.cantidadSesPropuesta, null)
+    }
+  }
+  assert.equal(evaluar({ cantidadDocumental: '1', semanticaCantidad: 'PACK', packVenta: 0 })
+    .cantidadSesPropuesta, '24.000000')
+})
+
 test('rechaza resultados no exactos sin redondear a la precisión de Decimal ni a seis decimales', () => {
   for (const entrada of [
     { cantidadDocumental: '1.00000000000000000000000000000000000000001', packVenta: 1 },
@@ -52,7 +76,7 @@ test('acepta cancelaciones exactas y límites de Decimal(14,6)', () => {
 })
 
 test('devuelve motivos estables para entradas ambiguas', () => {
-  assert.equal(evaluar({ packVenta: 0 }).motivo, RESOLUCION_CANTIDAD_MOTIVOS.PACK_VENTA_INVALIDO)
+  assert.equal(evaluar({ packVenta: 'inválido' }).motivo, RESOLUCION_CANTIDAD_MOTIVOS.PACK_VENTA_INVALIDO)
   assert.equal(evaluar({ semanticaCantidad: 'PACK', packCompra: null }).motivo, RESOLUCION_CANTIDAD_MOTIVOS.PACK_COMPRA_INVALIDO)
   assert.equal(evaluar({ semanticaCantidad: null }).motivo, RESOLUCION_CANTIDAD_MOTIVOS.SEMANTICA_NO_DEFINIDA)
   assert.equal(evaluar({ cantidadDocumental: 'no-decimal' }).motivo, RESOLUCION_CANTIDAD_MOTIVOS.CANTIDAD_DOCUMENTAL_INVALIDA)
@@ -61,14 +85,16 @@ test('devuelve motivos estables para entradas ambiguas', () => {
 })
 
 test('PACK positivo menor que uno conserva propuesta pero requiere revisión', () => {
-  const resultado = evaluar({ cantidadDocumental: '0.006', semanticaCantidad: 'PACK', packVenta: '1' })
-  assert.deepEqual(resultado, {
-    estado: 'AMBIGUA',
-    cantidadSesPropuesta: '0.144000',
-    cantidadSesConfirmada: null,
-    origen: 'EVALUADOR',
-    motivo: 'REQUIERE_REVISION_OPERADOR',
-  })
+  for (const packVenta of ['1', 0, null]) {
+    const resultado = evaluar({ cantidadDocumental: '0.006', semanticaCantidad: 'PACK', packVenta })
+    assert.deepEqual(resultado, {
+      estado: 'AMBIGUA',
+      cantidadSesPropuesta: '0.144000',
+      cantidadSesConfirmada: null,
+      origen: 'EVALUADOR',
+      motivo: 'REQUIERE_REVISION_OPERADOR',
+    })
+  }
 })
 
 test('Evaluator no contiene Number, parseFloat ni excepciones de proveedor o artículo', async () => {

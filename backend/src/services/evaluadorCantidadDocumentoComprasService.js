@@ -33,6 +33,15 @@ const decimalPositivo = (valor) => {
   }
 }
 
+const packVentaEfectivo = (valor) => {
+  try {
+    const pack = decimalDesde(valor ?? '0')
+    return pack.greaterThan(0) ? pack : decimalDesde('1')
+  } catch {
+    return null
+  }
+}
+
 // La lectura decimal conserva los dígitos originales. Las operaciones se hacen
 // como fracciones enteras para que la precisión de Decimal no redondee antes
 // de comprobar si el resultado es exactamente un múltiplo de 0.000001.
@@ -65,7 +74,7 @@ export const evaluarCantidadDocumentoCompras = ({
   }
   const cantidad = decimalPositivo(cantidadDocumental)
   if (!cantidad) return ambigua(RESOLUCION_CANTIDAD_MOTIVOS.CANTIDAD_DOCUMENTAL_INVALIDA)
-  const venta = decimalPositivo(packVenta)
+  const venta = packVentaEfectivo(packVenta)
   if (!venta) return ambigua(RESOLUCION_CANTIDAD_MOTIVOS.PACK_VENTA_INVALIDO)
 
   let compra = null

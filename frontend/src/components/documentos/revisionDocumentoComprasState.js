@@ -36,6 +36,83 @@ export const cantidadSesValida = (valor) => {
   return (coincidencia[1].replace(/^0+/, '') || '0').length <= 8
 }
 
+export const packCompraMaestroValido = (linea) => (
+  linea.maestroArticuloProveedor?.relacionExiste === true
+  && cantidadSesValida(String(linea.maestroArticuloProveedor.packCompra ?? ''))
+)
+
+export const obtenerPackCompraEfectivo = (linea) => {
+  const decision = linea.actualizacionArticuloProveedor
+  if (decision?.usarPackCompra === true) {
+    return cantidadSesValida(decision.packCompra) ? decision.packCompra : null
+  }
+  return packCompraMaestroValido(linea) ? linea.maestroArticuloProveedor.packCompra : null
+}
+
+export const entradaEvaluacionCantidad = (linea, estadoLinea, semanticaCantidad) => ({
+  cantidadDocumental: linea.extraido.cantidad,
+  semanticaCantidad,
+  packVenta: estadoLinea.maestroArticuloProveedor.packCantidad,
+  packCompra: obtenerPackCompraEfectivo(estadoLinea),
+  // El operador aporta el dato operacional faltante, sin crear una relación maestra.
+  relacionProveedorDisponible: estadoLinea.maestroArticuloProveedor.relacionExiste === true
+    || (estadoLinea.actualizacionArticuloProveedor.usarPackCompra === true
+      && obtenerPackCompraEfectivo(estadoLinea) != null),
+})
+
+export const editarPackCompra = (linea, packCompra) => {
+  const mismaDecision = decimalComparable(packCompra)
+    === decimalComparable(linea.actualizacionArticuloProveedor.packCompra)
+  const decisionExplicita = mismaDecision && linea.packCompraDecisionExplicita === true
+  return {
+    ...linea,
+    packCompraDecisionExplicita: decisionExplicita,
+    actualizacionArticuloProveedor: {
+      ...linea.actualizacionArticuloProveedor,
+      packCompra,
+      usarPackCompra: true,
+      actualizarPackCompra: cantidadSesValida(packCompra)
+        && (decisionExplicita
+          ? linea.actualizacionArticuloProveedor.actualizarPackCompra === true
+          : !packCompraMaestroValido(linea)
+            || decimalComparable(packCompra) !== decimalComparable(linea.maestroArticuloProveedor.packCompra)),
+    },
+    resolucionCantidad: linea.resolucionCantidad?.origen === 'OPERADOR'
+      ? linea.resolucionCantidad : null,
+    evaluacionCantidadKey: null,
+    evaluacionCantidadRequestId: null,
+    evaluandoCantidad: false,
+  }
+}
+
+export const establecerActualizacionPackCompra = (linea, guardar) => ({
+  ...linea,
+  packCompraDecisionExplicita: true,
+  actualizacionArticuloProveedor: {
+    ...linea.actualizacionArticuloProveedor,
+    actualizarPackCompra: guardar === true
+      && linea.actualizacionArticuloProveedor.usarPackCompra === true
+      && cantidadSesValida(linea.actualizacionArticuloProveedor.packCompra),
+  },
+})
+
+const decimalComparable = (valor) => {
+  const [entera, fraccion = ''] = String(valor).trim().split('.')
+  return `${entera.replace(/^0+/, '') || '0'}.${fraccion.replace(/0+$/, '')}`
+}
+
+const actualizacionProveedorParaPayload = (decision) => {
+  const base = { actualizarCodigoProveedor: decision.actualizarCodigoProveedor === true }
+  if (decision.usarPackCompra !== true || !cantidadSesValida(decision.packCompra)) return base
+  const [entera, fraccion = ''] = decision.packCompra.trim().split('.')
+  return {
+    ...base,
+    packCompra: `${entera.replace(/^0+/, '') || '0'}.${fraccion.padEnd(6, '0')}`,
+    usarPackCompra: true,
+    actualizarPackCompra: decision.actualizarPackCompra === true,
+  }
+}
+
 export const puedeConfirmarCambiosRevision = ({
   revisionPersistida, semanticaCantidadModificada, cantidadSesModificada,
 }) => !revisionPersistida || semanticaCantidadModificada || cantidadSesModificada
@@ -144,7 +221,11 @@ export const continuarRevisionDocumentoCompras = async ({
 
 export const reiniciarActualizacionArticuloProveedor = (estadoLinea) => ({
   ...estadoLinea,
-  actualizacionArticuloProveedor: crearEstadoActualizacionArticuloProveedor(),
+  codigoProveedorDecisionExplicita: false,
+  actualizacionArticuloProveedor: {
+    ...estadoLinea.actualizacionArticuloProveedor,
+    actualizarCodigoProveedor: false,
+  },
 })
 
 const normalizarCodigoProveedorParaComparacion = (valor) => String(valor ?? '')
@@ -186,7 +267,9 @@ export const permiteActualizarCodigoProveedor = (comparacion) => [
 
 export const establecerActualizacionCodigoProveedor = (estadoLinea, actualizar) => ({
   ...estadoLinea,
+  codigoProveedorDecisionExplicita: true,
   actualizacionArticuloProveedor: {
+    ...estadoLinea.actualizacionArticuloProveedor,
     actualizarCodigoProveedor: actualizar === true,
   },
 })
@@ -240,6 +323,9 @@ export const iniciarCargaMaestroArticuloProveedor = (
 ) => ({
   ...estadoLinea,
   actualizacionArticuloProveedor: conservarActualizacion
+    || estadoLinea.codigoProveedorDecisionExplicita
+    || estadoLinea.packCompraDecisionExplicita
+    || estadoLinea.actualizacionArticuloProveedor?.usarPackCompra === true
     ? estadoLinea.actualizacionArticuloProveedor
     : crearEstadoActualizacionArticuloProveedor(),
   maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor({
@@ -252,7 +338,7 @@ export const iniciarCargaMaestroArticuloProveedor = (
 
 export const completarCargaMaestroArticuloProveedor = (
   estadoLinea,
-  { proveedorId, articuloId, requestId, ficha },
+  { proveedorId, articuloId, requestId, ficha, codigoDocumento },
 ) => {
   const maestro = estadoLinea.maestroArticuloProveedor
   if (
@@ -260,7 +346,7 @@ export const completarCargaMaestroArticuloProveedor = (
     || maestro?.articuloId !== articuloId
     || maestro?.requestId !== requestId
   ) return estadoLinea
-  return {
+  const actualizado = {
     ...estadoLinea,
     maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor({
       estado: MAESTRO_ARTICULO_PROVEEDOR_ESTADOS.CARGADO,
@@ -273,6 +359,24 @@ export const completarCargaMaestroArticuloProveedor = (
       relacionExiste: ficha.relacion_existe,
     }),
   }
+  if (!estadoLinea.codigoProveedorDecisionExplicita && codigoDocumento !== undefined) {
+    actualizado.actualizacionArticuloProveedor = {
+      ...actualizado.actualizacionArticuloProveedor,
+      actualizarCodigoProveedor: permiteActualizarCodigoProveedor(compararCodigoProveedor({
+        codigoDocumento, maestroArticuloProveedor: actualizado.maestroArticuloProveedor,
+      })),
+    }
+  }
+  if (!estadoLinea.packCompraDecisionExplicita
+    && actualizado.actualizacionArticuloProveedor.usarPackCompra === true) {
+    const pack = actualizado.actualizacionArticuloProveedor.packCompra
+    actualizado.actualizacionArticuloProveedor = {
+      ...actualizado.actualizacionArticuloProveedor,
+      actualizarPackCompra: cantidadSesValida(pack) && (!packCompraMaestroValido(actualizado)
+        || decimalComparable(pack) !== decimalComparable(actualizado.maestroArticuloProveedor.packCompra)),
+    }
+  }
+  return actualizado
 }
 
 export const fallarCargaMaestroArticuloProveedor = (
@@ -374,9 +478,12 @@ export const crearEstadoRevision = ({ datos, sugerencias }) => {
       mostrarAlternativas: false,
       maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor(),
       actualizacionArticuloProveedor: {
+        ...linea.actualizacionArticuloProveedor,
         actualizarCodigoProveedor:
           linea.actualizacionArticuloProveedor?.actualizarCodigoProveedor === true,
       },
+      codigoProveedorDecisionExplicita: Object.hasOwn(linea.actualizacionArticuloProveedor ?? {}, 'actualizarCodigoProveedor'),
+      packCompraDecisionExplicita: Object.hasOwn(linea.actualizacionArticuloProveedor ?? {}, 'actualizarPackCompra'),
       resolucionCantidad: linea.resolucionCantidad ?? null,
       evaluacionCantidadKey: null,
       evaluacionCantidadRequestId: null,
@@ -389,6 +496,8 @@ export const crearEstadoRevision = ({ datos, sugerencias }) => {
 
 export const seleccionarAsociacion = (estadoLinea, articulo, origenSeleccion = null) => ({
   ...estadoLinea,
+  codigoProveedorDecisionExplicita: false,
+  packCompraDecisionExplicita: false,
   seleccionado: articulo,
   confirmado: false,
   mappingAprendido: false,
@@ -469,6 +578,8 @@ export const cambiarProveedorLocal = (estado, proveedor) => {
         mostrarAlternativas: false,
         maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor(),
         actualizacionArticuloProveedor: crearEstadoActualizacionArticuloProveedor(),
+        codigoProveedorDecisionExplicita: false,
+        packCompraDecisionExplicita: false,
         resolucionCantidad: linea.resolucionCantidad?.origen === 'OPERADOR'
           ? linea.resolucionCantidad
           : null,
@@ -481,6 +592,8 @@ export const cambiarProveedorLocal = (estado, proveedor) => {
 
 export const cambiarArticuloLocal = (estadoLinea) => ({
   ...estadoLinea,
+  codigoProveedorDecisionExplicita: false,
+  packCompraDecisionExplicita: false,
   confirmado: false,
   mappingAprendido: false,
   origenSeleccion: null,
@@ -554,10 +667,9 @@ export const construirPayloadConfirmacion = ({ documento, estado, duplicado }) =
           articuloId: confirmacion.seleccionado.articuloId,
           origenSeleccion: confirmacion.origenSeleccion,
           reemplazoMappingAceptado: confirmacion.reemplazoMappingAceptado === true,
-          actualizacionArticuloProveedor: {
-            actualizarCodigoProveedor:
-              confirmacion.actualizacionArticuloProveedor.actualizarCodigoProveedor === true,
-          },
+          actualizacionArticuloProveedor: actualizacionProveedorParaPayload(
+            confirmacion.actualizacionArticuloProveedor,
+          ),
           resolucionCantidad: resolucionCantidadConfirmable(confirmacion.resolucionCantidad),
         }
       }),
