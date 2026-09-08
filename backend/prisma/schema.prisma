@@ -72,6 +72,7 @@ model compras_proveedores {
   compras_articulos_mapeo_codigo_proveedor      compras_articulos_mapeo_codigo_proveedor[]
   compras_articulos_mapeo_descripcion_proveedor compras_articulos_mapeo_descripcion_proveedor[]
   compras_tributos_mapeo_proveedor              compras_tributos_mapeo_proveedor[]
+  compras_interpretacion_economica_proveedor    compras_interpretacion_economica_proveedor[]
 
   @@index([activo], map: "idx_compras_proveedores_activo")
   @@index([cuit], map: "idx_compras_proveedores_cuit")
@@ -429,4 +430,18 @@ model compras_tributos_mapeo_proveedor {
 
   @@unique([proveedor_id, concepto_normalizado], map: "uq_tributos_mapeo_prov_concepto")
   @@index([tributos_subtabla_id], map: "ix_tributos_mapeo_subtabla")
+}
+
+/// Regla económica reutilizable y corregible para interpretar documentos de un proveedor.
+model compras_interpretacion_economica_proveedor {
+  id              BigInt              @id @default(autoincrement())
+  proveedor_id    Int
+  destino         String              @db.VarChar(20)
+  definicion_json Json                @db.JsonB
+  activo          Boolean             @default(true)
+  created_at      DateTime            @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime            @default(now()) @db.Timestamptz(6)
+  proveedor       compras_proveedores @relation(fields: [proveedor_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "compras_interpretacion_economica_proveedor_fk")
+
+  @@unique([proveedor_id, destino], map: "uq_interpretacion_economica_prov_destino")
 }
