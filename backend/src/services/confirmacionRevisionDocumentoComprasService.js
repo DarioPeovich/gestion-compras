@@ -4,6 +4,12 @@ import {
   normalizarDescripcionProveedor,
 } from '../utils/normalizacionArticulosProveedor.js'
 import { decimalAString6, decimalDesde } from '../utils/decimalCompras.js'
+import {
+  confirmarPropuestaEconomica,
+  leerReglasEconomicasActivas,
+  obtenerEsCombustibleMaestro,
+  prepararResolucionesEconomicasConMaestros,
+} from './resolucionEconomicaRevisionDocumentoComprasService.js'
 
 const UUID_VALIDO = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const ORIGENES_SELECCION = new Set(['MAPPING_EXISTENTE', 'FUZZY', 'BUSQUEDA_MANUAL'])
@@ -116,9 +122,13 @@ const validarPayload = (payload) => {
     if (!objetoPlano(confirmacion)) errorPayload()
     const clavesBase = ['articuloId', 'numeroLinea', 'origenSeleccion', 'reemplazoMappingAceptado', 'resolucionCantidad']
     const tieneActualizacion = Object.hasOwn(confirmacion, 'actualizacionArticuloProveedor')
-    if (!validarClavesExactas(confirmacion, tieneActualizacion
-      ? ['actualizacionArticuloProveedor', ...clavesBase]
-      : clavesBase)) errorPayload()
+    const tieneResolucionEconomica = Object.hasOwn(confirmacion, 'resolucionEconomica')
+    const clavesEsperadas = [
+      ...clavesBase,
+      ...(tieneActualizacion ? ['actualizacionArticuloProveedor'] : []),
+      ...(tieneResolucionEconomica ? ['resolucionEconomica'] : []),
+    ]
+    if (!validarClavesExactas(confirmacion, clavesEsperadas.sort())) errorPayload()
     if (!enteroPositivo(confirmacion.numeroLinea) || !enteroPositivo(confirmacion.articuloId)) errorPayload()
     if (!ORIGENES_SELECCION.has(confirmacion.origenSeleccion)) errorPayload()
     if (typeof confirmacion.reemplazoMappingAceptado !== 'boolean') errorPayload()
@@ -138,6 +148,9 @@ const validarPayload = (payload) => {
       actualizacionArticuloProveedor: tieneActualizacion
         ? { ...confirmacion.actualizacionArticuloProveedor } : { actualizarCodigoProveedor },
       resolucionCantidad: validarResolucionCantidadLinea(confirmacion.resolucionCantidad),
+      ...(tieneResolucionEconomica
+        ? { resolucionEconomica: structuredClone(confirmacion.resolucionEconomica) }
+        : {}),
     }
   })
   return { ...payload, articulosConfirmados, fechaVersion, resolucionCantidadDocumento }
@@ -395,12 +408,23 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
       const idsArticulo = [...new Set(entrada.articulosConfirmados.map((item) => item.articuloId))]
       const articulos = await tx.compras_articulos_cache.findMany({
         where: { hfsql_articulos_id: { in: idsArticulo } },
-        select: { hfsql_articulos_id: true, descripcion: true },
+        select: {
+          hfsql_articulos_id: true,
+          descripcion: true,
+          imp_interno_monto: true,
+          imp_transf_comb: true,
+          imp_dioxido_carbono: true,
+          extra: true,
+        },
       })
       const articulosPorId = new Map(articulos.map((articulo) => [articulo.hfsql_articulos_id, articulo]))
       if (articulosPorId.size !== idsArticulo.length) {
         throw new ConfirmacionRevisionDocumentoComprasError('Uno o más artículos no existen', 409)
       }
+
+      const reglasEconomicas = documento.json_schema_version === 'compras_documento_v2'
+        ? await leerReglasEconomicasActivas({ db: tx, proveedorId })
+        : {}
 
       const fecha = ahora()
       const lineasFinales = []
@@ -421,21 +445,29 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
           usuarioId,
           fecha,
         })
-        lineasFinales.push({
+        const resolucionCantidadSinCambios = linea.resolucionCantidad != null
+          && JSON.stringify(linea.resolucionCantidad) === JSON.stringify(confirmacion.resolucionCantidad)
+        const conservarResolucionEconomica = !Object.hasOwn(confirmacion, 'resolucionEconomica')
+          && linea.resolucionEconomica != null
+          && linea.resolucionArticulo?.articuloId === confirmacion.articuloId
+          && resolucionCantidadSinCambios
+        const lineaFinal = {
           ...linea,
           resolucionArticulo: {
             estado: 'RESUELTO',
             articuloId: articulo.hfsql_articulos_id,
             codigoSes: String(articulo.hfsql_articulos_id),
             descripcionSes: articulo.descripcion,
-            esCombustible: null,
+            esCombustible: obtenerEsCombustibleMaestro(articulo),
             origenMatch: origenMatchFinal(confirmacion.origenSeleccion, origenMapping),
           },
           actualizacionArticuloProveedor: {
             ...confirmacion.actualizacionArticuloProveedor,
           },
           resolucionCantidad: confirmacion.resolucionCantidad,
-        })
+        }
+        if (!conservarResolucionEconomica) delete lineaFinal.resolucionEconomica
+        lineasFinales.push(lineaFinal)
       }
 
       const datosFinales = {
@@ -451,6 +483,28 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
       if (entrada.resolucionCantidadDocumento != null) {
         datosFinales.resolucionCantidadDocumento = {
           semanticaCantidad: entrada.resolucionCantidadDocumento.semanticaCantidad,
+        }
+      }
+      let propuestasEconomicas = []
+      if (documento.json_schema_version === 'compras_documento_v2') {
+        propuestasEconomicas = prepararResolucionesEconomicasConMaestros({
+          datos: datosFinales,
+          reglasEconomicas,
+          maestrosPorId: articulosPorId,
+        })
+        const propuestasPorLinea = new Map(propuestasEconomicas.map((item) => [item.numeroLinea, item]))
+        for (const linea of datosFinales.lineas) {
+          if (linea.tipoLinea !== 'ARTICULO') continue
+          const confirmacion = confirmaciones.get(linea.numeroLinea)
+          if (!Object.hasOwn(confirmacion, 'resolucionEconomica')) continue
+          const resolucionEconomica = confirmarPropuestaEconomica({
+            propuesta: propuestasPorLinea.get(linea.numeroLinea),
+            confirmacion: confirmacion.resolucionEconomica,
+          })
+          if (resolucionEconomica == null) {
+            errorPayload('La confirmación económica no coincide con la propuesta vigente')
+          }
+          linea.resolucionEconomica = resolucionEconomica
         }
       }
       validarJson(
@@ -482,9 +536,12 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
           estado: 'PENDIENTE',
           updatedAt: fecha,
           proveedorId,
-          listoParaRegistrar: true,
+          listoParaRegistrar: documento.json_schema_version !== 'compras_documento_v2'
+            || datosFinales.lineas.every((linea) => linea.tipoLinea !== 'ARTICULO'
+              || linea.resolucionEconomica != null),
         },
         datos: datosFinales,
+        propuestasEconomicas,
       }
     })
   },

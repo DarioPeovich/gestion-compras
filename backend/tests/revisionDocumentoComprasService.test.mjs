@@ -90,6 +90,10 @@ const crearDb = async ({
     },
     compras_articulos_cache: {
       findUnique: async () => { llamadas.cache += 1; return articulo },
+      findMany: async () => articulo == null ? [] : [articulo],
+    },
+    compras_interpretacion_economica_proveedor: {
+      findMany: async () => [],
     },
     $queryRaw: async () => { llamadas.queryRaw += 1; return proveedoresPorCuit },
   }

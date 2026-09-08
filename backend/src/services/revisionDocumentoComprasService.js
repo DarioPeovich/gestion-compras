@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client'
 import { resolverDatosDocumentoCompras } from './resolucionDocumentoComprasService.js'
 import { validarDocumentoCompras } from '../utils/documentoComprasValidator.js'
 import { normalizarDescripcionProveedor } from '../utils/normalizacionArticulosProveedor.js'
+import { prepararResolucionesEconomicas } from './resolucionEconomicaRevisionDocumentoComprasService.js'
 
 const UUID_VALIDO = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const MAXIMO_CANDIDATOS = 5
@@ -270,6 +271,14 @@ export const crearRevisionDocumentoComprasService = ({
   obtenerRevision: async ({ db, id }) => {
     const documento = await cargarDocumentoRevisable(db, id)
     const sugerencias = await crearSugerenciasRevision(db, documento.datos_json)
+    const proveedorId = sugerencias.proveedor?.proveedor?.id ?? null
+    const propuestasEconomicas = proveedorId == null
+      ? []
+      : await prepararResolucionesEconomicas({
+          db,
+          datos: documento.datos_json,
+          proveedorId,
+        })
     return {
       documento: {
         id: documento.id,
@@ -280,6 +289,7 @@ export const crearRevisionDocumentoComprasService = ({
       },
       datos: documento.datos_json,
       sugerencias,
+      propuestasEconomicas,
     }
   },
 
