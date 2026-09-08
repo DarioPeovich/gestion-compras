@@ -100,13 +100,15 @@ export const prepararResolucionesEconomicasConMaestros = ({
     return { numeroLinea: linea.numeroLinea, ...resultado }
   })
 
-export const prepararResolucionesEconomicas = async ({
+export const prepararRevisionEconomica = async ({
   db,
   datos,
   proveedorId,
   reglasEconomicasTransitorias = {},
 }) => {
-  if (datos?.schemaVersion !== 'compras_documento_v2') return []
+  if (datos?.schemaVersion !== 'compras_documento_v2') {
+    return { reglasEconomicas: {}, propuestasEconomicas: [] }
+  }
   const transitorias = validarReglasEconomicasTransitorias(reglasEconomicasTransitorias)
   const ids = [...new Set(datos.lineas.map(articuloIdResuelto).filter((id) => id != null))]
   const [reglasEconomicas, articulos] = await Promise.all([
@@ -125,11 +127,18 @@ export const prepararResolucionesEconomicas = async ({
         }),
   ])
   const maestrosPorId = new Map(articulos.map((articulo) => [articulo.hfsql_articulos_id, articulo]))
-  return prepararResolucionesEconomicasConMaestros({
+  const reglasEfectivas = { ...reglasEconomicas, ...transitorias }
+  const propuestasEconomicas = prepararResolucionesEconomicasConMaestros({
     datos,
-    reglasEconomicas: { ...reglasEconomicas, ...transitorias },
+    reglasEconomicas: reglasEfectivas,
     maestrosPorId,
   })
+  return { reglasEconomicas: reglasEfectivas, propuestasEconomicas }
+}
+
+export const prepararResolucionesEconomicas = async (entrada) => {
+  const { propuestasEconomicas } = await prepararRevisionEconomica(entrada)
+  return propuestasEconomicas
 }
 
 const iguales = (a, b) => a === b

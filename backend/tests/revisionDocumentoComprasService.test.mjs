@@ -60,7 +60,9 @@ const crearDb = async ({
   reglasEconomicas = [],
 } = {}) => {
   const datosDocumento = datos ?? await cargarFactura()
-  const llamadas = { queryRaw: 0, codigo: 0, descripcion: 0, cache: 0, escrituras: 0 }
+  const llamadas = {
+    queryRaw: 0, codigo: 0, descripcion: 0, cache: 0, escrituras: 0, reglas: 0,
+  }
   const db = {
     llamadas,
     compras_documentos: {
@@ -95,9 +97,12 @@ const crearDb = async ({
       findMany: async () => articulo == null ? [] : [articulo],
     },
     compras_interpretacion_economica_proveedor: {
-      findMany: async ({ where }) => reglasEconomicas.filter((regla) => (
-        regla.proveedor_id === where.proveedor_id && regla.activo === where.activo
-      )),
+      findMany: async ({ where }) => {
+        llamadas.reglas += 1
+        return reglasEconomicas.filter((regla) => (
+          regla.proveedor_id === where.proveedor_id && regla.activo === where.activo
+        ))
+      },
     },
     $queryRaw: async () => { llamadas.queryRaw += 1; return proveedoresPorCuit },
   }
@@ -150,6 +155,7 @@ test('revision devuelve metadata, JSON intacto y sugerencias nunca confirmadas',
   assert.equal(resultado.sugerencias.proveedor.proveedor.semanticaCantidadDefault, null)
   assert.equal(resultado.sugerencias.lineas[0].sugerencia.origen, 'CODIGO_PROVEEDOR')
   assert.equal(resultado.sugerencias.lineas[0].sugerencia.articulo.articuloId, 101)
+  assert.deepEqual(resultado.reglasEconomicas, {})
   assert.equal(JSON.stringify(resultado).includes('confirmado'), false)
   assert.equal('update' in db.compras_documentos, false)
 })
@@ -237,6 +243,8 @@ test('revision acepta contrato v2 y conserva su evidencia económica', async () 
     resultado.datos.lineas[0].extraido.valoresEconomicosObservados,
     datos.lineas[0].extraido.valoresEconomicosObservados,
   )
+  assert.deepEqual(resultado.reglasEconomicas, {})
+  assert.equal(db.llamadas.reglas, 1)
 })
 
 test('evaluación transitoria carga documento real y produce Lincoln sin escribir datos_json', async () => {
@@ -293,6 +301,69 @@ test('evaluación transitoria carga documento real y produce Lincoln sin escribi
   assert.equal(propuesta.resolucionEconomica.ajustePrecisionNeto.valorPropuesto, '0.000000')
   assert.deepEqual(datos, original)
   assert.equal('update' in db.compras_documentos, false)
+})
+
+test('GET revision expone reglas activas y propuestas Lincoln desde una sola lectura', async () => {
+  const datos = await crearLincolnV2Sintetico()
+  datos.lineas = [datos.lineas[0]]
+  datos.proveedorResuelto = { estado: 'RESUELTO', proveedorId: 7 }
+  datos.lineas[0].resolucionArticulo = {
+    estado: 'RESUELTO', articuloId: 7035, codigoSes: '7035',
+    descripcionSes: 'Lincoln', esCombustible: false, origenMatch: 'SELECCION_OPERADOR',
+  }
+  datos.lineas[0].resolucionCantidad = {
+    estado: 'CONFIRMADA', cantidadSesPropuesta: '1.000000',
+    cantidadSesConfirmada: '1.000000', origen: 'EVALUADOR', motivo: null,
+  }
+  const precio = {
+    version: 1,
+    tipo: 'EXPRESION',
+    tokens: [
+      { tipo: 'COLUMNA', encabezado: 'P.UNIT' },
+      { tipo: 'OPERADOR', valor: '-' },
+      { tipo: 'COLUMNA', encabezado: 'BONIF.' },
+    ],
+  }
+  const impInterno = {
+    version: 1, tipo: 'COLUMNA', encabezado: 'IMP INT', magnitud: 'UNITARIO',
+  }
+  const icl = { version: 1, tipo: 'COLUMNA', encabezado: 'ICL', magnitud: 'TOTAL_LINEA' }
+  const idc = { version: 1, tipo: 'COLUMNA', encabezado: 'IDC', magnitud: 'UNITARIO' }
+  const reglasEconomicas = [
+    { id: 1n, proveedor_id: 7, destino: 'PRECIO_COSTO', definicion_json: precio, activo: true },
+    { id: 2n, proveedor_id: 7, destino: 'IMP_INTERNO', definicion_json: impInterno, activo: true },
+    { id: 3n, proveedor_id: 7, destino: 'ICL', definicion_json: icl, activo: true },
+    { id: 4n, proveedor_id: 7, destino: 'IDC', definicion_json: idc, activo: true },
+    { id: 5n, proveedor_id: 7, destino: 'PRECIO_COSTO', definicion_json: { inactiva: true }, activo: false },
+  ]
+  const db = await crearDb({
+    datos,
+    documento: { json_schema_version: 'compras_documento_v2' },
+    articulo: {
+      hfsql_articulos_id: 7035,
+      descripcion: 'Lincoln',
+      extra: { es_combustible: false },
+      imp_interno_monto: '99.000000',
+      imp_transf_comb: null,
+      imp_dioxido_carbono: null,
+    },
+    reglasEconomicas,
+  })
+  const resultado = await crearRevisionDocumentoComprasService()
+    .obtenerRevision({ db, id: DOCUMENTO_ID })
+
+  assert.deepEqual(resultado.reglasEconomicas, {
+    PRECIO_COSTO: precio,
+    IMP_INTERNO: impInterno,
+    ICL: icl,
+    IDC: idc,
+  })
+  assert.equal(resultado.propuestasEconomicas[0]
+    .resolucionEconomica.precioCosto.valorUnitarioSesPropuesto, '11311.030000')
+  assert.equal(db.llamadas.reglas, 1)
+  assert.equal(JSON.stringify(resultado.reglasEconomicas).includes('proveedor_id'), false)
+  assert.equal(JSON.stringify(resultado.reglasEconomicas).includes('activo'), false)
+  assert.equal(JSON.stringify(resultado.reglasEconomicas).includes('created_at'), false)
 })
 
 test('evaluación transitoria exige payload cerrado, OCR v2 y proveedor persistido', async () => {

@@ -4,6 +4,7 @@ import { resolverDatosDocumentoCompras } from './resolucionDocumentoComprasServi
 import { validarDocumentoCompras } from '../utils/documentoComprasValidator.js'
 import { normalizarDescripcionProveedor } from '../utils/normalizacionArticulosProveedor.js'
 import {
+  prepararRevisionEconomica,
   prepararResolucionesEconomicas,
   validarReglasEconomicasTransitorias,
 } from './resolucionEconomicaRevisionDocumentoComprasService.js'
@@ -283,9 +284,9 @@ export const crearRevisionDocumentoComprasService = ({
     const documento = await cargarDocumentoRevisable(db, id)
     const sugerencias = await crearSugerenciasRevision(db, documento.datos_json)
     const proveedorId = sugerencias.proveedor?.proveedor?.id ?? null
-    const propuestasEconomicas = proveedorId == null
-      ? []
-      : await prepararResolucionesEconomicas({
+    const preparacionEconomica = proveedorId == null
+      ? { reglasEconomicas: {}, propuestasEconomicas: [] }
+      : await prepararRevisionEconomica({
           db,
           datos: documento.datos_json,
           proveedorId,
@@ -300,7 +301,8 @@ export const crearRevisionDocumentoComprasService = ({
       },
       datos: documento.datos_json,
       sugerencias,
-      propuestasEconomicas,
+      propuestasEconomicas: preparacionEconomica.propuestasEconomicas,
+      reglasEconomicas: preparacionEconomica.reglasEconomicas,
     }
   },
 
