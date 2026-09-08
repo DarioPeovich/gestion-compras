@@ -59,6 +59,127 @@ const validarResolucionCantidadLinea = (resolucion) => {
   ) throw new DocumentoComprasValidationError()
 }
 
+const CLAVES_PRECIO_COSTO = [
+  'estado',
+  'motivo',
+  'origen',
+  'valorUnitarioDocumental',
+  'valorUnitarioSesConfirmado',
+  'valorUnitarioSesPropuesto',
+]
+const CLAVES_TRIBUTO = [
+  'estado',
+  'magnitudDocumental',
+  'motivo',
+  'origen',
+  'valorDocumental',
+  'valorUnitarioSesConfirmado',
+  'valorUnitarioSesPropuesto',
+]
+const CLAVES_AJUSTE_PRECISION_NETO = [
+  'estado',
+  'motivo',
+  'netoDocumental',
+  'origen',
+  'valorConfirmado',
+  'valorPropuesto',
+]
+const CLAVES_ECONOMIA_NO_COMBUSTIBLE = ['ajustePrecisionNeto', 'impInterno', 'precioCosto']
+const CLAVES_ECONOMIA_COMBUSTIBLE = ['ajustePrecisionNeto', 'icl', 'idc', 'precioCosto']
+const DECIMAL_CANONICO_NO_NEGATIVO = /^(?:0|[1-9]\d{0,7})\.\d{6}$/
+const DECIMAL_CANONICO_CON_SIGNO = /^-?(?:0|[1-9]\d{0,7})\.\d{6}$/
+
+const objetoPlano = (valor) => valor != null && typeof valor === 'object' && !Array.isArray(valor)
+const clavesExactas = (valor, claves) => objetoPlano(valor)
+  && Object.keys(valor).sort().join(',') === [...claves].sort().join(',')
+const decimalCanonicoNoNegativo = (valor) => typeof valor === 'string'
+  && DECIMAL_CANONICO_NO_NEGATIVO.test(valor)
+const decimalCanonicoConSigno = (valor) => typeof valor === 'string'
+  && DECIMAL_CANONICO_CON_SIGNO.test(valor)
+
+const validarPrecioCosto = (resolucion) => {
+  if (
+    !clavesExactas(resolucion, CLAVES_PRECIO_COSTO)
+    || resolucion.estado !== 'CONFIRMADA'
+    || resolucion.motivo !== null
+    || !['REGLA_PROVEEDOR', 'OPERADOR'].includes(resolucion.origen)
+    || !decimalCanonicoNoNegativo(resolucion.valorUnitarioDocumental)
+    || (resolucion.valorUnitarioSesPropuesto !== null
+      && !decimalCanonicoNoNegativo(resolucion.valorUnitarioSesPropuesto))
+    || !decimalCanonicoNoNegativo(resolucion.valorUnitarioSesConfirmado)
+    || (resolucion.origen === 'REGLA_PROVEEDOR'
+      && (resolucion.valorUnitarioSesPropuesto === null
+        || resolucion.valorUnitarioSesPropuesto !== resolucion.valorUnitarioSesConfirmado))
+  ) throw new DocumentoComprasValidationError()
+}
+
+const validarTributoEconomico = (resolucion) => {
+  if (
+    !clavesExactas(resolucion, CLAVES_TRIBUTO)
+    || resolucion.estado !== 'CONFIRMADA'
+    || resolucion.motivo !== null
+    || !['REGLA_PROVEEDOR', 'MAESTRO_SES', 'OPERADOR'].includes(resolucion.origen)
+    || (resolucion.valorDocumental !== null
+      && !decimalCanonicoNoNegativo(resolucion.valorDocumental))
+    || ![null, 'UNITARIO', 'TOTAL_LINEA'].includes(resolucion.magnitudDocumental)
+    || (resolucion.valorDocumental === null) !== (resolucion.magnitudDocumental === null)
+    || (resolucion.valorUnitarioSesPropuesto !== null
+      && !decimalCanonicoNoNegativo(resolucion.valorUnitarioSesPropuesto))
+    || !decimalCanonicoNoNegativo(resolucion.valorUnitarioSesConfirmado)
+  ) throw new DocumentoComprasValidationError()
+
+  const propuestaAutomaticaValida = resolucion.valorUnitarioSesPropuesto !== null
+    && resolucion.valorUnitarioSesPropuesto === resolucion.valorUnitarioSesConfirmado
+  if (resolucion.origen === 'MAESTRO_SES' && (
+    resolucion.valorDocumental !== null
+    || resolucion.magnitudDocumental !== null
+    || !propuestaAutomaticaValida
+  )) throw new DocumentoComprasValidationError()
+  if (resolucion.origen === 'REGLA_PROVEEDOR' && (
+    resolucion.valorDocumental === null
+    || resolucion.magnitudDocumental === null
+    || !propuestaAutomaticaValida
+  )) throw new DocumentoComprasValidationError()
+}
+
+const validarAjustePrecisionNeto = (resolucion) => {
+  if (
+    !clavesExactas(resolucion, CLAVES_AJUSTE_PRECISION_NETO)
+    || resolucion.estado !== 'CONFIRMADA'
+    || resolucion.motivo !== null
+    || !['EVALUADOR', 'OPERADOR'].includes(resolucion.origen)
+    || (resolucion.netoDocumental !== null
+      && !decimalCanonicoNoNegativo(resolucion.netoDocumental))
+    || !decimalCanonicoConSigno(resolucion.valorPropuesto)
+    || !decimalCanonicoConSigno(resolucion.valorConfirmado)
+    || (resolucion.origen === 'EVALUADOR'
+      && resolucion.valorPropuesto !== resolucion.valorConfirmado)
+  ) throw new DocumentoComprasValidationError()
+}
+
+const validarResolucionEconomicaLinea = (linea) => {
+  const resolucion = linea.resolucionEconomica
+  const esNoCombustible = clavesExactas(resolucion, CLAVES_ECONOMIA_NO_COMBUSTIBLE)
+  const esCombustible = clavesExactas(resolucion, CLAVES_ECONOMIA_COMBUSTIBLE)
+  if (!esNoCombustible && !esCombustible) throw new DocumentoComprasValidationError()
+
+  // El contrato actual admite esCombustible=null. Cuando existe el booleano,
+  // se puede exigir el shape correspondiente sin consultar fuentes externas.
+  const combustiblePersistido = linea.resolucionArticulo?.esCombustible
+  if ((combustiblePersistido === true && !esCombustible)
+    || (combustiblePersistido === false && !esNoCombustible)) {
+    throw new DocumentoComprasValidationError()
+  }
+
+  validarPrecioCosto(resolucion.precioCosto)
+  validarAjustePrecisionNeto(resolucion.ajustePrecisionNeto)
+  if (esNoCombustible) validarTributoEconomico(resolucion.impInterno)
+  else {
+    validarTributoEconomico(resolucion.icl)
+    validarTributoEconomico(resolucion.idc)
+  }
+}
+
 export const actualizacionArticuloProveedorValida = (valor) => {
   if (!valor || typeof valor !== 'object' || Array.isArray(valor)
     || typeof valor.actualizarCodigoProveedor !== 'boolean') return false
@@ -72,7 +193,7 @@ export const actualizacionArticuloProveedorValida = (valor) => {
     && /[1-9]/.test(valor.packCompra)
 }
 
-const separarExtensionesOperacionales = (datos) => {
+const separarExtensionesOperacionales = (datos, jsonSchemaVersion) => {
   if (datos == null || typeof datos !== 'object' || Array.isArray(datos)) return datos
   const copiaDatos = { ...datos }
   if (Object.hasOwn(datos, 'resolucionCantidadDocumento')) {
@@ -84,7 +205,8 @@ const separarExtensionesOperacionales = (datos) => {
     if (linea == null || typeof linea !== 'object' || Array.isArray(linea)) return linea
     const tieneActualizacion = Object.hasOwn(linea, 'actualizacionArticuloProveedor')
     const tieneResolucionCantidad = Object.hasOwn(linea, 'resolucionCantidad')
-    if (!tieneActualizacion && !tieneResolucionCantidad) return linea
+    const tieneResolucionEconomica = Object.hasOwn(linea, 'resolucionEconomica')
+    if (!tieneActualizacion && !tieneResolucionCantidad && !tieneResolucionEconomica) return linea
     const copia = { ...linea }
     if (tieneActualizacion) {
       const actualizacion = linea.actualizacionArticuloProveedor
@@ -99,6 +221,14 @@ const separarExtensionesOperacionales = (datos) => {
       validarResolucionCantidadLinea(linea.resolucionCantidad)
       delete copia.resolucionCantidad
     }
+    if (tieneResolucionEconomica) {
+      if (
+        jsonSchemaVersion !== COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION
+        || linea.tipoLinea !== 'ARTICULO'
+      ) throw new DocumentoComprasValidationError()
+      validarResolucionEconomicaLinea(linea)
+      delete copia.resolucionEconomica
+    }
     return copia
   })
   return copiaDatos
@@ -107,7 +237,7 @@ const separarExtensionesOperacionales = (datos) => {
 export const validarDocumentoCompras = ({ datos, jsonSchemaVersion }) => {
   const validar = VALIDADORES.get(jsonSchemaVersion)
   if (!validar) throw new DocumentoComprasValidationError()
-  validar(separarExtensionesOperacionales(datos))
+  validar(separarExtensionesOperacionales(datos, jsonSchemaVersion))
   return datos
 }
 

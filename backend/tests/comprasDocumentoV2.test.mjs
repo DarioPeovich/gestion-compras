@@ -91,6 +91,64 @@ const crearV2 = () => {
   return datos
 }
 
+const precioCostoValido = () => ({
+  estado: 'CONFIRMADA',
+  valorUnitarioDocumental: '11311.030000',
+  valorUnitarioSesPropuesto: '11311.030000',
+  valorUnitarioSesConfirmado: '11311.030000',
+  origen: 'REGLA_PROVEEDOR',
+  motivo: null,
+})
+
+const tributoDocumentalValido = (overrides = {}) => ({
+  estado: 'CONFIRMADA',
+  valorDocumental: '946.830000',
+  magnitudDocumental: 'UNITARIO',
+  valorUnitarioSesPropuesto: '946.830000',
+  valorUnitarioSesConfirmado: '946.830000',
+  origen: 'REGLA_PROVEEDOR',
+  motivo: null,
+  ...overrides,
+})
+
+const tributoMaestroValido = (valor = '0.000000') => ({
+  estado: 'CONFIRMADA',
+  valorDocumental: null,
+  magnitudDocumental: null,
+  valorUnitarioSesPropuesto: valor,
+  valorUnitarioSesConfirmado: valor,
+  origen: 'MAESTRO_SES',
+  motivo: null,
+})
+
+const ajustePrecisionNetoValido = (overrides = {}) => ({
+  estado: 'CONFIRMADA',
+  netoDocumental: null,
+  valorPropuesto: '0.000000',
+  valorConfirmado: '0.000000',
+  origen: 'EVALUADOR',
+  motivo: null,
+  ...overrides,
+})
+
+const resolucionEconomicaNoCombustible = () => ({
+  precioCosto: precioCostoValido(),
+  impInterno: tributoDocumentalValido(),
+  ajustePrecisionNeto: ajustePrecisionNetoValido(),
+})
+
+const resolucionEconomicaCombustible = () => ({
+  precioCosto: precioCostoValido(),
+  icl: tributoDocumentalValido(),
+  idc: tributoMaestroValido(),
+  ajustePrecisionNeto: ajustePrecisionNetoValido(),
+})
+
+const validarDocumentoV2Operacional = (datos) => validarDocumentoCompras({
+  datos,
+  jsonSchemaVersion: COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION,
+})
+
 const debeFallarV2 = (mutar) => {
   const datos = crearV2()
   mutar(datos)
@@ -354,6 +412,171 @@ test('despacho versionado conserva v1 y separa contratos', async (t) => {
         jsonSchemaVersion: COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION,
       }), { name: 'DocumentoComprasValidationError', code: 'INVALID_STRUCTURED_OUTPUT' })
     }
+  })
+
+  await t.test('acepta resoluciones económicas confirmadas no combustible y combustible', () => {
+    for (const [esCombustible, resolucionEconomica] of [
+      [false, resolucionEconomicaNoCombustible()],
+      [true, resolucionEconomicaCombustible()],
+    ]) {
+      const datos = crearV2()
+      datos.lineas[0].resolucionArticulo.esCombustible = esCombustible
+      datos.lineas[0].resolucionEconomica = resolucionEconomica
+      const original = structuredClone(datos)
+      assert.equal(validarDocumentoV2Operacional(datos), datos)
+      assert.deepEqual(datos, original)
+    }
+  })
+
+  await t.test('resolución económica sólo admite líneas ARTICULO y estado CONFIRMADA', () => {
+    for (const mutar of [
+      (datos) => { datos.lineas[0].tipoLinea = 'CONCEPTO' },
+      (datos) => { datos.lineas[0].resolucionEconomica.precioCosto.estado = 'PROPUESTA' },
+      (datos) => { datos.lineas[0].resolucionEconomica.impInterno.estado = 'AMBIGUA' },
+      (datos) => { datos.lineas[0].resolucionEconomica.ajustePrecisionNeto.estado = 'PENDIENTE' },
+    ]) {
+      const datos = crearV2()
+      datos.lineas[0].resolucionEconomica = resolucionEconomicaNoCombustible()
+      mutar(datos)
+      assert.throws(() => validarDocumentoV2Operacional(datos), {
+        name: 'DocumentoComprasValidationError', code: 'INVALID_STRUCTURED_OUTPUT',
+      })
+    }
+  })
+
+  await t.test('rechaza decimales económicos no canónicos y admite ajuste negativo', () => {
+    for (const valor of ['12.5', '12', '12.5000000', '1,25', 'abc']) {
+      const datos = crearV2()
+      datos.lineas[0].resolucionEconomica = resolucionEconomicaNoCombustible()
+      datos.lineas[0].resolucionEconomica.precioCosto.valorUnitarioSesConfirmado = valor
+      assert.throws(() => validarDocumentoV2Operacional(datos), {
+        name: 'DocumentoComprasValidationError', code: 'INVALID_STRUCTURED_OUTPUT',
+      })
+    }
+    const datos = crearV2()
+    datos.lineas[0].resolucionEconomica = resolucionEconomicaNoCombustible()
+    datos.lineas[0].resolucionEconomica.ajustePrecisionNeto = ajustePrecisionNetoValido({
+      valorPropuesto: '-0.000001', valorConfirmado: '-0.000001',
+    })
+    assert.equal(validarDocumentoV2Operacional(datos), datos)
+  })
+
+  await t.test('conserva cero documental explícito como valor válido', () => {
+    const datos = crearV2()
+    datos.lineas[0].resolucionEconomica = resolucionEconomicaNoCombustible()
+    datos.lineas[0].resolucionEconomica.impInterno = tributoDocumentalValido({
+      valorDocumental: '0.000000',
+      valorUnitarioSesPropuesto: '0.000000',
+      valorUnitarioSesConfirmado: '0.000000',
+    })
+    assert.equal(validarDocumentoV2Operacional(datos), datos)
+  })
+
+  await t.test('MAESTRO_SES exige ausencia documental y propuesta automática coincidente', () => {
+    for (const mutar of [
+      (tributo) => { tributo.valorDocumental = '0.000000' },
+      (tributo) => { tributo.magnitudDocumental = 'UNITARIO' },
+      (tributo) => { tributo.valorUnitarioSesPropuesto = null },
+      (tributo) => { tributo.valorUnitarioSesConfirmado = '1.000000' },
+    ]) {
+      const datos = crearV2()
+      datos.lineas[0].resolucionEconomica = resolucionEconomicaNoCombustible()
+      datos.lineas[0].resolucionEconomica.impInterno = tributoMaestroValido()
+      mutar(datos.lineas[0].resolucionEconomica.impInterno)
+      assert.throws(() => validarDocumentoV2Operacional(datos), {
+        name: 'DocumentoComprasValidationError', code: 'INVALID_STRUCTURED_OUTPUT',
+      })
+    }
+  })
+
+  await t.test('REGLA_PROVEEDOR exige evidencia, magnitud y propuesta coincidente', () => {
+    for (const mutar of [
+      (tributo) => { tributo.valorDocumental = null; tributo.magnitudDocumental = null },
+      (tributo) => { tributo.magnitudDocumental = null },
+      (tributo) => { tributo.valorUnitarioSesPropuesto = null },
+      (tributo) => { tributo.valorUnitarioSesConfirmado = '1.000000' },
+    ]) {
+      const datos = crearV2()
+      datos.lineas[0].resolucionEconomica = resolucionEconomicaNoCombustible()
+      mutar(datos.lineas[0].resolucionEconomica.impInterno)
+      assert.throws(() => validarDocumentoV2Operacional(datos), {
+        name: 'DocumentoComprasValidationError', code: 'INVALID_STRUCTURED_OUTPUT',
+      })
+    }
+  })
+
+  await t.test('orígenes automáticos exigen igualdad y OPERADOR permite override', () => {
+    for (const mutar of [
+      (resolucion) => { resolucion.precioCosto.valorUnitarioSesConfirmado = '1.000000' },
+      (resolucion) => { resolucion.ajustePrecisionNeto.valorConfirmado = '-0.000001' },
+    ]) {
+      const datos = crearV2()
+      datos.lineas[0].resolucionEconomica = resolucionEconomicaNoCombustible()
+      mutar(datos.lineas[0].resolucionEconomica)
+      assert.throws(() => validarDocumentoV2Operacional(datos), {
+        name: 'DocumentoComprasValidationError', code: 'INVALID_STRUCTURED_OUTPUT',
+      })
+    }
+
+    const datos = crearV2()
+    datos.lineas[0].resolucionEconomica = resolucionEconomicaNoCombustible()
+    Object.assign(datos.lineas[0].resolucionEconomica.precioCosto, {
+      origen: 'OPERADOR', valorUnitarioSesConfirmado: '1.000000',
+    })
+    Object.assign(datos.lineas[0].resolucionEconomica.impInterno, {
+      origen: 'OPERADOR', valorUnitarioSesConfirmado: '2.000000',
+    })
+    Object.assign(datos.lineas[0].resolucionEconomica.ajustePrecisionNeto, {
+      origen: 'OPERADOR', valorConfirmado: '-0.000001',
+    })
+    assert.equal(validarDocumentoV2Operacional(datos), datos)
+  })
+
+  await t.test('aplicabilidad usa esCombustible cuando está disponible', () => {
+    for (const [esCombustible, resolucionEconomica] of [
+      [false, resolucionEconomicaCombustible()],
+      [true, resolucionEconomicaNoCombustible()],
+    ]) {
+      const datos = crearV2()
+      datos.lineas[0].resolucionArticulo.esCombustible = esCombustible
+      datos.lineas[0].resolucionEconomica = resolucionEconomica
+      assert.throws(() => validarDocumentoV2Operacional(datos), {
+        name: 'DocumentoComprasValidationError', code: 'INVALID_STRUCTURED_OUTPUT',
+      })
+    }
+  })
+
+  await t.test('esCombustible null limita el control contextual pero conserva shapes cerrados', () => {
+    for (const resolucionEconomica of [
+      resolucionEconomicaNoCombustible(), resolucionEconomicaCombustible(),
+    ]) {
+      const datos = crearV2()
+      assert.equal(datos.lineas[0].resolucionArticulo.esCombustible, null)
+      datos.lineas[0].resolucionEconomica = resolucionEconomica
+      assert.equal(validarDocumentoV2Operacional(datos), datos)
+    }
+  })
+
+  await t.test('resolucionEconomica convive con resolucionCantidad fuera del schema OCR v2', () => {
+    const datos = crearV2()
+    datos.lineas[0].resolucionCantidad = {
+      estado: 'CONFIRMADA', cantidadSesPropuesta: '18.000000',
+      cantidadSesConfirmada: '18.000000', origen: 'EVALUADOR', motivo: null,
+    }
+    datos.lineas[0].resolucionEconomica = resolucionEconomicaNoCombustible()
+    const original = structuredClone(datos)
+    assert.equal(validarDocumentoV2Operacional(datos), datos)
+    assert.deepEqual(datos, original)
+    assert.equal(comprasDocumentoV1Schema.$defs.linea.properties?.resolucionEconomica, undefined)
+    assert.equal(comprasDocumentoV2Schema.$defs.linea.properties?.resolucionEconomica, undefined)
+  })
+
+  await t.test('resolucionEconomica no se admite como extensión de OCR v1', () => {
+    const datos = structuredClone(fixtureV1)
+    datos.lineas[0].resolucionEconomica = resolucionEconomicaNoCombustible()
+    assert.throws(() => validarDocumentoCompras({
+      datos, jsonSchemaVersion: 'compras_documento_v1',
+    }), { name: 'DocumentoComprasValidationError', code: 'INVALID_STRUCTURED_OUTPUT' })
   })
 
   await t.test('v1 no valida como v2 y v2 no valida como v1', () => {
