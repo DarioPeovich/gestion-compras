@@ -6,6 +6,7 @@ import {
   crearDesdeCapturaMovil,
   confirmarRevision,
   evaluarCantidad,
+  evaluarEconomiaRevision,
   eliminar,
   extraer,
   listar,
@@ -29,6 +30,7 @@ router.post('/evaluar-cantidad', evaluarCantidad)
 router.get('/:id/pdf', abrirPdf)
 router.post('/:id/extraer', extraer)
 router.get('/:id/revision', obtenerRevision)
+router.post('/:id/evaluar-economia-revision', evaluarEconomiaRevision)
 router.post('/:id/confirmar-revision', confirmarRevision)
 router.get('/:id/lineas/:numeroLinea/candidatos', obtenerCandidatos)
 router.get('/:id', obtener)

@@ -310,3 +310,26 @@ test('controller confirmar revisión delega body, usuario y Prisma empresarial',
   })
   assert.deepEqual(res.body, { ok: true, ...resultado })
 })
+
+test('controller evaluación económica transitoria delega sólo documento, Prisma y reglas', async () => {
+  let args
+  const resultado = { propuestasEconomicas: [{ numeroLinea: 1, estado: 'PROPUESTA' }] }
+  const controller = crearDocumentosComprasController({
+    revisionService: {
+      evaluarEconomiaRevision: async (value) => { args = value; return resultado },
+    },
+  })
+  const req = {
+    prismaEmpresa: { tenant: 'A' },
+    params: { id: DOCUMENTO_ID },
+    body: { reglasEconomicas: { PRECIO_COSTO: { version: 1 } } },
+  }
+  const res = crearResponseJson()
+  await controller.evaluarEconomiaRevision(req, res, assert.fail)
+  assert.deepEqual(args, {
+    db: req.prismaEmpresa,
+    id: DOCUMENTO_ID,
+    payload: req.body,
+  })
+  assert.deepEqual(res.body, { ok: true, ...resultado })
+})

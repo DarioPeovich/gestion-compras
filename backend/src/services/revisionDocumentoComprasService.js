@@ -3,7 +3,10 @@ import { Prisma } from '@prisma/client'
 import { resolverDatosDocumentoCompras } from './resolucionDocumentoComprasService.js'
 import { validarDocumentoCompras } from '../utils/documentoComprasValidator.js'
 import { normalizarDescripcionProveedor } from '../utils/normalizacionArticulosProveedor.js'
-import { prepararResolucionesEconomicas } from './resolucionEconomicaRevisionDocumentoComprasService.js'
+import {
+  prepararResolucionesEconomicas,
+  validarReglasEconomicasTransitorias,
+} from './resolucionEconomicaRevisionDocumentoComprasService.js'
 
 const UUID_VALIDO = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const MAXIMO_CANDIDATOS = 5
@@ -157,6 +160,14 @@ const proveedorIdPersistido = (datos) => {
     : null
 }
 
+const validarPayloadEconomiaTransitoria = (payload) => {
+  if (payload == null || typeof payload !== 'object' || Array.isArray(payload)
+    || Object.keys(payload).length !== 1 || !Object.hasOwn(payload, 'reglasEconomicas')) {
+    throw new RevisionDocumentoComprasError('La evaluación económica transitoria no es válida', 400)
+  }
+  return validarReglasEconomicasTransitorias(payload.reglasEconomicas)
+}
+
 const crearSugerenciasRevision = async (db, datos) => {
   const proveedorPersistido = proveedorIdPersistido(datos)
   const [tipo, resolucion] = await Promise.all([
@@ -291,6 +302,31 @@ export const crearRevisionDocumentoComprasService = ({
       sugerencias,
       propuestasEconomicas,
     }
+  },
+
+  evaluarEconomiaRevision: async ({ db, id, payload }) => {
+    const reglasEconomicasTransitorias = validarPayloadEconomiaTransitoria(payload)
+    const documento = await cargarDocumentoRevisable(db, id)
+    if (documento.datos_json.schemaVersion !== 'compras_documento_v2') {
+      throw new RevisionDocumentoComprasError(
+        'La evaluación económica sólo está disponible para documentos OCR v2',
+        409,
+      )
+    }
+    const proveedorId = proveedorIdPersistido(documento.datos_json)
+    if (proveedorId == null) {
+      throw new RevisionDocumentoComprasError(
+        'El proveedor debe estar resuelto antes de evaluar la economía',
+        409,
+      )
+    }
+    const propuestasEconomicas = await prepararResolucionesEconomicas({
+      db,
+      datos: documento.datos_json,
+      proveedorId,
+      reglasEconomicasTransitorias,
+    })
+    return { propuestasEconomicas }
   },
 
   obtenerCandidatos: async ({ db, id, numeroLinea: valorLinea, proveedorId: valorProveedor }) => {

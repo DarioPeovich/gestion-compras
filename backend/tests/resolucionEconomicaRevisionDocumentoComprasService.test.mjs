@@ -6,6 +6,8 @@ import {
   leerReglasEconomicasActivas,
   obtenerEsCombustibleMaestro,
   prepararResolucionesEconomicasConMaestros,
+  prepararResolucionesEconomicas,
+  validarReglasEconomicasTransitorias,
 } from '../src/services/resolucionEconomicaRevisionDocumentoComprasService.js'
 import { crearLincolnV2Sintetico } from './helpers/comprasDocumentoV2Sintetico.mjs'
 
@@ -161,4 +163,64 @@ test('CONCEPTO no recibe propuesta de resolucionEconomica', async () => {
   })
   assert.deepEqual(propuestas, [])
   assert.equal('resolucionEconomica' in datos.lineas[0], false)
+})
+
+test('reglas transitorias pisan su destino y conservan otros destinos persistidos', async () => {
+  const { datos } = await prepararLincoln()
+  const precioPersistido = {
+    version: 1, tipo: 'EXPRESION', tokens: [{ tipo: 'COLUMNA', encabezado: 'P.UNIT' }],
+  }
+  const consultas = []
+  const db = {
+    compras_interpretacion_economica_proveedor: {
+      findMany: async (args) => {
+        consultas.push(args)
+        return [
+          { destino: 'PRECIO_COSTO', definicion_json: precioPersistido },
+          { destino: 'IMP_INTERNO', definicion_json: reglaImpInterno },
+        ]
+      },
+    },
+    compras_articulos_cache: {
+      findMany: async () => [{
+        hfsql_articulos_id: 7035,
+        extra: { es_combustible: false },
+        imp_interno_monto: '99.000000',
+        imp_transf_comb: null,
+        imp_dioxido_carbono: null,
+      }],
+    },
+  }
+  const [resultado] = await prepararResolucionesEconomicas({
+    db,
+    datos,
+    proveedorId: 149,
+    reglasEconomicasTransitorias: { PRECIO_COSTO: reglaPrecio },
+  })
+  assert.equal(consultas.length, 1)
+  assert.equal(resultado.resolucionEconomica.precioCosto.valorUnitarioDocumental, '11311.030000')
+  assert.equal(resultado.resolucionEconomica.impInterno.valorDocumental, '946.830000')
+})
+
+test('valida de forma cerrada reglas transitorias de precio y tributos', () => {
+  assert.deepEqual(validarReglasEconomicasTransitorias({
+    PRECIO_COSTO: reglaPrecio,
+    IMP_INTERNO: reglaImpInterno,
+    ICL: { ...reglaImpInterno, encabezado: 'ICL' },
+    IDC: { ...reglaImpInterno, encabezado: 'IDC', magnitud: 'TOTAL_LINEA' },
+  }).PRECIO_COSTO, reglaPrecio)
+
+  const invalidas = [
+    null,
+    { IVA: reglaImpInterno },
+    { PRECIO_COSTO: { ...reglaPrecio, constante: 1 } },
+    { PRECIO_COSTO: { ...reglaPrecio, tokens: [reglaPrecio.tokens[0], reglaPrecio.tokens[2]] } },
+    { PRECIO_COSTO: { ...reglaPrecio, tokens: [{ tipo: 'CONSTANTE', valor: '1' }] } },
+    { IMP_INTERNO: { ...reglaImpInterno, magnitud: 'ALICUOTA' } },
+    { ICL: { ...reglaImpInterno, encabezado: '' } },
+    { IDC: { ...reglaImpInterno, extra: true } },
+  ]
+  for (const reglas of invalidas) {
+    assert.throws(() => validarReglasEconomicasTransitorias(reglas), /no son válidas/)
+  }
 })

@@ -1,6 +1,56 @@
 import { evaluarEconomiaDocumentoCompras } from './evaluadorEconomicoDocumentoComprasService.js'
 
 const DESTINOS = new Set(['PRECIO_COSTO', 'IMP_INTERNO', 'ICL', 'IDC'])
+const OPERADORES = new Set(['+', '-', '*', '/'])
+const MAGNITUDES = new Set(['UNITARIO', 'TOTAL_LINEA'])
+
+export class ReglasEconomicasTransitoriasError extends Error {
+  constructor() {
+    super('Las reglas económicas transitorias no son válidas')
+    this.name = 'ReglasEconomicasTransitoriasError'
+    this.status = 400
+  }
+}
+
+const objetoPlano = (valor) => valor != null && typeof valor === 'object' && !Array.isArray(valor)
+const clavesExactas = (valor, claves) => objetoPlano(valor)
+  && Object.keys(valor).sort().join(',') === [...claves].sort().join(',')
+const columnaValida = (token) => clavesExactas(token, ['encabezado', 'tipo'])
+  && token.tipo === 'COLUMNA'
+  && typeof token.encabezado === 'string'
+  && token.encabezado.trim().length > 0
+const operadorValido = (token) => clavesExactas(token, ['tipo', 'valor'])
+  && token.tipo === 'OPERADOR'
+  && OPERADORES.has(token.valor)
+
+const precioValido = (regla) => clavesExactas(regla, ['tipo', 'tokens', 'version'])
+  && regla.version === 1
+  && regla.tipo === 'EXPRESION'
+  && Array.isArray(regla.tokens)
+  && regla.tokens.length > 0
+  && regla.tokens.length % 2 === 1
+  && regla.tokens.every((token, indice) => (
+    indice % 2 === 0 ? columnaValida(token) : operadorValido(token)
+  ))
+
+const tributoValido = (regla) => clavesExactas(
+  regla, ['encabezado', 'magnitud', 'tipo', 'version'],
+) && regla.version === 1
+  && regla.tipo === 'COLUMNA'
+  && typeof regla.encabezado === 'string'
+  && regla.encabezado.trim().length > 0
+  && MAGNITUDES.has(regla.magnitud)
+
+export const validarReglasEconomicasTransitorias = (reglas) => {
+  if (!objetoPlano(reglas) || Object.keys(reglas).some((destino) => !DESTINOS.has(destino))) {
+    throw new ReglasEconomicasTransitoriasError()
+  }
+  for (const [destino, regla] of Object.entries(reglas)) {
+    const valida = destino === 'PRECIO_COSTO' ? precioValido(regla) : tributoValido(regla)
+    if (!valida) throw new ReglasEconomicasTransitoriasError()
+  }
+  return structuredClone(reglas)
+}
 
 const articuloIdResuelto = (linea) => {
   const id = linea?.resolucionArticulo?.articuloId
@@ -50,8 +100,14 @@ export const prepararResolucionesEconomicasConMaestros = ({
     return { numeroLinea: linea.numeroLinea, ...resultado }
   })
 
-export const prepararResolucionesEconomicas = async ({ db, datos, proveedorId }) => {
+export const prepararResolucionesEconomicas = async ({
+  db,
+  datos,
+  proveedorId,
+  reglasEconomicasTransitorias = {},
+}) => {
   if (datos?.schemaVersion !== 'compras_documento_v2') return []
+  const transitorias = validarReglasEconomicasTransitorias(reglasEconomicasTransitorias)
   const ids = [...new Set(datos.lineas.map(articuloIdResuelto).filter((id) => id != null))]
   const [reglasEconomicas, articulos] = await Promise.all([
     leerReglasEconomicasActivas({ db, proveedorId }),
@@ -69,7 +125,11 @@ export const prepararResolucionesEconomicas = async ({ db, datos, proveedorId })
         }),
   ])
   const maestrosPorId = new Map(articulos.map((articulo) => [articulo.hfsql_articulos_id, articulo]))
-  return prepararResolucionesEconomicasConMaestros({ datos, reglasEconomicas, maestrosPorId })
+  return prepararResolucionesEconomicasConMaestros({
+    datos,
+    reglasEconomicas: { ...reglasEconomicas, ...transitorias },
+    maestrosPorId,
+  })
 }
 
 const iguales = (a, b) => a === b
