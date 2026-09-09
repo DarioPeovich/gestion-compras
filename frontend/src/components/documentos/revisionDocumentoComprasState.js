@@ -209,11 +209,16 @@ export const establecerRecordarSemanticaCantidadLocal = (estado, recordar) => ({
 export const continuarRevisionDocumentoCompras = async ({
   puedeContinuarIngreso,
   confirmarRevision,
+  recargarRevision,
   navegarIngreso,
 }) => {
   if (!puedeContinuarIngreso) {
-    const confirmada = await confirmarRevision()
-    if (!confirmada) return false
+    const resultado = await confirmarRevision()
+    if (!resultado) return false
+    if (resultado.listoParaRegistrar === false) {
+      await recargarRevision()
+      return false
+    }
   }
   navegarIngreso()
   return true

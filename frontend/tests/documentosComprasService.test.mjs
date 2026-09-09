@@ -227,6 +227,46 @@ test('confirmarRevision envía POST y exclusivamente el payload documental esper
   })
 })
 
+test('confirmarRevision acepta listoParaRegistrar booleano tanto final como intermedio', async () => {
+  for (const listoParaRegistrar of [true, false]) {
+    const documento = {
+      id: DOCUMENTO.id,
+      estado: 'PENDIENTE',
+      updatedAt: '2026-08-24T11:00:00.000Z',
+      listoParaRegistrar,
+    }
+    const datos = { schemaVersion: 'compras_documento_v2', lineas: [] }
+
+    await conFetch(
+      async () => respuestaJson({ ok: true, documento, datos }),
+      async () => assert.deepEqual(
+        await confirmarRevision(DOCUMENTO.id, {}),
+        { documento, datos },
+      ),
+    )
+  }
+})
+
+test('confirmarRevision rechaza listoParaRegistrar ausente, null o no booleano', async () => {
+  for (const listoParaRegistrar of [undefined, null, 'false', 0]) {
+    const documento = {
+      id: DOCUMENTO.id,
+      estado: 'PENDIENTE',
+      updatedAt: '2026-08-24T11:00:00.000Z',
+      ...(listoParaRegistrar === undefined ? {} : { listoParaRegistrar }),
+    }
+
+    await conFetch(
+      async () => respuestaJson({ ok: true, documento, datos: {} }),
+      async () => assert.rejects(
+        confirmarRevision(DOCUMENTO.id, {}),
+        (error) => error instanceof DocumentosComprasServiceError
+          && error.message === 'La respuesta de confirmación no es válida.',
+      ),
+    )
+  }
+})
+
 test('confirmarRevision conserva 409 funcional y normaliza contratos inválidos', async () => {
   await conFetch(
     async () => respuestaJson({

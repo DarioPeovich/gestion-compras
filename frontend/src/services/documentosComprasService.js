@@ -114,7 +114,7 @@ export const confirmarRevision = async (documentoId, payload) => {
     !data.documento || typeof data.documento !== 'object'
     || data.documento.id !== documentoId
     || data.documento.estado !== 'PENDIENTE'
-    || data.documento.listoParaRegistrar !== true
+    || typeof data.documento.listoParaRegistrar !== 'boolean'
     || typeof data.documento.updatedAt !== 'string'
     || !data.datos || typeof data.datos !== 'object'
   ) {

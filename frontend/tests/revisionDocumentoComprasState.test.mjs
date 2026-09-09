@@ -380,13 +380,40 @@ test('Continuar al ingreso confirma cambios pendientes y navega sólo después d
     puedeContinuarIngreso: false,
     confirmarRevision: async () => {
       eventos.push('confirmar-revision')
-      return true
+      return { listoParaRegistrar: true }
     },
+    recargarRevision: async () => eventos.push('recargar-revision'),
     navegarIngreso: () => eventos.push('navegar-ingreso'),
   })
 
   assert.equal(resultado, true)
   assert.deepEqual(eventos, ['confirmar-revision', 'navegar-ingreso'])
+})
+
+test('Continuar permanece en Review y recarga una vez tras una confirmación intermedia', async () => {
+  const eventos = []
+  let confirmaciones = 0
+  let recargas = 0
+  let navegaciones = 0
+  const resultado = await continuarRevisionDocumentoCompras({
+    puedeContinuarIngreso: false,
+    confirmarRevision: async () => {
+      confirmaciones += 1
+      eventos.push('confirmar-revision')
+      return { listoParaRegistrar: false }
+    },
+    recargarRevision: async () => {
+      recargas += 1
+      eventos.push('recargar-revision')
+    },
+    navegarIngreso: () => { navegaciones += 1 },
+  })
+
+  assert.equal(resultado, false)
+  assert.equal(confirmaciones, 1)
+  assert.equal(recargas, 1)
+  assert.equal(navegaciones, 0)
+  assert.deepEqual(eventos, ['confirmar-revision', 'recargar-revision'])
 })
 
 test('Continuar al ingreso navega directamente cuando no hay cambios pendientes', async () => {
@@ -408,14 +435,30 @@ test('Continuar al ingreso navega directamente cuando no hay cambios pendientes'
 
 test('Continuar al ingreso no navega cuando confirmar-revision falla', async () => {
   let navegaciones = 0
+  let recargas = 0
   const resultado = await continuarRevisionDocumentoCompras({
     puedeContinuarIngreso: false,
     confirmarRevision: async () => false,
+    recargarRevision: async () => { recargas += 1 },
     navegarIngreso: () => { navegaciones += 1 },
   })
 
   assert.equal(resultado, false)
   assert.equal(navegaciones, 0)
+  assert.equal(recargas, 0)
+})
+
+test('Review conecta la recarga real al resultado intermedio de confirmar-revision', async () => {
+  const fuente = await readFile(
+    new URL('../src/components/documentos/RevisionDocumentoComprasPage.jsx', import.meta.url),
+    'utf8',
+  )
+
+  assert.match(fuente, /return \{ listoParaRegistrar: resultado\.documento\.listoParaRegistrar \}/)
+  assert.match(fuente, /recargarRevision: cargarRevision/)
+  assert.match(fuente, /const resultado = await obtenerRevision\(documentoId\)/)
+  assert.match(fuente, /setEstado\(crearEstadoRevision\(resultado\)\)/)
+  assert.match(fuente, /Revisión guardada\. Continúe con los datos pendientes\./)
 })
 
 const datosResueltos = {

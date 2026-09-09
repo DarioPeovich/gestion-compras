@@ -708,8 +708,13 @@ export default function RevisionDocumentoComprasPage() {
         estado: CONFIRMACION_REVISION_ESTADOS.PERSISTIDA,
         mensaje: '',
       })
-      showToast({ type: 'success', message: 'Revisión confirmada correctamente.' })
-      return true
+      showToast({
+        type: 'success',
+        message: resultado.documento.listoParaRegistrar
+          ? 'Revisión confirmada correctamente.'
+          : 'Revisión guardada. Continúe con los datos pendientes.',
+      })
+      return { listoParaRegistrar: resultado.documento.listoParaRegistrar }
     } catch (error) {
       const clasificado = clasificarErrorConfirmacion(error)
       setConfirmacionRevision(clasificado)
@@ -726,6 +731,7 @@ export default function RevisionDocumentoComprasPage() {
     void continuarRevisionDocumentoCompras({
       puedeContinuarIngreso,
       confirmarRevision: confirmarRevisionActual,
+      recargarRevision: cargarRevision,
       navegarIngreso: () => navigate(rutaIngresoDocumentoCompras(documentoId)),
     })
   }
