@@ -8,6 +8,7 @@ import remitosRouter from './src/routes/remitos.routes.js'
 import sucursalesRoutes from './src/routes/sucursales.routes.js'
 import ivaTiposRouter from './src/routes/iva-tipos.routes.js'
 import tributosRouter from './src/routes/tributos.routes.js'
+import tributosRolesRouter from './src/routes/tributosRoles.routes.js'
 import syncRouter from './src/routes/sync.routes.js'
 import statusRouter from './src/routes/status.routes.js'
 import authRouter from './src/routes/auth.routes.js'
@@ -39,6 +40,7 @@ app.use('/api/remitos', remitosRouter)
 app.use('/api/sucursales', sucursalesRoutes)
 app.use('/api/iva-tipos', ivaTiposRouter)
 app.use('/api/tributos', tributosRouter)
+app.use('/api/tributos-roles', tributosRolesRouter)
 
 // Manejo de errores (siempre al final)
 app.use(errorHandler)

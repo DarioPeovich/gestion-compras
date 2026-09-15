@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { Prisma } from '@prisma/client'
 
 import { normalizarCuit } from './proveedoresBusquedaService.js'
+import { esCuitArgentinoValido } from '../utils/cuitArgentino.js'
 import { validarDocumentoCompras } from '../utils/documentoComprasValidator.js'
 import {
   normalizarCodigoProveedor,
@@ -33,8 +34,8 @@ const RESOLUCION_NO_APLICA = Object.freeze({
 })
 
 const buscarProveedorUnicoPorCuit = async (db, cuit) => {
+  if (!esCuitArgentinoValido(cuit)) return null
   const cuitNormalizado = normalizarCuit(cuit)
-  if (cuitNormalizado.length !== 11) return null
 
   const coincidencias = await db.$queryRaw(Prisma.sql`
     SELECT id

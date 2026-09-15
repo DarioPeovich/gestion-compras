@@ -15,18 +15,30 @@ import SESResumenSection from "./SESResumenSection.jsx";
 import SESConfirmDialog from "../ui/feedback/SESConfirmDialog.jsx";
 import useSESToast from "../ui/feedback/useSESToast";
 import apiClient from "../../services/apiClient.js";
+import { prepararPeriodoFiscal } from "../../utils/periodoFiscal.js";
 import { prepararDatosInicialesNuevoComprobante } from "./nuevoComprobantePrecarga.js";
+import { obtenerTiposIva } from "../../services/precargaDocumentoComprobanteService.js";
 import {
   AJUSTE_PRECISION_NETO_CERO,
   actualizarCampoItem,
   ajustePrecisionNetoParaPayload,
 } from "./nuevoComprobanteAjuste.js";
 import {
+  COMPOSICION_IMPUESTO_INTERNO,
+  actualizarTributoFiscalVisual,
   calcularDiferenciaVisual,
+  calcularImporteIvaFiscalPropuesto,
   calcularImportesLineaVisual,
   calcularIvaAgrupadoVisual,
   calcularResumenVisual,
+  calcularTotalFiscalVisual,
   calcularTotalesIvaVisual,
+  esEdicionFiscalDelOperador,
+  impuestoInternoMixtoEsConsistente,
+  registrarIntervencionIvaFiscal,
+  registrarIntervencionTributoFiscal,
+  sincronizarIvaFiscalVisual,
+  sincronizarTributosFiscalesVisual,
 } from "./nuevoComprobanteCalculosVisuales.js";
 import {
   agregarDocumentoAlPayload,
@@ -154,33 +166,13 @@ const formatearNumeroDocumento = (puntoVenta, numero) =>
   `${String(Number(puntoVenta) || 0).padStart(4, "0")}-${String(Number(numero) || 0).padStart(8, "0")}`;
 
 // ─── Período fiscal ───────────────────────────────────────────────────────────
-// Genera las 3 opciones: mes actual + 2 anteriores, formato MM/YYYY
-const generarOpcionesPeriodo = () => {
-  const hoy = new Date();
-  const opciones = [];
-  for (let i = 0; i < 3; i++) {
-    const d = new Date(hoy.getFullYear(), hoy.getMonth() - i, 1);
-    const mm = String(d.getMonth() + 1).padStart(2, "0");
-    const yyyy = d.getFullYear();
-    opciones.push(`${mm}/${yyyy}`);
-  }
-  return opciones;
-};
+const generarOpcionesPeriodo = (periodoFiscal) => prepararPeriodoFiscal({
+  periodoFiscal,
+}).opciones;
 
-// Dado una fecha 'YYYY-MM-DD', resuelve el periodo fiscal a autocomplete:
-// - Si está dentro de los 2 meses anteriores al mes actual → retorna 'MM/YYYY'
-// - Si es más antigua → retorna '' (operador debe elegir)
-const resolverPeriodoFiscal = (fechaStr) => {
-  if (!fechaStr) return "";
-  const [yyyy, mm] = fechaStr.split("-").map(Number);
-  const fechaDate = new Date(yyyy, mm - 1, 1);
-  const hoy = new Date();
-  const limiteAnterior = new Date(hoy.getFullYear(), hoy.getMonth() - 2, 1);
-  if (fechaDate >= limiteAnterior) {
-    return `${String(mm).padStart(2, "0")}/${yyyy}`;
-  }
-  return "";
-};
+const resolverPeriodoFiscal = (fechaEmision) => prepararPeriodoFiscal({
+  fechaEmision,
+}).seleccionado;
 
 // ─── Conversión segura ────────────────────────────────────────────────────────
 const toNum = (v) => {
@@ -301,9 +293,13 @@ export default function NuevoComprobante({
 
   // ── Pie IVA filas ────────────────────────────────────────────────────────────
   const [ivaFilas, setIvaFilas] = useState([]);
+  const ivaFiscalEditadoRef = useRef({ base: false, importe: false });
+  const tributosFiscalesEditadosRef = useRef({ icl: false, idc: false, imp_interno: false });
 
   // ── Pie Otros Tributos (solo editables: iibb, munic, imp_interno simplificado)
   const [pieOtros, setPieOtros] = useState({ ...PIE_OTROS_INICIAL });
+  const [tributosAdicionales, setTributosAdicionales] = useState([]);
+  const [referenciasEstructurales, setReferenciasEstructurales] = useState([]);
 
   // ── Total manual ─────────────────────────────────────────────────────────────
   const [totalManual, setTotalManual] = useState(0);
@@ -368,6 +364,7 @@ export default function NuevoComprobante({
           toNum(fila.base_imponible) !== 0 || toNum(fila.importe_iva) !== 0
       )) ||
     Object.values(pieOtros).some((valor) => toNum(valor) !== 0) ||
+    tributosAdicionales.some((tributo) => toNum(tributo.importe) !== 0) ||
     toNum(totalManual) !== 0 ||
     motivo.trim() !== "" ||
     toNum(importeTotal) !== 0 ||
@@ -407,25 +404,36 @@ export default function NuevoComprobante({
     items,
     percepcionIibb: pieOtros.iibb,
     percepcionMunicipal: pieOtros.munic,
+    tributosAdicionales,
   });
   const subtotalNeto = resumenDetallado.subtotal;
+  const ivaFilasCalculadas = calcularIvaAgrupado(items);
+  const totalesIvaCalculados = calcularTotalesIvaVisual(ivaFilasCalculadas);
   const totalICL_det = items.reduce((s, i) => s + toNum(i.importe_icl), 0);
   const totalIDC_det = items.reduce((s, i) => s + toNum(i.importe_idc), 0);
   const totalImpInt_det = items.reduce(
     (s, i) => s + toNum(i.importe_imp_interno),
     0
   );
+  const totalImpIntNoCombustible = items
+    .filter((item) => item.es_combustible !== true)
+    .reduce((total, item) => total + toNum(item.importe_imp_interno), 0);
+  const composicionImpuestoInterno = usaIngresoSimplificado
+    ? (toNum(pieOtros.icl) + toNum(pieOtros.idc) > 0
+        ? COMPOSICION_IMPUESTO_INTERNO.COMBUSTIBLE
+        : COMPOSICION_IMPUESTO_INTERNO.NO_COMBUSTIBLE)
+    : hayCombustibles && totalImpIntNoCombustible > 0
+      ? COMPOSICION_IMPUESTO_INTERNO.MIXTO
+      : hayCombustibles
+        ? COMPOSICION_IMPUESTO_INTERNO.COMBUSTIBLE
+        : COMPOSICION_IMPUESTO_INTERNO.NO_COMBUSTIBLE;
+  const impuestoInternoDerivado =
+    composicionImpuestoInterno === COMPOSICION_IMPUESTO_INTERNO.COMBUSTIBLE;
 
   // ── ICL/IDC/ImpInterno del pie: derivados en detallado, editables en simplificado
-  const pieICL = usaIngresoDetallado ? totalICL_det : toNum(pieOtros.icl);
-  const pieIDC = usaIngresoDetallado ? totalIDC_det : toNum(pieOtros.idc);
-  const pieImpInternoCalculado = !usaIngresoDetallado && pieICL + pieIDC > 0;
-  const pieImpInterno =
-    usaIngresoDetallado
-      ? totalImpInt_det
-      : pieImpInternoCalculado
-        ? pieICL + pieIDC
-        : toNum(pieOtros.imp_interno);
+  const pieICL = toNum(pieOtros.icl);
+  const pieIDC = toNum(pieOtros.idc);
+  const pieImpInterno = toNum(pieOtros.imp_interno);
 
   // ── Totales del pie ───────────────────────────────────────────────────────────
   const totalesIvaDetallado = calcularTotalesIvaVisual(ivaFilas);
@@ -435,24 +443,44 @@ export default function NuevoComprobante({
   const totalBaseFilas = usaIngresoDetallado
     ? totalesIvaDetallado.base
     : ivaFilas.reduce((s, f) => s + toNum(f.base_imponible), 0);
-  const totalIvaItems = resumenDetallado.iva;
-  const baseEfectiva = usaIngresoDetallado ? subtotalNeto : totalBaseFilas;
-  const ivaEfectivo = usaIngresoDetallado ? totalIvaItems : totalIvaFilas;
-  const sumaCalculada = usaIngresoDetallado
-    ? resumenDetallado.total
-    : baseEfectiva + ivaEfectivo + pieImpInterno
-      + toNum(pieOtros.iibb) + toNum(pieOtros.munic);
+  const totalCalculado = calcularTotalFiscalVisual({
+    filasIva: ivaFilas,
+    pieOtros,
+    tributosAdicionales,
+  });
 
   const diferencia = totalManual > 0
-    ? calcularDiferenciaVisual(totalManual, sumaCalculada)
+    ? calcularDiferenciaVisual(totalManual, totalCalculado)
     : null;
 
   // ── Sincronizar ivaFilas con items (detallado) ────────────────────────────────
   useEffect(() => {
-    if (usaIngresoDetallado && llevaItems) {
-      setIvaFilas(calcularIvaAgrupado(items));
-    }
+    if (!usaIngresoDetallado || !llevaItems) return;
+    setIvaFilas((actuales) => sincronizarIvaFiscalVisual({
+      filasFiscales: actuales,
+      filasCalculadas: calcularIvaAgrupado(items),
+      baseIntervenida: ivaFiscalEditadoRef.current.base,
+      importeIntervenido: ivaFiscalEditadoRef.current.importe,
+    }));
   }, [items, usaIngresoDetallado, llevaItems]);
+
+  useEffect(() => {
+    if (!usaIngresoDetallado || !llevaItems) return;
+    setPieOtros((actual) => sincronizarTributosFiscalesVisual({
+      pieFiscal: actual,
+      calculados: {
+        icl: totalICL_det,
+        idc: totalIDC_det,
+        imp_interno: totalImpInt_det,
+      },
+      intervenidos: tributosFiscalesEditadosRef.current,
+      composicion: composicionImpuestoInterno,
+      impuestoInternoNoCombustibleCalculado: totalImpIntNoCombustible,
+    }));
+  }, [
+    items, usaIngresoDetallado, llevaItems, totalICL_det, totalIDC_det,
+    totalImpInt_det, totalImpIntNoCombustible, composicionImpuestoInterno,
+  ]);
 
   // ── Carga inicial ────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -462,9 +490,8 @@ export default function NuevoComprobante({
   }, []);
 
   useEffect(() => {
-    apiClient("/iva-tipos")
-      .then((r) => r.json())
-      .then((d) => setTiposIva(d.data || []))
+    obtenerTiposIva()
+      .then(setTiposIva)
       .catch(() => {});
   }, []);
 
@@ -484,7 +511,17 @@ export default function NuevoComprobante({
         tiposTodos,
         tiposIva,
       });
-      const aplicarPrecarga = () => {
+        const aplicarPrecarga = () => {
+        const ivaDocumental = precarga.pieFiscalOrigen?.iva === true;
+        ivaFiscalEditadoRef.current = {
+          base: ivaDocumental,
+          importe: ivaDocumental,
+        };
+        tributosFiscalesEditadosRef.current = {
+          icl: precarga.pieFiscalOrigen?.icl === true,
+          idc: precarga.pieFiscalOrigen?.idc === true,
+          imp_interno: precarga.pieFiscalOrigen?.imp_interno === true,
+        };
         setCategoria(precarga.categoria);
         setTipoId(precarga.tipoId);
         setProveedorId(precarga.proveedorId);
@@ -499,7 +536,10 @@ export default function NuevoComprobante({
           ...item,
           ...calcularImportesLinea(item),
         })));
+        setIvaFilas(precarga.ivaFilas);
         setPieOtros({ ...PIE_OTROS_INICIAL, ...precarga.pieOtros });
+        setTributosAdicionales(precarga.tributosAdicionales);
+        setReferenciasEstructurales(precarga.referenciasEstructurales);
         setTotalManual(precarga.totalManual);
         setMotivo(precarga.motivo);
         setActualizarStock(precarga.actualizarStock);
@@ -545,9 +585,13 @@ export default function NuevoComprobante({
 
   // ── Reset ────────────────────────────────────────────────────────────────────
   const resetForm = () => {
+    ivaFiscalEditadoRef.current = { base: false, importe: false };
+    tributosFiscalesEditadosRef.current = { icl: false, idc: false, imp_interno: false };
     setItems([]);
     setIvaFilas([]);
     setPieOtros({ ...PIE_OTROS_INICIAL });
+    setTributosAdicionales([]);
+    setReferenciasEstructurales([]);
     setTotalManual(0);
     setFecha("");
     setFechaVto("");
@@ -677,6 +721,7 @@ export default function NuevoComprobante({
 
   // ── IVA filas simplificado ────────────────────────────────────────────────────
   const addIvaFila = () => {
+    ivaFiscalEditadoRef.current = { base: true, importe: true };
     const td = tiposIva[0] || { ivaTiposID: "", alicuota: 0 };
     setIvaFilas((prev) => [
       ...prev,
@@ -690,22 +735,35 @@ export default function NuevoComprobante({
     ]);
   };
 
-  const updateIvaFila = (idx, campo, valor) => {
+  const updateIvaFila = (idx, campo, valor, sourceInfo = { source: "event" }) => {
+    if (!esEdicionFiscalDelOperador(sourceInfo)) return;
+    ivaFiscalEditadoRef.current = registrarIntervencionIvaFiscal(
+      ivaFiscalEditadoRef.current,
+      campo,
+      sourceInfo,
+    );
     setIvaFilas((prev) =>
       prev.map((f, i) => {
         if (i !== idx) return f;
         let updated = { ...f, [campo]: valor };
+        if (campo === "importe_iva") {
+          updated._importeEditado = true;
+        }
         if (campo === "iva_tipo_id") {
           const tipo = tiposIva.find((t) => String(t.ivaTiposID) === String(valor));
           if (tipo) updated.alicuota = toNum(tipo.alicuota);
-          updated.importe_iva =
-            Math.round(
-              ((toNum(updated.base_imponible) * toNum(updated.alicuota)) / 100) * 1000
-            ) / 1000;
+          if (!ivaFiscalEditadoRef.current.importe) {
+            updated.importe_iva = calcularImporteIvaFiscalPropuesto(
+              updated.base_imponible,
+              updated.alicuota,
+            );
+          }
         }
-        if (campo === "base_imponible") {
-          updated.importe_iva =
-            Math.round(((toNum(valor) * toNum(updated.alicuota)) / 100) * 1000) / 1000;
+        if (campo === "base_imponible" && !ivaFiscalEditadoRef.current.importe) {
+          updated.importe_iva = calcularImporteIvaFiscalPropuesto(
+            valor,
+            updated.alicuota,
+          );
         }
         return updated;
       })
@@ -713,6 +771,7 @@ export default function NuevoComprobante({
   };
 
   const removeIvaFila = (idx) => {
+    ivaFiscalEditadoRef.current = { base: true, importe: true };
     if (ivaFilas.length <= 1) return;
     setIvaFilas((prev) => prev.filter((_, i) => i !== idx));
   };
@@ -736,6 +795,31 @@ export default function NuevoComprobante({
       }
     }
 
+  };
+
+  const actualizarPieFiscal = (campo, valor, sourceInfo) => {
+    if (!esEdicionFiscalDelOperador(sourceInfo)) return;
+    if (campo === "imp_interno" && impuestoInternoDerivado) return;
+    if (Object.hasOwn(tributosFiscalesEditadosRef.current, campo)) {
+      tributosFiscalesEditadosRef.current = registrarIntervencionTributoFiscal(
+        tributosFiscalesEditadosRef.current,
+        campo,
+        sourceInfo,
+      );
+    }
+    const pieActualizado = actualizarTributoFiscalVisual({
+      pieFiscal: pieOtros,
+      campo,
+      valor,
+      composicion: composicionImpuestoInterno,
+    });
+    setPieOtros(pieActualizado);
+    const impInternoFiscal =
+      composicionImpuestoInterno === COMPOSICION_IMPUESTO_INTERNO.MIXTO
+      && !impuestoInternoMixtoEsConsistente(pieActualizado)
+        ? "El Impuesto Interno no puede ser menor que ICL más IDC."
+        : undefined;
+    setErrores((actuales) => ({ ...actuales, impInternoFiscal }));
   };
 
   const validarFactura = (errs) => {
@@ -778,13 +862,9 @@ export default function NuevoComprobante({
       } else {
         if (totalBaseFilas <= 0) errs.ivaFilas = "Ingresá la base imponible del IVA";
       }
+      if (totalBaseFilas <= 0) errs.ivaFilas = "Ingresá el neto fiscal del comprobante";
       if (!Number.isFinite(totalManual) || totalManual <= 0) {
-        errs.totalManual = "Ingresá el Total Factura.";
-      } else if (
-        Number.isFinite(toNum(sumaCalculada)) &&
-        Math.abs(totalManual - sumaCalculada) > 0.05
-      ) {
-        errs.totalManual = "El Total Factura no coincide con el total calculado.";
+        errs.totalManual = "Ingresá el Total impreso.";
       }
     }
   };
@@ -824,6 +904,13 @@ export default function NuevoComprobante({
         if (!errs.items) errs.items = "Los impuestos calculados de un artículo son inconsistentes.";
         return;
       }
+    }
+  };
+
+  const validarImpuestosFiscales = (errs) => {
+    if (composicionImpuestoInterno === COMPOSICION_IMPUESTO_INTERNO.MIXTO
+      && !impuestoInternoMixtoEsConsistente(pieOtros)) {
+      errs.impInternoFiscal = "El Impuesto Interno no puede ser menor que ICL más IDC.";
     }
   };
 
@@ -952,6 +1039,8 @@ export default function NuevoComprobante({
 
     validarImpuestosItems(errs);
 
+    validarImpuestosFiscales(errs);
+
     validarActualizacionCosto(errs);
 
     validarStockOpcional(errs);
@@ -1034,11 +1123,13 @@ export default function NuevoComprobante({
         return;
       }
 
-      let subtotal, total, itemsBody, percepcionesBody, ivaDetalleBody;
+      let subtotal, total, percepcionesBody, tributosBody, itemsBody, ivaDetalleBody;
+      const esDocumentoOcrV2 = datosIniciales?.metadataDocumental?.schemaVersion
+        === "compras_documento_v2";
 
       if (llevaItems && modoIngreso === "detallado") {
-        subtotal = toNum(subtotalNeto);
-        total = totalManual > 0 ? totalManual : toNum(sumaCalculada);
+        subtotal = toNum(totalBaseFilas);
+        total = totalManual;
         itemsBody = items.map((i) => ({
           hfsql_articulos_id: i.hfsql_articulos_id,
           articulo_codigo: i.cod_barras || null,
@@ -1061,33 +1152,64 @@ export default function NuevoComprobante({
           codigo_proveedor: i.codigoProveedor,
           actualizar_codigo_proveedor: i.actualizarCodigoProveedor === true,
         }));
-        percepcionesBody = [
+        const percepcionesFormulario = [
           toNum(pieOtros.iibb) > 0
             ? { tributo_id: 5, importe: toNum(pieOtros.iibb) }
             : null,
           toNum(pieOtros.munic) > 0
             ? { tributo_id: 7, importe: toNum(pieOtros.munic) }
             : null,
+          ...(!esDocumentoOcrV2 ? tributosAdicionales.map((tributo) => (
+            toNum(tributo.importe) > 0
+              ? { tributo_id: tributo.tributoSesId, importe: toNum(tributo.importe) }
+              : null
+          )) : []),
         ].filter(Boolean);
+        percepcionesBody = esDocumentoOcrV2 ? null : percepcionesFormulario;
+        tributosBody = esDocumentoOcrV2 ? tributosAdicionales.map((tributo) => (
+          toNum(tributo.importe) > 0
+            ? {
+                tributo_id: tributo.tributoSesId,
+                tributos_roles_id: tributo.tributosRolesID,
+                importe: toNum(tributo.importe),
+              }
+            : null
+        )).filter(Boolean) : null;
         ivaDetalleBody = ivaFilas.filter((f) => toNum(f.importe_iva) > 0);
       } else if (llevaItems && modoIngreso === "simplificado") {
         subtotal = totalBaseFilas;
-        total = totalManual > 0 ? totalManual : sumaCalculada;
+        total = totalManual;
         itemsBody = [];
-        percepcionesBody = [
+        const percepcionesFormulario = [
           toNum(pieOtros.iibb) > 0
             ? { tributo_id: 5, importe: toNum(pieOtros.iibb) }
             : null,
           toNum(pieOtros.munic) > 0
             ? { tributo_id: 7, importe: toNum(pieOtros.munic) }
             : null,
+          ...(!esDocumentoOcrV2 ? tributosAdicionales.map((tributo) => (
+            toNum(tributo.importe) > 0
+              ? { tributo_id: tributo.tributoSesId, importe: toNum(tributo.importe) }
+              : null
+          )) : []),
         ].filter(Boolean);
+        percepcionesBody = esDocumentoOcrV2 ? null : percepcionesFormulario;
+        tributosBody = esDocumentoOcrV2 ? tributosAdicionales.map((tributo) => (
+          toNum(tributo.importe) > 0
+            ? {
+                tributo_id: tributo.tributoSesId,
+                tributos_roles_id: tributo.tributosRolesID,
+                importe: toNum(tributo.importe),
+              }
+            : null
+        )).filter(Boolean) : null;
         ivaDetalleBody = ivaFilas.filter((f) => toNum(f.importe_iva) > 0);
       } else {
         subtotal = toNum(importeTotal);
         total = toNum(importeTotal);
         itemsBody = [];
-        percepcionesBody = [];
+        percepcionesBody = esDocumentoOcrV2 ? null : [];
+        tributosBody = esDocumentoOcrV2 ? [] : null;
         ivaDetalleBody = [];
       }
 
@@ -1105,7 +1227,9 @@ export default function NuevoComprobante({
         usuario_id: 1,
         usuario_nombre: "Operador",
         items: itemsBody,
-        percepciones: percepcionesBody,
+        ...(tributosBody == null
+          ? { percepciones: percepcionesBody }
+          : { tributos: tributosBody }),
         iva_detalle_manual: ivaDetalleBody,
         pie_otros: {
           icl: pieICL,
@@ -1350,18 +1474,26 @@ export default function NuevoComprobante({
             ErrMsg={ErrMsg}
             pieICL={pieICL}
             pieOtros={pieOtros}
+            tributosAdicionales={tributosAdicionales}
+            referenciasEstructurales={referenciasEstructurales}
             setPieOtros={setPieOtros}
+            actualizarPieFiscal={actualizarPieFiscal}
+            impuestoInternoDerivado={impuestoInternoDerivado}
             pieIDC={pieIDC}
-            pieImpInternoCalculado={pieImpInternoCalculado}
             pieImpInterno={pieImpInterno}
             totalBaseFilas={totalBaseFilas}
             totalIvaFilas={totalIvaFilas}
             toNum={toNum}
-            sumaCalculada={sumaCalculada}
+            totalCalculado={totalCalculado}
             totalManual={totalManual}
             setTotalManual={setTotalManual}
             setErrores={setErrores}
             diferencia={diferencia}
+            netoCalculado={totalesIvaCalculados.base}
+            ivaCalculado={totalesIvaCalculados.iva}
+            iclCalculado={totalICL_det}
+            idcCalculado={totalIDC_det}
+            impInternoCalculado={totalImpInt_det}
             hayItemsReales={hayItemsReales}
             actualizarStock={actualizarStock}
             setActualizarStock={setActualizarStock}
@@ -1394,6 +1526,9 @@ export default function NuevoComprobante({
         cargando={cargando}
         tieneDatosIngresados={tieneDatosIngresados}
         confirmarLabel={esRemito ? "Confirmar remito" : "Confirmar comprobante"}
+        cancelarLabel={datosIniciales?.metadataDocumental?.schemaVersion === "compras_documento_v2"
+          ? "Volver a revisión"
+          : "Cancelar"}
       />
 
       <SESConfirmDialog

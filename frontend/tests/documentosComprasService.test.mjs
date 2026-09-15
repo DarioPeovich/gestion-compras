@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 
 import { suscribirSesionInvalida } from '../src/services/apiClient.js'
@@ -8,12 +9,14 @@ import {
   crearDocumentoDesdeCapturaMovil,
   eliminarDocumento,
   evaluarCantidadDocumento,
+  evaluarEconomiaRevision,
   extraerDocumento,
   listarPendientes,
   obtenerCandidatos,
   obtenerDocumento,
   obtenerPdf,
   obtenerRevision,
+  subirDocumento,
   subirPdf,
   verificarDuplicadoDocumento,
 } from '../src/services/documentosComprasService.js'
@@ -121,6 +124,8 @@ test('obtenerRevision carga documento, datos y sugerencias sin transformarlos', 
     documento: DOCUMENTO,
     datos: { schemaVersion: 'compras_documento_v1', lineas: [] },
     sugerencias: { tipo: null, proveedor: null, lineas: [] },
+    propuestasEconomicas: [{ numeroLinea: 1, estado: 'PROPUESTA' }],
+    reglasEconomicas: { PRECIO_COSTO: { version: 1, tipo: 'EXPRESION', tokens: [] } },
   }
   await conFetch(async (url, options) => {
     assert.equal(url, `http://localhost:3000/api/documentos-compras/${DOCUMENTO.id}/revision`)
@@ -129,6 +134,22 @@ test('obtenerRevision carga documento, datos y sugerencias sin transformarlos', 
   }, async () => {
     assert.deepEqual(await obtenerRevision(DOCUMENTO.id), revision)
   })
+})
+
+test('obtenerRevision usa colecciones económicas vacías sólo cuando el backend las omite', async () => {
+  const revision = {
+    documento: DOCUMENTO,
+    datos: { schemaVersion: 'compras_documento_v1', lineas: [] },
+    sugerencias: { tipo: null, proveedor: null, lineas: [] },
+  }
+  await conFetch(
+    async () => respuestaJson({ ok: true, ...revision }),
+    async () => assert.deepEqual(await obtenerRevision(DOCUMENTO.id), {
+      ...revision,
+      propuestasEconomicas: [],
+      reglasEconomicas: {},
+    }),
+  )
 })
 
 test('evaluarCantidadDocumento delega el cálculo al backend y conserva la resolución', async () => {
@@ -157,6 +178,53 @@ test('evaluarCantidadDocumento delega el cálculo al backend y conserva la resol
   }, async () => {
     assert.deepEqual(await evaluarCantidadDocumento(entrada), resolucionCantidad)
   })
+})
+
+test('evaluarEconomiaRevision envía reglas transitorias y devuelve el preview del backend', async () => {
+  const reglasEconomicas = {
+    PRECIO_COSTO: {
+      version: 1,
+      tipo: 'EXPRESION',
+      tokens: [{ tipo: 'COLUMNA', encabezado: 'P.Unit' }],
+    },
+  }
+  const propuestasEconomicas = [{
+    numeroLinea: 1,
+    estado: 'PROPUESTA',
+    motivo: null,
+    resolucionEconomica: {},
+  }]
+  const packsCompraOperacionales = [{ numeroLinea: 5, packCompra: '24.000000' }]
+  await conFetch(async (url, options) => {
+    assert.equal(
+      url,
+      `http://localhost:3000/api/documentos-compras/${DOCUMENTO.id}/evaluar-economia-revision`,
+    )
+    assert.equal(options.method, 'POST')
+    assert.equal(options.credentials, 'include')
+    assert.equal(options.headers.get('Content-Type'), 'application/json')
+    assert.deepEqual(JSON.parse(options.body), {
+      reglasEconomicas,
+      packsCompraOperacionales,
+    })
+    return respuestaJson({ ok: true, propuestasEconomicas })
+  }, async () => {
+    assert.deepEqual(
+      await evaluarEconomiaRevision(DOCUMENTO.id, reglasEconomicas, packsCompraOperacionales),
+      propuestasEconomicas,
+    )
+  })
+})
+
+test('evaluarEconomiaRevision rechaza un preview con contrato inválido', async () => {
+  await conFetch(
+    async () => respuestaJson({ ok: true, propuestasEconomicas: null }),
+    async () => assert.rejects(
+      evaluarEconomiaRevision(DOCUMENTO.id, {}),
+      (error) => error instanceof DocumentosComprasServiceError
+        && error.message === 'La respuesta de evaluación económica no es válida.',
+    ),
+  )
 })
 
 test('obtenerCandidatos preserva la línea, admite proveedor draft y limita a cinco', async () => {
@@ -357,6 +425,22 @@ test('subirPdf envía únicamente el archivo en FormData sin fijar Content-Type'
   }, async () => {
     assert.deepEqual(await subirPdf(archivo), DOCUMENTO)
   })
+})
+
+test('subirDocumento conserva el contrato HTTP y subirPdf permanece como alias compatible', () => {
+  assert.equal(subirPdf, subirDocumento)
+})
+
+test('Documentos de Compras permite seleccionar PDF, JPG, JPEG y PNG desde escritorio', async () => {
+  const source = await readFile(
+    new URL('../src/components/documentos/DocumentosComprasPage.jsx', import.meta.url),
+    'utf8',
+  )
+
+  assert.match(source, /accept="application\/pdf,image\/jpeg,image\/png,\.pdf,\.jpg,\.jpeg,\.png"/)
+  assert.match(source, />\s*Subir documento\s*</)
+  assert.match(source, /Subí un PDF, JPG o PNG para comenzar\./)
+  assert.match(source, /await subirDocumento\(archivo\)/)
 })
 
 test('extraerDocumento usa POST con el id en la URL y sin body', async () => {

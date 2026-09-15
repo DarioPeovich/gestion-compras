@@ -31,6 +31,7 @@ Antes de diagnosticar o modificar el proyecto, el asistente debe consultar la do
 Entre los documentos técnicos de referencia se encuentran:
 
 - [Frontend-v1-Consolidacion.md](../Frontend/Frontend-v1-Consolidacion.md), para la arquitectura consolidada del frontend;
+- [NuevoComprobante-Flujo-Funcional.md](../Frontend/NuevoComprobante-Flujo-Funcional.md), para el contrato vigente de ingreso manual, OCR/Review, pie fiscal, persistencia y side-effects;
 - [01-Filosofia-y-Arquitectura.md](../01-Backend/01-Filosofia-y-Arquitectura.md), documento maestro de arquitectura del backend;
 - los documentos de modelo de datos, API REST, especificación funcional, integración Node--WinDev y operación ubicados en `docs/01-Backend`;
 - la documentación histórica de `docs/99-Historico`, únicamente como antecedente y no como fuente vigente cuando contradiga documentos actuales.

@@ -236,6 +236,8 @@ Estado: **IMPLEMENTADA Y VALIDADA END-TO-END PARA DOCUMENTOS DE COMPRAS**.
 
 El circuito recibe PDF, conserva el original, extrae información estructurada, resuelve identidad, asiste la equivalencia de artículos, exige revisión del operador, precarga `NuevoComprobante` y cierra el documento junto con el comprobante. OCR es una capacidad interna y no representa por sí solo toda la arquitectura.
 
+El contrato funcional completo de la última etapa está en [NuevoComprobante — flujo funcional y contrato OCR/Review](../Frontend/NuevoComprobante-Flujo-Funcional.md).
+
 ```text
 Documento
     ↓
@@ -282,6 +284,16 @@ ajuste_precision_neto = netoFiscalObjetivo - netoCalculado
 
 El ajuste no modifica cantidad ni costo, no redistribuye el residual entre líneas y no se confunde con IVA o tributos. En la validación real se conservó de forma explícita un residual aproximado de `0,0065`, sin reparto artificial.
 
+Review v2 separa columnas monetarias (`UNITARIO_DOCUMENTAL`, `UNITARIO_SES`, `TOTAL_LINEA`) de columnas escalares como un porcentaje. El evaluador usa `decimal.js`, aplica precedencia de multiplicación/división y luego suma/resta, y produce resoluciones confirmables; React no evalúa la fórmula económica.
+
+La conciliación documental controla por separado neto, IVA, tributos de línea, total y totales impresos. Para precio directo o precio menos descuento porcentual, deriva la incertidumbre desde la escala impresa y la cantidad correspondiente. Soporta las tres magnitudes anteriores; si el patrón no es inequívoco conserva `0,01 × cantidad de líneas`. Los totales impresos siempre conservan tolerancia `0,01`. Esta V1 no es un propagador genérico de expresiones.
+
+### Verdad operativa y verdad fiscal
+
+Las líneas son la verdad operativa para cantidad, stock, costo e impuestos unitarios. Backend recalcula sus importes sin confiar en derivados de React. El pie confirmado es la verdad fiscal para subtotal/neto, IVA, ICL/IDC/Impuesto Interno global, demás tributos y Total impreso.
+
+Con `modo_ingreso` detallado o simplificado, `calcularComprobanteCompras` usa el pie fiscal confirmado. `compras_comprobantes.subtotal`, `total` y `saldo`, `compras_comprobantes_iva_detalle`, `compras_comprobantes_tributos_detalle` y el movimiento de cuenta corriente conservan esos valores. `compras_comprobantes_detalle` conserva simultáneamente la reconstrucción operativa. La diferencia no se distribuye entre artículos.
+
 ### Cierre transaccional
 
 `NuevoComprobante` recibe `datosIniciales` y `documentoId` como entrada genérica y controlada; no conoce OpenAI ni reglas internas de matching. Con `documento_id`, backend verifica documento pendiente, proveedor y revisión, registra el comprobante y lo marca `PROCESADO` dentro de una única transacción PostgreSQL. La condición `PENDIENTE` protege contra doble submit y concurrencia; un `409` documental se distingue mediante `DOCUMENTO_CIERRE_CONFLICTO` del duplicado fiscal.
@@ -291,6 +303,8 @@ El alta responde `201` para `NO_REQUIERE`/`APLICADA` y `202` para integración `
 ### Evidencia funcional
 
 Se validó el circuito real con un documento de Trafigura: proveedor y tipo resueltos, tres artículos confirmados, ausencia de duplicado, revisión persistida y reconstruible, comprobante creado, operación WinDev/HFSQL aplicada y documento procesado. La corrección final convirtió `iva_tipo_id` extraído como string al entero requerido por Prisma.
+
+El E2E OCR v2 de WINEROD SRL, Factura A `0014-00094172`, documento `4579e987-bce4-4cd4-98ae-80695e8168ca`, conservó neto fiscal `213573.10`, IVA `44850.35`, Impuesto Interno fiscal `12227.30`, percepción IVA `6407.19` y Total/saldo/cuenta corriente `277057.90`. El Impuesto Interno operativo de líneas fue `12225.60`; ambas magnitudes quedaron persistidas en sus dominios sin forzar costos unitarios.
 
 ### Identidad como prerrequisito de captura
 

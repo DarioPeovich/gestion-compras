@@ -5,6 +5,7 @@ import {
   evaluarEconomiaDocumentoCompras,
   RESOLUCION_ECONOMICA_MOTIVOS as M,
 } from '../src/services/evaluadorEconomicoDocumentoComprasService.js'
+import { decimalDesde } from '../src/utils/decimalCompras.js'
 import { crearLincolnV2Sintetico } from './helpers/comprasDocumentoV2Sintetico.mjs'
 
 const columna = (ordenColumna, encabezadoObservado, semantica = null) => ({
@@ -49,6 +50,14 @@ const reglaTributo = (encabezado, magnitud = 'UNITARIO') => ({
   tipo: 'COLUMNA',
   encabezado,
   magnitud,
+})
+
+const reglaPrecioConMagnitudes = (...tokens) => ({
+  version: 1,
+  tipo: 'EXPRESION',
+  tokens: tokens.map((token) => typeof token === 'string'
+    ? { tipo: 'OPERADOR', valor: token }
+    : { tipo: 'COLUMNA', ...token }),
 })
 
 const evaluar = ({
@@ -104,6 +113,41 @@ test('Lincoln propone P.Unit - Bonif., Imp.Interno unitario y ajuste cero sin ne
   })
   assert.equal('icl' in resultado.resolucionEconomica, false)
   assert.equal('idc' in resultado.resolucionEconomica, false)
+})
+
+test('Lincoln convierte exactamente 526, 5072 y 7035 a unidades SES con BONIF cero explícito', async () => {
+  const documento = await crearLincolnV2Sintetico()
+  const cantidadesSes = ['6.000000', '12.000000', '6.000000']
+  const preciosEsperados = ['1885.171667', '1033.934167', '19.689480']
+  const impuestosEsperados = ['157.805000', '35.526667', '0.354470']
+
+  documento.lineas.forEach((linea, indice) => {
+    if (linea.extraido.descuentoImporte == null) {
+      linea.extraido.descuentoImporte = '0'
+      linea.extraido.valoresEconomicosObservados[1] = {
+        ordenColumna: 5, valorObservado: '0', valorDecimal: '0',
+      }
+    }
+    linea.resolucionCantidad = {
+      estado: 'CONFIRMADA', cantidadSesPropuesta: cantidadesSes[indice],
+      cantidadSesConfirmada: cantidadesSes[indice], origen: 'EVALUADOR', motivo: null,
+    }
+    const resultado = evaluarEconomiaDocumentoCompras({
+      linea,
+      estructuraColumnasEconomicas: documento.estructuraColumnasEconomicas,
+      reglasEconomicas: {
+        PRECIO_COSTO: reglaPrecio('P.UNIT', '-', 'BONIF.'),
+        IMP_INTERNO: reglaTributo('IMP INT'),
+      },
+      maestroArticulo: { es_combustible: false, imp_interno_monto: '999' },
+    })
+    assert.equal(resultado.estado, 'PROPUESTA')
+    assert.equal(resultado.resolucionEconomica.precioCosto.valorUnitarioSesPropuesto,
+      preciosEsperados[indice])
+    assert.equal(resultado.resolucionEconomica.impInterno.valorUnitarioSesPropuesto,
+      impuestosEsperados[indice])
+    assert.equal(linea.extraido.precioUnitarioFinal, null)
+  })
 })
 
 test('expresión de una columna redondea HALF_UP a seis al convertir QD/QS', () => {
@@ -294,4 +338,247 @@ test('ausencia de NETO_LINEA produce ajuste cero y nunca usa IMPORTE_TOTAL_LINEA
   })
   assert.equal(resultado.resolucionEconomica.ajustePrecisionNeto.netoDocumental, null)
   assert.equal(resultado.resolucionEconomica.ajustePrecisionNeto.valorPropuesto, '0.000000')
+})
+
+test('normaliza operandos mixtos a total de línea antes de calcular el precio SES', () => {
+  const linea = crearLinea({
+    cantidad: '2.000',
+    valores: [[1, '32018.31'], [2, '3201.83'], [3, '8313.22']],
+  })
+  linea.resolucionCantidad.cantidadSesConfirmada = '48.000000'
+  linea.actualizacionArticuloProveedor = {
+    actualizarCodigoProveedor: false,
+    packCompra: '24.000000',
+    usarPackCompra: true,
+    actualizarPackCompra: false,
+  }
+  const resultado = evaluarEconomiaDocumentoCompras({
+    linea,
+    estructuraColumnasEconomicas: [
+      columna(1, 'P.UNIT'), columna(2, 'BONIF.'), columna(3, 'IMP INT'),
+    ],
+    reglasEconomicas: {
+      PRECIO_COSTO: reglaPrecioConMagnitudes(
+        { encabezado: 'P.UNIT', magnitudValor: 'UNITARIO_DOCUMENTAL' },
+        '-',
+        { encabezado: 'BONIF.', magnitudValor: 'TOTAL_LINEA' },
+      ),
+      IMP_INTERNO: reglaTributo('IMP INT', 'TOTAL_LINEA'),
+    },
+    maestroArticulo: { es_combustible: false, imp_interno_monto: '0' },
+    semanticaCantidad: 'PACK',
+  })
+
+  assert.equal(resultado.estado, 'PROPUESTA')
+  assert.equal(resultado.resolucionEconomica.precioCosto.valorUnitarioDocumental, '30417.395000')
+  assert.equal(resultado.resolucionEconomica.precioCosto.valorUnitarioSesPropuesto, '1267.391458')
+  assert.equal(resultado.resolucionEconomica.impInterno.valorUnitarioSesPropuesto, '173.192083')
+  assert.equal(linea.extraido.valoresEconomicosObservados[1].valorDecimal, '3201.83')
+})
+
+test('PACK reutiliza cantidad SES y PackCompra operacional para la magnitud económica', () => {
+  const linea = crearLinea({ cantidad: '0.006', valores: [[1, '19689.48'], [2, '0']] })
+  linea.resolucionCantidad.cantidadSesConfirmada = '6.000000'
+  linea.actualizacionArticuloProveedor = {
+    actualizarCodigoProveedor: true,
+    packCompra: '24.000000',
+    usarPackCompra: true,
+    actualizarPackCompra: false,
+  }
+  const reglas = {
+    PRECIO_COSTO: reglaPrecioConMagnitudes(
+      { encabezado: 'P.UNIT', magnitudValor: 'UNITARIO_DOCUMENTAL' },
+      '-',
+      { encabezado: 'BONIF.', magnitudValor: 'TOTAL_LINEA' },
+    ),
+  }
+  const resultado = evaluarEconomiaDocumentoCompras({
+    linea,
+    estructuraColumnasEconomicas: [columna(1, 'P.UNIT'), columna(2, 'BONIF.')],
+    reglasEconomicas: reglas,
+    maestroArticulo: { es_combustible: false, imp_interno_monto: '0' },
+    semanticaCantidad: 'PACK',
+  })
+  assert.equal(resultado.resolucionEconomica.precioCosto.valorUnitarioDocumental, '19689.480000')
+  assert.equal(resultado.resolucionEconomica.precioCosto.valorUnitarioSesPropuesto, '820.395000')
+
+  const sinPack = structuredClone(linea)
+  delete sinPack.actualizacionArticuloProveedor
+  assert.equal(evaluarEconomiaDocumentoCompras({
+    linea: sinPack,
+    estructuraColumnasEconomicas: [columna(1, 'P.UNIT'), columna(2, 'BONIF.')],
+    reglasEconomicas: reglas,
+    maestroArticulo: { es_combustible: false, imp_interno_monto: '0' },
+    semanticaCantidad: 'PACK',
+  }).motivo, M.PACK_COMPRA_NO_DISPONIBLE)
+})
+
+test('distingue unitario documental, por artículo y total de línea con PACK', () => {
+  const crearCaso = (valor, magnitudValor) => {
+    const linea = crearLinea({
+      cantidad: '2',
+      valores: [[1, valor]],
+      netoLinea: '108100.32',
+    })
+    linea.resolucionCantidad.cantidadSesConfirmada = '48.000000'
+    linea.actualizacionArticuloProveedor = {
+      actualizarCodigoProveedor: false,
+      packCompra: '24.000000',
+      usarPackCompra: true,
+      actualizarPackCompra: false,
+    }
+    return evaluarEconomiaDocumentoCompras({
+      linea,
+      estructuraColumnasEconomicas: [columna(1, 'PRECIO')],
+      reglasEconomicas: {
+        PRECIO_COSTO: reglaPrecioConMagnitudes({ encabezado: 'PRECIO', magnitudValor }),
+      },
+      maestroArticulo: { es_combustible: false, imp_interno_monto: '0' },
+      semanticaCantidad: 'PACK',
+    })
+  }
+
+  const documental = crearCaso('2252.09', 'UNITARIO_DOCUMENTAL')
+  assert.equal(documental.resolucionEconomica.precioCosto.valorUnitarioDocumental, '2252.090000')
+  assert.equal(documental.resolucionEconomica.precioCosto.valorUnitarioSesPropuesto, '93.837083')
+
+  const porArticulo = crearCaso('2252.09', 'UNITARIO_SES')
+  assert.equal(porArticulo.resolucionEconomica.precioCosto.valorUnitarioDocumental, '54050.160000')
+  assert.equal(porArticulo.resolucionEconomica.precioCosto.valorUnitarioSesPropuesto, '2252.090000')
+  assert.equal(porArticulo.resolucionEconomica.ajustePrecisionNeto.valorPropuesto, '0.000000')
+
+  const totalLinea = crearCaso('108100.32', 'TOTAL_LINEA')
+  assert.equal(totalLinea.resolucionEconomica.precioCosto.valorUnitarioDocumental, '54050.160000')
+  assert.equal(totalLinea.resolucionEconomica.precioCosto.valorUnitarioSesPropuesto, '2252.090000')
+})
+
+test('tributo UNITARIO_SES conserva directamente el valor por artículo', () => {
+  const linea = crearLinea({ cantidad: '2', valores: [[1, '2252.09'], [2, '10.5']] })
+  linea.resolucionCantidad.cantidadSesConfirmada = '48.000000'
+  linea.actualizacionArticuloProveedor = {
+    actualizarCodigoProveedor: false,
+    packCompra: '24.000000',
+    usarPackCompra: true,
+    actualizarPackCompra: false,
+  }
+  const resultado = evaluarEconomiaDocumentoCompras({
+    linea,
+    estructuraColumnasEconomicas: [columna(1, 'PRECIO'), columna(2, 'IMP INT')],
+    reglasEconomicas: {
+      PRECIO_COSTO: reglaPrecioConMagnitudes({
+        encabezado: 'PRECIO', magnitudValor: 'UNITARIO_SES',
+      }),
+      IMP_INTERNO: reglaTributo('IMP INT', 'UNITARIO_SES'),
+    },
+    maestroArticulo: { es_combustible: false, imp_interno_monto: '0' },
+    semanticaCantidad: 'PACK',
+  })
+
+  assert.equal(resultado.resolucionEconomica.impInterno.valorUnitarioSesPropuesto, '10.500000')
+})
+
+test('COLUMNA_ESCALAR conserva DTO=4 sin multiplicarlo por cantidades', () => {
+  const reglaEscalar = {
+    version: 1,
+    tipo: 'EXPRESION',
+    tokens: [{ tipo: 'COLUMNA_ESCALAR', encabezado: 'DTO' }],
+  }
+  const unidad = evaluar({
+    linea: crearLinea({ valores: [[1, '4']] }),
+    estructura: [columna(1, 'DTO')],
+    reglas: { PRECIO_COSTO: reglaEscalar },
+  })
+  assert.equal(unidad.resolucionEconomica.precioCosto.valorUnitarioDocumental, '4.000000')
+
+  const cantidadesDistintas = crearLinea({ cantidad: '2', valores: [[1, '4']] })
+  cantidadesDistintas.resolucionCantidad.cantidadSesConfirmada = '48.000000'
+  const resultado = evaluar({
+    linea: cantidadesDistintas,
+    estructura: [columna(1, 'DTO')],
+    reglas: { PRECIO_COSTO: reglaEscalar },
+  })
+  assert.equal(
+    decimalDesde(resultado.resolucionEconomica.precioCosto.valorUnitarioDocumental)
+      .times(2).toString(),
+    '4',
+  )
+})
+
+test('CONSTANTE evalúa Decimal(100) y rechaza valores inválidos', () => {
+  const constante = evaluar({
+    reglas: {
+      PRECIO_COSTO: {
+        version: 1, tipo: 'EXPRESION', tokens: [{ tipo: 'CONSTANTE', valor: '100' }],
+      },
+    },
+  })
+  assert.equal(constante.resolucionEconomica.precioCosto.valorUnitarioSesPropuesto, '100.000000')
+
+  for (const valor of ['NaN', 'Infinity', 'cien']) {
+    const invalida = evaluar({
+      reglas: {
+        PRECIO_COSTO: {
+          version: 1, tipo: 'EXPRESION', tokens: [{ tipo: 'CONSTANTE', valor }],
+        },
+      },
+    })
+    assert.equal(invalida.resolucionEconomica.precioCosto.motivo, M.EXPRESION_INVALIDA)
+  }
+})
+
+test('WINEROD aplica PRECIO por artículo menos DTO porcentual sin redondeo prematuro', () => {
+  const linea = crearLinea({
+    cantidad: '2',
+    valores: [[1, '2252.09'], [2, '4']],
+  })
+  linea.resolucionCantidad.cantidadSesConfirmada = '48.000000'
+  linea.actualizacionArticuloProveedor = {
+    actualizarCodigoProveedor: false,
+    packCompra: '24.000000',
+    usarPackCompra: true,
+    actualizarPackCompra: false,
+  }
+  const resultado = evaluarEconomiaDocumentoCompras({
+    linea,
+    estructuraColumnasEconomicas: [columna(1, 'PRECIO'), columna(2, 'DTO')],
+    reglasEconomicas: {
+      PRECIO_COSTO: {
+        version: 1,
+        tipo: 'EXPRESION',
+        tokens: [
+          { tipo: 'COLUMNA', encabezado: 'PRECIO', magnitudValor: 'UNITARIO_SES' },
+          { tipo: 'OPERADOR', valor: '-' },
+          { tipo: 'COLUMNA', encabezado: 'PRECIO', magnitudValor: 'UNITARIO_SES' },
+          { tipo: 'OPERADOR', valor: '*' },
+          { tipo: 'COLUMNA_ESCALAR', encabezado: 'DTO' },
+          { tipo: 'OPERADOR', valor: '/' },
+          { tipo: 'CONSTANTE', valor: '100' },
+        ],
+      },
+    },
+    maestroArticulo: { es_combustible: false, imp_interno_monto: '0' },
+    semanticaCantidad: 'PACK',
+  })
+
+  const precio = resultado.resolucionEconomica.precioCosto
+  assert.equal(precio.valorUnitarioDocumental, '51888.153600')
+  assert.equal(precio.valorUnitarioSesPropuesto, '2162.006400')
+  assert.equal(decimalDesde(precio.valorUnitarioSesPropuesto).times(48).toString(), '103776.3072')
+})
+
+test('división por CONSTANTE cero continúa siendo rechazada', () => {
+  const resultado = evaluar({
+    reglas: {
+      PRECIO_COSTO: {
+        version: 1,
+        tipo: 'EXPRESION',
+        tokens: [
+          { tipo: 'COLUMNA', encabezado: 'PRECIO' },
+          { tipo: 'OPERADOR', valor: '/' },
+          { tipo: 'CONSTANTE', valor: '0' },
+        ],
+      },
+    },
+  })
+  assert.equal(resultado.resolucionEconomica.precioCosto.motivo, M.DIVISION_POR_CERO)
 })

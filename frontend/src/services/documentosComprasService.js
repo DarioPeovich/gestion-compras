@@ -80,7 +80,36 @@ export const obtenerRevision = async (documentoId) => {
     documento: data.documento,
     datos: data.datos,
     sugerencias: data.sugerencias,
+    propuestasEconomicas: data.propuestasEconomicas ?? [],
+    reglasEconomicas: data.reglasEconomicas ?? {},
+    ...(Object.hasOwn(data, 'conciliacionEconomica')
+      ? { conciliacionEconomica: data.conciliacionEconomica }
+      : {}),
   }
+}
+
+export const evaluarEconomiaRevision = async (
+  documentoId,
+  reglasEconomicas,
+  packsCompraOperacionales = [],
+) => {
+  const response = await apiClient(
+    `/documentos-compras/${documentoId}/evaluar-economia-revision`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reglasEconomicas, packsCompraOperacionales }),
+    },
+  )
+  const data = await leerJson(response, 'No se pudo evaluar la interpretación económica.')
+
+  if (!Array.isArray(data.propuestasEconomicas)) {
+    throw new DocumentosComprasServiceError(
+      'La respuesta de evaluación económica no es válida.',
+      response.status,
+    )
+  }
+  return data.propuestasEconomicas
 }
 
 export const obtenerCandidatos = async (documentoId, numeroLinea, proveedorId = null) => {
@@ -174,7 +203,7 @@ export const verificarDuplicadoDocumento = async ({
   }
 }
 
-export const subirPdf = async (archivo) => {
+export const subirDocumento = async (archivo) => {
   const formData = new FormData()
   formData.append('archivo', archivo)
 
@@ -193,6 +222,8 @@ export const subirPdf = async (archivo) => {
 
   return data.documento
 }
+
+export const subirPdf = subirDocumento
 
 export const crearDocumentoDesdeCapturaMovil = async (paginas) => {
   const formData = new FormData()

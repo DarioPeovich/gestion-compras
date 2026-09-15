@@ -66,6 +66,13 @@ const bodyIntegrado = (cambios = {}) => ({
   actualizar_stock: true,
   deposito_id: 2,
   modo_ingreso: 'detallado',
+  iva_detalle_manual: [{
+    iva_tipo_id: 1,
+    alicuota: 21,
+    base_imponible: 20,
+    importe_iva: 4.2,
+  }],
+  pie_otros: { icl: 0, idc: 0, imp_interno: 0, iibb: 0, munic: 0 },
   periodo_fiscal: '08/2026',
   items: [{
     hfsql_articulos_id: 500,
@@ -436,7 +443,7 @@ test('Empresa B alinea Prisma B, proveedor B, operacionID B y WinDev B', async (
   )
 })
 
-test('backend recalcula derivados económicos y conserva respuesta HTTP numérica', async () => {
+test('backend conserva el pie fiscal y recalcula independientemente el detalle', async () => {
   const db = crearDb({ nombre: 'BD_A' })
   const resultado = await ejecutarController(registrarComprobante, {
     db,
@@ -461,19 +468,121 @@ test('backend recalcula derivados económicos y conserva respuesta HTTP numéric
   assert.equal(resultado.res.statusCode, 201)
   assert.equal(resultado.urls.length, 0)
   assert.equal(resultado.res.body.estadoIntegracion, 'NO_REQUIERE')
-  assert.equal(resultado.res.body.comprobante.total, 24.2)
+  assert.equal(resultado.res.body.comprobante.total, 999)
   assert.equal(typeof resultado.res.body.comprobante.total, 'number')
   const cabecera = db.eventos.find(([evento]) => evento === 'crearCabecera')[1]
   const detalle = db.eventos.find(([evento]) => evento === 'crearDetalle')[1].data[0]
   const iva = db.eventos.find(([evento]) => evento === 'crearIva')[1].data[0]
-  assert.equal(cabecera.subtotal, '20.000000')
-  assert.equal(cabecera.total, '24.200000')
-  assert.equal(cabecera.saldo, '24.200000')
+  assert.equal(cabecera.subtotal, '999.000000')
+  assert.equal(cabecera.total, '999.000000')
+  assert.equal(cabecera.saldo, '999.000000')
   assert.equal(detalle.importe_linea, '20.000000')
   assert.equal(detalle.importe_iva, '4.200000')
   assert.equal(detalle.importe_icl, '0.000000')
   assert.equal(iva.base_imponible, '20.000000')
   assert.equal(iva.importe_iva, '4.200000')
+})
+
+test('WINEROD persiste pie fiscal, detalle operativo y cuenta corriente documental', async () => {
+  const db = crearDb({ nombre: 'BD_A' })
+  const body = bodyIntegrado({
+    actualizar_stock: false,
+    deposito_id: null,
+    subtotal: '213573.10',
+    total: '277057.90',
+    iva_detalle_manual: [{
+      iva_tipo_id: 1,
+      alicuota: 21,
+      base_imponible: '213573.10',
+      importe_iva: '44850.35',
+    }],
+    pie_otros: { icl: 0, idc: 0, imp_interno: '12227.30', iibb: 0, munic: 0 },
+    tributos: [{ tributo_id: 6, tributos_roles_id: 2, importe: '6407.19' }],
+    items: [{
+      ...bodyIntegrado().items[0],
+      cantidad: 48,
+      precio_costo: '2162.006233333333',
+      imp_interno_monto: '254.70',
+      actualizar_costo: false,
+    }],
+  })
+  delete body.percepciones
+  const resultado = await ejecutarController(registrarComprobante, {
+    db,
+    body,
+  })
+
+  assert.equal(resultado.res.statusCode, 201)
+  const cabecera = db.eventos.find(([evento]) => evento === 'crearCabecera')[1]
+  const detalle = db.eventos.find(([evento]) => evento === 'crearDetalle')[1].data[0]
+  const iva = db.eventos.find(([evento]) => evento === 'crearIva')[1].data[0]
+  const tributos = db.eventos.find(([evento]) => evento === 'crearTributos')[1].data
+  const movimiento = db.eventos.find(([evento]) => evento === 'crearMovimiento')[1].data
+  assert.equal(cabecera.subtotal, '213573.100000')
+  assert.equal(cabecera.total, '277057.900000')
+  assert.equal(cabecera.saldo, '277057.900000')
+  assert.equal(iva.importe_iva, '44850.350000')
+  assert.equal(tributos.find((fila) => fila.tributo_id === 4).importe, '12227.300000')
+  assert.equal(detalle.importe_imp_interno, '12225.600000')
+  assert.equal(movimiento.debito, '277057.900000')
+  assert.equal(movimiento.credito, '0.000000')
+})
+
+test('factura simplificada sin artículos persiste exclusivamente el pie fiscal confirmado', async () => {
+  const db = crearDb({ nombre: 'BD_A' })
+  const resultado = await ejecutarController(registrarComprobante, {
+    db,
+    body: bodyIntegrado({
+      actualizar_stock: false,
+      deposito_id: null,
+      modo_ingreso: 'simplificado',
+      items: [],
+      subtotal: '100.00',
+      total: '126.01',
+      iva_detalle_manual: [{
+        iva_tipo_id: 1,
+        alicuota: 21,
+        base_imponible: '100.00',
+        importe_iva: '21.00',
+      }],
+      pie_otros: { icl: 0, idc: 0, imp_interno: '5.01', iibb: 0, munic: 0 },
+      percepciones: [],
+    }),
+  })
+
+  assert.equal(resultado.res.statusCode, 201)
+  assert.equal(resultado.urls.length, 0)
+  assert.equal(db.eventos.some(([evento]) => evento === 'crearDetalle'), false)
+  const cabecera = db.eventos.find(([evento]) => evento === 'crearCabecera')[1]
+  const iva = db.eventos.find(([evento]) => evento === 'crearIva')[1].data[0]
+  const tributos = db.eventos.find(([evento]) => evento === 'crearTributos')[1].data
+  const movimiento = db.eventos.find(([evento]) => evento === 'crearMovimiento')[1].data
+  assert.equal(cabecera.subtotal, '100.000000')
+  assert.equal(cabecera.total, '126.010000')
+  assert.equal(cabecera.saldo, '126.010000')
+  assert.equal(iva.base_imponible, '100.000000')
+  assert.equal(iva.importe_iva, '21.000000')
+  assert.equal(tributos.find((fila) => fila.tributo_id === 4).importe, '5.010000')
+  assert.equal(movimiento.debito, '126.010000')
+  assert.equal(movimiento.credito, '0.000000')
+})
+
+test('NC fiscal acredita cuenta corriente por el total documental confirmado', async () => {
+  const tipoNc = { ...TIPO_FISCAL, descrip_abrev: 'NCCmp_A', factor: -1 }
+  const db = crearDb({ nombre: 'BD_A', tipo: tipoNc })
+  const resultado = await ejecutarController(registrarComprobante, {
+    db,
+    body: bodyIntegrado({
+      actualizar_stock: false,
+      deposito_id: null,
+      total: '30.01',
+      items: [{ ...bodyIntegrado().items[0], actualizar_costo: false }],
+    }),
+  })
+  const movimiento = db.eventos.find(([evento]) => evento === 'crearMovimiento')[1].data
+  assert.equal(resultado.res.statusCode, 201)
+  assert.equal(movimiento.debito, '0.000000')
+  assert.equal(movimiento.credito, '30.010000')
 })
 
 test('integra código proveedor sin stock ni costo y conserva literalmente su valor', async () => {
@@ -565,6 +674,12 @@ test('Prisma recibe iva_tipo_id entero cuando el contrato HTTP envía string o n
           ...bodyIntegrado().items[0],
           iva_tipo_id: ivaTipoId,
           actualizar_costo: false,
+        }],
+        iva_detalle_manual: [{
+          iva_tipo_id: ivaTipoId,
+          alicuota: 21,
+          base_imponible: 20,
+          importe_iva: 4.2,
         }],
       }),
     })
@@ -900,6 +1015,61 @@ test('registro manual preserva el contrato sin documento_id', async () => {
   assert.equal(resultado.res.statusCode, 201)
   assert.equal(db.eventos.some(([evento]) => evento === 'buscarDocumento'), false)
   assert.equal(db.eventos.some(([evento]) => evento === 'actualizarDocumento'), false)
+})
+
+test('registración conserva identidad e importe de un tributo SES genérico', async () => {
+  const db = crearDb({ nombre: 'BD_A' })
+  const resultado = await ejecutarController(registrarComprobante, {
+    db,
+    body: bodyIntegrado({
+      actualizar_stock: false,
+      items: [],
+      percepciones: [{ tributo_id: 6, importe: '4311.740000' }],
+    }),
+  })
+
+  assert.equal(resultado.res.statusCode, 201)
+  const escritura = db.eventos.find(([evento]) => evento === 'crearTributos')[1]
+  assert.deepEqual(escritura.data, [{
+    comprobante_id: 101,
+    tributo_id: 6,
+    tributos_roles_id: 2,
+    base_imponible: null,
+    importe: '4311.740000',
+  }])
+})
+
+test('registración nueva conserva tributo y rol y rechaza mezclarlo con percepciones', async () => {
+  const db = crearDb({ nombre: 'BD_A' })
+  const body = bodyIntegrado({ actualizar_stock: false, items: [] })
+  delete body.percepciones
+  body.tributos = [{ tributo_id: 6, tributos_roles_id: 1, importe: '10' }]
+  const resultado = await ejecutarController(registrarComprobante, { db, body })
+  assert.equal(resultado.res.statusCode, 201)
+  const escritura = db.eventos.find(([evento]) => evento === 'crearTributos')[1]
+  assert.equal(escritura.data[0].tributos_roles_id, 1)
+
+  const ambos = bodyIntegrado({
+    actualizar_stock: false,
+    items: [],
+    tributos: [{ tributo_id: 6, tributos_roles_id: 1, importe: '10' }],
+  })
+  const rechazado = await ejecutarController(registrarComprobante, { db, body: ambos })
+  assert.equal(rechazado.res.statusCode, 400)
+  assert.match(rechazado.res.body.error, /simultáneamente/)
+})
+
+test('Prisma agrega rol tributario nullable sin FK al catálogo externo', async () => {
+  const [schema, migracion] = await Promise.all([
+    readFile(new URL('../prisma/schema.prisma', import.meta.url), 'utf8'),
+    readFile(new URL(
+      '../prisma/migrations/20260912000000_tributos_roles_comprobante/migration.sql',
+      import.meta.url,
+    ), 'utf8'),
+  ])
+  assert.match(schema, /model compras_comprobantes_tributos_detalle[\s\S]*tributos_roles_id\s+Int\?/)
+  assert.match(migracion, /ADD COLUMN "tributos_roles_id" INTEGER/)
+  assert.doesNotMatch(migracion, /FOREIGN KEY|REFERENCES/i)
 })
 
 test('cierra documento confirmado en la misma transacción del comprobante', async () => {

@@ -10,6 +10,7 @@ export default function SESFooterActions({
   cargando,
   tieneDatosIngresados,
   confirmarLabel = "Confirmar comprobante",
+  cancelarLabel = "Cancelar",
 }) {
   const [confirmacionAbierta, setConfirmacionAbierta] = useState(false);
 
@@ -37,7 +38,7 @@ export default function SESFooterActions({
     <>
       <SESActionBar align="end">
         <SESButton variant="secondary" onClick={handleCancelar} disabled={cargando}>
-          Cancelar
+          {cancelarLabel}
         </SESButton>
         <SESButton variant="primary" onClick={handleConfirmar} disabled={cargando}>
           {cargando ? "Guardando..." : confirmarLabel}

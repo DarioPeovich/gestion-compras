@@ -20,7 +20,7 @@ export const procesarUploadDocumento = (req, res, next) => {
     if (!error) return next()
     if (error instanceof multer.MulterError) {
       if (error.code === 'LIMIT_FILE_SIZE') {
-        return next(crearErrorUpload('El archivo PDF supera el tamaño máximo permitido'))
+        return next(crearErrorUpload('El documento supera el tamaño máximo permitido'))
       }
       if (error.code === 'LIMIT_FILE_COUNT' || error.code === 'LIMIT_UNEXPECTED_FILE') {
         return next(crearErrorUpload('Debe adjuntar un único archivo en el campo archivo'))

@@ -8,6 +8,7 @@ import {
   validarDocumentoResueltoParaPrecarga,
 } from './adaptadorDocumentoComprobante.js'
 import { obtenerRevision } from './documentosComprasService.js'
+import { obtenerTributos, obtenerTributosRoles } from './tributosService.js'
 
 export class PrecargaDocumentoComprobanteError extends Error {
   constructor(codigo, message, causa = null) {
@@ -34,7 +35,7 @@ const cargarTiposComprobanteReal = () => leerCatalogo(
   'No se pudo cargar el catálogo de tipos de comprobante',
 )
 
-const cargarTiposIvaReal = () => leerCatalogo(
+export const obtenerTiposIva = () => leerCatalogo(
   '/iva-tipos',
   'No se pudo cargar el catálogo de IVA',
 )
@@ -57,7 +58,9 @@ const uidRuntime = () => globalThis.crypto.randomUUID()
 const DEPENDENCIAS_REALES = Object.freeze({
   cargarRevision: obtenerRevision,
   cargarTiposComprobante: cargarTiposComprobanteReal,
-  cargarTiposIva: cargarTiposIvaReal,
+  cargarTiposIva: obtenerTiposIva,
+  cargarTributos: obtenerTributos,
+  cargarTributosRoles: obtenerTributosRoles,
   cargarProveedorPorId: proveedoresService.getById,
   cargarArticuloPorId: cargarArticuloReal,
   generarUid: uidRuntime,
@@ -102,7 +105,7 @@ export const prepararPrecargaDocumentoComprobante = async (
     throw errorFuncional('DOCUMENTO_NO_RESUELTO', 'La revisión documental no está completamente resuelta', cause)
   }
 
-  const [tiposComprobante, tiposIva] = await Promise.all([
+  const [tiposComprobante, tiposIva, tributos, tributosRoles] = await Promise.all([
     cargarCatalogoSeguro(
       deps.cargarTiposComprobante,
       'TIPO_NO_CARGABLE',
@@ -113,6 +116,20 @@ export const prepararPrecargaDocumentoComprobante = async (
       'IVA_NO_CARGABLE',
       'No se pudo cargar el catálogo de IVA',
     ),
+    revision.datos.schemaVersion === 'compras_documento_v2'
+      ? cargarCatalogoSeguro(
+          deps.cargarTributos,
+          'TRIBUTOS_NO_CARGABLES',
+          'No se pudo cargar el catálogo SES de tributos',
+        )
+      : Promise.resolve([]),
+    revision.datos.schemaVersion === 'compras_documento_v2'
+      ? cargarCatalogoSeguro(
+          deps.cargarTributosRoles,
+          'ROLES_TRIBUTARIOS_NO_CARGABLES',
+          'No se pudo cargar el catálogo SES de roles tributarios',
+        )
+      : Promise.resolve([]),
   ])
 
   const cargarProveedorSeguro = async (proveedorId) => {
@@ -153,6 +170,8 @@ export const prepararPrecargaDocumentoComprobante = async (
       tiposIva,
       proveedor: contexto.proveedor,
       articulosPorId: contexto.articulosPorId,
+      tributos,
+      tributosRoles,
       generarUid: deps.generarUid,
       ahora: deps.obtenerAhora(),
     })

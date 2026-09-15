@@ -4,7 +4,7 @@
 
 **Estado:** Implementado y validado\
 **Versión:** 1.0\
-**Última actualización:** Julio 2026
+**Última actualización:** Septiembre 2026
 
 > Documento vivo. Describe la arquitectura de integración entre el
 > backend Node.js y el ERP WinDev.
@@ -182,7 +182,7 @@ Frontend y backend deben utilizar este campo para decidir el comportamiento de I
 
 No debe inferirse la clasificación a partir de los importes de ICL o IDC.
 
-Para artículos combustibles, ICL e IDC conforman el Impuesto Interno y se conservan como su apertura informativa. Para artículos no combustibles, ICL e IDC permanecen en cero y el Impuesto Interno se informa directamente. El total del comprobante incorpora únicamente el Impuesto Interno y no vuelve a adicionar ICL ni IDC.
+Para artículos combustibles, ICL e IDC conforman el Impuesto Interno y se conservan como su apertura informativa. Para artículos no combustibles, ICL e IDC permanecen en cero y el Impuesto Interno se informa directamente. En un comprobante mixto, el pie fiscal puede contener `II = ICL + IDC + componente no combustible`; la apertura no altera los impuestos unitarios enviados por artículo. El total del comprobante incorpora únicamente el Impuesto Interno y no vuelve a adicionar ICL ni IDC.
 
 ---
 
@@ -525,8 +525,9 @@ Existe integración con WinDev solamente cuando se cumplen ambas condiciones:
 
 1. hay artículos reales; los conceptos manuales, identificados con
    `hfsql_articulos_id = -99`, quedan excluidos;
-2. `actualizar_stock` es verdadero o al menos un artículo tiene
-   `actualizar_costo = true`.
+2. `actualizar_stock` es verdadero, al menos un artículo tiene
+   `actualizar_costo = true` o existe una actualización explícita del código
+   proveedor-artículo.
 
 Cuando no se requiere integración, `operacion_id` queda en `NULL`,
 `estado_integracion` se guarda como `NO_REQUIERE` y el comprobante se confirma
@@ -545,7 +546,7 @@ Los campos principales enviados por el controlador son:
 | Operación | `operacionID`, `tipoOperacion`, `tipoEntidad`, `entidadID` |
 | Comprobante | `comprobanteTipoId`, `depositoId`, `factor`, `puntoVenta`, `nroComprobante`, `actualizarStock` |
 | Auditoría | `usuarioId`, `usuarioNombre`, `observaciones` |
-| Artículo | `articulosID`, `descripcion`, `cantidad`, `precioCosto`, `actualizarCosto`, `proveedoresID` |
+| Artículo | `articulosID`, `descripcion`, `cantidad`, `precioCosto`, `actualizarCosto`, `codigoProveedor`, `actualizarCodigoProveedor`, `proveedoresID` |
 | Impuestos | `impTransfComb`, `impDioxidoCarbono`, `impInternoMonto`, `ivaTiposID` |
 
 Si no se actualiza stock, `depositoId` se envía como `0`. No existen dos POST

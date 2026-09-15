@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 
-import { getTributos } from '../src/controllers/tributos.controller.js'
+import { getTributos, getTributosRoles } from '../src/controllers/tributos.controller.js'
 
 const catalogo = [{
   tributosSubTablaID: 5,
@@ -13,7 +13,7 @@ const catalogo = [{
   tributoTablaDescripcion: 'Impuestos Provinciales',
 }]
 
-const ejecutar = async (windevApiUrl, respuesta = catalogo) => {
+const ejecutar = async (windevApiUrl, respuesta = catalogo, controlador = getTributos) => {
   const fetchAnterior = globalThis.fetch
   const urls = []
   globalThis.fetch = async (url) => {
@@ -30,7 +30,7 @@ const ejecutar = async (windevApiUrl, respuesta = catalogo) => {
   const res = { body: undefined, json(body) { this.body = body; return this } }
   let error
   try {
-    await getTributos(req, res, (valor) => { error = valor })
+    await controlador(req, res, (valor) => { error = valor })
   } finally {
     globalThis.fetch = fetchAnterior
   }
@@ -77,4 +77,27 @@ test('controlador no hardcodea IDs ni usa env o localhost', async () => {
   const controlador = await readFile(new URL('../src/controllers/tributos.controller.js', import.meta.url), 'utf8')
   assert.doesNotMatch(controlador, /process\.env\.WINDEV_API_URL|localhost|127\.0\.0\.1/)
   assert.doesNotMatch(controlador, /TRIBUTO_|tributosSubTablaID\s*[:=]\s*\d/)
+})
+
+test('ruta roles tributarios exige autenticación y contexto empresarial', async () => {
+  const rutas = await readFile(new URL('../src/routes/tributosRoles.routes.js', import.meta.url), 'utf8')
+  assert.match(rutas, /router\.use\(autenticarRequest, resolverContextoEmpresa\)/)
+  assert.ok(rutas.indexOf('router.use(') < rutas.indexOf('router.get('))
+  assert.doesNotMatch(rutas, /resolverPrismaEmpresa/)
+})
+
+test('roles tributarios usan WinDev empresarial y conservan el contrato', async () => {
+  const roles = [
+    { tributosRolesID: 1, nombre: 'Impuesto' },
+    { tributosRolesID: 2, nombre: 'Percepcion' },
+    { tributosRolesID: 3, nombre: 'Retencion' },
+  ]
+  const resultado = await ejecutar('https://empresa.test/instalacion/', roles, getTributosRoles)
+  assert.equal(resultado.urls[0], 'https://empresa.test/instalacion/apicompras/tributos-roles')
+  assert.deepEqual(resultado.res.body, { ok: true, data: roles })
+
+  for (const invalido of [{}, [{ tributosRolesID: 0, nombre: 'Impuesto' }]]) {
+    const respuesta = await ejecutar('https://empresa.test', invalido, getTributosRoles)
+    assert.match(respuesta.error?.message, /catálogo de roles tributarios inválido/)
+  }
 })

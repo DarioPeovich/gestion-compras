@@ -12,7 +12,7 @@ import {
   extraerDocumento,
   listarPendientes,
   obtenerPdf,
-  subirPdf,
+  subirDocumento,
 } from '../../services/documentosComprasService'
 import PdfPreviewDialog from './PdfPreviewDialog'
 import {
@@ -172,7 +172,7 @@ export default function DocumentosComprasPage() {
 
     setSubiendo(true)
     try {
-      const documento = await subirPdf(archivo)
+      const documento = await subirDocumento(archivo)
       cancelarArchivo()
       showToast({ type: 'success', message: 'Documento subido correctamente.' })
       setDocumentos((actuales) => [documento, ...actuales.filter(({ id }) => id !== documento.id)])
@@ -224,13 +224,13 @@ export default function DocumentosComprasPage() {
             ref={inputArchivoRef}
             className="hidden"
             type="file"
-            accept="application/pdf,.pdf"
+            accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png"
             disabled={subiendo}
             onChange={(event) => setArchivo(event.target.files?.[0] ?? null)}
           />
           <SESButton onClick={() => inputArchivoRef.current?.click()} disabled={subiendo}>
             <Upload className="h-4 w-4" />
-            Subir PDF
+            Subir documento
           </SESButton>
         </>
       )}
@@ -265,7 +265,7 @@ export default function DocumentosComprasPage() {
         <div className="py-12 text-center">
           <FileText className="mx-auto mb-3 h-9 w-9 text-slate-400" />
           <p className="font-medium text-slate-700">No hay documentos pendientes.</p>
-          <p className="mt-1 text-sm text-slate-500">Subí un PDF para comenzar.</p>
+          <p className="mt-1 text-sm text-slate-500">Subí un PDF, JPG o PNG para comenzar.</p>
         </div>
       )}
 

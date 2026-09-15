@@ -3,6 +3,7 @@ import test from 'node:test'
 
 import { AdaptadorDocumentoComprobanteError } from '../src/services/adaptadorDocumentoComprobante.js'
 import {
+  obtenerTiposIva,
   PrecargaDocumentoComprobanteError,
   prepararPrecargaDocumentoComprobante,
 } from '../src/services/precargaDocumentoComprobanteService.js'
@@ -78,9 +79,41 @@ const datos = (lineas = [articulo(1, 6)]) => ({
   advertencias: [],
 })
 
+const respuestaJson = (body, status = 200) => new Response(JSON.stringify(body), {
+  status,
+  headers: { 'Content-Type': 'application/json' },
+})
+
+const conFetch = async (fetchImpl, prueba) => {
+  const anterior = globalThis.fetch
+  globalThis.fetch = fetchImpl
+  try {
+    await prueba()
+  } finally {
+    globalThis.fetch = anterior
+  }
+}
+
+test('la carga reutilizable de IVA entrega siempre el array data del contrato Node', async () => {
+  await conFetch(async (url, options) => {
+    assert.equal(url, 'http://localhost:3000/api/iva-tipos')
+    assert.equal(options.credentials, 'include')
+    return respuestaJson({ ok: true, data: [iva] })
+  }, async () => {
+    assert.deepEqual(await obtenerTiposIva(), [iva])
+  })
+})
+
+test('la carga reutilizable de IVA rechaza data con shape objeto', async () => {
+  await conFetch(async () => respuestaJson({ ok: true, data: { ivaTiposID: 5 } }), async () => {
+    await assert.rejects(obtenerTiposIva(), /No se pudo cargar el catálogo de IVA/)
+  })
+})
+
 const crearDependencias = ({ revisionDatos = datos(), fallos = {}, llamadas = null } = {}) => {
   const registro = llamadas ?? {
-    revision: [], tipos: 0, iva: 0, proveedores: [], articulos: [], escrituras: [],
+    revision: [], tipos: 0, iva: 0, tributos: 0, roles: 0,
+    proveedores: [], articulos: [], escrituras: [],
   }
   let uid = 0
   return {
@@ -100,6 +133,20 @@ const crearDependencias = ({ revisionDatos = datos(), fallos = {}, llamadas = nu
         registro.iva += 1
         if (fallos.iva) throw fallos.iva
         return [iva]
+      },
+      cargarTributos: async () => {
+        registro.tributos += 1
+        if (fallos.tributos) throw fallos.tributos
+        return [{
+          tributosSubTablaID: 5, tributosTablaID: 2, tributoNombre: 'IIBB',
+          tributoNombreAbrev: 'IIBB', tributoAfipId: 2,
+          tributoTablaDescripcion: 'Impuestos Provinciales',
+        }]
+      },
+      cargarTributosRoles: async () => {
+        registro.roles += 1
+        if (fallos.roles) throw fallos.roles
+        return [{ tributosRolesID: 2, nombre: 'Percepcion' }]
       },
       cargarProveedorPorId: async (id) => {
         registro.proveedores.push(id)
@@ -224,8 +271,8 @@ for (const caso of [
 
 test('preserva errores y warnings del adaptador sin reinterpretarlos', async () => {
   const conWarning = datos()
-  conWarning.encabezado.fechaEmision = '2003-08-20'
-  conWarning.encabezado.periodoFiscal = '08/2003'
+  conWarning.encabezado.fechaEmision = null
+  conWarning.encabezado.periodoFiscal = null
   const { dependencias } = crearDependencias({ revisionDatos: conWarning })
   const resultado = await prepararPrecargaDocumentoComprobante('doc-warning', dependencias)
   assert.ok(resultado.advertencias.some((w) => w.codigo === 'PERIODO_FISCAL_REQUIERE_OPERADOR'))
@@ -262,6 +309,41 @@ test('sólo invoca cargadores read-only declarados', async () => {
   assert.deepEqual(llamadas.escrituras, [])
   assert.deepEqual(Object.keys(dependencias).sort(), [
     'cargarArticuloPorId', 'cargarProveedorPorId', 'cargarRevision',
-    'cargarTiposComprobante', 'cargarTiposIva', 'generarUid', 'obtenerAhora',
+    'cargarTiposComprobante', 'cargarTiposIva', 'cargarTributos', 'cargarTributosRoles',
+    'generarUid', 'obtenerAhora',
   ])
+})
+
+test('OCR v2 carga el catálogo tributario empresarial antes de adaptar el pie', async () => {
+  const revisionDatos = datos()
+  revisionDatos.schemaVersion = 'compras_documento_v2'
+  revisionDatos.estructuraColumnasEconomicas = []
+  revisionDatos.lineas[0].resolucionArticulo.esCombustible = false
+  revisionDatos.lineas[0].resolucionEconomica = {
+    precioCosto: {
+      estado: 'CONFIRMADA', valorUnitarioDocumental: '100.000000',
+      valorUnitarioSesPropuesto: '100.000000', valorUnitarioSesConfirmado: '100.000000',
+      origen: 'OPERADOR', motivo: null,
+    },
+    impInterno: {
+      estado: 'CONFIRMADA', valorDocumental: null, magnitudDocumental: null,
+      valorUnitarioSesPropuesto: '0.000000', valorUnitarioSesConfirmado: '0.000000',
+      origen: 'MAESTRO_SES', motivo: null,
+    },
+    ajustePrecisionNeto: {
+      estado: 'CONFIRMADA', netoDocumental: '1000.000000',
+      valorPropuesto: '0.000000', valorConfirmado: '0.000000',
+      origen: 'EVALUADOR', motivo: null,
+    },
+  }
+  revisionDatos.resolucionesPieFactura = ['NETO_GRAVADO', 'IVA_TOTAL', 'TOTAL_COMPROBANTE']
+    .map((conceptoEstructural) => ({
+      claveConcepto: `ESTRUCTURAL:${conceptoEstructural}`,
+      tipoResolucion: 'ESTRUCTURAL', conceptoEstructural, tributoSesId: null,
+    }))
+  const { dependencias, registro } = crearDependencias({ revisionDatos })
+  const resultado = await prepararPrecargaDocumentoComprobante('doc-v2', dependencias)
+  assert.equal(registro.tributos, 1)
+  assert.equal(registro.roles, 1)
+  assert.equal(resultado.metadataDocumental.schemaVersion, 'compras_documento_v2')
 })

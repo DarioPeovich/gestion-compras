@@ -5,11 +5,16 @@ import {
 } from '../utils/normalizacionArticulosProveedor.js'
 import { decimalAString6, decimalDesde } from '../utils/decimalCompras.js'
 import {
+  conciliarEconomiaDocumentoCompras,
   confirmarPropuestaEconomica,
+  leerReglasEconomicasDocumentales,
   leerReglasEconomicasActivas,
+  normalizarReglasEconomicasDocumentales,
   obtenerEsCombustibleMaestro,
   prepararResolucionesEconomicasConMaestros,
+  validarReglasEconomicasTransitorias,
 } from './resolucionEconomicaRevisionDocumentoComprasService.js'
+import { pieFacturaListoParaRegistrar } from './resolucionPieFacturaDocumentoComprasService.js'
 
 const UUID_VALIDO = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const ORIGENES_SELECCION = new Set(['MAPPING_EXISTENTE', 'FUZZY', 'BUSQUEDA_MANUAL'])
@@ -88,11 +93,15 @@ const validarClavesExactas = (objeto, claves) => {
 const validarPayload = (payload) => {
   const tieneResolucionCantidad = objetoPlano(payload)
     && Object.hasOwn(payload, 'resolucionCantidadDocumento')
+  const tieneReglasEconomicas = objetoPlano(payload)
+    && Object.hasOwn(payload, 'reglasEconomicasTransitorias')
   if (!validarClavesExactas(
     payload,
-    tieneResolucionCantidad
-      ? [...CLAVES_PAYLOAD, 'resolucionCantidadDocumento'].sort()
-      : CLAVES_PAYLOAD,
+    [
+      ...CLAVES_PAYLOAD,
+      ...(tieneResolucionCantidad ? ['resolucionCantidadDocumento'] : []),
+      ...(tieneReglasEconomicas ? ['reglasEconomicasTransitorias'] : []),
+    ].sort(),
   )) errorPayload()
   const fechaVersion = new Date(payload.updatedAt)
   if (
@@ -121,10 +130,12 @@ const validarPayload = (payload) => {
   const articulosConfirmados = payload.articulosConfirmados.map((confirmacion) => {
     if (!objetoPlano(confirmacion)) errorPayload()
     const clavesBase = ['articuloId', 'numeroLinea', 'origenSeleccion', 'reemplazoMappingAceptado', 'resolucionCantidad']
+    const tieneEsCombustible = Object.hasOwn(confirmacion, 'esCombustible')
     const tieneActualizacion = Object.hasOwn(confirmacion, 'actualizacionArticuloProveedor')
     const tieneResolucionEconomica = Object.hasOwn(confirmacion, 'resolucionEconomica')
     const clavesEsperadas = [
       ...clavesBase,
+      ...(tieneEsCombustible ? ['esCombustible'] : []),
       ...(tieneActualizacion ? ['actualizacionArticuloProveedor'] : []),
       ...(tieneResolucionEconomica ? ['resolucionEconomica'] : []),
     ]
@@ -132,6 +143,10 @@ const validarPayload = (payload) => {
     if (!enteroPositivo(confirmacion.numeroLinea) || !enteroPositivo(confirmacion.articuloId)) errorPayload()
     if (!ORIGENES_SELECCION.has(confirmacion.origenSeleccion)) errorPayload()
     if (typeof confirmacion.reemplazoMappingAceptado !== 'boolean') errorPayload()
+    if (tieneEsCombustible && confirmacion.esCombustible !== null
+      && typeof confirmacion.esCombustible !== 'boolean') {
+      errorPayload('El tipo fiscal confirmado del artículo no es válido')
+    }
     if (tieneActualizacion && !actualizacionArticuloProveedorValida(
       confirmacion.actualizacionArticuloProveedor,
     )) errorPayload('La decisión sobre código de proveedor o Pack Compra no es válida')
@@ -148,12 +163,29 @@ const validarPayload = (payload) => {
       actualizacionArticuloProveedor: tieneActualizacion
         ? { ...confirmacion.actualizacionArticuloProveedor } : { actualizarCodigoProveedor },
       resolucionCantidad: validarResolucionCantidadLinea(confirmacion.resolucionCantidad),
+      esCombustible: tieneEsCombustible ? confirmacion.esCombustible : null,
       ...(tieneResolucionEconomica
         ? { resolucionEconomica: structuredClone(confirmacion.resolucionEconomica) }
         : {}),
     }
   })
-  return { ...payload, articulosConfirmados, fechaVersion, resolucionCantidadDocumento }
+  let reglasEconomicasTransitorias = {}
+  if (tieneReglasEconomicas) {
+    try {
+      reglasEconomicasTransitorias = validarReglasEconomicasTransitorias(
+        payload.reglasEconomicasTransitorias,
+      )
+    } catch {
+      errorPayload('Las reglas económicas transitorias no son válidas')
+    }
+  }
+  return {
+    ...payload,
+    articulosConfirmados,
+    fechaVersion,
+    resolucionCantidadDocumento,
+    reglasEconomicasTransitorias,
+  }
 }
 
 const validarJson = (datos, jsonSchemaVersion, mensaje, status = 400) => {
@@ -414,6 +446,7 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
           imp_interno_monto: true,
           imp_transf_comb: true,
           imp_dioxido_carbono: true,
+          alicuota_iva: true,
           extra: true,
         },
       })
@@ -422,9 +455,21 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
         throw new ConfirmacionRevisionDocumentoComprasError('Uno o más artículos no existen', 409)
       }
 
-      const reglasEconomicas = documento.json_schema_version === 'compras_documento_v2'
+      const reglasEconomicasPersistidas = documento.json_schema_version === 'compras_documento_v2'
         ? await leerReglasEconomicasActivas({ db: tx, proveedorId })
         : {}
+      if (documento.json_schema_version !== 'compras_documento_v2'
+        && Object.keys(entrada.reglasEconomicasTransitorias).length > 0) {
+        errorPayload('Las reglas económicas transitorias sólo se admiten para documentos OCR v2')
+      }
+      const reglasEconomicasDocumentales = documento.json_schema_version === 'compras_documento_v2'
+        ? leerReglasEconomicasDocumentales(documento.datos_json)
+        : {}
+      const reglasEconomicas = {
+        ...reglasEconomicasPersistidas,
+        ...reglasEconomicasDocumentales,
+        ...entrada.reglasEconomicasTransitorias,
+      }
 
       const fecha = ahora()
       const lineasFinales = []
@@ -445,12 +490,27 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
           usuarioId,
           fecha,
         })
-        const resolucionCantidadSinCambios = linea.resolucionCantidad != null
-          && JSON.stringify(linea.resolucionCantidad) === JSON.stringify(confirmacion.resolucionCantidad)
+        const lineaPersistida = documento.datos_json.lineas.find(
+          (actual) => actual.numeroLinea === linea.numeroLinea,
+        )
+        const resolucionCantidadSinCambios = lineaPersistida?.resolucionCantidad != null
+          && JSON.stringify(lineaPersistida.resolucionCantidad)
+            === JSON.stringify(confirmacion.resolucionCantidad)
+        const evidenciaEconomicaSinCambios = JSON.stringify(lineaPersistida?.extraido)
+          === JSON.stringify(linea.extraido)
+        const packCompraPersistido = lineaPersistida?.actualizacionArticuloProveedor
+        const packCompraConfirmado = confirmacion.actualizacionArticuloProveedor
+        const packCompraSinCambios = packCompraPersistido?.usarPackCompra
+          === packCompraConfirmado.usarPackCompra
+          && (packCompraConfirmado.usarPackCompra !== true
+            || packCompraPersistido?.packCompra === packCompraConfirmado.packCompra)
         const conservarResolucionEconomica = !Object.hasOwn(confirmacion, 'resolucionEconomica')
-          && linea.resolucionEconomica != null
-          && linea.resolucionArticulo?.articuloId === confirmacion.articuloId
+          && Object.keys(entrada.reglasEconomicasTransitorias).length === 0
+          && lineaPersistida?.resolucionEconomica != null
+          && lineaPersistida.resolucionArticulo?.articuloId === confirmacion.articuloId
           && resolucionCantidadSinCambios
+          && evidenciaEconomicaSinCambios
+          && packCompraSinCambios
         const lineaFinal = {
           ...linea,
           resolucionArticulo: {
@@ -458,7 +518,9 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
             articuloId: articulo.hfsql_articulos_id,
             codigoSes: String(articulo.hfsql_articulos_id),
             descripcionSes: articulo.descripcion,
-            esCombustible: obtenerEsCombustibleMaestro(articulo),
+            esCombustible: typeof confirmacion.esCombustible === 'boolean'
+              ? confirmacion.esCombustible
+              : obtenerEsCombustibleMaestro(articulo),
             origenMatch: origenMatchFinal(confirmacion.origenSeleccion, origenMapping),
           },
           actualizacionArticuloProveedor: {
@@ -466,7 +528,11 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
           },
           resolucionCantidad: confirmacion.resolucionCantidad,
         }
-        if (!conservarResolucionEconomica) delete lineaFinal.resolucionEconomica
+        if (conservarResolucionEconomica) {
+          lineaFinal.resolucionEconomica = structuredClone(lineaPersistida.resolucionEconomica)
+        } else {
+          delete lineaFinal.resolucionEconomica
+        }
         lineasFinales.push(lineaFinal)
       }
 
@@ -483,6 +549,12 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
       if (entrada.resolucionCantidadDocumento != null) {
         datosFinales.resolucionCantidadDocumento = {
           semanticaCantidad: entrada.resolucionCantidadDocumento.semanticaCantidad,
+        }
+      }
+      delete datosFinales.interpretacionEconomicaConfirmada
+      if (Object.keys(reglasEconomicasDocumentales).length > 0) {
+        datosFinales.interpretacionEconomicaConfirmada = {
+          reglas: normalizarReglasEconomicasDocumentales(reglasEconomicasDocumentales),
         }
       }
       let propuestasEconomicas = []
@@ -506,12 +578,23 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
           }
           linea.resolucionEconomica = resolucionEconomica
         }
+        const economiaConfirmada = datosFinales.lineas
+          .filter((linea) => linea.tipoLinea === 'ARTICULO')
+          .every((linea) => linea.resolucionEconomica != null)
+        if (economiaConfirmada && Object.keys(reglasEconomicas).length > 0) {
+          datosFinales.interpretacionEconomicaConfirmada = {
+            reglas: normalizarReglasEconomicasDocumentales(reglasEconomicas),
+          }
+        }
       }
       validarJson(
         datosFinales,
         documento.json_schema_version,
         'La revisión confirmada no cumple el contrato documental',
       )
+      const conciliacionEconomica = documento.json_schema_version === 'compras_documento_v2'
+        ? conciliarEconomiaDocumentoCompras({ datos: datosFinales, maestrosPorId: articulosPorId })
+        : null
 
       const actualizado = await tx.compras_documentos.updateMany({
         where: { id: documentoId, estado: 'PENDIENTE', updated_at: documento.updated_at },
@@ -537,11 +620,14 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
           updatedAt: fecha,
           proveedorId,
           listoParaRegistrar: documento.json_schema_version !== 'compras_documento_v2'
-            || datosFinales.lineas.every((linea) => linea.tipoLinea !== 'ARTICULO'
-              || linea.resolucionEconomica != null),
+            || (datosFinales.lineas.every((linea) => linea.tipoLinea !== 'ARTICULO'
+              || linea.resolucionEconomica != null)
+              && conciliacionEconomica?.estado === 'CONCILIADA'
+              && pieFacturaListoParaRegistrar(datosFinales)),
         },
         datos: datosFinales,
         propuestasEconomicas,
+        conciliacionEconomica,
       }
     })
   },

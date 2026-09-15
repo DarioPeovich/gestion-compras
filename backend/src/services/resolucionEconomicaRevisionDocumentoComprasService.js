@@ -1,8 +1,13 @@
-import { evaluarEconomiaDocumentoCompras } from './evaluadorEconomicoDocumentoComprasService.js'
+import { decimalAString6, decimalDesde, estaDentroDeTolerancia } from '../utils/decimalCompras.js'
+import {
+  evaluarEconomiaDocumentoCompras,
+  resolverCantidadDocumentalEconomica,
+} from './evaluadorEconomicoDocumentoComprasService.js'
+import { construirConceptosPieFactura } from './resolucionPieFacturaDocumentoComprasService.js'
 
 const DESTINOS = new Set(['PRECIO_COSTO', 'IMP_INTERNO', 'ICL', 'IDC'])
 const OPERADORES = new Set(['+', '-', '*', '/'])
-const MAGNITUDES = new Set(['UNITARIO', 'TOTAL_LINEA'])
+const MAGNITUDES = new Set(['UNITARIO', 'UNITARIO_DOCUMENTAL', 'UNITARIO_SES', 'TOTAL_LINEA'])
 
 export class ReglasEconomicasTransitoriasError extends Error {
   constructor() {
@@ -15,10 +20,32 @@ export class ReglasEconomicasTransitoriasError extends Error {
 const objetoPlano = (valor) => valor != null && typeof valor === 'object' && !Array.isArray(valor)
 const clavesExactas = (valor, claves) => objetoPlano(valor)
   && Object.keys(valor).sort().join(',') === [...claves].sort().join(',')
-const columnaValida = (token) => clavesExactas(token, ['encabezado', 'tipo'])
+const columnaValida = (token) => (
+  clavesExactas(token, ['encabezado', 'tipo'])
+  || clavesExactas(token, ['encabezado', 'magnitudValor', 'tipo'])
+)
   && token.tipo === 'COLUMNA'
   && typeof token.encabezado === 'string'
   && token.encabezado.trim().length > 0
+  && (token.magnitudValor === undefined || MAGNITUDES.has(token.magnitudValor))
+const columnaEscalarValida = (token) => clavesExactas(token, ['encabezado', 'tipo'])
+  && token.tipo === 'COLUMNA_ESCALAR'
+  && typeof token.encabezado === 'string'
+  && token.encabezado.trim().length > 0
+const constanteValida = (token) => {
+  if (!clavesExactas(token, ['tipo', 'valor'])
+    || token.tipo !== 'CONSTANTE'
+    || typeof token.valor !== 'string') return false
+  try {
+    decimalDesde(token.valor, 'constante')
+    return true
+  } catch {
+    return false
+  }
+}
+const operandoValido = (token) => columnaValida(token)
+  || columnaEscalarValida(token)
+  || constanteValida(token)
 const operadorValido = (token) => clavesExactas(token, ['tipo', 'valor'])
   && token.tipo === 'OPERADOR'
   && OPERADORES.has(token.valor)
@@ -30,7 +57,7 @@ const precioValido = (regla) => clavesExactas(regla, ['tipo', 'tokens', 'version
   && regla.tokens.length > 0
   && regla.tokens.length % 2 === 1
   && regla.tokens.every((token, indice) => (
-    indice % 2 === 0 ? columnaValida(token) : operadorValido(token)
+    indice % 2 === 0 ? operandoValido(token) : operadorValido(token)
   ))
 
 const tributoValido = (regla) => clavesExactas(
@@ -52,6 +79,31 @@ export const validarReglasEconomicasTransitorias = (reglas) => {
   return structuredClone(reglas)
 }
 
+export const normalizarReglasEconomicasDocumentales = (reglas) => {
+  const normalizadas = validarReglasEconomicasTransitorias(reglas)
+  if (normalizadas.PRECIO_COSTO == null) throw new ReglasEconomicasTransitoriasError()
+  normalizadas.PRECIO_COSTO.tokens = normalizadas.PRECIO_COSTO.tokens.map((token) => (
+    token.tipo === 'COLUMNA'
+      ? { ...token, magnitudValor: token.magnitudValor ?? 'UNITARIO_DOCUMENTAL' }
+      : token
+  ))
+  for (const destino of ['IMP_INTERNO', 'ICL', 'IDC']) {
+    if (normalizadas[destino]?.magnitud === 'UNITARIO') {
+      normalizadas[destino].magnitud = 'UNITARIO_DOCUMENTAL'
+    }
+  }
+  return normalizadas
+}
+
+export const leerReglasEconomicasDocumentales = (datos) => {
+  const interpretacion = datos?.interpretacionEconomicaConfirmada
+  if (interpretacion == null) return {}
+  if (!clavesExactas(interpretacion, ['reglas'])) {
+    throw new ReglasEconomicasTransitoriasError()
+  }
+  return normalizarReglasEconomicasDocumentales(interpretacion.reglas)
+}
+
 const articuloIdResuelto = (linea) => {
   const id = linea?.resolucionArticulo?.articuloId
   return linea?.tipoLinea === 'ARTICULO'
@@ -62,14 +114,312 @@ const articuloIdResuelto = (linea) => {
     : null
 }
 
-const proyectarMaestro = (articulo) => ({
-  es_combustible: typeof articulo?.extra?.es_combustible === 'boolean'
-    ? articulo.extra.es_combustible
-    : undefined,
+const proyectarMaestro = (articulo, linea) => ({
+  es_combustible: typeof linea?.resolucionArticulo?.esCombustible === 'boolean'
+    ? linea.resolucionArticulo.esCombustible
+    : typeof articulo?.extra?.es_combustible === 'boolean'
+      ? articulo.extra.es_combustible
+      : undefined,
   imp_interno_monto: articulo?.imp_interno_monto,
   imp_transf_comb: articulo?.imp_transf_comb,
   imp_dioxido_carbono: articulo?.imp_dioxido_carbono,
+  alicuota_iva: articulo?.alicuota_iva,
 })
+
+const TOLERANCIA_IMPORTE_DOCUMENTAL = '0.010000'
+const MARGEN_REDONDEO_IVA_DOCUMENTAL = '0.005000'
+const ROL_TRIBUTARIO_PERCEPCION = 2
+const sumar = (valores) => valores.reduce((total, valor) => total.plus(valor), decimalDesde(0))
+const decimalOpcional = (valor) => {
+  try {
+    return valor == null ? null : decimalDesde(valor)
+  } catch {
+    return null
+  }
+}
+
+const tributosResolucion = (resolucion) => [
+  resolucion?.impInterno,
+  resolucion?.icl,
+  resolucion?.idc,
+].filter(Boolean)
+
+const sumarPercepcionesGlobales = (datos) => sumar(
+  construirConceptosPieFactura(datos)
+    .filter(({ resolucion }) => resolucion?.tipoResolucion === 'TRIBUTO_SES'
+      && resolucion.tributosRolesID === ROL_TRIBUTARIO_PERCEPCION)
+    .map(({ importe }) => decimalDesde(importe, 'percepcionGlobal')),
+)
+
+const escalaDecimalObservada = (valor) => {
+  const coincidencia = /^[+-]?\d+(?:\.(\d+))?$/.exec(String(valor ?? '').trim())
+  return coincidencia ? (coincidencia[1]?.length ?? 0) : null
+}
+
+const escalaPrecisionDocumental = ({ valorObservado, valorDecimal }) => {
+  const escalaLiteral = /[.,](\d+)\s*$/.exec(String(valorObservado ?? '').trim())
+  const decimalNormalizado = /^[+-]?\d+(?:\.(\d+))?$/.exec(String(valorDecimal ?? '').trim())
+  if (!decimalNormalizado) return null
+  if (!escalaLiteral) return decimalNormalizado[1]?.length ?? 0
+  const fraccionLiteralSinCeros = escalaLiteral[1].replace(/0+$/, '')
+  const fraccionNormalizada = (decimalNormalizado[1] ?? '').replace(/0+$/, '')
+  return fraccionLiteralSinCeros === fraccionNormalizada
+    ? escalaLiteral[1].length
+    : escalaDecimalObservada(valorDecimal)
+}
+
+const buscarValorEconomico = ({ datos, linea, encabezado }) => {
+  const columnas = datos.estructuraColumnasEconomicas?.filter(
+    (columna) => columna?.encabezadoObservado === encabezado,
+  ) ?? []
+  if (columnas.length !== 1) return null
+  const valores = linea.extraido?.valoresEconomicosObservados?.filter(
+    (valor) => valor?.ordenColumna === columnas[0].ordenColumna,
+  ) ?? []
+  if (valores.length !== 1 || valores[0].valorDecimal == null) return null
+  return {
+    valorDecimal: valores[0].valorDecimal,
+    valorObservado: valores[0].valorObservado,
+  }
+}
+
+const columnaMonetariaV1 = (token) => token?.tipo === 'COLUMNA'
+  && typeof token.encabezado === 'string'
+  && ['UNITARIO_DOCUMENTAL', 'UNITARIO_SES', 'TOTAL_LINEA'].includes(token.magnitudValor)
+
+const mismaColumnaMonetaria = (izquierda, derecha) => columnaMonetariaV1(izquierda)
+  && columnaMonetariaV1(derecha)
+  && izquierda.encabezado === derecha.encabezado
+  && izquierda.magnitudValor === derecha.magnitudValor
+
+const reconocerPrecioV1 = (regla) => {
+  if (regla?.version !== 1 || regla.tipo !== 'EXPRESION' || !Array.isArray(regla.tokens)) {
+    return null
+  }
+  const tokens = regla.tokens
+  if (tokens.length === 1 && columnaMonetariaV1(tokens[0])) {
+    return { precio: tokens[0], descuentoPorcentaje: null }
+  }
+  if (tokens.length === 7
+    && mismaColumnaMonetaria(tokens[0], tokens[2])
+    && tokens[1]?.tipo === 'OPERADOR' && tokens[1].valor === '-'
+    && tokens[3]?.tipo === 'OPERADOR' && tokens[3].valor === '*'
+    && tokens[4]?.tipo === 'COLUMNA_ESCALAR'
+    && typeof tokens[4].encabezado === 'string'
+    && tokens[5]?.tipo === 'OPERADOR' && tokens[5].valor === '/'
+    && tokens[6]?.tipo === 'CONSTANTE' && tokens[6].valor === '100') {
+    return { precio: tokens[0], descuentoPorcentaje: tokens[4] }
+  }
+  return null
+}
+
+const multiplicadorMagnitudV1 = ({ linea, semanticaCantidad, magnitud }) => {
+  if (magnitud === 'TOTAL_LINEA') return decimalDesde(1)
+  if (magnitud === 'UNITARIO_SES') {
+    const cantidadSes = decimalOpcional(linea.resolucionCantidad?.cantidadSesConfirmada)
+    return cantidadSes?.greaterThan(0) ? cantidadSes : null
+  }
+  if (magnitud === 'UNITARIO_DOCUMENTAL') {
+    const cantidad = resolverCantidadDocumentalEconomica({ linea, semanticaCantidad })
+    return cantidad.motivo ? null : cantidad.valor
+  }
+  return null
+}
+
+const derivarIncertidumbreLineaV1 = ({ datos, linea, maestro, patron }) => {
+  const precioDocumental = buscarValorEconomico({
+    datos, linea, encabezado: patron.precio.encabezado,
+  })
+  const escala = precioDocumental === null
+    ? null
+    : escalaPrecisionDocumental(precioDocumental)
+  if (escala === null) return null
+  const multiplicador = multiplicadorMagnitudV1({
+    linea,
+    semanticaCantidad: datos.resolucionCantidadDocumento?.semanticaCantidad,
+    magnitud: patron.precio.magnitudValor,
+  })
+  if (multiplicador === null) return null
+
+  let factor = decimalDesde(1)
+  if (patron.descuentoPorcentaje !== null) {
+    const descuentoDocumental = buscarValorEconomico({
+      datos, linea, encabezado: patron.descuentoPorcentaje.encabezado,
+    })
+    const descuento = decimalOpcional(descuentoDocumental?.valorDecimal)
+    if (descuento === null || descuento.isNegative() || descuento.greaterThan(100)) return null
+    factor = decimalDesde(1).minus(descuento.dividedBy(100))
+  }
+  const alicuotaIva = decimalOpcional(maestro?.alicuota_iva)
+  if (alicuotaIva === null || alicuotaIva.isNegative()) return null
+
+  // valorObservado aporta la escala impresa; valorDecimal queda como fallback cuando no es legible.
+  const incertidumbrePrecio = decimalDesde(5).dividedBy(decimalDesde(10).pow(escala + 1))
+  const neto = multiplicador.times(incertidumbrePrecio).times(factor)
+  return { neto, iva: neto.times(alicuotaIva).dividedBy(100) }
+}
+
+export const derivarToleranciasDocumentalesV1 = ({ datos, maestrosPorId }) => {
+  const patron = reconocerPrecioV1(datos?.interpretacionEconomicaConfirmada?.reglas?.PRECIO_COSTO)
+  if (patron === null || !(maestrosPorId instanceof Map)) return null
+  if (!Array.isArray(datos?.lineas)) return null
+  const lineas = datos.lineas.filter((linea) => linea.tipoLinea === 'ARTICULO')
+  if (lineas.length === 0) return null
+  const incertidumbres = lineas.map((linea) => derivarIncertidumbreLineaV1({
+    datos,
+    linea,
+    maestro: maestrosPorId.get(articuloIdResuelto(linea)),
+    patron,
+  }))
+  if (incertidumbres.some((incertidumbre) => incertidumbre === null)) return null
+  const neto = sumar(incertidumbres.map((incertidumbre) => incertidumbre.neto))
+  const iva = sumar(incertidumbres.map((incertidumbre) => incertidumbre.iva))
+    .plus(decimalDesde(MARGEN_REDONDEO_IVA_DOCUMENTAL))
+  return { neto, iva }
+}
+
+const conciliarLinea = ({ linea, maestro, semanticaCantidad }) => {
+  const resolucion = linea.resolucionEconomica
+  const cantidadSes = decimalOpcional(linea.resolucionCantidad?.cantidadSesConfirmada)
+  const precio = decimalOpcional(resolucion?.precioCosto?.valorUnitarioSesConfirmado)
+  const ajuste = decimalOpcional(resolucion?.ajustePrecisionNeto?.valorConfirmado)
+  const alicuotaIva = decimalOpcional(maestro?.alicuota_iva)
+  if (cantidadSes === null || precio === null || ajuste === null || alicuotaIva === null) return null
+
+  const neto = cantidadSes.times(precio).plus(ajuste)
+  const iva = neto.times(alicuotaIva).dividedBy(100)
+  const destinosTributo = tributosResolucion(resolucion)
+  const unitariosTributo = destinosTributo.map(
+    (destino) => decimalOpcional(destino.valorUnitarioSesConfirmado),
+  )
+  if (unitariosTributo.some((valor) => valor === null)) return null
+  const tributos = cantidadSes.times(sumar(unitariosTributo))
+
+  const cantidadDocumental = resolverCantidadDocumentalEconomica({ linea, semanticaCantidad })
+  if (cantidadDocumental.motivo) return null
+  const documentales = destinosTributo.filter((destino) => destino.valorDocumental != null)
+  const tributosDocumentales = documentales.length === 0
+    ? null
+    : sumar(documentales.map((destino) => {
+        const valor = decimalOpcional(destino.valorDocumental)
+        if (valor === null) return null
+        if (destino.magnitudDocumental === 'UNITARIO_SES') return valor.times(cantidadSes)
+        return destino.magnitudDocumental === 'UNITARIO_DOCUMENTAL'
+          ? valor.times(cantidadDocumental.valor) : valor
+      }))
+  if (tributosDocumentales?.isNaN()) return null
+
+  return {
+    neto,
+    iva,
+    tributos,
+    tributosDocumentales,
+    totalImpreso: decimalOpcional(linea.extraido?.importeTotalLinea),
+  }
+}
+
+export const conciliarEconomiaDocumentoCompras = ({ datos, maestrosPorId }) => {
+  if (datos?.schemaVersion !== 'compras_documento_v2') return null
+  const lineas = datos.lineas.filter((linea) => linea.tipoLinea === 'ARTICULO')
+  const evaluadas = lineas.map((linea) => conciliarLinea({
+    linea,
+    maestro: maestrosPorId.get(articuloIdResuelto(linea)),
+    semanticaCantidad: datos.resolucionCantidadDocumento?.semanticaCantidad,
+  }))
+  const totales = datos.totalesExtraidos
+  const netoDocumental = sumar([
+    decimalOpcional(totales?.netoGravado),
+    decimalOpcional(totales?.netoNoGravado),
+    decimalOpcional(totales?.exento),
+  ].filter((valor) => valor !== null))
+  const ivaDocumental = decimalOpcional(totales?.iva)
+  const totalDocumental = decimalOpcional(totales?.total)
+  if (lineas.length === 0 || evaluadas.some((linea) => linea === null)
+    || ivaDocumental === null || totalDocumental === null) {
+    return { estado: 'NO_CONCILIADA', motivo: 'DATOS_INSUFICIENTES' }
+  }
+
+  const netoCalculado = sumar(evaluadas.map((linea) => linea.neto))
+  const ivaCalculado = sumar(evaluadas.map((linea) => linea.iva))
+  const tributosCalculados = sumar(evaluadas.map((linea) => linea.tributos))
+  const tieneTributoDocumental = evaluadas.some((linea) => linea.tributosDocumentales !== null)
+  const tributosLineaDocumentales = tieneTributoDocumental
+    ? sumar(evaluadas.map((linea) => linea.tributosDocumentales ?? decimalDesde(0)))
+    : tributosCalculados
+  const tributosGlobalesObservados = sumar((datos.tributosGlobalesExtraidos ?? [])
+    .map((tributo) => decimalOpcional(tributo.importe))
+    .filter((valor) => valor !== null))
+  const tributosGlobalesNoDistribuidos = totalDocumental
+    .minus(netoDocumental)
+    .minus(ivaDocumental)
+    .minus(tributosLineaDocumentales)
+  const totalCalculado = netoCalculado
+    .plus(ivaCalculado)
+    .plus(tributosCalculados)
+    .plus(tributosGlobalesNoDistribuidos)
+  const totalesImpresos = evaluadas.map((linea) => linea.totalImpreso)
+  const sumaTotalesImpresos = totalesImpresos.every((valor) => valor !== null)
+    ? sumar(totalesImpresos)
+    : null
+  const conceptosGlobalesExcluidosDeLineas = sumarPercepcionesGlobales(datos)
+  const totalEsperadoLineas = totalDocumental.minus(conceptosGlobalesExcluidosDeLineas)
+  const diferenciaTotalesImpresos = sumaTotalesImpresos === null
+    ? null
+    : sumaTotalesImpresos.minus(totalEsperadoLineas)
+  const toleranciaAcumulada = decimalDesde(TOLERANCIA_IMPORTE_DOCUMENTAL).times(lineas.length)
+  const toleranciasDerivadas = derivarToleranciasDocumentalesV1({ datos, maestrosPorId })
+  const toleranciaNeto = toleranciasDerivadas?.neto ?? toleranciaAcumulada
+  const toleranciaIva = toleranciasDerivadas?.iva ?? toleranciaAcumulada
+  const toleranciaTributos = toleranciaAcumulada
+  const toleranciaTotal = toleranciasDerivadas === null
+    ? toleranciaAcumulada
+    : toleranciaNeto.plus(toleranciaIva).plus(toleranciaTributos)
+
+  const comprobaciones = {
+    neto: estaDentroDeTolerancia(netoCalculado, netoDocumental, toleranciaNeto),
+    iva: estaDentroDeTolerancia(ivaCalculado, ivaDocumental, toleranciaIva),
+    tributosLinea: !tieneTributoDocumental || estaDentroDeTolerancia(
+      tributosCalculados,
+      tributosLineaDocumentales,
+      toleranciaTributos,
+    ),
+    total: estaDentroDeTolerancia(totalCalculado, totalDocumental, toleranciaTotal),
+    totalesImpresos: diferenciaTotalesImpresos === null || estaDentroDeTolerancia(
+      diferenciaTotalesImpresos, 0, TOLERANCIA_IMPORTE_DOCUMENTAL,
+    ),
+  }
+  return {
+    estado: Object.values(comprobaciones).every(Boolean) ? 'CONCILIADA' : 'NO_CONCILIADA',
+    motivo: Object.values(comprobaciones).every(Boolean) ? null : 'DIFERENCIA_DOCUMENTAL',
+    toleranciaAcumulada: decimalAString6(toleranciaAcumulada),
+    toleranciaNeto: decimalAString6(toleranciaNeto),
+    toleranciaIva: decimalAString6(toleranciaIva),
+    toleranciaTributos: decimalAString6(toleranciaTributos),
+    toleranciaTotal: decimalAString6(toleranciaTotal),
+    toleranciaDerivadaAplicada: toleranciasDerivadas !== null,
+    toleranciaTotalImpreso: TOLERANCIA_IMPORTE_DOCUMENTAL,
+    netoCalculado: decimalAString6(netoCalculado),
+    netoDocumental: decimalAString6(netoDocumental),
+    ivaCalculado: decimalAString6(ivaCalculado),
+    ivaDocumental: decimalAString6(ivaDocumental),
+    tributosLineaCalculados: decimalAString6(tributosCalculados),
+    tributosLineaDocumentales: decimalAString6(tributosLineaDocumentales),
+    tributosGlobalesObservados: decimalAString6(tributosGlobalesObservados),
+    tributosGlobalesNoDistribuidos: decimalAString6(tributosGlobalesNoDistribuidos),
+    totalCalculado: decimalAString6(totalCalculado),
+    totalDocumental: decimalAString6(totalDocumental),
+    totalComprobante: decimalAString6(totalDocumental),
+    conceptosGlobalesExcluidosDeLineas: decimalAString6(
+      conceptosGlobalesExcluidosDeLineas,
+    ),
+    totalEsperadoLineas: decimalAString6(totalEsperadoLineas),
+    sumaTotalesImpresos: sumaTotalesImpresos === null ? null : decimalAString6(sumaTotalesImpresos),
+    diferenciaTotalesImpresos: diferenciaTotalesImpresos === null
+      ? null
+      : decimalAString6(diferenciaTotalesImpresos),
+    comprobaciones,
+  }
+}
 
 export const leerReglasEconomicasActivas = async ({ db, proveedorId }) => {
   const registros = await db.compras_interpretacion_economica_proveedor.findMany({
@@ -95,7 +445,8 @@ export const prepararResolucionesEconomicasConMaestros = ({
       linea,
       estructuraColumnasEconomicas: datos.estructuraColumnasEconomicas,
       reglasEconomicas,
-      maestroArticulo: proyectarMaestro(maestro),
+      maestroArticulo: proyectarMaestro(maestro, linea),
+      semanticaCantidad: datos.resolucionCantidadDocumento?.semanticaCantidad,
     })
     return { numeroLinea: linea.numeroLinea, ...resultado }
   })
@@ -107,9 +458,10 @@ export const prepararRevisionEconomica = async ({
   reglasEconomicasTransitorias = {},
 }) => {
   if (datos?.schemaVersion !== 'compras_documento_v2') {
-    return { reglasEconomicas: {}, propuestasEconomicas: [] }
+    return { reglasEconomicas: {}, propuestasEconomicas: [], conciliacionEconomica: null }
   }
   const transitorias = validarReglasEconomicasTransitorias(reglasEconomicasTransitorias)
+  const documentales = leerReglasEconomicasDocumentales(datos)
   const ids = [...new Set(datos.lineas.map(articuloIdResuelto).filter((id) => id != null))]
   const [reglasEconomicas, articulos] = await Promise.all([
     leerReglasEconomicasActivas({ db, proveedorId }),
@@ -122,18 +474,20 @@ export const prepararRevisionEconomica = async ({
             imp_interno_monto: true,
             imp_transf_comb: true,
             imp_dioxido_carbono: true,
+            alicuota_iva: true,
             extra: true,
           },
         }),
   ])
   const maestrosPorId = new Map(articulos.map((articulo) => [articulo.hfsql_articulos_id, articulo]))
-  const reglasEfectivas = { ...reglasEconomicas, ...transitorias }
+  const reglasEfectivas = { ...reglasEconomicas, ...documentales, ...transitorias }
   const propuestasEconomicas = prepararResolucionesEconomicasConMaestros({
     datos,
     reglasEconomicas: reglasEfectivas,
     maestrosPorId,
   })
-  return { reglasEconomicas: reglasEfectivas, propuestasEconomicas }
+  const conciliacionEconomica = conciliarEconomiaDocumentoCompras({ datos, maestrosPorId })
+  return { reglasEconomicas: reglasEfectivas, propuestasEconomicas, conciliacionEconomica }
 }
 
 export const prepararResolucionesEconomicas = async (entrada) => {

@@ -2,6 +2,25 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## OCR v2 y cierre funcional de NuevoComprobante — 15/09/2026
+
+- Se formalizó la separación entre la verdad operativa del detalle y la verdad fiscal/documental del pie. Las líneas conservan cantidades, costo, IVA e impuestos unitarios recalculados; neto, IVA, tributos y total confirmados en el pie gobiernan cabecera, saldo y cuenta corriente.
+- En Detallado, IVA y tributos fiscales se proponen desde artículos mientras no exista intervención. Las correcciones manuales y los valores fiscales precargados desde OCR quedan protegidos frente a recálculos posteriores.
+- En Simplificado, base, IVA y tributos son entradas fiscales directas. Base o alícuota proponen IVA a tres decimales, y una edición manual del IVA prevalece.
+- La UI final presenta `Total`, `Total impreso` y `Diferencia = Total impreso - Total`. La diferencia es sólo visual; `0,05` determina color, no bloqueo. Facturas y Notas de Crédito exigen Total impreso positivo y ya no usan fallback silencioso al Total calculado.
+- El backend usa el Total impreso confirmado para `compras_comprobantes.total`, `saldo`, respuesta HTTP y débito/crédito de cuenta corriente. El toast muestra ese valor con dos decimales.
+- Se corrigió la composición fiscal de combustibles: combustible puro deriva II como `ICL + IDC`; no combustible mantiene II independiente; mixto preserva el residual no combustible al editar ICL/IDC y permite redefinirlo editando II. Un residual negativo bloquea y el Total nunca suma ICL/IDC dos veces.
+- Los tributos OCR v2 conservan identidad y rol. Impuesto y Percepción participan positivamente; Retención permanece no soportada. Los tributos ya representados en líneas o campos específicos no se duplican.
+- La bandeja vigente admite PDF, JPG, JPEG y PNG; las imágenes se normalizan al PDF documental final. También se incorporó `GET /api/tributos-roles` contra el catálogo WinDev empresarial.
+- Un CUIT OCR con dígito verificador argentino inválido se conserva como evidencia documental visible, pero queda excluido del matching automático de proveedor.
+- Review incorporó interpretación económica funcional para precio sin descuento, descuento monetario y descuento porcentual. El contrato técnico admite columnas monetarias `UNITARIO_DOCUMENTAL`, `UNITARIO_SES`, `TOTAL_LINEA`, columnas escalares, constantes y operadores `+ - * /`, con evaluación determinista.
+- La conciliación OCR v2 deriva tolerancias desde escala documental y cantidades para los patrones V1 seguros. Mantiene controles independientes de neto, IVA, tributos, total y totales impresos, fallback estricto para patrones desconocidos y `0,01` para totales impresos.
+- La precarga transporta proveedor, tipo, fechas, período, líneas, economía, pie, roles y Total impreso. Para Factura fiscal sin vencimiento documental usa una emisión válida como vencimiento operativo, sin alterar el JSON OCR persistido. Volver a Review y continuar reconstruye la precarga desde la revisión guardada.
+- Se añadió confirmación explícita antes de registrar artículos con `Actualizar stock` desmarcado y se completó el toast exitoso con tipo, número y total devuelto por backend.
+- La cobertura automatizada incluye Total fiscal/impreso, IVA intervenido, combustible puro/no combustible/mixto, residual, precarga, retorno a Review, reglas económicas, tolerancia derivada, persistencia fiscal/operativa, roles y cuenta corriente. El bloque cerró con suite frontend completa de 333 tests y build Vite correctos; ESLint focalizado conserva únicamente cinco incidencias preexistentes de `NuevoComprobante.jsx`.
+- Se validó manualmente combustible puro: al corregir ICL `3066.500` e IDC `360.200`, II se recompuso a `3426.700` y Total a `26044.625`, manteniendo los valores operativos calculados como referencia.
+- Se completó el E2E real de WINEROD SRL, Factura A `0014-00094172`, documento `4579e987-bce4-4cd4-98ae-80695e8168ca`: neto fiscal `213573.10`, IVA `44850.35`, II fiscal `12227.30`, percepción IVA `6407.19` y Total/saldo/cuenta corriente `277057.90`. El II operativo `12225.60` quedó separado del pie, sin ajuste unitario artificial.
+
 ## Decisión rectora sobre maestros y cachés — 03/09/2026
 
 - Durante la transición, WinDev/HFSQL queda formalizado como única fuente de verdad de cada dominio maestro todavía no migrado; PostgreSQL sólo conserva índices, cachés o proyecciones reconstruibles.
@@ -252,7 +271,7 @@ Al cierre inicial de la Etapa 1, `GET /api/status/windev` quedaba pendiente y re
 - El precio de costo se obtiene únicamente de la línea marcada.
 - Se incorporó protección contra precios no positivos y precios simbólicos que no superen el umbral funcional respecto del mayor precio positivo del artículo.
 - Se agregó una validación final defensiva antes del envío al backend para impedir selecciones de costo inválidas.
-- La selección de `Actualizar precio costo` permanece independiente del cálculo del comprobante y de la validación entre `Total Factura` y el total calculado.
+- La selección de `Actualizar precio costo` permanecía independiente del control de total entonces vigente; hoy también es independiente de Total impreso y Diferencia.
 
 ### Impuestos Internos por artículo
 
@@ -285,14 +304,14 @@ Al cierre inicial de la Etapa 1, `GET /api/status/windev` quedaba pendiente y re
 - Se centralizó la configuración por categoría mediante `CONFIG_CATEGORIAS` y `CONFIG_CATEGORIA_INICIAL`.
 - Se extrajeron validaciones específicas para Facturas, datos fiscales y documentos con ítems, preservando Remitos y documentos sin ítems.
 - Se especializó la presentación de ítems mediante `SESItemsFactura` y `SESItemsRemito`.
-- `sumaCalculada` dejó de depender de `ivaFilas` en modo detallado y utiliza directamente el IVA de los ítems; el modo simplificado conserva la base y el IVA de sus filas manuales.
+- En esa etapa, `sumaCalculada` dejó de depender de `ivaFilas` en modo detallado. La semántica fue sustituida el 15/09/2026 por Total fiscal desde el pie confirmado.
 - El flujo frontend de Remitos quedó específico, no valorizado y conectado exclusivamente con `POST /api/remitos/registrar`.
 - Cancelar sale directamente cuando el formulario está limpio y solicita confirmación mediante `SESConfirmDialog` cuando existen datos significativos.
 
 ### Corregido
 
-- Total Factura vacío, cero o negativo bloquea la confirmación de Facturas y Notas de Crédito.
-- Se controla la diferencia entre `totalManual` y `sumaCalculada` con tolerancia absoluta de 0,05.
+- Total Factura vacío, cero o negativo bloqueaba la confirmación de Facturas y Notas de Crédito; el campo vigente se denomina Total impreso y conserva la obligatoriedad.
+- En esta etapa se incorporó una tolerancia absoluta de 0,05 como bloqueo entre `totalManual` y `sumaCalculada`. Esa regla histórica fue sustituida el 15/09/2026: hoy `0,05` sólo controla el color de una Diferencia informativa.
 - El toast global se ubica debajo de la barra superior para mejorar su perceptibilidad.
 - Remitos presentan encabezado, secciones, acción de confirmación y controles de recepción propios, sin totales fiscales.
 

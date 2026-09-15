@@ -2,7 +2,7 @@
 
 **Estado:** consolidación estructural finalizada; mejoras incrementales pendientes  
 **Versión:** Compras v1.1.0  
-**Actualización:** 18/07/2026  
+**Actualización:** 15/09/2026
 **Alcance:** `NuevoComprobante` y componentes asociados del frontend de SES Compras
 
 ## 1. Propósito y alcance
@@ -13,7 +13,7 @@ La consolidación fue necesaria porque la incorporación progresiva de categorí
 
 `NuevoComprobante` se considera una arquitectura estabilizada y preparada para evolución incremental. Esto significa que deja de estar en refactor estructural permanente, no que sea inmutable. Nuevos tipos documentales o reglas pueden incorporarse respetando la composición, la configuración y los puntos de extensión existentes.
 
-El alcance cubre el formulario de nuevo comprobante, sus secciones, los modos de ingreso, la validación previa, los flujos frontend de persistencia, Remitos y los componentes `SESToast` y `SESConfirmDialog`. Quedan fuera la arquitectura interna del backend, el modelo PostgreSQL, la implementación WinDev/HFSQL, los módulos futuros y la documentación de despliegue.
+El alcance cubre el formulario de nuevo comprobante, sus secciones, los modos de ingreso, la validación previa, los flujos frontend de persistencia, Remitos y los componentes `SESToast` y `SESConfirmDialog`. El contrato funcional vigente —incluida la frontera OCR/Review, la separación operativa/fiscal y la persistencia— se documenta en [NuevoComprobante — flujo funcional y contrato OCR/Review](NuevoComprobante-Flujo-Funcional.md).
 
 ## 2. Contexto arquitectónico
 
@@ -133,17 +133,17 @@ La actualización del precio de costo es una decisión explícita y opcional del
 
 Una línea sólo puede actualizar el costo cuando su precio es mayor que cero. Si existen varias líneas positivas del mismo artículo con precios diferentes, la línea seleccionada debe tener un precio superior al 10 % del mayor precio positivo del grupo. Cuando todas las líneas positivas tienen el mismo precio, puede elegirse cualquiera de ellas, manteniendo siempre el límite de una sola selección. Los precios no positivos y los precios simbólicos que no superan ese umbral son rechazados mediante el mecanismo de mensajes vigente.
 
-Antes del envío al backend se ejecuta una validación final defensiva de estas reglas. La selección de `Actualizar precio costo` no modifica cantidades, stock, impuestos, subtotales ni total, y permanece independiente de la validación entre `Total Factura` y la suma calculada.
+Antes del envío al backend se ejecuta una validación final defensiva de estas reglas. La selección de `Actualizar precio costo` no modifica cantidades, stock, impuestos, subtotales ni total, y permanece independiente del control visual entre Total impreso y Total.
 
 ## 8. Modos de ingreso
 
 El estado inicial es `detallado`. Sólo las categorías configuradas para el flujo valorizado exponen el selector entre detallado y simplificado; Remitos y documentos sin ítems no comparten ambos modos.
 
-En modo detallado, los artículos o conceptos forman la fuente del subtotal y del IVA. Cada modificación recalcula la línea; el IVA agrupado se mantiene para presentación, pero no es la fuente principal de la suma económica.
+En modo detallado, los artículos o conceptos forman la fuente de la reconstrucción operativa. Cada modificación recalcula la línea. El IVA y los tributos fiscales del pie se proponen desde esa reconstrucción mientras no hayan sido intervenidos; una corrección manual o una precarga fiscal OCR queda protegida frente a recálculos posteriores.
 
-En modo simplificado no se cargan artículos. Las filas de IVA contienen base imponible, tipo de IVA e importe calculado, y el resumen permite ingresar los tributos correspondientes. Al entrar al modo puede crearse una primera fila técnica vacía con el primer tipo de IVA disponible.
+En modo simplificado no se cargan artículos. Las filas de IVA y los tributos del pie son la entrada fiscal primaria. Cambiar base o alícuota propone IVA a tres decimales; una edición manual del importe IVA prevalece sobre propuestas posteriores. Al entrar al modo puede crearse una primera fila técnica vacía con el primer tipo de IVA disponible.
 
-El cambio de modo restablece ítems, IVA, tributos, Total Factura y fechas administradas por `resetForm`. Si existen ítems, todavía utiliza `window.confirm` antes de descartarlos. Su migración a una confirmación SES permanece como mejora conocida.
+El cambio de modo restablece ítems, IVA, tributos, Total impreso y fechas administradas por `resetForm`. Si existen ítems, todavía utiliza `window.confirm` antes de descartarlos. Su migración a una confirmación SES permanece como mejora conocida.
 
 ## 9. Flujo de validación
 
@@ -159,50 +159,43 @@ validaciones comunes y especializadas
 
 `validarCamposComunes` exige tipo, proveedor y fecha válida no futura. `validarFactura` exige vencimiento para Facturas y controla que no sea anterior a la emisión. `validarDatosFiscales` valida período, punto de venta y número cuando el tipo es fiscal.
 
-`validarDocumentoConItems` controla ítems o filas simplificadas, descripción de conceptos manuales, subtotal, Total Factura y su concordancia. `validarDocumentoSinItems` exige un importe positivo. `validarStockOpcional` controla sucursal y depósito cuando un comprobante valorizado actualiza stock. `validarDuplicado` consulta el endpoint de verificación para comprobantes fiscales.
+`validarDocumentoConItems` controla ítems o filas simplificadas, descripción de conceptos manuales, neto fiscal y Total impreso positivo. La diferencia visual entre Total impreso y Total no bloquea. `validarDocumentoSinItems` exige un importe positivo. `validarImpuestosFiscales` rechaza un residual mixto negativo. `validarStockOpcional` controla sucursal y depósito cuando un comprobante valorizado actualiza stock. `validarDuplicado` consulta el endpoint de verificación para comprobantes fiscales.
 
 Remitos siguen una salida especializada mediante `validarRemito`: proveedor, numeración, fecha, sucursal, depósito y artículos reales válidos. Después de reunir los errores, `validar` ejecuta `setErrores` y devuelve un booleano.
 
 Los mensajes locales permanecen asociados a cada campo mediante `errores` y `ErrMsg`. Cuando el resultado es inválido, `handleConfirmar` agrega el toast “Revisá los campos marcados antes de confirmar”. El toast complementa la ubicación precisa de los errores; no los reemplaza ni altera las reglas.
 
-## 10. Suma calculada
+## 10. Total fiscal visible
 
-La fuente efectiva depende del modo:
-
-- Detallado: `baseEfectiva = subtotalNeto` e `ivaEfectivo = totalIvaItems`, sumado directamente desde `item.importe_iva`.
-- Simplificado: `baseEfectiva = totalBaseFilas` e `ivaEfectivo = totalIvaFilas`.
-
-La fórmula vigente agrega a esa base e IVA el tratamiento efectivo de ICL/IDC o Impuesto Interno y las percepciones de IIBB y municipales:
+En ambos modos, `Total` se obtiene de los conceptos fiscales actualmente cargados en el pie, no de la suma operativa de artículos:
 
 ```text
-sumaCalculada =
-  base efectiva
-  + IVA efectivo
-  + ICL + IDC
-  + Impuesto Interno cuando no está representado por ICL/IDC
+Total =
+  neto fiscal de filas IVA
+  + IVA fiscal
+  + Impuesto Interno fiscal
   + percepción IIBB
   + percepción municipal
+  + tributos adicionales aplicables
 ```
 
-En detallado, depender de `ivaFilas` para la suma principal introducía una ventana en la que el efecto encargado de sincronizar ese estado podía no haber reflejado todavía el último cambio de ítems. Calcular desde los ítems reduce ese riesgo. En simplificado, las filas son la entrada primaria y por eso continúan siendo la fuente adecuada.
+Los tributos adicionales de rol Impuesto o Percepción participan positivamente. Retención se excluye y no está soportada por backend. ICL e IDC son apertura del Impuesto Interno y nunca se suman aparte; tampoco se duplican tributos ya representados por líneas o por campos específicos.
 
-## 11. Control del Total Factura
+## 11. Control de Total impreso
 
-`totalManual` representa el campo “Total factura” de Facturas y Notas de Crédito con ítems. Es obligatorio y debe ser finito y mayor que cero. Luego se compara contra `sumaCalculada`:
+`totalManual` representa “Total impreso” en Facturas y Notas de Crédito, tanto en detallado como en simplificado. Es obligatorio, finito y mayor que cero. En OCR se precarga desde `TOTAL_COMPROBANTE` o desde el total documental disponible y continúa editable.
 
 ```text
-abs(totalManual - sumaCalculada) <= 0,05
+Diferencia = Total impreso - Total
 ```
 
-Una diferencia absoluta mayor que 0,05 genera un error local y bloquea la confirmación. La tolerancia absorbe diferencias menores de redondeo sin convertir el control en una igualdad binaria de punto flotante.
-
-Funcionalmente, Total Factura es la referencia externa contra el documento físico o informado por el proveedor. No es un sustituto del cálculo ni se usa para corregirlo silenciosamente. Tampoco se aplica a Remitos no valorizados y no debe confundirse con `importeTotal`, que corresponde a Notas de Débito o notas internas sin ítems.
+La diferencia es informativa: `0,05` sólo cambia el color visual entre verde y ámbar. No bloquea, no se envía y no se persiste como ajuste. `totalManual` sí viaja como `total` y no existe fallback silencioso al Total calculado. Remitos no usan este control; Notas de Débito y notas internas sin ítems usan `importeTotal`.
 
 ## 12. Flujo de Remitos
 
 La categoría Remito activa el encabezado “Nuevo remito”, la sección “Datos del remito”, la grilla “Mercadería recibida”, la sección “Recepción” y la acción “Confirmar remito”. Solicita proveedor, punto de venta, número, fecha, sucursal, depósito y al menos un artículo real.
 
-No presenta vencimiento, período fiscal, IVA, percepciones, tributos, Total Factura ni suma calculada. Tampoco permite modo simplificado o conceptos manuales. La recepción indica que la actualización de stock es obligatoria.
+No presenta vencimiento, período fiscal, IVA, percepciones, tributos, Total ni Total impreso. Tampoco permite modo simplificado o conceptos manuales. La recepción indica que la actualización de stock es obligatoria.
 
 Tras la validación se construye un payload propio y se envía exclusivamente a `POST /api/remitos/registrar`. Los ítems incluyen identificación HFSQL, código, descripción, cantidad y costo opcional cuando existe. Este flujo no reutiliza `POST /api/comprobantes/registrar`.
 
@@ -270,7 +263,7 @@ Cancelar
 
 `tieneDatosIngresados` es una constante derivada en cada render. No existe un dirty flag adicional ni un efecto dedicado a sincronizarlo. La expresión considera actividad inequívoca: proveedor, punto de venta, número, fechas con contenido, período fiscal, tipo elegido cuando hay varias opciones, modo distinto de detallado, ítems o conceptos manuales, filas IVA simplificadas con base o importe, valores no nulos de `pieOtros`, `totalManual`, motivo, `importeTotal`, actualización de stock y sucursal.
 
-Se excluyen categoría por sí sola, listas maestras, carga, errores, valores derivados, `sumaCalculada` y `diferencia`. El tipo seleccionado automáticamente cuando existe una sola opción no activa la detección. El depósito autoasignado no se evalúa de manera independiente. Las filas IVA derivadas de ítems tampoco cuentan; en simplificado sólo cuentan base o importe distintos de cero, por lo que la fila técnica vacía queda excluida.
+Se excluyen categoría por sí sola, listas maestras, carga, errores, valores derivados, `totalCalculado` y `diferencia`. El tipo seleccionado automáticamente cuando existe una sola opción no activa la detección. El depósito autoasignado no se evalúa de manera independiente. Las filas IVA derivadas de ítems tampoco cuentan; en simplificado sólo cuentan base o importe distintos de cero, por lo que la fila técnica vacía queda excluida.
 
 El código vigente inicia las fechas vacías; si una evolución introduce fechas iniciales automáticas, deberán compararse contra ese valor inicial para conservar la misma semántica. No existe actualmente una sucursal global autoasignada en este componente; `sucursalId` sólo cuenta cuando contiene una selección. Esta precisión evita documentar snapshots o autoasignaciones inexistentes.
 
@@ -280,7 +273,7 @@ Mientras `cargando` es verdadero, Cancelar está deshabilitado y el handler cont
 
 Ambos flujos comienzan con `await validar()`. Un resultado inválido bloquea el envío. Un resultado válido activa `cargando`, construye el cuerpo correspondiente y ejecuta `fetch` con JSON.
 
-Los comprobantes fiscales e internos utilizan `POST /api/comprobantes/registrar`. El payload varía según tenga ítems detallados, resumen simplificado o sea un documento sin ítems. Puede incluir IVA manual, percepciones, tributos, actualización opcional de stock y depósito. Ante éxito se informa el comprobante registrado y se ejecuta `onCancelar`; los errores de API o conexión se informan actualmente mediante `alert`.
+Los comprobantes fiscales e internos utilizan `POST /api/comprobantes/registrar`. El payload varía según tenga ítems detallados, resumen simplificado o sea un documento sin ítems. Para detallado y simplificado envía el neto, IVA, tributos fiscales confirmados y Total impreso, además del detalle operativo cuando existe. Puede incluir actualización opcional de stock, costo y código proveedor-artículo. Ante éxito el toast usa el total confirmado por backend y se ejecuta `onRegistrado`/`onCancelar`; los errores de API o conexión se informan actualmente mediante `alert`.
 
 Los Remitos utilizan exclusivamente `POST /api/remitos/registrar`, con contrato y tratamiento de respuesta propios. Exigen actualización de stock y preservan `operacionID` en los mensajes relevantes.
 
@@ -293,8 +286,8 @@ La persistencia se encuentra implementada directamente dentro de `handleConfirma
 - La configuración por categoría reemplaza condiciones y encabezados dispersos.
 - Facturas y Remitos utilizan vistas de ítems especializadas porque sus modelos de captura son diferentes.
 - `SESItemsSection` conserva una frontera pública común y monta una sola especialización.
-- Los valores derivados se calculan desde la fuente primaria cuando es posible; el IVA detallado proviene de los ítems.
-- Total Factura funciona como control externo y no como fuente del cálculo.
+- Los valores operativos derivados se calculan desde la fuente primaria; el pie fiscal puede proponerlos y luego separarse por intervención documental.
+- Total impreso es la verdad final informada al backend; Total y Diferencia son controles visuales construidos desde el pie.
 - El toast complementa los errores locales; no sustituye validación ni ubicación de campo.
 - `SESConfirmDialog` pertenece al Design System; el footer decide su uso funcional.
 - Cancelar sólo solicita confirmación cuando existen datos significativos.
@@ -303,30 +296,25 @@ La persistencia se encuentra implementada directamente dentro de `handleConfirma
 
 ## 18. Regla ICL, IDC e Impuesto Interno
 
-El frontend aplica la siguiente prioridad para el impuesto interno efectivo:
+El frontend clasifica exclusivamente mediante `es_combustible`:
 
-```text
-si ICL + IDC > 0:
-    impuesto interno efectivo = ICL + IDC
-en caso contrario:
-    impuesto interno efectivo = imp_interno_monto
-```
+- combustible puro: II es de sólo lectura y siempre vale `ICL + IDC`;
+- no combustible: ICL/IDC de línea son cero e II es independiente;
+- mixto: `II = ICL + IDC + residual no combustible`; editar ICL/IDC preserva el residual y editar II lo redefine;
+- simplificado: sin artículos, ICL/IDC positivos activan la derivación histórica; con ambos en cero, II es independiente.
 
-En la suma económica no se agregan simultáneamente ICL, IDC e Impuesto Interno cuando ICL/IDC ya representan el desglose. Esto evita doble conteo.
-
-SES Compras no determina si el artículo es combustible ni introduce una clasificación adicional. Los valores llegan desde los maestros cuya fuente de verdad es WinDev. El mantenimiento de artículos en WinDev debe garantizar `ICL + IDC = Impuesto Interno` cuando existe desglose; si ambos están vacíos o en cero, Impuesto Interno puede conservar un valor independiente. Esa validación es deuda técnica externa y no debe resolverse con inferencias en React.
+Un residual mixto negativo es inconsistente y bloquea. El Total incorpora II una sola vez. La apertura ICL/IDC permanece informativa y no se adiciona nuevamente.
 
 ## 19. Pruebas y validación técnica
 
-La consolidación cuenta con estas verificaciones comprobables:
+La consolidación y sus evoluciones cuentan con estas verificaciones comprobables:
 
-- Build exitoso mediante `node_modules/.bin/vite.cmd build`, con Vite 8.0.16 y 1875 módulos transformados.
-- `npm run build` falla por una instalación externa conocida de npm que no encuentra `npm-cli.js`; no es un error del bundle del proyecto.
-- ESLint de `SESConfirmDialog.jsx` y `SESFooterActions.jsx` sin errores.
-- `NuevoComprobante.jsx` conserva cinco errores preexistentes por actualizaciones de estado en efectos, una función `recalcularItem` sin uso y `ErrMsg` definido durante render. No fueron parte de esta etapa.
-- `git diff --check` correcto al cerrar las implementaciones y la documentación rectora.
+- tests frontend específicos para Total fiscal, Total impreso, Diferencia, IVA intervenido, combustible puro/no combustible/mixto, residual, precarga OCR y retorno a Review;
+- tests backend para prevalencia del pie fiscal, recálculo independiente del detalle, roles tributarios, cuenta corriente, WINEROD y conciliación documental derivada;
+- build Vite exitoso al cerrar el bloque funcional;
+- pruebas manuales del pie fiscal, incluida la recomposición de combustible puro, y E2E real de WINEROD.
 
-La implementación fue revisada mediante inspección y build. La prueba interactiva completa de `SESConfirmDialog` no pudo ejecutarse desde el navegador integrado porque no accedió al servidor local; permanece pendiente a cargo del operador. No se registran como realizadas pruebas visuales sin evidencia.
+Los resultados puntuales de una ejecución pertenecen al cierre técnico de cada cambio y al CHANGELOG; este documento conserva reglas estables y no congela conteos de tests o módulos que cambian con la suite.
 
 ## 20. Estado final de la consolidación
 
@@ -359,15 +347,12 @@ Con posterioridad a este cierre se completaron la validación y numeración de n
 
 - Elaborar la documentación final DOCX en una etapa separada.
 
-### Deuda técnica externa
-
-- Validar en el mantenimiento WinDev la coherencia entre ICL, IDC e Impuesto Interno.
-
 ## 22. Referencias
 
 - [Estado actual del proyecto](../00-Proyecto/Estado-Actual.md)
 - [CHANGELOG](../00-Proyecto/CHANGELOG.md)
 - [ROADMAP](../00-Proyecto/Roadmap.md)
+- [NuevoComprobante — flujo funcional y contrato OCR/Review](NuevoComprobante-Flujo-Funcional.md)
 - [SES UI Guide](../99-Historico/Frontend/SES-UI-Guide.md)
 - [Génesis del SES Design System](../99-Historico/Frontend/02-SES-Genesis.md)
 - [SES Design System v1.0](../99-Historico/Frontend/03-SES-Design-System.md)

@@ -579,6 +579,201 @@ test('despacho versionado conserva v1 y separa contratos', async (t) => {
     }), { name: 'DocumentoComprasValidationError', code: 'INVALID_STRUCTURED_OUTPUT' })
   })
 
+  await t.test('resoluciones del pie se validan como extensión operacional sólo de OCR v2', () => {
+    const datos = crearV2()
+    datos.resolucionesPieFactura = [
+      {
+        claveConcepto: 'ESTRUCTURAL:NETO_GRAVADO',
+        tipoResolucion: 'ESTRUCTURAL',
+        conceptoEstructural: 'NETO_GRAVADO',
+        tributoSesId: null,
+      },
+      {
+        claveConcepto: 'tributosGlobalesExtraidos:0',
+        tipoResolucion: 'TRIBUTO_SES',
+        conceptoEstructural: null,
+        tributoSesId: 5,
+        tributosRolesID: 2,
+      },
+      {
+        claveConcepto: 'tributosGlobalesExtraidos:1',
+        tipoResolucion: 'TRIBUTO_SES',
+        conceptoEstructural: null,
+        tributoSesId: null,
+        tributosRolesID: null,
+      },
+    ]
+    const original = structuredClone(datos)
+    assert.equal(validarDocumentoV2Operacional(datos), datos)
+    assert.deepEqual(datos, original)
+    assert.equal(comprasDocumentoV2Schema.properties.resolucionesPieFactura, undefined)
+
+    const v1 = structuredClone(fixtureV1)
+    v1.resolucionesPieFactura = structuredClone(datos.resolucionesPieFactura)
+    assert.throws(() => validarDocumentoCompras({
+      datos: v1, jsonSchemaVersion: 'compras_documento_v1',
+    }), { name: 'DocumentoComprasValidationError', code: 'INVALID_STRUCTURED_OUTPUT' })
+  })
+
+  await t.test('resoluciones del pie rechazan shapes, IDs, enums y claves repetidas inválidos', () => {
+    for (const resolucionesPieFactura of [
+      [{ claveConcepto: 'x', tipoResolucion: 'ESTRUCTURAL', conceptoEstructural: 'IVA', tributoSesId: null }],
+      [{ claveConcepto: 'x', tipoResolucion: 'ESTRUCTURAL', conceptoEstructural: 'IVA_TOTAL', tributoSesId: 5 }],
+      [{ claveConcepto: 'x', tipoResolucion: 'TRIBUTO_SES', conceptoEstructural: null, tributoSesId: 0 }],
+      [{ claveConcepto: 'x', tipoResolucion: 'TRIBUTO_SES', conceptoEstructural: null, tributoSesId: 5, label: 'IIBB' }],
+      [{ claveConcepto: 'x', tipoResolucion: 'TRIBUTO_SES', conceptoEstructural: null, tributoSesId: 5, tributosRolesID: 0 }],
+      [{ claveConcepto: 'x', tipoResolucion: 'ESTRUCTURAL', conceptoEstructural: 'IVA_TOTAL', tributoSesId: null, tributosRolesID: 2 }],
+      [
+        { claveConcepto: 'x', tipoResolucion: 'TRIBUTO_SES', conceptoEstructural: null, tributoSesId: 5 },
+        { claveConcepto: 'x', tipoResolucion: 'TRIBUTO_SES', conceptoEstructural: null, tributoSesId: 6 },
+      ],
+    ]) {
+      const datos = crearV2()
+      datos.resolucionesPieFactura = resolucionesPieFactura
+      assert.throws(() => validarDocumentoV2Operacional(datos), {
+        name: 'DocumentoComprasValidationError', code: 'INVALID_STRUCTURED_OUTPUT',
+      })
+    }
+  })
+
+  await t.test('resoluciones históricas sin rol cargan y el contrato nuevo preserva cero/null', () => {
+    const datos = crearV2()
+    datos.resolucionesPieFactura = [{
+      claveConcepto: 'tributosGlobalesExtraidos:0',
+      tipoResolucion: 'TRIBUTO_SES',
+      conceptoEstructural: null,
+      tributoSesId: 6,
+    }, {
+      claveConcepto: 'tributosGlobalesExtraidos:1',
+      tipoResolucion: 'TRIBUTO_SES',
+      conceptoEstructural: null,
+      tributoSesId: null,
+      tributosRolesID: null,
+    }]
+    assert.equal(validarDocumentoV2Operacional(datos), datos)
+  })
+
+  await t.test('interpretación económica confirmada es una extensión operacional cerrada de v2', () => {
+    const datos = crearV2()
+    datos.interpretacionEconomicaConfirmada = {
+      reglas: {
+        PRECIO_COSTO: {
+          version: 1,
+          tipo: 'EXPRESION',
+          tokens: [
+            { tipo: 'COLUMNA', encabezado: 'P.UNIT', magnitudValor: 'UNITARIO_DOCUMENTAL' },
+            { tipo: 'OPERADOR', valor: '-' },
+            { tipo: 'COLUMNA', encabezado: 'BONIF.', magnitudValor: 'TOTAL_LINEA' },
+          ],
+        },
+        IMP_INTERNO: {
+          version: 1,
+          tipo: 'COLUMNA',
+          encabezado: 'IMP INT',
+          magnitud: 'TOTAL_LINEA',
+        },
+      },
+    }
+    const original = structuredClone(datos)
+    assert.equal(validarDocumentoV2Operacional(datos), datos)
+    assert.deepEqual(datos, original)
+    assert.equal(comprasDocumentoV2Schema.properties.interpretacionEconomicaConfirmada, undefined)
+
+    const sinExtension = crearV2()
+    assert.equal(validarDocumentoV2Operacional(sinExtension), sinExtension)
+
+    const v1 = structuredClone(fixtureV1)
+    v1.interpretacionEconomicaConfirmada = structuredClone(
+      datos.interpretacionEconomicaConfirmada,
+    )
+    assert.throws(() => validarDocumentoCompras({
+      datos: v1, jsonSchemaVersion: 'compras_documento_v1',
+    }), { name: 'DocumentoComprasValidationError', code: 'INVALID_STRUCTURED_OUTPUT' })
+  })
+
+  await t.test('interpretación económica confirmada admite UNITARIO_SES', () => {
+    const datos = crearV2()
+    datos.interpretacionEconomicaConfirmada = {
+      reglas: {
+        PRECIO_COSTO: {
+          version: 1,
+          tipo: 'EXPRESION',
+          tokens: [{
+            tipo: 'COLUMNA', encabezado: 'PRECIO', magnitudValor: 'UNITARIO_SES',
+          }],
+        },
+        IMP_INTERNO: {
+          version: 1, tipo: 'COLUMNA', encabezado: 'IMP INT', magnitud: 'UNITARIO_SES',
+        },
+      },
+    }
+    const original = structuredClone(datos)
+
+    assert.equal(validarDocumentoV2Operacional(datos), datos)
+    assert.deepEqual(datos, original)
+  })
+
+  await t.test('interpretación económica confirmada conserva escalares y constantes', () => {
+    const datos = crearV2()
+    datos.interpretacionEconomicaConfirmada = {
+      reglas: {
+        PRECIO_COSTO: {
+          version: 1,
+          tipo: 'EXPRESION',
+          tokens: [
+            { tipo: 'COLUMNA', encabezado: 'PRECIO', magnitudValor: 'UNITARIO_SES' },
+            { tipo: 'OPERADOR', valor: '*' },
+            { tipo: 'COLUMNA_ESCALAR', encabezado: 'DTO' },
+            { tipo: 'OPERADOR', valor: '/' },
+            { tipo: 'CONSTANTE', valor: '100' },
+          ],
+        },
+      },
+    }
+    const original = structuredClone(datos)
+    assert.equal(validarDocumentoV2Operacional(datos), datos)
+    assert.deepEqual(datos, original)
+
+    datos.interpretacionEconomicaConfirmada.reglas.PRECIO_COSTO.tokens[2].magnitudValor = 'TOTAL_LINEA'
+    assert.throws(() => validarDocumentoV2Operacional(datos), {
+      name: 'DocumentoComprasValidationError', code: 'INVALID_STRUCTURED_OUTPUT',
+    })
+  })
+
+  await t.test('interpretación económica confirmada exige fórmula y magnitudes explícitas', () => {
+    const casosInvalidos = [
+      { reglas: {} },
+      {
+        reglas: {
+          PRECIO_COSTO: {
+            version: 1, tipo: 'EXPRESION',
+            tokens: [{ tipo: 'COLUMNA', encabezado: 'P.UNIT' }],
+          },
+        },
+      },
+      {
+        reglas: {
+          PRECIO_COSTO: {
+            version: 1, tipo: 'EXPRESION',
+            tokens: [{
+              tipo: 'COLUMNA', encabezado: 'P.UNIT', magnitudValor: 'UNITARIO_DOCUMENTAL',
+            }],
+          },
+          IMP_INTERNO: {
+            version: 1, tipo: 'COLUMNA', encabezado: 'IMP INT', magnitud: 'UNITARIO',
+          },
+        },
+      },
+    ]
+    for (const interpretacionEconomicaConfirmada of casosInvalidos) {
+      const datos = crearV2()
+      datos.interpretacionEconomicaConfirmada = interpretacionEconomicaConfirmada
+      assert.throws(() => validarDocumentoV2Operacional(datos), {
+        name: 'DocumentoComprasValidationError', code: 'INVALID_STRUCTURED_OUTPUT',
+      })
+    }
+  })
+
   await t.test('v1 no valida como v2 y v2 no valida como v1', () => {
     assert.throws(() => validarComprasDocumentoV2(fixtureV1))
     assert.throws(() => validarComprasDocumentoV1(crearV2()))

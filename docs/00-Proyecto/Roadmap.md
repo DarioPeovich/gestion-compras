@@ -1,7 +1,7 @@
 # ROADMAP
 
 Última actualización:
-2026-09-01
+2026-09-15
 
 Versión del producto:
 Compras v1.1.0
@@ -120,6 +120,16 @@ Versión del módulo: Compras v1.1.0
 
 ✔ Revisión, matching, aprendizaje y precarga externa de `NuevoComprobante`
 
+✔ OCR v2 con interpretación económica funcional, pie fiscal y roles tributarios confirmados en Review
+
+✔ Separación entre detalle operativo y verdad fiscal del pie en `NuevoComprobante` y backend
+
+✔ Total / Total impreso / Diferencia, sin bloqueo obsoleto por diferencia de 0,05
+
+✔ Tratamiento fiscal de Impuesto Interno para combustible puro, no combustible y comprobante mixto, sin doble conteo de ICL/IDC
+
+✔ Tolerancia documental V1 derivada de escala y cantidades para patrones económicos seguros
+
 ✔ Motor decimal backend a seis decimales y persistencia de `ajuste_precision_neto`
 
 ✔ Cierre transaccional Documento → Comprobante, semántica 201/202 y reconciliación documental
@@ -153,8 +163,8 @@ Incluye
 - ✔ Validaciones específicas extraídas
 - ✔ Especialización `SESItemsFactura` / `SESItemsRemito`
 - ✔ Consolidación del frontend de Remitos
-- ✔ Estabilización de `sumaCalculada`
-- ✔ Validación de Total Factura
+- ✔ Total fiscal derivado del pie confirmado
+- ✔ Total impreso obligatorio en Facturas y Notas de Crédito y Diferencia visual no bloqueante
 - ✔ Infraestructura global `SESToast`
 - ✔ `SESConfirmDialog`
 - ✔ Cancelación inteligente
@@ -167,15 +177,15 @@ Mejoras incrementales pendientes
 
 - Mensaje visual específico de error en búsquedas de artículos.
 - Presentación de alícuota IVA 10,50 %.
-- Mejora del mensaje exitoso con tipo, número definitivo, total y resultado.
-- Confirmación operativa para comprobantes con artículos cuando `Actualizar stock` permanezca desmarcado.
+- Incorporar filas fiscales específicas para netos no gravados y exentos cuando el tipo documental las requiera.
+- Definir una resolución explícita para comprobantes mixtos en Simplificado, donde no existen artículos para clasificarlos.
 - Idempotencia local general del alta documental ante reenvíos posteriores a una respuesta perdida.
 - Movimientos de cuenta corriente de notas internas.
 - Sustitución del `window.confirm` del cambio de modo detallado/simplificado.
 - Confirmación definitiva del mapeo del id de artículo en Remitos.
 - Asociación de Remitos con Facturas y Órdenes de Compra.
 - Reversa o anulación de stock y reconciliación de Remitos bajo el mecanismo definitivo de comprobantes.
-- Documentación detallada del frontend y documentación final DOCX.
+- Documentación final DOCX derivada del Markdown vigente.
 
 Validación
 
@@ -289,12 +299,12 @@ Completado:
 
 1. Modelo físico, migraciones Prisma y repositorio de archivos configurable por empresa.
 2. Bandeja, subida PDF y ciclo documental `PENDIENTE → PROCESADO`.
-3. Extracción backend con OpenAI Responses API y Structured Outputs (`compras_documento_v1`).
-4. Resolución determinística, revisión, matching y aprendizaje de equivalencias.
+3. Extracción backend con OpenAI Responses API y Structured Outputs mediante contratos documentales versionados.
+4. Resolución determinística, Review de identidad/cantidades/economía/pie, matching y aprendizaje de equivalencias.
 5. Validación temprana de duplicados y reconstrucción de revisión persistida.
 6. Precarga genérica de `NuevoComprobante` sin acoplarlo al origen documental.
 7. Cierre transaccional Documento → Comprobante, con respuesta `201/202` según el resultado WinDev.
-8. Validación real end-to-end con un comprobante de Trafigura.
+8. Validación real end-to-end con comprobantes de Trafigura y WINEROD; WINEROD comprobó la separación entre detalle operativo y pie fiscal.
 
 Pendientes evolutivos de esta infraestructura:
 
@@ -303,6 +313,7 @@ Pendientes evolutivos de esta infraestructura:
 3. Idempotencia local general ante pérdida de respuesta fuera de la protección documental ya existente.
 4. Revisión de performance del matching fuzzy cuando crezcan los catálogos.
 5. Auditoría read-only más detallada en HFSQL si una conciliación operativa lo requiere.
+6. Inferencia económica integral asistida por IA, manteniendo evaluación determinista y confirmación del operador.
 
 Reglas de matching vigentes:
 

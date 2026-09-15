@@ -29,6 +29,7 @@ export const puedeContinuarIngresoDocumento = ({
   progreso,
 }) => (
   documento?.estado === 'PENDIENTE'
+  && documento?.listoParaRegistrar === true
   && revisionPersistida === true
   && dirty === false
   && progreso?.completa === true

@@ -13,6 +13,174 @@ const sumar = (valores) => valores.reduce(
   decimalDesde(0),
 )
 
+const TRIBUTO_SES_IMPUESTO_INTERNO = 4
+const TRIBUTO_SES_IIBB = 5
+const TRIBUTO_SES_MUNICIPAL = 7
+const TRIBUTOS_SES_APERTURA_IMPUESTO_INTERNO = new Set([8, 9])
+const ROLES_TRIBUTARIOS_APLICABLES_AL_TOTAL = new Set([1, 2])
+const ROL_RETENCION = 3
+
+export const COMPOSICION_IMPUESTO_INTERNO = Object.freeze({
+  COMBUSTIBLE: 'COMBUSTIBLE',
+  NO_COMBUSTIBLE: 'NO_COMBUSTIBLE',
+  MIXTO: 'MIXTO',
+})
+
+export const esEdicionFiscalDelOperador = (sourceInfo) => sourceInfo?.source === 'event'
+
+export const registrarIntervencionTributoFiscal = (
+  intervenidos,
+  campo,
+  sourceInfo,
+) => esEdicionFiscalDelOperador(sourceInfo)
+  ? { ...intervenidos, [campo]: true }
+  : intervenidos
+
+export const registrarIntervencionIvaFiscal = (
+  intervenidos,
+  campo,
+  sourceInfo,
+) => {
+  if (!esEdicionFiscalDelOperador(sourceInfo)) return intervenidos
+  if (campo === 'base_imponible') return { ...intervenidos, base: true }
+  if (campo === 'importe_iva') return { ...intervenidos, importe: true }
+  return { ...intervenidos, base: true }
+}
+
+const claveFilaIva = (fila) => (
+  `${String(fila?.iva_tipo_id ?? '')}|${decimalAString6(decimalSeguro(fila?.alicuota))}`
+)
+
+export const calcularImporteIvaFiscalPropuesto = (baseImponible, alicuota) => (
+  Math.round(
+    decimalSeguro(baseImponible)
+      .times(decimalSeguro(alicuota))
+      .dividedBy(100)
+      .toNumber() * 1000,
+  ) / 1000
+)
+
+export const sincronizarIvaFiscalVisual = ({
+  filasFiscales,
+  filasCalculadas,
+  baseIntervenida,
+  importeIntervenido,
+}) => {
+  if (!baseIntervenida && !importeIntervenido) {
+    return filasCalculadas.map((fila) => ({ ...fila }))
+  }
+  if (baseIntervenida && importeIntervenido) {
+    return filasFiscales
+  }
+
+  const calculadasPorClave = new Map(
+    filasCalculadas.map((fila) => [claveFilaIva(fila), fila]),
+  )
+  const estructuraCompatible = filasFiscales.length === filasCalculadas.length
+    && filasFiscales.every((fila) => calculadasPorClave.has(claveFilaIva(fila)))
+  if (!estructuraCompatible) return filasFiscales
+
+  return filasFiscales.map((fila) => {
+    const calculada = calculadasPorClave.get(claveFilaIva(fila))
+    if (baseIntervenida) {
+      return {
+        ...fila,
+        importe_iva: calcularImporteIvaFiscalPropuesto(
+          fila.base_imponible,
+          fila.alicuota,
+        ),
+      }
+    }
+    return {
+      ...fila,
+      base_imponible: calculada.base_imponible,
+    }
+  })
+}
+
+export const sincronizarTributosFiscalesVisual = ({
+  pieFiscal,
+  calculados,
+  intervenidos,
+  composicion = COMPOSICION_IMPUESTO_INTERNO.NO_COMBUSTIBLE,
+  impuestoInternoNoCombustibleCalculado = 0,
+}) => {
+  const icl = intervenidos.icl ? pieFiscal.icl : calculados.icl
+  const idc = intervenidos.idc ? pieFiscal.idc : calculados.idc
+  let impuestoInterno
+
+  if (composicion === COMPOSICION_IMPUESTO_INTERNO.COMBUSTIBLE) {
+    impuestoInterno = decimalSeguro(icl).plus(decimalSeguro(idc))
+  } else if (composicion === COMPOSICION_IMPUESTO_INTERNO.MIXTO) {
+    const componenteNoCombustible = intervenidos.imp_interno
+      ? decimalSeguro(pieFiscal.imp_interno)
+        .minus(decimalSeguro(icl))
+        .minus(decimalSeguro(idc))
+      : decimalSeguro(impuestoInternoNoCombustibleCalculado)
+    impuestoInterno = decimalSeguro(icl).plus(decimalSeguro(idc)).plus(componenteNoCombustible)
+  } else {
+    impuestoInterno = intervenidos.imp_interno
+      ? pieFiscal.imp_interno
+      : calculados.imp_interno
+  }
+
+  return {
+    ...pieFiscal,
+    icl,
+    idc,
+    imp_interno: composicion === COMPOSICION_IMPUESTO_INTERNO.NO_COMBUSTIBLE
+      ? impuestoInterno
+      : decimalAString6(impuestoInterno),
+  }
+}
+
+export const actualizarTributoFiscalVisual = ({
+  pieFiscal,
+  campo,
+  valor,
+  composicion,
+}) => {
+  if (campo === 'imp_interno'
+    && composicion === COMPOSICION_IMPUESTO_INTERNO.COMBUSTIBLE) return pieFiscal
+
+  const actualizado = { ...pieFiscal, [campo]: valor }
+  if (!['icl', 'idc'].includes(campo)) return actualizado
+
+  const composicionEfectiva = composicion === COMPOSICION_IMPUESTO_INTERNO.NO_COMBUSTIBLE
+    && decimalSeguro(actualizado.icl).plus(decimalSeguro(actualizado.idc)).isPositive()
+    ? COMPOSICION_IMPUESTO_INTERNO.COMBUSTIBLE
+    : composicion
+
+  if (composicionEfectiva === COMPOSICION_IMPUESTO_INTERNO.COMBUSTIBLE) {
+    return {
+      ...actualizado,
+      imp_interno: decimalAString6(
+        decimalSeguro(actualizado.icl).plus(decimalSeguro(actualizado.idc)),
+      ),
+    }
+  }
+  if (composicionEfectiva !== COMPOSICION_IMPUESTO_INTERNO.MIXTO) return actualizado
+
+  const componenteNoCombustible = decimalSeguro(pieFiscal.imp_interno)
+    .minus(decimalSeguro(pieFiscal.icl))
+    .minus(decimalSeguro(pieFiscal.idc))
+  return {
+    ...actualizado,
+    imp_interno: decimalAString6(
+      decimalSeguro(actualizado.icl)
+        .plus(decimalSeguro(actualizado.idc))
+        .plus(componenteNoCombustible),
+    ),
+  }
+}
+
+export const impuestoInternoMixtoEsConsistente = (pieFiscal) => (
+  decimalSeguro(pieFiscal?.imp_interno)
+    .greaterThanOrEqualTo(
+      decimalSeguro(pieFiscal?.icl).plus(decimalSeguro(pieFiscal?.idc)),
+    )
+)
+
 export const calcularImportesLineaVisual = (item) => {
   const cantidad = decimalSeguro(item.cantidad)
   const importeLinea = cantidad
@@ -73,10 +241,45 @@ export const calcularTotalesIvaVisual = (filas) => ({
   iva: decimalAString6(sumar(filas.map((fila) => fila.importe_iva))),
 })
 
+const tributoAdicionalAplicableAlTotal = (tributo, pieOtros) => {
+  const rolId = Number(tributo?.tributosRolesID)
+  if (rolId === ROL_RETENCION) return false
+  if (Number.isFinite(rolId) && !ROLES_TRIBUTARIOS_APLICABLES_AL_TOTAL.has(rolId)) return false
+  if (tributo?.representadoEnLineas === true) return false
+
+  const tributoSesId = Number(tributo?.tributoSesId)
+  if (TRIBUTOS_SES_APERTURA_IMPUESTO_INTERNO.has(tributoSesId)) return false
+  if (tributoSesId === TRIBUTO_SES_IMPUESTO_INTERNO
+    && decimalSeguro(pieOtros?.imp_interno).isPositive()) return false
+  if (tributoSesId === TRIBUTO_SES_IIBB
+    && decimalSeguro(pieOtros?.iibb).isPositive()) return false
+  if (tributoSesId === TRIBUTO_SES_MUNICIPAL
+    && decimalSeguro(pieOtros?.munic).isPositive()) return false
+  return true
+}
+
+export const calcularTotalFiscalVisual = ({
+  filasIva,
+  pieOtros = {},
+  tributosAdicionales = [],
+}) => decimalAString6(
+  sumar(filasIva.map((fila) => fila.base_imponible))
+    .plus(sumar(filasIva.map((fila) => fila.importe_iva)))
+    .plus(decimalSeguro(pieOtros.imp_interno))
+    .plus(decimalSeguro(pieOtros.iibb))
+    .plus(decimalSeguro(pieOtros.munic))
+    .plus(sumar(
+      tributosAdicionales
+        .filter((tributo) => tributoAdicionalAplicableAlTotal(tributo, pieOtros))
+        .map((tributo) => tributo.importe),
+    )),
+)
+
 export const calcularResumenVisual = ({
   items,
   percepcionIibb = 0,
   percepcionMunicipal = 0,
+  tributosAdicionales = [],
 }) => {
   const subtotal = sumar(items.map((item) => item.importe_linea))
   const iva = sumar(items.map((item) => item.importe_iva))
@@ -86,6 +289,7 @@ export const calcularResumenVisual = ({
     .plus(impuestoInterno)
     .plus(decimalSeguro(percepcionIibb))
     .plus(decimalSeguro(percepcionMunicipal))
+    .plus(sumar(tributosAdicionales.map((tributo) => tributo.importe)))
   return {
     subtotal: decimalAString6(subtotal),
     iva: decimalAString6(iva),

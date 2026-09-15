@@ -151,6 +151,34 @@ test('normaliza IIBB, municipal y otras percepciones globales', () => {
   assert.equal(resultado.total, '27.600000')
 })
 
+test('tributos nuevos conservan identidad y rol; Impuesto y Percepción suman', () => {
+  const resultado = calcular({
+    tributos: [
+      { tributo_id: 6, tributos_roles_id: 1, importe: '2.1' },
+      { tributo_id: 5, tributos_roles_id: 2, importe: '3.2' },
+    ],
+  })
+  assert.deepEqual(resultado.tributosCalculados, [
+    { tributo_id: 6, tributos_roles_id: 1, importe: '2.100000' },
+    { tributo_id: 5, tributos_roles_id: 2, importe: '3.200000' },
+  ])
+  assert.equal(resultado.total, '29.500000')
+})
+
+test('tributos nuevos rechazan Retención de forma explícita', () => {
+  assert.throws(() => calcular({
+    tributos: [{ tributo_id: 6, tributos_roles_id: 3, importe: '1' }],
+  }), (error) => error instanceof CalculoComprobanteComprasError
+    && /RETENCION todavía no está soportado/.test(error.message))
+})
+
+test('tributos nuevos exigen colección y rol válidos', () => {
+  assert.throws(() => calcular({ tributos: null }), /tributos debe ser un array/)
+  assert.throws(() => calcular({
+    tributos: [{ tributo_id: 6, importe: '1' }],
+  }), /tributos\[0\]\.tributos_roles_id debe ser un entero positivo/)
+})
+
 test('conserva cero y modo sin detalle mantiene total informado no derivable', () => {
   const resultado = calcular({
     items: [],
@@ -171,6 +199,54 @@ test('modo manual calcula componentes cuando existen filas IVA y pie', () => {
   })
   assert.equal(resultado.ivaDetalle[0].iva_tipo_id, 3)
   assert.equal(resultado.total, '126.000000')
+})
+
+test('pie fiscal confirmado prevalece sin deformar los cálculos operativos de las líneas', () => {
+  const resultado = calcular({
+    usarPieFiscalConfirmado: true,
+    subtotalInformado: '213573.10',
+    totalInformado: '277057.90',
+    ivaDetalleManual: [{
+      iva_tipo_id: 1,
+      alicuota: 21,
+      base_imponible: '213573.10',
+      importe_iva: '44850.35',
+    }],
+    pieOtros: { imp_interno: '12227.30', icl: 0, idc: 0 },
+    tributos: [{ tributo_id: 6, tributos_roles_id: 2, importe: '6407.19' }],
+    items: [item({
+      cantidad: 48,
+      precio_costo: '2162.006233333333',
+      imp_interno_monto: '254.70',
+    })],
+  })
+
+  assert.equal(resultado.subtotal, '213573.100000')
+  assert.equal(resultado.totalIva, '44850.350000')
+  assert.equal(resultado.importe_imp_interno, '12227.300000')
+  assert.equal(resultado.total, '277057.900000')
+  assert.equal(resultado.itemsCalculados[0].importe_imp_interno, '12225.600000')
+  assert.equal(resultado.itemsCalculados[0].imp_interno_monto, '254.700000')
+})
+
+test('simplificado admite IVA fiscal explícito distinto del cálculo matemático', () => {
+  const resultado = calcularComprobanteCompras({
+    items: [],
+    tributos: [],
+    usarPieFiscalConfirmado: true,
+    subtotalInformado: '213573.10',
+    totalInformado: '258423.45',
+    ivaDetalleManual: [{
+      iva_tipo_id: 1,
+      alicuota: 21,
+      base_imponible: '213573.10',
+      importe_iva: '44850.35',
+    }],
+    pieOtros: {},
+  })
+  assert.equal(resultado.ivaDetalle[0].importe_iva, '44850.350000')
+  assert.equal(resultado.total, '258423.450000')
+  assert.deepEqual(resultado.itemsCalculados, [])
 })
 
 test('caso Trafigura conserva neto interno de seis decimales', () => {

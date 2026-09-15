@@ -1,7 +1,77 @@
+import {
+  CONCEPTOS_ESTRUCTURALES_PIE,
+  construirConceptosPieFactura,
+  resolucionesPiePorClave,
+} from '../../services/conceptosPieFactura.js'
+
+export { CONCEPTOS_ESTRUCTURALES_PIE, construirConceptosPieFactura }
+
 const ORIGENES_MAPPING_APRENDIDO = new Set([
   'CODIGO_PROVEEDOR',
   'DESCRIPCION_APRENDIDA',
 ])
+
+const SEMANTICAS_ECONOMICAS_POR_CAMPO = Object.freeze({
+  precioUnitarioLista: 'PRECIO_UNITARIO_LISTA',
+  descuentoPorcentaje: 'DESCUENTO_PORCENTAJE',
+  descuentoImporte: 'DESCUENTO_IMPORTE',
+  precioUnitarioFinal: 'PRECIO_UNITARIO_FINAL',
+  netoLinea: 'NETO_LINEA',
+  importeTotalLinea: 'IMPORTE_TOTAL_LINEA',
+  ivaAlicuota: 'IVA_ALICUOTA',
+  ivaImporte: 'IVA_IMPORTE',
+})
+
+export const cambiarResolucionConceptoPieFactura = (estado, claveConcepto, resolucion) => {
+  const resoluciones = resolucionesPiePorClave(estado.datosDraft)
+  if (resolucion == null) resoluciones.delete(claveConcepto)
+  else resoluciones.set(claveConcepto, structuredClone(resolucion))
+  return {
+    ...estado,
+    datosDraft: {
+      ...estado.datosDraft,
+      resolucionesPieFactura: [...resoluciones.values()],
+    },
+    conciliacionEconomica: null,
+  }
+}
+
+export const actualizarCampoExtraidoLinea = ({ datos, numeroLinea, campo, valor }) => {
+  const valorNormalizado = valor == null || valor === '' ? null : String(valor)
+  const semantica = SEMANTICAS_ECONOMICAS_POR_CAMPO[campo]
+  const columna = semantica == null
+    ? null
+    : datos.estructuraColumnasEconomicas?.find((actual) => actual.semantica === semantica)
+
+  return {
+    ...datos,
+    lineas: datos.lineas.map((linea) => {
+      if (linea.numeroLinea !== numeroLinea) return linea
+      const valoresEconomicosObservados = columna == null
+        || !Array.isArray(linea.extraido.valoresEconomicosObservados)
+        ? linea.extraido.valoresEconomicosObservados
+        : linea.extraido.valoresEconomicosObservados.map((observado) => (
+            observado.ordenColumna === columna.ordenColumna
+              ? {
+                  ...observado,
+                  valorObservado: valorNormalizado,
+                  valorDecimal: valorNormalizado,
+                }
+              : observado
+          ))
+      return {
+        ...linea,
+        extraido: {
+          ...linea.extraido,
+          [campo]: valorNormalizado,
+          ...(valoresEconomicosObservados === undefined
+            ? {}
+            : { valoresEconomicosObservados }),
+        },
+      }
+    }),
+  }
+}
 
 export const MAESTRO_ARTICULO_PROVEEDOR_ESTADOS = Object.freeze({
   IDLE: 'IDLE',
@@ -114,8 +184,16 @@ const actualizacionProveedorParaPayload = (decision) => {
 }
 
 export const puedeConfirmarCambiosRevision = ({
-  revisionPersistida, semanticaCantidadModificada, cantidadSesModificada,
+  revisionPersistida,
+  semanticaCantidadModificada,
+  cantidadSesModificada,
+  articuloModificado,
+  datosExtraidosModificados,
+  economiaModificada,
+  pieFacturaModificado,
 }) => !revisionPersistida || semanticaCantidadModificada || cantidadSesModificada
+  || articuloModificado === true || datosExtraidosModificados === true
+  || economiaModificada === true || pieFacturaModificado === true
 
 export const aplicarEvaluacionCantidad = (estadoLinea, resolucionCantidad, evaluacionKey) => {
   if (estadoLinea.resolucionCantidad?.estado === 'CONFIRMADA') return estadoLinea
@@ -224,6 +302,357 @@ export const continuarRevisionDocumentoCompras = async ({
   return true
 }
 
+const DESTINOS_TRIBUTARIOS = ['IMP_INTERNO', 'ICL', 'IDC']
+const CAMPOS_TRIBUTARIOS = {
+  IMP_INTERNO: 'impInterno',
+  ICL: 'icl',
+  IDC: 'idc',
+}
+
+export const columnasEconomicasRevision = (datos) => (
+  Array.isArray(datos?.estructuraColumnasEconomicas)
+    ? datos.estructuraColumnasEconomicas
+      .filter((columna) => typeof columna?.encabezadoObservado === 'string'
+        && columna.encabezadoObservado.length > 0)
+      .map((columna) => ({
+        ordenColumna: columna.ordenColumna,
+        encabezado: columna.encabezadoObservado,
+      }))
+    : []
+)
+
+export const destinosTributariosRevision = ({ datos, propuestasEconomicas }) => {
+  const destinos = new Set()
+  for (const propuesta of Array.isArray(propuestasEconomicas) ? propuestasEconomicas : []) {
+    for (const destino of DESTINOS_TRIBUTARIOS) {
+      if (propuesta?.resolucionEconomica?.[CAMPOS_TRIBUTARIOS[destino]] != null) {
+        destinos.add(destino)
+      }
+    }
+  }
+  for (const linea of Array.isArray(datos?.lineas) ? datos.lineas : []) {
+    if (linea?.tipoLinea !== 'ARTICULO') continue
+    if (linea.resolucionArticulo?.esCombustible === true) {
+      destinos.add('ICL')
+      destinos.add('IDC')
+    } else if (linea.resolucionArticulo?.esCombustible === false) {
+      destinos.add('IMP_INTERNO')
+    }
+  }
+  return DESTINOS_TRIBUTARIOS.filter((destino) => destinos.has(destino))
+}
+
+const magnitudValorValida = (valor) => (
+  ['UNITARIO_DOCUMENTAL', 'UNITARIO_SES', 'TOTAL_LINEA'].includes(valor)
+)
+
+const clavesExactas = (valor, claves) => valor != null
+  && typeof valor === 'object'
+  && !Array.isArray(valor)
+  && Object.keys(valor).sort().join(',') === [...claves].sort().join(',')
+
+const columnaMonetariaCompleta = (token) => token?.tipo === 'COLUMNA'
+  && typeof token.encabezado === 'string'
+  && token.encabezado !== ''
+  && (token.magnitudValor === undefined || magnitudValorValida(token.magnitudValor))
+
+const operandoPrecioCompleto = (token) => columnaMonetariaCompleta(token)
+  || (clavesExactas(token, ['encabezado', 'tipo'])
+    && token.tipo === 'COLUMNA_ESCALAR'
+    && typeof token.encabezado === 'string'
+    && token.encabezado !== '')
+  || (clavesExactas(token, ['tipo', 'valor'])
+    && token.tipo === 'CONSTANTE'
+    && typeof token.valor === 'string'
+    && /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(token.valor.trim()))
+
+const reglaPrecioCompleta = (regla) => regla?.version === 1
+  && regla.tipo === 'EXPRESION'
+  && Array.isArray(regla.tokens)
+  && regla.tokens.length > 0
+  && regla.tokens.length % 2 === 1
+  && regla.tokens.every((token, indice) => indice % 2 === 0
+    ? operandoPrecioCompleto(token)
+    : token?.tipo === 'OPERADOR' && ['+', '-', '*', '/'].includes(token.valor))
+
+export const TIPOS_DESCUENTO_PRECIO = Object.freeze({
+  NO: 'NO',
+  IMPORTE: 'IMPORTE',
+  PORCENTAJE: 'PORCENTAJE',
+})
+
+const columnaMonetariaCanonica = (token) => ({
+  tipo: 'COLUMNA',
+  encabezado: token?.encabezado ?? '',
+  magnitudValor: token?.magnitudValor ?? 'UNITARIO_DOCUMENTAL',
+})
+
+const mismaColumnaMonetaria = (izquierda, derecha) => izquierda?.tipo === 'COLUMNA'
+  && derecha?.tipo === 'COLUMNA'
+  && izquierda.encabezado === derecha.encabezado
+  && (izquierda.magnitudValor ?? 'UNITARIO_DOCUMENTAL')
+    === (derecha.magnitudValor ?? 'UNITARIO_DOCUMENTAL')
+
+export const crearConfiguracionPrecioFuncional = (regla) => {
+  const vacia = {
+    reconocida: true,
+    tipoDescuento: TIPOS_DESCUENTO_PRECIO.NO,
+    precio: { encabezado: '', magnitudValor: '' },
+    descuento: { encabezado: '', magnitudValor: '' },
+  }
+  if (!reglaPrecioCompleta(regla)) return vacia
+
+  const tokens = regla.tokens
+  const precio = columnaMonetariaCanonica(tokens[0])
+  if (tokens.length === 1 && tokens[0]?.tipo === 'COLUMNA') {
+    return { ...vacia, precio, reconocida: true }
+  }
+  if (tokens.length === 3
+    && tokens[0]?.tipo === 'COLUMNA'
+    && tokens[1]?.tipo === 'OPERADOR'
+    && tokens[1].valor === '-'
+    && tokens[2]?.tipo === 'COLUMNA') {
+    return {
+      ...vacia,
+      precio,
+      reconocida: true,
+      tipoDescuento: TIPOS_DESCUENTO_PRECIO.IMPORTE,
+      descuento: columnaMonetariaCanonica(tokens[2]),
+    }
+  }
+  if (tokens.length === 7
+    && mismaColumnaMonetaria(tokens[0], tokens[2])
+    && tokens[1]?.tipo === 'OPERADOR' && tokens[1].valor === '-'
+    && tokens[3]?.tipo === 'OPERADOR' && tokens[3].valor === '*'
+    && tokens[4]?.tipo === 'COLUMNA_ESCALAR'
+    && tokens[5]?.tipo === 'OPERADOR' && tokens[5].valor === '/'
+    && tokens[6]?.tipo === 'CONSTANTE'
+    && tokens[6].valor === '100') {
+    return {
+      ...vacia,
+      precio,
+      reconocida: true,
+      tipoDescuento: TIPOS_DESCUENTO_PRECIO.PORCENTAJE,
+      descuento: { encabezado: tokens[4].encabezado, magnitudValor: '' },
+    }
+  }
+  return {
+    ...vacia,
+    reconocida: false,
+    tipoDescuento: '',
+    precio: tokens[0]?.tipo === 'COLUMNA' ? precio : vacia.precio,
+  }
+}
+
+export const construirReglaPrecioFuncional = ({ configuracion, reglaOriginal }) => {
+  if (configuracion?.reconocida === false) {
+    if (reglaPrecioCompleta(reglaOriginal)) return structuredClone(reglaOriginal)
+    throw new Error('Elegí cómo se aplica el descuento o la bonificación.')
+  }
+  const precio = configuracion?.precio
+  if (typeof precio?.encabezado !== 'string' || precio.encabezado === ''
+    || !magnitudValorValida(precio.magnitudValor)) {
+    throw new Error('Completá la columna y la forma del precio de costo.')
+  }
+  const tokenPrecio = {
+    tipo: 'COLUMNA', encabezado: precio.encabezado, magnitudValor: precio.magnitudValor,
+  }
+  const tipoDescuento = configuracion?.tipoDescuento
+  if (tipoDescuento === TIPOS_DESCUENTO_PRECIO.NO) {
+    return { version: 1, tipo: 'EXPRESION', tokens: [tokenPrecio] }
+  }
+  const descuento = configuracion?.descuento
+  if (typeof descuento?.encabezado !== 'string' || descuento.encabezado === '') {
+    throw new Error('Seleccioná la columna del descuento o la bonificación.')
+  }
+  if (tipoDescuento === TIPOS_DESCUENTO_PRECIO.IMPORTE) {
+    if (!magnitudValorValida(descuento.magnitudValor)) {
+      throw new Error('Indicá cómo está expresado el descuento o la bonificación.')
+    }
+    return {
+      version: 1,
+      tipo: 'EXPRESION',
+      tokens: [
+        tokenPrecio,
+        { tipo: 'OPERADOR', valor: '-' },
+        {
+          tipo: 'COLUMNA',
+          encabezado: descuento.encabezado,
+          magnitudValor: descuento.magnitudValor,
+        },
+      ],
+    }
+  }
+  if (tipoDescuento === TIPOS_DESCUENTO_PRECIO.PORCENTAJE) {
+    return {
+      version: 1,
+      tipo: 'EXPRESION',
+      tokens: [
+        tokenPrecio,
+        { tipo: 'OPERADOR', valor: '-' },
+        { ...tokenPrecio },
+        { tipo: 'OPERADOR', valor: '*' },
+        { tipo: 'COLUMNA_ESCALAR', encabezado: descuento.encabezado },
+        { tipo: 'OPERADOR', valor: '/' },
+        { tipo: 'CONSTANTE', valor: '100' },
+      ],
+    }
+  }
+  throw new Error('Elegí cómo se aplica el descuento o la bonificación.')
+}
+
+const reglaTributoCompleta = (regla) => regla?.version === 1
+  && regla.tipo === 'COLUMNA'
+  && typeof regla.encabezado === 'string'
+  && regla.encabezado !== ''
+  && ['UNITARIO', 'UNITARIO_DOCUMENTAL', 'UNITARIO_SES', 'TOTAL_LINEA'].includes(regla.magnitud)
+
+export const crearBorradorReglasEconomicas = (reglasEconomicas = {}) => {
+  const reglas = reglasEconomicas != null && typeof reglasEconomicas === 'object'
+    && !Array.isArray(reglasEconomicas) ? reglasEconomicas : {}
+  const borrador = {}
+  borrador.PRECIO_COSTO = reglaPrecioCompleta(reglas.PRECIO_COSTO)
+    ? {
+        ...structuredClone(reglas.PRECIO_COSTO),
+        tokens: reglas.PRECIO_COSTO.tokens.map((token) => token.tipo === 'COLUMNA'
+          ? { ...structuredClone(token), magnitudValor: token.magnitudValor ?? 'UNITARIO_DOCUMENTAL' }
+          : structuredClone(token)),
+      }
+    : {
+        version: 1,
+        tipo: 'EXPRESION',
+        tokens: [{ tipo: 'COLUMNA', encabezado: '', magnitudValor: '' }],
+      }
+  for (const destino of DESTINOS_TRIBUTARIOS) {
+    borrador[destino] = reglaTributoCompleta(reglas[destino])
+      ? {
+          ...structuredClone(reglas[destino]),
+          magnitud: reglas[destino].magnitud === 'UNITARIO'
+            ? 'UNITARIO_DOCUMENTAL'
+            : reglas[destino].magnitud,
+        }
+      : { version: 1, tipo: 'COLUMNA', encabezado: '', magnitud: '' }
+  }
+  return borrador
+}
+
+export const construirReglasEconomicasTransitorias = ({ borrador, destinosTributarios }) => {
+  if (!reglaPrecioCompleta(borrador?.PRECIO_COSTO)) {
+    throw new Error('Completá la fórmula de Precio de Costo.')
+  }
+  const reglas = { PRECIO_COSTO: structuredClone(borrador.PRECIO_COSTO) }
+  for (const destino of destinosTributarios) {
+    if (DESTINOS_TRIBUTARIOS.includes(destino) && reglaTributoCompleta(borrador[destino])) {
+      reglas[destino] = structuredClone(borrador[destino])
+    }
+  }
+  return reglas
+}
+
+export const interpretacionEconomicaResuelta = ({ reglasEconomicas, propuestasEconomicas }) => (
+  reglaPrecioCompleta(reglasEconomicas?.PRECIO_COSTO)
+  && Array.isArray(propuestasEconomicas)
+  && propuestasEconomicas.length > 0
+  && propuestasEconomicas.every((propuesta) => propuesta?.estado === 'PROPUESTA')
+)
+
+const confirmarDestinoEconomico = (destino, clave) => {
+  const esAjuste = clave === 'ajustePrecisionNeto'
+  return {
+    ...structuredClone(destino),
+    estado: 'CONFIRMADA',
+    ...(esAjuste
+      ? { valorConfirmado: destino.valorPropuesto }
+      : { valorUnitarioSesConfirmado: destino.valorUnitarioSesPropuesto }),
+  }
+}
+
+export const confirmarResolucionEconomicaPropuesta = (propuesta) => {
+  if (propuesta?.estado !== 'PROPUESTA' || propuesta.resolucionEconomica == null) return null
+  return Object.fromEntries(Object.entries(propuesta.resolucionEconomica).map(
+    ([clave, destino]) => [clave, confirmarDestinoEconomico(destino, clave)],
+  ))
+}
+
+export const aplicarEvaluacionEconomicaRevision = (estado, {
+  reglasEconomicasTransitorias,
+  propuestasEconomicas,
+}) => ({
+  ...estado,
+  reglasEconomicasTransitorias: structuredClone(reglasEconomicasTransitorias),
+  reglasEconomicas: structuredClone(reglasEconomicasTransitorias),
+  propuestasEconomicas: structuredClone(propuestasEconomicas),
+  conciliacionEconomica: null,
+  datosDraft: {
+    ...estado.datosDraft,
+    lineas: estado.datosDraft.lineas.map((linea) => {
+      if (linea.tipoLinea !== 'ARTICULO') return linea
+      const actualizada = { ...linea }
+      delete actualizada.resolucionEconomica
+      return actualizada
+    }),
+  },
+})
+
+const SIMBOLOS_OPERADOR = { '+': '+', '-': '−', '*': '×', '/': '÷' }
+const ETIQUETAS_DESTINO = {
+  IMP_INTERNO: 'Impuesto interno',
+  ICL: 'ICL',
+  IDC: 'IDC',
+}
+
+const ETIQUETAS_MAGNITUD = {
+  UNITARIO: 'Por unidad de facturación',
+  UNITARIO_DOCUMENTAL: 'Por unidad de facturación',
+  UNITARIO_SES: 'Por artículo',
+  TOTAL_LINEA: 'Total de línea',
+}
+
+export const descripcionReglaPrecio = (regla) => reglaPrecioCompleta(regla)
+  ? regla.tokens.map((token) => {
+      if (token.tipo === 'COLUMNA') {
+        return `${token.encabezado} (${ETIQUETAS_MAGNITUD[token.magnitudValor ?? 'UNITARIO_DOCUMENTAL']})`
+      }
+      if (token.tipo === 'COLUMNA_ESCALAR') return token.encabezado
+      if (token.tipo === 'CONSTANTE') return token.valor
+      return SIMBOLOS_OPERADOR[token.valor]
+    }).join(' ')
+  : 'Sin definir'
+
+export const descripcionReglaTributo = (destino, regla) => reglaTributoCompleta(regla)
+  ? `${ETIQUETAS_DESTINO[destino]}: ${regla.encabezado} · ${ETIQUETAS_MAGNITUD[regla.magnitud]}`
+  : null
+
+export const construirPacksCompraOperacionales = (estado) => Object.entries(estado.lineas)
+  .map(([numeroLinea, linea]) => {
+    const decision = actualizacionProveedorParaPayload(linea.actualizacionArticuloProveedor)
+    return decision.usarPackCompra === true
+      ? { numeroLinea: Number(numeroLinea), packCompra: decision.packCompra }
+      : null
+  })
+  .filter(Boolean)
+
+export const mensajeAmbiguedadEconomica = (motivo) => ({
+  REGLA_PRECIO_AUSENTE: 'Falta definir cómo obtener el precio de costo.',
+  COLUMNA_NO_ENCONTRADA: 'No se encontró una columna utilizada por la interpretación.',
+  COLUMNA_DUPLICADA: 'La factura contiene más de una columna con el mismo encabezado.',
+  VALOR_DOCUMENTAL_NO_DISPONIBLE: 'Falta un valor necesario en esta línea.',
+  EXPRESION_INVALIDA: 'La fórmula de precio no es válida.',
+  DIVISION_POR_CERO: 'La fórmula produce una división por cero.',
+  RESULTADO_NEGATIVO: 'La fórmula produce un precio negativo.',
+  CANTIDAD_DOCUMENTAL_INVALIDA: 'La cantidad de factura no es válida.',
+  CANTIDAD_SES_NO_CONFIRMADA: 'Primero debe confirmarse la cantidad SES.',
+  TIPO_ARTICULO_NO_RESUELTO: 'No se pudo determinar el tipo fiscal del artículo.',
+  VALOR_MAESTRO_NO_DISPONIBLE: 'Falta información fiscal del artículo en SES.',
+}[motivo] ?? 'La interpretación de esta línea requiere revisión.')
+
+export const importeEconomicoVisible = (valor) => {
+  const numero = Number(valor)
+  return Number.isFinite(numero)
+    ? numero.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    : '—'
+}
+
 export const reiniciarActualizacionArticuloProveedor = (estadoLinea) => ({
   ...estadoLinea,
   codigoProveedorDecisionExplicita: false,
@@ -288,6 +717,7 @@ export const crearEstadoMaestroArticuloProveedor = (extras = {}) => ({
   packCompra: undefined,
   packCantidad: undefined,
   relacionExiste: undefined,
+  esCombustible: null,
   error: '',
   ...extras,
 })
@@ -362,6 +792,9 @@ export const completarCargaMaestroArticuloProveedor = (
       packCompra: ficha.pack_compra,
       packCantidad: ficha.pack_cantidad,
       relacionExiste: ficha.relacion_existe,
+      esCombustible: typeof ficha.es_combustible === 'boolean'
+        ? ficha.es_combustible
+        : null,
     }),
   }
   if (!estadoLinea.codigoProveedorDecisionExplicita && codigoDocumento !== undefined) {
@@ -379,6 +812,16 @@ export const completarCargaMaestroArticuloProveedor = (
       ...actualizado.actualizacionArticuloProveedor,
       actualizarPackCompra: cantidadSesValida(pack) && (!packCompraMaestroValido(actualizado)
         || decimalComparable(pack) !== decimalComparable(actualizado.maestroArticuloProveedor.packCompra)),
+    }
+  }
+  if (!estadoLinea.packCompraDecisionExplicita
+    && actualizado.actualizacionArticuloProveedor.usarPackCompra !== true
+    && packCompraMaestroValido(actualizado)) {
+    actualizado.actualizacionArticuloProveedor = {
+      ...actualizado.actualizacionArticuloProveedor,
+      packCompra: String(actualizado.maestroArticuloProveedor.packCompra),
+      usarPackCompra: true,
+      actualizarPackCompra: false,
     }
   }
   return actualizado
@@ -417,7 +860,13 @@ const origenSeleccionPersistido = (origenMatch) => ({
   SELECCION_OPERADOR: 'BUSQUEDA_MANUAL',
 }[origenMatch] ?? null)
 
-export const crearEstadoRevision = ({ datos, sugerencias }) => {
+export const crearEstadoRevision = ({
+  datos,
+  sugerencias,
+  propuestasEconomicas = [],
+  reglasEconomicas = {},
+  conciliacionEconomica = null,
+}) => {
   const tipoSugerido = sugerencias.tipo?.tipo ?? null
   const proveedorSugerido = sugerencias.proveedor?.proveedor ?? null
   const tipoPersistido = datos.tipoDocumento?.estadoResolucion === 'RESUELTO'
@@ -431,6 +880,10 @@ export const crearEstadoRevision = ({ datos, sugerencias }) => {
 
   return {
     datosDraft: structuredClone(datos),
+    propuestasEconomicas: structuredClone(propuestasEconomicas),
+    reglasEconomicas: structuredClone(reglasEconomicas),
+    reglasEconomicasTransitorias: {},
+    conciliacionEconomica: structuredClone(conciliacionEconomica),
     resolucionCantidadDocumento: crearResolucionCantidadInicial(datos, proveedorSugerido),
     tipo: {
       sugerencia: sugerencias.tipo ?? null,
@@ -601,7 +1054,7 @@ export const cambiarArticuloLocal = (estadoLinea) => ({
   packCompraDecisionExplicita: false,
   confirmado: false,
   mappingAprendido: false,
-  origenSeleccion: null,
+  origenSeleccion: estadoLinea.seleccionado ? estadoLinea.origenSeleccion : null,
   reemplazoMappingAceptado: false,
   mostrarAlternativas: true,
   maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor(),
@@ -646,6 +1099,17 @@ export const construirPayloadConfirmacion = ({ documento, estado, duplicado }) =
     throw new RevisionDocumentoComprasStateError('La revisión no conserva identidades SES válidas')
   }
 
+  const propuestasPorLinea = new Map((estado.propuestasEconomicas ?? []).map(
+    (propuesta) => [propuesta.numeroLinea, propuesta],
+  ))
+  const lineasArticulo = estado.datosDraft.lineas.filter((linea) => linea.tipoLinea === 'ARTICULO')
+  const requiereConfirmarEconomia = Object.keys(
+    estado.reglasEconomicasTransitorias ?? {},
+  ).length > 0 || lineasArticulo.some((linea) => linea.resolucionEconomica == null)
+  const confirmaEconomia = requiereConfirmarEconomia && lineasArticulo.length > 0
+    && lineasArticulo.every(
+    (linea) => confirmarResolucionEconomicaPropuesta(propuestasPorLinea.get(linea.numeroLinea)) != null,
+  )
   const payload = {
     updatedAt: documento.updatedAt,
     datos: estado.datosDraft,
@@ -656,8 +1120,7 @@ export const construirPayloadConfirmacion = ({ documento, estado, duplicado }) =
     proveedorConfirmado: {
       proveedorId: proveedor.id,
     },
-    articulosConfirmados: estado.datosDraft.lineas
-      .filter((linea) => linea.tipoLinea === 'ARTICULO')
+    articulosConfirmados: lineasArticulo
       .map((linea) => {
         const confirmacion = estado.lineas[linea.numeroLinea]
         if (
@@ -670,14 +1133,27 @@ export const construirPayloadConfirmacion = ({ documento, estado, duplicado }) =
         return {
           numeroLinea: linea.numeroLinea,
           articuloId: confirmacion.seleccionado.articuloId,
+          esCombustible: typeof confirmacion.maestroArticuloProveedor?.esCombustible === 'boolean'
+            ? confirmacion.maestroArticuloProveedor.esCombustible
+            : null,
           origenSeleccion: confirmacion.origenSeleccion,
           reemplazoMappingAceptado: confirmacion.reemplazoMappingAceptado === true,
           actualizacionArticuloProveedor: actualizacionProveedorParaPayload(
             confirmacion.actualizacionArticuloProveedor,
           ),
           resolucionCantidad: resolucionCantidadConfirmable(confirmacion.resolucionCantidad),
+          ...(confirmaEconomia ? {
+            resolucionEconomica: confirmarResolucionEconomicaPropuesta(
+              propuestasPorLinea.get(linea.numeroLinea),
+            ),
+          } : {}),
         }
       }),
+  }
+  if (Object.keys(estado.reglasEconomicasTransitorias ?? {}).length > 0) {
+    payload.reglasEconomicasTransitorias = structuredClone(
+      estado.reglasEconomicasTransitorias,
+    )
   }
   if (estado.resolucionCantidadDocumento != null) {
     payload.resolucionCantidadDocumento = {

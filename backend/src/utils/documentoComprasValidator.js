@@ -37,6 +37,104 @@ const validarResolucionCantidadDocumento = (resolucion) => {
   ) throw new DocumentoComprasValidationError()
 }
 
+const CONCEPTOS_ESTRUCTURALES_PIE = new Set([
+  'NETO_GRAVADO',
+  'NETO_NO_GRAVADO',
+  'EXENTO',
+  'IVA_TOTAL',
+  'TOTAL_COMPROBANTE',
+])
+
+const validarResolucionesPieFactura = (resoluciones) => {
+  if (!Array.isArray(resoluciones)) throw new DocumentoComprasValidationError()
+  const claves = new Set()
+  for (const resolucion of resoluciones) {
+    const firmaClaves = Object.keys(resolucion ?? {}).sort().join(',')
+    if (
+      resolucion == null
+      || typeof resolucion !== 'object'
+      || Array.isArray(resolucion)
+      || ![
+        'claveConcepto,conceptoEstructural,tipoResolucion,tributoSesId',
+        'claveConcepto,conceptoEstructural,tipoResolucion,tributoSesId,tributosRolesID',
+      ].includes(firmaClaves)
+      || typeof resolucion.claveConcepto !== 'string'
+      || resolucion.claveConcepto.trim() !== resolucion.claveConcepto
+      || resolucion.claveConcepto.length < 1
+      || resolucion.claveConcepto.length > 200
+      || claves.has(resolucion.claveConcepto)
+    ) throw new DocumentoComprasValidationError()
+    claves.add(resolucion.claveConcepto)
+
+    const estructural = resolucion.tipoResolucion === 'ESTRUCTURAL'
+      && CONCEPTOS_ESTRUCTURALES_PIE.has(resolucion.conceptoEstructural)
+      && resolucion.tributoSesId === null
+      && (!Object.hasOwn(resolucion, 'tributosRolesID') || resolucion.tributosRolesID === null)
+    const tributoSes = resolucion.tipoResolucion === 'TRIBUTO_SES'
+      && resolucion.conceptoEstructural === null
+      && (resolucion.tributoSesId === null
+        || (Number.isSafeInteger(resolucion.tributoSesId) && resolucion.tributoSesId > 0))
+      && (!Object.hasOwn(resolucion, 'tributosRolesID')
+        || resolucion.tributosRolesID === null
+        || (Number.isSafeInteger(resolucion.tributosRolesID) && resolucion.tributosRolesID > 0))
+    if (!estructural && !tributoSes) throw new DocumentoComprasValidationError()
+  }
+}
+
+const DESTINOS_ECONOMICOS = new Set(['PRECIO_COSTO', 'IMP_INTERNO', 'ICL', 'IDC'])
+const MAGNITUDES_DOCUMENTALES = new Set(['UNITARIO_DOCUMENTAL', 'UNITARIO_SES', 'TOTAL_LINEA'])
+const OPERADORES_ECONOMICOS = new Set(['+', '-', '*', '/'])
+const DECIMAL_ECONOMICO = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/
+
+const operandoPrecioValido = (token) => (
+  clavesExactas(token, ['encabezado', 'magnitudValor', 'tipo'])
+    && token.tipo === 'COLUMNA'
+    && typeof token.encabezado === 'string'
+    && token.encabezado.trim().length > 0
+    && MAGNITUDES_DOCUMENTALES.has(token.magnitudValor)
+) || (
+  clavesExactas(token, ['encabezado', 'tipo'])
+    && token.tipo === 'COLUMNA_ESCALAR'
+    && typeof token.encabezado === 'string'
+    && token.encabezado.trim().length > 0
+) || (
+  clavesExactas(token, ['tipo', 'valor'])
+    && token.tipo === 'CONSTANTE'
+    && typeof token.valor === 'string'
+    && DECIMAL_ECONOMICO.test(token.valor.trim())
+)
+
+const validarInterpretacionEconomicaConfirmada = (interpretacion) => {
+  if (!clavesExactas(interpretacion, ['reglas']) || !objetoPlano(interpretacion.reglas)) {
+    throw new DocumentoComprasValidationError()
+  }
+  const reglas = interpretacion.reglas
+  if (!Object.hasOwn(reglas, 'PRECIO_COSTO')
+    || Object.keys(reglas).some((destino) => !DESTINOS_ECONOMICOS.has(destino))) {
+    throw new DocumentoComprasValidationError()
+  }
+  for (const [destino, regla] of Object.entries(reglas)) {
+    if (destino === 'PRECIO_COSTO') {
+      if (!clavesExactas(regla, ['tipo', 'tokens', 'version'])
+        || regla.version !== 1 || regla.tipo !== 'EXPRESION'
+        || !Array.isArray(regla.tokens) || regla.tokens.length === 0
+        || regla.tokens.length % 2 !== 1
+        || !regla.tokens.every((token, indice) => indice % 2 === 0
+          ? operandoPrecioValido(token)
+          : clavesExactas(token, ['tipo', 'valor'])
+            && token.tipo === 'OPERADOR'
+            && OPERADORES_ECONOMICOS.has(token.valor))) {
+        throw new DocumentoComprasValidationError()
+      }
+    } else if (!clavesExactas(regla, ['encabezado', 'magnitud', 'tipo', 'version'])
+      || regla.version !== 1 || regla.tipo !== 'COLUMNA'
+      || typeof regla.encabezado !== 'string' || regla.encabezado.trim().length === 0
+      || !MAGNITUDES_DOCUMENTALES.has(regla.magnitud)) {
+      throw new DocumentoComprasValidationError()
+    }
+  }
+}
+
 const validarResolucionCantidadLinea = (resolucion) => {
   const decimalCanonicoPositivo = (valor) => (
     typeof valor === 'string'
@@ -121,7 +219,7 @@ const validarTributoEconomico = (resolucion) => {
     || !['REGLA_PROVEEDOR', 'MAESTRO_SES', 'OPERADOR'].includes(resolucion.origen)
     || (resolucion.valorDocumental !== null
       && !decimalCanonicoNoNegativo(resolucion.valorDocumental))
-    || ![null, 'UNITARIO', 'TOTAL_LINEA'].includes(resolucion.magnitudDocumental)
+    || ![null, 'UNITARIO', 'UNITARIO_DOCUMENTAL', 'UNITARIO_SES', 'TOTAL_LINEA'].includes(resolucion.magnitudDocumental)
     || (resolucion.valorDocumental === null) !== (resolucion.magnitudDocumental === null)
     || (resolucion.valorUnitarioSesPropuesto !== null
       && !decimalCanonicoNoNegativo(resolucion.valorUnitarioSesPropuesto))
@@ -199,6 +297,20 @@ const separarExtensionesOperacionales = (datos, jsonSchemaVersion) => {
   if (Object.hasOwn(datos, 'resolucionCantidadDocumento')) {
     validarResolucionCantidadDocumento(datos.resolucionCantidadDocumento)
     delete copiaDatos.resolucionCantidadDocumento
+  }
+  if (Object.hasOwn(datos, 'resolucionesPieFactura')) {
+    if (jsonSchemaVersion !== COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION) {
+      throw new DocumentoComprasValidationError()
+    }
+    validarResolucionesPieFactura(datos.resolucionesPieFactura)
+    delete copiaDatos.resolucionesPieFactura
+  }
+  if (Object.hasOwn(datos, 'interpretacionEconomicaConfirmada')) {
+    if (jsonSchemaVersion !== COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION) {
+      throw new DocumentoComprasValidationError()
+    }
+    validarInterpretacionEconomicaConfirmada(datos.interpretacionEconomicaConfirmada)
+    delete copiaDatos.interpretacionEconomicaConfirmada
   }
   if (!Array.isArray(datos.lineas)) return copiaDatos
   copiaDatos.lineas = datos.lineas.map((linea) => {

@@ -170,7 +170,7 @@ export default function SESComprobanteSection({
                 error={errores.periodoFiscal}
               >
                 <option value="">— Seleccioná el período —</option>
-                {generarOpcionesPeriodo().map((p) => (
+                {generarOpcionesPeriodo(periodoFiscal).map((p) => (
                   <option key={p} value={p}>
                     {p}
                   </option>

@@ -40,7 +40,7 @@ test('no considera persistida una revisión incompleta o un documento procesado'
 
 test('sólo permite continuar con revisión persistida, completa, limpia y pendiente', () => {
   const base = {
-    documento: { estado: 'PENDIENTE' },
+    documento: { estado: 'PENDIENTE', listoParaRegistrar: true },
     revisionPersistida: true,
     dirty: false,
     progreso: { completa: true },
@@ -48,6 +48,9 @@ test('sólo permite continuar con revisión persistida, completa, limpia y pendi
   assert.equal(puedeContinuarIngresoDocumento(base), true)
   assert.equal(puedeContinuarIngresoDocumento({ ...base, revisionPersistida: false }), false)
   assert.equal(puedeContinuarIngresoDocumento({ ...base, dirty: true }), false)
+  assert.equal(puedeContinuarIngresoDocumento({
+    ...base, documento: { estado: 'PENDIENTE', listoParaRegistrar: false },
+  }), false)
   assert.equal(puedeContinuarIngresoDocumento({ ...base, progreso: { completa: false } }), false)
   assert.equal(puedeContinuarIngresoDocumento({ ...base, documento: { estado: 'PROCESADO' } }), false)
 })

@@ -14,23 +14,30 @@ export default function SESResumenSection({
   errores,
   fmt3,
   tiposIva,
-  fmt2,
   removeIvaFila,
   ErrMsg,
   pieICL,
   pieOtros,
+  tributosAdicionales,
+  referenciasEstructurales,
   setPieOtros,
+  actualizarPieFiscal,
+  impuestoInternoDerivado,
   pieIDC,
-  pieImpInternoCalculado,
   pieImpInterno,
   totalBaseFilas,
   totalIvaFilas,
   toNum,
-  sumaCalculada,
+  totalCalculado,
   totalManual,
   setTotalManual,
   setErrores,
   diferencia,
+  netoCalculado,
+  ivaCalculado,
+  iclCalculado,
+  idcCalculado,
+  impInternoCalculado,
   hayItemsReales,
   actualizarStock,
   setActualizarStock,
@@ -148,49 +155,35 @@ export default function SESResumenSection({
                   {ivaFilas.map((f, idx) => (
                     <tr key={f._uid}>
                       <td className="py-1 pr-2">
-                        {modoIngreso === "simplificado" ? (
-                          <NumInput
-                            value={f.base_imponible}
-                            onValueChange={(v) =>
-                              updateIvaFila(
-                                idx,
-                                "base_imponible",
-                                v.floatValue ?? 0
-                              )
-                            }
-                            className={gridInputCls(errores.ivaFilas)}
-                          />
-                        ) : (
-                          <span className="text-gray-700">
-                            $ {fmt3(f.base_imponible)}
-                          </span>
-                        )}
+                        <NumInput
+                          value={f.base_imponible}
+                          onValueChange={(v, sourceInfo) =>
+                            updateIvaFila(idx, "base_imponible", v.floatValue ?? 0, sourceInfo)
+                          }
+                          className={gridInputCls(errores.ivaFilas)}
+                        />
                       </td>
                       <td className="py-1 pr-2">
-                        {modoIngreso === "simplificado" ? (
-                          <select
-                            value={f.iva_tipo_id || ""}
-                            onChange={(e) =>
-                              updateIvaFila(idx, "iva_tipo_id", e.target.value)
-                            }
-                            className="w-full border border-gray-300 rounded px-1 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-blue-500"
-                          >
-                            {tiposIva.map((t) => (
-                              <option key={t.ivaTiposID} value={t.ivaTiposID}>
-                                {t.descripcion}
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
-                          <span className="text-gray-700 text-right block">
-                            {fmt2(f.alicuota)}%
-                          </span>
-                        )}
+                        <select
+                          value={f.iva_tipo_id || ""}
+                          onChange={(e) => updateIvaFila(idx, "iva_tipo_id", e.target.value)}
+                          className="w-full border border-gray-300 rounded px-1 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-blue-500"
+                        >
+                          {tiposIva.map((t) => (
+                            <option key={t.ivaTiposID} value={t.ivaTiposID}>
+                              {t.descripcion}
+                            </option>
+                          ))}
+                        </select>
                       </td>
                       <td className="py-1 text-right">
-                        <span className="text-gray-700">
-                          $ {fmt3(f.importe_iva)}
-                        </span>
+                        <NumInput
+                          value={f.importe_iva}
+                          onValueChange={(v, sourceInfo) =>
+                            updateIvaFila(idx, "importe_iva", v.floatValue ?? 0, sourceInfo)
+                          }
+                          className={gridInputCls()}
+                        />
                       </td>
                       {modoIngreso === "simplificado" && (
                         <td className="py-1 pl-1">
@@ -220,58 +213,38 @@ export default function SESResumenSection({
                   <tr>
                     <td className="py-1 pr-2 text-gray-500 w-40">ICL (ex-ITC)</td>
                     <td className="py-1">
-                      {modoIngreso === "detallado" ? (
-                        <div className="text-right text-gray-700 pr-2">
-                          $ {fmt3(pieICL)}
-                        </div>
-                      ) : (
-                        <NumInput
-                          value={pieOtros.icl}
-                          onValueChange={(v) =>
-                            setPieOtros((p) => ({ ...p, icl: v.floatValue ?? 0 }))
-                          }
-                          className={gridInputCls()}
-                        />
-                      )}
+                      <NumInput
+                        value={pieOtros.icl}
+                        onValueChange={(v, sourceInfo) => (
+                          actualizarPieFiscal("icl", v.floatValue ?? 0, sourceInfo)
+                        )}
+                        className={gridInputCls()}
+                      />
                     </td>
                   </tr>
                   <tr>
                     <td className="py-1 pr-2 text-gray-500">IDC</td>
                     <td className="py-1">
-                      {modoIngreso === "detallado" ? (
-                        <div className="text-right text-gray-700 pr-2">
-                          $ {fmt3(pieIDC)}
-                        </div>
-                      ) : (
-                        <NumInput
-                          value={pieOtros.idc}
-                          onValueChange={(v) =>
-                            setPieOtros((p) => ({ ...p, idc: v.floatValue ?? 0 }))
-                          }
-                          className={gridInputCls()}
-                        />
-                      )}
+                      <NumInput
+                        value={pieOtros.idc}
+                        onValueChange={(v, sourceInfo) => (
+                          actualizarPieFiscal("idc", v.floatValue ?? 0, sourceInfo)
+                        )}
+                        className={gridInputCls()}
+                      />
                     </td>
                   </tr>
                   <tr>
                     <td className="py-1 pr-2 text-gray-500">Imp. Interno</td>
                     <td className="py-1">
-                      {pieImpInternoCalculado || modoIngreso === "detallado" ? (
-                        <div className="text-right text-gray-700 pr-2">
-                          $ {fmt3(pieImpInterno)}
-                        </div>
-                      ) : (
-                        <NumInput
-                          value={pieOtros.imp_interno}
-                          onValueChange={(v) =>
-                            setPieOtros((p) => ({
-                              ...p,
-                              imp_interno: v.floatValue ?? 0,
-                            }))
-                          }
-                          className={gridInputCls()}
-                        />
-                      )}
+                      <NumInput
+                        value={pieOtros.imp_interno}
+                        onValueChange={(v, sourceInfo) => (
+                          actualizarPieFiscal("imp_interno", v.floatValue ?? 0, sourceInfo)
+                        )}
+                        className={gridInputCls(errores.impInternoFiscal)}
+                        disabled={impuestoInternoDerivado}
+                      />
                     </td>
                   </tr>
                   <tr>
@@ -298,8 +271,22 @@ export default function SESResumenSection({
                       />
                     </td>
                   </tr>
+                  {tributosAdicionales.map((tributo) => (
+                    <tr key={tributo.claveConcepto}>
+                      <td className="py-1 pr-2 text-gray-500">
+                        {tributo.tributoNombreAbrev
+                          ? `${tributo.tributoNombreAbrev} — ${tributo.tributoNombre}`
+                          : tributo.tributoNombre}
+                        <span className="block text-xs text-gray-400">Rol: {tributo.rolNombre}</span>
+                      </td>
+                      <td className="py-1 text-right text-gray-700 pr-2">
+                        $ {fmt3(tributo.importe)}
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
+              <ErrMsg campo="impInternoFiscal" />
             </div>
           </div>
 
@@ -310,15 +297,24 @@ export default function SESResumenSection({
                 $ {fmt3(totalBaseFilas)}
               </span>
             </div>
+            {modoIngreso === "detallado" && (
+              <div className="text-right text-xs text-gray-400">Calculado: $ {fmt3(netoCalculado)}</div>
+            )}
             <div className="flex justify-between text-sm">
               <span className="text-gray-600">IVA:</span>
               <span className="text-gray-700">$ {fmt3(totalIvaFilas)}</span>
             </div>
+            {modoIngreso === "detallado" && (
+              <div className="text-right text-xs text-gray-400">Calculado: $ {fmt3(ivaCalculado)}</div>
+            )}
             {pieImpInterno > 0 && (
               <div className="flex justify-between text-sm">
                 <span className="text-gray-500">Imp. Interno:</span>
                 <span className="text-gray-700">$ {fmt3(pieImpInterno)}</span>
               </div>
+            )}
+            {modoIngreso === "detallado" && (
+              <div className="text-right text-xs text-gray-400">Imp. Interno calculado: $ {fmt3(impInternoCalculado)}</div>
             )}
             {pieICL > 0 && (
               <div className="flex justify-between text-xs text-gray-400 pl-3">
@@ -326,11 +322,17 @@ export default function SESResumenSection({
                 <span>$ {fmt3(pieICL)}</span>
               </div>
             )}
+            {modoIngreso === "detallado" && (
+              <div className="text-right text-xs text-gray-400">ICL calculado: $ {fmt3(iclCalculado)}</div>
+            )}
             {pieIDC > 0 && (
               <div className="flex justify-between text-xs text-gray-400 pl-3">
                 <span>↳ IDC</span>
                 <span>$ {fmt3(pieIDC)}</span>
               </div>
+            )}
+            {modoIngreso === "detallado" && (
+              <div className="text-right text-xs text-gray-400">IDC calculado: $ {fmt3(idcCalculado)}</div>
             )}
             {toNum(pieOtros.iibb) > 0 && (
               <div className="flex justify-between text-sm">
@@ -344,15 +346,37 @@ export default function SESResumenSection({
                 <span className="text-gray-700">$ {fmt3(pieOtros.munic)}</span>
               </div>
             )}
+            {tributosAdicionales.filter((tributo) => toNum(tributo.importe) > 0)
+              .map((tributo) => (
+                <div key={tributo.claveConcepto} className="flex justify-between text-sm">
+                  <span className="text-gray-500">
+                    {tributo.tributoNombreAbrev
+                      ? `${tributo.tributoNombreAbrev} — ${tributo.tributoNombre}`
+                      : tributo.tributoNombre} · {tributo.rolNombre}:
+                  </span>
+                  <span className="text-gray-700">$ {fmt3(tributo.importe)}</span>
+                </div>
+              ))}
 
             <div className="border-t border-gray-200 pt-2 mt-2">
+              {referenciasEstructurales.length > 0 && (
+                <div className="mb-3 rounded-md bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                  <p className="font-medium text-slate-700">Referencia documental</p>
+                  {referenciasEstructurales.map((referencia) => (
+                    <div key={referencia.claveConcepto} className="mt-1 flex justify-between gap-3">
+                      <span>{referencia.conceptoEstructural.replaceAll('_', ' ')}</span>
+                      <span>$ {fmt3(referencia.importe)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
               <div className="flex justify-between text-sm text-gray-500 mb-2">
-                <span>Suma calculada:</span>
-                <span>$ {fmt3(sumaCalculada)}</span>
+                <span>Total:</span>
+                <span>$ {fmt3(totalCalculado)}</span>
               </div>
               <div className="flex justify-between items-center">
                 <span className="text-sm font-medium text-gray-700">
-                  Total factura:
+                  Total impreso:
                 </span>
                 <NumInput
                   value={totalManual}
@@ -363,13 +387,14 @@ export default function SESResumenSection({
                   className={`w-40 border rounded px-2 py-1 text-right text-sm font-semibold focus:outline-none focus:ring-1 ${errores.totalManual ? "border-red-400 focus:ring-red-300" : "border-gray-400 focus:ring-blue-500"}`}
                 />
               </div>
+              <p className="text-right text-xs text-gray-400 mt-1">
+                Ingrese el total impreso en la factura.
+              </p>
               {diferencia !== null && (
                 <div
                   className={`text-right text-xs mt-1 ${Math.abs(diferencia) <= 0.05 ? "text-green-600" : "text-amber-600"}`}
                 >
-                  {Math.abs(diferencia) <= 0.05
-                    ? "✓ Total verificado"
-                    : `Diferencia: $ ${fmt3(diferencia)}`}
+                  Diferencia: $ {fmt3(diferencia)}
                 </div>
               )}
               <ErrMsg campo="totalManual" />

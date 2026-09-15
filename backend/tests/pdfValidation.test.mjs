@@ -6,7 +6,7 @@ import test from 'node:test'
 
 import { PDFDocument } from 'pdf-lib'
 
-import { validarPdfSubido } from '../src/utils/pdfValidation.js'
+import { clasificarDocumentoSubido, validarPdfSubido } from '../src/utils/pdfValidation.js'
 
 const crearPdf = async (pages = 1) => {
   const pdf = await PDFDocument.create()
@@ -71,4 +71,33 @@ test('validación estructural de PDF subido', async (t) => {
   } finally {
     await rm(root, { recursive: true, force: true })
   }
+})
+
+test('clasifica formatos admitidos por extensión y MIME sin confiar sólo en la extensión', () => {
+  const base = { path: 'upload.tmp' }
+
+  assert.deepEqual(clasificarDocumentoSubido({
+    file: { ...base, originalname: 'factura.PDF', mimetype: 'application/pdf' },
+  }), { tipo: 'PDF', formato: 'pdf' })
+  assert.deepEqual(clasificarDocumentoSubido({
+    file: { ...base, originalname: 'factura.jpg', mimetype: 'image/jpeg' },
+  }), { tipo: 'IMAGEN', formato: 'jpeg' })
+  assert.deepEqual(clasificarDocumentoSubido({
+    file: { ...base, originalname: 'factura.jpeg', mimetype: 'image/jpeg' },
+  }), { tipo: 'IMAGEN', formato: 'jpeg' })
+  assert.deepEqual(clasificarDocumentoSubido({
+    file: { ...base, originalname: 'factura.png', mimetype: 'image/png' },
+  }), { tipo: 'IMAGEN', formato: 'png' })
+  assert.throws(
+    () => clasificarDocumentoSubido({
+      file: { ...base, originalname: 'factura.webp', mimetype: 'image/webp' },
+    }),
+    (error) => error.status === 400 && /extensión/.test(error.message),
+  )
+  assert.throws(
+    () => clasificarDocumentoSubido({
+      file: { ...base, originalname: 'factura.jpg', mimetype: 'image/png' },
+    }),
+    (error) => error.status === 400 && /MIME/.test(error.message),
+  )
 })

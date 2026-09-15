@@ -39,10 +39,12 @@ const convertirFacturaV2 = (datos) => {
   return resultado
 }
 
-const reglaPrecioUnitario = {
+const reglaPrecioUnitarioSes = {
   version: 1,
   tipo: 'EXPRESION',
-  tokens: [{ tipo: 'COLUMNA', encabezado: 'P.UNIT' }],
+  tokens: [{
+    tipo: 'COLUMNA', encabezado: 'P.UNIT', magnitudValor: 'UNITARIO_SES',
+  }],
 }
 
 const aceptarResolucionEconomica = (propuesta) => Object.fromEntries(
@@ -549,11 +551,39 @@ test('confirmación acepta v2 y conserva evidencia económica al reconstruir', a
   assert.equal(resultado.documento.listoParaRegistrar, false)
 })
 
-test('Review v2 prepara y persiste una propuesta económica aceptada sin tocar OCR ni cantidad', async () => {
+test('confirmación v2 persiste y devuelve las resoluciones operativas del pie', async () => {
   const datos = convertirFacturaV2(await cargarFactura())
-  const reglasEconomicas = [{
-    proveedor_id: 7, activo: true, destino: 'PRECIO_COSTO', definicion_json: reglaPrecioUnitario,
-  }]
+  datos.resolucionesPieFactura = [
+    {
+      claveConcepto: 'ESTRUCTURAL:NETO_GRAVADO',
+      tipoResolucion: 'ESTRUCTURAL',
+      conceptoEstructural: 'NETO_GRAVADO',
+      tributoSesId: null,
+      tributosRolesID: null,
+    },
+    {
+      claveConcepto: 'tributosGlobalesExtraidos:0',
+      tipoResolucion: 'TRIBUTO_SES',
+      conceptoEstructural: null,
+      tributoSesId: 5,
+      tributosRolesID: 2,
+    },
+  ]
+  const db = await crearDb({
+    documento: { datos_json: datos, json_schema_version: 'compras_documento_v2' },
+  })
+  const resultado = await confirmar(db, await crearPayload({ datos: structuredClone(datos) }))
+
+  assert.deepEqual(resultado.datos.resolucionesPieFactura, datos.resolucionesPieFactura)
+  assert.deepEqual(
+    db.llamadas.documento[0].data.datos_json.resolucionesPieFactura,
+    datos.resolucionesPieFactura,
+  )
+  assert.equal(resultado.datos.lineas[0].extraido.tributosExtraidos.length > 0, true)
+})
+
+test('Review v2 recalcula con reglas transitorias del request y persiste la propuesta aceptada', async () => {
+  const datos = convertirFacturaV2(await cargarFactura())
   const articulos = [
     {
       hfsql_articulos_id: 101, descripcion: 'Combustible SES',
@@ -569,9 +599,12 @@ test('Review v2 prepara y persiste una propuesta económica aceptada sin tocar O
   const primeraDb = await crearDb({
     documento: { datos_json: datos, json_schema_version: 'compras_documento_v2' },
     articulos,
-    reglasEconomicas,
+    reglasEconomicas: [],
   })
-  const primera = await confirmar(primeraDb, await crearPayload({ datos: structuredClone(datos) }))
+  const primera = await confirmar(primeraDb, await crearPayload({
+    datos: structuredClone(datos),
+    reglasEconomicasTransitorias: { PRECIO_COSTO: reglaPrecioUnitarioSes },
+  }))
   assert.equal(primera.documento.listoParaRegistrar, false)
   assert.equal(primera.propuestasEconomicas.every((item) => item.estado === 'PROPUESTA'), true)
   assert.equal(primera.datos.lineas[0].resolucionArticulo.esCombustible, false)
@@ -580,6 +613,7 @@ test('Review v2 prepara y persiste una propuesta económica aceptada sin tocar O
   const payload = await crearPayload({
     datos: structuredClone(primera.datos),
     updatedAt: FECHA_CONFIRMACION.toISOString(),
+    reglasEconomicasTransitorias: { PRECIO_COSTO: reglaPrecioUnitarioSes },
   })
   for (const propuesta of primera.propuestasEconomicas) {
     const confirmacion = payload.articulosConfirmados.find(
@@ -596,13 +630,17 @@ test('Review v2 prepara y persiste una propuesta económica aceptada sin tocar O
       updated_at: FECHA_CONFIRMACION,
     },
     articulos,
-    reglasEconomicas,
+    reglasEconomicas: [],
   })
   const segunda = await confirmar(segundaDb, payload)
-  assert.equal(segunda.documento.listoParaRegistrar, true)
+  assert.equal(segunda.documento.listoParaRegistrar, false)
+  assert.equal(segunda.conciliacionEconomica.estado, 'NO_CONCILIADA')
   assert.equal(segunda.datos.lineas.every(
     (linea) => linea.resolucionEconomica?.precioCosto.estado === 'CONFIRMADA',
   ), true)
+  assert.deepEqual(segunda.datos.interpretacionEconomicaConfirmada, {
+    reglas: { PRECIO_COSTO: reglaPrecioUnitarioSes },
+  })
   assert.equal(segunda.datos.lineas[0].resolucionEconomica.precioCosto.origen, 'OPERADOR')
   assert.equal(
     segunda.datos.lineas[0].resolucionEconomica.precioCosto.valorUnitarioSesConfirmado,
@@ -626,16 +664,116 @@ test('Review v2 prepara y persiste una propuesta económica aceptada sin tocar O
       updated_at: FECHA_CONFIRMACION,
     },
     articulos,
-    reglasEconomicas,
+    reglasEconomicas: [],
   })
   const reapertura = await confirmar(reaperturaDb, reaperturaPayload)
   assert.deepEqual(
     reapertura.datos.lineas.map((linea) => linea.resolucionEconomica),
     segunda.datos.lineas.map((linea) => linea.resolucionEconomica),
   )
+  assert.deepEqual(
+    reapertura.datos.interpretacionEconomicaConfirmada,
+    segunda.datos.interpretacionEconomicaConfirmada,
+  )
+  assert.equal(reapertura.propuestasEconomicas.every((item) => item.estado === 'PROPUESTA'), true)
+
+  const soloPiePayload = await crearPayload({
+    datos: structuredClone(segunda.datos),
+    updatedAt: FECHA_CONFIRMACION.toISOString(),
+  })
+  soloPiePayload.datos.resolucionesPieFactura = [{
+    claveConcepto: 'ESTRUCTURAL:TOTAL_COMPROBANTE',
+    tipoResolucion: 'ESTRUCTURAL',
+    conceptoEstructural: 'TOTAL_COMPROBANTE',
+    tributoSesId: null,
+  }]
+  const soloPie = await confirmar(await crearDb({
+    documento: {
+      datos_json: segunda.datos,
+      json_schema_version: 'compras_documento_v2',
+      updated_at: FECHA_CONFIRMACION,
+    },
+    articulos,
+    reglasEconomicas: [{
+      proveedor_id: 7,
+      destino: 'PRECIO_COSTO',
+      definicion_json: {
+        version: 1,
+        tipo: 'EXPRESION',
+        tokens: [{
+          tipo: 'COLUMNA', encabezado: 'OTRA', magnitudValor: 'TOTAL_LINEA',
+        }],
+      },
+      activo: true,
+    }],
+  }), soloPiePayload)
+  assert.deepEqual(
+    soloPie.datos.interpretacionEconomicaConfirmada,
+    segunda.datos.interpretacionEconomicaConfirmada,
+  )
+  assert.deepEqual(
+    soloPie.datos.lineas.map((linea) => linea.resolucionEconomica),
+    segunda.datos.lineas.map((linea) => linea.resolucionEconomica),
+  )
+  assert.equal(soloPie.datos.lineas[0].resolucionArticulo.esCombustible, false)
+  assert.equal(soloPie.datos.lineas[0].resolucionEconomica.impInterno.valorDocumental, null)
+  assert.equal(
+    soloPie.datos.lineas[0].resolucionEconomica.impInterno.valorUnitarioSesConfirmado,
+    '0.000000',
+  )
+  assert.equal(soloPie.propuestasEconomicas.every((item) => item.estado === 'PROPUESTA'), true)
+
+  const evidenciaEditadaPayload = await crearPayload({
+    datos: structuredClone(segunda.datos),
+    updatedAt: FECHA_CONFIRMACION.toISOString(),
+  })
+  evidenciaEditadaPayload.datos.lineas[0].extraido.precioUnitarioLista = '123.000000'
+  evidenciaEditadaPayload.datos.lineas[0].extraido.valoresEconomicosObservados[0] = {
+    ordenColumna: 4, valorObservado: '123.000000', valorDecimal: '123.000000',
+  }
+  const evidenciaEditada = await confirmar(await crearDb({
+    documento: {
+      datos_json: segunda.datos,
+      json_schema_version: 'compras_documento_v2',
+      updated_at: FECHA_CONFIRMACION,
+    },
+    articulos,
+    reglasEconomicas: [],
+  }), evidenciaEditadaPayload)
+  assert.equal('resolucionEconomica' in evidenciaEditada.datos.lineas[0], false)
+  assert.deepEqual(
+    evidenciaEditada.datos.interpretacionEconomicaConfirmada,
+    segunda.datos.interpretacionEconomicaConfirmada,
+  )
+  assert.equal(evidenciaEditada.propuestasEconomicas[0].estado, 'PROPUESTA')
+  assert.equal(evidenciaEditada.documento.listoParaRegistrar, false)
 })
 
-test('persiste esCombustible true o false sólo desde el booleano maestro y no lo inventa', async () => {
+test('esCombustible confirmado prevalece sobre cache ausente o contradictorio', async () => {
+  for (const [confirmado, extraCache] of [[false, null], [false, { es_combustible: true }], [true, null], [true, { es_combustible: false }]]) {
+    const datos = convertirFacturaV2(await cargarFactura())
+    const articulos = [101, 202].map((id) => ({
+      hfsql_articulos_id: id,
+      descripcion: `Artículo ${id}`,
+      imp_interno_monto: '0.000000',
+      imp_transf_comb: '0.000000',
+      imp_dioxido_carbono: '0.000000',
+      extra: extraCache,
+    }))
+    const payload = await crearPayload({ datos: structuredClone(datos) })
+    payload.articulosConfirmados.forEach((item) => { item.esCombustible = confirmado })
+    const resultado = await confirmar(await crearDb({
+      documento: { datos_json: datos, json_schema_version: 'compras_documento_v2' },
+      articulos,
+    }), payload)
+    assert.deepEqual(
+      resultado.datos.lineas.map((linea) => linea.resolucionArticulo.esCombustible),
+      [confirmado, confirmado],
+    )
+  }
+})
+
+test('sin snapshot confirmado usa sólo el booleano inequívoco del cache', async () => {
   for (const [valorMaestro, esperado] of [[true, true], [false, false], [0, null], [undefined, null]]) {
     const datos = convertirFacturaV2(await cargarFactura())
     const articulos = [101, 202].map((id) => ({
@@ -650,11 +788,23 @@ test('persiste esCombustible true o false sólo desde el booleano maestro y no l
       documento: { datos_json: datos, json_schema_version: 'compras_documento_v2' },
       articulos,
     })
-    const resultado = await confirmar(db, await crearPayload({ datos: structuredClone(datos) }))
+    const payload = await crearPayload({ datos: structuredClone(datos) })
+    payload.articulosConfirmados.forEach((item) => { item.esCombustible = null })
+    const resultado = await confirmar(db, payload)
     assert.deepEqual(
       resultado.datos.lineas.map((linea) => linea.resolucionArticulo.esCombustible),
       [esperado, esperado],
     )
+  }
+})
+
+test('rechaza esCombustible confirmado que no sea booleano ni null', async () => {
+  for (const invalido of [0, 1, 'false', {}, []]) {
+    const payload = await crearPayload()
+    payload.articulosConfirmados[0].esCombustible = invalido
+    await assert.rejects(confirmar(await crearDb(), payload), (error) => (
+      error.status === 400 && error.message === 'El tipo fiscal confirmado del artículo no es válido'
+    ))
   }
 })
 

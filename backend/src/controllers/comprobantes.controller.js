@@ -18,12 +18,14 @@ import {
   DocumentosComprasError,
   validarDocumentoId,
 } from '../services/documentosComprasService.js'
+import { pieFacturaListoParaRegistrar } from '../services/resolucionPieFacturaDocumentoComprasService.js'
 
 // IDs en tributosSubTabla.fic de HFSQL
 const TRIBUTO_IVA         = 1
 const TRIBUTO_ICL         = 8   // Imp. Combustibles Líquidos (ex-ITC, Ley 27.430)
 const TRIBUTO_IDC         = 9   // Imp. Dióxido de Carbono
 const TRIBUTO_IMP_INTERNO = 4
+const ROL_TRIBUTARIO_IMPUESTO = 1
 const TIMEOUT_TRANSACCION_COMPROBANTE_MS = 40000
 const TIPOS_NOTA_INTERNA = new Set(['NDInt_Cmp', 'NCInt_Cmp'])
 const CODIGO_CONFLICTO_CIERRE_DOCUMENTO = 'DOCUMENTO_CIERRE_CONFLICTO'
@@ -77,13 +79,18 @@ const revisionDocumentoConfirmada = (datos) => {
     || Number(datos.proveedorResuelto.proveedorId) <= 0) return false
   if (!Array.isArray(datos.lineas)) return false
 
-  return datos.lineas.every((linea) => {
+  const lineasConfirmadas = datos.lineas.every((linea) => {
     const resolucion = linea?.resolucionArticulo
     if (linea?.tipoLinea === 'CONCEPTO') return resolucion?.estado === 'NO_APLICA'
     return resolucion?.estado === 'RESUELTO'
       && Number.isInteger(Number(resolucion.articuloId))
       && Number(resolucion.articuloId) > 0
   })
+  if (!lineasConfirmadas) return false
+  return datos.schemaVersion !== 'compras_documento_v2'
+    || (datos.lineas.every((linea) => linea.tipoLinea !== 'ARTICULO'
+      || linea.resolucionEconomica != null)
+      && pieFacturaListoParaRegistrar(datos))
 }
 // Percepciones manuales (vienen en body.percepciones[])
 // TRIBUTO_IIBB  = 5  → tributo_id en el array
@@ -267,6 +274,7 @@ export const registrarComprobante = async (req, res, next) => {
     usuario_id,
     items             = [],
     percepciones      = [],
+    tributos,
     remitos_ids       = [],
     iva_detalle_manual,      // filas IVA desde el pie (simplificado o ajuste manual)
     pie_otros,               // { icl, idc, imp_interno, iibb, munic }
@@ -274,6 +282,13 @@ export const registrarComprobante = async (req, res, next) => {
     periodo_fiscal,          // 'MM/YYYY' — período de imputación fiscal
     documento_id,
   } = req.body
+
+  if (Object.hasOwn(req.body, 'tributos') && Object.hasOwn(req.body, 'percepciones')) {
+    return res.status(400).json({
+      ok: false,
+      error: 'No se pueden informar simultáneamente tributos y percepciones',
+    })
+  }
 
   if (!comprobante_tipo_id || !proveedor_id || !fecha || !usuario_id) {
     return res.status(400).json({
@@ -328,10 +343,12 @@ export const registrarComprobante = async (req, res, next) => {
     const calculo = calcularComprobanteCompras({
       items,
       percepciones,
+      tributos,
       ivaDetalleManual: iva_detalle_manual,
       pieOtros: pie_otros,
       subtotalInformado: subtotal,
       totalInformado: total,
+      usarPieFiscalConfirmado: modo_ingreso === 'detallado' || modo_ingreso === 'simplificado',
     })
     const itemsNormalizados = calculo.itemsCalculados
 
@@ -480,14 +497,18 @@ export const registrarComprobante = async (req, res, next) => {
         })
       }
 
-      // 4. Tributos (ICL, IDC, Imp.Interno) + percepciones manuales
+      // 4. Tributos calculados por línea + tributos documentales/manuales
       const tributoRows = [
-        { tributo_id: TRIBUTO_ICL,         importe: totalICL    },
-        { tributo_id: TRIBUTO_IDC,         importe: totalIDC    },
-        { tributo_id: TRIBUTO_IMP_INTERNO, importe: totalImpInt },
-        ...calculo.percepcionesCalculadas
+        { tributo_id: TRIBUTO_ICL, tributos_roles_id: ROL_TRIBUTARIO_IMPUESTO, importe: totalICL },
+        { tributo_id: TRIBUTO_IDC, tributos_roles_id: ROL_TRIBUTARIO_IMPUESTO, importe: totalIDC },
+        { tributo_id: TRIBUTO_IMP_INTERNO, tributos_roles_id: ROL_TRIBUTARIO_IMPUESTO, importe: totalImpInt },
+        ...calculo.tributosCalculados
           .filter(p => compararDecimal(p.importe, '0') > 0)
-          .map(p => ({ tributo_id: Number(p.tributo_id), importe: p.importe })),
+          .map(p => ({
+            tributo_id: Number(p.tributo_id),
+            tributos_roles_id: p.tributos_roles_id,
+            importe: p.importe,
+          })),
       ].filter(r => compararDecimal(r.importe, '0') > 0)
 
       if (tributoRows.length > 0) {
@@ -495,6 +516,7 @@ export const registrarComprobante = async (req, res, next) => {
           data: tributoRows.map(r => ({
             comprobante_id: comprobante.id,
             tributo_id:     r.tributo_id,
+            tributos_roles_id: r.tributos_roles_id,
             base_imponible: null,
             importe:        r.importe,
           }))

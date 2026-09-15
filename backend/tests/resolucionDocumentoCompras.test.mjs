@@ -88,6 +88,40 @@ test('proveedor se resuelve únicamente cuando existe una coincidencia activa po
   assert.deepEqual(ambiguo.datos.proveedorResuelto, { estado: 'PENDIENTE', proveedorId: null })
 })
 
+test('CUIT OCR inválido queda visible pero no ejecuta matching automático', async () => {
+  const datos = await factura()
+  datos.proveedorExtraido.cuit = '30591717850'
+  let consultasCuit = 0
+  const db = crearDbResolucion({ proveedorId: 42 })
+  db.$queryRaw = async () => {
+    consultasCuit += 1
+    return [{ id: 42 }]
+  }
+
+  const resultado = await resolverDatosDocumentoCompras({ db, datos })
+
+  assert.equal(consultasCuit, 0)
+  assert.equal(resultado.datos.proveedorExtraido.cuit, '30591717850')
+  assert.deepEqual(resultado.datos.proveedorResuelto, { estado: 'PENDIENTE', proveedorId: null })
+})
+
+test('CUIT OCR válido conserva el matching exacto existente', async () => {
+  const datos = await factura()
+  datos.proveedorExtraido.cuit = '30715770810'
+  let consultasCuit = 0
+  const db = crearDbResolucion({ proveedorId: null })
+  db.$queryRaw = async () => {
+    consultasCuit += 1
+    return [{ id: 2657 }]
+  }
+
+  const resultado = await resolverDatosDocumentoCompras({ db, datos })
+
+  assert.equal(consultasCuit, 1)
+  assert.equal(resultado.datos.proveedorExtraido.cuit, '30715770810')
+  assert.deepEqual(resultado.datos.proveedorResuelto, { estado: 'RESUELTO', proveedorId: 2657 })
+})
+
 test('codigoProveedor encontrado resuelve identidad por mapping y cache', async () => {
   const datos = await factura()
   datos.lineas = [datos.lineas[0]]

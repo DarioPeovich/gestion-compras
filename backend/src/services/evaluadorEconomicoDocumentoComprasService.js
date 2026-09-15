@@ -14,6 +14,7 @@ export const RESOLUCION_ECONOMICA_MOTIVOS = Object.freeze({
   DIVISION_POR_CERO: 'DIVISION_POR_CERO',
   RESULTADO_NEGATIVO: 'RESULTADO_NEGATIVO',
   CANTIDAD_DOCUMENTAL_INVALIDA: 'CANTIDAD_DOCUMENTAL_INVALIDA',
+  PACK_COMPRA_NO_DISPONIBLE: 'PACK_COMPRA_NO_DISPONIBLE',
   CANTIDAD_SES_NO_CONFIRMADA: 'CANTIDAD_SES_NO_CONFIRMADA',
   TIPO_ARTICULO_NO_RESUELTO: 'TIPO_ARTICULO_NO_RESUELTO',
   VALOR_MAESTRO_NO_DISPONIBLE: 'VALOR_MAESTRO_NO_DISPONIBLE',
@@ -22,7 +23,7 @@ export const RESOLUCION_ECONOMICA_MOTIVOS = Object.freeze({
 const { PROPUESTA, AMBIGUA } = RESOLUCION_ECONOMICA_ESTADOS
 const M = RESOLUCION_ECONOMICA_MOTIVOS
 const OPERADORES = new Set(['+', '-', '*', '/'])
-const MAGNITUDES = new Set(['UNITARIO', 'TOTAL_LINEA'])
+const MAGNITUDES = new Set(['UNITARIO', 'UNITARIO_DOCUMENTAL', 'UNITARIO_SES', 'TOTAL_LINEA'])
 
 const decimalPositivo = (valor) => {
   try {
@@ -40,6 +41,24 @@ const decimalNoNegativo = (valor) => {
   } catch {
     return null
   }
+}
+
+export const resolverCantidadDocumentalEconomica = ({ linea, semanticaCantidad }) => {
+  const cantidadSes = decimalPositivo(linea?.resolucionCantidad?.cantidadSesConfirmada)
+  if (cantidadSes === null) return { motivo: M.CANTIDAD_SES_NO_CONFIRMADA }
+  if (semanticaCantidad === 'PACK') {
+    const actualizacion = linea?.actualizacionArticuloProveedor
+    const packCompra = actualizacion?.usarPackCompra === true
+      ? decimalPositivo(actualizacion.packCompra)
+      : null
+    return packCompra === null
+      ? { motivo: M.PACK_COMPRA_NO_DISPONIBLE }
+      : { valor: cantidadSes.dividedBy(packCompra) }
+  }
+  const cantidadDocumental = decimalPositivo(linea?.extraido?.cantidad)
+  return cantidadDocumental === null
+    ? { motivo: M.CANTIDAD_DOCUMENTAL_INVALIDA }
+    : { valor: cantidadDocumental }
 }
 
 const clavesExactas = (valor, claves) => valor != null
@@ -101,16 +120,77 @@ const buscarValorColumna = ({ encabezado, estructuraColumnasEconomicas, linea })
   }
 }
 
-const tokenColumnaValido = (token) => clavesExactas(token, ['encabezado', 'tipo'])
+const tokenColumnaValido = (token) => (
+  clavesExactas(token, ['encabezado', 'tipo'])
+  || clavesExactas(token, ['encabezado', 'magnitudValor', 'tipo'])
+)
   && token.tipo === 'COLUMNA'
   && typeof token.encabezado === 'string'
   && token.encabezado.length > 0
+  && (token.magnitudValor === undefined || MAGNITUDES.has(token.magnitudValor))
+
+const tokenColumnaEscalarValido = (token) => clavesExactas(token, ['encabezado', 'tipo'])
+  && token.tipo === 'COLUMNA_ESCALAR'
+  && typeof token.encabezado === 'string'
+  && token.encabezado.length > 0
+
+const tokenConstanteValido = (token) => {
+  if (!clavesExactas(token, ['tipo', 'valor'])
+    || token.tipo !== 'CONSTANTE'
+    || typeof token.valor !== 'string') return false
+  try {
+    decimalDesde(token.valor, 'constante')
+    return true
+  } catch {
+    return false
+  }
+}
 
 const tokenOperadorValido = (token) => clavesExactas(token, ['tipo', 'valor'])
   && token.tipo === 'OPERADOR'
   && OPERADORES.has(token.valor)
 
-const evaluarExpresionPrecio = ({ regla, estructuraColumnasEconomicas, linea }) => {
+const normalizarValorATotalLinea = ({
+  valor, magnitud, cantidadDocumentalEconomica, cantidadSes,
+}) => {
+  if (magnitud === 'UNITARIO_SES') return valor.times(cantidadSes)
+  if (['UNITARIO', 'UNITARIO_DOCUMENTAL'].includes(magnitud)) {
+    return valor.times(cantidadDocumentalEconomica)
+  }
+  return valor
+}
+
+const evaluarOperando = ({
+  token, estructuraColumnasEconomicas, linea, cantidadDocumentalEconomica, cantidadSes,
+}) => {
+  if (tokenColumnaValido(token)) {
+    const columna = buscarValorColumna({
+      encabezado: token.encabezado, estructuraColumnasEconomicas, linea,
+    })
+    if (columna.motivo) return columna
+    return {
+      valor: normalizarValorATotalLinea({
+        valor: columna.valor,
+        magnitud: token.magnitudValor ?? 'UNITARIO_DOCUMENTAL',
+        cantidadDocumentalEconomica,
+        cantidadSes,
+      }),
+    }
+  }
+  if (tokenColumnaEscalarValido(token)) {
+    return buscarValorColumna({
+      encabezado: token.encabezado, estructuraColumnasEconomicas, linea,
+    })
+  }
+  if (tokenConstanteValido(token)) {
+    return { valor: decimalDesde(token.valor, 'constante') }
+  }
+  return { motivo: M.EXPRESION_INVALIDA }
+}
+
+const evaluarExpresionPrecio = ({
+  regla, estructuraColumnasEconomicas, linea, cantidadDocumentalEconomica, cantidadSes,
+}) => {
   if (!clavesExactas(regla, ['tipo', 'tokens', 'version'])
     || regla.version !== 1
     || regla.tipo !== 'EXPRESION'
@@ -124,12 +204,15 @@ const evaluarExpresionPrecio = ({ regla, estructuraColumnasEconomicas, linea }) 
   for (let indice = 0; indice < regla.tokens.length; indice += 1) {
     const token = regla.tokens[indice]
     if (indice % 2 === 0) {
-      if (!tokenColumnaValido(token)) return { motivo: M.EXPRESION_INVALIDA }
-      const columna = buscarValorColumna({
-        encabezado: token.encabezado, estructuraColumnasEconomicas, linea,
+      const operando = evaluarOperando({
+        token,
+        estructuraColumnasEconomicas,
+        linea,
+        cantidadDocumentalEconomica,
+        cantidadSes,
       })
-      if (columna.motivo) return columna
-      secuencia.push(columna.valor)
+      if (operando.motivo) return operando
+      secuencia.push(operando.valor)
     } else {
       if (!tokenOperadorValido(token)) return { motivo: M.EXPRESION_INVALIDA }
       secuencia.push(token.valor)
@@ -158,16 +241,20 @@ const evaluarExpresionPrecio = ({ regla, estructuraColumnasEconomicas, linea }) 
   return { valor: resultado }
 }
 
-const evaluarPrecioCosto = ({ regla, estructuraColumnasEconomicas, linea, cantidadDocumental, cantidadSes }) => {
+const evaluarPrecioCosto = ({
+  regla, estructuraColumnasEconomicas, linea, cantidadDocumentalEconomica, cantidadSes,
+}) => {
   if (regla == null) return precioAmbiguo(M.REGLA_PRECIO_AUSENTE)
-  const evaluacion = evaluarExpresionPrecio({ regla, estructuraColumnasEconomicas, linea })
+  const evaluacion = evaluarExpresionPrecio({
+    regla, estructuraColumnasEconomicas, linea, cantidadDocumentalEconomica, cantidadSes,
+  })
   if (evaluacion.motivo) return precioAmbiguo(evaluacion.motivo)
   if (evaluacion.valor.isNegative()) return precioAmbiguo(M.RESULTADO_NEGATIVO)
 
-  const valorUnitarioDocumental = decimalAString6(evaluacion.valor)
-  const valorUnitarioSesPropuesto = decimalAString6(
-    evaluacion.valor.times(cantidadDocumental).dividedBy(cantidadSes),
+  const valorUnitarioDocumental = decimalAString6(
+    evaluacion.valor.dividedBy(cantidadDocumentalEconomica),
   )
+  const valorUnitarioSesPropuesto = decimalAString6(evaluacion.valor.dividedBy(cantidadSes))
   return {
     estado: PROPUESTA,
     valorUnitarioDocumental,
@@ -228,9 +315,13 @@ const evaluarTributo = ({
     })
   }
 
-  const valorSes = regla.magnitud === 'UNITARIO'
-    ? evaluacion.valor.times(cantidadDocumental).dividedBy(cantidadSes)
-    : evaluacion.valor.dividedBy(cantidadSes)
+  const totalLinea = normalizarValorATotalLinea({
+    valor: evaluacion.valor,
+    magnitud: regla.magnitud,
+    cantidadDocumentalEconomica: cantidadDocumental,
+    cantidadSes,
+  })
+  const valorSes = totalLinea.dividedBy(cantidadSes)
   return {
     estado: PROPUESTA,
     valorDocumental: decimalAString6(evaluacion.valor),
@@ -293,16 +384,17 @@ export const evaluarEconomiaDocumentoCompras = ({
   estructuraColumnasEconomicas,
   reglasEconomicas = {},
   maestroArticulo,
+  semanticaCantidad,
 }) => {
-  const cantidadDocumental = decimalPositivo(linea?.extraido?.cantidad)
-  if (cantidadDocumental === null) return ambiguedadGlobal(M.CANTIDAD_DOCUMENTAL_INVALIDA)
-
   const resolucionCantidad = linea?.resolucionCantidad
   if (resolucionCantidad?.estado !== 'CONFIRMADA') {
     return ambiguedadGlobal(M.CANTIDAD_SES_NO_CONFIRMADA)
   }
   const cantidadSes = decimalPositivo(resolucionCantidad.cantidadSesConfirmada)
   if (cantidadSes === null) return ambiguedadGlobal(M.CANTIDAD_SES_NO_CONFIRMADA)
+  const cantidadDocumental = resolverCantidadDocumentalEconomica({ linea, semanticaCantidad })
+  if (cantidadDocumental.motivo) return ambiguedadGlobal(cantidadDocumental.motivo)
+  const cantidadDocumentalEconomica = cantidadDocumental.valor
   if (!Array.isArray(estructuraColumnasEconomicas)
     || !Array.isArray(linea?.extraido?.valoresEconomicosObservados)
     || linea?.tipoLinea !== 'ARTICULO'
@@ -315,7 +407,7 @@ export const evaluarEconomiaDocumentoCompras = ({
     regla: reglas.PRECIO_COSTO,
     estructuraColumnasEconomicas,
     linea,
-    cantidadDocumental,
+    cantidadDocumentalEconomica,
     cantidadSes,
   })
   const resolucionEconomica = { precioCosto }
@@ -327,7 +419,7 @@ export const evaluarEconomiaDocumentoCompras = ({
       estructuraColumnasEconomicas,
       linea,
       maestroArticulo,
-      cantidadDocumental,
+      cantidadDocumental: cantidadDocumentalEconomica,
       cantidadSes,
     })
     resolucionEconomica.idc = evaluarTributo({
@@ -336,7 +428,7 @@ export const evaluarEconomiaDocumentoCompras = ({
       estructuraColumnasEconomicas,
       linea,
       maestroArticulo,
-      cantidadDocumental,
+      cantidadDocumental: cantidadDocumentalEconomica,
       cantidadSes,
     })
   } else {
@@ -346,7 +438,7 @@ export const evaluarEconomiaDocumentoCompras = ({
       estructuraColumnasEconomicas,
       linea,
       maestroArticulo,
-      cantidadDocumental,
+      cantidadDocumental: cantidadDocumentalEconomica,
       cantidadSes,
     })
   }

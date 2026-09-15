@@ -16,6 +16,21 @@ const texto = (valor) => String(valor ?? '')
 
 const numeroFinito = (valor) => Number.isFinite(Number(valor))
 
+const fechaIsoValida = (valor) => {
+  const coincidencia = /^(\d{4})-(\d{2})-(\d{2})$/.exec(texto(valor))
+  if (!coincidencia) return false
+  const [, anio, mes, dia] = coincidencia.map(Number)
+  const fecha = new Date(Date.UTC(anio, mes - 1, dia))
+  return fecha.getUTCFullYear() === anio
+    && fecha.getUTCMonth() === mes - 1
+    && fecha.getUTCDate() === dia
+}
+
+const resolverFechaVencimiento = ({ categoria, tipo, fecha, fechaVto }) => {
+  if (fechaVto.trim() || categoria !== 'Factura' || !tipo.cbte_fiscal) return fechaVto
+  return fechaIsoValida(fecha) ? fecha : fechaVto
+}
+
 const validarItem = (item, tiposIva, indice) => {
   if (!item || typeof item !== 'object' || Array.isArray(item)) {
     errorPrecarga('ITEM_INVALIDO', `El item ${indice + 1} no es válido`)
@@ -40,6 +55,17 @@ const validarItem = (item, tiposIva, indice) => {
   }
   if (typeof item.actualizarCodigoProveedor !== 'boolean') {
     errorPrecarga('ITEM_INVALIDO', `El item ${indice + 1} no define actualizarCodigoProveedor`)
+  }
+}
+
+const validarTributoAdicional = (tributo, indice) => {
+  if (!tributo || typeof tributo !== 'object' || Array.isArray(tributo)
+    || !Number.isSafeInteger(tributo.tributoSesId) || tributo.tributoSesId <= 0
+    || !Number.isSafeInteger(tributo.tributosRolesID) || tributo.tributosRolesID <= 0
+    || !texto(tributo.rolNombre).trim()
+    || !numeroFinito(tributo.importe) || Number(tributo.importe) < 0
+    || !texto(tributo.tributoNombre).trim()) {
+    errorPrecarga('TRIBUTO_INVALIDO', `El tributo adicional ${indice + 1} no es válido`)
   }
 }
 
@@ -105,6 +131,19 @@ export const prepararDatosInicialesNuevoComprobante = ({
   ) {
     errorPrecarga('PERCEPCION_INVALIDA', 'Las percepciones iniciales no son válidas')
   }
+  const tributosAdicionales = formulario.tributosAdicionales ?? []
+  if (!Array.isArray(tributosAdicionales)) {
+    errorPrecarga('TRIBUTOS_INVALIDOS', 'Los tributos adicionales iniciales no son válidos')
+  }
+  tributosAdicionales.forEach(validarTributoAdicional)
+
+  const fecha = texto(formulario.fecha)
+  const fechaVto = resolverFechaVencimiento({
+    categoria,
+    tipo,
+    fecha,
+    fechaVto: texto(formulario.fechaVto),
+  })
 
   return {
     categoria,
@@ -113,15 +152,26 @@ export const prepararDatosInicialesNuevoComprobante = ({
     proveedorSeleccionado: { ...proveedorSeleccionado },
     puntoVenta: texto(formulario.puntoVenta),
     nroComprobante: texto(formulario.nroComprobante),
-    fecha: texto(formulario.fecha),
-    fechaVto: texto(formulario.fechaVto),
+    fecha,
+    fechaVto,
     periodoFiscal: texto(formulario.periodoFiscal),
     modoIngreso: formulario.modoIngreso,
     items: formulario.items.map(normalizarAjusteItem),
+    ivaFilas: Array.isArray(formulario.ivaFilas)
+      ? formulario.ivaFilas.map((fila) => ({ ...fila }))
+      : [],
     pieOtros: {
+      icl: Number(pieOtros.icl ?? 0),
+      idc: Number(pieOtros.idc ?? 0),
+      imp_interno: Number(pieOtros.imp_interno ?? 0),
       iibb: Number(pieOtros.iibb ?? 0),
       munic: Number(pieOtros.munic ?? 0),
     },
+    pieFiscalOrigen: { ...(formulario.pieFiscalOrigen ?? {}) },
+    tributosAdicionales: tributosAdicionales.map((tributo) => ({ ...tributo })),
+    referenciasEstructurales: Array.isArray(formulario.referenciasEstructurales)
+      ? formulario.referenciasEstructurales.map((referencia) => ({ ...referencia }))
+      : [],
     totalManual: Number(formulario.totalManual ?? 0),
     motivo: texto(formulario.motivo),
     actualizarStock: formulario.actualizarStock === true,

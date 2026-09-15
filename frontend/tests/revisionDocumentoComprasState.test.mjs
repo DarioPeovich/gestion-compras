@@ -2,12 +2,16 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { evaluarCantidadDocumentoCompras } from '../../backend/src/services/evaluadorCantidadDocumentoComprasService.js'
+import { evaluarEconomiaDocumentoCompras } from '../../backend/src/services/evaluadorEconomicoDocumentoComprasService.js'
 
 import {
   aceptarReemplazoMapping,
   aplicarEvaluacionCantidad,
+  aplicarEvaluacionEconomicaRevision,
+  actualizarCampoExtraidoLinea,
   calcularProgresoRevision,
   cambiarArticuloLocal,
+  cambiarResolucionConceptoPieFactura,
   cambiarProveedorLocal,
   cambiarTipoLocal,
   clasificarErrorConfirmacion,
@@ -17,7 +21,15 @@ import {
   confirmarAsociacion,
   completarCargaMaestroArticuloProveedor,
   continuarRevisionDocumentoCompras,
+  construirReglaPrecioFuncional,
+  construirReglasEconomicasTransitorias,
+  construirPacksCompraOperacionales,
+  construirConceptosPieFactura,
   construirPayloadConfirmacion,
+  confirmarResolucionEconomicaPropuesta,
+  columnasEconomicasRevision,
+  crearBorradorReglasEconomicas,
+  crearConfiguracionPrecioFuncional,
   crearEstadoDuplicado,
   crearEstadoActualizacionArticuloProveedor,
   crearEstadoMaestroArticuloProveedor,
@@ -36,10 +48,16 @@ import {
   entradaEvaluacionCantidad,
   puedeConfirmarCambiosRevision,
   establecerRecordarSemanticaCantidadLocal,
+  descripcionReglaPrecio,
+  descripcionReglaTributo,
+  destinosTributariosRevision,
+  importeEconomicoVisible,
   incorporarCandidatos,
   iniciarCargaMaestroArticuloProveedor,
   iniciarCambioProveedorLocal,
+  interpretacionEconomicaResuelta,
   liberarConfirmacion,
+  mensajeAmbiguedadEconomica,
   permiteActualizarCodigoProveedor,
   reservarConfirmacion,
   RESOLUCION_CANTIDAD_ORIGENES,
@@ -48,7 +66,19 @@ import {
   seleccionarSemanticaCantidadLocal,
   seleccionarAsociacion,
   TOTALES_DOCUMENTALES,
+  TIPOS_DESCUENTO_PRECIO,
 } from '../src/components/documentos/revisionDocumentoComprasState.js'
+
+test('Review conserva visible el CUIT OCR aunque sea inválido para matching', async () => {
+  const fuente = await readFile(
+    new URL('../src/components/documentos/RevisionDocumentoComprasPage.jsx', import.meta.url),
+    'utf8',
+  )
+  assert.match(
+    fuente,
+    /PDF: \{valorVisible\(estado\.datosDraft\.proveedorExtraido\.razonSocial\)\} — CUIT \{valorVisible\(estado\.datosDraft\.proveedorExtraido\.cuit\)\}/,
+  )
+})
 
 const datos = {
   encabezado: {},
@@ -216,6 +246,19 @@ test('Pack Compra operacional resuelve sin relación, reevalúa y respeta overri
   assert.deepEqual(evidencia, { extraido: { cantidad: '2' } })
 })
 
+test('ficha maestra conserva sólo es_combustible booleano sin perder false', () => {
+  for (const [es_combustible, esperado] of [[false, false], [true, true], [0, null], ['false', null], [undefined, null]]) {
+    const linea = cargarMaestroParaDefaults({}, {
+      relacion_existe: true,
+      artic_proveed_id: '526',
+      pack_compra: 1,
+      pack_cantidad: 1,
+      ...(es_combustible === undefined ? {} : { es_combustible }),
+    })
+    assert.equal(linea.maestroArticuloProveedor.esCombustible, esperado)
+  }
+})
+
 test('maestro válido no pide Pack Compra; decisión persistida tiene precedencia y PACK < 1 sigue ambiguo', () => {
   const linea = {
     maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor({
@@ -252,6 +295,35 @@ test('Pack Compra se reconstruye al reabrir y no se pierde al cargar ficha maest
   })
   assert.equal(obtenerPackCompraEfectivo(cargada), '24.000000')
   assert.deepEqual(cargada.actualizacionArticuloProveedor, decision)
+})
+
+test('PackCompra maestro queda disponible para evaluación sin solicitar aprendizaje', () => {
+  const base = crearEstadoRevision({ datos: datosResueltos, sugerencias })
+  const cargando = iniciarCargaMaestroArticuloProveedor(base.lineas[1], 20, 100, 1)
+  const cargada = completarCargaMaestroArticuloProveedor(cargando, {
+    proveedorId: 20,
+    articuloId: 100,
+    requestId: 1,
+    ficha: {
+      relacion_existe: true,
+      pack_compra: 24,
+      pack_cantidad: 1,
+      artic_proveed_id: 'ABC',
+      es_combustible: false,
+    },
+    codigoDocumento: 'ABC',
+  })
+  const estado = { ...base, lineas: { ...base.lineas, 1: cargada } }
+  assert.deepEqual(cargada.actualizacionArticuloProveedor, {
+    actualizarCodigoProveedor: false,
+    packCompra: '24',
+    usarPackCompra: true,
+    actualizarPackCompra: false,
+  })
+  assert.deepEqual(construirPacksCompraOperacionales(estado), [{
+    numeroLinea: 1,
+    packCompra: '24.000000',
+  }])
 })
 
 test('confirmación de Review transporta Pack Compra canónico sin exigir guardar maestro', () => {
@@ -315,7 +387,15 @@ test('Review muestra una sola decisión accesible de cantidad junto al proveedor
   assert.match(fuente, /!puedeContinuarIngreso && !puedeConfirmarCambios/)
   assert.match(fuente, /setCantidadSesModificada\(true\)/)
   assert.doesNotMatch(fuente, /Guardar decisión/)
-  assert.match(fuente, /revisionPersistida\s*\? 'Continuar al ingreso'/)
+  assert.match(
+    fuente,
+    /const guardandoCambiosRevision = revisionPersistida\s*&& puedeConfirmarCambios\s*&& !puedeContinuarIngreso/,
+  )
+  assert.match(
+    fuente,
+    /guardandoCambiosRevision\s*\? 'Guardar cambios'\s*:\s*revisionPersistida\s*\? 'Continuar al ingreso'\s*:\s*'Continuar'/,
+  )
+  assert.match(fuente, /onClick=\{continuar\}/)
 })
 
 test('reapertura permite confirmar sólo Cantidad SES sin cambiar semántica', async () => {
@@ -459,6 +539,626 @@ test('Review conecta la recarga real al resultado intermedio de confirmar-revisi
   assert.match(fuente, /const resultado = await obtenerRevision\(documentoId\)/)
   assert.match(fuente, /setEstado\(crearEstadoRevision\(resultado\)\)/)
   assert.match(fuente, /Revisión guardada\. Continúe con los datos pendientes\./)
+})
+
+test('Review vuelve a verificar duplicado después de recargar los mismos identificadores', async () => {
+  const fuente = await readFile(
+    new URL('../src/components/documentos/RevisionDocumentoComprasPage.jsx', import.meta.url),
+    'utf8',
+  )
+
+  assert.match(fuente, /const \[revisionDuplicado, setRevisionDuplicado\] = useState\(0\)/)
+  assert.match(
+    fuente,
+    /const resultado = await obtenerRevision\(documentoId\)[\s\S]*?setDuplicado\(crearEstadoDuplicado\(\)\)\s*setRevisionDuplicado\(\(revision\) => revision \+ 1\)/,
+  )
+  assert.match(
+    fuente,
+    /useEffect\(\(\) => \{[\s\S]*?verificarDuplicadoDocumento\(\{[\s\S]*?\}\)[\s\S]*?\}, \[[\s\S]*?reintentoDuplicado,\s*revisionDuplicado,\s*tipoIdDuplicado,\s*\]\)/,
+  )
+  assert.equal(fuente.match(/setRevisionDuplicado\(\(revision\) => revision \+ 1\)/g)?.length, 1)
+})
+
+test('Review persistido separa la evidencia de los controles operacionales', async () => {
+  const fuente = await readFile(
+    new URL('../src/components/documentos/RevisionDocumentoComprasPage.jsx', import.meta.url),
+    'utf8',
+  )
+  const inicioArticulo = fuente.indexOf('<article key={linea.numeroLinea}')
+  const primerBloqueo = fuente.indexOf(
+    'disabled={revisionPersistida && lineaArticuloEnEdicion !== linea.numeroLinea}',
+    inicioArticulo,
+  )
+  const cierrePrimerBloqueo = fuente.indexOf('</fieldset>', primerBloqueo)
+  const detalle = fuente.indexOf("'Ver / editar datos extraídos'", cierrePrimerBloqueo)
+  const segundoBloqueo = fuente.indexOf(
+    'disabled={revisionPersistida && lineaArticuloEnEdicion !== linea.numeroLinea}',
+    detalle,
+  )
+  const cantidadSes = fuente.indexOf('<SESField label="Cantidad SES">', segundoBloqueo)
+
+  assert.ok(primerBloqueo > inicioArticulo)
+  assert.ok(cierrePrimerBloqueo < detalle)
+  assert.ok(detalle < segundoBloqueo)
+  assert.ok(segundoBloqueo < cantidadSes)
+  assert.match(fuente, /setDatosExtraidosModificados\(true\)/)
+  assert.match(fuente, /datosExtraidosModificados,/)
+  assert.equal(
+    puedeConfirmarCambiosRevision({
+      revisionPersistida: true,
+      semanticaCantidadModificada: false,
+      cantidadSesModificada: false,
+      articuloModificado: false,
+      datosExtraidosModificados: true,
+    }),
+    true,
+  )
+  assert.match(
+    fuente,
+    /setRevisionPersistida\(revisionDocumentalPersistida\(resultado\)\)[\s\S]*?setDatosExtraidosModificados\(false\)/,
+  )
+  assert.match(
+    fuente,
+    /setRevisionPersistida\(true\)[\s\S]*?setDatosExtraidosModificados\(false\)/,
+  )
+  assert.doesNotMatch(
+    fuente.slice(cierrePrimerBloqueo, segundoBloqueo),
+    /reabrirArticulo|cambiarArticuloLocal/,
+  )
+})
+
+test('footer distingue guardar cambios, continuar y confirmación en curso', async () => {
+  const fuente = await readFile(
+    new URL('../src/components/documentos/RevisionDocumentoComprasPage.jsx', import.meta.url),
+    'utf8',
+  )
+  const inicioFooter = fuente.indexOf('className="sticky bottom-0')
+  const footer = fuente.slice(inicioFooter)
+
+  assert.ok(inicioFooter >= 0)
+  assert.match(footer, /CONFIRMACION_REVISION_ESTADOS\.GUARDANDO\s*\? 'Guardando revisión\.\.\.'/)
+  assert.match(footer, /guardandoCambiosRevision\s*\? 'Guardar cambios'/)
+  assert.match(footer, /revisionPersistida\s*\? 'Continuar al ingreso'\s*:\s*'Continuar'/)
+  assert.equal(footer.match(/onClick=\{continuar\}/g)?.length, 1)
+  assert.doesNotMatch(footer, /onClick=\{confirmarRevisionActual\}/)
+})
+
+test('edición económica sincroniza el campo semántico y sólo su valor observado', () => {
+  const datosEconomicos = {
+    schemaVersion: 'compras_documento_v2',
+    estructuraColumnasEconomicas: [
+      { ordenColumna: 4, encabezadoObservado: 'P.UNIT', semantica: 'PRECIO_UNITARIO_LISTA' },
+      { ordenColumna: 5, encabezadoObservado: 'BONIF.', semantica: 'DESCUENTO_IMPORTE' },
+      { ordenColumna: 6, encabezadoObservado: 'IMP INT', semantica: 'TRIBUTO_LINEA' },
+    ],
+    lineas: [{
+      numeroLinea: 4,
+      tipoLinea: 'ARTICULO',
+      resolucionArticulo: { articuloId: 5072, esCombustible: false },
+      extraido: {
+        cantidad: '1.000',
+        precioUnitarioLista: '12407.21',
+        descuentoImporte: null,
+        valoresEconomicosObservados: [
+          { ordenColumna: 4, valorObservado: '12407.21', valorDecimal: '12407.21' },
+          { ordenColumna: 5, valorObservado: null, valorDecimal: null },
+          { ordenColumna: 6, valorObservado: '426.32', valorDecimal: '426.32' },
+        ],
+      },
+      resolucionCantidad: {
+        estado: 'CONFIRMADA', cantidadSesConfirmada: '12.000000',
+      },
+    }],
+  }
+
+  const conCero = actualizarCampoExtraidoLinea({
+    datos: datosEconomicos, numeroLinea: 4, campo: 'descuentoImporte', valor: 0,
+  })
+  assert.equal(conCero.lineas[0].extraido.descuentoImporte, '0')
+  assert.deepEqual(conCero.lineas[0].extraido.valoresEconomicosObservados, [
+    { ordenColumna: 4, valorObservado: '12407.21', valorDecimal: '12407.21' },
+    { ordenColumna: 5, valorObservado: '0', valorDecimal: '0' },
+    { ordenColumna: 6, valorObservado: '426.32', valorDecimal: '426.32' },
+  ])
+  assert.deepEqual(conCero.lineas[0].resolucionArticulo, {
+    articuloId: 5072, esCombustible: false,
+  })
+  assert.deepEqual(conCero.lineas[0].resolucionCantidad, {
+    estado: 'CONFIRMADA', cantidadSesConfirmada: '12.000000',
+  })
+  assert.equal(datosEconomicos.lineas[0].extraido.descuentoImporte, null)
+
+  const estadoLinea = {
+    confirmado: true,
+    seleccionado: { articuloId: 5072 },
+    origenSeleccion: 'BUSQUEDA_MANUAL',
+    reemplazoMappingAceptado: false,
+    maestroArticuloProveedor: {
+      esCombustible: false,
+      packCompra: 12,
+      packCantidad: 1,
+      relacionExiste: true,
+    },
+    actualizacionArticuloProveedor: crearEstadoActualizacionArticuloProveedor(),
+    resolucionCantidad: conCero.lineas[0].resolucionCantidad,
+  }
+  const payload = construirPayloadConfirmacion({
+    documento: { updatedAt: '2026-09-10T10:00:00.000Z' },
+    estado: {
+      datosDraft: conCero,
+      tipo: { confirmado: true, seleccionado: { id: 10, descripAbrev: 'FacCmp_A' } },
+      proveedor: { confirmado: true, seleccionado: { id: 149 } },
+      lineas: { 4: estadoLinea },
+      resolucionCantidadDocumento: null,
+    },
+    duplicado: crearEstadoDuplicado(DUPLICADO_ESTADOS.SIN_DUPLICADO),
+  })
+  assert.equal(payload.datos.lineas[0].extraido.descuentoImporte, '0')
+  assert.deepEqual(payload.datos.lineas[0].extraido.valoresEconomicosObservados[1], {
+    ordenColumna: 5, valorObservado: '0', valorDecimal: '0',
+  })
+  assert.deepEqual(payload.articulosConfirmados[0], {
+    numeroLinea: 4,
+    articuloId: 5072,
+    esCombustible: false,
+    origenSeleccion: 'BUSQUEDA_MANUAL',
+    reemplazoMappingAceptado: false,
+    actualizacionArticuloProveedor: { actualizarCodigoProveedor: false },
+    resolucionCantidad: conCero.lineas[0].resolucionCantidad,
+  })
+  assert.equal(estadoLinea.maestroArticuloProveedor.packCompra, 12)
+
+  const otraLinea = {
+    numeroLinea: 5,
+    tipoLinea: 'ARTICULO',
+    extraido: { descuentoImporte: null, valoresEconomicosObservados: [] },
+  }
+  const conOtraLinea = actualizarCampoExtraidoLinea({
+    datos: { ...datosEconomicos, lineas: [...datosEconomicos.lineas, otraLinea] },
+    numeroLinea: 4,
+    campo: 'descuentoImporte',
+    valor: '0',
+  })
+  assert.strictEqual(conOtraLinea.lineas[1], otraLinea)
+
+  const positivo = actualizarCampoExtraidoLinea({
+    datos: datosEconomicos, numeroLinea: 4, campo: 'descuentoImporte', valor: '15.50',
+  })
+  assert.equal(positivo.lineas[0].extraido.descuentoImporte, '15.50')
+  assert.deepEqual(positivo.lineas[0].extraido.valoresEconomicosObservados[1], {
+    ordenColumna: 5, valorObservado: '15.50', valorDecimal: '15.50',
+  })
+})
+
+test('BONIF manual cero sobrevive hidratación y permite evaluar Lincoln 5072 y 7035', () => {
+  const estructuraColumnasEconomicas = [
+    { ordenColumna: 4, encabezadoObservado: 'P.UNIT', semantica: 'PRECIO_UNITARIO_LISTA' },
+    { ordenColumna: 5, encabezadoObservado: 'BONIF.', semantica: 'DESCUENTO_IMPORTE' },
+  ]
+  const crearLinea = (numeroLinea, precio, cantidad, cantidadSes, packCompra) => ({
+    numeroLinea,
+    tipoLinea: 'ARTICULO',
+    extraido: {
+      cantidad,
+      netoLinea: null,
+      precioUnitarioLista: precio,
+      descuentoImporte: null,
+      valoresEconomicosObservados: [
+        { ordenColumna: 4, valorObservado: precio, valorDecimal: precio },
+        { ordenColumna: 5, valorObservado: null, valorDecimal: null },
+      ],
+    },
+    resolucionCantidad: { estado: 'CONFIRMADA', cantidadSesConfirmada: cantidadSes },
+    actualizacionArticuloProveedor: {
+      actualizarCodigoProveedor: false,
+      packCompra,
+      usarPackCompra: true,
+      actualizarPackCompra: false,
+    },
+  })
+  let persistibles = {
+    schemaVersion: 'compras_documento_v2',
+    estructuraColumnasEconomicas,
+    lineas: [
+      crearLinea(4, '12407.21', '1.000', '12.000000', '12.000000'),
+      crearLinea(5, '19689.48', '0.006', '6.000000', '24.000000'),
+    ],
+  }
+  for (const numeroLinea of [4, 5]) {
+    persistibles = actualizarCampoExtraidoLinea({
+      datos: persistibles, numeroLinea, campo: 'descuentoImporte', valor: '0',
+    })
+  }
+
+  const recargados = structuredClone(persistibles)
+  const regla = {
+    PRECIO_COSTO: {
+      version: 1,
+      tipo: 'EXPRESION',
+      tokens: [
+        { tipo: 'COLUMNA', encabezado: 'P.UNIT', magnitudValor: 'UNITARIO_DOCUMENTAL' },
+        { tipo: 'OPERADOR', valor: '-' },
+        { tipo: 'COLUMNA', encabezado: 'BONIF.', magnitudValor: 'TOTAL_LINEA' },
+      ],
+    },
+  }
+  const resultados = recargados.lineas.map((linea) => evaluarEconomiaDocumentoCompras({
+    linea,
+    estructuraColumnasEconomicas,
+    reglasEconomicas: regla,
+    maestroArticulo: { es_combustible: false, imp_interno_monto: '0' },
+    semanticaCantidad: 'PACK',
+  }))
+
+  assert.equal(recargados.lineas[0].extraido.descuentoImporte, '0')
+  assert.equal(recargados.lineas[1].extraido.valoresEconomicosObservados[1].valorDecimal, '0')
+  assert.equal(resultados[0].resolucionEconomica.precioCosto.valorUnitarioDocumental, '12407.210000')
+  assert.equal(resultados[1].resolucionEconomica.precioCosto.valorUnitarioDocumental, '19689.480000')
+  assert.equal(resultados[0].resolucionEconomica.precioCosto.motivo, null)
+  assert.equal(resultados[1].resolucionEconomica.precioCosto.motivo, null)
+})
+
+const reglaPrecioLincoln = {
+  version: 1,
+  tipo: 'EXPRESION',
+  tokens: [
+    { tipo: 'COLUMNA', encabezado: 'P.Unit', magnitudValor: 'UNITARIO_DOCUMENTAL' },
+    { tipo: 'OPERADOR', valor: '-' },
+    { tipo: 'COLUMNA', encabezado: 'Bonif.', magnitudValor: 'TOTAL_LINEA' },
+  ],
+}
+
+test('Interpretación económica usa encabezadoObservado literal y construye Lincoln exacto', () => {
+  const datosEconomicos = {
+    estructuraColumnasEconomicas: [
+      { ordenColumna: 4, encabezadoObservado: 'P.Unit', semantica: 'PRECIO_UNITARIO_LISTA' },
+      { ordenColumna: 5, encabezadoObservado: 'Bonif.', semantica: 'DESCUENTO_IMPORTE' },
+      { ordenColumna: 6, encabezadoObservado: 'Imp.Int.', semantica: 'TRIBUTO_LINEA' },
+    ],
+    lineas: [],
+  }
+  assert.deepEqual(columnasEconomicasRevision(datosEconomicos), [
+    { ordenColumna: 4, encabezado: 'P.Unit' },
+    { ordenColumna: 5, encabezado: 'Bonif.' },
+    { ordenColumna: 6, encabezado: 'Imp.Int.' },
+  ])
+
+  const borrador = crearBorradorReglasEconomicas({
+    PRECIO_COSTO: reglaPrecioLincoln,
+    IMP_INTERNO: {
+      version: 1, tipo: 'COLUMNA', encabezado: 'Imp.Int.', magnitud: 'TOTAL_LINEA',
+    },
+  })
+  assert.deepEqual(construirReglasEconomicasTransitorias({
+    borrador,
+    destinosTributarios: ['IMP_INTERNO'],
+  }), {
+    PRECIO_COSTO: reglaPrecioLincoln,
+    IMP_INTERNO: {
+      version: 1, tipo: 'COLUMNA', encabezado: 'Imp.Int.', magnitud: 'TOTAL_LINEA',
+    },
+  })
+})
+
+test('UI funcional genera precio sin descuento, con importe y con porcentaje', () => {
+  const precio = { encabezado: 'PRECIO', magnitudValor: 'UNITARIO_SES' }
+  const base = {
+    reconocida: true,
+    precio,
+    descuento: { encabezado: '', magnitudValor: '' },
+  }
+  assert.deepEqual(construirReglaPrecioFuncional({
+    configuracion: { ...base, tipoDescuento: TIPOS_DESCUENTO_PRECIO.NO },
+  }), {
+    version: 1,
+    tipo: 'EXPRESION',
+    tokens: [{ tipo: 'COLUMNA', encabezado: 'PRECIO', magnitudValor: 'UNITARIO_SES' }],
+  })
+
+  assert.deepEqual(construirReglaPrecioFuncional({
+    configuracion: {
+      ...base,
+      tipoDescuento: TIPOS_DESCUENTO_PRECIO.IMPORTE,
+      descuento: { encabezado: 'BONIF.', magnitudValor: 'TOTAL_LINEA' },
+    },
+  }), {
+    version: 1,
+    tipo: 'EXPRESION',
+    tokens: [
+      { tipo: 'COLUMNA', encabezado: 'PRECIO', magnitudValor: 'UNITARIO_SES' },
+      { tipo: 'OPERADOR', valor: '-' },
+      { tipo: 'COLUMNA', encabezado: 'BONIF.', magnitudValor: 'TOTAL_LINEA' },
+    ],
+  })
+
+  assert.deepEqual(construirReglaPrecioFuncional({
+    configuracion: {
+      ...base,
+      tipoDescuento: TIPOS_DESCUENTO_PRECIO.PORCENTAJE,
+      descuento: { encabezado: 'DTO', magnitudValor: '' },
+    },
+  }), {
+    version: 1,
+    tipo: 'EXPRESION',
+    tokens: [
+      { tipo: 'COLUMNA', encabezado: 'PRECIO', magnitudValor: 'UNITARIO_SES' },
+      { tipo: 'OPERADOR', valor: '-' },
+      { tipo: 'COLUMNA', encabezado: 'PRECIO', magnitudValor: 'UNITARIO_SES' },
+      { tipo: 'OPERADOR', valor: '*' },
+      { tipo: 'COLUMNA_ESCALAR', encabezado: 'DTO' },
+      { tipo: 'OPERADOR', valor: '/' },
+      { tipo: 'CONSTANTE', valor: '100' },
+    ],
+  })
+})
+
+test('UI funcional reconstruye únicamente sus tres patrones inequívocos', () => {
+  const sinDescuento = construirReglaPrecioFuncional({
+    configuracion: {
+      reconocida: true,
+      tipoDescuento: TIPOS_DESCUENTO_PRECIO.NO,
+      precio: { encabezado: 'PRECIO', magnitudValor: 'UNITARIO_SES' },
+      descuento: { encabezado: '', magnitudValor: '' },
+    },
+  })
+  const importe = reglaPrecioLincoln
+  const porcentaje = construirReglaPrecioFuncional({
+    configuracion: {
+      reconocida: true,
+      tipoDescuento: TIPOS_DESCUENTO_PRECIO.PORCENTAJE,
+      precio: { encabezado: 'PRECIO', magnitudValor: 'UNITARIO_SES' },
+      descuento: { encabezado: 'DTO', magnitudValor: '' },
+    },
+  })
+
+  assert.equal(crearConfiguracionPrecioFuncional(sinDescuento).tipoDescuento, 'NO')
+  assert.deepEqual(crearConfiguracionPrecioFuncional(importe), {
+    reconocida: true,
+    tipoDescuento: 'IMPORTE',
+    precio: { tipo: 'COLUMNA', encabezado: 'P.Unit', magnitudValor: 'UNITARIO_DOCUMENTAL' },
+    descuento: { tipo: 'COLUMNA', encabezado: 'Bonif.', magnitudValor: 'TOTAL_LINEA' },
+  })
+  assert.deepEqual(crearConfiguracionPrecioFuncional(porcentaje).descuento, {
+    encabezado: 'DTO', magnitudValor: '',
+  })
+  assert.equal(crearConfiguracionPrecioFuncional(porcentaje).tipoDescuento, 'PORCENTAJE')
+})
+
+test('regla histórica no reconocida se conserva hasta una elección funcional explícita', () => {
+  const historica = {
+    version: 1,
+    tipo: 'EXPRESION',
+    tokens: [
+      { tipo: 'COLUMNA', encabezado: 'A', magnitudValor: 'TOTAL_LINEA' },
+      { tipo: 'OPERADOR', valor: '+' },
+      { tipo: 'COLUMNA', encabezado: 'B', magnitudValor: 'TOTAL_LINEA' },
+    ],
+  }
+  const configuracion = crearConfiguracionPrecioFuncional(historica)
+  assert.equal(configuracion.reconocida, false)
+  assert.deepEqual(construirReglaPrecioFuncional({
+    configuracion, reglaOriginal: historica,
+  }), historica)
+})
+
+test('Interpretación económica omite tributos incompletos y determina destinos de una mezcla', () => {
+  const borrador = crearBorradorReglasEconomicas({ PRECIO_COSTO: reglaPrecioLincoln })
+  borrador.IMP_INTERNO.encabezado = 'Imp.Int.'
+  assert.deepEqual(construirReglasEconomicasTransitorias({
+    borrador,
+    destinosTributarios: ['IMP_INTERNO', 'ICL', 'IDC'],
+  }), { PRECIO_COSTO: reglaPrecioLincoln })
+
+  const destinos = destinosTributariosRevision({
+    datos: {
+      lineas: [
+        { tipoLinea: 'ARTICULO', resolucionArticulo: { esCombustible: false } },
+        { tipoLinea: 'ARTICULO', resolucionArticulo: { esCombustible: true } },
+      ],
+    },
+    propuestasEconomicas: [],
+  })
+  assert.deepEqual(destinos, ['IMP_INTERNO', 'ICL', 'IDC'])
+})
+
+test('Interpretación económica abre casos sin precio o ambiguos y compacta reglas resueltas', () => {
+  const propuesta = { numeroLinea: 1, estado: 'PROPUESTA' }
+  assert.equal(interpretacionEconomicaResuelta({
+    reglasEconomicas: {}, propuestasEconomicas: [propuesta],
+  }), false)
+  assert.equal(interpretacionEconomicaResuelta({
+    reglasEconomicas: { PRECIO_COSTO: reglaPrecioLincoln },
+    propuestasEconomicas: [{ numeroLinea: 1, estado: 'AMBIGUA' }],
+  }), false)
+  assert.equal(interpretacionEconomicaResuelta({
+    reglasEconomicas: { PRECIO_COSTO: reglaPrecioLincoln },
+    propuestasEconomicas: [propuesta],
+  }), true)
+  assert.equal(
+    descripcionReglaPrecio(reglaPrecioLincoln),
+    'P.Unit (Por unidad de facturación) − Bonif. (Total de línea)',
+  )
+  assert.equal(descripcionReglaTributo('IMP_INTERNO', {
+    version: 1, tipo: 'COLUMNA', encabezado: 'Imp.Int.', magnitud: 'TOTAL_LINEA',
+  }), 'Impuesto interno: Imp.Int. · Total de línea')
+})
+
+test('UI económica ofrece exactamente las tres magnitudes con etiquetas fijas', async () => {
+  const fuente = await readFile(
+    new URL('../src/components/documentos/SESInterpretacionEconomica.jsx', import.meta.url),
+    'utf8',
+  )
+  const opciones = [...fuente.matchAll(
+    /<option value="(UNITARIO_DOCUMENTAL|UNITARIO_SES|TOTAL_LINEA)">([^<]+)<\/option>/g,
+  )]
+  assert.equal(opciones.length, 9)
+  for (let indice = 0; indice < opciones.length; indice += 3) {
+    assert.deepEqual(opciones.slice(indice, indice + 3).map((opcion) => opcion.slice(1)), [
+      ['UNITARIO_DOCUMENTAL', 'Por unidad de facturación'],
+      ['UNITARIO_SES', 'Por artículo'],
+      ['TOTAL_LINEA', 'Total de línea'],
+    ])
+  }
+  assert.doesNotMatch(fuente, />Unitario documental<\/option>/)
+  assert.match(fuente, /¿El artículo tiene descuento o bonificación\?/)
+  assert.match(fuente, /Sí, como importe/)
+  assert.match(fuente, /Sí, como porcentaje/)
+  assert.doesNotMatch(fuente, />Operador</)
+  assert.doesNotMatch(fuente, /Agregar operación/)
+})
+
+test('reload crea estado 6/6 resuelto con la regla documental recibida del backend', () => {
+  const propuestasEconomicas = Array.from({ length: 6 }, (_, indice) => ({
+    numeroLinea: indice + 1,
+    estado: 'PROPUESTA',
+  }))
+  const reglasEconomicas = { PRECIO_COSTO: reglaPrecioLincoln }
+  const estado = crearEstadoRevision({
+    datos,
+    sugerencias,
+    propuestasEconomicas,
+    reglasEconomicas,
+  })
+  assert.deepEqual(estado.propuestasEconomicas, propuestasEconomicas)
+  assert.deepEqual(estado.reglasEconomicas, reglasEconomicas)
+  assert.notStrictEqual(estado.propuestasEconomicas, propuestasEconomicas)
+  assert.notStrictEqual(estado.reglasEconomicas, reglasEconomicas)
+  assert.equal(interpretacionEconomicaResuelta({
+    reglasEconomicas: estado.reglasEconomicas,
+    propuestasEconomicas: estado.propuestasEconomicas,
+  }), true)
+  assert.deepEqual(
+    crearBorradorReglasEconomicas(estado.reglasEconomicas).PRECIO_COSTO,
+    reglaPrecioLincoln,
+  )
+})
+
+test('evaluación económica elevada genera confirmaciones exactas y reglas transitorias en payload', () => {
+  const estado = crearEstadoRevision({ datos: datosResueltos, sugerencias })
+  const destinoPrecio = {
+    estado: 'PROPUESTA', valorUnitarioDocumental: '100.000000',
+    valorUnitarioSesPropuesto: '50.000000', valorUnitarioSesConfirmado: null,
+    origen: 'REGLA_PROVEEDOR', motivo: null,
+  }
+  const destinoTributo = {
+    estado: 'PROPUESTA', valorDocumental: null, magnitudDocumental: null,
+    valorUnitarioSesPropuesto: '2.000000', valorUnitarioSesConfirmado: null,
+    origen: 'MAESTRO_ARTICULO', motivo: null,
+  }
+  const destinoAjuste = {
+    estado: 'PROPUESTA', netoDocumental: null, valorPropuesto: '0.000000',
+    valorConfirmado: null, origen: 'EVALUADOR', motivo: null,
+  }
+  const propuestasEconomicas = [1, 2].map((numeroLinea) => ({
+    numeroLinea,
+    estado: 'PROPUESTA',
+    motivo: null,
+    resolucionEconomica: {
+      precioCosto: structuredClone(destinoPrecio),
+      impInterno: structuredClone(destinoTributo),
+      ajustePrecisionNeto: structuredClone(destinoAjuste),
+    },
+  }))
+  const elevado = aplicarEvaluacionEconomicaRevision(estado, {
+    reglasEconomicasTransitorias: { PRECIO_COSTO: reglaPrecioLincoln },
+    propuestasEconomicas,
+  })
+  elevado.tipo.confirmado = true
+  elevado.proveedor.confirmado = true
+  for (const numeroLinea of [1, 2]) {
+    elevado.lineas[numeroLinea].seleccionado = {
+      articuloId: 100 + numeroLinea,
+      descripcion: `Artículo ${numeroLinea}`,
+    }
+    elevado.lineas[numeroLinea].confirmado = true
+    elevado.lineas[numeroLinea].origenSeleccion = 'BUSQUEDA_MANUAL'
+    elevado.lineas[numeroLinea].maestroArticuloProveedor.esCombustible = false
+  }
+  const payload = construirPayloadConfirmacion({
+    documento: { updatedAt: '2026-08-24T10:00:00.000Z' },
+    estado: elevado,
+    duplicado: crearEstadoDuplicado(DUPLICADO_ESTADOS.SIN_DUPLICADO),
+  })
+
+  assert.deepEqual(payload.reglasEconomicasTransitorias, { PRECIO_COSTO: reglaPrecioLincoln })
+  assert.equal(payload.articulosConfirmados.every(
+    (item) => item.resolucionEconomica.precioCosto.estado === 'CONFIRMADA'), true)
+  assert.equal(payload.articulosConfirmados[0]
+    .resolucionEconomica.precioCosto.valorUnitarioSesConfirmado, '50.000000')
+  assert.equal(payload.articulosConfirmados[0]
+    .resolucionEconomica.ajustePrecisionNeto.valorConfirmado, '0.000000')
+  assert.equal(propuestasEconomicas[0].resolucionEconomica.precioCosto.estado, 'PROPUESTA')
+  assert.equal(confirmarResolucionEconomicaPropuesta({ estado: 'AMBIGUA' }), null)
+})
+
+test('cambio exclusivo del pie no reemplaza resoluciones económicas ya confirmadas', () => {
+  const estado = crearEstadoRevision({
+    datos: structuredClone(datosResueltos),
+    sugerencias,
+    reglasEconomicas: { PRECIO_COSTO: reglaPrecioLincoln },
+    propuestasEconomicas: [1, 2].map((numeroLinea) => ({
+      numeroLinea,
+      estado: 'PROPUESTA',
+      resolucionEconomica: {
+        precioCosto: {
+          estado: 'PROPUESTA', motivo: null, origen: 'REGLA_PROVEEDOR',
+          valorUnitarioDocumental: '100.000000',
+          valorUnitarioSesPropuesto: '50.000000', valorUnitarioSesConfirmado: null,
+        },
+      },
+    })),
+  })
+  estado.tipo.confirmado = true
+  estado.proveedor.confirmado = true
+  for (const numeroLinea of [1, 2]) {
+    estado.datosDraft.lineas[numeroLinea - 1].resolucionEconomica = {
+      precioCosto: { estado: 'CONFIRMADA', valorUnitarioSesConfirmado: '49.000000' },
+    }
+    estado.lineas[numeroLinea].seleccionado = {
+      articuloId: 100 + numeroLinea,
+      descripcion: `Artículo ${numeroLinea}`,
+    }
+    estado.lineas[numeroLinea].confirmado = true
+    estado.lineas[numeroLinea].origenSeleccion = 'BUSQUEDA_MANUAL'
+  }
+  const payload = construirPayloadConfirmacion({
+    documento: { updatedAt: '2026-08-24T10:00:00.000Z' },
+    estado,
+    duplicado: crearEstadoDuplicado(DUPLICADO_ESTADOS.SIN_DUPLICADO),
+  })
+
+  assert.equal(payload.articulosConfirmados.every(
+    (confirmacion) => !Object.hasOwn(confirmacion, 'resolucionEconomica'),
+  ), true)
+  assert.equal(Object.hasOwn(payload, 'reglasEconomicasTransitorias'), false)
+})
+
+test('preview económico formatea Lincoln y traduce motivos ambiguos', () => {
+  assert.equal(importeEconomicoVisible('11311.030000'), '11.311,03')
+  assert.equal(importeEconomicoVisible('946.830000'), '946,83')
+  assert.equal(
+    mensajeAmbiguedadEconomica('DIVISION_POR_CERO'),
+    'La fórmula produce una división por cero.',
+  )
+  assert.equal(
+    mensajeAmbiguedadEconomica('VALOR_MAESTRO_NO_DISPONIBLE'),
+    'Falta información fiscal del artículo en SES.',
+  )
+})
+
+test('Review económico eleva reglas y propuestas sin aprenderlas ni calcular en React', async () => {
+  const fuente = await readFile(
+    new URL('../src/components/documentos/SESInterpretacionEconomica.jsx', import.meta.url),
+    'utf8',
+  )
+  assert.match(fuente, /Interpretación económica/)
+  assert.match(fuente, /Modificar interpretación/)
+  assert.match(fuente, /const propuestas = await onEvaluar\(reglas\)/)
+  assert.match(fuente, /onEvaluacionCompleta\?\.\(\{/)
+  assert.doesNotMatch(fuente, /Recordar/)
+  assert.doesNotMatch(fuente, /confirmarRevision/)
+  assert.doesNotMatch(fuente, /Decimal|parseFloat|\beval\s*\(/)
+  assert.doesNotMatch(fuente, /P\.Unit|Bonif\.|Imp\.Int\./)
 })
 
 const datosResueltos = {
@@ -789,6 +1489,17 @@ test('una nueva evaluación reemplaza propuestas pero nunca un override manual',
   assert.equal(manual.resolucionCantidad.origen, 'OPERADOR')
 })
 
+test('cambiar magnitudes invalida la resolución económica persistida', () => {
+  const estado = crearEstadoRevision({ datos: datosResueltos, sugerencias })
+  estado.datosDraft.lineas[0].resolucionEconomica = { precioCosto: { estado: 'CONFIRMADA' } }
+  const actualizado = aplicarEvaluacionEconomicaRevision(estado, {
+    reglasEconomicasTransitorias: { PRECIO_COSTO: reglaPrecioLincoln },
+    propuestasEconomicas: [{ numeroLinea: 1, estado: 'AMBIGUA', motivo: 'DIFERENCIA_DOCUMENTAL' }],
+  })
+  assert.equal('resolucionEconomica' in actualizado.datosDraft.lineas[0], false)
+  assert.deepEqual(actualizado.reglasEconomicasTransitorias.PRECIO_COSTO, reglaPrecioLincoln)
+})
+
 test('cambiar semántica invalida propuestas automáticas y conserva cantidades manuales', () => {
   const estado = crearEstadoRevision({ datos: datosResueltos, sugerencias })
   estado.lineas[1].resolucionCantidad = {
@@ -899,6 +1610,7 @@ test('conserva literalmente la relación maestra existente y la inexistente', ()
     packCompra: 24,
     packCantidad: 1,
     relacionExiste: true,
+    esCombustible: null,
     error: '',
   })
   assert.equal(inexistente.maestroArticuloProveedor.codigoProveedor, '')
@@ -1191,6 +1903,12 @@ test('construye payload exacto con mapping, fuzzy, manual y excluye conceptos', 
   revision.lineas[4] = editarCantidadSes(revision.lineas[4], '4')
   revision.lineas[4] = aceptarReemplazoMapping(revision.lineas[4])
   revision.lineas[4] = establecerActualizacionCodigoProveedor(revision.lineas[4], true)
+  revision.lineas[1].maestroArticuloProveedor = crearEstadoMaestroArticuloProveedor({
+    esCombustible: false,
+  })
+  revision.lineas[2].maestroArticuloProveedor = crearEstadoMaestroArticuloProveedor({
+    esCombustible: true,
+  })
   const documento = { updatedAt: '2026-08-24T10:00:00.000Z' }
   const payload = construirPayloadConfirmacion({
     documento,
@@ -1206,6 +1924,7 @@ test('construye payload exacto con mapping, fuzzy, manual y excluye conceptos', 
     {
       numeroLinea: 1,
       articuloId: 100,
+      esCombustible: false,
       origenSeleccion: 'MAPPING_EXISTENTE',
       reemplazoMappingAceptado: false,
       actualizacionArticuloProveedor: { actualizarCodigoProveedor: false },
@@ -1214,6 +1933,7 @@ test('construye payload exacto con mapping, fuzzy, manual y excluye conceptos', 
     {
       numeroLinea: 2,
       articuloId: 200,
+      esCombustible: true,
       origenSeleccion: 'FUZZY',
       reemplazoMappingAceptado: false,
       actualizacionArticuloProveedor: { actualizarCodigoProveedor: false },
@@ -1222,6 +1942,7 @@ test('construye payload exacto con mapping, fuzzy, manual y excluye conceptos', 
     {
       numeroLinea: 4,
       articuloId: 400,
+      esCombustible: null,
       origenSeleccion: 'BUSQUEDA_MANUAL',
       reemplazoMappingAceptado: true,
       actualizacionArticuloProveedor: { actualizarCodigoProveedor: true },
@@ -1319,20 +2040,109 @@ test('cambiar un artículo confirmado reabre alternativas sin perder estado inde
   assert.equal(cambiado.mappingAprendido, false)
   assert.equal(cambiado.mostrarAlternativas, true)
   assert.equal(cambiado.seleccionado.articuloId, 100)
+  assert.equal(cambiado.origenSeleccion, 'MAPPING_EXISTENTE')
   assert.equal(estado.lineas[2].mostrarAlternativas, false)
   assert.deepEqual(cambiado.maestroArticuloProveedor, crearEstadoMaestroArticuloProveedor())
   assert.deepEqual(cambiado.actualizacionArticuloProveedor, crearEstadoActualizacionArticuloProveedor())
   assert.equal(cambiado.resolucionCantidad, null)
 
-  const nuevaSeleccion = seleccionarAsociacion(cambiado, { articuloId: 300 })
+  const nuevaSeleccion = seleccionarAsociacion(cambiado, { articuloId: 300 }, 'FUZZY')
   assert.equal(confirmarAsociacion(nuevaSeleccion).confirmado, true)
   assert.equal(nuevaSeleccion.mappingAprendido, false)
+  assert.equal(nuevaSeleccion.origenSeleccion, 'FUZZY')
 
   const manual = editarCantidadSes(estado.lineas[1], '6')
   assert.deepEqual(
     seleccionarAsociacion(manual, { articuloId: 400 }).resolucionCantidad,
     manual.resolucionCantidad,
   )
+})
+
+test('reabrir sólo Lincoln 526 recarga maestro y transporta esCombustible false', () => {
+  const persistidos = {
+    ...datosResueltos,
+    lineas: datos.lineas.map((linea) => linea.tipoLinea === 'ARTICULO' ? {
+      ...linea,
+      resolucionArticulo: {
+        estado: 'RESUELTO',
+        articuloId: linea.numeroLinea === 1 ? 526 : 527,
+        codigoSes: linea.numeroLinea === 1 ? '526' : '527',
+        descripcionSes: `Artículo ${linea.numeroLinea}`,
+        esCombustible: null,
+        origenMatch: 'SELECCION_OPERADOR',
+      },
+    } : {
+      ...linea,
+      resolucionArticulo: {
+        estado: 'NO_APLICA', articuloId: null, codigoSes: null,
+        descripcionSes: null, esCombustible: null, origenMatch: null,
+      },
+    }),
+  }
+  const estado = crearEstadoRevision({ datos: persistidos, sugerencias })
+  assert.equal(estado.lineas[1].confirmado, true)
+  assert.equal(estado.lineas[2].confirmado, true)
+
+  estado.lineas[1] = cambiarArticuloLocal(estado.lineas[1])
+  assert.equal(estado.lineas[1].confirmado, false)
+  assert.equal(estado.lineas[1].seleccionado.articuloId, 526)
+  assert.equal(estado.lineas[1].origenSeleccion, 'BUSQUEDA_MANUAL')
+  assert.equal(estado.lineas[2].confirmado, true)
+  assert.equal(puedeConfirmarCambiosRevision({
+    revisionPersistida: true,
+    semanticaCantidadModificada: false,
+    cantidadSesModificada: false,
+    articuloModificado: true,
+  }), true)
+
+  estado.lineas[1] = completarCargaMaestroArticuloProveedor(
+    iniciarCargaMaestroArticuloProveedor(estado.lineas[1], 20, 526, 1),
+    {
+      proveedorId: 20,
+      articuloId: 526,
+      requestId: 1,
+      ficha: {
+        articulos_id: 526,
+        artic_proveed_id: '526',
+        pack_compra: 1,
+        pack_cantidad: 1,
+        relacion_existe: true,
+        es_combustible: false,
+      },
+    },
+  )
+  estado.lineas[1] = confirmarAsociacion(estado.lineas[1])
+  assert.equal(estado.lineas[1].origenSeleccion, 'BUSQUEDA_MANUAL')
+  estado.lineas[1].resolucionCantidad = structuredClone(persistidos.lineas[0].resolucionCantidad)
+  const payload = construirPayloadConfirmacion({
+    documento: { updatedAt: '2026-08-24T10:00:00.000Z' },
+    estado,
+    duplicado: crearEstadoDuplicado(DUPLICADO_ESTADOS.SIN_DUPLICADO),
+  })
+  assert.equal(payload.articulosConfirmados[0].articuloId, 526)
+  assert.equal(payload.articulosConfirmados[0].esCombustible, false)
+  assert.equal(payload.articulosConfirmados[1].articuloId, 527)
+})
+
+test('Review deja Cambiar fuera del fieldset persistido y limpia el lector antes de reabrir', async () => {
+  const fuente = await readFile(
+    new URL('../src/components/documentos/RevisionDocumentoComprasPage.jsx', import.meta.url),
+    'utf8',
+  )
+  const inicioArticulos = fuente.indexOf('title="Artículos y conceptos"')
+  const botonPersistido = fuente.indexOf(
+    '{revisionPersistida && estadoLinea.confirmado && !esConcepto && (',
+    inicioArticulos,
+  )
+  const fieldsetPersistido = fuente.indexOf(
+    'disabled={revisionPersistida && lineaArticuloEnEdicion !== linea.numeroLinea}',
+    inicioArticulos,
+  )
+  assert.ok(botonPersistido > inicioArticulos)
+  assert.ok(botonPersistido < fieldsetPersistido)
+  assert.match(fuente, /const reabrirArticulo = \(numeroLinea\) => \{\s*lectorMaestroRef\.current\.limpiar\(\)\s*cambiarEstadoLinea\(numeroLinea, cambiarArticuloLocal\)\s*setLineaArticuloEnEdicion\(numeroLinea\)/)
+  assert.match(fuente, /articuloModificado: lineaArticuloEnEdicion != null/)
+  assert.match(fuente, /setDirty\(false\)\s*setRevisionPersistida\(true\)\s*setLineaArticuloEnEdicion\(null\)/)
 })
 
 test('cada línea repetida mantiene estado independiente y los conceptos no exigen matching', () => {
@@ -1479,4 +2289,124 @@ test('los totales visibles excluyen clasificaciones tributarias SES', () => {
     ['iva', 'IVA'],
     ['total', 'Total'],
   ])
+})
+
+const datosPieLincoln = () => ({
+  schemaVersion: 'compras_documento_v2',
+  ivaExtraido: [{ alicuota: '21.00', baseImponible: '143724.53', importe: '30182.15' }],
+  tributosGlobalesExtraidos: [
+    { codigoObservado: 'IMP INTERNOS', descripcionObservada: 'Impuestos internos',
+      baseImponible: null, alicuota: null, importe: '10987.67' },
+    { codigoObservado: 'PER.ING.BRU.BSAS', descripcionObservada: null,
+      baseImponible: null, alicuota: null, importe: '0.00' },
+    { codigoObservado: 'PER. 5329', descripcionObservada: null,
+      baseImponible: null, alicuota: null, importe: '4311.74' },
+  ],
+  totalesExtraidos: {
+    netoGravado: '143724.53', netoNoGravado: null, exento: null,
+    iva: '30182.15',
+    tributosTotalesExtraidos: [{
+      codigoObservado: 'IMP INTERNOS', descripcionObservada: 'Impuestos internos', importe: '10987.6700',
+    }],
+    total: '189206.09',
+  },
+  lineas: [{
+    numeroLinea: 1,
+    tipoLinea: 'ARTICULO',
+    extraido: { tributosExtraidos: [{ codigoObservado: 'IMP INT', importe: '946.83' }] },
+  }],
+})
+
+test('normaliza el pie Lincoln sin duplicar IVA ni impuesto interno y conserva importe cero', () => {
+  const conceptos = construirConceptosPieFactura(datosPieLincoln())
+  assert.deepEqual(conceptos.map((concepto) => [concepto.etiqueta, concepto.importe]), [
+    ['Neto gravado', '143724.53'],
+    ['IVA', '30182.15'],
+    ['Total comprobante', '189206.09'],
+    ['IMP INTERNOS', '10987.67'],
+    ['PER.ING.BRU.BSAS', '0.00'],
+    ['PER. 5329', '4311.74'],
+  ])
+  assert.deepEqual(conceptos.slice(0, 3).map((concepto) => concepto.semanticaOcr), [
+    'NETO_GRAVADO', 'IVA_TOTAL', 'TOTAL_COMPROBANTE',
+  ])
+  assert.equal(conceptos.find((concepto) => concepto.etiqueta === 'PER. 5329').resolucion, null)
+  assert.equal(conceptos.filter((concepto) => concepto.etiqueta === 'IMP INTERNOS').length, 1)
+  assert.deepEqual(datosPieLincoln().lineas[0].extraido.tributosExtraidos, [
+    { codigoObservado: 'IMP INT', importe: '946.83' },
+  ])
+})
+
+test('la resolución del pie conserva enums e ID SES, invalida conciliación y se restaura', () => {
+  const inicial = {
+    datosDraft: datosPieLincoln(),
+    conciliacionEconomica: { estado: 'CONCILIADA' },
+  }
+  const neto = construirConceptosPieFactura(inicial.datosDraft)[0]
+  const estructural = {
+    claveConcepto: neto.claveConcepto,
+    tipoResolucion: 'ESTRUCTURAL',
+    conceptoEstructural: 'NETO_GRAVADO',
+    tributoSesId: null,
+  }
+  const conNeto = cambiarResolucionConceptoPieFactura(
+    inicial,
+    neto.claveConcepto,
+    estructural,
+  )
+  assert.deepEqual(conNeto.datosDraft.resolucionesPieFactura, [estructural])
+  assert.equal(conNeto.conciliacionEconomica, null)
+
+  const percepcion = construirConceptosPieFactura(conNeto.datosDraft)
+    .find((concepto) => concepto.etiqueta === 'PER. 5329')
+  const tributo = {
+    claveConcepto: percepcion.claveConcepto,
+    tipoResolucion: 'TRIBUTO_SES',
+    conceptoEstructural: null,
+    tributoSesId: 5,
+    tributosRolesID: 2,
+  }
+  const resuelto = cambiarResolucionConceptoPieFactura(
+    conNeto,
+    percepcion.claveConcepto,
+    tributo,
+  )
+  assert.equal(
+    construirConceptosPieFactura(resuelto.datosDraft)
+      .find((concepto) => concepto.claveConcepto === percepcion.claveConcepto)
+      .resolucion.tributoSesId,
+    5,
+  )
+  assert.equal(
+    construirConceptosPieFactura(resuelto.datosDraft)
+      .find((concepto) => concepto.claveConcepto === percepcion.claveConcepto)
+      .resolucion.tributosRolesID,
+    2,
+  )
+  assert.equal(puedeConfirmarCambiosRevision({
+    revisionPersistida: true,
+    pieFacturaModificado: true,
+  }), true)
+})
+
+test('Review conecta interpretación del pie al catálogo real y al guardado existente', async () => {
+  const [pagina, componente] = await Promise.all([
+    readFile(new URL('../src/components/documentos/RevisionDocumentoComprasPage.jsx', import.meta.url), 'utf8'),
+    readFile(new URL('../src/components/documentos/SESInterpretacionPieFactura.jsx', import.meta.url), 'utf8'),
+  ])
+  assert.match(pagina, /obtenerTributos\(\)/)
+  assert.match(pagina, /obtenerTributosRoles\(\)/)
+  assert.match(pagina, /setPieFacturaModificado\(true\)/)
+  assert.match(pagina, /cambiarResolucionConceptoPieFactura/)
+  assert.match(pagina, /pieFacturaModificado,/)
+  assert.match(pagina, /catalogosTributariosListos/)
+  assert.match(pagina, /catalogosTributariosListos = estado != null/)
+  assert.match(pagina, /catalogoRolesTributarios\.estado === 'CARGADO'/)
+  assert.match(componente, /¿Qué representa este valor\?/)
+  assert.match(componente, /value="TRIBUTO_SES"/)
+  assert.match(componente, /tributo\.tributosSubTablaID/)
+  assert.match(componente, /Rol tributario/)
+  assert.match(componente, /rol\.tributosRolesID/)
+  assert.match(componente, /tributosRolesID:\s*null/)
+  assert.doesNotMatch(componente, /PER\.\s*5329|Lincoln|tributoSesId:\s*[1-9]/)
 })

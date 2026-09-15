@@ -2,7 +2,11 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { suscribirSesionInvalida } from '../src/services/apiClient.js'
-import { obtenerTributos, TributosServiceError } from '../src/services/tributosService.js'
+import {
+  obtenerTributos,
+  obtenerTributosRoles,
+  TributosServiceError,
+} from '../src/services/tributosService.js'
 
 const TRIBUTO = {
   tributosSubTablaID: 5,
@@ -78,4 +82,31 @@ test('un 401 conserva la invalidación de sesión centralizada en apiClient', as
   } finally {
     desuscribir()
   }
+})
+
+test('obtiene roles tributarios mediante apiClient sin reinterpretar IDs ni nombres', async () => {
+  const roles = [
+    { tributosRolesID: 1, nombre: 'Impuesto' },
+    { tributosRolesID: 2, nombre: 'Percepcion' },
+    { tributosRolesID: 3, nombre: 'Retencion' },
+  ]
+  await conFetch(async (url, options) => {
+    assert.equal(url, 'http://localhost:3000/api/tributos-roles')
+    assert.equal(options.credentials, 'include')
+    return respuestaJson({ ok: true, data: roles })
+  }, async () => {
+    assert.deepEqual(await obtenerTributosRoles(), roles)
+  })
+})
+
+test('rechaza un catálogo de roles tributarios inválido', async () => {
+  await conFetch(async () => respuestaJson({
+    ok: true,
+    data: [{ tributosRolesID: 0, nombre: 'Impuesto' }],
+  }), async () => {
+    await assert.rejects(obtenerTributosRoles(), (error) => (
+      error instanceof TributosServiceError
+      && error.message === 'El servidor devolvió un catálogo de roles tributarios inválido'
+    ))
+  })
 })

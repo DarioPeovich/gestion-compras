@@ -1,4 +1,9 @@
 import { calcularAjustePrecisionNeto } from '../utils/decimalDocumentos.js'
+import { prepararPeriodoFiscal } from '../utils/periodoFiscal.js'
+import {
+  construirConceptosPieFactura,
+  importeMaterialPie,
+} from './conceptosPieFactura.js'
 
 const SCHEMA_VERSIONS_SOPORTADAS = new Set([
   'compras_documento_v1',
@@ -6,6 +11,9 @@ const SCHEMA_VERSIONS_SOPORTADAS = new Set([
 ])
 const MONEDA_SOPORTADA = 'ARS'
 const TOLERANCIA_ALICUOTA = 0.0001
+const TRIBUTO_SES_IMP_INTERNO = 4
+const TRIBUTO_SES_ICL = 8
+const TRIBUTO_SES_IDC = 9
 
 export class AdaptadorDocumentoComprobanteError extends Error {
   constructor(codigo, message, detalle = {}) {
@@ -45,6 +53,32 @@ const cantidadSesConfirmada = (linea) => {
   // Frontera de transporte del formulario actual; no calcula ni infiere cantidad.
   return Number(cantidad)
 }
+
+const destinoEconomicoConfirmado = (linea, campo, valorConfirmado) => {
+  const destino = linea.resolucionEconomica?.[campo]
+  const valor = destino?.[valorConfirmado]
+  if (destino?.estado !== 'CONFIRMADA' || typeof valor !== 'string') {
+    error(
+      'RESOLUCION_ECONOMICA_NO_CONFIRMADA',
+      `La línea ${linea.numeroLinea} requiere ${campo} confirmado en Review`,
+      { numeroLinea: linea.numeroLinea, campo },
+    )
+  }
+  return valor
+}
+
+const economiaArticuloV2 = (linea) => ({
+  precio: numeroDecimal(
+    destinoEconomicoConfirmado(linea, 'precioCosto', 'valorUnitarioSesConfirmado'),
+    `lineas[${linea.numeroLinea}].resolucionEconomica.precioCosto.valorUnitarioSesConfirmado`,
+    { minimo: 0 },
+  ),
+  ajustePrecisionNeto: destinoEconomicoConfirmado(
+    linea,
+    'ajustePrecisionNeto',
+    'valorConfirmado',
+  ),
+})
 
 const redondear3 = (valor) => Math.round(valor * 1000) / 1000
 
@@ -123,6 +157,28 @@ const resolverIva = (linea, ficha, tiposIva) => {
   }
 }
 
+const crearIvaFiscalV2 = ({ datos, tiposIva }) => (datos.ivaExtraido ?? []).map((fila, indice) => {
+  const alicuota = numeroDecimal(fila.alicuota, `ivaExtraido[${indice}].alicuota`, { minimo: 0 })
+  const coincidencias = tiposIva.filter(
+    (tipo) => Math.abs(Number(tipo.alicuota) - alicuota) <= TOLERANCIA_ALICUOTA,
+  )
+  if (coincidencias.length !== 1) {
+    error('IVA_NO_RESOLUBLE', 'El IVA documental no tiene una coincidencia SES única', { indice, alicuota })
+  }
+  return {
+    _uid: `iva-documental-${indice}`,
+    iva_tipo_id: String(coincidencias[0].ivaTiposID),
+    alicuota: Number(coincidencias[0].alicuota),
+    base_imponible: numeroDecimal(
+      fila.baseImponible ?? datos.totalesExtraidos?.netoGravado,
+      `ivaExtraido[${indice}].baseImponible`,
+      { minimo: 0 },
+    ),
+    importe_iva: numeroDecimal(fila.importe, `ivaExtraido[${indice}].importe`, { minimo: 0 }),
+    _importeEditado: true,
+  }
+})
+
 const normalizarTexto = (valor) => String(valor ?? '')
   .normalize('NFD')
   .replace(/[\u0300-\u036f]/g, '')
@@ -162,6 +218,119 @@ const resolverPercepcionesGlobales = (datos) => {
     iibb: detalladas.IIBB || totales.IIBB,
     munic: detalladas.MUNICIPAL || totales.MUNICIPAL,
   }
+}
+
+const resolverPieFacturaV2 = ({ datos, items, tributos, tributosRoles }) => {
+  const catalogoPorId = new Map()
+  for (const tributo of Array.isArray(tributos) ? tributos : []) {
+    const id = tributo?.tributosSubTablaID
+    if (!Number.isSafeInteger(id) || id <= 0 || catalogoPorId.has(id)) {
+      error('CATALOGO_TRIBUTOS_INVALIDO', 'El catálogo SES de tributos no tiene identidades únicas')
+    }
+    catalogoPorId.set(id, tributo)
+  }
+  const rolesPorId = new Map()
+  for (const rol of Array.isArray(tributosRoles) ? tributosRoles : []) {
+    const id = rol?.tributosRolesID
+    if (!Number.isSafeInteger(id) || id <= 0 || typeof rol?.nombre !== 'string'
+      || !rol.nombre.trim() || rolesPorId.has(id)) {
+      error('CATALOGO_ROLES_TRIBUTARIOS_INVALIDO', 'El catálogo SES de roles tributarios no tiene identidades únicas')
+    }
+    rolesPorId.set(id, rol)
+  }
+
+  const tributosRepresentadosEnLineas = new Set()
+  if (items.some((item) => item.es_combustible !== true && Number(item.importe_imp_interno) > 0)) {
+    tributosRepresentadosEnLineas.add(TRIBUTO_SES_IMP_INTERNO)
+  }
+  if (items.some((item) => item.es_combustible === true && Number(item.importe_icl) > 0)) {
+    tributosRepresentadosEnLineas.add(TRIBUTO_SES_ICL)
+  }
+  if (items.some((item) => item.es_combustible === true && Number(item.importe_idc) > 0)) {
+    tributosRepresentadosEnLineas.add(TRIBUTO_SES_IDC)
+  }
+
+  const conceptosEstructurales = []
+  const tributosResueltos = []
+  const tributosAdicionales = []
+  for (const concepto of construirConceptosPieFactura(datos)) {
+    const partesImporte = /^-?(\d+)(?:\.(\d+))?$/.exec(concepto.importe.trim())
+    const enteros = partesImporte?.[1].replace(/^0+/, '').length || 1
+    const decimales = (partesImporte?.[2] ?? '').replace(/0+$/, '').length
+    if (!partesImporte || enteros > 8 || decimales > 6) {
+      error('PIE_FACTURA_NO_REPRESENTABLE', 'Un importe del pie no es representable como Decimal(14,6)', {
+        claveConcepto: concepto.claveConcepto,
+      })
+    }
+    const resolucion = concepto.resolucion
+    if (resolucion == null) {
+      if (importeMaterialPie(concepto.importe)) {
+        error('PIE_FACTURA_NO_RESUELTO', 'Un concepto material del pie no está resuelto', {
+          claveConcepto: concepto.claveConcepto,
+        })
+      }
+      continue
+    }
+    if (resolucion.tipoResolucion === 'ESTRUCTURAL') {
+      conceptosEstructurales.push({
+        claveConcepto: concepto.claveConcepto,
+        conceptoEstructural: resolucion.conceptoEstructural,
+        importe: concepto.importe,
+        origenDocumental: concepto.origenDocumental,
+      })
+      continue
+    }
+    const tributoSesId = resolucion.tributoSesId
+    const tributosRolesID = resolucion.tributosRolesID
+    if (!importeMaterialPie(concepto.importe)
+      && (!Number.isSafeInteger(tributoSesId) || !Number.isSafeInteger(tributosRolesID))) {
+      continue
+    }
+    if (!Number.isSafeInteger(tributoSesId) || tributoSesId <= 0) {
+      error('TRIBUTO_SES_NO_REPRESENTABLE', 'Una resolución tributaria no contiene un ID SES válido', {
+        claveConcepto: concepto.claveConcepto,
+      })
+    }
+    const catalogo = catalogoPorId.get(tributoSesId)
+    if (!catalogo) {
+      error('TRIBUTO_SES_NO_REPRESENTABLE', 'El tributo resuelto no existe en el catálogo SES vigente', {
+        claveConcepto: concepto.claveConcepto,
+        tributoSesId,
+      })
+    }
+    if (!Number.isSafeInteger(tributosRolesID) || tributosRolesID <= 0) {
+      error('ROL_TRIBUTARIO_NO_REPRESENTABLE', 'Una resolución tributaria no contiene un rol SES válido', {
+        claveConcepto: concepto.claveConcepto,
+      })
+    }
+    const rol = rolesPorId.get(tributosRolesID)
+    if (!rol) {
+      error('ROL_TRIBUTARIO_NO_REPRESENTABLE', 'El rol tributario resuelto no existe en el catálogo SES vigente', {
+        claveConcepto: concepto.claveConcepto,
+        tributosRolesID,
+      })
+    }
+    const tributo = {
+      claveConcepto: concepto.claveConcepto,
+      tributoSesId,
+      tributosSubTablaID: catalogo.tributosSubTablaID,
+      tributosRolesID,
+      rolNombre: rol.nombre,
+      importe: concepto.importe,
+      codigoObservado: concepto.codigoObservado,
+      descripcionObservada: concepto.descripcionObservada,
+      tributosTablaID: catalogo.tributosTablaID,
+      tributoNombre: catalogo.tributoNombre,
+      tributoNombreAbrev: catalogo.tributoNombreAbrev,
+      tributoAfipId: catalogo.tributoAfipId,
+      tributoTablaDescripcion: catalogo.tributoTablaDescripcion,
+      representadoEnLineas: tributosRepresentadosEnLineas.has(tributoSesId),
+    }
+    tributosResueltos.push(tributo)
+    if (!tributo.representadoEnLineas) tributosAdicionales.push(tributo)
+  }
+
+  return { conceptosEstructurales, tributosResueltos, tributosAdicionales }
 }
 
 const tributosUnitarios = ({ linea, cantidad, esCombustible, advertencias }) => {
@@ -233,6 +402,9 @@ export const validarDocumentoResueltoParaPrecarga = (datos) => {
       || !Number.isInteger(linea.resolucionArticulo.articuloId)
       || linea.resolucionArticulo.articuloId <= 0
     )) error('DOCUMENTO_NO_RESUELTO', 'Una línea de artículo no está resuelta', { numeroLinea: linea.numeroLinea })
+    if (datos.schemaVersion === 'compras_documento_v2' && linea.tipoLinea === 'ARTICULO') {
+      economiaArticuloV2(linea)
+    }
     if (linea.tipoLinea === 'CONCEPTO' && linea.resolucionArticulo?.estado !== 'NO_APLICA') {
       error('DOCUMENTO_NO_RESUELTO', 'Una línea concepto no está marcada como NO_APLICA', { numeroLinea: linea.numeroLinea })
     }
@@ -273,26 +445,20 @@ export const cargarContextoSesDocumento = async ({
   return { proveedor, articulosPorId }
 }
 
-const periodosDisponibles = (ahora) => Array.from({ length: 3 }, (_, indice) => {
-  const fecha = new Date(ahora.getFullYear(), ahora.getMonth() - indice, 1)
-  return `${String(fecha.getMonth() + 1).padStart(2, '0')}/${fecha.getFullYear()}`
-})
-
 const resolverPeriodo = (datos, ahora, advertencias) => {
-  const disponibles = periodosDisponibles(ahora)
-  const informado = datos.encabezado.periodoFiscal
-  if (informado && disponibles.includes(informado)) return informado
-  if (!informado && datos.encabezado.fechaEmision) {
-    const [anio, mes] = datos.encabezado.fechaEmision.split('-')
-    const derivado = `${mes}/${anio}`
-    if (disponibles.includes(derivado)) return derivado
-  }
-  advertencias.push({
-    codigo: 'PERIODO_FISCAL_REQUIERE_OPERADOR',
-    mensaje: 'El período fiscal documental no está entre las opciones vigentes.',
-    valorDocumental: informado,
+  const resolucion = prepararPeriodoFiscal({
+    periodoFiscal: datos.encabezado.periodoFiscal,
+    fechaEmision: datos.encabezado.fechaEmision,
+    ahora,
   })
-  return ''
+  if (resolucion.requiereOperador) {
+    advertencias.push({
+      codigo: 'PERIODO_FISCAL_REQUIERE_OPERADOR',
+      mensaje: 'El período fiscal documental no está entre las opciones vigentes.',
+      valorDocumental: datos.encabezado.periodoFiscal,
+    })
+  }
+  return resolucion.seleccionado
 }
 
 const resolverCodigoArticulo = (ficha) => ficha.cod_ses ?? ficha.codigo_ses
@@ -306,6 +472,8 @@ export const crearPrecargaComprobanteDesdeDocumento = ({
   tiposIva,
   proveedor,
   articulosPorId,
+  tributos = [],
+  tributosRoles = [],
   generarUid = (linea) => `documento-${documento.id}-linea-${linea.numeroLinea}`,
   ahora = new Date(),
 }) => {
@@ -326,19 +494,23 @@ export const crearPrecargaComprobanteDesdeDocumento = ({
     const cantidad = linea.tipoLinea === 'ARTICULO'
       ? cantidadSesConfirmada(linea)
       : numeroDecimal(linea.extraido.cantidad, `lineas[${linea.numeroLinea}].cantidad`, { minimo: Number.MIN_VALUE })
-    const precio = numeroDecimal(
+    const economiaV2 = datos.schemaVersion === 'compras_documento_v2'
+      && linea.tipoLinea === 'ARTICULO'
+      ? economiaArticuloV2(linea)
+      : null
+    const precio = economiaV2?.precio ?? numeroDecimal(
       linea.extraido.precioUnitarioFinal,
       `lineas[${linea.numeroLinea}].precioUnitarioFinal`,
       { minimo: 0 },
     )
-    const ajustePrecisionNeto = linea.extraido.netoLinea === null
-      || linea.extraido.netoLinea === undefined
-      ? '0.000000'
-      : calcularAjustePrecisionNeto({
-        cantidad: linea.extraido.cantidad,
-        precioCosto: linea.extraido.precioUnitarioFinal,
-        netoLinea: linea.extraido.netoLinea,
-      })
+    const ajustePrecisionNeto = economiaV2?.ajustePrecisionNeto
+      ?? (linea.extraido.netoLinea === null || linea.extraido.netoLinea === undefined
+        ? '0.000000'
+        : calcularAjustePrecisionNeto({
+            cantidad: linea.extraido.cantidad,
+            precioCosto: linea.extraido.precioUnitarioFinal,
+            netoLinea: linea.extraido.netoLinea,
+          }))
     const ficha = linea.tipoLinea === 'ARTICULO'
       ? articulosPorId?.[linea.resolucionArticulo.articuloId]
       : null
@@ -356,9 +528,37 @@ export const crearPrecargaComprobanteDesdeDocumento = ({
       })
     }
 
-    const esCombustible = linea.tipoLinea === 'ARTICULO' && ficha.es_combustible === true
+    const esCombustible = linea.tipoLinea === 'ARTICULO' && (
+      datos.schemaVersion === 'compras_documento_v2'
+        ? linea.resolucionArticulo.esCombustible === true
+        : ficha.es_combustible === true
+    )
     const iva = resolverIva(linea, ficha, tiposIva)
-    const tributos = tributosUnitarios({ linea, cantidad, esCombustible, advertencias })
+    const tributos = economiaV2 == null
+      ? tributosUnitarios({ linea, cantidad, esCombustible, advertencias })
+      : esCombustible
+        ? {
+            icl_unit: numeroDecimal(
+              destinoEconomicoConfirmado(linea, 'icl', 'valorUnitarioSesConfirmado'),
+              `lineas[${linea.numeroLinea}].resolucionEconomica.icl.valorUnitarioSesConfirmado`,
+              { minimo: 0 },
+            ),
+            idc_unit: numeroDecimal(
+              destinoEconomicoConfirmado(linea, 'idc', 'valorUnitarioSesConfirmado'),
+              `lineas[${linea.numeroLinea}].resolucionEconomica.idc.valorUnitarioSesConfirmado`,
+              { minimo: 0 },
+            ),
+            imp_interno_monto: 0,
+          }
+        : {
+            icl_unit: 0,
+            idc_unit: 0,
+            imp_interno_monto: numeroDecimal(
+              destinoEconomicoConfirmado(linea, 'impInterno', 'valorUnitarioSesConfirmado'),
+              `lineas[${linea.numeroLinea}].resolucionEconomica.impInterno.valorUnitarioSesConfirmado`,
+              { minimo: 0 },
+            ),
+          }
     const uid = String(generarUid(linea))
     if (!uid || uids.has(uid)) error('UID_LINEA_INVALIDO', 'El generador produjo un _uid vacío o repetido')
     uids.add(uid)
@@ -403,16 +603,46 @@ export const crearPrecargaComprobanteDesdeDocumento = ({
   })
 
   const totales = datos.totalesExtraidos
-  const totalManual = numeroDecimal(totales.total, 'totalesExtraidos.total', { minimo: 0 })
-  const pieOtros = resolverPercepcionesGlobales(datos)
-  for (const [campo, codigo] of [['netoNoGravado', 'NETO_NO_GRAVADO_NO_REPRESENTADO'], ['exento', 'EXENTO_NO_REPRESENTADO']]) {
+  const pieFactura = datos.schemaVersion === 'compras_documento_v2'
+    ? resolverPieFacturaV2({ datos, items, tributos, tributosRoles })
+    : null
+  const ivaFiscal = datos.schemaVersion === 'compras_documento_v2'
+    ? crearIvaFiscalV2({ datos, tiposIva })
+    : []
+  const totalTributoFiscal = (tributoSesId) => pieFactura?.tributosResueltos
+    .filter((tributo) => tributo.tributoSesId === tributoSesId)
+    .reduce((total, tributo) => total + Number(tributo.importe), 0) ?? 0
+  const tieneTributoFiscal = (tributoSesId) => pieFactura?.tributosResueltos
+    .some((tributo) => tributo.tributoSesId === tributoSesId) === true
+  const totalEstructural = pieFactura?.conceptosEstructurales.find(
+    (concepto) => concepto.conceptoEstructural === 'TOTAL_COMPROBANTE',
+  )?.importe
+  const totalManual = numeroDecimal(
+    totalEstructural ?? totales.total,
+    'totalesExtraidos.total',
+    { minimo: 0 },
+  )
+  const pieOtros = datos.schemaVersion === 'compras_documento_v2'
+    ? {
+        icl: totalTributoFiscal(TRIBUTO_SES_ICL),
+        idc: totalTributoFiscal(TRIBUTO_SES_IDC),
+        imp_interno: totalTributoFiscal(TRIBUTO_SES_IMP_INTERNO),
+        iibb: 0,
+        munic: 0,
+      }
+    : resolverPercepcionesGlobales(datos)
+  if (datos.schemaVersion !== 'compras_documento_v2') for (const [campo, codigo] of [
+    ['netoNoGravado', 'NETO_NO_GRAVADO_NO_REPRESENTADO'],
+    ['exento', 'EXENTO_NO_REPRESENTADO'],
+  ]) {
     if (totales[campo] != null && Number(totales[campo]) !== 0) advertencias.push({
       codigo,
       mensaje: `${campo} no tiene un estado específico en el formulario actual.`,
       valorDocumental: totales[campo],
     })
   }
-  if (datos.tributosGlobalesExtraidos.length || totales.tributosTotalesExtraidos.length) {
+  if (datos.schemaVersion !== 'compras_documento_v2'
+    && (datos.tributosGlobalesExtraidos.length || totales.tributosTotalesExtraidos.length)) {
     advertencias.push({
       codigo: 'TRIBUTOS_GLOBALES_NO_DISTRIBUIDOS',
       mensaje: 'Los tributos globales se conservan para conciliación y no se distribuyen entre líneas.',
@@ -436,7 +666,16 @@ export const crearPrecargaComprobanteDesdeDocumento = ({
       periodoFiscal: resolverPeriodo(datos, ahora, advertencias),
       modoIngreso: 'detallado',
       items,
+      ivaFilas: ivaFiscal,
       pieOtros,
+      pieFiscalOrigen: {
+        iva: ivaFiscal.length > 0,
+        icl: tieneTributoFiscal(TRIBUTO_SES_ICL),
+        idc: tieneTributoFiscal(TRIBUTO_SES_IDC),
+        imp_interno: tieneTributoFiscal(TRIBUTO_SES_IMP_INTERNO),
+      },
+      tributosAdicionales: pieFactura?.tributosAdicionales ?? [],
+      referenciasEstructurales: pieFactura?.conceptosEstructurales ?? [],
       totalManual,
       motivo: datos.encabezado.motivo ?? '',
       actualizarStock: false,
@@ -448,6 +687,9 @@ export const crearPrecargaComprobanteDesdeDocumento = ({
       totales: structuredClone(totales),
       ivaExtraido: structuredClone(datos.ivaExtraido),
       tributosGlobalesExtraidos: structuredClone(datos.tributosGlobalesExtraidos),
+      schemaVersion: datos.schemaVersion,
+      resolucionesPieFactura: structuredClone(datos.resolucionesPieFactura ?? []),
+      tributosPieResueltos: structuredClone(pieFactura?.tributosResueltos ?? []),
       unidadesPorLinea: Object.fromEntries(datos.lineas.map((linea) => [
         linea.numeroLinea,
         linea.extraido.unidad,

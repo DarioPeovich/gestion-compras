@@ -16,7 +16,9 @@ export default function SESProveedorSection({
   errores,
   ErrMsg,
 }) {
-  const [texto, setTexto] = useState("");
+  const [texto, setTexto] = useState(
+    proveedorSeleccionado?.razon_social ?? ""
+  );
   const [resultados, setResultados] = useState([]);
   const [buscando, setBuscando] = useState(false);
   const [sincronizando, setSincronizando] = useState(false);

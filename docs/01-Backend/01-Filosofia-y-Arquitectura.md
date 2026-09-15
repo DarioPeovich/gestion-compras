@@ -153,13 +153,15 @@ razón es válido persistir los tres valores: el primero representa el total
 y los otros dos su desglose analítico.
 
 Al calcular el total económico de un comprobante, el impuesto debe
-computarse una sola vez. La regla es:
+computarse una sola vez. La regla vigente distingue la composición:
 
 ``` text
-Si icl + idc > 0:
-    impuesto interno computable = icl + idc
-En caso contrario:
-    impuesto interno computable = imp_interno
+Combustible puro:
+    imp_interno = icl + idc
+No combustible:
+    icl = 0, idc = 0 e imp_interno es independiente
+Comprobante mixto:
+    imp_interno = icl + idc + componente no combustible
 ```
 
 Nunca debe calcularse `icl + idc + imp_interno`, porque en combustibles
@@ -180,6 +182,10 @@ Registros sin desglose:
     icl = 0
     idc = 0
     imp_interno contiene el total no subdividido
+
+Pie fiscal mixto:
+    imp_interno >= icl + idc
+    la diferencia es el componente no combustible
 ```
 
 Esta regla debe respetarse en el cálculo del total del comprobante, la

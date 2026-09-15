@@ -77,6 +77,92 @@ test('cancelar el formulario sigue usando onCancelar sin involucrar onRegistrado
   assert.doesNotMatch(source, /<SESFooterActions\s+[\s\S]*?onRegistrado=/)
 })
 
+test('la diferencia documental queda visible pero no bloquea y el payload usa el pie fiscal', async () => {
+  const source = await readFile(
+    new URL('../src/components/comprobantes/NuevoComprobante.jsx', import.meta.url),
+    'utf8',
+  )
+  assert.doesNotMatch(source, /Math\.abs\(totalManual - sumaCalculada\) > 0\.05/)
+  assert.doesNotMatch(source, /El Total Factura no coincide con el total calculado/)
+  assert.match(source, /subtotal = toNum\(totalBaseFilas\)/)
+  assert.match(source, /total = totalManual/)
+  assert.match(source, /calcularDiferenciaVisual\(totalManual, totalCalculado\)/)
+})
+
+test('el IVA fiscal es editable en el resumen detallado y simplificado', async () => {
+  const source = await readFile(
+    new URL('../src/components/comprobantes/SESResumenSection.jsx', import.meta.url),
+    'utf8',
+  )
+  assert.match(source, /value=\{f\.importe_iva\}/)
+  assert.match(source, /updateIvaFila\(idx, "importe_iva"/)
+  assert.match(source, /onValueChange=\{\(v, sourceInfo\)/)
+})
+
+test('los callbacks fiscales distinguen eventos del operador de cambios de props', async () => {
+  const [formulario, resumen] = await Promise.all([
+    readFile(new URL('../src/components/comprobantes/NuevoComprobante.jsx', import.meta.url), 'utf8'),
+    readFile(new URL('../src/components/comprobantes/SESResumenSection.jsx', import.meta.url), 'utf8'),
+  ])
+  assert.match(formulario, /esEdicionFiscalDelOperador\(sourceInfo\)/)
+  assert.match(formulario, /ivaFiscalEditadoRef = useRef\(\{ base: false, importe: false \}\)/)
+  assert.match(resumen, /actualizarPieFiscal\("icl", v\.floatValue \?\? 0, sourceInfo\)/)
+  assert.match(resumen, /actualizarPieFiscal\("idc", v\.floatValue \?\? 0, sourceInfo\)/)
+  assert.match(resumen, /actualizarPieFiscal\("imp_interno", v\.floatValue \?\? 0, sourceInfo\)/)
+})
+
+test('Simplificado mantiene Total impreso independiente y propone IVA por fila', async () => {
+  const source = await readFile(
+    new URL('../src/components/comprobantes/NuevoComprobante.jsx', import.meta.url),
+    'utf8',
+  )
+  assert.match(source, /calcularImporteIvaFiscalPropuesto\(/)
+  assert.match(source, /total = totalManual/)
+  assert.doesNotMatch(source, /setTotalManual\(totalCalculado\)/)
+})
+
+test('la UI presenta Total, Total impreso, ayuda y Diferencia', async () => {
+  const source = await readFile(
+    new URL('../src/components/comprobantes/SESResumenSection.jsx', import.meta.url),
+    'utf8',
+  )
+  assert.match(source, />Total:<\/span>/)
+  assert.match(source, /Total impreso:/)
+  assert.match(source, /Ingrese el total impreso en la factura\./)
+  assert.match(source, /Diferencia: \$ \{fmt3\(diferencia\)\}/)
+  assert.doesNotMatch(source, /Suma calculada:/)
+  assert.doesNotMatch(source, /Total factura:/)
+})
+
+test('Imp. Interno queda read-only únicamente cuando deriva de ICL e IDC', async () => {
+  const source = await readFile(
+    new URL('../src/components/comprobantes/SESResumenSection.jsx', import.meta.url),
+    'utf8',
+  )
+  assert.match(source, /disabled=\{impuestoInternoDerivado\}/)
+  assert.match(source, /ErrMsg campo="impInternoFiscal"/)
+})
+
+test('el comprobante mixto valida que II no sea menor que ICL más IDC', async () => {
+  const source = await readFile(
+    new URL('../src/components/comprobantes/NuevoComprobante.jsx', import.meta.url),
+    'utf8',
+  )
+  assert.match(source, /impuestoInternoMixtoEsConsistente\(pieOtros\)/)
+  assert.match(source, /errs\.impInternoFiscal = "El Impuesto Interno no puede ser menor que ICL más IDC\."/)
+  assert.match(source, /validarImpuestosFiscales\(errs\)/)
+})
+
+test('Factura y Nota de Crédito exigen Total impreso sin afectar documentos sin ítems', async () => {
+  const source = await readFile(
+    new URL('../src/components/comprobantes/NuevoComprobante.jsx', import.meta.url),
+    'utf8',
+  )
+  assert.match(source, /if \(llevaItems\)[\s\S]*?errs\.totalManual = "Ingresá el Total impreso\."/)
+  assert.match(source, /if \(esRemito\)[\s\S]*?validarRemito\(errs\)[\s\S]*?return Object\.keys\(errs\)\.length === 0/)
+  assert.match(source, /if \(!llevaItems\)[\s\S]*?errs\.importeTotal = "Ingresá el importe total"/)
+})
+
 test('IngresoDocumentoComprasPage separa cancelación y registro exitoso', async () => {
   const source = await readFile(
     new URL('../src/components/documentos/IngresoDocumentoComprasPage.jsx', import.meta.url),
@@ -85,6 +171,28 @@ test('IngresoDocumentoComprasPage separa cancelación y registro exitoso', async
   assert.match(source, /<NuevoComprobante[\s\S]*documentoId=\{idValido\}/)
   assert.match(source, /onCancelar=\{\(\) => navigate\(rutaRevision\)\}/)
   assert.match(source, /onRegistrado=\{\(\) => navigate\('\/documentos-compras'\)\}/)
+})
+
+test('OCR v2 muestra Volver a revisión sin cambiar la acción de cancelación', async () => {
+  const source = await readFile(
+    new URL('../src/components/comprobantes/NuevoComprobante.jsx', import.meta.url),
+    'utf8',
+  )
+  assert.match(source, /schemaVersion === "compras_documento_v2"[\s\S]*?"Volver a revisión"/)
+  assert.match(source, /cancelarLabel=/)
+  assert.match(source, /onCancelar=\{onCancelar\}/)
+})
+
+test('NuevoComprobante registra tributos adicionales con su identidad SES', async () => {
+  const source = await readFile(
+    new URL('../src/components/comprobantes/NuevoComprobante.jsx', import.meta.url),
+    'utf8',
+  )
+  assert.match(source, /tributosAdicionales\.map\(\(tributo\) =>/)
+  assert.match(source, /tributo_id:\s*tributo\.tributoSesId/)
+  assert.match(source, /tributos_roles_id:\s*tributo\.tributosRolesID/)
+  assert.match(source, /\{ tributos: tributosBody \}/)
+  assert.match(source, /\{ percepciones: percepcionesBody \}/)
 })
 
 test('NuevoComprobante conserva 201/202 como éxito y sale ante 409 documental', async () => {

@@ -1,5 +1,6 @@
 import prismaGlobal from '../config/prismaGlobal.js'
 import { AuthError } from './authService.js'
+import { esCuitArgentinoValido } from '../utils/cuitArgentino.js'
 import { generarPasswordHash } from '../utils/password.js'
 import { validarPostgresDatabase } from '../utils/postgresDatabase.js'
 
@@ -61,18 +62,6 @@ const validarContratoEstricto = (datos, campos, nombre) => {
 const normalizarCuit = (cuit) =>
   typeof cuit === 'string' ? cuit.replace(/[\s-]/g, '') : ''
 
-const esCuitValido = (cuit) => {
-  if (!/^\d{11}$/.test(cuit)) return false
-  const pesos = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2]
-  const suma = pesos.reduce(
-    (total, peso, indice) => total + Number(cuit[indice]) * peso,
-    0,
-  )
-  const resto = 11 - (suma % 11)
-  const verificador = resto === 11 ? 0 : resto === 10 ? 9 : resto
-  return verificador === Number(cuit[10])
-}
-
 const normalizarWindevApiUrl = (valor) => {
   if (typeof valor !== 'string' || !valor.trim()) {
     throw new AuthError('windevApiUrl es obligatoria')
@@ -123,7 +112,7 @@ const validarDatosEmpresa = (datos) => {
   }
 
   const cuit = normalizarCuit(datos.cuit)
-  if (!esCuitValido(cuit)) throw new AuthError('El CUIT es inválido')
+  if (!esCuitArgentinoValido(cuit)) throw new AuthError('El CUIT es inválido')
 
   if (typeof datos.postgresDatabase !== 'string') {
     throw new AuthError('postgresDatabase es obligatoria')

@@ -15,10 +15,14 @@ import SESInput from '../ui/forms/SESInput.jsx'
 import SESSelect from '../ui/forms/SESSelect.jsx'
 import SESSection from '../ui/layout/SESSection.jsx'
 import PdfPreviewDialog from './PdfPreviewDialog.jsx'
+import SESInterpretacionEconomica from './SESInterpretacionEconomica.jsx'
+import SESInterpretacionPieFactura from './SESInterpretacionPieFactura.jsx'
 import { articulosService } from '../../services/articulosService.js'
+import { obtenerTributos, obtenerTributosRoles } from '../../services/tributosService.js'
 import {
   confirmarRevision,
   evaluarCantidadDocumento,
+  evaluarEconomiaRevision,
   obtenerCandidatos,
   obtenerPdf,
   obtenerRevision,
@@ -27,6 +31,7 @@ import {
 import {
   calcularProgresoRevision,
   cambiarArticuloLocal,
+  cambiarResolucionConceptoPieFactura,
   cambiarProveedorLocal,
   cambiarTipoLocal,
   clasificarErrorConfirmacion,
@@ -36,6 +41,8 @@ import {
   confirmarAsociacion,
   completarCargaMaestroArticuloProveedor,
   continuarRevisionDocumentoCompras,
+  construirPacksCompraOperacionales,
+  construirConceptosPieFactura,
   construirPayloadConfirmacion,
   crearEstadoDuplicado,
   crearEstadoRevision,
@@ -58,6 +65,8 @@ import {
   seleccionarAsociacion,
   establecerRecordarSemanticaCantidadLocal,
   aplicarEvaluacionCantidad,
+  aplicarEvaluacionEconomicaRevision,
+  actualizarCampoExtraidoLinea,
   editarCantidadSes,
   editarPackCompra,
   establecerActualizacionPackCompra,
@@ -177,6 +186,7 @@ export default function RevisionDocumentoComprasPage() {
   const [estado, setEstado] = useState(null)
   const [duplicado, setDuplicado] = useState(crearEstadoDuplicado())
   const [reintentoDuplicado, setReintentoDuplicado] = useState(0)
+  const [revisionDuplicado, setRevisionDuplicado] = useState(0)
   const [cargando, setCargando] = useState(true)
   const [errorCarga, setErrorCarga] = useState('')
   const [dirty, setDirty] = useState(false)
@@ -195,8 +205,22 @@ export default function RevisionDocumentoComprasPage() {
     mensaje: '',
   })
   const [revisionPersistida, setRevisionPersistida] = useState(false)
+  const [lineaArticuloEnEdicion, setLineaArticuloEnEdicion] = useState(null)
   const [semanticaCantidadModificada, setSemanticaCantidadModificada] = useState(false)
   const [cantidadSesModificada, setCantidadSesModificada] = useState(false)
+  const [datosExtraidosModificados, setDatosExtraidosModificados] = useState(false)
+  const [economiaModificada, setEconomiaModificada] = useState(false)
+  const [pieFacturaModificado, setPieFacturaModificado] = useState(false)
+  const [catalogoTributos, setCatalogoTributos] = useState({
+    estado: 'IDLE',
+    datos: [],
+    error: '',
+  })
+  const [catalogoRolesTributarios, setCatalogoRolesTributarios] = useState({
+    estado: 'IDLE',
+    datos: [],
+    error: '',
+  })
 
   const cargarRevision = useCallback(async () => {
     setCargando(true)
@@ -207,6 +231,7 @@ export default function RevisionDocumentoComprasPage() {
       setDocumento(resultado.documento)
       setEstado(crearEstadoRevision(resultado))
       setDuplicado(crearEstadoDuplicado())
+      setRevisionDuplicado((revision) => revision + 1)
       setDirty(false)
       setAvisoProveedor('')
       setDetalleLineas({})
@@ -215,14 +240,43 @@ export default function RevisionDocumentoComprasPage() {
         mensaje: '',
       })
       setRevisionPersistida(revisionDocumentalPersistida(resultado))
+      setLineaArticuloEnEdicion(null)
       setSemanticaCantidadModificada(false)
       setCantidadSesModificada(false)
+      setDatosExtraidosModificados(false)
+      setEconomiaModificada(false)
+      setPieFacturaModificado(false)
     } catch (error) {
       setErrorCarga(error?.message || 'No se pudo cargar la revisión del documento.')
     } finally {
       setCargando(false)
     }
   }, [documentoId])
+
+  useEffect(() => {
+    if (estado?.datosDraft.schemaVersion !== 'compras_documento_v2') return undefined
+    let vigente = true
+    const inicio = setTimeout(() => {
+      setCatalogoTributos({ estado: 'CARGANDO', datos: [], error: '' })
+      setCatalogoRolesTributarios({ estado: 'CARGANDO', datos: [], error: '' })
+      Promise.all([obtenerTributos(), obtenerTributosRoles()])
+        .then(([tributos, roles]) => {
+          if (!vigente) return
+          setCatalogoTributos({ estado: 'CARGADO', datos: tributos, error: '' })
+          setCatalogoRolesTributarios({ estado: 'CARGADO', datos: roles, error: '' })
+        })
+        .catch((error) => {
+          if (!vigente) return
+          const mensaje = error?.message || 'No se pudieron cargar los catálogos tributarios.'
+          setCatalogoTributos({ estado: 'ERROR', datos: [], error: mensaje })
+          setCatalogoRolesTributarios({ estado: 'ERROR', datos: [], error: mensaje })
+        })
+    }, 0)
+    return () => {
+      vigente = false
+      clearTimeout(inicio)
+    }
+  }, [estado?.datosDraft.schemaVersion])
 
   useEffect(() => {
     const inicio = setTimeout(() => { void cargarRevision() }, 0)
@@ -515,6 +569,7 @@ export default function RevisionDocumentoComprasPage() {
     proveedorIdDuplicado,
     puntoVentaDuplicado,
     reintentoDuplicado,
+    revisionDuplicado,
     tipoIdDuplicado,
   ])
 
@@ -574,12 +629,12 @@ export default function RevisionDocumentoComprasPage() {
     const invalidaIdentidad = ['descripcion', 'codigoProveedor'].includes(campo)
     setEstado((actual) => ({
       ...actual,
-      datosDraft: {
-        ...actual.datosDraft,
-        lineas: actual.datosDraft.lineas.map((linea) => linea.numeroLinea === numeroLinea
-          ? { ...linea, extraido: { ...linea.extraido, [campo]: valor } }
-          : linea),
-      },
+      datosDraft: actualizarCampoExtraidoLinea({
+        datos: actual.datosDraft,
+        numeroLinea,
+        campo,
+        valor,
+      }),
       lineas: invalidaIdentidad ? {
         ...actual.lineas,
         [numeroLinea]: {
@@ -598,6 +653,7 @@ export default function RevisionDocumentoComprasPage() {
         },
       } : actual.lineas,
     }))
+    setDatosExtraidosModificados(true)
     setDirty(true)
   }
 
@@ -619,6 +675,7 @@ export default function RevisionDocumentoComprasPage() {
         }),
       },
     }))
+    setDatosExtraidosModificados(true)
     setDirty(true)
   }
 
@@ -641,11 +698,25 @@ export default function RevisionDocumentoComprasPage() {
     setDirty(true)
   }
 
+  const reabrirArticulo = (numeroLinea) => {
+    lectorMaestroRef.current.limpiar()
+    cambiarEstadoLinea(numeroLinea, cambiarArticuloLocal)
+    setLineaArticuloEnEdicion(numeroLinea)
+  }
+
   const progreso = useMemo(
     () => estado ? calcularProgresoRevision(estado, duplicado) : null,
     [duplicado, estado],
   )
-  const puedeContinuarIngreso = puedeContinuarIngresoDocumento({
+  const conceptosPieFactura = useMemo(
+    () => estado ? construirConceptosPieFactura(estado.datosDraft) : [],
+    [estado],
+  )
+  const catalogosTributariosListos = estado != null
+    && (estado.datosDraft.schemaVersion !== 'compras_documento_v2'
+      || (catalogoTributos.estado === 'CARGADO'
+        && catalogoRolesTributarios.estado === 'CARGADO'))
+  const puedeContinuarIngreso = catalogosTributariosListos && puedeContinuarIngresoDocumento({
     documento,
     revisionPersistida,
     dirty,
@@ -657,9 +728,18 @@ export default function RevisionDocumentoComprasPage() {
     else navigate('/documentos-compras')
   }
 
-  const puedeConfirmarCambios = puedeConfirmarCambiosRevision({
-    revisionPersistida, semanticaCantidadModificada, cantidadSesModificada,
+  const puedeConfirmarCambios = catalogosTributariosListos && puedeConfirmarCambiosRevision({
+    revisionPersistida,
+    semanticaCantidadModificada,
+    cantidadSesModificada,
+    articuloModificado: lineaArticuloEnEdicion != null,
+    datosExtraidosModificados,
+    economiaModificada,
+    pieFacturaModificado,
   })
+  const guardandoCambiosRevision = revisionPersistida
+    && puedeConfirmarCambios
+    && !puedeContinuarIngreso
 
   const confirmarRevisionActual = async () => {
     if (
@@ -702,8 +782,12 @@ export default function RevisionDocumentoComprasPage() {
       }))
       setDirty(false)
       setRevisionPersistida(true)
+      setLineaArticuloEnEdicion(null)
       setSemanticaCantidadModificada(false)
       setCantidadSesModificada(false)
+      setDatosExtraidosModificados(false)
+      setEconomiaModificada(false)
+      setPieFacturaModificado(false)
       setConfirmacionRevision({
         estado: CONFIRMACION_REVISION_ESTADOS.PERSISTIDA,
         mensaje: '',
@@ -1056,7 +1140,6 @@ export default function RevisionDocumentoComprasPage() {
               : estadoLinea.candidatos
             return (
               <article key={linea.numeroLinea} className="rounded-lg border border-slate-100 bg-slate-50/30 px-4 py-3">
-                <fieldset disabled={revisionPersistida} className="contents">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-xs font-semibold uppercase text-slate-500">
@@ -1069,9 +1152,26 @@ export default function RevisionDocumentoComprasPage() {
                       <ResumenTributos tributos={linea.extraido.tributosExtraidos} />
                     </div>
                   </div>
-                  <BadgeEstado linea={linea} estado={estadoLinea} />
+                  <div className="flex items-center gap-2">
+                    <BadgeEstado linea={linea} estado={estadoLinea} />
+                    {revisionPersistida && estadoLinea.confirmado && !esConcepto && (
+                      <SESButton
+                        size="sm"
+                        variant="secondary"
+                        disabled={lineaArticuloEnEdicion != null
+                          && lineaArticuloEnEdicion !== linea.numeroLinea}
+                        onClick={() => reabrirArticulo(linea.numeroLinea)}
+                      >
+                        Cambiar
+                      </SESButton>
+                    )}
+                  </div>
                 </div>
 
+                <fieldset
+                  disabled={revisionPersistida && lineaArticuloEnEdicion !== linea.numeroLinea}
+                  className="contents"
+                >
                 {esConcepto ? (
                   <p className="mt-2 text-sm font-medium text-slate-600">Concepto — no requiere artículo.</p>
                 ) : (
@@ -1086,9 +1186,11 @@ export default function RevisionDocumentoComprasPage() {
                             <p className="mt-0.5 text-xs font-medium text-emerald-700">Asociación aprendida</p>
                           )}
                         </div>
-                        <SESButton size="sm" variant="secondary" onClick={() => cambiarEstadoLinea(linea.numeroLinea, cambiarArticuloLocal)}>
-                          Cambiar
-                        </SESButton>
+                        {!revisionPersistida && (
+                          <SESButton size="sm" variant="secondary" onClick={() => reabrirArticulo(linea.numeroLinea)}>
+                            Cambiar
+                          </SESButton>
+                        )}
                       </div>
                     ) : estadoLinea.sugerencia && !estadoLinea.mostrarAlternativas ? (
                       <div className="flex flex-wrap items-end justify-between gap-3 rounded-lg bg-blue-50 px-3 py-2">
@@ -1186,6 +1288,8 @@ export default function RevisionDocumentoComprasPage() {
                   </div>
                 )}
 
+                </fieldset>
+
                 <button
                   type="button"
                   className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:text-blue-900"
@@ -1217,7 +1321,11 @@ export default function RevisionDocumentoComprasPage() {
                         <SESField key={campo} label={etiqueta}>
                           <SESInput
                             value={linea.extraido[campo] ?? ''}
-                            onChange={(event) => actualizarLineaExtraida(linea.numeroLinea, campo, event.target.value || null)}
+                            onChange={(event) => actualizarLineaExtraida(
+                              linea.numeroLinea,
+                              campo,
+                              event.target.value,
+                            )}
                           />
                         </SESField>
                       ))}
@@ -1252,7 +1360,11 @@ export default function RevisionDocumentoComprasPage() {
                     )}
                   </div>
                 )}
-                </fieldset>
+
+                <fieldset
+                  disabled={revisionPersistida && lineaArticuloEnEdicion !== linea.numeroLinea}
+                  className="contents"
+                >
                     {!esConcepto && estadoLinea.seleccionado && (
                       <div className="mt-2 rounded-md border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600">
                         {estadoLinea.maestroArticuloProveedor.estado === MAESTRO_ARTICULO_PROVEEDOR_ESTADOS.CARGANDO && (
@@ -1389,11 +1501,31 @@ export default function RevisionDocumentoComprasPage() {
                     </div>
                   </div>
                 )}
+                </fieldset>
               </article>
             )
           })}
         </div>
       </SESSection>
+
+      {estado.datosDraft.schemaVersion === 'compras_documento_v2' && revisionPersistida && (
+        <SESInterpretacionEconomica
+          key={documento.updatedAt}
+          datos={estado.datosDraft}
+          propuestasEconomicas={estado.propuestasEconomicas}
+          reglasEconomicas={estado.reglasEconomicas}
+          onEvaluar={(reglasEconomicas) => evaluarEconomiaRevision(
+            documentoId,
+            reglasEconomicas,
+            construirPacksCompraOperacionales(estado),
+          )}
+          onEvaluacionCompleta={(evaluacion) => {
+            setEstado((actual) => aplicarEvaluacionEconomicaRevision(actual, evaluacion))
+            setEconomiaModificada(true)
+            setDirty(true)
+          }}
+        />
+      )}
 
       <fieldset disabled={revisionPersistida} className="contents">
 
@@ -1425,6 +1557,28 @@ export default function RevisionDocumentoComprasPage() {
       </SESSection>
       </fieldset>
 
+      {estado.datosDraft.schemaVersion === 'compras_documento_v2' && (
+        <SESInterpretacionPieFactura
+          conceptos={conceptosPieFactura}
+          tributos={catalogoTributos.datos}
+          rolesTributarios={catalogoRolesTributarios.datos}
+          cargandoTributos={catalogoTributos.estado === 'CARGANDO'}
+          cargandoRolesTributarios={catalogoRolesTributarios.estado === 'CARGANDO'}
+          errorTributos={catalogoTributos.error}
+          errorRolesTributarios={catalogoRolesTributarios.error}
+          disabled={confirmacionRevision.estado === CONFIRMACION_REVISION_ESTADOS.GUARDANDO}
+          onChange={(claveConcepto, resolucion) => {
+            setEstado((actual) => cambiarResolucionConceptoPieFactura(
+              actual,
+              claveConcepto,
+              resolucion,
+            ))
+            setPieFacturaModificado(true)
+            setDirty(true)
+          }}
+        />
+      )}
+
       <div className="sticky bottom-0 flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-3 shadow-lg sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap gap-2 text-xs">
           <SESBadge variant={estado.proveedor.confirmado ? 'success' : 'warning'}>Proveedor {estado.proveedor.confirmado ? '✓' : 'pendiente'}</SESBadge>
@@ -1447,9 +1601,11 @@ export default function RevisionDocumentoComprasPage() {
             >
               {confirmacionRevision.estado === CONFIRMACION_REVISION_ESTADOS.GUARDANDO
                 ? 'Guardando revisión...'
-                : revisionPersistida
-                  ? 'Continuar al ingreso'
-                  : 'Continuar'}
+                : guardandoCambiosRevision
+                  ? 'Guardar cambios'
+                  : revisionPersistida
+                    ? 'Continuar al ingreso'
+                    : 'Continuar'}
             </SESButton>
             <p className="mt-1 text-xs text-slate-500">
               {revisionPersistida ? 'Ingreso de comprobantes pendiente' : 'Confirmá la revisión para continuar'}

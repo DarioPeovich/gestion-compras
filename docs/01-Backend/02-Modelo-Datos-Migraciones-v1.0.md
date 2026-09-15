@@ -340,7 +340,7 @@ El modelo abandonó el esquema de una tabla por tipo de comprobante. La especial
 
 ## 4.4 Normalización tributaria
 
-IVA y tributos se almacenan en estructuras especializadas para facilitar la incorporación de nuevos conceptos impositivos sin modificar la estructura principal del comprobante.
+IVA y tributos se almacenan en estructuras especializadas para facilitar la incorporación de nuevos conceptos impositivos sin modificar la estructura principal del comprobante. `compras_comprobantes_tributos_detalle.tributo_id` conserva la identidad tributaria y `tributos_roles_id` opcional conserva el rol externo vigente (`1 = Impuesto`, `2 = Percepción`, `3 = Retención`). El campo de rol no posee FK local porque el catálogo se obtiene de WinDev; backend valida el rol antes de persistir y Retención todavía no está soportada para registración.
 
 ## 4.5 Modelo documental
 
@@ -363,7 +363,7 @@ Las equivalencias confirmadas se conservan en `compras_articulos_mapeo_codigo_pr
 
 `compras_sync_status`, con `proceso = articulos`, registra estado, cursor, estimación, registros procesados, inicio, finalización y último error de la ejecución correspondiente a esa base empresarial. El registro es operativo y no convierte la caché en fuente maestra.
 
-Los importes económicos de comprobantes, detalle, IVA, tributos y cuenta corriente se persisten con seis decimales. `compras_comprobantes_detalle.ajuste_precision_neto` registra exclusivamente la diferencia entre el neto fiscal objetivo de la línea y el neto recalculado; no redistribuye el residual ni altera costo o cantidad.
+Los importes económicos de comprobantes, detalle, IVA, tributos y cuenta corriente se persisten con seis decimales. `compras_comprobantes_detalle.ajuste_precision_neto` registra exclusivamente la diferencia entre el neto fiscal objetivo de la línea y el neto recalculado; no redistribuye el residual ni altera costo o cantidad. La cabecera, IVA y tributos globales pueden conservar el pie fiscal confirmado mientras el detalle mantiene los importes operativos recalculados.
 
 ## 4.6 Modelo de Remitos
 
@@ -524,7 +524,9 @@ backend/prisma/migrations/
 │   └── migration.sql
 ├── 20260827000000_precision_economica_compras_6_decimales/
 │   └── migration.sql
-└── 20260827001000_ajuste_precision_neto_comprobantes/
+├── 20260827001000_ajuste_precision_neto_comprobantes/
+│   └── migration.sql
+└── 20260912000000_tributos_roles_comprobante/
     └── migration.sql
 ```
 
@@ -594,6 +596,8 @@ Después del despliegue, `prisma migrate status` informó `Database schema is up
 `20260822000000_documentos_compras` incorporó `compras_documentos`, sus restricciones e índices y los mapeos aprendidos de artículos. El PDF no se guarda en la base: `pdf_storage_key` referencia el storage empresarial y `pdf_sha256` permite conservar su huella.
 
 `20260827000000_precision_economica_compras_6_decimales` amplió a seis decimales los importes económicos de comprobantes y cuenta corriente. `20260827001000_ajuste_precision_neto_comprobantes` agregó el ajuste explícito por línea. Ambas migraciones fueron verificadas desde cero y como upgrade controlado antes de su despliegue; el cálculo runtime correspondiente utiliza `decimal.js` con `ROUND_HALF_UP`.
+
+`20260912000000_tributos_roles_comprobante` agrega `tributos_roles_id INTEGER NULL` al detalle de tributos. La nulabilidad preserva registros históricos; las altas v2 informan el rol resuelto y backend valida los IDs soportados sin crear una FK local al catálogo WinDev.
 
 ## 8.6 Flujo oficial para cambios futuros
 

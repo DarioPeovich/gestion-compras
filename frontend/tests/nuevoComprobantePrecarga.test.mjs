@@ -8,13 +8,14 @@ import {
 } from '../src/components/comprobantes/nuevoComprobantePrecarga.js'
 
 const tiposTodos = [
-  { id: 10, descrip_abrev: 'FacCmp_A' },
-  { id: 20, descrip_abrev: 'NCCmp_A' },
+  { id: 10, descrip_abrev: 'FacCmp_A', cbte_fiscal: true },
+  { id: 20, descrip_abrev: 'NCCmp_A', cbte_fiscal: true },
 ]
 const tiposIva = [{ ivaTiposID: 5, alicuota: 21 }]
 const categorias = {
   Factura: { filtroTipo: (tipo) => tipo.descrip_abrev.startsWith('FacCmp_') },
   'Nota de Crédito': { filtroTipo: (tipo) => tipo.descrip_abrev.startsWith('NCCmp_') },
+  Remito: { filtroTipo: (tipo) => tipo.descrip_abrev === 'RtoCmp' },
 }
 
 const item = (uid, overrides = {}) => ({
@@ -51,7 +52,11 @@ const crearDto = (overrides = {}) => ({
     categoria: 'Factura',
     tipoId: '10',
     proveedorId: '20',
-    proveedorSeleccionado: { id: 20, razon_social: 'Trafigura Argentina S.A.' },
+    proveedorSeleccionado: {
+      id: 20,
+      razon_social: 'Lincoln refrescos s.c.c.',
+      cuit: '30538375388',
+    },
     puntoVenta: '4',
     nroComprobante: '12345',
     fecha: '2026-08-20',
@@ -59,7 +64,16 @@ const crearDto = (overrides = {}) => ({
     periodoFiscal: '08/2026',
     modoIngreso: 'detallado',
     items: [item('linea-1')],
-    pieOtros: { iibb: 2546052.91, munic: 0 },
+      pieOtros: { icl: 0, idc: 0, imp_interno: 0, iibb: 2546052.91, munic: 0 },
+    tributosAdicionales: [{
+      claveConcepto: 'tributosGlobalesExtraidos:0', tributoSesId: 6,
+      tributosRolesID: 2, rolNombre: 'Percepcion',
+      importe: '4311.740000', tributoNombre: 'Percepción 5329', tributoNombreAbrev: 'P5329',
+    }],
+    referenciasEstructurales: [{
+      claveConcepto: 'ESTRUCTURAL:TOTAL_COMPROBANTE',
+      conceptoEstructural: 'TOTAL_COMPROBANTE', importe: '2208.000000',
+    }],
     totalManual: 2208,
     motivo: '',
     actualizarStock: false,
@@ -112,9 +126,27 @@ test('prepara encabezado, tipo, proveedor y decisiones operativas del DTO válid
     actualizarStock: false,
     sucursalId: '',
     depositoId: '',
-    pieOtros: { iibb: 2546052.91, munic: 0 },
+    pieOtros: { icl: 0, idc: 0, imp_interno: 0, iibb: 2546052.91, munic: 0 },
   })
   assert.equal(resultado.proveedorSeleccionado.id, 20)
+  assert.equal(resultado.proveedorSeleccionado.razon_social, 'Lincoln refrescos s.c.c.')
+  assert.equal(resultado.proveedorSeleccionado.cuit, '30538375388')
+})
+
+test('el selector hidrata el texto visible del proveedor OCR sin alterar la búsqueda manual', async () => {
+  const selector = await readFile(
+    new URL('../src/components/comprobantes/SESProveedorSection.jsx', import.meta.url),
+    'utf8',
+  )
+
+  assert.match(
+    selector,
+    /const \[texto, setTexto\] = useState\(\s*proveedorSeleccionado\?\.razon_social \?\? ""\s*\)/,
+  )
+  assert.match(selector, /value=\{texto\}/)
+  assert.match(selector, /onChange=\{\(event\) => \{\s*const nuevoTexto = event\.target\.value;\s*setTexto\(nuevoTexto\);/)
+  assert.match(selector, /const seleccionar = \(proveedor\) => \{\s*onSeleccionarProveedor\(proveedor\);\s*setTexto\(proveedor\.razon_social\);/)
+  assert.match(selector, /onClear=\{\(\) => \{\s*setTexto\(""\);/)
 })
 
 test('preserva identidad, importes, tributos, uid y actualizar_costo del item', () => {
@@ -184,9 +216,77 @@ test('admite periodoFiscal vacío sin autocompletarlo', () => {
   assert.equal(preparar(crearDto({ periodoFiscal: '' })).periodoFiscal, '')
 })
 
+test('conserva el vencimiento fiscal explícito válido', () => {
+  assert.equal(
+    preparar(crearDto({ fecha: '2026-06-11', fechaVto: '2026-06-20' })).fechaVto,
+    '2026-06-20',
+  )
+})
+
+test('usa la emisión como vencimiento fiscal cuando el documento no lo informa', () => {
+  assert.equal(
+    preparar(crearDto({ fecha: '2026-08-20', fechaVto: null })).fechaVto,
+    '2026-08-20',
+  )
+})
+
+test('Lincoln usa 2026-06-11 como vencimiento cuando el OCR no lo informa', () => {
+  const resultado = preparar(crearDto({ fecha: '2026-06-11', fechaVto: null }))
+
+  assert.equal(resultado.fecha, '2026-06-11')
+  assert.equal(resultado.fechaVto, '2026-06-11')
+})
+
+test('una emisión inválida sin vencimiento conserva la intervención actual', () => {
+  assert.equal(
+    preparar(crearDto({ fecha: '2026-02-30', fechaVto: null })).fechaVto,
+    '',
+  )
+})
+
+test('una factura no fiscal no recibe vencimiento derivado', () => {
+  const resultado = prepararDatosInicialesNuevoComprobante({
+    datosIniciales: crearDto({ fecha: '2026-06-11', fechaVto: null }),
+    categorias,
+    tiposTodos: [{ id: 10, descrip_abrev: 'FacCmp_A', cbte_fiscal: false }],
+    tiposIva,
+  })
+
+  assert.equal(resultado.fechaVto, '')
+})
+
+test('un remito conserva vacío el vencimiento operativo', () => {
+  const resultado = prepararDatosInicialesNuevoComprobante({
+    datosIniciales: crearDto({
+      categoria: 'Remito',
+      tipoId: '30',
+      fecha: '2026-06-11',
+      fechaVto: null,
+    }),
+    categorias,
+    tiposTodos: [{ id: 30, descrip_abrev: 'RtoCmp', cbte_fiscal: false }],
+    tiposIva,
+  })
+
+  assert.equal(resultado.fechaVto, '')
+})
+
 test('precarga IIBB global y mantiene percepción municipal en cero', () => {
   const resultado = preparar(crearDto())
-  assert.deepEqual(resultado.pieOtros, { iibb: 2546052.91, munic: 0 })
+  assert.deepEqual(resultado.pieOtros, {
+    icl: 0, idc: 0, imp_interno: 0, iibb: 2546052.91, munic: 0,
+  })
+})
+
+test('preserva tributo SES genérico con importe e identidad estables', () => {
+  const resultado = preparar(crearDto())
+  const [tributo] = resultado.tributosAdicionales
+  assert.equal(tributo.tributoSesId, 6)
+  assert.equal(tributo.tributosRolesID, 2)
+  assert.equal(tributo.rolNombre, 'Percepcion')
+  assert.equal(tributo.importe, '4311.740000')
+  assert.equal(tributo.tributoNombre, 'Percepción 5329')
+  assert.equal(resultado.referenciasEstructurales[0].conceptoEstructural, 'TOTAL_COMPROBANTE')
 })
 
 test('rechaza categoría inválida antes de producir valores aplicables', () => {

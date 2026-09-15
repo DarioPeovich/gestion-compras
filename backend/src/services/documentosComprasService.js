@@ -9,7 +9,7 @@ import {
 import { crearDocumentStorage, crearStorageKeyDocumento } from './documentStorage.js'
 import extraerDocumentoComprasDefault from './extractorDocumentoCompras.js'
 import resolucionDocumentoComprasService from './resolucionDocumentoComprasService.js'
-import { validarPdfSubido } from '../utils/pdfValidation.js'
+import { clasificarDocumentoSubido, validarPdfSubido } from '../utils/pdfValidation.js'
 import { validarDocumentoComprasOcrInicial } from '../utils/documentoComprasValidator.js'
 import { COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION } from '../schemas/comprasDocumentoV2.schema.js'
 
@@ -168,6 +168,7 @@ export const crearDocumentosComprasService = ({
   generarUuid = randomUUID,
   ahora = () => new Date(),
   validarPdf = validarPdfSubido,
+  clasificarDocumento = clasificarDocumentoSubido,
   extraerDocumentoCompras = extraerDocumentoComprasDefault,
   validarDatosExtraidos = (datos) => validarDocumentoComprasOcrInicial({
     datos,
@@ -222,19 +223,57 @@ export const crearDocumentosComprasService = ({
   }
 
   const crearDocumento = async ({ db, empresaId, usuarioId, file }) => {
-    const { pageCount } = await validarPdf({ file })
+    const clasificacion = clasificarDocumento({ file })
     if (file.originalname.length > 255) {
       throw new DocumentosComprasError('El nombre original del archivo es demasiado largo', 400)
     }
-    return persistirPdfDocumento({
-      db,
-      empresaId,
-      usuarioId,
-      pathPdf: file.path,
-      pageCount,
-      origen: 'PDF_SUBIDO',
-      nombreOriginal: file.originalname,
-    })
+
+    if (clasificacion.tipo === 'PDF') {
+      const { pageCount } = await validarPdf({ file })
+      return persistirPdfDocumento({
+        db,
+        empresaId,
+        usuarioId,
+        pathPdf: file.path,
+        pageCount,
+        origen: 'PDF_SUBIDO',
+        nombreOriginal: file.originalname,
+      })
+    }
+
+    let resultado
+    try {
+      resultado = await generarPdfCaptura({
+        paginas: [{ path: file.path, rotationQuarterTurns: 0 }],
+      })
+      await validarPdfCaptura(resultado)
+      if (resultado.paginas?.[0]?.formatoOriginal !== clasificacion.formato) {
+        throw new DocumentosComprasError(
+          'El contenido de la imagen no coincide con su extensión y tipo MIME',
+          400,
+          'DOCUMENTO_TIPO_INCONSISTENTE',
+        )
+      }
+      return await persistirPdfDocumento({
+        db,
+        empresaId,
+        usuarioId,
+        pathPdf: resultado.pathPdfTemporal,
+        pageCount: resultado.pageCount,
+        origen: 'PDF_SUBIDO',
+        nombreOriginal: file.originalname,
+      })
+    } catch (error) {
+      throw traducirErrorCaptura(error)
+    } finally {
+      if (resultado?.cleanup) {
+        try {
+          await resultado.cleanup()
+        } catch {
+          logger.error('No se pudieron limpiar los temporales del PDF del documento subido')
+        }
+      }
+    }
   }
 
   const crearDocumentoDesdeCapturaMovil = async ({ db, empresaId, usuarioId, paginas }) => {

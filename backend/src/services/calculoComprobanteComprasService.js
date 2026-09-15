@@ -12,6 +12,9 @@ import {
 
 const TRIBUTO_IIBB = 5
 const TRIBUTO_MUNICIPAL = 7
+const ROL_IMPUESTO = 1
+const ROL_PERCEPCION = 2
+const ROL_RETENCION = 3
 
 export class CalculoComprobanteComprasError extends Error {
   constructor(message) {
@@ -133,29 +136,66 @@ const normalizarIvaManual = (filas) => filas
   }))
   .filter((fila) => compararDecimal(fila.importe_iva, '0') > 0)
 
-const normalizarPercepciones = (percepciones) => percepciones.map((percepcion, indice) => ({
-  ...percepcion,
-  importe: exigirNoNegativo(
-    normalizarEconomico(percepcion.importe, `percepciones[${indice}].importe`, '0'),
-    `percepciones[${indice}].importe`,
-  ),
-}))
+const normalizarTributos = (tributos, { legado = false } = {}) => {
+  const campo = legado ? 'percepciones' : 'tributos'
+  if (!Array.isArray(tributos)) {
+    throw new CalculoComprobanteComprasError(`${campo} debe ser un array`)
+  }
+  return tributos.map((tributo, indice) => {
+    const prefijo = legado ? `percepciones[${indice}]` : `tributos[${indice}]`
+    if (tributo == null || typeof tributo !== 'object' || Array.isArray(tributo)) {
+      throw new CalculoComprobanteComprasError(`${prefijo} debe ser un objeto`)
+    }
+    const tributosRolesId = legado
+      ? ROL_PERCEPCION
+      : normalizarIdEnteroPositivo(tributo.tributos_roles_id, `${prefijo}.tributos_roles_id`)
+    if (tributosRolesId === ROL_RETENCION) {
+      throw new CalculoComprobanteComprasError(
+        `${prefijo}.tributos_roles_id RETENCION todavía no está soportado para registración`,
+      )
+    }
+    if (![ROL_IMPUESTO, ROL_PERCEPCION].includes(tributosRolesId)) {
+      throw new CalculoComprobanteComprasError(`${prefijo}.tributos_roles_id no está soportado`)
+    }
+    return {
+      ...tributo,
+      tributos_roles_id: tributosRolesId,
+      tributo_id: normalizarIdEnteroPositivo(
+        tributo.tributo_id,
+        `${prefijo}.tributo_id`,
+      ),
+      importe: exigirNoNegativo(
+        normalizarEconomico(tributo.importe, `${prefijo}.importe`, '0'),
+        `${prefijo}.importe`,
+      ),
+    }
+  })
+}
 
 export const calcularComprobanteCompras = ({
   items = [],
   percepciones = [],
+  tributos,
   ivaDetalleManual = [],
   pieOtros = {},
   subtotalInformado,
   totalInformado,
+  usarPieFiscalConfirmado = false,
 }) => {
   const itemsCalculados = items.map(calcularItem)
   const esDetallado = itemsCalculados.length > 0
-  const percepcionesCalculadas = normalizarPercepciones(percepciones)
-  const subtotal = esDetallado
-    ? sumarNetosLineas(itemsCalculados)
-    : normalizarEconomico(subtotalInformado, 'subtotal', '0')
-  const ivaDetalleCalculado = esDetallado
+  const tributosCalculados = tributos === undefined
+    ? normalizarTributos(percepciones, { legado: true })
+    : normalizarTributos(tributos)
+  const percepcionesCalculadas = tributosCalculados
+    .filter((tributo) => tributo.tributos_roles_id === ROL_PERCEPCION)
+  const subtotalCalculadoLineas = sumarNetosLineas(itemsCalculados)
+  const subtotal = usarPieFiscalConfirmado
+    ? exigirNoNegativo(normalizarEconomico(subtotalInformado, 'subtotal'), 'subtotal')
+    : esDetallado
+      ? subtotalCalculadoLineas
+      : normalizarEconomico(subtotalInformado, 'subtotal', '0')
+  const ivaDetalleCalculado = esDetallado && !usarPieFiscalConfirmado
     ? agruparIvaDecimal(itemsCalculados
       .filter((item) => compararDecimal(item.importe_iva, '0') !== 0)
       .map((item) => ({
@@ -173,8 +213,9 @@ export const calcularComprobanteCompras = ({
     ),
   }))
   const totalIva = sumarDecimal(...ivaDetalle.map((fila) => fila.importe_iva))
-  const totalesTributos = esDetallado
-    ? sumarTotalesTributos(itemsCalculados)
+  const totalesTributosCalculadosLineas = sumarTotalesTributos(itemsCalculados)
+  const totalesTributos = esDetallado && !usarPieFiscalConfirmado
+    ? totalesTributosCalculadosLineas
     : {
         importe_icl: normalizarEconomico(pieOtros.icl, 'pie_otros.icl', '0'),
         importe_idc: normalizarEconomico(pieOtros.idc, 'pie_otros.idc', '0'),
@@ -191,7 +232,7 @@ export const calcularComprobanteCompras = ({
     .map((percepcion) => percepcion.importe))
   const hayComponentesCalculables = esDetallado
     || ivaDetalle.length > 0
-    || percepcionesCalculadas.length > 0
+    || tributosCalculados.length > 0
     || compararDecimal(totalesTributos.importe_imp_interno, '0') !== 0
   const totalBase = calcularTotalComprobanteDecimal({
     subtotal,
@@ -200,14 +241,38 @@ export const calcularComprobanteCompras = ({
     percepcionIibb,
     percepcionMunicipal,
   })
-  const total = hayComponentesCalculables
-    ? sumarDecimal(totalBase, otrasPercepciones)
-    : normalizarEconomico(totalInformado, 'total', subtotal)
+  const totalReconstruido = hayComponentesCalculables
+    ? sumarDecimal(
+        totalBase,
+        otrasPercepciones,
+        ...tributosCalculados
+          .filter((tributo) => tributo.tributos_roles_id === ROL_IMPUESTO)
+          .map((tributo) => tributo.importe),
+      )
+    : subtotal
+  const total = usarPieFiscalConfirmado
+    ? exigirNoNegativo(normalizarEconomico(totalInformado, 'total'), 'total')
+    : hayComponentesCalculables
+      ? totalReconstruido
+      : normalizarEconomico(totalInformado, 'total', subtotal)
 
   return {
     itemsCalculados,
     ivaDetalle,
     percepcionesCalculadas,
+    tributosCalculados,
+    subtotalCalculadoLineas,
+    ivaDetalleCalculadoLineas: esDetallado
+      ? agruparIvaDecimal(itemsCalculados
+          .filter((item) => compararDecimal(item.importe_iva, '0') !== 0)
+          .map((item) => ({
+            iva_tipo_id: item.iva_tipo_id,
+            alicuota: item.alicuota_iva,
+            importe_linea: item.importe_linea,
+            importe_iva: item.importe_iva,
+          })))
+      : [],
+    totalesTributosCalculadosLineas,
     subtotal,
     totalIva,
     ...totalesTributos,

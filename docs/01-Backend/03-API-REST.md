@@ -209,13 +209,17 @@ Los Remitos:
 
 ---
 
+# Catálogo de roles tributarios
+
+`GET /api/tributos-roles` requiere sesión y contexto empresarial, consulta `GET /apicompras/tributos-roles` en la API WinDev configurada para esa empresa y responde `{ ok: true, data }`. Cada elemento de `data` conserva `tributosRolesID` entero positivo y `nombre` no vacío; una respuesta remota inválida se rechaza.
+
 # Documentos de Compras
 
 Todos los endpoints de `/api/documentos-compras` requieren sesión, contexto empresarial y Prisma de la empresa efectiva. Ningún parámetro del cliente selecciona base, empresa ni storage.
 
 | Método y ruta | Función |
 |---|---|
-| `POST /api/documentos-compras` | Recibe un PDF, lo almacena y crea el documento `PENDIENTE`. |
+| `POST /api/documentos-compras` | Recibe un único PDF, JPG, JPEG o PNG. Los PDF se almacenan directamente y las imágenes se normalizan al PDF documental final antes de crear el documento `PENDIENTE`. |
 | `GET /api/documentos-compras` | Lista la bandeja pendiente. |
 | `GET /api/documentos-compras/:id` | Obtiene metadatos y estado. |
 | `GET /api/documentos-compras/:id/pdf` | Entrega el PDF inline. |
@@ -227,7 +231,7 @@ Todos los endpoints de `/api/documentos-compras` requieren sesión, contexto emp
 
 La extracción usa OpenAI Responses API y Structured Outputs en backend. `OPENAI_API_KEY`, `OPENAI_DOCUMENT_MODEL` y `OPENAI_DOCUMENT_TIMEOUT_MS` son configuración del proceso servidor y nunca forman parte del contrato frontend.
 
-`compras_documento_v1` conserva los tributos tal como fueron observados (`codigoObservado`, `descripcionObservada`, `importe` y evidencia disponible). La resolución tributaria de negocio no se inventa durante OCR. Para artículos se prioriza mapeo por código de proveedor, luego descripción normalizada y finalmente candidatos fuzzy de `compras_articulos_cache`; WinDev/HFSQL continúa siendo el maestro.
+Los contratos documentales versionados conservan los tributos tal como fueron observados (`codigoObservado`, `descripcionObservada`, `importe` y evidencia disponible). La resolución tributaria de negocio no se inventa durante OCR. En v2, Review confirma concepto estructural o identidad y rol tributario antes de habilitar el ingreso. Para artículos se prioriza mapeo por código de proveedor, luego descripción normalizada y finalmente candidatos fuzzy de `compras_articulos_cache`; WinDev/HFSQL continúa siendo el maestro. Un CUIT extraído con dígito verificador argentino inválido permanece como evidencia documental, pero no se utiliza para resolver automáticamente el proveedor.
 
 ## Cierre mediante POST /api/comprobantes/registrar
 
@@ -239,7 +243,9 @@ El alta manual continúa aceptando su contrato histórico. El flujo documental a
 
 Si la reconciliación elimina posteriormente un comprobante `PENDIENTE` por resultado WinDev `ERROR` o `NO_ENCONTRADA`, libera en la misma transacción el documento vinculado y lo devuelve a `PENDIENTE`. La protección vigente evita el doble cierre, pero no implementa todavía reserva/claim previo por operador.
 
-Los valores económicos del alta se normalizan con `decimal.js`, seis decimales y `ROUND_HALF_UP`. El frontend documental entrega `netoLinea`; backend persiste `ajuste_precision_neto = netoFiscalObjetivo - netoCalculado` sin distribuir residuales entre artículos. `iva_tipo_id` se convierte al entero requerido antes de construir el `create` Prisma.
+Los valores económicos del alta se normalizan con `decimal.js`, seis decimales y `ROUND_HALF_UP`. Para `modo_ingreso = detallado | simplificado`, `subtotal`, `total`, `iva_detalle_manual` y `pie_otros` representan el pie fiscal confirmado; `total` es el Total impreso y alimenta cabecera, saldo y cuenta corriente. Los `items` se recalculan aparte y conservan la verdad operativa.
+
+El frontend documental puede entregar `netoLinea`; backend persiste `ajuste_precision_neto = netoFiscalObjetivo - netoCalculado` sin distribuir residuales globales entre artículos. `iva_tipo_id` se convierte al entero requerido antes de construir el `create` Prisma. El contrato v2 envía `tributos` con `tributo_id`, `tributos_roles_id` e `importe`; roles Impuesto y Percepción están soportados, Retención se rechaza. El contrato legado `percepciones` no puede coexistir con `tributos`.
 
 ---
 

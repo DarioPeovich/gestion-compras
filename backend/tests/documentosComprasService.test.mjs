@@ -72,7 +72,7 @@ test('alta documental persiste contrato fijo y compensa si falla DB', async () =
     db,
     empresaId: EMPRESA_ID,
     usuarioId: USUARIO_ID,
-    file: { path: 'temporal', originalname: 'factura.pdf' },
+    file: { path: 'temporal', originalname: 'factura.pdf', mimetype: 'application/pdf' },
   })
 
   assert.equal(result.id, DOCUMENTO_ID)
@@ -101,9 +101,95 @@ test('alta documental persiste contrato fijo y compensa si falla DB', async () =
     db,
     empresaId: EMPRESA_ID,
     usuarioId: USUARIO_ID,
-    file: { path: 'temporal', originalname: 'factura.pdf' },
+    file: { path: 'temporal', originalname: 'factura.pdf', mimetype: 'application/pdf' },
   }), /DB fail/)
   assert.equal(storage.llamadas.at(-1)[0], 'delete')
+})
+
+test('upload de escritorio normaliza JPG, JPEG y PNG al mismo PDF documental PENDIENTE', async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), 'ses-documento-imagen-escritorio-'))
+  const pdfPath = path.join(root, 'normalizado.pdf')
+  await writeFile(pdfPath, '%PDF-normalizado')
+  t.after(() => rm(root, { recursive: true, force: true }))
+
+  for (const caso of [
+    { nombre: 'factura.jpg', mime: 'image/jpeg', formato: 'jpeg' },
+    { nombre: 'factura.jpeg', mime: 'image/jpeg', formato: 'jpeg' },
+    { nombre: 'factura.png', mime: 'image/png', formato: 'png' },
+  ]) {
+    const storage = crearStorageMock()
+    let paginasMotor
+    let createArgs
+    let cleanupCount = 0
+    const service = crearDocumentosComprasService({
+      crearStorage: () => storage,
+      generarUuid: () => DOCUMENTO_ID,
+      ahora: () => new Date('2026-08-22T12:00:00Z'),
+      generarPdfCaptura: async ({ paginas }) => {
+        paginasMotor = paginas
+        return {
+          pathPdfTemporal: pdfPath,
+          pageCount: 1,
+          paginas: [{ formatoOriginal: caso.formato }],
+          cleanup: async () => { cleanupCount += 1 },
+        }
+      },
+    })
+    const db = {
+      compras_documentos: {
+        create: async (args) => {
+          createArgs = args
+          return documento({ pdf_nombre_original: caso.nombre, pdf_page_count: 1 })
+        },
+      },
+    }
+
+    const result = await service.crearDocumento({
+      db,
+      empresaId: EMPRESA_ID,
+      usuarioId: USUARIO_ID,
+      file: { path: 'imagen-temporal', originalname: caso.nombre, mimetype: caso.mime },
+    })
+
+    assert.deepEqual(paginasMotor, [{ path: 'imagen-temporal', rotationQuarterTurns: 0 }])
+    assert.equal(result.estado, 'PENDIENTE')
+    assert.equal(result.origen, 'PDF_SUBIDO')
+    assert.equal(result.pdfNombreOriginal, caso.nombre)
+    assert.equal(result.pdfPageCount, 1)
+    assert.equal(createArgs.data.pdf_mime_type, 'application/pdf')
+    assert.equal(createArgs.data.pdf_nombre_original, caso.nombre)
+    assert.equal(createArgs.data.pdf_page_count, 1)
+    assert.equal(storage.llamadas[0][1].sourcePath, pdfPath)
+    assert.equal(cleanupCount, 1)
+  }
+})
+
+test('upload de imagen rechaza contenido que no coincide con extensión y MIME', async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), 'ses-documento-imagen-inconsistente-'))
+  const pdfPath = path.join(root, 'normalizado.pdf')
+  await writeFile(pdfPath, '%PDF-normalizado')
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const storage = crearStorageMock()
+  let cleanupCount = 0
+  const service = crearDocumentosComprasService({
+    crearStorage: () => storage,
+    generarPdfCaptura: async () => ({
+      pathPdfTemporal: pdfPath,
+      pageCount: 1,
+      paginas: [{ formatoOriginal: 'png' }],
+      cleanup: async () => { cleanupCount += 1 },
+    }),
+  })
+
+  await assert.rejects(service.crearDocumento({
+    db: { compras_documentos: { create: async () => assert.fail('no debe persistir') } },
+    empresaId: EMPRESA_ID,
+    usuarioId: USUARIO_ID,
+    file: { path: 'imagen-temporal', originalname: 'factura.jpg', mimetype: 'image/jpeg' },
+  }), (error) => error instanceof DocumentosComprasError
+    && error.code === 'DOCUMENTO_TIPO_INCONSISTENTE')
+  assert.equal(storage.llamadas.length, 0)
+  assert.equal(cleanupCount, 1)
 })
 
 test('captura móvil persiste PDF final como PENDIENTE sin nombre original y limpia motor', async (t) => {
