@@ -250,11 +250,11 @@ const tributoAdicionalAplicableAlTotal = (tributo, pieOtros) => {
   const tributoSesId = Number(tributo?.tributoSesId)
   if (TRIBUTOS_SES_APERTURA_IMPUESTO_INTERNO.has(tributoSesId)) return false
   if (tributoSesId === TRIBUTO_SES_IMPUESTO_INTERNO
-    && decimalSeguro(pieOtros?.imp_interno).isPositive()) return false
+    && decimalSeguro(pieOtros?.imp_interno).greaterThan(0)) return false
   if (tributoSesId === TRIBUTO_SES_IIBB
-    && decimalSeguro(pieOtros?.iibb).isPositive()) return false
+    && decimalSeguro(pieOtros?.iibb).greaterThan(0)) return false
   if (tributoSesId === TRIBUTO_SES_MUNICIPAL
-    && decimalSeguro(pieOtros?.munic).isPositive()) return false
+    && decimalSeguro(pieOtros?.munic).greaterThan(0)) return false
   return true
 }
 

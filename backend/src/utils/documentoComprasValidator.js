@@ -44,6 +44,7 @@ const CONCEPTOS_ESTRUCTURALES_PIE = new Set([
   'IVA_TOTAL',
   'TOTAL_COMPROBANTE',
 ])
+const CLAVE_TOTAL_COMPROBANTE = 'ESTRUCTURAL:TOTAL_COMPROBANTE'
 
 const validarResolucionesPieFactura = (resoluciones) => {
   if (!Array.isArray(resoluciones)) throw new DocumentoComprasValidationError()
@@ -77,7 +78,16 @@ const validarResolucionesPieFactura = (resoluciones) => {
       && (!Object.hasOwn(resolucion, 'tributosRolesID')
         || resolucion.tributosRolesID === null
         || (Number.isSafeInteger(resolucion.tributosRolesID) && resolucion.tributosRolesID > 0))
-    if (!estructural && !tributoSes) throw new DocumentoComprasValidationError()
+    const informacionAdicional = resolucion.tipoResolucion === 'INFORMACION_ADICIONAL'
+      && resolucion.conceptoEstructural === null
+      && resolucion.tributoSesId === null
+      && Object.hasOwn(resolucion, 'tributosRolesID')
+      && resolucion.tributosRolesID === null
+    const totalEnFilaCanonica = resolucion.conceptoEstructural !== 'TOTAL_COMPROBANTE'
+      || resolucion.claveConcepto === CLAVE_TOTAL_COMPROBANTE
+    if ((!estructural && !tributoSes && !informacionAdicional) || !totalEnFilaCanonica) {
+      throw new DocumentoComprasValidationError()
+    }
   }
 }
 

@@ -248,6 +248,95 @@ test('revision acepta contrato v2 y conserva su evidencia económica', async () 
   assert.equal(db.llamadas.reglas, 1)
 })
 
+test('documento v2 mixto conciliado queda listo sin economía ni matching para CONCEPTO', async () => {
+  const datos = convertirFacturaV2(await cargarFactura())
+  datos.tipoDocumento = {
+    ...datos.tipoDocumento,
+    codigoSesResuelto: 'FacCmp_A',
+    estadoResolucion: 'RESUELTO',
+  }
+  datos.proveedorResuelto = { estado: 'RESUELTO', proveedorId: 7 }
+  datos.tributosGlobalesExtraidos = []
+  datos.totalesExtraidos = {
+    ...datos.totalesExtraidos,
+    tributosTotalesExtraidos: [],
+    total: '125107.50',
+  }
+  datos.resolucionesPieFactura = ['NETO_GRAVADO', 'IVA_TOTAL', 'TOTAL_COMPROBANTE']
+    .map((conceptoEstructural) => ({
+      claveConcepto: `ESTRUCTURAL:${conceptoEstructural}`,
+      tipoResolucion: 'ESTRUCTURAL',
+      conceptoEstructural,
+      tributoSesId: null,
+    }))
+
+  const articulo = datos.lineas[0]
+  articulo.extraido.importeTotalLinea = '100907.50'
+  articulo.resolucionArticulo = {
+    estado: 'RESUELTO', articuloId: 101, codigoSes: '101',
+    descripcionSes: 'Combustible SES', esCombustible: true,
+    origenMatch: 'SELECCION_OPERADOR',
+  }
+  articulo.resolucionCantidad = {
+    estado: 'CONFIRMADA', cantidadSesPropuesta: '100.000000',
+    cantidadSesConfirmada: '100.000000', origen: 'EVALUADOR', motivo: null,
+  }
+  articulo.resolucionEconomica = {
+    precioCosto: {
+      estado: 'CONFIRMADA', valorUnitarioDocumental: '807.500000',
+      valorUnitarioSesPropuesto: '807.500000', valorUnitarioSesConfirmado: '807.500000',
+      origen: 'REGLA_PROVEEDOR', motivo: null,
+    },
+    ajustePrecisionNeto: {
+      estado: 'CONFIRMADA', netoDocumental: '80750.000000',
+      valorPropuesto: '0.000000', valorConfirmado: '0.000000',
+      origen: 'EVALUADOR', motivo: null,
+    },
+    icl: {
+      estado: 'CONFIRMADA', valorDocumental: '1200.000000',
+      magnitudDocumental: 'TOTAL_LINEA', valorUnitarioSesPropuesto: '12.000000',
+      valorUnitarioSesConfirmado: '12.000000', origen: 'REGLA_PROVEEDOR', motivo: null,
+    },
+    idc: {
+      estado: 'CONFIRMADA', valorDocumental: '2000.000000',
+      magnitudDocumental: 'TOTAL_LINEA', valorUnitarioSesPropuesto: '20.000000',
+      valorUnitarioSesConfirmado: '20.000000', origen: 'REGLA_PROVEEDOR', motivo: null,
+    },
+  }
+
+  const concepto = datos.lineas[1]
+  concepto.tipoLinea = 'CONCEPTO'
+  concepto.extraido.importeTotalLinea = '24200.00'
+  concepto.resolucionArticulo = {
+    estado: 'NO_APLICA', articuloId: null, codigoSes: null,
+    descripcionSes: null, esCombustible: null, origenMatch: null,
+  }
+
+  const db = await crearDb({
+    datos,
+    documento: { json_schema_version: 'compras_documento_v2' },
+    articulo: {
+      hfsql_articulos_id: 101,
+      descripcion: 'Combustible SES',
+      extra: { es_combustible: true },
+      imp_interno_monto: '0.000000',
+      imp_transf_comb: '12.000000',
+      imp_dioxido_carbono: '20.000000',
+      alicuota_iva: '21.000000',
+    },
+  })
+
+  const resultado = await crearRevisionDocumentoComprasService()
+    .obtenerRevision({ db, id: DOCUMENTO_ID })
+
+  assert.equal(resultado.conciliacionEconomica.estado, 'CONCILIADA')
+  assert.equal(resultado.documento.listoParaRegistrar, true)
+  assert.equal('resolucionCantidad' in resultado.datos.lineas[1], false)
+  assert.equal('resolucionEconomica' in resultado.datos.lineas[1], false)
+  assert.equal(resultado.sugerencias.lineas[1].tipoLinea, 'CONCEPTO')
+  assert.equal(resultado.sugerencias.lineas[1].sugerencia, null)
+})
+
 test('evaluación transitoria carga documento real y produce Lincoln sin escribir datos_json', async () => {
   const datos = await crearLincolnV2Sintetico()
   datos.lineas = [datos.lineas[2]]

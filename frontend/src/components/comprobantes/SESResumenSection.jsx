@@ -33,6 +33,7 @@ export default function SESResumenSection({
   setTotalManual,
   setErrores,
   diferencia,
+  controlDiferenciaTotal,
   netoCalculado,
   ivaCalculado,
   iclCalculado,
@@ -392,9 +393,13 @@ export default function SESResumenSection({
               </p>
               {diferencia !== null && (
                 <div
-                  className={`text-right text-xs mt-1 ${Math.abs(diferencia) <= 0.05 ? "text-green-600" : "text-amber-600"}`}
+                  className={`text-right text-xs mt-1 ${controlDiferenciaTotal?.clasificacion === "AUTOMATICA" ? "text-green-600" : controlDiferenciaTotal?.clasificacion === "BLOQUEADA" ? "text-red-600" : "text-amber-600"}`}
                 >
                   Diferencia: $ {fmt3(diferencia)}
+                  {controlDiferenciaTotal?.porcentaje !== null
+                    && controlDiferenciaTotal?.clasificacion !== "AUTOMATICA"
+                    ? ` (${fmt3(controlDiferenciaTotal.porcentaje)}%)`
+                    : null}
                 </div>
               )}
               <ErrMsg campo="totalManual" />

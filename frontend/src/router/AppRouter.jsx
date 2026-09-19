@@ -197,6 +197,14 @@ function ComprobantesPage({ iniciarAlta = false }) {
     return () => window.clearTimeout(verificacionId)
   }, [iniciarAlta, verificarPendientes])
 
+  const volverALista = () => {
+    setModo('lista')
+
+    if (iniciarAlta) {
+      navigate('/comprobantes')
+    }
+  }
+
   const detallePendientes = avisoPendientes?.length
     ? avisoPendientes.map((pendiente) =>
         `Comprobante pendiente\n\nID: ${pendiente.id}\nProveedor: ${pendiente.proveedor}\nTipo: ${pendiente.tipo}\nNúmero: ${pendiente.puntoVenta}-${pendiente.numero}\nTotal: $${Number(pendiente.total).toLocaleString('es-AR')}\nOperación: ${pendiente.operacionID}`
@@ -228,7 +236,7 @@ function ComprobantesPage({ iniciarAlta = false }) {
   if (modo === 'nuevo') {
     return (
       <NuevoComprobante
-        onCancelar={() => iniciarAlta ? navigate('/comprobantes') : setModo('lista')}
+        onCancelar={volverALista}
         onDesdeDocumento={() => navigate('/documentos-compras', {
           state: { origen: ORIGEN_NUEVO_COMPROBANTE },
         })}

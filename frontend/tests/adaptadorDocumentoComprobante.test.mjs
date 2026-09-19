@@ -7,6 +7,7 @@ import {
   crearPrecargaComprobanteDesdeDocumento,
 } from '../src/services/adaptadorDocumentoComprobante.js'
 import { diagnosticarPrecargaTributaria } from './helpers/diagnosticoPrecargaTributaria.mjs'
+import { decimalDesde } from '../src/utils/decimalDocumentos.js'
 
 const tipo = { id: 10, descripcion: 'Factura Compra A', descrip_abrev: 'FacCmp_A' }
 const tiposIva = [{ ivaTiposID: 5, alicuota: 21, descripcion: 'IVA 21%' }]
@@ -422,7 +423,7 @@ test('v2 transporta tributos por ID SES y no duplica los ya representados en lí
   assert.equal(resultado.formulario.pieOtros.iibb, 0)
 })
 
-test('v2 bloquea un concepto material sin resolución o con tributo ajeno al catálogo', () => {
+test('v2 omite un concepto material sin resolución y bloquea un tributo ajeno al catálogo', () => {
   const linea = lineaArticulo(1, 6)
   linea.resolucionArticulo.esCombustible = false
   linea.resolucionEconomica = resolucionEconomicaConfirmada({ precio: '100.000000' })
@@ -430,7 +431,8 @@ test('v2 bloquea un concepto material sin resolución o con tributo ajeno al cat
   datos.schemaVersion = 'compras_documento_v2'
   datos.estructuraColumnasEconomicas = []
   datos.tributosGlobalesExtraidos = [tributo('X', '1')]
-  assert.throws(() => crear({ datos }), (e) => e.codigo === 'PIE_FACTURA_NO_RESUELTO')
+  const sinResolver = crear({ datos })
+  assert.equal(sinResolver.formulario.tributosAdicionales.length, 0)
   datos.resolucionesPieFactura.push({
     claveConcepto: 'tributosGlobalesExtraidos:0', tipoResolucion: 'TRIBUTO_SES',
     conceptoEstructural: null, tributoSesId: 99, tributosRolesID: 2,
@@ -441,6 +443,104 @@ test('v2 bloquea un concepto material sin resolución o con tributo ajeno al cat
     tributosRoles: [{ tributosRolesID: 2, nombre: 'Percepcion' }],
   }),
     (e) => e.codigo === 'TRIBUTO_SES_NO_REPRESENTABLE')
+})
+
+test('v2 omite INFORMACION_ADICIONAL sin generar tributo ni referencia estructural', () => {
+  const linea = lineaArticulo(1, 6)
+  linea.resolucionArticulo.esCombustible = false
+  linea.resolucionEconomica = resolucionEconomicaConfirmada({ precio: '100.000000' })
+  const datos = resolverEstructuralesV2(datosBase([linea]))
+  datos.schemaVersion = 'compras_documento_v2'
+  datos.estructuraColumnasEconomicas = []
+  datos.tributosGlobalesExtraidos = [tributo('RESUMEN', '25')]
+  datos.resolucionesPieFactura.push({
+    claveConcepto: 'tributosGlobalesExtraidos:0',
+    tipoResolucion: 'INFORMACION_ADICIONAL',
+    conceptoEstructural: null,
+    tributoSesId: null,
+    tributosRolesID: null,
+  })
+
+  const resultado = crear({ datos })
+  assert.equal(resultado.formulario.tributosAdicionales.length, 0)
+  assert.equal(resultado.formulario.referenciasEstructurales.some(
+    (item) => item.claveConcepto === 'tributosGlobalesExtraidos:0'), false)
+  assert.equal(resultado.metadataDocumental.tributosPieResueltos.length, 0)
+  assert.deepEqual(resultado.metadataDocumental.resolucionesPieFactura.at(-1),
+    datos.resolucionesPieFactura.at(-1))
+})
+
+test('v2 exige el total final canónico confirmado y sin competidores', () => {
+  const linea = lineaArticulo(1, 6)
+  linea.resolucionArticulo.esCombustible = false
+  linea.resolucionEconomica = resolucionEconomicaConfirmada({ precio: '100.000000' })
+  const datos = resolverEstructuralesV2(datosBase([linea]))
+  datos.schemaVersion = 'compras_documento_v2'
+  datos.estructuraColumnasEconomicas = []
+  const total = datos.resolucionesPieFactura.find(
+    (item) => item.claveConcepto === 'ESTRUCTURAL:TOTAL_COMPROBANTE')
+  datos.resolucionesPieFactura = datos.resolucionesPieFactura.filter((item) => item !== total)
+  assert.throws(() => crear({ datos }),
+    (error) => error.codigo === 'TOTAL_FINAL_DOCUMENTAL_NO_CONFIRMADO')
+  datos.resolucionesPieFactura.push(total, {
+    claveConcepto: 'tributosGlobalesExtraidos:0', tipoResolucion: 'ESTRUCTURAL',
+    conceptoEstructural: 'TOTAL_COMPROBANTE', tributoSesId: null,
+  })
+  assert.throws(() => crear({ datos }),
+    (error) => error.codigo === 'TOTAL_FINAL_DOCUMENTAL_NO_CONFIRMADO')
+})
+
+test('v2 acumula ITC e IDC repetidos y omite resúmenes informativos sin duplicarlos', () => {
+  const linea = lineaArticulo(1, 6)
+  linea.resolucionArticulo.esCombustible = false
+  linea.resolucionEconomica = resolucionEconomicaConfirmada({ precio: '100.000000' })
+  const datos = resolverEstructuralesV2(datosBase([linea]))
+  datos.schemaVersion = 'compras_documento_v2'
+  datos.estructuraColumnasEconomicas = []
+  datos.tributosGlobalesExtraidos = [
+    tributo('ITC A', '9459010.77'),
+    tributo('IDC A', '202677.48'),
+    tributo('IDC B', '1078105.90'),
+    tributo('ITC B', '3308661.92'),
+    tributo('RESUMEN ITC IDC', '14048456.08'),
+    tributo('RESUMEN IIBB', '2546052.91'),
+  ]
+  datos.resolucionesPieFactura.push(
+    ...[
+      [0, 8], [1, 9], [2, 9], [3, 8],
+    ].map(([indice, tributoSesId]) => ({
+      claveConcepto: `tributosGlobalesExtraidos:${indice}`,
+      tipoResolucion: 'TRIBUTO_SES',
+      conceptoEstructural: null,
+      tributoSesId,
+      tributosRolesID: 1,
+    })),
+    ...[4, 5].map((indice) => ({
+      claveConcepto: `tributosGlobalesExtraidos:${indice}`,
+      tipoResolucion: 'INFORMACION_ADICIONAL',
+      conceptoEstructural: null,
+      tributoSesId: null,
+      tributosRolesID: null,
+    })),
+  )
+  const catalogo = [8, 9].map((id) => ({
+    tributosSubTablaID: id,
+    tributosTablaID: 2,
+    tributoNombre: `Tributo ${id}`,
+    tributoNombreAbrev: `T${id}`,
+    tributoAfipId: id,
+    tributoTablaDescripcion: 'Impuestos',
+  }))
+
+  const resultado = crear({
+    datos,
+    tributos: catalogo,
+    tributosRoles: [{ tributosRolesID: 1, nombre: 'Impuesto' }],
+  })
+  assert.equal(resultado.formulario.pieOtros.icl, 12767672.69)
+  assert.equal(resultado.formulario.pieOtros.idc, 1280783.38)
+  assert.equal(resultado.metadataDocumental.tributosPieResueltos.length, 4)
+  assert.equal(resultado.formulario.tributosAdicionales.length, 4)
 })
 
 test('v2 exige rol para un tributo material y conserva Retención para validación backend', () => {
@@ -540,6 +640,68 @@ test('concepto usa -99, precio documental y nunca actualiza costo', () => {
   assert.equal(item.actualizar_costo, false)
 })
 
+test('concepto sin precio deriva representación operativa exacta desde cantidad y neto', () => {
+  const resultado = crear({
+    datos: datosBase([lineaConcepto(1, {
+      unidad: 'KM', cantidad: '45772.000', precioUnitarioFinal: null,
+      netoLinea: '2764628.80', ivaAlicuota: '21.00', ivaImporte: '580572.05',
+    })]),
+    articulos: {},
+  })
+  const item = resultado.formulario.items[0]
+
+  assert.equal(item.hfsql_articulos_id, -99)
+  assert.equal(item.cantidad, 45772)
+  assert.equal(item.precio_costo, 60.4)
+  assert.equal(item.ajuste_precision_neto, '0.000000')
+  assert.equal(item.actualizar_costo, false)
+  assert.equal(
+    decimalDesde(item.cantidad).times(item.precio_costo).plus(item.ajuste_precision_neto).toFixed(2),
+    '2764628.80',
+  )
+})
+
+test('concepto sin precio conserva neto con ajuste cuando la división no es exacta a seis decimales', () => {
+  const resultado = crear({
+    datos: datosBase([lineaConcepto(1, {
+      cantidad: '3.000', precioUnitarioFinal: null, netoLinea: '10.00',
+    })]),
+    articulos: {},
+  })
+  const item = resultado.formulario.items[0]
+
+  assert.equal(item.precio_costo, 3.333333)
+  assert.equal(item.ajuste_precision_neto, '0.000001')
+  assert.equal(
+    decimalDesde(item.cantidad).times(item.precio_costo).plus(item.ajuste_precision_neto).toFixed(6),
+    '10.000000',
+  )
+})
+
+test('concepto sin precio ni neto utilizable mantiene error documental', () => {
+  assert.throws(
+    () => crear({
+      datos: datosBase([lineaConcepto(1, {
+        precioUnitarioFinal: null, netoLinea: null,
+      })]),
+      articulos: {},
+    }),
+    (e) => e.codigo === 'DATO_DOCUMENTAL_INCOMPLETO' && /precioUnitarioFinal/.test(e.message),
+  )
+})
+
+test('concepto sin precio no admite cantidad cero para derivar desde neto', () => {
+  assert.throws(
+    () => crear({
+      datos: datosBase([lineaConcepto(1, {
+        cantidad: '0', precioUnitarioFinal: null, netoLinea: '10.00',
+      })]),
+      articulos: {},
+    }),
+    (e) => e.codigo === 'DATO_DOCUMENTAL_INVALIDO' && /cantidad/.test(e.message),
+  )
+})
+
 test('IVA explícito requiere una coincidencia única', () => {
   assert.throws(
     () => crear({ tiposIva: [...tiposIva, { ivaTiposID: 6, alicuota: 21 }] }),
@@ -562,6 +724,37 @@ test('ITC, ICL e IDC de combustible se convierten de total a unitario', () => {
 
   datos.lineas[0].extraido.tributosExtraidos[0].codigoObservado = 'ICL'
   assert.equal(crear({ datos }).formulario.items[0].icl_unit, 12)
+})
+
+test('OCR v2 Trafigura transporta unitarios derivados de TOTAL_LINEA y reconstruye los importes', () => {
+  const linea = lineaArticulo(1, 6, {
+    extraido: {
+      cantidad: '7005.000',
+      precioUnitarioFinal: '1409.687',
+      netoLinea: '9874857.44',
+      tributosExtraidos: [tributo('ITC', '1854370.61'), tributo('IDC', '211354.86')],
+    },
+  })
+  linea.resolucionArticulo.esCombustible = true
+  linea.resolucionEconomica = resolucionEconomicaConfirmada({
+    precio: '1409.687000',
+    ajuste: '0.005000',
+    icl: '264.721001',
+    idc: '30.172000',
+  })
+  const datos = resolverEstructuralesV2(datosBase([linea]))
+  datos.schemaVersion = 'compras_documento_v2'
+
+  const item = crear({ datos }).formulario.items[0]
+
+  assert.equal(item.cantidad, 7005)
+  assert.equal(item.icl_unit, 264.721001)
+  assert.equal(item.idc_unit, 30.172)
+  assert.equal(item.importe_icl, 1854370.612)
+  assert.equal(item.importe_idc, 211354.86)
+  assert.equal(item.importe_imp_interno, 2065725.472)
+  assert.notEqual(item.importe_icl, 12989866123.05)
+  assert.notEqual(item.importe_idc, 1480540794.3)
 })
 
 test('no combustible no recibe ICL/IDC, advierte contradicción y admite Impuesto Interno', () => {

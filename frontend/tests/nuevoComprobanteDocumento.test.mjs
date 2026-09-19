@@ -77,13 +77,18 @@ test('cancelar el formulario sigue usando onCancelar sin involucrar onRegistrado
   assert.doesNotMatch(source, /<SESFooterActions\s+[\s\S]*?onRegistrado=/)
 })
 
-test('la diferencia documental queda visible pero no bloquea y el payload usa el pie fiscal', async () => {
+test('la diferencia documental usa control explícito y el payload conserva el pie fiscal', async () => {
   const source = await readFile(
     new URL('../src/components/comprobantes/NuevoComprobante.jsx', import.meta.url),
     'utf8',
   )
-  assert.doesNotMatch(source, /Math\.abs\(totalManual - sumaCalculada\) > 0\.05/)
-  assert.doesNotMatch(source, /El Total Factura no coincide con el total calculado/)
+  assert.match(source, /clasificarDiferenciaTotal/)
+  assert.match(source, /acepta_diferencia_calculo: true/)
+  assert.match(source, /confirmacionDiferenciaAbierta/)
+  assert.match(source, /CLASIFICACION_DIFERENCIA_TOTAL\.BLOQUEADA/)
+  assert.match(source, /CLASIFICACION_DIFERENCIA_TOTAL\.REQUIERE_ACEPTACION/)
+  assert.match(source, /confirmarSinActualizarStock[\s\S]*continuarConControlDiferencia/)
+  assert.match(source, /registrarComprobante\(\{ aceptaDiferenciaCalculo: true \}\)/)
   assert.match(source, /subtotal = toNum\(totalBaseFilas\)/)
   assert.match(source, /total = totalManual/)
   assert.match(source, /calcularDiferenciaVisual\(totalManual, totalCalculado\)/)

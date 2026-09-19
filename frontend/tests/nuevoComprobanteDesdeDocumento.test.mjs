@@ -91,7 +91,8 @@ test('la ruta directa reutiliza las verificaciones y cancelar vuelve al listado'
 
   assert.match(router, /useEffect\(\(\) => \{[\s\S]*window\.setTimeout\(verificarPendientes, 0\)[\s\S]*window\.clearTimeout\(verificacionId\)/)
   assert.match(router, /path="\/comprobantes\/nuevo"[\s\S]*<ComprobantesPage iniciarAlta/)
-  assert.match(router, /onCancelar=\{\(\) => iniciarAlta \? navigate\('\/comprobantes'\) : setModo\('lista'\)\}/)
+  assert.match(router, /const volverALista = \(\) => \{\s*setModo\('lista'\)\s*if \(iniciarAlta\) \{\s*navigate\('\/comprobantes'\)\s*\}\s*\}/)
+  assert.match(router, /<NuevoComprobante[\s\S]*onCancelar=\{volverALista\}/)
   assert.match(layout, /label: "Nuevo comprobante", to: "\/comprobantes\/nuevo"[\s\S]*end: true/)
   assert.match(layout, /label: "Comprobantes", to: "\/comprobantes"[\s\S]*end: true/)
   assert.match(layout, /end=\{item\.end\}/)

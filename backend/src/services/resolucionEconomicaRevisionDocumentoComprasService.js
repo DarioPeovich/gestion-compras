@@ -318,14 +318,45 @@ const conciliarLinea = ({ linea, maestro, semanticaCantidad }) => {
   }
 }
 
+const conciliarConcepto = (linea) => {
+  const cantidad = decimalOpcional(linea.extraido?.cantidad)
+  const precio = decimalOpcional(linea.extraido?.precioUnitarioFinal)
+  const netoDocumental = decimalOpcional(linea.extraido?.netoLinea)
+  const neto = netoDocumental ?? (
+    cantidad !== null && precio !== null ? cantidad.times(precio) : null
+  )
+  if (neto === null) return null
+
+  const ivaDocumental = decimalOpcional(linea.extraido?.ivaImporte)
+  const alicuotaIva = decimalOpcional(linea.extraido?.ivaAlicuota)
+  const iva = ivaDocumental ?? (
+    alicuotaIva !== null ? neto.times(alicuotaIva).dividedBy(100) : null
+  )
+  if (iva === null) return null
+
+  return {
+    neto,
+    iva,
+    tributos: decimalDesde(0),
+    tributosDocumentales: null,
+    totalImpreso: decimalOpcional(linea.extraido?.importeTotalLinea),
+  }
+}
+
 export const conciliarEconomiaDocumentoCompras = ({ datos, maestrosPorId }) => {
   if (datos?.schemaVersion !== 'compras_documento_v2') return null
-  const lineas = datos.lineas.filter((linea) => linea.tipoLinea === 'ARTICULO')
-  const evaluadas = lineas.map((linea) => conciliarLinea({
-    linea,
-    maestro: maestrosPorId.get(articuloIdResuelto(linea)),
-    semanticaCantidad: datos.resolucionCantidadDocumento?.semanticaCantidad,
-  }))
+  const lineas = datos.lineas.filter(
+    (linea) => linea.tipoLinea === 'ARTICULO' || linea.tipoLinea === 'CONCEPTO',
+  )
+  const evaluadas = lineas.map((linea) => (
+    linea.tipoLinea === 'CONCEPTO'
+      ? conciliarConcepto(linea)
+      : conciliarLinea({
+          linea,
+          maestro: maestrosPorId.get(articuloIdResuelto(linea)),
+          semanticaCantidad: datos.resolucionCantidadDocumento?.semanticaCantidad,
+        })
+  ))
   const totales = datos.totalesExtraidos
   const netoDocumental = sumar([
     decimalOpcional(totales?.netoGravado),

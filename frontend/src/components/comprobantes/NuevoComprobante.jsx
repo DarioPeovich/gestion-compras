@@ -24,6 +24,10 @@ import {
   ajustePrecisionNetoParaPayload,
 } from "./nuevoComprobanteAjuste.js";
 import {
+  CLASIFICACION_DIFERENCIA_TOTAL,
+  clasificarDiferenciaTotal,
+} from "./nuevoComprobanteDiferenciaTotal.js";
+import {
   COMPOSICION_IMPUESTO_INTERNO,
   actualizarTributoFiscalVisual,
   calcularDiferenciaVisual,
@@ -311,6 +315,8 @@ export default function NuevoComprobante({
   // ── Stock ────────────────────────────────────────────────────────────────────
   const [actualizarStock, setActualizarStock] = useState(false);
   const [confirmacionSinStockAbierta, setConfirmacionSinStockAbierta] = useState(false);
+  const [confirmacionDiferenciaAbierta, setConfirmacionDiferenciaAbierta] = useState(false);
+  const [bloqueoDiferenciaAbierto, setBloqueoDiferenciaAbierto] = useState(false);
   const [sucursales, setSucursales] = useState([]);
   const [sucursalId, setSucursalId] = useState("");
   const [depositos, setDepositos] = useState([]);
@@ -451,6 +457,12 @@ export default function NuevoComprobante({
 
   const diferencia = totalManual > 0
     ? calcularDiferenciaVisual(totalManual, totalCalculado)
+    : null;
+  const controlDiferenciaTotal = llevaItems && !esRemito && totalManual > 0
+    ? clasificarDiferenciaTotal({
+        totalDocumental: totalManual,
+        totalCalculado,
+      })
     : null;
 
   // ── Sincronizar ivaFilas con items (detallado) ────────────────────────────────
@@ -1050,7 +1062,7 @@ export default function NuevoComprobante({
   };
 
   // ── REGISTRAR ─────────────────────────────────────────────────────────────────
-  const registrarComprobante = async () => {
+  const registrarComprobante = async ({ aceptaDiferenciaCalculo = false } = {}) => {
     setCargando(true);
     try {
       if (esRemito) {
@@ -1242,6 +1254,7 @@ export default function NuevoComprobante({
         actualizar_stock: actualizarStock && hayItemsReales,
         deposito_id: depositoId ? Number(depositoId) : null,
         remitos_ids: [],
+        ...(aceptaDiferenciaCalculo ? { acepta_diferencia_calculo: true } : {}),
       };
 
       const bodyRegistro = agregarDocumentoAlPayload(body, documentoId);
@@ -1301,12 +1314,31 @@ export default function NuevoComprobante({
       return;
     }
 
-    await registrarComprobante();
+    continuarConControlDiferencia();
   };
 
   const confirmarSinActualizarStock = () => {
     setConfirmacionSinStockAbierta(false);
+    continuarConControlDiferencia();
+  };
+
+  const continuarConControlDiferencia = () => {
+    if (controlDiferenciaTotal?.clasificacion
+      === CLASIFICACION_DIFERENCIA_TOTAL.BLOQUEADA) {
+      setBloqueoDiferenciaAbierto(true);
+      return;
+    }
+    if (controlDiferenciaTotal?.clasificacion
+      === CLASIFICACION_DIFERENCIA_TOTAL.REQUIERE_ACEPTACION) {
+      setConfirmacionDiferenciaAbierta(true);
+      return;
+    }
     void registrarComprobante();
+  };
+
+  const confirmarDiferencia = () => {
+    setConfirmacionDiferenciaAbierta(false);
+    void registrarComprobante({ aceptaDiferenciaCalculo: true });
   };
 
   // ── helpers UI ───────────────────────────────────────────────────────────────
@@ -1489,6 +1521,7 @@ export default function NuevoComprobante({
             setTotalManual={setTotalManual}
             setErrores={setErrores}
             diferencia={diferencia}
+            controlDiferenciaTotal={controlDiferenciaTotal}
             netoCalculado={totalesIvaCalculados.base}
             ivaCalculado={totalesIvaCalculados.iva}
             iclCalculado={totalICL_det}
@@ -1539,6 +1572,61 @@ export default function NuevoComprobante({
         cancelLabel="Cancelar"
         onConfirm={confirmarDescarteParaDocumento}
         onCancel={() => setConfirmacionDesdeDocumentoAbierta(false)}
+      />
+
+      <SESConfirmDialog
+        open={bloqueoDiferenciaAbierto}
+        variant="danger"
+        title="No se puede registrar el comprobante"
+        message={
+          <>
+            <span className="font-semibold text-red-700">
+              La diferencia entre el Total SES y el Total Final Documental supera el límite permitido del 1%.
+            </span>
+            <br /><br />
+            Total SES: $ {fmt3(totalCalculado)}
+            <br />
+            Total Final Documental: $ {fmt3(totalManual)}
+            <br />
+            <span className="font-semibold text-red-700">
+              Diferencia: $ {fmt3(controlDiferenciaTotal?.diferenciaAbsoluta)}
+            </span>
+            <br />
+            <span className="font-semibold text-red-700">
+              Diferencia porcentual: {fmt3(controlDiferenciaTotal?.porcentaje)}%
+            </span>
+            <br /><br />
+            Revisá la composición económica y fiscal antes de registrar.
+          </>
+        }
+        confirmLabel="Entendido"
+        dismissible={false}
+        onConfirm={() => setBloqueoDiferenciaAbierto(false)}
+      />
+
+      <SESConfirmDialog
+        open={confirmacionDiferenciaAbierta}
+        title="Aceptar diferencia de total"
+        message={
+          <>
+            Existe una diferencia entre el Total SES calculado y el Total Final Documental.
+            <br /><br />
+            Total SES: $ {fmt3(totalCalculado)}
+            <br />
+            Total Final Documental: $ {fmt3(totalManual)}
+            <br />
+            Diferencia: $ {fmt3(controlDiferenciaTotal?.diferenciaAbsoluta)}
+            <br />
+            Diferencia porcentual: {fmt3(controlDiferenciaTotal?.porcentaje)}%
+            <br /><br />
+            El comprobante se registrará utilizando el Total Final Documental sin modificar líneas ni tributos.
+          </>
+        }
+        cancelLabel="Cancelar"
+        confirmLabel="Aceptar y registrar"
+        loading={cargando}
+        onCancel={() => setConfirmacionDiferenciaAbierta(false)}
+        onConfirm={confirmarDiferencia}
       />
 
       <SESConfirmDialog

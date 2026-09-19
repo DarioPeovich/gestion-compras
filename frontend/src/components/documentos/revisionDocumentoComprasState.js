@@ -190,10 +190,12 @@ export const puedeConfirmarCambiosRevision = ({
   articuloModificado,
   datosExtraidosModificados,
   economiaModificada,
+  economiaPendienteDePersistir,
   pieFacturaModificado,
 }) => !revisionPersistida || semanticaCantidadModificada || cantidadSesModificada
   || articuloModificado === true || datosExtraidosModificados === true
-  || economiaModificada === true || pieFacturaModificado === true
+  || economiaModificada === true || economiaPendienteDePersistir === true
+  || pieFacturaModificado === true
 
 export const aplicarEvaluacionCantidad = (estadoLinea, resolucionCantidad, evaluacionKey) => {
   if (estadoLinea.resolucionCantidad?.estado === 'CONFIRMADA') return estadoLinea
@@ -571,6 +573,19 @@ export const confirmarResolucionEconomicaPropuesta = (propuesta) => {
   if (propuesta?.estado !== 'PROPUESTA' || propuesta.resolucionEconomica == null) return null
   return Object.fromEntries(Object.entries(propuesta.resolucionEconomica).map(
     ([clave, destino]) => [clave, confirmarDestinoEconomico(destino, clave)],
+  ))
+}
+
+export const economiaPendienteDePersistir = ({ datos, propuestasEconomicas }) => {
+  const articulos = Array.isArray(datos?.lineas)
+    ? datos.lineas.filter((linea) => linea?.tipoLinea === 'ARTICULO') : []
+  if (articulos.length === 0
+    || !articulos.some((linea) => linea.resolucionEconomica == null)) return false
+
+  const propuestasPorLinea = new Map((Array.isArray(propuestasEconomicas)
+    ? propuestasEconomicas : []).map((propuesta) => [propuesta.numeroLinea, propuesta]))
+  return articulos.every((linea) => (
+    confirmarResolucionEconomicaPropuesta(propuestasPorLinea.get(linea.numeroLinea)) != null
   ))
 }
 

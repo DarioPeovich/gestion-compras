@@ -27,6 +27,23 @@ const datosDocumentoConfirmado = () => ({
   }],
 })
 
+const datosDocumentoV2Confirmado = (total = '24.200000') => {
+  const datos = datosDocumentoConfirmado()
+  datos.schemaVersion = 'compras_documento_v2'
+  datos.totalesExtraidos = { total, tributosTotalesExtraidos: [] }
+  datos.tributosGlobalesExtraidos = []
+  datos.ivaExtraido = []
+  datos.resolucionesPieFactura = [{
+    claveConcepto: 'ESTRUCTURAL:TOTAL_COMPROBANTE',
+    tipoResolucion: 'ESTRUCTURAL',
+    conceptoEstructural: 'TOTAL_COMPROBANTE',
+    tributoSesId: null,
+    tributosRolesID: null,
+  }]
+  datos.lineas[0].resolucionEconomica = {}
+  return datos
+}
+
 const TIPO_FISCAL = {
   id: 1,
   descrip_abrev: 'FacCmp_A',
@@ -346,13 +363,15 @@ test('ND y NC internas usan formularios generales independientes y conservan con
       `${String(puntoVenta).padStart(4, '0')}-${String(numeroComprobante).padStart(8, '0')}`,
     )
     assert.equal(resultado.urls.length, 0)
+    const cabecera = db.eventos.find(([evento]) => evento === 'crearCabecera')[1]
+    assert.equal(cabecera.total_calculado_control, null)
+    assert.equal(cabecera.diferencia_calculo_abs, null)
     const consultas = db.eventos
       .filter(([evento]) => evento === 'numeracionSql')
       .map(([, sql]) => sql)
     assert.match(consultas[0], /puesto_emision_id IS NULL/)
     assert.match(consultas[0], /FOR UPDATE/)
     assert.match(consultas[1], /ultimo_numero = ultimo_numero \+ 1/)
-    const cabecera = db.eventos.find(([evento]) => evento === 'crearCabecera')[1]
     assert.equal(cabecera.punto_venta, puntoVenta)
     assert.equal(cabecera.numero_comprobante, numeroComprobante)
     assert.equal(cabecera.operacion_id, null)
@@ -451,7 +470,7 @@ test('backend conserva el pie fiscal y recalcula independientemente el detalle',
     body: bodyIntegrado({
       actualizar_stock: false,
       deposito_id: null,
-      total: 999,
+      total: 1003.2,
       subtotal: 999,
       items: [{
         ...bodyIntegrado().items[0],
@@ -468,14 +487,14 @@ test('backend conserva el pie fiscal y recalcula independientemente el detalle',
   assert.equal(resultado.res.statusCode, 201)
   assert.equal(resultado.urls.length, 0)
   assert.equal(resultado.res.body.estadoIntegracion, 'NO_REQUIERE')
-  assert.equal(resultado.res.body.comprobante.total, 999)
+  assert.equal(resultado.res.body.comprobante.total, 1003.2)
   assert.equal(typeof resultado.res.body.comprobante.total, 'number')
   const cabecera = db.eventos.find(([evento]) => evento === 'crearCabecera')[1]
   const detalle = db.eventos.find(([evento]) => evento === 'crearDetalle')[1].data[0]
   const iva = db.eventos.find(([evento]) => evento === 'crearIva')[1].data[0]
   assert.equal(cabecera.subtotal, '999.000000')
-  assert.equal(cabecera.total, '999.000000')
-  assert.equal(cabecera.saldo, '999.000000')
+  assert.equal(cabecera.total, '1003.200000')
+  assert.equal(cabecera.saldo, '1003.200000')
   assert.equal(detalle.importe_linea, '20.000000')
   assert.equal(detalle.importe_iva, '4.200000')
   assert.equal(detalle.importe_icl, '0.000000')
@@ -575,14 +594,14 @@ test('NC fiscal acredita cuenta corriente por el total documental confirmado', a
     body: bodyIntegrado({
       actualizar_stock: false,
       deposito_id: null,
-      total: '30.01',
+      total: '24.21',
       items: [{ ...bodyIntegrado().items[0], actualizar_costo: false }],
     }),
   })
   const movimiento = db.eventos.find(([evento]) => evento === 'crearMovimiento')[1].data
   assert.equal(resultado.res.statusCode, 201)
   assert.equal(movimiento.debito, '0.000000')
-  assert.equal(movimiento.credito, '30.010000')
+  assert.equal(movimiento.credito, '24.210000')
 })
 
 test('integra código proveedor sin stock ni costo y conserva literalmente su valor', async () => {
@@ -1017,6 +1036,113 @@ test('registro manual preserva el contrato sin documento_id', async () => {
   assert.equal(db.eventos.some(([evento]) => evento === 'actualizarDocumento'), false)
 })
 
+test('control automático persiste snapshot sin aceptación', async () => {
+  const db = crearDb({ nombre: 'BD_A' })
+  const resultado = await ejecutarController(registrarComprobante, {
+    db,
+    body: bodyIntegrado({
+      total: '24.210000',
+      actualizar_stock: false,
+      deposito_id: null,
+      items: bodyIntegrado().items.map((fila) => ({ ...fila, actualizar_costo: false })),
+    }),
+  })
+  assert.equal(resultado.res.statusCode, 201)
+  const cabecera = db.eventos.find(([evento]) => evento === 'crearCabecera')[1]
+  assert.equal(cabecera.total, '24.210000')
+  assert.equal(cabecera.total_calculado_control, '24.200000')
+  assert.equal(cabecera.diferencia_calculo_abs, '0.010000')
+  assert.equal(cabecera.diferencia_aceptada_por_usuario_id, null)
+  assert.equal(cabecera.diferencia_aceptada_at, null)
+})
+
+test('banda intermedia exige aceptación y audita el UUID autenticado', async () => {
+  const body = bodyIntegrado({
+    total: '24.300000',
+    actualizar_stock: false,
+    deposito_id: null,
+    items: bodyIntegrado().items.map((fila) => ({ ...fila, actualizar_costo: false })),
+  })
+  const rechazadoDb = crearDb({ nombre: 'BD_A' })
+  const rechazado = await ejecutarController(registrarComprobante, { db: rechazadoDb, body })
+  assert.equal(rechazado.res.statusCode, 400)
+  assert.match(rechazado.res.body.error, /aceptación explícita/)
+  assert.equal(rechazadoDb.eventos.some(([evento]) => evento === 'crearCabecera'), false)
+
+  const aceptadoDb = crearDb({ nombre: 'BD_A' })
+  const aceptado = await ejecutarController(registrarComprobante, {
+    db: aceptadoDb,
+    body: { ...body, acepta_diferencia_calculo: true },
+  })
+  assert.equal(aceptado.res.statusCode, 201)
+  const cabecera = aceptadoDb.eventos.find(([evento]) => evento === 'crearCabecera')[1]
+  assert.equal(cabecera.diferencia_calculo_abs, '0.100000')
+  assert.equal(cabecera.diferencia_aceptada_por_usuario_id, USUARIO_ID)
+  assert.ok(cabecera.diferencia_aceptada_at instanceof Date)
+})
+
+test('una diferencia mayor al uno por ciento bloquea incluso con aceptación', async () => {
+  const db = crearDb({ nombre: 'BD_A' })
+  const resultado = await ejecutarController(registrarComprobante, {
+    db,
+    body: bodyIntegrado({
+      total: '25.000000',
+      acepta_diferencia_calculo: true,
+      actualizar_stock: false,
+      deposito_id: null,
+      items: bodyIntegrado().items.map((fila) => ({ ...fila, actualizar_costo: false })),
+    }),
+  })
+  assert.equal(resultado.res.statusCode, 400)
+  assert.match(resultado.res.body.error, /supera el 1%/)
+  assert.equal(db.eventos.some(([evento]) => evento === 'crearCabecera'), false)
+})
+
+test('OCR v2 rechaza sustituir por POST el total confirmado en Review', async () => {
+  const documento = {
+    id: DOCUMENTO_ID, estado: 'PENDIENTE', proveedor_id: 10,
+    comprobante_id: null, remito_id: null,
+    datos_json: datosDocumentoV2Confirmado('24.200000'),
+  }
+  const db = crearDb({ nombre: 'BD_A', documento })
+  const resultado = await ejecutarController(registrarComprobante, {
+    db,
+    body: bodyIntegrado({
+      documento_id: DOCUMENTO_ID,
+      total: '24.210000',
+      actualizar_stock: false,
+      deposito_id: null,
+      items: bodyIntegrado().items.map((fila) => ({ ...fila, actualizar_costo: false })),
+    }),
+  })
+  assert.equal(resultado.res.statusCode, 400)
+  assert.match(resultado.res.body.error, /no coincide con el total confirmado en Review/)
+  assert.equal(db.eventos.some(([evento]) => evento === 'crearCabecera'), false)
+})
+
+test('OCR v2 correcto usa el total confirmado y persiste el control', async () => {
+  const documento = {
+    id: DOCUMENTO_ID, estado: 'PENDIENTE', proveedor_id: 10,
+    comprobante_id: null, remito_id: null,
+    datos_json: datosDocumentoV2Confirmado('24.200000'),
+  }
+  const db = crearDb({ nombre: 'BD_A', documento })
+  const resultado = await ejecutarController(registrarComprobante, {
+    db,
+    body: bodyIntegrado({
+      documento_id: DOCUMENTO_ID,
+      actualizar_stock: false,
+      deposito_id: null,
+      items: bodyIntegrado().items.map((fila) => ({ ...fila, actualizar_costo: false })),
+    }),
+  })
+  assert.equal(resultado.res.statusCode, 201)
+  const cabecera = db.eventos.find(([evento]) => evento === 'crearCabecera')[1]
+  assert.equal(cabecera.total, '24.200000')
+  assert.equal(cabecera.total_calculado_control, '24.200000')
+  assert.equal(cabecera.diferencia_calculo_abs, '0.000000')
+})
+
 test('registración conserva identidad e importe de un tributo SES genérico', async () => {
   const db = crearDb({ nombre: 'BD_A' })
   const resultado = await ejecutarController(registrarComprobante, {
@@ -1024,6 +1150,7 @@ test('registración conserva identidad e importe de un tributo SES genérico', a
     body: bodyIntegrado({
       actualizar_stock: false,
       items: [],
+      total: '4335.940000',
       percepciones: [{ tributo_id: 6, importe: '4311.740000' }],
     }),
   })
@@ -1044,6 +1171,7 @@ test('registración nueva conserva tributo y rol y rechaza mezclarlo con percepc
   const body = bodyIntegrado({ actualizar_stock: false, items: [] })
   delete body.percepciones
   body.tributos = [{ tributo_id: 6, tributos_roles_id: 1, importe: '10' }]
+  body.total = '34.200000'
   const resultado = await ejecutarController(registrarComprobante, { db, body })
   assert.equal(resultado.res.statusCode, 201)
   const escritura = db.eventos.find(([evento]) => evento === 'crearTributos')[1]
@@ -1070,6 +1198,22 @@ test('Prisma agrega rol tributario nullable sin FK al catálogo externo', async 
   assert.match(schema, /model compras_comprobantes_tributos_detalle[\s\S]*tributos_roles_id\s+Int\?/)
   assert.match(migracion, /ADD COLUMN "tributos_roles_id" INTEGER/)
   assert.doesNotMatch(migracion, /FOREIGN KEY|REFERENCES/i)
+})
+
+test('Prisma agrega auditoría nullable de diferencia sin backfill ni FK global', async () => {
+  const [schema, migracion] = await Promise.all([
+    readFile(new URL('../prisma/schema.prisma', import.meta.url), 'utf8'),
+    readFile(new URL(
+      '../prisma/migrations/20260918000000_control_diferencia_total_comprobantes/migration.sql',
+      import.meta.url,
+    ), 'utf8'),
+  ])
+  assert.match(schema, /total_calculado_control\s+Decimal\?\s+@db\.Decimal\(18, 6\)/)
+  assert.match(schema, /diferencia_calculo_abs\s+Decimal\?\s+@db\.Decimal\(18, 6\)/)
+  assert.match(schema, /diferencia_aceptada_por_usuario_id\s+String\?\s+@db\.Uuid/)
+  assert.match(schema, /diferencia_aceptada_at\s+DateTime\?\s+@db\.Timestamptz\(6\)/)
+  assert.match(migracion, /CHECK[\s\S]*diferencia_aceptada_por_usuario_id[\s\S]*diferencia_aceptada_at/)
+  assert.doesNotMatch(migracion, /UPDATE|FOREIGN KEY|REFERENCES/i)
 })
 
 test('cierra documento confirmado en la misma transacción del comprobante', async () => {
@@ -1124,6 +1268,33 @@ for (const caso of [
     assert.equal(db.eventos.some(([evento]) => evento === 'crearCabecera'), false)
   })
 }
+
+test('rechaza documento OCR v2 sin Total Final Documental canónico confirmado', async () => {
+  const datos = datosDocumentoConfirmado()
+  datos.schemaVersion = 'compras_documento_v2'
+  datos.totalesExtraidos = { total: '121.00', tributosTotalesExtraidos: [] }
+  datos.tributosGlobalesExtraidos = []
+  datos.ivaExtraido = []
+  datos.resolucionesPieFactura = []
+  datos.lineas[0].resolucionEconomica = {}
+  const db = crearDb({
+    nombre: 'BD_A',
+    documento: {
+      id: DOCUMENTO_ID,
+      estado: 'PENDIENTE',
+      proveedor_id: 10,
+      comprobante_id: null,
+      remito_id: null,
+      datos_json: datos,
+    },
+  })
+  const resultado = await ejecutarController(registrarComprobante, {
+    db,
+    body: bodyIntegrado({ documento_id: DOCUMENTO_ID, actualizar_stock: false, items: [] }),
+  })
+  assert.equal(resultado.res.statusCode, 409)
+  assert.equal(db.eventos.some(([evento]) => evento === 'crearCabecera'), false)
+})
 
 test('rechaza UUID documental inválido', async () => {
   const db = crearDb({ nombre: 'BD_A' })

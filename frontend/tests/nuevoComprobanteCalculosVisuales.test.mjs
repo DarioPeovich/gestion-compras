@@ -137,6 +137,49 @@ test('el Total evita solapamientos conocidos y no incorpora retenciones', () => 
   }), '133.000000')
 })
 
+test('tributos dinámicos participan cuando sus campos legacy equivalentes son cero', () => {
+  assert.equal(calcularTotalFiscalVisual({
+    filasIva: [{ base_imponible: '100', importe_iva: '21' }],
+    pieOtros: { imp_interno: 0, iibb: 0, munic: 0 },
+    tributosAdicionales: [
+      { tributoSesId: 4, tributosRolesID: 1, importe: '2' },
+      { tributoSesId: 5, tributosRolesID: 2, importe: '3' },
+      { tributoSesId: 7, tributosRolesID: 2, importe: '4' },
+    ],
+  }), '130.000000')
+})
+
+test('acumula percepciones dinámicas distintas y conserva exclusiones vigentes', () => {
+  assert.equal(calcularTotalFiscalVisual({
+    filasIva: [{ base_imponible: '100', importe_iva: '21' }],
+    pieOtros: { imp_interno: 0, iibb: 0, munic: 0 },
+    tributosAdicionales: [
+      { tributoSesId: 5, tributosRolesID: 2, importe: '3' },
+      { tributoSesId: 6, tributosRolesID: 2, importe: '5' },
+      { tributoSesId: 13, tributosRolesID: 2, importe: '7' },
+      { tributoSesId: 10, tributosRolesID: 3, importe: '99' },
+      { tributoSesId: 11, tributosRolesID: 1, importe: '99', representadoEnLineas: true },
+    ],
+  }), '136.000000')
+})
+
+test('Trafigura incorpora IIBB dinámica y conserva diferencia documental de un centavo', () => {
+  const totalSes = calcularTotalFiscalVisual({
+    filasIva: [{ base_imponible: '60835453.04', importe_iva: '12775445.14' }],
+    pieOtros: {
+      icl: '12767672.69', idc: '1280783.38', imp_interno: '14048456.07',
+      iibb: 0, munic: 0,
+    },
+    tributosAdicionales: [{
+      tributoSesId: 5, tributosRolesID: 2, importe: '2546052.91',
+      representadoEnLineas: false,
+    }],
+  })
+
+  assert.equal(totalSes, '90205407.160000')
+  assert.equal(calcularDiferenciaVisual('90205407.17', totalSes), '0.010000')
+})
+
 test('editar conceptos fiscales actualiza Total y Diferencia con decimal exacto', () => {
   const inicial = calcularTotalFiscalVisual({
     filasIva: [{ base_imponible: '10000.30', importe_iva: '2100.063' }],

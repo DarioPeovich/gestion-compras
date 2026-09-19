@@ -380,7 +380,7 @@ export default function DocumentosComprasPage() {
         message="¿Eliminar este documento pendiente? El PDF será eliminado y esta acción no se puede deshacer."
         confirmLabel={eliminando ? 'Eliminando…' : 'Eliminar'}
         cancelLabel="Cancelar"
-        variant="danger"
+        confirmVariant="danger"
         loading={eliminando}
         onConfirm={confirmarEliminacion}
         onCancel={() => !eliminando && setDocumentoEliminar(null)}

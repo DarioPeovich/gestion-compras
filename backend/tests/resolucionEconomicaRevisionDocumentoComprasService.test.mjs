@@ -12,6 +12,7 @@ import {
   prepararResolucionesEconomicas,
   validarReglasEconomicasTransitorias,
 } from '../src/services/resolucionEconomicaRevisionDocumentoComprasService.js'
+import { decimalAString6, decimalDesde } from '../src/utils/decimalCompras.js'
 import { crearLincolnV2Sintetico } from './helpers/comprasDocumentoV2Sintetico.mjs'
 
 const reglaPrecio = {
@@ -243,6 +244,124 @@ test('CONCEPTO no recibe propuesta de resolucionEconomica', async () => {
   })
   assert.deepEqual(propuestas, [])
   assert.equal('resolucionEconomica' in datos.lineas[0], false)
+})
+
+const conceptoDocumental = ({
+  numeroLinea = 1,
+  descripcion = 'Flete Zona 5',
+  cantidad = '45772',
+  precio = '60.400',
+  neto = '2764628.80',
+  alicuotaIva = '21',
+  iva = '580572.05',
+  total = '3345200.85',
+} = {}) => ({
+  numeroLinea,
+  tipoLinea: 'CONCEPTO',
+  extraido: {
+    descripcion,
+    cantidad,
+    precioUnitarioFinal: precio,
+    netoLinea: neto,
+    ivaAlicuota: alicuotaIva,
+    ivaImporte: iva,
+    importeTotalLinea: total,
+  },
+  resolucionArticulo: {
+    estado: 'NO_APLICA', articuloId: null, codigoSes: null,
+    descripcionSes: null, esCombustible: null, origenMatch: null,
+  },
+})
+
+test('CONCEPTO aporta su economía documental sin recibir resolución de ARTICULO', () => {
+  const concepto = conceptoDocumental()
+  const datos = {
+    schemaVersion: 'compras_documento_v2',
+    lineas: [concepto],
+    totalesExtraidos: {
+      netoGravado: '2764628.80', netoNoGravado: '0', exento: '0',
+      iva: '580572.05', total: '3345200.85',
+    },
+    tributosGlobalesExtraidos: [],
+    resolucionesPieFactura: [],
+  }
+
+  const conciliacion = conciliarEconomiaDocumentoCompras({
+    datos,
+    maestrosPorId: new Map(),
+  })
+
+  assert.equal('resolucionCantidad' in concepto, false)
+  assert.equal('resolucionEconomica' in concepto, false)
+  assert.equal(conciliacion.netoCalculado, '2764628.800000')
+  assert.equal(conciliacion.ivaCalculado, '580572.050000')
+  assert.equal(conciliacion.totalCalculado, '3345200.850000')
+  assert.equal(conciliacion.sumaTotalesImpresos, '3345200.850000')
+  assert.equal(conciliacion.estado, 'CONCILIADA')
+})
+
+test('comprobante mixto concilia ARTICULO evaluado y CONCEPTO documental', () => {
+  const articulo = {
+    numeroLinea: 1,
+    tipoLinea: 'ARTICULO',
+    extraido: { cantidad: '1', importeTotalLinea: '121.00' },
+    resolucionArticulo: {
+      estado: 'RESUELTO', articuloId: 10, codigoSes: '10',
+      descripcionSes: 'Artículo', esCombustible: false,
+      origenMatch: 'SELECCION_OPERADOR',
+    },
+    resolucionCantidad: {
+      estado: 'CONFIRMADA', cantidadSesPropuesta: '1.000000',
+      cantidadSesConfirmada: '1.000000', origen: 'EVALUADOR', motivo: null,
+    },
+    resolucionEconomica: {
+      precioCosto: {
+        estado: 'CONFIRMADA', valorUnitarioSesConfirmado: '100.000000',
+      },
+      ajustePrecisionNeto: {
+        estado: 'CONFIRMADA', valorConfirmado: '0.000000',
+      },
+    },
+  }
+  const concepto = conceptoDocumental({
+    numeroLinea: 2,
+    descripcion: 'SERVICIOS LOGISTICOS',
+    cantidad: '1',
+    precio: '2081.64',
+    neto: '2081.64',
+    iva: '437.14',
+    total: '2518.78',
+  })
+  const datos = {
+    schemaVersion: 'compras_documento_v2',
+    resolucionCantidadDocumento: { semanticaCantidad: 'UNIDADES' },
+    lineas: [articulo, concepto],
+    totalesExtraidos: {
+      netoGravado: '2181.64', netoNoGravado: '0', exento: '0',
+      iva: '458.14', total: '2639.78',
+    },
+    tributosGlobalesExtraidos: [],
+    resolucionesPieFactura: [],
+  }
+
+  const conciliacion = conciliarEconomiaDocumentoCompras({
+    datos,
+    maestrosPorId: new Map([[10, { alicuota_iva: '21' }]]),
+  })
+
+  assert.equal('resolucionEconomica' in concepto, false)
+  assert.equal(conciliacion.netoCalculado, '2181.640000')
+  assert.equal(conciliacion.ivaCalculado, '458.140000')
+  assert.equal(conciliacion.totalCalculado, '2639.780000')
+  assert.equal(conciliacion.sumaTotalesImpresos, '2639.780000')
+  assert.deepEqual(conciliacion.comprobaciones, {
+    neto: true,
+    iva: true,
+    tributosLinea: true,
+    total: true,
+    totalesImpresos: true,
+  })
+  assert.equal(conciliacion.estado, 'CONCILIADA')
 })
 
 test('reglas transitorias pisan su destino y conservan otros destinos persistidos', async () => {
@@ -625,6 +744,25 @@ test('Lincoln concilia magnitudes mixtas, PackCompra y tributos globales sin cla
       version: 1, tipo: 'COLUMNA', encabezado: 'IMP INT', magnitud: 'TOTAL_LINEA',
     },
   }
+  const reglasEconomicasIncorrectas = {
+    PRECIO_COSTO: {
+      version: 1,
+      tipo: 'EXPRESION',
+      tokens: [
+        { tipo: 'COLUMNA', encabezado: 'PRECIO', magnitudValor: 'TOTAL_LINEA' },
+      ],
+    },
+    IMP_INTERNO: {
+      version: 1, tipo: 'COLUMNA', encabezado: 'IMP INT', magnitud: 'TOTAL_LINEA',
+    },
+  }
+  assert.deepEqual(validarReglasEconomicasTransitorias(reglasEconomicas), reglasEconomicas)
+  assert.deepEqual(
+    validarReglasEconomicasTransitorias(reglasEconomicasIncorrectas),
+    reglasEconomicasIncorrectas,
+  )
+
+  const datosIncorrectos = structuredClone(datos)
   const propuestas = prepararResolucionesEconomicasConMaestros({
     datos, reglasEconomicas, maestrosPorId,
   })
@@ -634,6 +772,69 @@ test('Lincoln concilia magnitudes mixtas, PackCompra y tributos globales sin cla
   }
 
   const conciliacion = conciliarEconomiaDocumentoCompras({ datos, maestrosPorId })
+  const propuestasIncorrectas = prepararResolucionesEconomicasConMaestros({
+    datos: datosIncorrectos,
+    reglasEconomicas: reglasEconomicasIncorrectas,
+    maestrosPorId,
+  })
+  for (const linea of datosIncorrectos.lineas) {
+    const propuesta = propuestasIncorrectas.find((item) => item.numeroLinea === linea.numeroLinea)
+    linea.resolucionEconomica = aceptar(propuesta.resolucionEconomica)
+  }
+  const conciliacionIncorrecta = conciliarEconomiaDocumentoCompras({
+    datos: datosIncorrectos,
+    maestrosPorId,
+  })
+
+  const evidenciaPorLinea = (datosHipotesis, propuestasHipotesis) => (
+    propuestasHipotesis.map((propuesta) => {
+      const linea = datosHipotesis.lineas.find(
+        (item) => item.numeroLinea === propuesta.numeroLinea,
+      )
+      const precio = propuesta.resolucionEconomica.precioCosto
+      const ajuste = propuesta.resolucionEconomica.ajustePrecisionNeto
+      const netoFormula = decimalDesde(precio.valorUnitarioSesPropuesto)
+        .times(decimalDesde(linea.resolucionCantidad.cantidadSesConfirmada))
+      return {
+        numeroLinea: propuesta.numeroLinea,
+        articuloId: linea.resolucionArticulo.articuloId,
+        netoDocumental: ajuste.netoDocumental,
+        precioUnitarioSesPropuesto: precio.valorUnitarioSesPropuesto,
+        netoFormula: decimalAString6(netoFormula),
+        ajustePrecisionNeto: ajuste.valorPropuesto,
+        ajusteAbsoluto: decimalAString6(decimalDesde(ajuste.valorPropuesto).abs()),
+      }
+    })
+  )
+  const evidenciaCorrecta = evidenciaPorLinea(datos, propuestas)
+  const evidenciaIncorrecta = evidenciaPorLinea(datosIncorrectos, propuestasIncorrectas)
+
+  console.log('HIPOTESIS CORRECTA', JSON.stringify({
+    lineas: evidenciaCorrecta,
+    conciliacion,
+  }, null, 2))
+  console.log('HIPOTESIS INCORRECTA', JSON.stringify({
+    lineas: evidenciaIncorrecta,
+    conciliacion: conciliacionIncorrecta,
+  }, null, 2))
+
+  assert.equal(propuestas.every((propuesta) => propuesta.estado === 'PROPUESTA'), true)
+  assert.equal(
+    propuestasIncorrectas.every((propuesta) => propuesta.estado === 'PROPUESTA'),
+    true,
+  )
+  assert.equal(evidenciaCorrecta.every((linea) => linea.netoDocumental === null), true)
+  assert.equal(evidenciaIncorrecta.every((linea) => linea.netoDocumental === null), true)
+  assert.equal(evidenciaCorrecta.every((linea) => linea.ajusteAbsoluto === '0.000000'), true)
+  assert.equal(evidenciaIncorrecta.every((linea) => linea.ajusteAbsoluto === '0.000000'), true)
+  assert.deepEqual(evidenciaCorrecta.map((linea) => linea.netoFormula), [
+    '11311.030002', '11311.030002', '60834.789984',
+    '12407.210004', '4922.370000', '42938.080008',
+  ])
+  assert.deepEqual(evidenciaIncorrecta.map((linea) => linea.netoFormula), [
+    '14972.509998', '14972.509998', '83748.369984',
+    '15811.260000', '6458.209998', '53243.220000',
+  ])
   assert.equal(datos.lineas[2].resolucionEconomica.precioCosto.valorUnitarioSesConfirmado, '1267.391458')
   assert.equal(datos.lineas[4].resolucionEconomica.precioCosto.valorUnitarioSesConfirmado, '820.395000')
   assert.deepEqual(datos.lineas.map((linea) => (
@@ -644,6 +845,16 @@ test('Lincoln concilia magnitudes mixtas, PackCompra y tributos globales sin cla
   assert.equal(conciliacion.tributosGlobalesObservados, '15299.410000')
   assert.equal(conciliacion.tributosGlobalesNoDistribuidos, '4311.740000')
   assert.equal(conciliacion.sumaTotalesImpresos, '189206.080000')
+  assert.equal(conciliacionIncorrecta.estado, 'NO_CONCILIADA')
+  assert.equal(conciliacionIncorrecta.netoCalculado, '189206.079978')
+  assert.equal(conciliacionIncorrecta.totalCalculado, '244238.766759')
+  assert.deepEqual(conciliacionIncorrecta.comprobaciones, {
+    neto: false,
+    iva: false,
+    tributosLinea: true,
+    total: false,
+    totalesImpresos: true,
+  })
 
   datos.lineas[2].resolucionEconomica.precioCosto.valorUnitarioSesConfirmado = '1200.000000'
   assert.equal(conciliarEconomiaDocumentoCompras({ datos, maestrosPorId }).estado, 'NO_CONCILIADA')

@@ -1,4 +1,8 @@
-import { calcularAjustePrecisionNeto } from '../utils/decimalDocumentos.js'
+import {
+  calcularAjustePrecisionNeto,
+  decimalAString6,
+  decimalDesde,
+} from '../utils/decimalDocumentos.js'
 import { prepararPeriodoFiscal } from '../utils/periodoFiscal.js'
 import {
   construirConceptosPieFactura,
@@ -79,6 +83,46 @@ const economiaArticuloV2 = (linea) => ({
     'valorConfirmado',
   ),
 })
+
+const economiaConcepto = (linea) => {
+  const campoPrecio = `lineas[${linea.numeroLinea}].precioUnitarioFinal`
+  const precioDocumental = linea.extraido.precioUnitarioFinal
+  if (precioDocumental !== null && precioDocumental !== undefined && precioDocumental !== '') {
+    const precio = numeroDecimal(precioDocumental, campoPrecio, { minimo: 0 })
+    return {
+      precio,
+      ajustePrecisionNeto: linea.extraido.netoLinea === null
+        || linea.extraido.netoLinea === undefined
+        ? '0.000000'
+        : calcularAjustePrecisionNeto({
+            cantidad: linea.extraido.cantidad,
+            precioCosto: precioDocumental,
+            netoLinea: linea.extraido.netoLinea,
+          }),
+    }
+  }
+
+  if (linea.extraido.netoLinea === null || linea.extraido.netoLinea === undefined) {
+    numeroDecimal(precioDocumental, campoPrecio, { minimo: 0 })
+  }
+  numeroDecimal(
+    linea.extraido.netoLinea,
+    `lineas[${linea.numeroLinea}].netoLinea`,
+    { minimo: 0 },
+  )
+  const precioCanonico = decimalAString6(
+    decimalDesde(linea.extraido.netoLinea, 'netoLinea')
+      .dividedBy(decimalDesde(linea.extraido.cantidad, 'cantidad')),
+  )
+  return {
+    precio: Number(precioCanonico),
+    ajustePrecisionNeto: calcularAjustePrecisionNeto({
+      cantidad: linea.extraido.cantidad,
+      precioCosto: precioCanonico,
+      netoLinea: linea.extraido.netoLinea,
+    }),
+  }
+}
 
 const redondear3 = (valor) => Math.round(valor * 1000) / 1000
 
@@ -253,7 +297,24 @@ const resolverPieFacturaV2 = ({ datos, items, tributos, tributosRoles }) => {
   const conceptosEstructurales = []
   const tributosResueltos = []
   const tributosAdicionales = []
-  for (const concepto of construirConceptosPieFactura(datos)) {
+  const conceptos = construirConceptosPieFactura(datos)
+  const claveTotal = 'ESTRUCTURAL:TOTAL_COMPROBANTE'
+  const totalCanonico = conceptos.find((concepto) => concepto.claveConcepto === claveTotal)
+  const resolucionesTotal = (Array.isArray(datos.resolucionesPieFactura)
+    ? datos.resolucionesPieFactura : []).filter((resolucion) => (
+    resolucion?.conceptoEstructural === 'TOTAL_COMPROBANTE'
+  ))
+  if (totalCanonico?.resolucion?.tipoResolucion !== 'ESTRUCTURAL'
+    || totalCanonico.resolucion.conceptoEstructural !== 'TOTAL_COMPROBANTE'
+    || totalCanonico.resolucion.tributoSesId !== null
+    || resolucionesTotal.length !== 1
+    || resolucionesTotal[0].claveConcepto !== claveTotal) {
+    error('TOTAL_FINAL_DOCUMENTAL_NO_CONFIRMADO',
+      'El Total Final Documental no está confirmado de forma inequívoca')
+  }
+  for (const concepto of conceptos) {
+    const resolucion = concepto.resolucion
+    if (resolucion == null || resolucion.tipoResolucion === 'INFORMACION_ADICIONAL') continue
     const partesImporte = /^-?(\d+)(?:\.(\d+))?$/.exec(concepto.importe.trim())
     const enteros = partesImporte?.[1].replace(/^0+/, '').length || 1
     const decimales = (partesImporte?.[2] ?? '').replace(/0+$/, '').length
@@ -261,15 +322,6 @@ const resolverPieFacturaV2 = ({ datos, items, tributos, tributosRoles }) => {
       error('PIE_FACTURA_NO_REPRESENTABLE', 'Un importe del pie no es representable como Decimal(14,6)', {
         claveConcepto: concepto.claveConcepto,
       })
-    }
-    const resolucion = concepto.resolucion
-    if (resolucion == null) {
-      if (importeMaterialPie(concepto.importe)) {
-        error('PIE_FACTURA_NO_RESUELTO', 'Un concepto material del pie no está resuelto', {
-          claveConcepto: concepto.claveConcepto,
-        })
-      }
-      continue
     }
     if (resolucion.tipoResolucion === 'ESTRUCTURAL') {
       conceptosEstructurales.push({
@@ -330,7 +382,12 @@ const resolverPieFacturaV2 = ({ datos, items, tributos, tributosRoles }) => {
     if (!tributo.representadoEnLineas) tributosAdicionales.push(tributo)
   }
 
-  return { conceptosEstructurales, tributosResueltos, tributosAdicionales }
+  return {
+    conceptosEstructurales,
+    tributosResueltos,
+    tributosAdicionales,
+    totalFinalDocumental: totalCanonico.importe,
+  }
 }
 
 const tributosUnitarios = ({ linea, cantidad, esCombustible, advertencias }) => {
@@ -498,19 +555,25 @@ export const crearPrecargaComprobanteDesdeDocumento = ({
       && linea.tipoLinea === 'ARTICULO'
       ? economiaArticuloV2(linea)
       : null
-    const precio = economiaV2?.precio ?? numeroDecimal(
-      linea.extraido.precioUnitarioFinal,
-      `lineas[${linea.numeroLinea}].precioUnitarioFinal`,
-      { minimo: 0 },
-    )
-    const ajustePrecisionNeto = economiaV2?.ajustePrecisionNeto
-      ?? (linea.extraido.netoLinea === null || linea.extraido.netoLinea === undefined
-        ? '0.000000'
-        : calcularAjustePrecisionNeto({
-            cantidad: linea.extraido.cantidad,
-            precioCosto: linea.extraido.precioUnitarioFinal,
-            netoLinea: linea.extraido.netoLinea,
-          }))
+    const economia = economiaV2 ?? (linea.tipoLinea === 'CONCEPTO'
+      ? economiaConcepto(linea)
+      : {
+          precio: numeroDecimal(
+            linea.extraido.precioUnitarioFinal,
+            `lineas[${linea.numeroLinea}].precioUnitarioFinal`,
+            { minimo: 0 },
+          ),
+          ajustePrecisionNeto: linea.extraido.netoLinea === null
+            || linea.extraido.netoLinea === undefined
+            ? '0.000000'
+            : calcularAjustePrecisionNeto({
+                cantidad: linea.extraido.cantidad,
+                precioCosto: linea.extraido.precioUnitarioFinal,
+                netoLinea: linea.extraido.netoLinea,
+              }),
+        })
+    const precio = economia.precio
+    const ajustePrecisionNeto = economia.ajustePrecisionNeto
     const ficha = linea.tipoLinea === 'ARTICULO'
       ? articulosPorId?.[linea.resolucionArticulo.articuloId]
       : null
@@ -614,11 +677,8 @@ export const crearPrecargaComprobanteDesdeDocumento = ({
     .reduce((total, tributo) => total + Number(tributo.importe), 0) ?? 0
   const tieneTributoFiscal = (tributoSesId) => pieFactura?.tributosResueltos
     .some((tributo) => tributo.tributoSesId === tributoSesId) === true
-  const totalEstructural = pieFactura?.conceptosEstructurales.find(
-    (concepto) => concepto.conceptoEstructural === 'TOTAL_COMPROBANTE',
-  )?.importe
   const totalManual = numeroDecimal(
-    totalEstructural ?? totales.total,
+    pieFactura?.totalFinalDocumental ?? totales.total,
     'totalesExtraidos.total',
     { minimo: 0 },
   )

@@ -90,6 +90,10 @@ model compras_comprobantes {
   subtotal                              Decimal                                 @default(0) @db.Decimal(18, 6)
   total                                 Decimal                                 @default(0) @db.Decimal(18, 6)
   saldo                                 Decimal                                 @default(0) @db.Decimal(18, 6)
+  total_calculado_control               Decimal?                                @db.Decimal(18, 6)
+  diferencia_calculo_abs               Decimal?                                @db.Decimal(18, 6)
+  diferencia_aceptada_por_usuario_id   String?                                 @db.Uuid
+  diferencia_aceptada_at               DateTime?                               @db.Timestamptz(6)
   estado                                String                                  @default("CONFIRMADO") @db.VarChar(20)
   fecha_actualizacion_stock             DateTime?                               @db.Timestamptz(6)
   observaciones                         String?

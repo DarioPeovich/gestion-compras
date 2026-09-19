@@ -51,7 +51,7 @@ export default function SESFooterActions({
         message="Hay datos ingresados que se perderán. ¿Deseás cancelar igualmente?"
         confirmLabel="Sí, cancelar"
         cancelLabel="Continuar cargando"
-        variant="danger"
+        confirmVariant="danger"
         loading={cargando}
         onConfirm={confirmarCancelacion}
         onCancel={cerrarConfirmacion}

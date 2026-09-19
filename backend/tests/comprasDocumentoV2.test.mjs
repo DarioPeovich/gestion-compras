@@ -597,7 +597,7 @@ test('despacho versionado conserva v1 y separa contratos', async (t) => {
       },
       {
         claveConcepto: 'tributosGlobalesExtraidos:1',
-        tipoResolucion: 'TRIBUTO_SES',
+        tipoResolucion: 'INFORMACION_ADICIONAL',
         conceptoEstructural: null,
         tributoSesId: null,
         tributosRolesID: null,
@@ -623,6 +623,11 @@ test('despacho versionado conserva v1 y separa contratos', async (t) => {
       [{ claveConcepto: 'x', tipoResolucion: 'TRIBUTO_SES', conceptoEstructural: null, tributoSesId: 5, label: 'IIBB' }],
       [{ claveConcepto: 'x', tipoResolucion: 'TRIBUTO_SES', conceptoEstructural: null, tributoSesId: 5, tributosRolesID: 0 }],
       [{ claveConcepto: 'x', tipoResolucion: 'ESTRUCTURAL', conceptoEstructural: 'IVA_TOTAL', tributoSesId: null, tributosRolesID: 2 }],
+      [{ claveConcepto: 'x', tipoResolucion: 'ESTRUCTURAL', conceptoEstructural: 'TOTAL_COMPROBANTE', tributoSesId: null }],
+      [{ claveConcepto: 'x', tipoResolucion: 'INFORMACION_ADICIONAL', conceptoEstructural: 'IVA_TOTAL', tributoSesId: null, tributosRolesID: null }],
+      [{ claveConcepto: 'x', tipoResolucion: 'INFORMACION_ADICIONAL', conceptoEstructural: null, tributoSesId: null }],
+      [{ claveConcepto: 'x', tipoResolucion: 'INFORMACION_ADICIONAL', conceptoEstructural: null, tributoSesId: 5, tributosRolesID: null }],
+      [{ claveConcepto: 'x', tipoResolucion: 'INFORMACION_ADICIONAL', conceptoEstructural: null, tributoSesId: null, tributosRolesID: 2 }],
       [
         { claveConcepto: 'x', tipoResolucion: 'TRIBUTO_SES', conceptoEstructural: null, tributoSesId: 5 },
         { claveConcepto: 'x', tipoResolucion: 'TRIBUTO_SES', conceptoEstructural: null, tributoSesId: 6 },

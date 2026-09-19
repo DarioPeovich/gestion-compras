@@ -11,6 +11,7 @@ const OPCIONES_ESTRUCTURALES = Object.freeze([
 ])
 
 const ETIQUETAS_ESTRUCTURALES = Object.fromEntries(OPCIONES_ESTRUCTURALES)
+const CLAVE_TOTAL_COMPROBANTE = 'ESTRUCTURAL:TOTAL_COMPROBANTE'
 
 const importeVisible = (valor) => {
   const numero = Number(valor)
@@ -22,6 +23,7 @@ const importeVisible = (valor) => {
 const importeMaterial = (valor) => !/^[-+]?0*(?:\.0*)?$/.test(String(valor ?? '').trim())
 
 const valorSelectorPrincipal = (resolucion) => {
+  if (resolucion?.tipoResolucion === 'INFORMACION_ADICIONAL') return 'INFORMACION_ADICIONAL'
   if (resolucion?.tipoResolucion === 'TRIBUTO_SES') return 'TRIBUTO_SES'
   if (resolucion?.tipoResolucion === 'ESTRUCTURAL' && resolucion.conceptoEstructural) {
     return `ESTRUCTURAL:${resolucion.conceptoEstructural}`
@@ -30,6 +32,7 @@ const valorSelectorPrincipal = (resolucion) => {
 }
 
 const resolucionCompleta = (resolucion) => resolucion?.tipoResolucion === 'ESTRUCTURAL'
+  || resolucion?.tipoResolucion === 'INFORMACION_ADICIONAL'
   || (resolucion?.tipoResolucion === 'TRIBUTO_SES'
     && Number.isSafeInteger(resolucion.tributoSesId)
     && resolucion.tributoSesId > 0
@@ -63,9 +66,17 @@ export default function SESInterpretacionPieFactura({
       <div className="grid gap-4 lg:grid-cols-2">
         {conceptos.map((concepto) => {
           const resolucion = concepto.resolucion
-          const pendiente = importeMaterial(concepto.importe) && !resolucionCompleta(resolucion)
-          const tributoPendiente = pendiente && !Number.isSafeInteger(resolucion?.tributoSesId)
-          const rolPendiente = pendiente && !Number.isSafeInteger(resolucion?.tributosRolesID)
+          const esTotalFinal = concepto.claveConcepto === CLAVE_TOTAL_COMPROBANTE
+          const totalConfirmado = resolucion?.tipoResolucion === 'ESTRUCTURAL'
+            && resolucion.conceptoEstructural === 'TOTAL_COMPROBANTE'
+          const pendiente = esTotalFinal && importeMaterial(concepto.importe) && !totalConfirmado
+          const sinResolver = !esTotalFinal && importeMaterial(concepto.importe) && resolucion == null
+          const tributoIncompleto = resolucion?.tipoResolucion === 'TRIBUTO_SES'
+            && !resolucionCompleta(resolucion)
+          const tributoPendiente = tributoIncompleto
+            && !Number.isSafeInteger(resolucion?.tributoSesId)
+          const rolPendiente = tributoIncompleto
+            && !Number.isSafeInteger(resolucion?.tributosRolesID)
           return (
             <article key={concepto.claveConcepto} className="rounded-xl border border-slate-200 p-4">
               <div className="flex items-start justify-between gap-4">
@@ -114,6 +125,16 @@ export default function SESInterpretacionPieFactura({
                         })
                         return
                       }
+                      if (valor === 'INFORMACION_ADICIONAL') {
+                        onChange(concepto.claveConcepto, {
+                          claveConcepto: concepto.claveConcepto,
+                          tipoResolucion: 'INFORMACION_ADICIONAL',
+                          conceptoEstructural: null,
+                          tributoSesId: null,
+                          tributosRolesID: null,
+                        })
+                        return
+                      }
                       onChange(concepto.claveConcepto, {
                         claveConcepto: concepto.claveConcepto,
                         tipoResolucion: 'ESTRUCTURAL',
@@ -124,12 +145,18 @@ export default function SESInterpretacionPieFactura({
                     }}
                   >
                     <option value="">Seleccioná una opción...</option>
-                    {OPCIONES_ESTRUCTURALES.map(([valor, etiqueta]) => (
+                    {OPCIONES_ESTRUCTURALES
+                      .filter(([valor]) => valor !== 'TOTAL_COMPROBANTE' || esTotalFinal)
+                      .map(([valor, etiqueta]) => (
                       <option key={valor} value={`ESTRUCTURAL:${valor}`}>{etiqueta}</option>
-                    ))}
+                      ))}
                     <option value="TRIBUTO_SES">Tributo SES</option>
+                    <option value="INFORMACION_ADICIONAL">
+                      Información adicional — no registrar
+                    </option>
                   </SESSelect>
                 </SESField>
+                {sinResolver && <p className="text-xs text-slate-500">Sin resolver</p>}
 
                 {resolucion?.tipoResolucion === 'TRIBUTO_SES' && (
                   <SESField

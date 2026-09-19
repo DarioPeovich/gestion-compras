@@ -42,6 +42,7 @@ import {
   establecerActualizacionCodigoProveedor,
   editarCantidadSes,
   editarPackCompra,
+  economiaPendienteDePersistir,
   establecerActualizacionPackCompra,
   obtenerPackCompraEfectivo,
   packCompraMaestroValido,
@@ -981,6 +982,63 @@ test('Interpretación económica abre casos sin precio o ambiguos y compacta reg
   assert.equal(descripcionReglaTributo('IMP_INTERNO', {
     version: 1, tipo: 'COLUMNA', encabezado: 'Imp.Int.', magnitud: 'TOTAL_LINEA',
   }), 'Impuesto interno: Imp.Int. · Total de línea')
+})
+
+test('economía pendiente detecta propuestas confirmables todavía no persistidas', () => {
+  const propuesta = (numeroLinea) => ({
+    numeroLinea,
+    estado: 'PROPUESTA',
+    resolucionEconomica: {
+      precioCosto: {
+        estado: 'PROPUESTA', valorUnitarioDocumental: '100.000000',
+        valorUnitarioSesPropuesto: '100.000000', valorUnitarioSesConfirmado: null,
+        origen: 'REGLA_PROVEEDOR', motivo: null,
+      },
+      ajustePrecisionNeto: {
+        estado: 'PROPUESTA', netoDocumental: '100.000000',
+        valorPropuesto: '0.000000', valorConfirmado: null,
+        origen: 'EVALUADOR', motivo: null,
+      },
+    },
+  })
+  const resolucionPersistida = confirmarResolucionEconomicaPropuesta(propuesta(1))
+  const dosPersistidasUnaPendiente = {
+    lineas: [
+      { numeroLinea: 1, tipoLinea: 'ARTICULO', resolucionEconomica: resolucionPersistida },
+      { numeroLinea: 2, tipoLinea: 'ARTICULO', resolucionEconomica: resolucionPersistida },
+      { numeroLinea: 3, tipoLinea: 'ARTICULO' },
+      { numeroLinea: 4, tipoLinea: 'CONCEPTO' },
+    ],
+  }
+  const propuestas = [propuesta(1), propuesta(2), propuesta(3)]
+
+  assert.equal(economiaPendienteDePersistir({
+    datos: { lineas: [{ numeroLinea: 1, tipoLinea: 'ARTICULO' }] },
+    propuestasEconomicas: [propuesta(1)],
+  }), true)
+  assert.equal(economiaPendienteDePersistir({
+    datos: dosPersistidasUnaPendiente,
+    propuestasEconomicas: propuestas,
+  }), true)
+  assert.equal(puedeConfirmarCambiosRevision({
+    revisionPersistida: true,
+    economiaPendienteDePersistir: true,
+  }), true)
+
+  const todasPersistidas = structuredClone(dosPersistidasUnaPendiente)
+  todasPersistidas.lineas[2].resolucionEconomica = resolucionPersistida
+  assert.equal(economiaPendienteDePersistir({
+    datos: todasPersistidas,
+    propuestasEconomicas: propuestas,
+  }), false)
+  assert.equal(puedeConfirmarCambiosRevision({
+    revisionPersistida: true,
+    economiaPendienteDePersistir: false,
+  }), false)
+  assert.equal(economiaPendienteDePersistir({
+    datos: { lineas: [{ numeroLinea: 1, tipoLinea: 'ARTICULO' }] },
+    propuestasEconomicas: [],
+  }), false)
 })
 
 test('UI económica ofrece exactamente las tres magnitudes con etiquetas fijas', async () => {
@@ -2404,6 +2462,10 @@ test('Review conecta interpretación del pie al catálogo real y al guardado exi
   assert.match(pagina, /catalogoRolesTributarios\.estado === 'CARGADO'/)
   assert.match(componente, /¿Qué representa este valor\?/)
   assert.match(componente, /value="TRIBUTO_SES"/)
+  assert.match(componente, /value="INFORMACION_ADICIONAL"/)
+  assert.match(componente, /Información adicional — no registrar/)
+  assert.match(componente, /Sin resolver/)
+  assert.match(componente, /CLAVE_TOTAL_COMPROBANTE/)
   assert.match(componente, /tributo\.tributosSubTablaID/)
   assert.match(componente, /Rol tributario/)
   assert.match(componente, /rol\.tributosRolesID/)

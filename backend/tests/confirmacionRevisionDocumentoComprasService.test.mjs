@@ -568,6 +568,13 @@ test('confirmación v2 persiste y devuelve las resoluciones operativas del pie',
       tributoSesId: 5,
       tributosRolesID: 2,
     },
+    {
+      claveConcepto: 'tributosGlobalesExtraidos:1',
+      tipoResolucion: 'INFORMACION_ADICIONAL',
+      conceptoEstructural: null,
+      tributoSesId: null,
+      tributosRolesID: null,
+    },
   ]
   const db = await crearDb({
     documento: { datos_json: datos, json_schema_version: 'compras_documento_v2' },

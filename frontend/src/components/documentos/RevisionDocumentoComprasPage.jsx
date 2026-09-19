@@ -69,6 +69,7 @@ import {
   actualizarCampoExtraidoLinea,
   editarCantidadSes,
   editarPackCompra,
+  economiaPendienteDePersistir,
   establecerActualizacionPackCompra,
   obtenerPackCompraEfectivo,
   packCompraMaestroValido,
@@ -722,6 +723,10 @@ export default function RevisionDocumentoComprasPage() {
     dirty,
     progreso,
   })
+  const economiaPendientePersistencia = estado != null && economiaPendienteDePersistir({
+    datos: estado.datosDraft,
+    propuestasEconomicas: estado.propuestasEconomicas,
+  })
 
   const cancelar = () => {
     if (debeConfirmarSalida(dirty)) setCancelacionAbierta(true)
@@ -735,6 +740,7 @@ export default function RevisionDocumentoComprasPage() {
     articuloModificado: lineaArticuloEnEdicion != null,
     datosExtraidosModificados,
     economiaModificada,
+    economiaPendienteDePersistir: economiaPendientePersistencia,
     pieFacturaModificado,
   })
   const guardandoCambiosRevision = revisionPersistida
@@ -1629,7 +1635,7 @@ export default function RevisionDocumentoComprasPage() {
         message="Los cambios de esta revisión no fueron guardados. ¿Salir igualmente?"
         confirmLabel="Sí, salir"
         cancelLabel="Continuar revisando"
-        variant="danger"
+        confirmVariant="danger"
         onConfirm={() => navigate('/documentos-compras')}
         onCancel={() => setCancelacionAbierta(false)}
       />

@@ -272,6 +272,48 @@ test('TOTAL_LINEA divide exclusivamente por Cantidad SES', () => {
   assert.equal('impInterno' in resultado.resolucionEconomica, false)
 })
 
+test('Trafigura convierte ITC e IDC TOTAL_LINEA a unitarios SES sin reinterpretar otras magnitudes', () => {
+  const casos = [
+    {
+      cantidad: '7005.000000', itc: '1854370.61', idc: '211354.86',
+      iclUnitario: '264.721001', idcUnitario: '30.172000',
+    },
+    {
+      cantidad: '28727.000000', itc: '7604640.17', idc: '866751.04',
+      iclUnitario: '264.721000', idcUnitario: '30.172000',
+    },
+    {
+      cantidad: '10040.000000', itc: '3308661.92', idc: '202677.48',
+      iclUnitario: '329.548000', idcUnitario: '20.187000',
+    },
+  ]
+
+  for (const caso of casos) {
+    const linea = crearLinea({
+      cantidad: caso.cantidad,
+      valores: [[1, '100'], [2, caso.itc], [3, caso.idc]],
+    })
+    linea.resolucionCantidad.cantidadSesConfirmada = caso.cantidad
+    const resultado = evaluar({
+      linea,
+      estructura: [columna(1, 'PRECIO'), columna(2, 'ITC'), columna(3, 'IDC')],
+      reglas: {
+        PRECIO_COSTO: reglaPrecio('PRECIO'),
+        ICL: reglaTributo('ITC', 'TOTAL_LINEA'),
+        IDC: reglaTributo('IDC', 'TOTAL_LINEA'),
+      },
+      maestro: { es_combustible: true, imp_transf_comb: '0', imp_dioxido_carbono: '0' },
+    })
+
+    assert.equal(resultado.estado, 'PROPUESTA')
+    assert.equal(resultado.resolucionEconomica.icl.magnitudDocumental, 'TOTAL_LINEA')
+    assert.equal(resultado.resolucionEconomica.icl.valorDocumental, decimalDesde(caso.itc).toFixed(6))
+    assert.equal(resultado.resolucionEconomica.icl.valorUnitarioSesPropuesto, caso.iclUnitario)
+    assert.equal(resultado.resolucionEconomica.idc.magnitudDocumental, 'TOTAL_LINEA')
+    assert.equal(resultado.resolucionEconomica.idc.valorUnitarioSesPropuesto, caso.idcUnitario)
+  }
+})
+
 test('no combustible usa fallback maestro sólo cuando no hay regla', () => {
   const resultado = evaluar({ maestro: { es_combustible: false, imp_interno_monto: '12.5' } })
   assert.deepEqual(resultado.resolucionEconomica.impInterno, {

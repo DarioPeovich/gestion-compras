@@ -5,6 +5,7 @@ const CAMPOS_ESTRUCTURALES = [
   ['iva', 'IVA_TOTAL'],
   ['total', 'TOTAL_COMPROBANTE'],
 ]
+const CLAVE_TOTAL_COMPROBANTE = 'ESTRUCTURAL:TOTAL_COMPROBANTE'
 
 const texto = (valor) => typeof valor === 'string' && valor.trim() ? valor.trim() : null
 
@@ -74,21 +75,25 @@ const decimalRepresentable = (valor) => {
   return enteros <= 8 && decimalesSignificativos <= 6
 }
 
-const esMaterial = (valor) => !/^[-+]?0*(?:\.0*)?$/.test(String(valor ?? '').trim())
+export const pieFacturaListoParaRegistrar = (datos) => {
+  const conceptos = construirConceptosPieFactura(datos)
+  const totalCanonico = conceptos.find(({ claveConcepto }) => (
+    claveConcepto === CLAVE_TOTAL_COMPROBANTE
+  ))
+  if (!totalCanonico || !decimalRepresentable(totalCanonico.importe)) return false
 
-export const pieFacturaListoParaRegistrar = (datos) => construirConceptosPieFactura(datos)
-  .every(({ importe, resolucion }) => {
-    if (!decimalRepresentable(importe)) return false
-    if (!esMaterial(importe)) return true
-    if (resolucion?.tipoResolucion === 'ESTRUCTURAL') {
-      return typeof resolucion.conceptoEstructural === 'string'
-        && resolucion.conceptoEstructural.length > 0
-        && resolucion.tributoSesId === null
-    }
-    return resolucion?.tipoResolucion === 'TRIBUTO_SES'
-      && Number.isSafeInteger(resolucion.tributoSesId)
-      && resolucion.tributoSesId > 0
-      && Number.isSafeInteger(resolucion.tributosRolesID)
-      && resolucion.tributosRolesID > 0
-      && resolucion.conceptoEstructural === null
-  })
+  const resolucion = totalCanonico.resolucion
+  if (resolucion?.tipoResolucion !== 'ESTRUCTURAL'
+    || resolucion.conceptoEstructural !== 'TOTAL_COMPROBANTE'
+    || resolucion.tributoSesId !== null
+    || (Object.hasOwn(resolucion, 'tributosRolesID') && resolucion.tributosRolesID !== null)) {
+    return false
+  }
+
+  const resolucionesTotal = (Array.isArray(datos?.resolucionesPieFactura)
+    ? datos.resolucionesPieFactura : []).filter((actual) => (
+    actual?.conceptoEstructural === 'TOTAL_COMPROBANTE'
+  ))
+  return resolucionesTotal.length === 1
+    && resolucionesTotal[0].claveConcepto === CLAVE_TOTAL_COMPROBANTE
+}

@@ -181,6 +181,7 @@ export const calcularComprobanteCompras = ({
   subtotalInformado,
   totalInformado,
   usarPieFiscalConfirmado = false,
+  subtotalIndependiente = false,
 }) => {
   const itemsCalculados = items.map(calcularItem)
   const esDetallado = itemsCalculados.length > 0
@@ -231,6 +232,7 @@ export const calcularComprobanteCompras = ({
     .filter((percepcion) => ![TRIBUTO_IIBB, TRIBUTO_MUNICIPAL].includes(Number(percepcion.tributo_id)))
     .map((percepcion) => percepcion.importe))
   const hayComponentesCalculables = esDetallado
+    || subtotalIndependiente === true
     || ivaDetalle.length > 0
     || tributosCalculados.length > 0
     || compararDecimal(totalesTributos.importe_imp_interno, '0') !== 0
@@ -279,6 +281,8 @@ export const calcularComprobanteCompras = ({
     percepcionIibb,
     percepcionMunicipal,
     totalPercepciones: sumarDecimal(percepcionIibb, percepcionMunicipal, otrasPercepciones),
+    totalReconstruido,
+    tieneTotalReconstruidoIndependiente: hayComponentesCalculables,
     total,
   }
 }

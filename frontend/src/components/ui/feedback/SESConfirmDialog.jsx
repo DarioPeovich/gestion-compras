@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef } from "react";
+import { TriangleAlert } from "lucide-react";
 
 import SESButton from "../actions/SESButton";
 
@@ -9,23 +10,28 @@ export default function SESConfirmDialog({
   confirmLabel = "Confirmar",
   cancelLabel = "Cancelar",
   variant = "default",
+  confirmVariant = "primary",
   loading = false,
+  dismissible = true,
   onConfirm,
   onCancel,
 }) {
+  const isDanger = variant === "danger";
   const titleId = useId();
   const messageId = useId();
   const cancelButtonRef = useRef(null);
+  const confirmButtonRef = useRef(null);
   const previousFocusRef = useRef(null);
 
   useEffect(() => {
     if (!open) return undefined;
 
     previousFocusRef.current = document.activeElement;
-    cancelButtonRef.current?.focus();
+    const initialFocus = dismissible ? cancelButtonRef.current : confirmButtonRef.current;
+    initialFocus?.focus();
 
     const handleKeyDown = (event) => {
-      if (event.key === "Escape" && !loading) onCancel();
+      if (event.key === "Escape" && dismissible && !loading) onCancel();
     };
 
     document.addEventListener("keydown", handleKeyDown);
@@ -34,7 +40,7 @@ export default function SESConfirmDialog({
       document.removeEventListener("keydown", handleKeyDown);
       previousFocusRef.current?.focus?.();
     };
-  }, [loading, onCancel, open]);
+  }, [dismissible, loading, onCancel, open]);
 
   if (!open) return null;
 
@@ -47,24 +53,44 @@ export default function SESConfirmDialog({
         aria-describedby={messageId}
         className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
       >
-        <h2 id={titleId} className="text-xl font-semibold text-slate-900">
-          {title}
-        </h2>
-        <p id={messageId} className="mt-2 text-sm leading-6 text-slate-600">
+        <div className="flex items-start gap-3">
+          {isDanger && (
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-600">
+              <TriangleAlert aria-hidden="true" size={20} />
+            </span>
+          )}
+          <h2
+            id={titleId}
+            className={`text-xl font-semibold ${isDanger ? "text-red-700" : "text-slate-900"}`}
+          >
+            {title}
+          </h2>
+        </div>
+        <p
+          id={messageId}
+          className={`mt-3 text-sm leading-6 ${
+            isDanger
+              ? "rounded-xl border border-red-100 bg-red-50/60 p-4 text-slate-700"
+              : "text-slate-600"
+          }`}
+        >
           {message}
         </p>
 
         <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          {dismissible && (
+            <SESButton
+              ref={cancelButtonRef}
+              variant="secondary"
+              onClick={onCancel}
+              disabled={loading}
+            >
+              {cancelLabel}
+            </SESButton>
+          )}
           <SESButton
-            ref={cancelButtonRef}
-            variant="secondary"
-            onClick={onCancel}
-            disabled={loading}
-          >
-            {cancelLabel}
-          </SESButton>
-          <SESButton
-            variant={variant === "danger" ? "danger" : "primary"}
+            ref={confirmButtonRef}
+            variant={confirmVariant}
             onClick={onConfirm}
             disabled={loading}
           >

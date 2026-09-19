@@ -13,6 +13,11 @@ import {
   CalculoComprobanteComprasError,
   calcularComprobanteCompras,
 } from '../services/calculoComprobanteComprasService.js'
+import {
+  CLASIFICACION_DIFERENCIA_TOTAL,
+  clasificarDiferenciaTotal,
+  obtenerTotalComprobanteConfirmado,
+} from '../services/controlDiferenciaTotalComprasService.js'
 import { compararDecimal, restarDecimal, sumarDecimal } from '../utils/decimalCompras.js'
 import {
   DocumentosComprasError,
@@ -91,6 +96,40 @@ const revisionDocumentoConfirmada = (datos) => {
     || (datos.lineas.every((linea) => linea.tipoLinea !== 'ARTICULO'
       || linea.resolucionEconomica != null)
       && pieFacturaListoParaRegistrar(datos))
+}
+
+const prepararControlDiferenciaTotal = ({
+  calculo,
+  totalDocumental,
+  aceptaDiferencia,
+  usuarioId,
+}) => {
+  if (!calculo.tieneTotalReconstruidoIndependiente) return null
+
+  const control = clasificarDiferenciaTotal({
+    totalDocumental,
+    totalCalculado: calculo.totalReconstruido,
+  })
+  if (control.clasificacion === CLASIFICACION_DIFERENCIA_TOTAL.BLOQUEADA) {
+    throw new CalculoComprobanteComprasError(
+      'La diferencia entre el Total SES y el Total Final Documental supera el 1%. Revisá la composición económica y fiscal antes de registrar.',
+    )
+  }
+  if (control.clasificacion === CLASIFICACION_DIFERENCIA_TOTAL.REQUIERE_ACEPTACION
+    && aceptaDiferencia !== true) {
+    throw new CalculoComprobanteComprasError(
+      'La diferencia entre el Total SES y el Total Final Documental requiere aceptación explícita.',
+    )
+  }
+
+  const aceptada = control.clasificacion
+    === CLASIFICACION_DIFERENCIA_TOTAL.REQUIERE_ACEPTACION
+  return {
+    totalCalculadoControl: calculo.totalReconstruido,
+    diferenciaCalculoAbs: control.diferenciaAbsoluta,
+    diferenciaAceptadaPorUsuarioId: aceptada ? usuarioId : null,
+    diferenciaAceptadaAt: aceptada ? new Date() : null,
+  }
 }
 // Percepciones manuales (vienen en body.percepciones[])
 // TRIBUTO_IIBB  = 5  → tributo_id en el array
@@ -281,6 +320,7 @@ export const registrarComprobante = async (req, res, next) => {
     modo_ingreso,            // 'detallado' | 'simplificado'
     periodo_fiscal,          // 'MM/YYYY' — período de imputación fiscal
     documento_id,
+    acepta_diferencia_calculo,
   } = req.body
 
   if (Object.hasOwn(req.body, 'tributos') && Object.hasOwn(req.body, 'percepciones')) {
@@ -349,6 +389,7 @@ export const registrarComprobante = async (req, res, next) => {
       subtotalInformado: subtotal,
       totalInformado: total,
       usarPieFiscalConfirmado: modo_ingreso === 'detallado' || modo_ingreso === 'simplificado',
+      subtotalIndependiente: modo_ingreso === 'simplificado' && !esNotaInterna,
     })
     const itemsNormalizados = calculo.itemsCalculados
 
@@ -432,6 +473,25 @@ export const registrarComprobante = async (req, res, next) => {
         }
       }
 
+      const esDocumentoOcrV2 = documento?.datos_json?.schemaVersion === 'compras_documento_v2'
+      const totalDocumentalConfirmado = esDocumentoOcrV2
+        ? obtenerTotalComprobanteConfirmado(documento.datos_json)
+        : totalCalc
+      if (esDocumentoOcrV2 && (totalDocumentalConfirmado == null
+        || compararDecimal(totalCalc, totalDocumentalConfirmado) !== 0)) {
+        throw new CalculoComprobanteComprasError(
+          'El Total Final Documental no coincide con el total confirmado en Review.',
+        )
+      }
+      const controlDiferencia = esNotaInterna
+        ? null
+        : prepararControlDiferenciaTotal({
+            calculo,
+            totalDocumental: totalDocumentalConfirmado,
+            aceptaDiferencia: acepta_diferencia_calculo,
+            usuarioId: req.auth.usuarioId,
+          })
+
       const numeracionInterna = esNotaInterna
         ? await obtenerSiguienteNumeracionInterna(tx, {
             puestoEmisionId: null,
@@ -454,6 +514,11 @@ export const registrarComprobante = async (req, res, next) => {
           subtotal:            subtotalCalc,
           total:               totalCalc,
           saldo:               totalCalc,
+          total_calculado_control: controlDiferencia?.totalCalculadoControl ?? null,
+          diferencia_calculo_abs: controlDiferencia?.diferenciaCalculoAbs ?? null,
+          diferencia_aceptada_por_usuario_id:
+            controlDiferencia?.diferenciaAceptadaPorUsuarioId ?? null,
+          diferencia_aceptada_at: controlDiferencia?.diferenciaAceptadaAt ?? null,
           estado:              'CONFIRMADO',
           operacion_id:        operacionId,
           estado_integracion:  hayIntegracionWinDev ? 'PENDIENTE' : 'NO_REQUIERE',

@@ -61,6 +61,8 @@ test('recalcula línea, IVA, subtotal y total ignorando derivados recibidos', ()
   })
   assert.equal(resultado.subtotal, '20.000000')
   assert.equal(resultado.totalIva, '4.200000')
+  assert.equal(resultado.totalReconstruido, '24.200000')
+  assert.equal(resultado.tieneTotalReconstruidoIndependiente, true)
   assert.equal(resultado.total, '24.200000')
 })
 
@@ -95,6 +97,26 @@ test('combustible recalcula ICL, IDC e impuesto interno sin doble suma en total'
   assert.equal(resultado.importe_idc, '1.250000')
   assert.equal(resultado.importe_imp_interno, '9.000000')
   assert.equal(resultado.total, '311.500000')
+})
+
+test('Trafigura reconstruye desde unitarios SES de TOTAL_LINEA sin inflar el detalle', () => {
+  const resultado = calcular({
+    items: [item({
+      cantidad: '7005.000000',
+      precio_costo: '1409.687000',
+      ajuste_precision_neto: '0.005000',
+      es_combustible: true,
+      icl_unit: '264.721001',
+      idc_unit: '30.172000',
+      imp_interno_monto: '0',
+    })],
+  })
+
+  assert.equal(resultado.itemsCalculados[0].importe_icl, '1854370.612005')
+  assert.equal(resultado.itemsCalculados[0].importe_idc, '211354.860000')
+  assert.equal(resultado.itemsCalculados[0].importe_imp_interno, '2065725.472005')
+  assert.notEqual(resultado.itemsCalculados[0].importe_icl, '12989866123.050000')
+  assert.notEqual(resultado.itemsCalculados[0].importe_idc, '1480540794.300000')
 })
 
 test('no combustible calcula impuesto interno unitario', () => {

@@ -46,18 +46,41 @@ test('deduplica el total tributario y conserva el cero observado', () => {
   ])
 })
 
-test('un importe material sin resolución o TRIBUTO_SES sin ID bloquea registración', () => {
+test('sólo el total canónico confirmado bloquea y el resto del pie puede quedar sin resolver', () => {
   const entrada = datos()
-  resolverEstructurales(entrada)
+  entrada.resolucionesPieFactura.push({
+    claveConcepto: 'ESTRUCTURAL:TOTAL_COMPROBANTE', tipoResolucion: 'ESTRUCTURAL',
+    conceptoEstructural: 'TOTAL_COMPROBANTE', tributoSesId: null,
+  })
+  assert.equal(pieFacturaListoParaRegistrar(entrada), true)
+  entrada.resolucionesPieFactura = []
   assert.equal(pieFacturaListoParaRegistrar(entrada), false)
   entrada.resolucionesPieFactura.push({
-    claveConcepto: 'tributosGlobalesExtraidos:0', tipoResolucion: 'TRIBUTO_SES',
-    conceptoEstructural: null, tributoSesId: null,
+    claveConcepto: 'ESTRUCTURAL:TOTAL_COMPROBANTE', tipoResolucion: 'ESTRUCTURAL',
+    conceptoEstructural: 'IVA_TOTAL', tributoSesId: null,
   })
   assert.equal(pieFacturaListoParaRegistrar(entrada), false)
-  entrada.resolucionesPieFactura.at(-1).tributoSesId = 6
+  entrada.resolucionesPieFactura[0].conceptoEstructural = 'TOTAL_COMPROBANTE'
+  entrada.resolucionesPieFactura.push({
+    claveConcepto: 'tributosGlobalesExtraidos:0', tipoResolucion: 'ESTRUCTURAL',
+    conceptoEstructural: 'TOTAL_COMPROBANTE', tributoSesId: null,
+  })
   assert.equal(pieFacturaListoParaRegistrar(entrada), false)
-  entrada.resolucionesPieFactura.at(-1).tributosRolesID = 2
+  entrada.resolucionesPieFactura.pop()
+  entrada.totalesExtraidos.total = null
+  assert.equal(pieFacturaListoParaRegistrar(entrada), false)
+})
+
+test('INFORMACION_ADICIONAL no bloquea el pie ni compite con el total final', () => {
+  const entrada = datos()
+  resolverEstructurales(entrada)
+  entrada.resolucionesPieFactura.push({
+    claveConcepto: 'tributosGlobalesExtraidos:0',
+    tipoResolucion: 'INFORMACION_ADICIONAL',
+    conceptoEstructural: null,
+    tributoSesId: null,
+    tributosRolesID: null,
+  })
   assert.equal(pieFacturaListoParaRegistrar(entrada), true)
 })
 
