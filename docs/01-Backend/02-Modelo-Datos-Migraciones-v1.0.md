@@ -365,6 +365,21 @@ Las equivalencias confirmadas se conservan en `compras_articulos_mapeo_codigo_pr
 
 Los importes económicos de comprobantes, detalle, IVA, tributos y cuenta corriente se persisten con seis decimales. `compras_comprobantes_detalle.ajuste_precision_neto` registra exclusivamente la diferencia entre el neto fiscal objetivo de la línea y el neto recalculado; no redistribuye el residual ni altera costo o cantidad. La cabecera, IVA y tributos globales pueden conservar el pie fiscal confirmado mientras el detalle mantiene los importes operativos recalculados.
 
+### Control de diferencia del total
+
+La migración `20260918000000_control_diferencia_total_comprobantes` agrega a `compras_comprobantes`:
+
+| Campo | Tipo | Uso |
+| --- | --- | --- |
+| `total_calculado_control` | `DECIMAL(18,6) NULL` | Snapshot del Total SES reconstruido independientemente. |
+| `diferencia_calculo_abs` | `DECIMAL(18,6) NULL` | Diferencia absoluta contra el Total Final Documental. |
+| `diferencia_aceptada_por_usuario_id` | `UUID NULL` | Usuario autenticado que aceptó la banda intermedia. |
+| `diferencia_aceptada_at` | `TIMESTAMPTZ(6) NULL` | Timestamp de aceptación generado por servidor. |
+
+La restricción `compras_comprobantes_aceptacion_diferencia_par_check` exige que UUID y timestamp sean ambos `NULL` o ambos `NOT NULL`. El UUID referencia lógicamente a un usuario de `SES_GLOBAL`, pero no posee FK física porque cada comprobante reside en una base empresarial distinta. Los comprobantes históricos anteriores a la funcionalidad pueden conservar los cuatro campos en `NULL`.
+
+Los campos de control sólo se completan cuando existe un Total SES reconstruido de manera independiente. No se crea un snapshot artificial para documentos donde el supuesto total calculado y el documental derivarían del mismo importe.
+
 ## 4.6 Modelo de Remitos
 
 Los remitos constituyen un dominio independiente con cabecera, detalle, estado documental, actualización de stock e identificador de integración (operacionID).

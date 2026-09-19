@@ -2,12 +2,24 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Cierre OCR E2E y control de diferencia total — 18/09/2026
+
+- Se cerró el E2E de **Trafigura Argentina S.A.**, Factura A `01111-00197635`, comprobante final ID `6`: ICL/ITC `12767672.69`, IDC `1280783.38`, Impuesto Interno `14048456.07`, IIBB `2546052.91`, Total SES reconstruido `90205407.16` y Total Final Documental `90205407.17`. Cabecera, saldo y cuenta corriente conservaron `90205407.17`; el centavo de diferencia no se distribuyó ni deformó las líneas.
+- Review mantiene rigor sobre líneas y artículos, pero distingue el pie documental: exige un único `TOTAL_COMPROBANTE` canónico confirmado, admite `INFORMACION_ADICIONAL` no registrable y permite que filas positivas no-total permanezcan sin resolver sin bloquear el paso. Esas filas no se transportan como componentes fiscales; el cierre final asistido ocurre en `NuevoComprobante`.
+- Las líneas `CONCEPTO` pueden derivar un precio representativo a seis decimales desde cantidad positiva y `netoLinea`, conservando el residual en `ajuste_precision_neto`, sin forzar cantidad `1` ni producir stock, costo o una operación de artículo real. En Trafigura, `PRECIO/UNI` se resolvió como `UNITARIO_SES` e ITC/IDC como `TOTAL_LINEA`; las filas repetidas se acumulan sin duplicar ICL/IDC dentro de Impuesto Interno.
+- Se incorporó el control Decimal entre Total SES reconstruido independientemente y Total Final Documental: hasta `0.05` inclusive es `AUTOMATICA`; por encima de `0.05` y hasta `1%` inclusive requiere aceptación explícita; por encima de `1%` queda `BLOQUEADA`, sin override ni registro. Backend recalcula y clasifica como autoridad; frontend replica la regla sólo para UX.
+- El Total Final Documental gobierna `total`, saldo y cuenta corriente. El Total SES se conserva como snapshot de control. Cuando no existe una reconstrucción independiente —por ejemplo, ciertos documentos internos sin ítems— no se fabrica el control comparando dos valores derivados del mismo importe.
+- La aceptación intermedia persiste el UUID autenticado de `req.auth.usuarioId` y un timestamp generado por servidor. Se añadieron `total_calculado_control`, `diferencia_calculo_abs`, `diferencia_aceptada_por_usuario_id` y `diferencia_aceptada_at`, con consistencia conjunta de UUID y timestamp. En OCR v2, backend rechaza un total enviado que no coincida con el `TOTAL_COMPROBANTE` canónico de Review.
+- Se validaron las tres bandas con WINEROD: ID `7`, diferencia `0.030000`, automática; ID `8`, diferencia `100.000000`, aceptación autenticada; y `0001-00000786`, diferencia `3856.510`, bloqueada sin POST ni registro. El bloqueo usa un diálogo persistente `variant="danger"`, sin Cancelar y con única acción `Entendido`.
+- Se corrigió la salida de `NuevoComprobante`: `ComprobantesPage` siempre vuelve a modo lista y, cuando el alta proviene de `/comprobantes/nuevo`, navega luego a `/comprobantes`. El listado real de comprobantes continúa pendiente.
+- Validación del cierre: frontend `351/351` y build Vite correctos; backend `614` aprobados, `2` omitidos y `3` fallos preexistentes por desalineación de la base PostgreSQL externa de tests, donde falta `compras_proveedores.existe`.
+
 ## OCR v2 y cierre funcional de NuevoComprobante — 15/09/2026
 
 - Se formalizó la separación entre la verdad operativa del detalle y la verdad fiscal/documental del pie. Las líneas conservan cantidades, costo, IVA e impuestos unitarios recalculados; neto, IVA, tributos y total confirmados en el pie gobiernan cabecera, saldo y cuenta corriente.
 - En Detallado, IVA y tributos fiscales se proponen desde artículos mientras no exista intervención. Las correcciones manuales y los valores fiscales precargados desde OCR quedan protegidos frente a recálculos posteriores.
 - En Simplificado, base, IVA y tributos son entradas fiscales directas. Base o alícuota proponen IVA a tres decimales, y una edición manual del IVA prevalece.
-- La UI final presenta `Total`, `Total impreso` y `Diferencia = Total impreso - Total`. La diferencia es sólo visual; `0,05` determina color, no bloqueo. Facturas y Notas de Crédito exigen Total impreso positivo y ya no usan fallback silencioso al Total calculado.
+- La UI final incorporó `Total`, `Total impreso` y `Diferencia = Total impreso - Total`. En ese cierre inicial la diferencia era sólo visual; la regla fue sustituida el 18/09/2026 por el control definitivo de tres bandas documentado arriba. Facturas y Notas de Crédito exigen Total impreso positivo y no usan fallback silencioso al Total calculado.
 - El backend usa el Total impreso confirmado para `compras_comprobantes.total`, `saldo`, respuesta HTTP y débito/crédito de cuenta corriente. El toast muestra ese valor con dos decimales.
 - Se corrigió la composición fiscal de combustibles: combustible puro deriva II como `ICL + IDC`; no combustible mantiene II independiente; mixto preserva el residual no combustible al editar ICL/IDC y permite redefinirlo editando II. Un residual negativo bloquea y el Total nunca suma ICL/IDC dos veces.
 - Los tributos OCR v2 conservan identidad y rol. Impuesto y Percepción participan positivamente; Retención permanece no soportada. Los tributos ya representados en líneas o campos específicos no se duplican.
@@ -17,7 +29,7 @@ No se asigna una nueva versión de producto en esta entrada; registra el estado 
 - La conciliación OCR v2 deriva tolerancias desde escala documental y cantidades para los patrones V1 seguros. Mantiene controles independientes de neto, IVA, tributos, total y totales impresos, fallback estricto para patrones desconocidos y `0,01` para totales impresos.
 - La precarga transporta proveedor, tipo, fechas, período, líneas, economía, pie, roles y Total impreso. Para Factura fiscal sin vencimiento documental usa una emisión válida como vencimiento operativo, sin alterar el JSON OCR persistido. Volver a Review y continuar reconstruye la precarga desde la revisión guardada.
 - Se añadió confirmación explícita antes de registrar artículos con `Actualizar stock` desmarcado y se completó el toast exitoso con tipo, número y total devuelto por backend.
-- La cobertura automatizada incluye Total fiscal/impreso, IVA intervenido, combustible puro/no combustible/mixto, residual, precarga, retorno a Review, reglas económicas, tolerancia derivada, persistencia fiscal/operativa, roles y cuenta corriente. El bloque cerró con suite frontend completa de 333 tests y build Vite correctos; ESLint focalizado conserva únicamente cinco incidencias preexistentes de `NuevoComprobante.jsx`.
+- La cobertura automatizada de esa etapa incluyó Total fiscal/impreso, IVA intervenido, combustible puro/no combustible/mixto, residual, precarga, retorno a Review, reglas económicas, tolerancia derivada, persistencia fiscal/operativa, roles y cuenta corriente. Los resultados vigentes del cierre se registran en la entrada del 18/09/2026 para evitar presentar el conteo histórico como actual.
 - Se validó manualmente combustible puro: al corregir ICL `3066.500` e IDC `360.200`, II se recompuso a `3426.700` y Total a `26044.625`, manteniendo los valores operativos calculados como referencia.
 - Se completó el E2E real de WINEROD SRL, Factura A `0014-00094172`, documento `4579e987-bce4-4cd4-98ae-80695e8168ca`: neto fiscal `213573.10`, IVA `44850.35`, II fiscal `12227.30`, percepción IVA `6407.19` y Total/saldo/cuenta corriente `277057.90`. El II operativo `12225.60` quedó separado del pie, sin ajuste unitario artificial.
 
@@ -311,7 +323,7 @@ Al cierre inicial de la Etapa 1, `GET /api/status/windev` quedaba pendiente y re
 ### Corregido
 
 - Total Factura vacío, cero o negativo bloqueaba la confirmación de Facturas y Notas de Crédito; el campo vigente se denomina Total impreso y conserva la obligatoriedad.
-- En esta etapa se incorporó una tolerancia absoluta de 0,05 como bloqueo entre `totalManual` y `sumaCalculada`. Esa regla histórica fue sustituida el 15/09/2026: hoy `0,05` sólo controla el color de una Diferencia informativa.
+- En esta etapa se incorporó una tolerancia absoluta de 0,05 como bloqueo entre `totalManual` y `sumaCalculada`. La regla histórica fue reemplazada primero por un control visual y, desde el 18/09/2026, por las bandas definitivas `AUTOMATICA`, `REQUIERE_ACEPTACION` y `BLOQUEADA`.
 - El toast global se ubica debajo de la barra superior para mejorar su perceptibilidad.
 - Remitos presentan encabezado, secciones, acción de confirmación y controles de recepción propios, sin totales fiscales.
 

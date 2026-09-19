@@ -231,7 +231,7 @@ Todos los endpoints de `/api/documentos-compras` requieren sesión, contexto emp
 
 La extracción usa OpenAI Responses API y Structured Outputs en backend. `OPENAI_API_KEY`, `OPENAI_DOCUMENT_MODEL` y `OPENAI_DOCUMENT_TIMEOUT_MS` son configuración del proceso servidor y nunca forman parte del contrato frontend.
 
-Los contratos documentales versionados conservan los tributos tal como fueron observados (`codigoObservado`, `descripcionObservada`, `importe` y evidencia disponible). La resolución tributaria de negocio no se inventa durante OCR. En v2, Review confirma concepto estructural o identidad y rol tributario antes de habilitar el ingreso. Para artículos se prioriza mapeo por código de proveedor, luego descripción normalizada y finalmente candidatos fuzzy de `compras_articulos_cache`; WinDev/HFSQL continúa siendo el maestro. Un CUIT extraído con dígito verificador argentino inválido permanece como evidencia documental, pero no se utiliza para resolver automáticamente el proveedor.
+Los contratos documentales versionados conservan los tributos tal como fueron observados (`codigoObservado`, `descripcionObservada`, `importe` y evidencia disponible). La resolución tributaria de negocio no se inventa durante OCR. En v2, Review exige una única resolución confirmada de `TOTAL_COMPROBANTE`; `INFORMACION_ADICIONAL` representa evidencia conocida no registrable y las filas positivas no-total pueden permanecer sin resolver sin bloquear el ingreso ni transportarse como componentes fiscales. Para artículos se prioriza mapeo por código de proveedor, luego descripción normalizada y finalmente candidatos fuzzy de `compras_articulos_cache`; WinDev/HFSQL continúa siendo el maestro. Un CUIT extraído con dígito verificador argentino inválido permanece como evidencia documental, pero no se utiliza para resolver automáticamente el proveedor.
 
 ## Cierre mediante POST /api/comprobantes/registrar
 
@@ -243,9 +243,19 @@ El alta manual continúa aceptando su contrato histórico. El flujo documental a
 
 Si la reconciliación elimina posteriormente un comprobante `PENDIENTE` por resultado WinDev `ERROR` o `NO_ENCONTRADA`, libera en la misma transacción el documento vinculado y lo devuelve a `PENDIENTE`. La protección vigente evita el doble cierre, pero no implementa todavía reserva/claim previo por operador.
 
-Los valores económicos del alta se normalizan con `decimal.js`, seis decimales y `ROUND_HALF_UP`. Para `modo_ingreso = detallado | simplificado`, `subtotal`, `total`, `iva_detalle_manual` y `pie_otros` representan el pie fiscal confirmado; `total` es el Total impreso y alimenta cabecera, saldo y cuenta corriente. Los `items` se recalculan aparte y conservan la verdad operativa.
+Los valores económicos del alta se normalizan con `decimal.js`, seis decimales y `ROUND_HALF_UP`. Para `modo_ingreso = detallado | simplificado`, `subtotal`, `total`, `iva_detalle_manual` y `pie_otros` representan el pie fiscal confirmado. `total` es el Total Final Documental y alimenta cabecera, saldo y cuenta corriente; los `items` se recalculan aparte y conservan la verdad operativa. En OCR v2, backend exige que `total` coincida con el `TOTAL_COMPROBANTE` canónico confirmado en Review y rechaza una discrepancia manipulada.
 
-El frontend documental puede entregar `netoLinea`; backend persiste `ajuste_precision_neto = netoFiscalObjetivo - netoCalculado` sin distribuir residuales globales entre artículos. `iva_tipo_id` se convierte al entero requerido antes de construir el `create` Prisma. El contrato v2 envía `tributos` con `tributo_id`, `tributos_roles_id` e `importe`; roles Impuesto y Percepción están soportados, Retención se rechaza. El contrato legado `percepciones` no puede coexistir con `tributos`.
+Cuando el cálculo produce un Total SES reconstruido independientemente, backend aplica el control Decimal sobre la diferencia absoluta:
+
+- hasta `0.05` inclusive: `AUTOMATICA`;
+- por encima de `0.05` y hasta `1%` inclusive del valor absoluto del Total Final Documental: `REQUIERE_ACEPTACION`;
+- por encima de `1%`: `BLOQUEADA`, sin override ni alta.
+
+La comparación porcentual es exacta y no usa el porcentaje visual redondeado. El frontend puede enviar `acepta_diferencia_calculo: true` únicamente como intención de aceptar la banda intermedia. Backend siempre recalcula y clasifica; obtiene la identidad exclusivamente de `req.auth.usuarioId`, genera el timestamp y persiste ambos con el snapshot y la diferencia. La ausencia de aceptación en la banda intermedia se rechaza; una intención recibida en banda automática no crea auditoría y la banda bloqueada se rechaza aun si llega esa intención. El cliente no envía UUID ni fecha.
+
+Cuando no existe una reconstrucción independiente —por ejemplo, determinados documentos internos sin ítems donde ambos valores derivarían del mismo importe— el control no se fabrica artificialmente. La diferencia nunca se oculta alterando líneas, impuestos o totales.
+
+El frontend documental puede entregar `netoLinea`; backend persiste `ajuste_precision_neto = netoFiscalObjetivo - netoCalculado` sin distribuir residuales globales entre artículos. Una línea `CONCEPTO` con cantidad positiva y sin unitario explícito puede derivar un precio representativo a seis decimales desde `netoLinea`, conservando el residual en ese ajuste sin forzar cantidad `1`; no genera stock, costo ni operación de artículo real. `iva_tipo_id` se convierte al entero requerido antes de construir el `create` Prisma. El contrato v2 envía `tributos` con `tributo_id`, `tributos_roles_id` e `importe`; roles Impuesto y Percepción están soportados, Retención se rechaza. El contrato legado `percepciones` no puede coexistir con `tributos`.
 
 ---
 

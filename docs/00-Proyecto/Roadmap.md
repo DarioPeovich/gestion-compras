@@ -124,7 +124,7 @@ Versión del módulo: Compras v1.1.0
 
 ✔ Separación entre detalle operativo y verdad fiscal del pie en `NuevoComprobante` y backend
 
-✔ Total / Total impreso / Diferencia, sin bloqueo obsoleto por diferencia de 0,05
+✔ Control Decimal Total SES / Total Final Documental cerrado con bandas `AUTOMATICA`, `REQUIERE_ACEPTACION` y `BLOQUEADA`, auditoría de aceptación y autoridad backend
 
 ✔ Tratamiento fiscal de Impuesto Interno para combustible puro, no combustible y comprobante mixto, sin doble conteo de ICL/IDC
 
@@ -135,6 +135,22 @@ Versión del módulo: Compras v1.1.0
 ✔ Cierre transaccional Documento → Comprobante, semántica 201/202 y reconciliación documental
 
 ✔ Validación real end-to-end hasta PostgreSQL, WinDev, stock y documento `PROCESADO`
+
+✔ E2E final de Trafigura cerrado con Total SES `90205407.16`, Total Final Documental `90205407.17` y diferencia `0.01` preservada sin deformar líneas
+
+**Próximo bloque inmediato:** refactor UI/UX de Review. OCR/Review continúa operativo y validado, pero no se declara agotado mientras permanezcan estas mejoras de experiencia.
+
+Pendientes del próximo bloque y posteriores:
+
+- listado real de comprobantes;
+- autoselección del contenido al enfocar inputs numéricos, especialmente cuando contienen `0`;
+- UX de Unidades / Pack;
+- falso warning de ITC/IDC cero en líneas `CONCEPTO`;
+- percepciones dinámicas;
+- mensaje `Procesando documento...`;
+- acceso Captura móvil / QR.
+
+Después del refactor UI/UX de Review queda agendado el **diseño de aprendizaje documental global compartido entre empresas**. Su alcance será compartir semántica documental reutilizable —especialmente columnas y pie fiscal— sin globalizar el matching de artículos, que continúa siendo empresarial. El diseño deberá considerar proveedor junto con familia, firma o variante de formato, versionado, prioridad de reglas empresariales sobre globales y defensas contra contaminación por aprendizaje erróneo o cambios de formato; no debe basarse únicamente en CUIT. La arquitectura no está diseñada ni implementada todavía.
 
 Deudas no bloqueantes: job `cargaArticulos.js` inactivo y monobase, router/controlador de test no montados, endpoint diagnóstico protegido `/api/auth/contexto-empresa/prisma` y health general deliberadamente conectado mediante Prisma fijo.
 
@@ -164,7 +180,7 @@ Incluye
 - ✔ Especialización `SESItemsFactura` / `SESItemsRemito`
 - ✔ Consolidación del frontend de Remitos
 - ✔ Total fiscal derivado del pie confirmado
-- ✔ Total impreso obligatorio en Facturas y Notas de Crédito y Diferencia visual no bloqueante
+- ✔ Total Final Documental obligatorio y control definitivo de diferencia en tres bandas
 - ✔ Infraestructura global `SESToast`
 - ✔ `SESConfirmDialog`
 - ✔ Cancelación inteligente

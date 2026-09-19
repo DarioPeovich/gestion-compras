@@ -286,13 +286,21 @@ El ajuste no modifica cantidad ni costo, no redistribuye el residual entre líne
 
 Review v2 separa columnas monetarias (`UNITARIO_DOCUMENTAL`, `UNITARIO_SES`, `TOTAL_LINEA`) de columnas escalares como un porcentaje. El evaluador usa `decimal.js`, aplica precedencia de multiplicación/división y luego suma/resta, y produce resoluciones confirmables; React no evalúa la fórmula económica.
 
+Una línea `CONCEPTO` puede omitir precio unitario explícito. Con cantidad positiva y `netoLinea` documental, el adaptador deriva un precio representativo a seis decimales y conserva el residual mediante `ajuste_precision_neto`; no fuerza cantidad `1`. `CONCEPTO` continúa sin stock, actualización de costo ni operación de artículo real.
+
+La rigurosidad de líneas y artículos se mantiene separada de la resolución del pie. Debe existir un único `TOTAL_COMPROBANTE` canónico confirmado. `INFORMACION_ADICIONAL` identifica evidencia conocida no registrable; las filas positivas no-total pueden permanecer sin resolver sin bloquear el paso a `NuevoComprobante` y no se transportan como componentes fiscales. Review establece la verdad documental disponible y `NuevoComprobante` completa el cierre fiscal asistido.
+
 La conciliación documental controla por separado neto, IVA, tributos de línea, total y totales impresos. Para precio directo o precio menos descuento porcentual, deriva la incertidumbre desde la escala impresa y la cantidad correspondiente. Soporta las tres magnitudes anteriores; si el patrón no es inequívoco conserva `0,01 × cantidad de líneas`. Los totales impresos siempre conservan tolerancia `0,01`. Esta V1 no es un propagador genérico de expresiones.
 
 ### Verdad operativa y verdad fiscal
 
-Las líneas son la verdad operativa para cantidad, stock, costo e impuestos unitarios. Backend recalcula sus importes sin confiar en derivados de React. El pie confirmado es la verdad fiscal para subtotal/neto, IVA, ICL/IDC/Impuesto Interno global, demás tributos y Total impreso.
+Las líneas son la verdad operativa para cantidad, stock, costo e impuestos unitarios. Backend recalcula sus importes sin confiar en derivados de React. El pie confirmado es la verdad fiscal/documental para subtotal/neto, IVA, ICL/IDC/Impuesto Interno global, demás tributos y Total Final Documental.
 
-Con `modo_ingreso` detallado o simplificado, `calcularComprobanteCompras` usa el pie fiscal confirmado. `compras_comprobantes.subtotal`, `total` y `saldo`, `compras_comprobantes_iva_detalle`, `compras_comprobantes_tributos_detalle` y el movimiento de cuenta corriente conservan esos valores. `compras_comprobantes_detalle` conserva simultáneamente la reconstrucción operativa. La diferencia no se distribuye entre artículos.
+Con `modo_ingreso` detallado o simplificado, `calcularComprobanteCompras` usa el pie fiscal confirmado. El Total Final Documental gobierna `compras_comprobantes.total`, saldo y movimiento de cuenta corriente; el Total SES reconstruido independientemente se conserva como snapshot de control. `compras_comprobantes_detalle` mantiene simultáneamente la reconstrucción operativa. La diferencia no se distribuye entre artículos.
+
+Cuando existe reconstrucción independiente, backend clasifica la diferencia absoluta con Decimal: hasta `0.05` inclusive es `AUTOMATICA`; por encima de `0.05` y hasta `1%` inclusive del valor absoluto documental es `REQUIERE_ACEPTACION`; por encima de `1%` es `BLOQUEADA`, sin override ni registro. La decisión usa comparación exacta, no el porcentaje visual redondeado. La aceptación intermedia toma el UUID exclusivamente de `req.auth.usuarioId` y un timestamp servidor. Frontend replica la clasificación sólo para UX. Si no hay reconstrucción independiente, el control no se fabrica comparando valores con el mismo origen.
+
+En OCR v2, el `total` del alta debe coincidir con el `TOTAL_COMPROBANTE` canónico confirmado; backend rechaza manipulaciones. Nunca se alteran líneas, impuestos o totales para ocultar la diferencia.
 
 ### Cierre transaccional
 
@@ -302,7 +310,9 @@ El alta responde `201` para `NO_REQUIERE`/`APLICADA` y `202` para integración `
 
 ### Evidencia funcional
 
-Se validó el circuito real con un documento de Trafigura: proveedor y tipo resueltos, tres artículos confirmados, ausencia de duplicado, revisión persistida y reconstruible, comprobante creado, operación WinDev/HFSQL aplicada y documento procesado. La corrección final convirtió `iva_tipo_id` extraído como string al entero requerido por Prisma.
+Se cerró el circuito real de **Trafigura Argentina S.A.**, Factura A `01111-00197635`, comprobante final ID `6`: ICL/ITC `12767672.69`, IDC `1280783.38`, Impuesto Interno `14048456.07`, IIBB `2546052.91`, Total SES reconstruido `90205407.16`, Total Final Documental `90205407.17` y diferencia `0.01`. Cabecera, saldo y cuenta corriente conservaron `90205407.17`; el centavo no se corrigió deformando líneas. `PRECIO/UNI` se interpretó como `UNITARIO_SES`, ITC/IDC como `TOTAL_LINEA`, y sus filas repetidas se acumularon sin duplicarlas además del agregado de Impuesto Interno.
+
+El control de bandas se validó con WINEROD. Prueba 1, Factura A `0001-00000784`, ID `7`: Total SES `176143.490000`, documental `176143.520000`, diferencia `0.030000`, aceptación nula y cierre automático; con stock desmarcado y actualización de precio activa, WinDev quedó `APLICADA` por costo y `fecha_actualizacion_stock = NULL`. Prueba 2, `0001-00000785`, ID `8`: Total SES `176143.490000`, documental/cuenta corriente `176243.490000`, diferencia `100.000000`, UUID autenticado y timestamp servidor persistidos. Prueba 3, `0001-00000786`: Total SES `176143.490`, documental `180000.000`, diferencia `3856.510`, bloqueada sin override, POST ni registro.
 
 El E2E OCR v2 de WINEROD SRL, Factura A `0014-00094172`, documento `4579e987-bce4-4cd4-98ae-80695e8168ca`, conservó neto fiscal `213573.10`, IVA `44850.35`, Impuesto Interno fiscal `12227.30`, percepción IVA `6407.19` y Total/saldo/cuenta corriente `277057.90`. El Impuesto Interno operativo de líneas fue `12225.60`; ambas magnitudes quedaron persistidas en sus dominios sin forzar costos unitarios.
 

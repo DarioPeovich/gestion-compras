@@ -36,6 +36,8 @@ PDF → extracción OCR v2 → resolución/revisión → guardar revisión
 
 Review formula decisiones de negocio al operador y construye la representación técnica. La interfaz funcional de interpretación económica pregunta por la columna de precio, su magnitud y si existe descuento como importe o porcentaje; el operador no necesita editar tokens ni un AST.
 
+La rigurosidad de líneas y artículos se mantiene separada de la resolución del pie. Para continuar, debe existir una única resolución confirmada de `TOTAL_COMPROBANTE`. `INFORMACION_ADICIONAL` representa evidencia documental conocida que no se registra; las filas positivas no-total pueden permanecer `SIN_RESOLVER` sin bloquear el paso y no se transportan como componentes fiscales. `NuevoComprobante` realiza el cierre fiscal final asistido.
+
 El adaptador entrega una precarga genérica con:
 
 - categoría y tipo SES resuelto;
@@ -45,8 +47,8 @@ El adaptador entrega una precarga genérica con:
 - filas del IVA fiscal confirmado;
 - ICL, IDC e Impuesto Interno del pie;
 - tributos adicionales resueltos con identidad y rol;
-- referencias estructurales, incluido `TOTAL_COMPROBANTE` cuando existe;
-- `totalManual`, que representa el Total impreso;
+- la referencia estructural obligatoria y canónica `TOTAL_COMPROBANTE`;
+- `totalManual`, que representa el Total Final Documental;
 - `actualizarStock = false` como decisión inicial segura.
 
 La precarga no modifica artificialmente el documento OCR persistido. Para una Factura fiscal sin vencimiento documental, el adaptador operativo usa la fecha de emisión válida como vencimiento; una fecha de vencimiento explícita conserva prioridad. Si la emisión tampoco es válida, permanece la validación del operador.
@@ -178,7 +180,7 @@ Impuesto y Percepción positivos participan del Total. Retención no participa d
 
 Para evitar duplicaciones, no se suma como adicional un tributo ya representado en líneas ni ICL/IDC como apertura. Impuesto Interno, IIBB y Municipal tampoco se duplican si ya están representados por sus campos específicos. En OCR v2 los demás tributos viajan en `tributos`; el contrato histórico manual puede usar `percepciones`, pero ambos no pueden coexistir en un mismo payload.
 
-## 11. Total, Total impreso y Diferencia
+## 11. Total SES, Total Final Documental y Diferencia
 
 La UI usa deliberadamente vocabulario operativo sencillo:
 
@@ -201,13 +203,25 @@ Neto de filas IVA
 
 ICL e IDC no se suman aparte del Impuesto Interno. Los solapamientos conocidos y los tributos representados en líneas se excluyen.
 
-`Total impreso` es `totalManual`: el importe final de la factura. En OCR se precarga desde el concepto estructural `TOTAL_COMPROBANTE` y, como fallback documental del adaptador, desde `totalesExtraidos.total`; continúa editable.
+El campo visible `Total impreso` contiene `totalManual` y representa el **Total Final Documental**: el importe final confirmado de la factura y la autoridad documental. En OCR v2 se precarga desde el único concepto estructural `TOTAL_COMPROBANTE` confirmado; al registrar, backend exige que el valor enviado coincida con ese total canónico y rechaza discrepancias manipuladas.
 
 ```text
-Diferencia = Total impreso - Total
+Diferencia = Total Final Documental - Total SES
 ```
 
-La diferencia es sólo un control visual. El umbral `0,05` cambia su color entre verde y ámbar, pero no bloquea, no genera un ajuste, no viaja en el payload y no se persiste. No existe el fallback silencioso `totalManual > 0 ? totalManual : totalCalculado`: para Facturas y Notas de Crédito, en detallado o simplificado, Total impreso debe ser finito y mayor que cero y es el `total` enviado.
+Cuando existe un Total SES reconstruido independientemente, backend clasifica la diferencia absoluta con Decimal y comparación exacta:
+
+| Condición | Clasificación | Resultado |
+| --- | --- | --- |
+| `diferencia <= 0,05` | `AUTOMATICA` | Visible; no requiere aceptación. |
+| `diferencia > 0,05` y `diferencia <= 1%` del valor absoluto documental | `REQUIERE_ACEPTACION` | Exige aceptación explícita del operador. |
+| `diferencia > 1%` | `BLOQUEADA` | Sin override, POST ni registro. |
+
+El porcentaje decisorio no es el porcentaje visual redondeado. Backend es autoridad; frontend replica la clasificación únicamente para UX. El Total Final Documental se envía como `total` y gobierna cabecera, saldo y cuenta corriente; el Total SES se conserva como snapshot económico/fiscal de control. Nunca se alteran líneas, impuestos o totales para ocultar la diferencia.
+
+La banda intermedia puede agregar `acepta_diferencia_calculo: true` al payload como intención de aceptación. Frontend no envía UUID ni timestamp: backend toma la identidad de `req.auth.usuarioId` y genera la fecha. En banda automática no se persiste aceptación aunque llegue una intención innecesaria; la banda bloqueada se rechaza aun si se intenta aceptar.
+
+El control no se fabrica cuando no existe una reconstrucción independiente, como en ciertos documentos internos sin ítems donde ambos valores derivarían del mismo importe. No existe fallback silencioso de Total Final Documental al calculado: para Facturas y Notas de Crédito debe ser finito, positivo y explícito.
 
 Remitos salen por su validador y endpoint propios y no presentan total fiscal. Notas de Débito fiscales y notas internas sin artículos usan `importeTotal`, no `totalManual`.
 
@@ -232,6 +246,8 @@ tolerancia IVA = tolerancia neto × alícuota/100 + 0,005
 ```
 
 Soporta `UNITARIO_SES`, `UNITARIO_DOCUMENTAL` cuando la cantidad documental es inequívoca y `TOTAL_LINEA` sin multiplicar por cantidad. La tolerancia de Total compone neto, IVA y tributos; los totales impresos conservan `0,01`. Patrones no reconocidos usan el fallback estricto `0,01 × cantidad de líneas`; no existe propagación genérica de AST.
+
+Una línea `CONCEPTO` puede no traer precio unitario explícito. Si posee cantidad positiva y `netoLinea` documental, el adaptador deriva un precio representativo a seis decimales y conserva el residual mediante `ajuste_precision_neto`; no convierte artificialmente la cantidad a `1`. El concepto continúa sin stock, actualización de costo ni operación de artículo real.
 
 ## 13. Contrato técnico de interpretación económica OCR v2
 
@@ -284,18 +300,25 @@ El primer contrato representa Lincoln (`P.UNIT - BONIF.`); el segundo representa
 - `pie_otros` fiscal;
 - `tributos` con identidad y rol, o el contrato legado `percepciones`;
 - decisiones de stock, costo y código proveedor-artículo;
-- `documento_id` cuando el origen es documental.
+- `documento_id` cuando el origen es documental;
+- `acepta_diferencia_calculo: true` sólo después de la confirmación explícita de una diferencia intermedia.
 
 Backend persiste:
 
-- `compras_comprobantes`: proveedor, tipo, numeración, fechas, período, subtotal fiscal, Total impreso como `total`, el mismo importe inicial como `saldo`, estado e integración;
+- `compras_comprobantes`: proveedor, tipo, numeración, fechas, período, subtotal fiscal, Total Final Documental como `total`, el mismo importe inicial como `saldo`, estado e integración; cuando existe control independiente también `total_calculado_control`, `diferencia_calculo_abs` y, sólo si corresponde aceptación, UUID/timestamp autenticados;
 - `compras_comprobantes_detalle`: líneas recalculadas, incluido `ajuste_precision_neto` e impuestos operativos;
 - `compras_comprobantes_iva_detalle`: filas fiscales confirmadas;
 - `compras_comprobantes_tributos_detalle`: ICL, IDC e Impuesto Interno fiscales positivos y tributos adicionales con rol;
-- `compras_cc_movimientos`: para comprobantes fiscales, débito o crédito por el Total impreso según el factor del tipo;
+- `compras_cc_movimientos`: para comprobantes fiscales, débito o crédito por el Total Final Documental según el factor del tipo;
 - `compras_documentos`: vínculo y transición `PENDIENTE → PROCESADO` dentro de la misma transacción PostgreSQL.
 
 El toast usa `data.comprobante.total`, es decir, el total que backend confirmó y persistió; sólo su presentación se formatea a dos decimales.
+
+### Navegación post-registro y bloqueo visual
+
+Al salir de `NuevoComprobante`, `ComprobantesPage` aplica siempre `setModo('lista')`. Si el alta comenzó en `/comprobantes/nuevo`, navega después a `/comprobantes`; así la URL y el componente renderizado no quedan desincronizados. Esto no implementa el listado real de comprobantes, que continúa pendiente.
+
+Para una diferencia superior al `1%`, el formulario abre un diálogo persistente `SESConfirmDialog` con `variant="danger"`, `dismissible={false}`, sin Cancelar y con única acción `Entendido`. No se ejecuta POST y el formulario se conserva. En la API compartida, `variant` define la semántica visual del diálogo y `confirmVariant` la del botón confirmatorio; los demás diálogos mantienen su apariencia por defecto.
 
 ## 15. Side-effects WinDev/HFSQL
 
@@ -325,6 +348,29 @@ El primer E2E real de WINEROD validó la separación entre líneas y pie:
 | Total / saldo / cuenta corriente | 277057.90 |
 
 Las siete líneas operativas reconstruyen un Impuesto Interno de 12225.60; el pie fiscal informa 12227.30. El modelo persiste ambos en sus dominios correspondientes sin repartir los 1.70 entre unitarios. Las pruebas automatizadas reproducen la persistencia fiscal/operativa y la conciliación WINEROD: tolerancias `0.686400` para neto, `0.149144` para IVA y `0.905544` para total, con estado `CONCILIADA` y control estricto de totales impresos.
+
+### Evidencia Trafigura y control de diferencia
+
+El cierre E2E de **Trafigura Argentina S.A.**, Factura A `01111-00197635`, produjo el comprobante final ID `6`:
+
+| Dato | Valor |
+| --- | ---: |
+| ICL/ITC | 12767672.69 |
+| IDC | 1280783.38 |
+| Impuesto Interno | 14048456.07 |
+| IIBB | 2546052.91 |
+| Total SES reconstruido | 90205407.16 |
+| Total Final Documental | 90205407.17 |
+| Diferencia | 0.01 |
+| Cabecera / saldo / cuenta corriente | 90205407.17 |
+
+`PRECIO/UNI` se resolvió como `UNITARIO_SES`; ITC e IDC como `TOTAL_LINEA`. Las filas ITC/IDC repetidas se acumulan y no se vuelven a sumar además del agregado de Impuesto Interno. El centavo de diferencia permanece como control y no se corrige deformando líneas.
+
+Las tres bandas se validaron con WINEROD:
+
+- **Prueba 1 — AUTOMATICA:** Factura A `0001-00000784`, ID `7`; Total SES `176143.490000`, documental `176143.520000`, diferencia `0.030000`, aceptación `NULL/NULL`. Con `Actualizar stock = false` y `Act. Precio = true`, WinDev quedó `APLICADA` por costo y `fecha_actualizacion_stock = NULL`; `operacion_id`/`APLICADA` no equivalen a actualización de stock. Resultado: **CERRADA CORRECTAMENTE**.
+- **Prueba 2 — REQUIERE_ACEPTACION:** Factura A `0001-00000785`, ID `8`; Total SES `176143.490000`, documental y cuenta corriente `176243.490000`, diferencia `100.000000`, porcentaje visual aproximado `0,057%`, UUID autenticado y timestamp servidor persistidos. Resultado: **CERRADA CORRECTAMENTE**.
+- **Prueba 3 — BLOQUEADA:** Factura A `0001-00000786`; Total SES `176143.490`, documental `180000.000`, diferencia `3856.510`, porcentaje visual `2,143%`; sin override, POST ni registro, con formulario conservado. Resultado: **CERRADA CORRECTAMENTE**.
 
 ## 17. Limitaciones conocidas
 

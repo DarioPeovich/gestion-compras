@@ -134,9 +134,9 @@ Estado: **Consolidación del frontend v1 finalizada**
 - Carga de múltiples líneas correspondientes al mismo artículo, sin consolidación automática y con participación normal en cantidades, stock, impuestos y total
 - Selección opcional de una única línea por artículo para `Actualizar precio costo`, con cambio atómico entre líneas repetidas
 - Protección contra la actualización de costo desde líneas con precio no positivo o con precios simbólicos que no superen el umbral funcional definido respecto del mayor precio positivo del artículo
-- Validación final defensiva de la selección de costo antes de enviar el comprobante al backend, independiente del control visual entre Total impreso y Total
+- Validación final defensiva de la selección de costo antes de enviar el comprobante al backend, independiente del control entre Total Final Documental y Total SES
 - Pie fiscal editable con protección de correcciones manuales y valores OCR frente a recálculos operativos
-- Total impreso obligatorio para Facturas y Notas de Crédito; `Diferencia = Total impreso - Total` como control visual no bloqueante
+- Total Final Documental obligatorio para Facturas y Notas de Crédito y control Decimal de diferencia en bandas `AUTOMATICA`, `REQUIERE_ACEPTACION` y `BLOQUEADA`
 - Total fiscal calculado desde el pie confirmado, sin doble conteo de ICL/IDC ni tributos ya representados
 - Cancelación inteligente basada en datos significativos ingresados
 - Browser incremental de proveedores por razón social o CUIT, con actualización manual integrada y persistencia mediante `proveedor_id`
@@ -270,18 +270,22 @@ El alta de comprobantes que corresponde afectar cuenta corriente ya crea `compra
 
 La decisión funcional para la evolución es que el saldo general del proveedor se reconstruya desde débitos y créditos y no dependa de `saldo_acumulado` como fuente de verdad. Resolver esa deuda, incluida concurrencia y orden de movimientos, pertenece al futuro módulo de Cuenta Corriente.
 
-### Total, Total impreso y Diferencia
+### Total SES, Total Final Documental y Diferencia
 
-En detallado y simplificado, `Total` representa neto e IVA fiscales, Impuesto Interno y los tributos aplicables confirmados en el pie. Los valores `Calculado:` conservan la reconstrucción de artículos como referencia, pero no reemplazan la verdad documental.
+En detallado y simplificado, el Total SES reconstruido independientemente representa neto e IVA fiscales, Impuesto Interno y los tributos aplicables. El Total Final Documental confirmado es la autoridad documental: se registra como `compras_comprobantes.total`, alimenta el saldo y determina el importe de cuenta corriente. El Total SES no reemplaza ese valor; se conserva como snapshot económico/fiscal de control.
 
-Para Facturas y Notas de Crédito, `totalManual` se presenta como `Total impreso`, es obligatorio, positivo y se envía sin fallback como `total`. `Diferencia = Total impreso - Total` es informativa: el umbral `0,05` sólo cambia su color y no bloquea ni se persiste. Backend conserva Total impreso en `compras_comprobantes.total`, `saldo` y el movimiento de cuenta corriente. Remitos no valorizados no usan este control; documentos sin ítems usan `importeTotal`.
+Cuando existe una reconstrucción independiente, backend calcula con Decimal la diferencia absoluta respecto del Total Final Documental. Hasta `0,05` inclusive clasifica `AUTOMATICA`; por encima de `0,05` y hasta `1%` inclusive del valor absoluto documental clasifica `REQUIERE_ACEPTACION`; por encima de `1%` clasifica `BLOQUEADA`, sin override ni registro. La comparación porcentual es exacta y no utiliza el porcentaje visual redondeado. Frontend replica la clasificación sólo para UX y nunca modifica líneas, impuestos o totales para ocultar una diferencia.
+
+La banda intermedia requiere intención explícita del operador. Backend obtiene el UUID exclusivamente de `req.auth.usuarioId`, genera el timestamp y persiste ambos junto con `total_calculado_control` y `diferencia_calculo_abs`. En banda automática no existe aceptación persistida. Cuando no hay una reconstrucción independiente —por ejemplo, ciertos documentos internos sin ítems donde ambos importes derivarían del mismo valor— el control no se fabrica artificialmente. Remitos no valorizados continúan fuera de este mecanismo.
+
+En OCR v2, el `total` enviado debe coincidir con el único `TOTAL_COMPROBANTE` canónico confirmado en Review; backend rechaza discrepancias manipuladas.
 
 El contrato completo está en [NuevoComprobante — flujo funcional y contrato OCR/Review](../Frontend/NuevoComprobante-Flujo-Funcional.md).
 
 ### Feedback y cancelación
 
 - `SESToastProvider` está integrado globalmente y mantiene el aviso general junto con los errores locales de validación. Los toast se presentan debajo de la barra superior. Los `alert` existentes no fueron migrados en su totalidad.
-- `SESConfirmDialog` es un diálogo controlado de Feedback, con variantes `default` y `danger`, overlay, semántica accesible, cierre con Escape y foco inicial en la acción segura.
+- `SESConfirmDialog` es un diálogo controlado de Feedback. `variant` define la semántica visual del diálogo y `confirmVariant` la del botón confirmatorio. Por defecto conserva cierre con Escape y foco inicial seguro; el bloqueo superior al `1%` usa `variant="danger"`, `dismissible={false}`, sin Cancelar y con única acción neutral `Entendido`.
 - `NuevoComprobante` deriva `tieneDatosIngresados` sin mantener un dirty flag mediante efectos.
 - La detección considera proveedor, numeración, fechas o período modificados, selección manual de tipo cuando corresponde, cambio de modo, ítems, conceptos, filas IVA significativas, tributos, importes, motivo, stock y sucursal seleccionada por el operador.
 - Se excluyen categoría, fechas y período iniciales automáticos, tipo o depósito autoasignados, sucursal inicial de contexto, fila IVA técnica vacía, IVA derivado de ítems, listas maestras, carga, errores y valores calculados.
@@ -290,10 +294,10 @@ El contrato completo está en [NuevoComprobante — flujo funcional y contrato O
 
 ### Validación técnica
 
-- La suite frontend completa cerró el bloque con 333 tests aprobados y build Vite correcto.
-- Los tests focalizados cubren Total fiscal/impreso, Diferencia, IVA intervenido, combustible puro/no combustible/mixto, precarga, retorno a Review, persistencia fiscal/operativa y WINEROD.
-- El lint focalizado de los archivos del bloque mantiene cinco incidencias preexistentes en `NuevoComprobante.jsx`; los demás archivos frontend tocados pasaron.
-- Las pruebas manuales de combustible puro y el E2E real de WINEROD están completados.
+- El cierre vigente validó frontend con `351/351` tests y build Vite correcto.
+- Backend registró `614` pruebas aprobadas, `2` omitidas y `3` fallos preexistentes, causados por una base PostgreSQL externa de tests desalineada que no contiene `compras_proveedores.existe`; no constituyen una regresión del bloque.
+- Los tests focalizados cubren Total Final Documental, control de diferencia y aceptación, IVA intervenido, combustible puro/no combustible/mixto, precarga, retorno a Review, persistencia fiscal/operativa y WINEROD.
+- El lint focalizado conserva seis incidencias preexistentes fuera del alcance del cierre.
 
 ### Pendiente
 
@@ -338,7 +342,7 @@ PDF_SUBIDO o CAPTURA_MOVIL
 
 OpenAI se consume exclusivamente desde backend. La API key se obtiene de `OPENAI_API_KEY`, el modelo de `OPENAI_DOCUMENT_MODEL` y el timeout de `OPENAI_DOCUMENT_TIMEOUT_MS`; no hay secretos hardcodeados, expuestos al frontend ni persistidos en la base empresarial. Cambiar cuenta, proyecto, key o modelo no exige alterar el contrato documental ni los datos. La implementación utiliza Responses API con Structured Outputs y schema versionado.
 
-La bandeja permite subir PDF, JPG, JPEG o PNG; las imágenes se normalizan al PDF documental final antes de ejecutar o reintentar la extracción, revisar y continuar al ingreso. El OCR conserva literalmente tributos observados mediante `tributosGlobalesExtraidos`/`tributosExtraidos`, `codigoObservado`, `descripcionObservada` e `importe`; una sigla impresa como ITC no se reinterpreta durante la extracción. Review resuelve el pie contra identidades y roles SES y el adaptador lo traduce al contrato genérico de `NuevoComprobante`.
+La bandeja permite subir PDF, JPG, JPEG o PNG; las imágenes se normalizan al PDF documental final antes de ejecutar o reintentar la extracción, revisar y continuar al ingreso. El OCR conserva literalmente tributos observados mediante `tributosGlobalesExtraidos`/`tributosExtraidos`, `codigoObservado`, `descripcionObservada` e `importe`; una sigla impresa como ITC no se reinterpreta durante la extracción. Review exige una única resolución confirmada de `TOTAL_COMPROBANTE`, permite clasificar evidencia conocida como `INFORMACION_ADICIONAL` no registrable y no bloquea el avance por filas positivas no-total que permanezcan sin resolver. Esas filas no se transportan como componentes fiscales; `NuevoComprobante` realiza el cierre fiscal final asistido.
 
 Review interpreta el documento y formula decisiones de negocio; `NuevoComprobante` valida y registra. El retorno `Review → NuevoComprobante → Volver a revisión → Guardar → Continuar al ingreso` vuelve a cargar la revisión persistida y conserva resoluciones no dependientes de la corrección. La precarga protege IVA y tributos fiscales documentales contra efectos automáticos posteriores.
 
@@ -368,6 +372,8 @@ importe_iva = importe_linea × alicuota / 100
 
 `neto_calculado` no se persiste. `ajuste_precision_neto` expresa exclusivamente la diferencia de precisión de una línea del proveedor; puede ser cero, positivo o negativo y no es descuento, bonificación, impuesto ni redondeo global. Editar cantidad o precio lo reinicia. El OCR puede conservar `netoLinea`; el adaptador calcula con decimal exacto `netoLinea - cantidad × precioUnitarioFinal` y entrega el ajuste al contrato genérico. `NuevoComprobante` no conoce `netoLinea` ni conceptos OCR.
 
+Una línea `CONCEPTO` sin precio unitario explícito puede derivar un precio representativo a seis decimales cuando posee cantidad positiva y `netoLinea`; cualquier residual queda en `ajuste_precision_neto`. No se fuerza cantidad `1`, y el concepto continúa sin stock, actualización de costo ni operación de artículo real.
+
 Las discrepancias globales mínimas no se redistribuyen artificialmente entre líneas. La conciliación OCR/Review verifica independientemente neto, IVA, tributos, total y totales impresos. Para precio sin descuento y precio con descuento porcentual en magnitudes `UNITARIO_SES`, `UNITARIO_DOCUMENTAL` inequívoca o `TOTAL_LINEA`, deriva tolerancia desde la escala impresa y las cantidades; IVA propaga la incertidumbre de base y agrega sólo `0,005`. Los patrones desconocidos conservan `0,01 × líneas`, y totales impresos mantienen `0,01`. No existe un propagador genérico de expresiones.
 
 ### Cierre transaccional y concurrencia
@@ -382,7 +388,9 @@ UNIQUE, FK, CHECK, validaciones y cierre condicionado impiden persistir dos cier
 
 ### Validación end-to-end
 
-Se validó en desarrollo una factura real de Trafigura: PDF, OCR estructurado, matching y aprendizaje, precarga, registro PostgreSQL, integración WinDev `APLICADA`, movimiento de stock y documento `PROCESADO`. Se procesaron tres artículos físicos y se excluyó correctamente una línea concepto del stock; el ensayo no actualizó costos. La normalización backend también quedó validada: `iva_tipo_id` acepta `"3"` o `3`, persiste un entero positivo y rechaza valores inválidos con 400 antes de abrir la transacción.
+Se cerró el E2E de **Trafigura Argentina S.A.**, Factura A `01111-00197635`, comprobante final ID `6`: ICL/ITC `12767672.69`, IDC `1280783.38`, Impuesto Interno `14048456.07`, IIBB `2546052.91`, Total SES reconstruido `90205407.16` y Total Final Documental `90205407.17`. Cabecera, saldo y cuenta corriente conservaron `90205407.17`; el centavo no se corrigió deformando líneas. `PRECIO/UNI` se interpretó como `UNITARIO_SES`, ITC e IDC como `TOTAL_LINEA`; las filas repetidas se acumularon sin volver a sumar ICL/IDC además del agregado de Impuesto Interno. Se procesaron tres artículos físicos y una línea concepto quedó correctamente fuera de stock y costo.
+
+Las bandas del control se validaron además con WINEROD: comprobante ID `7`, `176143.490000` contra `176143.520000`, diferencia automática `0.030000` sin aceptación; ID `8`, `176143.490000` contra `176243.490000`, diferencia `100.000000` aceptada por el usuario autenticado y cuenta corriente documental; y `0001-00000786`, `176143.490` contra `180000.000`, diferencia `3856.510`, bloqueada sin override, POST ni registro. En la primera prueba, `Actualizar stock = false` y `Act. Precio = true`: la operación WinDev quedó `APLICADA` por costo mientras `fecha_actualizacion_stock = NULL`; `operacion_id` o `APLICADA` no implican por sí solos actualización de stock.
 
 También se completó el primer E2E OCR v2 de **WINEROD SRL**, Factura A `0014-00094172`, documento `4579e987-bce4-4cd4-98ae-80695e8168ca`. PostgreSQL conservó neto fiscal `213573.10`, IVA `44850.35`, Impuesto Interno fiscal `12227.30`, percepción IVA `6407.19` y Total/saldo/cuenta corriente `277057.90`. Las líneas operativas reconstruyeron Impuesto Interno `12225.60`; la diferencia no se repartió artificialmente. La suite reproduce la separación y la conciliación derivada de WINEROD.
 
