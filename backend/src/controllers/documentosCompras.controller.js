@@ -1,6 +1,7 @@
 import { unlink } from 'node:fs/promises'
 
 import { limpiarArchivosCapturaMovil } from '../middleware/capturaMovilUpload.js'
+import { asegurarArticulosActualizados } from '../services/articulosSyncService.js'
 import documentosComprasService from '../services/documentosComprasService.js'
 import revisionDocumentoComprasService from '../services/revisionDocumentoComprasService.js'
 import confirmacionRevisionDocumentoComprasService from '../services/confirmacionRevisionDocumentoComprasService.js'
@@ -18,6 +19,7 @@ export const crearDocumentosComprasController = ({
   revisionService = revisionDocumentoComprasService,
   confirmacionService = confirmacionRevisionDocumentoComprasService,
   evaluadorCantidadService = evaluadorCantidadDocumentoComprasService,
+  asegurarActualizacionArticulos = asegurarArticulosActualizados,
 } = {}) => ({
   crear: async (req, res, next) => {
     try {
@@ -127,6 +129,17 @@ export const crearDocumentosComprasController = ({
 
   obtenerRevision: async (req, res, next) => {
     try {
+      const resultadoSync = await asegurarActualizacionArticulos({
+        db: req.prismaEmpresa,
+        windevApiUrl: req.contextoEmpresa.windevApiUrl,
+        postgresDatabase: req.contextoEmpresa.postgresDatabase,
+      })
+      if (resultadoSync.usandoCacheAnterior) {
+        console.error(
+          `[articulos] No se pudo actualizar la cache de ${req.contextoEmpresa.postgresDatabase}; se utilizará el estado local`,
+        )
+      }
+
       const resultado = await revisionService.obtenerRevision({
         db: req.prismaEmpresa,
         id: req.params.id,

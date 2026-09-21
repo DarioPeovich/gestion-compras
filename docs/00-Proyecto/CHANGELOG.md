@@ -7,7 +7,16 @@ No se asigna una nueva versión de producto en esta entrada; registra el estado 
 - Fase 2 (Paso 4): `SESInterpretacionEconomica` quedó reubicada en el orden visual definitivo — Identificación → Interpretación → Interpretación económica → Artículos y conceptos → Resumen del documento → Interpretación del pie de factura. Validado manualmente sobre la factura Lincoln.
 - Rematch exacto al cambiar de proveedor dentro de una revisión ya abierta: Review vuelve a resolver por mapping aprendido (código, o descripción cuando no hay código) contra el proveedor recién seleccionado, reutilizando la misma resolución que ya corre al extraer/cargar el documento; las líneas sin mapping siguen su camino por fuzzy/manual sin cambios. Validado manualmente: las asociaciones aprendidas de Lincoln se recuperaron automáticamente antes de ofrecer fuzzy.
 - Confirmación de revisión: si un artículo confirmado todavía no está en `compras_articulos_cache` (por ejemplo, uno recién dado de alta en WinDev durante la misma factura), `confirmarRevision` lo busca por ID directamente en WinDev/HFSQL de la empresa actual —antes de abrir la transacción de persistencia— y usa esos datos para la resolución del artículo, el Evaluator y la conciliación. No escribe en el caché. Validado con el caso real de `GASEOSA H2OH MANZANA 1.5L` (`hfsql_articulos_id` 13379).
-- Pendiente inmediato siguiente: definir/recuperar la política de sincronización automática incremental multiempresa de `compras_articulos_cache` (alcance, periodicidad y disparo) — deliberadamente fuera de este cierre.
+- Pendiente inmediato siguiente (resuelto más abajo, misma fecha): definir/recuperar la política de sincronización automática incremental multiempresa de `compras_articulos_cache`.
+
+## Frescura automática de `compras_articulos_cache` bajo demanda — 21/09/2026
+
+- Se recuperó, sólo para Artículos, la política de frescura que ya usa Proveedores: `asegurarArticulosActualizados` (`articulosSyncService.js`) decide si el caché está vigente (`compras_articulos_cache.count() > 0` y `compras_sync_status.finalizado_en` dentro de la ventana configurada) y, si está vencido o vacío, delega en la sincronización incremental/completa `sincronizarArticulos` ya existente — sin cron ni scheduler, sin abstraerlo en común con Proveedores.
+- Se dispara en un único punto: al abrir o recargar una revisión (`GET /:id/revision`, controlador `obtenerRevision`), con `req.prismaEmpresa`, `req.contextoEmpresa.windevApiUrl` y `req.contextoEmpresa.postgresDatabase` — nunca variables globales. No se agregó a `obtenerCandidatos`, `obtenerMapeosExactosProveedor`, `evaluarEconomiaRevision` ni a las búsquedas manuales de artículos.
+- Frescura configurable de forma independiente: `ARTICULOS_SYNC_FRESCURA_MINUTOS` (default 10 minutos), sin acoplarse a `PROVEEDORES_SYNC_FRESCURA_MINUTOS`.
+- Concurrencia: reutiliza la coalescencia en memoria por `postgresDatabase` que `sincronizarArticulos` ya tenía; no se agregó ningún lock nuevo.
+- Si WinDev no responde, la apertura de Review no se interrumpe: se registra el error y se sigue sirviendo el caché existente (`usandoCacheAnterior: true`).
+- El fallback puntual de `confirmarRevision` para un artículo nuevo todavía ausente del caché (cierre anterior, mismo día) permanece intacto y funciona de forma completamente independiente de esta política de frescura.
 
 ## Cierre OCR E2E y control de diferencia total — 18/09/2026
 

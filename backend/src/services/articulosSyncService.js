@@ -4,6 +4,7 @@ const PROCESO = 'articulos'
 const LOTE_IDS = 2000
 const TIMEOUT_PREDETERMINADO_MS = 30000
 const MAX_RANGOS_VACIOS_CONSECUTIVOS = 1000
+const FRESCURA_PREDETERMINADA_MINUTOS = 10
 const CAMPOS_MODELADOS = new Set([
   'hfsql_articulos_id', 'descripcion', 'cod_barras', 'precio_costo',
   'utilidad1', 'utilidad2', 'utilidad3', 'utilidad4', 'utilidad5',
@@ -22,6 +23,19 @@ export class ArticulosSyncError extends Error {
 }
 
 const enteroPositivo = (valor) => Number.isSafeInteger(valor) && valor > 0
+
+// Deliberadamente independiente del análogo en proveedoresSyncService.js: misma forma pragmática,
+// sin abstracción compartida entre Proveedores y Artículos.
+const enteroPositivoConDefault = (valor, predeterminado) => {
+  const numero = Number(valor)
+  return Number.isFinite(numero) && numero > 0 ? numero : predeterminado
+}
+
+export const obtenerFrescuraArticulosMs = () =>
+  enteroPositivoConDefault(
+    process.env.ARTICULOS_SYNC_FRESCURA_MINUTOS,
+    FRESCURA_PREDETERMINADA_MINUTOS,
+  ) * 60 * 1000
 
 export const parsearFechaHfsqlNaive = (valor) => {
   if (typeof valor !== 'string') throw new ArticulosSyncError('fecha_actualizacion no es válida')
@@ -280,4 +294,45 @@ export const sincronizarArticulos = ({
   })
   sincronizacionesEnCurso.set(postgresDatabase, sincronizacion)
   return sincronizacion
+}
+
+// Frescura bajo demanda al abrir/recargar una revisión (mismo patrón pragmático que
+// asegurarProveedoresActualizados en proveedoresSyncService.js, sin abstraerlo en común):
+// si el caché está vigente no hace nada; si está vencido o vacío, delega en la
+// sincronización ya existente (con su propia coalescencia por postgresDatabase); si WinDev
+// falla, nunca lanza — devuelve un estado explícito para seguir sirviendo el caché anterior.
+export const asegurarArticulosActualizados = async ({
+  db,
+  windevApiUrl,
+  postgresDatabase,
+  fetchImpl = globalThis.fetch,
+  ahora = new Date(),
+} = {}) => {
+  if (!db) throw new ArticulosSyncError('Prisma empresarial no está disponible', 500)
+
+  const [cantidad, status] = await Promise.all([
+    db.compras_articulos_cache.count(),
+    db.compras_sync_status.findUnique({ where: { proceso: PROCESO } }),
+  ])
+  const ultimaSincronizacionExitosa = status?.finalizado_en
+  const cacheVigente = cantidad > 0
+    && ultimaSincronizacionExitosa != null
+    && ahora.getTime() - ultimaSincronizacionExitosa.getTime() < obtenerFrescuraArticulosMs()
+
+  if (cacheVigente) {
+    return { sincronizado: false, motivo: 'cache_vigente' }
+  }
+
+  try {
+    return {
+      sincronizado: true,
+      ...(await sincronizarArticulos({ db, windevApiUrl, postgresDatabase, fetchImpl })),
+    }
+  } catch (error) {
+    return {
+      sincronizado: false,
+      usandoCacheAnterior: true,
+      error,
+    }
+  }
 }

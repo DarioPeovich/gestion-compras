@@ -12,6 +12,7 @@ const EMPRESA_ID = '11111111-1111-4111-8111-111111111111'
 const USUARIO_ID = '22222222-2222-4222-8222-222222222222'
 const DOCUMENTO_ID = '33333333-3333-4333-8333-333333333333'
 const WINDEV_API_URL = 'http://windev.example'
+const POSTGRES_DATABASE = 'compras_prueba'
 
 const crearResponseJson = () => ({
   statusCode: 200,
@@ -253,11 +254,13 @@ test('controllers de revisión y candidatos delegan sólo Prisma, ruta y proveed
         return [{ articuloId: 1 }]
       },
     },
+    asegurarActualizacionArticulos: async () => ({ sincronizado: false, motivo: 'cache_vigente' }),
   })
   const req = {
     prismaEmpresa: { tenant: 'A' },
     params: { id: DOCUMENTO_ID, numeroLinea: '2' },
     query: { proveedorId: '7' },
+    contextoEmpresa: { empresaId: EMPRESA_ID, windevApiUrl: WINDEV_API_URL },
   }
 
   const revision = crearResponseJson()
@@ -281,6 +284,39 @@ test('controllers de revisión y candidatos delegan sólo Prisma, ruta y proveed
       proveedorId: '7',
     }],
   ])
+})
+
+test('obtenerRevision asegura la frescura de artículos con el contexto de la empresa y continúa aunque falle', async () => {
+  let argsSync
+  const controller = crearDocumentosComprasController({
+    revisionService: {
+      obtenerRevision: async () => ({ documento: { id: DOCUMENTO_ID }, datos: {}, sugerencias: {} }),
+    },
+    asegurarActualizacionArticulos: async (args) => {
+      argsSync = args
+      return { sincronizado: false, usandoCacheAnterior: true, error: new Error('WinDev caído') }
+    },
+  })
+  const req = {
+    prismaEmpresa: { tenant: 'A' },
+    params: { id: DOCUMENTO_ID },
+    contextoEmpresa: { empresaId: EMPRESA_ID, windevApiUrl: WINDEV_API_URL, postgresDatabase: POSTGRES_DATABASE },
+  }
+
+  const res = crearResponseJson()
+  await controller.obtenerRevision(req, res, assert.fail)
+
+  assert.deepEqual(argsSync, {
+    db: req.prismaEmpresa,
+    windevApiUrl: WINDEV_API_URL,
+    postgresDatabase: POSTGRES_DATABASE,
+  })
+  assert.deepEqual(res.body, {
+    ok: true,
+    documento: { id: DOCUMENTO_ID },
+    datos: {},
+    sugerencias: {},
+  })
 })
 
 test('controller confirmar revisión delega body, usuario y Prisma empresarial', async () => {
