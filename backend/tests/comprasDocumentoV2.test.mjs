@@ -718,6 +718,43 @@ test('despacho versionado conserva v1 y separa contratos', async (t) => {
     assert.deepEqual(datos, original)
   })
 
+  await t.test('procedencia económica V2 admite reglas parciales y snapshot histórico cerrado', () => {
+    const reglaPrecio = {
+      version: 1,
+      tipo: 'EXPRESION',
+      tokens: [{
+        tipo: 'COLUMNA', encabezado: 'P.UNIT', magnitudValor: 'UNITARIO_DOCUMENTAL',
+      }],
+    }
+    const datos = crearV2()
+    datos.interpretacionEconomicaConfirmada = {
+      version: 2,
+      reglas: {
+        IMP_INTERNO: {
+          version: 1, tipo: 'COLUMNA', encabezado: 'IMP INT', magnitud: 'TOTAL_LINEA',
+        },
+      },
+      snapshotHistorico: { proveedorId: 7, reglas: { PRECIO_COSTO: reglaPrecio } },
+    }
+    assert.equal(validarDocumentoV2Operacional(datos), datos)
+
+    const sinSnapshot = crearV2()
+    sinSnapshot.interpretacionEconomicaConfirmada = { version: 2, reglas: {} }
+    assert.equal(validarDocumentoV2Operacional(sinSnapshot), sinSnapshot)
+
+    for (const invalida of [
+      { version: 3, reglas: {} },
+      { version: 2, reglas: {}, snapshotHistorico: { proveedorId: 0, reglas: { PRECIO_COSTO: reglaPrecio } } },
+      { version: 2, reglas: {}, snapshotHistorico: { proveedorId: 7, reglas: {} } },
+    ]) {
+      const documento = crearV2()
+      documento.interpretacionEconomicaConfirmada = invalida
+      assert.throws(() => validarDocumentoV2Operacional(documento), {
+        name: 'DocumentoComprasValidationError', code: 'INVALID_STRUCTURED_OUTPUT',
+      })
+    }
+  })
+
   await t.test('interpretación económica confirmada conserva escalares y constantes', () => {
     const datos = crearV2()
     datos.interpretacionEconomicaConfirmada = {

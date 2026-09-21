@@ -62,6 +62,7 @@ const crearDb = async ({
   const datosDocumento = datos ?? await cargarFactura()
   const llamadas = {
     queryRaw: 0, codigo: 0, descripcion: 0, cache: 0, escrituras: 0, reglas: 0,
+    reglasProveedorIds: [],
   }
   const db = {
     llamadas,
@@ -99,6 +100,7 @@ const crearDb = async ({
     compras_interpretacion_economica_proveedor: {
       findMany: async ({ where }) => {
         llamadas.reglas += 1
+        llamadas.reglasProveedorIds.push(where.proveedor_id)
         return reglasEconomicas.filter((regla) => (
           regla.proveedor_id === where.proveedor_id && regla.activo === where.activo
         ))
@@ -183,6 +185,44 @@ test('revision transporta literalmente el default de cantidad del proveedor', as
       semantica_cantidad_default,
     )
   }
+})
+
+test('lectura focal obtiene sólo defaults activos del proveedor y no escribe datos', async () => {
+  const datos = convertirFacturaV2(await cargarFactura())
+  const regla = { version: 1, tipo: 'TRIBUTO', fuente: 'DOCUMENTO', magnitud: 'UNITARIO_SES' }
+  const db = await crearDb({
+    datos,
+    documento: { json_schema_version: 'compras_documento_v2' },
+    reglasEconomicas: [
+      { proveedor_id: 7, activo: true, destino: 'ICL', definicion_json: regla },
+      { proveedor_id: 8, activo: true, destino: 'IDC', definicion_json: { version: 1 } },
+      { proveedor_id: 7, activo: false, destino: 'IMP_INTERNO', definicion_json: { version: 1 } },
+    ],
+  })
+  const resultado = await crearRevisionDocumentoComprasService()
+    .obtenerReglasEconomicasProveedor({ db, id: DOCUMENTO_ID, proveedorId: '7' })
+  assert.deepEqual(resultado, { ICL: regla })
+  assert.equal(db.llamadas.reglas, 1)
+  assert.equal(db.llamadas.escrituras, 0)
+})
+
+test('lectura focal admite proveedor sin defaults y rechaza proveedor ajeno o inválido', async () => {
+  const datos = convertirFacturaV2(await cargarFactura())
+  const db = await crearDb({
+    datos,
+    documento: { json_schema_version: 'compras_documento_v2' },
+    reglasEconomicas: [],
+  })
+  const service = crearRevisionDocumentoComprasService()
+  assert.deepEqual(await service.obtenerReglasEconomicasProveedor({
+    db, id: DOCUMENTO_ID, proveedorId: '7',
+  }), {})
+  await assert.rejects(service.obtenerReglasEconomicasProveedor({
+    db, id: DOCUMENTO_ID, proveedorId: '8',
+  }), (error) => error.status === 404)
+  await assert.rejects(service.obtenerReglasEconomicasProveedor({
+    db, id: DOCUMENTO_ID, proveedorId: 'x',
+  }), (error) => error.status === 400)
 })
 
 test('reapertura prioriza proveedor y artículos persistidos sobre una nueva resolución OCR', async () => {
@@ -340,10 +380,6 @@ test('documento v2 mixto conciliado queda listo sin economía ni matching para C
 test('evaluación transitoria carga documento real y produce Lincoln sin escribir datos_json', async () => {
   const datos = await crearLincolnV2Sintetico()
   datos.lineas = [datos.lineas[2]]
-  datos.lineas[0].extraido.descuentoImporte = '0'
-  datos.lineas[0].extraido.valoresEconomicosObservados[1] = {
-    ordenColumna: 5, valorObservado: '0', valorDecimal: '0',
-  }
   datos.proveedorResuelto = { estado: 'RESUELTO', proveedorId: 7 }
   datos.lineas[0].resolucionArticulo = {
     estado: 'RESUELTO', articuloId: 7035, codigoSes: '7035',
@@ -354,6 +390,15 @@ test('evaluación transitoria carga documento real y produce Lincoln sin escribi
     cantidadSesConfirmada: '6.000000', origen: 'OPERADOR', motivo: null,
   }
   datos.resolucionCantidadDocumento = { semanticaCantidad: 'PACK' }
+  datos.interpretacionEconomicaConfirmada = {
+    reglas: {
+      PRECIO_COSTO: {
+        version: 1,
+        tipo: 'EXPRESION',
+        tokens: [{ tipo: 'CONSTANTE', valor: '1.000000' }],
+      },
+    },
+  }
   const original = structuredClone(datos)
   const articulo = {
     hfsql_articulos_id: 7035,
@@ -367,25 +412,40 @@ test('evaluación transitoria carga documento real y produce Lincoln sin escribi
     datos,
     documento: { json_schema_version: 'compras_documento_v2' },
     articulo,
+    proveedor: {
+      id: 8,
+      razon_social: 'Proveedor operativo B',
+      cuit: '30715770810',
+      condicion_pago: 'Contado',
+      dias_pago: 0,
+      email: null,
+      telefono: null,
+      direccion: null,
+      semantica_cantidad_default: null,
+    },
+    reglasEconomicas: [{
+      proveedor_id: 8,
+      activo: true,
+      destino: 'PRECIO_COSTO',
+      definicion_json: {
+        version: 1,
+        tipo: 'EXPRESION',
+        tokens: [{
+          tipo: 'COLUMNA', encabezado: 'P.UNIT', magnitudValor: 'UNITARIO_DOCUMENTAL',
+        }],
+      },
+    }],
   })
   const resultado = await crearRevisionDocumentoComprasService().evaluarEconomiaRevision({
     db,
     id: DOCUMENTO_ID,
     payload: {
       reglasEconomicas: {
-        PRECIO_COSTO: {
-          version: 1,
-          tipo: 'EXPRESION',
-          tokens: [
-            { tipo: 'COLUMNA', encabezado: 'P.UNIT', magnitudValor: 'UNITARIO_DOCUMENTAL' },
-            { tipo: 'OPERADOR', valor: '-' },
-            { tipo: 'COLUMNA', encabezado: 'BONIF.', magnitudValor: 'TOTAL_LINEA' },
-          ],
-        },
         IMP_INTERNO: {
           version: 1, tipo: 'COLUMNA', encabezado: 'IMP INT', magnitud: 'TOTAL_LINEA',
         },
       },
+      proveedorId: 8,
       packsCompraOperacionales: [{ numeroLinea: 3, packCompra: '24.000000' }],
     },
   })
@@ -396,6 +456,7 @@ test('evaluación transitoria carga documento real y produce Lincoln sin escribi
   assert.equal(propuesta.resolucionEconomica.impInterno.valorUnitarioSesPropuesto, '59.078333')
   assert.equal(propuesta.resolucionEconomica.ajustePrecisionNeto.valorPropuesto, '0.000000')
   assert.deepEqual(datos, original)
+  assert.deepEqual(db.llamadas.reglasProveedorIds, [8])
   assert.equal('update' in db.compras_documentos, false)
 })
 
@@ -455,6 +516,9 @@ test('GET revision expone reglas activas y propuestas Lincoln desde una sola lec
     ICL: icl,
     IDC: idc,
   })
+  assert.deepEqual(resultado.reglasEconomicasProveedor, resultado.reglasEconomicas)
+  assert.deepEqual(resultado.reglasEconomicasDocumentales, {})
+  assert.deepEqual(resultado.reglasEconomicasHistoricas, {})
   assert.equal(resultado.propuestasEconomicas[0]
     .resolucionEconomica.precioCosto.valorUnitarioSesPropuesto, '11311.030000')
   assert.equal(db.llamadas.reglas, 1)
@@ -513,6 +577,9 @@ test('GET revision prioriza la interpretación confirmada del documento y conser
     .obtenerRevision({ db, id: DOCUMENTO_ID })
 
   assert.deepEqual(resultado.reglasEconomicas.PRECIO_COSTO, reglaDocumental)
+  assert.deepEqual(resultado.reglasEconomicasProveedor.PRECIO_COSTO, reglaProveedorPosterior)
+  assert.deepEqual(resultado.reglasEconomicasDocumentales, {})
+  assert.deepEqual(resultado.reglasEconomicasHistoricas.PRECIO_COSTO, reglaDocumental)
   assert.equal(resultado.propuestasEconomicas.length, 1)
   assert.equal(resultado.propuestasEconomicas[0].estado, 'PROPUESTA')
   assert.equal(
@@ -521,21 +588,28 @@ test('GET revision prioriza la interpretación confirmada del documento y conser
   )
 })
 
-test('evaluación transitoria exige payload cerrado, OCR v2 y proveedor persistido', async () => {
+test('evaluación transitoria exige payload cerrado, OCR v2 y proveedor operativo válido', async () => {
   const service = crearRevisionDocumentoComprasService()
   await assert.rejects(service.evaluarEconomiaRevision({
-    db: await crearDb(), id: DOCUMENTO_ID, payload: { reglasEconomicas: {}, datos: {} },
+    db: await crearDb(), id: DOCUMENTO_ID,
+    payload: { proveedorId: 7, reglasEconomicas: {}, datos: {} },
   }), (error) => error.status === 400)
   await assert.rejects(service.evaluarEconomiaRevision({
-    db: await crearDb(), id: DOCUMENTO_ID, payload: { reglasEconomicas: {} },
+    db: await crearDb(), id: DOCUMENTO_ID,
+    payload: { proveedorId: 7, reglasEconomicas: {} },
   }), (error) => error.status === 409 && error.message.includes('OCR v2'))
 
   const datos = convertirFacturaV2(await cargarFactura())
   await assert.rejects(service.evaluarEconomiaRevision({
     db: await crearDb({ datos, documento: { json_schema_version: 'compras_documento_v2' } }),
     id: DOCUMENTO_ID,
-    payload: { reglasEconomicas: {} },
-  }), (error) => error.status === 409 && error.message.includes('proveedor'))
+    payload: { proveedorId: 8, reglasEconomicas: {} },
+  }), (error) => error.status === 404 && error.message.includes('Proveedor'))
+  await assert.rejects(service.evaluarEconomiaRevision({
+    db: await crearDb({ datos, documento: { json_schema_version: 'compras_documento_v2' } }),
+    id: DOCUMENTO_ID,
+    payload: { proveedorId: 'x', reglasEconomicas: {} },
+  }), (error) => error.status === 400)
 })
 
 test('proveedor con cero o múltiples coincidencias no se sugiere', async () => {

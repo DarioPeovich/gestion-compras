@@ -9,6 +9,7 @@ import {
 import { crearDocumentStorage, crearStorageKeyDocumento } from './documentStorage.js'
 import extraerDocumentoComprasDefault from './extractorDocumentoCompras.js'
 import resolucionDocumentoComprasService from './resolucionDocumentoComprasService.js'
+import { esCuitArgentinoValido } from '../utils/cuitArgentino.js'
 import { clasificarDocumentoSubido, validarPdfSubido } from '../utils/pdfValidation.js'
 import { validarDocumentoComprasOcrInicial } from '../utils/documentoComprasValidator.js'
 import { COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION } from '../schemas/comprasDocumentoV2.schema.js'
@@ -98,6 +99,30 @@ const SELECT_EXTRACCION = {
   ocr_fecha: true,
   ocr_proveedor: true,
   ocr_modelo: true,
+}
+
+const ADVERTENCIA_CUIT_PROVEEDOR_INVALIDO = Object.freeze({
+  codigo: 'OTRO',
+  campo: 'proveedorExtraido.cuit',
+  mensaje: 'El CUIT leído del comprobante no supera la validación de CUIT argentino.',
+})
+
+const esAdvertenciaCuitProveedorInvalido = (advertencia) => (
+  advertencia?.codigo === ADVERTENCIA_CUIT_PROVEEDOR_INVALIDO.codigo
+  && advertencia?.campo === ADVERTENCIA_CUIT_PROVEEDOR_INVALIDO.campo
+)
+
+// Verificación determinística post-OCR: el modelo no valida dígito verificador, así que un CUIT
+// mal leído puede llegar bien formado (11 dígitos) pero inválido. No se corrige ni se reemplaza
+// por null: sólo se deja constancia para que el operador lo note en Review.
+const conAdvertenciaCuitProveedorInvalido = (datos) => {
+  const cuit = datos.proveedorExtraido?.cuit
+  if (cuit == null || esCuitArgentinoValido(cuit)) return datos
+  if (datos.advertencias.some(esAdvertenciaCuitProveedorInvalido)) return datos
+  return {
+    ...datos,
+    advertencias: [...datos.advertencias, { ...ADVERTENCIA_CUIT_PROVEEDOR_INVALIDO }],
+  }
 }
 
 const validarPdfCapturaGenerado = async ({ pathPdfTemporal, pageCount }) => {
@@ -420,9 +445,10 @@ export const crearDocumentosComprasService = ({
       pdf.destroy?.()
     }
     const datos = validarDatosExtraidos(resultado.datos)
+    const datosConAdvertencias = conAdvertenciaCuitProveedorInvalido(datos)
     const fecha = ahora()
     const metadata = {
-      datos_json: datos,
+      datos_json: datosConAdvertencias,
       json_schema_version: COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION,
       ocr_fecha: fecha,
       ocr_proveedor: 'OPENAI',

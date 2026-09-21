@@ -130,7 +130,7 @@ export const entradaEvaluacionCantidad = (linea, estadoLinea, semanticaCantidad)
       && obtenerPackCompraEfectivo(estadoLinea) != null),
 })
 
-export const editarPackCompra = (linea, packCompra) => {
+const actualizarDecisionPackCompra = (linea, packCompra) => {
   const mismaDecision = decimalComparable(packCompra)
     === decimalComparable(linea.actualizacionArticuloProveedor.packCompra)
   const decisionExplicita = mismaDecision && linea.packCompraDecisionExplicita === true
@@ -147,13 +147,19 @@ export const editarPackCompra = (linea, packCompra) => {
           : !packCompraMaestroValido(linea)
             || decimalComparable(packCompra) !== decimalComparable(linea.maestroArticuloProveedor.packCompra)),
     },
-    resolucionCantidad: linea.resolucionCantidad?.origen === 'OPERADOR'
-      ? linea.resolucionCantidad : null,
-    evaluacionCantidadKey: null,
-    evaluacionCantidadRequestId: null,
-    evaluandoCantidad: false,
   }
 }
+
+// Compatibilidad con la transición V1 caracterizada. La UI productiva utiliza
+// cambiarPackCompraRevision, que aplica invalidaciones según la semántica vigente.
+export const editarPackCompra = (linea, packCompra) => ({
+  ...actualizarDecisionPackCompra(linea, packCompra),
+  resolucionCantidad: linea.resolucionCantidad?.origen === 'OPERADOR'
+    ? linea.resolucionCantidad : null,
+  evaluacionCantidadKey: null,
+  evaluacionCantidadRequestId: null,
+  evaluandoCantidad: false,
+})
 
 export const establecerActualizacionPackCompra = (linea, guardar) => ({
   ...linea,
@@ -198,7 +204,10 @@ export const puedeConfirmarCambiosRevision = ({
   || pieFacturaModificado === true
 
 export const aplicarEvaluacionCantidad = (estadoLinea, resolucionCantidad, evaluacionKey) => {
-  if (estadoLinea.resolucionCantidad?.estado === 'CONFIRMADA') return estadoLinea
+  if (
+    estadoLinea.resolucionCantidad?.estado === 'CONFIRMADA'
+    || estadoLinea.resolucionCantidad?.origen === 'OPERADOR'
+  ) return estadoLinea
   return {
     ...estadoLinea,
     resolucionCantidad,
@@ -256,7 +265,34 @@ const crearResolucionCantidadInicial = (datos, proveedor) => {
     : null
 }
 
-export const seleccionarSemanticaCantidadLocal = (estado, semanticaCantidad) => ({
+const cantidadEsOverrideOperador = (linea) => (
+  linea.resolucionCantidad?.estado === 'CONFIRMADA'
+  && linea.resolucionCantidad.origen === 'OPERADOR'
+)
+
+const invalidarCantidadDerivada = (linea) => linea.tipoLinea !== 'ARTICULO'
+  || cantidadEsOverrideOperador(linea)
+  ? linea
+  : {
+      ...linea,
+      resolucionCantidad: null,
+      evaluacionCantidadKey: null,
+      evaluacionCantidadRequestId: null,
+      evaluandoCantidad: false,
+      errorCantidad: '',
+    }
+
+const invalidarEconomiaDerivadaDeCantidad = (datos) => ({
+  ...datos,
+  lineas: datos.lineas.map((linea) => {
+    if (linea.tipoLinea !== 'ARTICULO' || linea.resolucionEconomica == null) return linea
+    const actualizada = { ...linea }
+    delete actualizada.resolucionEconomica
+    return actualizada
+  }),
+})
+
+export const cambiarSemanticaCantidadDocumento = (estado, semanticaCantidad) => ({
   ...estado,
   resolucionCantidadDocumento: {
     semanticaCantidad,
@@ -265,16 +301,14 @@ export const seleccionarSemanticaCantidadLocal = (estado, semanticaCantidad) => 
   },
   lineas: Object.fromEntries(Object.entries(estado.lineas).map(([numero, linea]) => [
     numero,
-    linea.resolucionCantidad?.estado === 'CONFIRMADA'
-      ? linea
-      : {
-        ...linea,
-        resolucionCantidad: null,
-        evaluacionCantidadKey: null,
-        evaluacionCantidadRequestId: null,
-      },
+    invalidarCantidadDerivada(linea),
   ])),
+  datosDraft: invalidarEconomiaDerivadaDeCantidad(estado.datosDraft),
+  propuestasEconomicas: [],
+  conciliacionEconomica: null,
 })
+
+export const seleccionarSemanticaCantidadLocal = cambiarSemanticaCantidadDocumento
 
 export const establecerRecordarSemanticaCantidadLocal = (estado, recordar) => ({
   ...estado,
@@ -551,6 +585,46 @@ export const construirReglasEconomicasTransitorias = ({ borrador, destinosTribut
   return reglas
 }
 
+const reglasEconomicasObjeto = (reglas) => (
+  reglas != null && typeof reglas === 'object' && !Array.isArray(reglas) ? reglas : {}
+)
+
+export const componerReglasEconomicasRevision = ({
+  reglasProveedor = {}, reglasHistoricas = {}, reglasDocumento = {}, overridesOperador = {},
+} = {}) => ({
+  ...structuredClone(reglasEconomicasObjeto(reglasProveedor)),
+  ...structuredClone(reglasEconomicasObjeto(reglasHistoricas)),
+  ...structuredClone(reglasEconomicasObjeto(reglasDocumento)),
+  ...structuredClone(reglasEconomicasObjeto(overridesOperador)),
+})
+
+export const extraerOverridesEconomicos = ({ reglasBase, reglasEditadas }) => {
+  const base = reglasEconomicasObjeto(reglasBase)
+  return Object.fromEntries(Object.entries(reglasEconomicasObjeto(reglasEditadas))
+    .filter(([destino, regla]) => JSON.stringify(base[destino]) !== JSON.stringify(regla))
+    .map(([destino, regla]) => [destino, structuredClone(regla)]))
+}
+
+export const reglasEconomicasBaseRevision = (estado) => componerReglasEconomicasRevision({
+  reglasProveedor: estado.reglasEconomicasProveedor,
+  reglasHistoricas: estado.reglasEconomicasHistoricas,
+  reglasDocumento: estado.reglasEconomicasDocumentales,
+})
+
+export const incorporarReglasEconomicasProveedor = (estado, proveedorId, reglasProveedor) => {
+  if (estado.proveedor.seleccionado?.id !== proveedorId) return estado
+  return {
+    ...estado,
+    reglasEconomicasProveedor: structuredClone(reglasEconomicasObjeto(reglasProveedor)),
+    reglasEconomicas: componerReglasEconomicasRevision({
+      reglasProveedor,
+      reglasHistoricas: estado.reglasEconomicasHistoricas,
+      reglasDocumento: estado.reglasEconomicasDocumentales,
+      overridesOperador: estado.reglasEconomicasTransitorias,
+    }),
+  }
+}
+
 export const interpretacionEconomicaResuelta = ({ reglasEconomicas, propuestasEconomicas }) => (
   reglaPrecioCompleta(reglasEconomicas?.PRECIO_COSTO)
   && Array.isArray(propuestasEconomicas)
@@ -595,7 +669,12 @@ export const aplicarEvaluacionEconomicaRevision = (estado, {
 }) => ({
   ...estado,
   reglasEconomicasTransitorias: structuredClone(reglasEconomicasTransitorias),
-  reglasEconomicas: structuredClone(reglasEconomicasTransitorias),
+  reglasEconomicas: componerReglasEconomicasRevision({
+    reglasProveedor: estado.reglasEconomicasProveedor,
+    reglasHistoricas: estado.reglasEconomicasHistoricas,
+    reglasDocumento: estado.reglasEconomicasDocumentales,
+    overridesOperador: reglasEconomicasTransitorias,
+  }),
   propuestasEconomicas: structuredClone(propuestasEconomicas),
   conciliacionEconomica: null,
   datosDraft: {
@@ -646,6 +725,64 @@ export const construirPacksCompraOperacionales = (estado) => Object.entries(esta
       : null
   })
   .filter(Boolean)
+
+// Snapshot de las dependencias económicas por línea (artículo, Pack Compra operacional y
+// cantidad SES confirmada) usado para detectar cuándo una evaluación económica en curso quedó
+// obsoleta. Se ordena por numeroLinea para que la evaluationKey sea determinística.
+export const construirDependenciasEconomicasLineas = (estado) => Object.entries(estado.lineas)
+  .filter(([, linea]) => linea.tipoLinea === 'ARTICULO')
+  .map(([numeroLinea, linea]) => ({
+    numeroLinea: Number(numeroLinea),
+    articuloId: linea.seleccionado?.articuloId ?? null,
+    packCompraOperacional: obtenerPackCompraEfectivo(linea),
+    cantidadSesConfirmada: linea.resolucionCantidad?.estado === 'CONFIRMADA'
+      ? linea.resolucionCantidad.cantidadSesConfirmada ?? null
+      : null,
+  }))
+  .sort((a, b) => a.numeroLinea - b.numeroLinea)
+
+const valorEconomicoOrdenado = (valor) => {
+  if (Array.isArray(valor)) return valor.map(valorEconomicoOrdenado)
+  if (valor != null && typeof valor === 'object') {
+    return Object.fromEntries(
+      Object.keys(valor).sort().map((clave) => [clave, valorEconomicoOrdenado(valor[clave])]),
+    )
+  }
+  return valor
+}
+
+// Clave determinística por valor (no por identidad de referencia) de todas las dependencias
+// económicas relevantes para una evaluación: proveedor operacional, artículo/Pack Compra/cantidad
+// SES por línea, semántica de cantidad del documento y las reglas económicas (borrador + config
+// de precio) con las que se evaluaría. Dos evaluaciones con las mismas dependencias producen la
+// misma clave aunque los objetos de entrada sean referencias distintas.
+export const construirEvaluationKeyEconomica = ({
+  proveedorId = null,
+  semanticaCantidad = null,
+  dependenciasLineas = [],
+  borradorReglas = {},
+  configuracionPrecio = {},
+}) => JSON.stringify(valorEconomicoOrdenado({
+  proveedorId,
+  semanticaCantidad,
+  lineas: dependenciasLineas,
+  borradorReglas,
+  configuracionPrecio,
+}))
+
+// Decide si una respuesta de evaluación económica todavía es vigente. requestId protege el orden
+// de llegada entre solicitudes (la última emitida gana, sin importar el orden de resolución);
+// evaluationKey protege contra cambios de dependencias ocurridos mientras la solicitud vigente
+// seguía en curso, aunque no se haya emitido una solicitud nueva.
+export const debeAplicarseEvaluacionEconomica = ({
+  montado = true,
+  requestId,
+  requestIdVigente,
+  evaluationKey,
+  evaluationKeyVigente,
+}) => montado === true
+  && requestId === requestIdVigente
+  && evaluationKey === evaluationKeyVigente
 
 export const mensajeAmbiguedadEconomica = (motivo) => ({
   REGLA_PRECIO_AUSENTE: 'Falta definir cómo obtener el precio de costo.',
@@ -879,6 +1016,9 @@ export const crearEstadoRevision = ({
   datos,
   sugerencias,
   propuestasEconomicas = [],
+  reglasEconomicasProveedor,
+  reglasEconomicasDocumentales,
+  reglasEconomicasHistoricas,
   reglasEconomicas = {},
   conciliacionEconomica = null,
 }) => {
@@ -892,11 +1032,23 @@ export const crearEstadoRevision = ({
     && tipoSugerido?.descripAbrev === datos.tipoDocumento.codigoSesResuelto
   const proveedorPersistidoCoincide = proveedorPersistido
     && proveedorSugerido?.id === datos.proveedorResuelto.proveedorId
+  const tieneCapasEconomicas = reglasEconomicasProveedor !== undefined
+    || reglasEconomicasDocumentales !== undefined || reglasEconomicasHistoricas !== undefined
+  const reglasProveedor = tieneCapasEconomicas ? reglasEconomicasProveedor ?? {} : reglasEconomicas
+  const reglasDocumento = reglasEconomicasDocumentales ?? {}
+  const reglasHistoricas = reglasEconomicasHistoricas ?? {}
 
   return {
     datosDraft: structuredClone(datos),
     propuestasEconomicas: structuredClone(propuestasEconomicas),
-    reglasEconomicas: structuredClone(reglasEconomicas),
+    reglasEconomicasProveedor: structuredClone(reglasProveedor),
+    reglasEconomicasDocumentales: structuredClone(reglasDocumento),
+    reglasEconomicasHistoricas: structuredClone(reglasHistoricas),
+    reglasEconomicas: componerReglasEconomicasRevision({
+      reglasProveedor,
+      reglasHistoricas,
+      reglasDocumento,
+    }),
     reglasEconomicasTransitorias: {},
     conciliacionEconomica: structuredClone(conciliacionEconomica),
     resolucionCantidadDocumento: crearResolucionCantidadInicial(datos, proveedorSugerido),
@@ -985,6 +1137,96 @@ export const seleccionarAsociacion = (estadoLinea, articulo, origenSeleccion = n
   evaluacionCantidadRequestId: null,
 })
 
+const invalidarDependenciasArticuloAnterior = (estadoLinea, articulo, origenSeleccion) => {
+  const actualizada = {
+    ...estadoLinea,
+    codigoProveedorDecisionExplicita: false,
+    packCompraDecisionExplicita: false,
+    seleccionado: articulo,
+    confirmado: false,
+    mappingAprendido: false,
+    origenSeleccion: articulo ? origenSeleccion : null,
+    reemplazoMappingAceptado: false,
+    maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor(),
+    actualizacionArticuloProveedor: crearEstadoActualizacionArticuloProveedor(),
+    resolucionCantidad: null,
+    evaluacionCantidadKey: null,
+    evaluacionCantidadRequestId: null,
+    evaluandoCantidad: false,
+    errorCantidad: '',
+  }
+  delete actualizada.resolucionEconomica
+  return actualizada
+}
+
+const invalidarEconomiaDeLinea = (datos, numeroLinea) => ({
+  ...datos,
+  lineas: datos.lineas.map((linea) => {
+    if (linea.numeroLinea !== numeroLinea || linea.resolucionEconomica == null) return linea
+    const actualizada = { ...linea }
+    delete actualizada.resolucionEconomica
+    return actualizada
+  }),
+})
+
+export const seleccionarArticuloRevision = (
+  estado,
+  numeroLinea,
+  articulo,
+  origenSeleccion,
+) => ({
+  ...estado,
+  lineas: {
+    ...estado.lineas,
+    [numeroLinea]: invalidarDependenciasArticuloAnterior(
+      estado.lineas[numeroLinea],
+      articulo,
+      origenSeleccion,
+    ),
+  },
+  datosDraft: invalidarEconomiaDeLinea(estado.datosDraft, numeroLinea),
+  propuestasEconomicas: (estado.propuestasEconomicas ?? []).filter(
+    (propuesta) => propuesta.numeroLinea !== Number(numeroLinea),
+  ),
+  conciliacionEconomica: null,
+})
+
+const invalidarCantidadDependienteDePack = (linea) => ({
+  ...linea,
+  resolucionCantidad: cantidadEsOverrideOperador(linea)
+    ? linea.resolucionCantidad : null,
+  evaluacionCantidadKey: null,
+  evaluacionCantidadRequestId: null,
+  evaluandoCantidad: false,
+  errorCantidad: '',
+})
+
+export const cambiarPackCompraRevision = (estado, numeroLinea, packCompra) => {
+  const lineaActual = estado.lineas[numeroLinea]
+  if (lineaActual?.tipoLinea !== 'ARTICULO') return estado
+
+  const decisionActualizada = actualizarDecisionPackCompra(lineaActual, packCompra)
+  if (estado.resolucionCantidadDocumento?.semanticaCantidad !== 'PACK') {
+    return {
+      ...estado,
+      lineas: { ...estado.lineas, [numeroLinea]: decisionActualizada },
+    }
+  }
+
+  return {
+    ...estado,
+    lineas: {
+      ...estado.lineas,
+      [numeroLinea]: invalidarCantidadDependienteDePack(decisionActualizada),
+    },
+    datosDraft: invalidarEconomiaDeLinea(estado.datosDraft, numeroLinea),
+    propuestasEconomicas: (estado.propuestasEconomicas ?? []).filter(
+      (propuesta) => propuesta.numeroLinea !== Number(numeroLinea),
+    ),
+    conciliacionEconomica: null,
+  }
+}
+
 export const confirmarAsociacion = (estadoLinea) => ({
   ...estadoLinea,
   confirmado: Boolean(estadoLinea.seleccionado),
@@ -1009,11 +1251,119 @@ export const iniciarCambioProveedorLocal = (estado) => ({
   },
 })
 
+const resolucionCantidadTrasCambioProveedor = (resolucionCantidad) => {
+  if (resolucionCantidad?.origen !== 'OPERADOR') return null
+  const valorProvisional = resolucionCantidad.cantidadSesConfirmada
+    ?? resolucionCantidad.cantidadSesPropuesta
+  if (!cantidadSesValida(valorProvisional)) return null
+  return {
+    estado: 'AMBIGUA',
+    cantidadSesPropuesta: valorProvisional,
+    cantidadSesConfirmada: null,
+    origen: 'OPERADOR',
+    motivo: 'CAMBIO_PROVEEDOR_REQUIERE_CONFIRMACION',
+  }
+}
+
+const invalidarLineaPorCambioProveedor = (linea) => {
+  if (linea.tipoLinea !== 'ARTICULO') return linea
+  const conservarIdentidad = ['FUZZY', 'BUSQUEDA_MANUAL'].includes(linea.origenSeleccion)
+  const actualizada = {
+    ...linea,
+    sugerencia: null,
+    candidatos: [],
+    seleccionado: conservarIdentidad ? linea.seleccionado : null,
+    confirmado: false,
+    mappingAprendido: false,
+    origenSeleccion: conservarIdentidad ? linea.origenSeleccion : null,
+    reemplazoMappingAceptado: false,
+    cargando: false,
+    solicitado: false,
+    requestKey: null,
+    error: '',
+    mostrarAlternativas: false,
+    maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor(),
+    actualizacionArticuloProveedor: crearEstadoActualizacionArticuloProveedor(),
+    codigoProveedorDecisionExplicita: false,
+    packCompraDecisionExplicita: false,
+    resolucionCantidad: resolucionCantidadTrasCambioProveedor(linea.resolucionCantidad),
+    evaluacionCantidadKey: null,
+    evaluacionCantidadRequestId: null,
+    evaluandoCantidad: false,
+    errorCantidad: '',
+  }
+  delete actualizada.resolucionEconomica
+  return actualizada
+}
+
+const invalidarEconomiaArticulos = (datos) => ({
+  ...datos,
+  lineas: datos.lineas.map((linea) => {
+    if (linea.tipoLinea !== 'ARTICULO' || linea.resolucionEconomica == null) return linea
+    const actualizada = { ...linea }
+    delete actualizada.resolucionEconomica
+    return actualizada
+  }),
+})
+
+const reglasHistoricasCompatiblesConProveedor = (datos, proveedorId) => {
+  const interpretacion = datos?.interpretacionEconomicaConfirmada
+  if (interpretacion == null || proveedorId == null) return {}
+  if (interpretacion.version === 2) {
+    return interpretacion.snapshotHistorico?.proveedorId === proveedorId
+      ? reglasEconomicasObjeto(interpretacion.snapshotHistorico.reglas) : {}
+  }
+  return datos.proveedorResuelto?.proveedorId === proveedorId
+    ? reglasEconomicasObjeto(interpretacion.reglas) : {}
+}
+
+export const cambiarProveedorRevision = (estado, proveedor) => {
+  const origenCantidad = estado.resolucionCantidadDocumento?.origen
+  const conservarSemantica = [
+    RESOLUCION_CANTIDAD_ORIGENES.DOCUMENTO_PERSISTIDO,
+    RESOLUCION_CANTIDAD_ORIGENES.OPERADOR,
+  ].includes(origenCantidad)
+  const reglasHistoricas = reglasHistoricasCompatiblesConProveedor(
+    estado.datosDraft,
+    proveedor?.id,
+  )
+  return {
+    ...estado,
+    datosDraft: invalidarEconomiaArticulos(estado.datosDraft),
+    propuestasEconomicas: [],
+    conciliacionEconomica: null,
+    reglasEconomicasProveedor: {},
+    reglasEconomicasHistoricas: structuredClone(reglasHistoricas),
+    reglasEconomicas: componerReglasEconomicasRevision({
+      reglasHistoricas,
+      reglasDocumento: estado.reglasEconomicasDocumentales,
+      overridesOperador: estado.reglasEconomicasTransitorias,
+    }),
+    resolucionCantidadDocumento: conservarSemantica
+      ? {
+          ...estado.resolucionCantidadDocumento,
+          guardarComoDefaultProveedor: false,
+        }
+      : crearResolucionCantidadInicial({}, proveedor),
+    proveedor: {
+      sugerencia: null,
+      seleccionado: proveedor,
+      confirmado: false,
+      resolucionPersistidaInconsistente: false,
+    },
+    lineas: Object.fromEntries(Object.entries(estado.lineas).map(([numero, linea]) => [
+      numero,
+      invalidarLineaPorCambioProveedor(linea),
+    ])),
+  }
+}
+
 export const incorporarCandidatos = (estadoLinea, candidatos) => ({
   ...estadoLinea,
   candidatos: candidatos.slice(0, 5),
 })
 
+// Compatibilidad de caracterización V1. La UI productiva usa cambiarProveedorRevision.
 export const cambiarProveedorLocal = (estado, proveedor) => {
   const origenCantidad = estado.resolucionCantidadDocumento?.origen
   const conservarCantidad = [
@@ -1063,23 +1413,14 @@ export const cambiarProveedorLocal = (estado, proveedor) => {
   }
 }
 
-export const cambiarArticuloLocal = (estadoLinea) => ({
+export const reabrirSeleccionArticulo = (estadoLinea) => ({
   ...estadoLinea,
-  codigoProveedorDecisionExplicita: false,
-  packCompraDecisionExplicita: false,
   confirmado: false,
-  mappingAprendido: false,
-  origenSeleccion: estadoLinea.seleccionado ? estadoLinea.origenSeleccion : null,
   reemplazoMappingAceptado: false,
   mostrarAlternativas: true,
-  maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor(),
-  actualizacionArticuloProveedor: crearEstadoActualizacionArticuloProveedor(),
-  resolucionCantidad: estadoLinea.resolucionCantidad?.origen === 'OPERADOR'
-    ? estadoLinea.resolucionCantidad
-    : null,
-  evaluacionCantidadKey: null,
-  evaluacionCantidadRequestId: null,
 })
+
+export const cambiarArticuloLocal = reabrirSeleccionArticulo
 
 export const aceptarReemplazoMapping = (estadoLinea) => ({
   ...estadoLinea,
@@ -1261,6 +1602,18 @@ export const etiquetaTributoObservado = ({ codigoObservado, descripcionObservada
     .filter(Boolean)
   return partes.length > 0 ? partes.join(' — ') : 'Tributo observado'
 }
+
+// Mensajes de advertencia OCR asociados a proveedorExtraido (p.ej. CUIT inválido). Expone sólo
+// el texto para el operador, nunca el código interno ni el nombre de campo del JSON.
+export const advertenciasProveedorExtraido = (datos) => (
+  Array.isArray(datos?.advertencias)
+    ? datos.advertencias
+      .filter((advertencia) => typeof advertencia?.campo === 'string'
+        && advertencia.campo.startsWith('proveedorExtraido.'))
+      .map((advertencia) => String(advertencia?.mensaje ?? '').trim())
+      .filter(Boolean)
+    : []
+)
 
 export const TOTALES_DOCUMENTALES = Object.freeze([
   ['netoGravado', 'Neto gravado'],

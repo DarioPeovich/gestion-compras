@@ -151,6 +151,19 @@ export const crearDocumentosComprasController = ({
     }
   },
 
+  obtenerReglasEconomicasProveedor: async (req, res, next) => {
+    try {
+      const reglasEconomicasProveedor = await revisionService.obtenerReglasEconomicasProveedor({
+        db: req.prismaEmpresa,
+        id: req.params.id,
+        proveedorId: req.params.proveedorId,
+      })
+      res.json({ ok: true, reglasEconomicasProveedor })
+    } catch (error) {
+      next(error)
+    }
+  },
+
   evaluarCantidad: async (req, res, next) => {
     try {
       const resolucionCantidad = evaluadorCantidadService.evaluarCantidad(req.body ?? {})
@@ -199,6 +212,7 @@ export const eliminar = controller.eliminar
 export const extraer = controller.extraer
 export const obtenerRevision = controller.obtenerRevision
 export const obtenerCandidatos = controller.obtenerCandidatos
+export const obtenerReglasEconomicasProveedor = controller.obtenerReglasEconomicasProveedor
 export const evaluarCantidad = controller.evaluarCantidad
 export const evaluarEconomiaRevision = controller.evaluarEconomiaRevision
 export const confirmarRevision = controller.confirmarRevision

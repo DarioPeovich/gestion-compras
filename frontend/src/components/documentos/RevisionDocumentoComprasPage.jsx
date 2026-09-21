@@ -1,22 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Check, ChevronDown, ChevronUp, FileSearch, FileText, Search } from 'lucide-react'
+import { ChevronDown, ChevronUp, FileSearch, FileText } from 'lucide-react'
 import { useNavigate, useParams } from 'react-router-dom'
 
-import BuscadorArticulos from '../comprobantes/BuscadorArticulos.jsx'
-import SESProveedorSection from '../comprobantes/SESProveedorSection.jsx'
 import SESButton from '../ui/actions/SESButton.jsx'
 import SESBadge from '../ui/feedback/SESBadge.jsx'
 import SESConfirmDialog from '../ui/feedback/SESConfirmDialog.jsx'
 import useSESToast from '../ui/feedback/useSESToast.js'
 import SESField from '../ui/forms/SESField.jsx'
-import SESCheckbox from '../ui/forms/SESCheckbox.jsx'
 import SESFormRow from '../ui/forms/SESFormRow.jsx'
 import SESInput from '../ui/forms/SESInput.jsx'
-import SESSelect from '../ui/forms/SESSelect.jsx'
 import SESSection from '../ui/layout/SESSection.jsx'
 import PdfPreviewDialog from './PdfPreviewDialog.jsx'
+import SESIdentificacionDocumento from './SESIdentificacionDocumento.jsx'
 import SESInterpretacionEconomica from './SESInterpretacionEconomica.jsx'
 import SESInterpretacionPieFactura from './SESInterpretacionPieFactura.jsx'
+import SESLineaArticuloRevision from './SESLineaArticuloRevision.jsx'
 import { articulosService } from '../../services/articulosService.js'
 import { obtenerTributos, obtenerTributosRoles } from '../../services/tributosService.js'
 import {
@@ -25,22 +23,25 @@ import {
   evaluarEconomiaRevision,
   obtenerCandidatos,
   obtenerPdf,
+  obtenerReglasEconomicasProveedor,
   obtenerRevision,
   verificarDuplicadoDocumento,
 } from '../../services/documentosComprasService.js'
 import {
+  advertenciasProveedorExtraido,
   calcularProgresoRevision,
-  cambiarArticuloLocal,
+  cambiarPackCompraRevision,
+  cambiarProveedorRevision,
+  reabrirSeleccionArticulo,
   cambiarResolucionConceptoPieFactura,
-  cambiarProveedorLocal,
   cambiarTipoLocal,
   clasificarErrorConfirmacion,
-  COMPARACION_CODIGO_PROVEEDOR_ESTADOS,
   compararCodigoProveedor,
   CONFIRMACION_REVISION_ESTADOS,
   confirmarAsociacion,
   completarCargaMaestroArticuloProveedor,
   continuarRevisionDocumentoCompras,
+  construirDependenciasEconomicasLineas,
   construirPacksCompraOperacionales,
   construirConceptosPieFactura,
   construirPayloadConfirmacion,
@@ -53,27 +54,25 @@ import {
   establecerActualizacionCodigoProveedor,
   fallarCargaMaestroArticuloProveedor,
   incorporarCandidatos,
+  incorporarReglasEconomicasProveedor,
   iniciarCargaMaestroArticuloProveedor,
   iniciarCambioProveedorLocal,
   liberarConfirmacion,
   MAESTRO_ARTICULO_PROVEEDOR_ESTADOS,
-  permiteActualizarCodigoProveedor,
+  reglasEconomicasBaseRevision,
   resolverEstadoDuplicado,
   reservarConfirmacion,
   reiniciarActualizacionArticuloProveedor,
-  seleccionarSemanticaCantidadLocal,
-  seleccionarAsociacion,
+  cambiarSemanticaCantidadDocumento,
+  seleccionarArticuloRevision,
   establecerRecordarSemanticaCantidadLocal,
   aplicarEvaluacionCantidad,
   aplicarEvaluacionEconomicaRevision,
   actualizarCampoExtraidoLinea,
   editarCantidadSes,
-  editarPackCompra,
   economiaPendienteDePersistir,
   establecerActualizacionPackCompra,
   obtenerPackCompraEfectivo,
-  packCompraMaestroValido,
-  cantidadSesValida,
   entradaEvaluacionCantidad,
   puedeConfirmarCambiosRevision,
   TOTALES_DOCUMENTALES,
@@ -93,16 +92,6 @@ const importeVisible = (valor) => {
   return numero.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 6 })
 }
 
-const mensajeCantidadAmbigua = (motivo) => ({
-  SEMANTICA_NO_DEFINIDA: 'Definí si la factura expresa unidades o packs.',
-  CANTIDAD_DOCUMENTAL_INVALIDA: 'La cantidad de factura no es válida.',
-  PACK_VENTA_INVALIDO: 'No hay una presentación de venta válida.',
-  PACK_COMPRA_INVALIDO: 'No hay una presentación de compra válida.',
-  RELACION_PROVEEDOR_NO_DISPONIBLE: 'No está disponible la relación con este proveedor.',
-  RESULTADO_NO_REPRESENTABLE: 'El resultado no puede representarse con la precisión admitida.',
-  REQUIERE_REVISION_OPERADOR: 'Revisá la Cantidad SES antes de continuar.',
-}[motivo] ?? 'Informá una Cantidad SES válida para continuar.')
-
 const proveedorParaSelector = (proveedor) => proveedor == null ? null : ({
   ...proveedor,
   razon_social: proveedor.razon_social ?? proveedor.razonSocial,
@@ -120,24 +109,6 @@ const articuloDesdeBusqueda = (articulo) => ({
   descripcion: articulo.descripcion,
   codBarras: articulo.codBarras ?? articulo.cod_barras ?? null,
 })
-
-const etiquetaOrigen = (origen) => ({
-  CODIGO_PROVEEDOR: 'Coincidencia aprendida por código',
-  DESCRIPCION_APRENDIDA: 'Coincidencia aprendida por descripción',
-}[origen] ?? 'Artículo propuesto por SES')
-
-const ResumenTributos = ({ tributos }) => {
-  if (tributos.length === 0) return null
-  return (
-    <span className="flex flex-wrap gap-x-2 gap-y-1">
-      {tributos.map((tributo, indice) => (
-        <span key={`${tributo.codigoObservado ?? ''}:${indice}`}>
-          {etiquetaTributoObservado(tributo)} $ {importeVisible(tributo.importe)}
-        </span>
-      ))}
-    </span>
-  )
-}
 
 const TributosObservados = ({ titulo, tributos }) => (
   <div>
@@ -160,14 +131,6 @@ const TributosObservados = ({ titulo, tributos }) => (
   </div>
 )
 
-const BadgeEstado = ({ linea, estado }) => {
-  if (linea.tipoLinea === 'CONCEPTO') return <SESBadge variant="default">Concepto</SESBadge>
-  if (estado.confirmado) return <SESBadge variant="success">Confirmado</SESBadge>
-  if (estado.seleccionado || estado.sugerencia) return <SESBadge variant="info">Sugerido</SESBadge>
-  if (estado.error) return <SESBadge variant="danger">Requiere revisión</SESBadge>
-  return <SESBadge variant="warning">Pendiente</SESBadge>
-}
-
 export default function RevisionDocumentoComprasPage() {
   const { documentoId } = useParams()
   const navigate = useNavigate()
@@ -179,6 +142,7 @@ export default function RevisionDocumentoComprasPage() {
   const confirmacionEnCursoRef = useRef(false)
   const solicitudMaestroRef = useRef(0)
   const solicitudCantidadRef = useRef(0)
+  const proveedorDefaultsCargadoRef = useRef(null)
   const lectorMaestroRef = useRef(null)
   if (lectorMaestroRef.current === null) {
     lectorMaestroRef.current = crearLectorMaestroArticuloProveedor(articulosService.buscarPorId)
@@ -229,6 +193,7 @@ export default function RevisionDocumentoComprasPage() {
     try {
       const resultado = await obtenerRevision(documentoId)
       lectorMaestroRef.current.limpiar()
+      proveedorDefaultsCargadoRef.current = resultado.sugerencias.proveedor?.proveedor?.id ?? null
       setDocumento(resultado.documento)
       setEstado(crearEstadoRevision(resultado))
       setDuplicado(crearEstadoDuplicado())
@@ -253,6 +218,26 @@ export default function RevisionDocumentoComprasPage() {
       setCargando(false)
     }
   }, [documentoId])
+
+  useEffect(() => {
+    if (estado?.datosDraft.schemaVersion !== 'compras_documento_v2') return
+    const proveedorId = estado.proveedor.seleccionado?.id
+    if (!proveedorId || proveedorDefaultsCargadoRef.current === proveedorId) return
+    proveedorDefaultsCargadoRef.current = proveedorId
+    obtenerReglasEconomicasProveedor(documentoId, proveedorId)
+      .then((reglas) => setEstado((actual) => incorporarReglasEconomicasProveedor(
+        actual,
+        proveedorId,
+        reglas,
+      )))
+      .catch((error) => {
+        if (proveedorDefaultsCargadoRef.current !== proveedorId) return
+        showToast({
+          type: 'error',
+          message: error?.message || 'No se pudieron cargar las reglas económicas del proveedor.',
+        })
+      })
+  }, [documentoId, estado?.datosDraft.schemaVersion, estado?.proveedor.seleccionado?.id, showToast])
 
   useEffect(() => {
     if (estado?.datosDraft.schemaVersion !== 'compras_documento_v2') return undefined
@@ -682,11 +667,50 @@ export default function RevisionDocumentoComprasPage() {
 
   const cambiarProveedor = (proveedor) => {
     lectorMaestroRef.current.limpiar()
-    setEstado((actual) => cambiarProveedorLocal(actual, proveedorParaSelector(proveedor)))
+    proveedorDefaultsCargadoRef.current = null
+    setEstado((actual) => cambiarProveedorRevision(actual, proveedorParaSelector(proveedor)))
     setSelectorProveedorAbierto(false)
     setAvisoProveedor('Al cambiar el proveedor deben revisarse nuevamente las asociaciones de artículos.')
     setDirty(true)
   }
+
+  const confirmarTipo = () => {
+    setEstado((actual) => ({ ...actual, tipo: { ...actual.tipo, confirmado: true } }))
+    setDirty(true)
+  }
+
+  const cambiarTipo = () => {
+    setEstado(cambiarTipoLocal)
+    setDirty(true)
+  }
+
+  const confirmarProveedor = () => {
+    setEstado((actual) => ({
+      ...actual,
+      proveedor: { ...actual.proveedor, confirmado: true },
+    }))
+    setDirty(true)
+  }
+
+  const abrirCambioProveedor = () => {
+    setEstado(iniciarCambioProveedorLocal)
+    setDirty(true)
+    setSelectorProveedorAbierto((abierto) => !abierto)
+  }
+
+  const cambiarSemanticaCantidad = (valor) => {
+    setEstado((actual) => cambiarSemanticaCantidadDocumento(actual, valor))
+    setSemanticaCantidadModificada(true)
+    setDirty(true)
+  }
+
+  const cambiarRecordarSemanticaCantidad = (recordar) => {
+    setEstado((actual) => establecerRecordarSemanticaCantidadLocal(actual, recordar))
+    setSemanticaCantidadModificada(true)
+    setDirty(true)
+  }
+
+  const reintentarDuplicado = () => setReintentoDuplicado((valor) => valor + 1)
 
   const cambiarEstadoLinea = (numeroLinea, transformacion) => {
     setEstado((actual) => ({
@@ -701,8 +725,31 @@ export default function RevisionDocumentoComprasPage() {
 
   const reabrirArticulo = (numeroLinea) => {
     lectorMaestroRef.current.limpiar()
-    cambiarEstadoLinea(numeroLinea, cambiarArticuloLocal)
+    cambiarEstadoLinea(numeroLinea, reabrirSeleccionArticulo)
     setLineaArticuloEnEdicion(numeroLinea)
+  }
+
+  const seleccionarArticuloManual = (numeroLinea, articulo) => {
+    setEstado((actual) => {
+      const actualizado = seleccionarArticuloRevision(
+        actual,
+        numeroLinea,
+        articuloDesdeBusqueda(articulo),
+        'BUSQUEDA_MANUAL',
+      )
+      return {
+        ...actualizado,
+        lineas: {
+          ...actualizado.lineas,
+          [numeroLinea]: {
+            ...actualizado.lineas[numeroLinea],
+            buscandoManual: false,
+            mostrarAlternativas: true,
+          },
+        },
+      }
+    })
+    setDirty(true)
   }
 
   const progreso = useMemo(
@@ -711,6 +758,10 @@ export default function RevisionDocumentoComprasPage() {
   )
   const conceptosPieFactura = useMemo(
     () => estado ? construirConceptosPieFactura(estado.datosDraft) : [],
+    [estado],
+  )
+  const dependenciasEconomicasLineas = useMemo(
+    () => estado ? construirDependenciasEconomicasLineas(estado) : [],
     [estado],
   )
   const catalogosTributariosListos = estado != null
@@ -846,6 +897,7 @@ export default function RevisionDocumentoComprasPage() {
     estado.datosDraft.tipoDocumento.letraExtraida,
   ].filter(Boolean).join(' ')
   const encabezado = estado.datosDraft.encabezado
+  const advertenciasProveedor = advertenciasProveedorExtraido(estado.datosDraft)
 
   return (
     <div className="space-y-4">
@@ -871,203 +923,27 @@ export default function RevisionDocumentoComprasPage() {
         </div>
       </SESSection>
 
-      <SESSection variant="executive" title="Identificación" subtitle="Confirmá tipo y proveedor antes de validar el comprobante">
-        <fieldset disabled={revisionPersistida} className="contents">
-        <div className="grid gap-4 lg:grid-cols-2">
-          <div className="rounded-lg border border-slate-100 bg-slate-50/30 p-3">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-xs font-semibold uppercase text-slate-500">Tipo documental</p>
-                {estado.tipo.confirmado ? (
-                  <p className="mt-1 flex items-center gap-2 font-semibold text-emerald-700">
-                    <Check className="h-4 w-4" /> {estado.tipo.seleccionado?.descripcion}
-                  </p>
-                ) : (
-                  <>
-                    <p className="mt-1 text-sm text-slate-600">PDF: {tipoExtraido || 'No identificado'}</p>
-                    <p className="font-semibold text-slate-900">
-                      SES: {estado.tipo.seleccionado?.descripcion || 'Sin sugerencia'}
-                    </p>
-                  </>
-                )}
-              </div>
-              <SESBadge variant={estado.tipo.confirmado ? 'success' : 'info'}>
-                {estado.tipo.confirmado ? 'Confirmado' : 'Pendiente'}
-              </SESBadge>
-            </div>
-            <div className="mt-3 flex gap-2">
-              {!estado.tipo.confirmado && (
-                <SESButton
-                  size="sm"
-                  disabled={!estado.tipo.seleccionado || estado.tipo.resolucionPersistidaInconsistente}
-                  onClick={() => {
-                    setEstado((actual) => ({ ...actual, tipo: { ...actual.tipo, confirmado: true } }))
-                    setDirty(true)
-                  }}
-                >
-                  Confirmar tipo
-                </SESButton>
-              )}
-              <SESButton
-                size="sm"
-                variant="secondary"
-                onClick={() => {
-                  setEstado(cambiarTipoLocal)
-                  setDirty(true)
-                }}
-              >
-                Cambiar
-              </SESButton>
-            </div>
-            {!estado.tipo.seleccionado && (
-              <p className="mt-2 text-xs text-amber-700">La selección manual completa del tipo queda pendiente.</p>
-            )}
-            {estado.tipo.resolucionPersistidaInconsistente && (
-              <p className="mt-2 text-xs text-amber-700">El tipo persistido no coincide con la ficha SES disponible. Revisalo mediante Cambiar.</p>
-            )}
-          </div>
-
-          <div className="rounded-lg border border-slate-100 bg-slate-50/30 p-3">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-xs font-semibold uppercase text-slate-500">Proveedor</p>
-                {estado.proveedor.confirmado ? (
-                  <p className="mt-1 flex items-center gap-2 font-semibold text-emerald-700">
-                    <Check className="h-4 w-4 shrink-0" />
-                    <span className="truncate">{proveedorSeleccionado?.razon_social} — CUIT {proveedorSeleccionado?.cuit}</span>
-                  </p>
-                ) : (
-                  <>
-                    <p className="mt-1 truncate text-sm text-slate-600">
-                      PDF: {valorVisible(estado.datosDraft.proveedorExtraido.razonSocial)} — CUIT {valorVisible(estado.datosDraft.proveedorExtraido.cuit)}
-                    </p>
-                    <p className="truncate font-semibold text-slate-900">
-                      SES: {proveedorSeleccionado?.razon_social || 'Sin sugerencia'}
-                    </p>
-                  </>
-                )}
-              </div>
-              <SESBadge variant={estado.proveedor.confirmado ? 'success' : 'info'}>
-                {estado.proveedor.confirmado ? 'Confirmado' : 'Pendiente'}
-              </SESBadge>
-            </div>
-            <div className="mt-3 flex gap-2">
-              {!estado.proveedor.confirmado && (
-                <SESButton
-                  size="sm"
-                  disabled={!proveedorSeleccionado || estado.proveedor.resolucionPersistidaInconsistente}
-                  onClick={() => {
-                    setEstado((actual) => ({
-                      ...actual,
-                      proveedor: { ...actual.proveedor, confirmado: true },
-                    }))
-                    setDirty(true)
-                  }}
-                >
-                  Confirmar proveedor
-                </SESButton>
-              )}
-              <SESButton
-                size="sm"
-                variant="secondary"
-                onClick={() => {
-                  setEstado(iniciarCambioProveedorLocal)
-                  setDirty(true)
-                  setSelectorProveedorAbierto((abierto) => !abierto)
-                }}
-              >
-                Cambiar
-              </SESButton>
-            </div>
-            {estado.proveedor.resolucionPersistidaInconsistente && (
-              <p className="mt-2 text-xs text-amber-700">El proveedor persistido no coincide con la ficha SES disponible. Revisalo mediante Cambiar.</p>
-            )}
-          </div>
-        </div>
-
-        {avisoProveedor && (
-          <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-            {avisoProveedor}
-          </p>
-        )}
-        {selectorProveedorAbierto && (
-          <div className="mt-3 rounded-lg border border-slate-100 bg-slate-50/30 p-3">
-            <SESFormRow>
-              <SESProveedorSection
-                proveedorId={proveedorSeleccionado?.id ? String(proveedorSeleccionado.id) : ''}
-                proveedorSeleccionado={proveedorSeleccionado}
-                onSeleccionarProveedor={cambiarProveedor}
-                errores={{}}
-                ErrMsg={() => null}
-              />
-            </SESFormRow>
-          </div>
-        )}
-        </fieldset>
-
-        <fieldset className="mt-3 rounded-lg border border-slate-200 bg-white px-4 py-3">
-          <legend className="px-1 text-sm font-semibold text-slate-800">
-            ¿Cómo expresa las cantidades este proveedor?
-          </legend>
-          <div className="mt-1 flex flex-wrap items-center gap-x-6 gap-y-3">
-            {[
-              ['UNIDADES', 'Unidades'],
-              ['PACK', 'Pack'],
-            ].map(([valor, etiqueta]) => (
-              <label key={valor} className="inline-flex cursor-pointer items-center gap-2 text-sm text-slate-700">
-                <input
-                  type="radio"
-                  name="semantica-cantidad-documento"
-                  value={valor}
-                  checked={estado.resolucionCantidadDocumento?.semanticaCantidad === valor}
-                  onChange={() => {
-                    setEstado((actual) => seleccionarSemanticaCantidadLocal(actual, valor))
-                    setSemanticaCantidadModificada(true)
-                    setDirty(true)
-                  }}
-                  className="h-4 w-4 border-slate-300 text-blue-600 focus:ring-2 focus:ring-blue-100"
-                />
-                {etiqueta}
-              </label>
-            ))}
-            <SESCheckbox
-              label="Recordar para este proveedor"
-              checked={
-                estado.resolucionCantidadDocumento?.guardarComoDefaultProveedor === true
-              }
-              disabled={estado.resolucionCantidadDocumento == null}
-              onChange={(event) => {
-                const recordar = event.target.checked
-                setEstado((actual) => establecerRecordarSemanticaCantidadLocal(actual, recordar))
-                setSemanticaCantidadModificada(true)
-                setDirty(true)
-              }}
-            />
-          </div>
-        </fieldset>
-
-        <fieldset disabled={revisionPersistida} className="contents">
-        <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg bg-slate-50 px-3 py-2 text-sm">
-          <span className="font-medium text-slate-700">Duplicado:</span>
-          {duplicado.estado === DUPLICADO_ESTADOS.SIN_DATOS && <span className="text-slate-500">Confirmá tipo, proveedor, PV y número.</span>}
-          {duplicado.estado === DUPLICADO_ESTADOS.VERIFICANDO && <span className="text-blue-700">Verificando…</span>}
-          {duplicado.estado === DUPLICADO_ESTADOS.SIN_DUPLICADO && <span className="text-emerald-700">✓ No se encontró un comprobante duplicado.</span>}
-          {duplicado.estado === DUPLICADO_ESTADOS.DUPLICADO && (
-            <span className="font-medium text-red-700">
-              ⚠ Este comprobante ya está registrado{duplicado.comprobanteId ? ` (#${duplicado.comprobanteId})` : ''}.
-            </span>
-          )}
-          {duplicado.estado === DUPLICADO_ESTADOS.ERROR && (
-            <>
-              <span className="text-red-700">{duplicado.error}</span>
-              <SESButton size="sm" variant="secondary" onClick={() => setReintentoDuplicado((valor) => valor + 1)}>
-                Reintentar
-              </SESButton>
-            </>
-          )}
-        </div>
-        </fieldset>
-      </SESSection>
+      <SESIdentificacionDocumento
+        revisionPersistida={revisionPersistida}
+        tipo={estado.tipo}
+        tipoExtraido={tipoExtraido}
+        proveedor={estado.proveedor}
+        proveedorSeleccionado={proveedorSeleccionado}
+        proveedorExtraido={estado.datosDraft.proveedorExtraido}
+        advertenciasProveedor={advertenciasProveedor}
+        avisoProveedor={avisoProveedor}
+        selectorProveedorAbierto={selectorProveedorAbierto}
+        resolucionCantidadDocumento={estado.resolucionCantidadDocumento}
+        duplicado={duplicado}
+        onConfirmarTipo={confirmarTipo}
+        onCambiarTipo={cambiarTipo}
+        onConfirmarProveedor={confirmarProveedor}
+        onCambiarProveedor={abrirCambioProveedor}
+        onSeleccionarProveedor={cambiarProveedor}
+        onCambiarSemanticaCantidad={cambiarSemanticaCantidad}
+        onCambiarRecordarSemanticaCantidad={cambiarRecordarSemanticaCantidad}
+        onReintentarDuplicado={reintentarDuplicado}
+      />
 
       <fieldset disabled={revisionPersistida} className="contents">
 
@@ -1145,370 +1021,77 @@ export default function RevisionDocumentoComprasPage() {
               ? [estadoLinea.seleccionado, ...estadoLinea.candidatos]
               : estadoLinea.candidatos
             return (
-              <article key={linea.numeroLinea} className="rounded-lg border border-slate-100 bg-slate-50/30 px-4 py-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold uppercase text-slate-500">
-                      Línea {linea.numeroLinea} · {esConcepto ? 'Concepto' : 'Artículo'}
-                    </p>
-                    <p className="mt-0.5 truncate font-semibold text-slate-900">{valorVisible(linea.extraido.descripcion)}</p>
-                    <div className="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-sm text-slate-600">
-                      <span>{valorVisible(linea.extraido.cantidad)} {valorVisible(linea.extraido.unidad)} × $ {importeVisible(linea.extraido.precioUnitarioFinal)}</span>
-                      <span>IVA {valorVisible(linea.extraido.ivaAlicuota)}%</span>
-                      <ResumenTributos tributos={linea.extraido.tributosExtraidos} />
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <BadgeEstado linea={linea} estado={estadoLinea} />
-                    {revisionPersistida && estadoLinea.confirmado && !esConcepto && (
-                      <SESButton
-                        size="sm"
-                        variant="secondary"
-                        disabled={lineaArticuloEnEdicion != null
-                          && lineaArticuloEnEdicion !== linea.numeroLinea}
-                        onClick={() => reabrirArticulo(linea.numeroLinea)}
-                      >
-                        Cambiar
-                      </SESButton>
-                    )}
-                  </div>
-                </div>
-
-                <fieldset
-                  disabled={revisionPersistida && lineaArticuloEnEdicion !== linea.numeroLinea}
-                  className="contents"
-                >
-                {esConcepto ? (
-                  <p className="mt-2 text-sm font-medium text-slate-600">Concepto — no requiere artículo.</p>
-                ) : (
-                  <div className="mt-3 border-t border-slate-100 pt-3">
-                    {estadoLinea.confirmado ? (
-                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-emerald-50 px-3 py-2">
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold text-emerald-800">
-                            ✓ Código SES {estadoLinea.seleccionado.codigoSes} — {estadoLinea.seleccionado.descripcion}
-                          </p>
-                          {estadoLinea.mappingAprendido && (
-                            <p className="mt-0.5 text-xs font-medium text-emerald-700">Asociación aprendida</p>
-                          )}
-                        </div>
-                        {!revisionPersistida && (
-                          <SESButton size="sm" variant="secondary" onClick={() => reabrirArticulo(linea.numeroLinea)}>
-                            Cambiar
-                          </SESButton>
-                        )}
-                      </div>
-                    ) : estadoLinea.sugerencia && !estadoLinea.mostrarAlternativas ? (
-                      <div className="flex flex-wrap items-end justify-between gap-3 rounded-lg bg-blue-50 px-3 py-2">
-                        <div className="min-w-0">
-                          <p className="text-xs font-medium text-blue-700">{etiquetaOrigen(estadoLinea.sugerencia.origen)}</p>
-                          <p className="truncate text-sm font-semibold text-slate-900">
-                            Código SES {estadoLinea.seleccionado?.codigoSes} — {estadoLinea.seleccionado?.descripcion}
-                          </p>
-                        </div>
-                        <div className="flex gap-2">
-                          <SESButton size="sm" onClick={() => cambiarEstadoLinea(linea.numeroLinea, confirmarAsociacion)}>
-                            Confirmar artículo
-                          </SESButton>
-                          <SESButton size="sm" variant="secondary" onClick={() => cambiarEstadoLinea(linea.numeroLinea, (actual) => ({ ...cambiarArticuloLocal(actual), seleccionado: null }))}>
-                            Cambiar
-                          </SESButton>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="grid items-end gap-2 lg:grid-cols-[minmax(0,1fr)_auto]">
-                        <SESField label="Artículo SES">
-                          <SESSelect
-                            value={estadoLinea.seleccionado?.articuloId ?? ''}
-                            disabled={estadoLinea.cargando || opciones.length === 0}
-                            onChange={(event) => {
-                              const articulo = opciones.find((item) => String(item.articuloId) === event.target.value)
-                              cambiarEstadoLinea(
-                                linea.numeroLinea,
-                                (actual) => seleccionarAsociacion(actual, articulo ?? null, 'FUZZY'),
-                              )
-                            }}
-                          >
-                            <option value="">
-                              {estadoLinea.cargando
-                                ? 'Buscando sugerencias…'
-                                : opciones.length === 0
-                                  ? 'Sin sugerencias automáticas'
-                                  : 'Seleccioná un artículo sugerido…'}
-                            </option>
-                            {opciones.map((candidato) => (
-                              <option key={candidato.articuloId} value={candidato.articuloId}>
-                                Código SES {candidato.codigoSes} — {candidato.descripcion}
-                              </option>
-                            ))}
-                          </SESSelect>
-                        </SESField>
-                        <div className="flex flex-wrap gap-2">
-                          <SESButton
-                            size="sm"
-                            disabled={!estadoLinea.seleccionado}
-                            onClick={() => cambiarEstadoLinea(linea.numeroLinea, confirmarAsociacion)}
-                          >
-                            Confirmar artículo
-                          </SESButton>
-                          <SESButton
-                            size="sm"
-                            variant="secondary"
-                            onClick={() => cambiarEstadoLinea(linea.numeroLinea, (actual) => ({
-                              ...actual,
-                              buscandoManual: !actual.buscandoManual,
-                              confirmado: false,
-                            }))}
-                          >
-                            <Search className="h-4 w-4" /> Buscar otro artículo
-                          </SESButton>
-                        </div>
-                      </div>
-                    )}
-
-                    {estadoLinea.error && <p className="mt-2 text-sm text-red-700">{estadoLinea.error}</p>}
-
-
-                    {estadoLinea.buscandoManual && proveedorSeleccionado?.id && (
-                      <div className="mt-3 rounded-lg border border-slate-100 bg-white p-3">
-                        <BuscadorArticulos
-                          proveedorId={proveedorSeleccionado.id}
-                          onSeleccionar={(articulo) => cambiarEstadoLinea(
-                            linea.numeroLinea,
-                            (actual) => ({
-                              ...seleccionarAsociacion(
-                                actual,
-                                articuloDesdeBusqueda(articulo),
-                                'BUSQUEDA_MANUAL',
-                              ),
-                              buscandoManual: false,
-                              mostrarAlternativas: true,
-                            }),
-                          )}
-                        />
-                      </div>
-                    )}
-                    {estadoLinea.buscandoManual && !proveedorSeleccionado?.id && (
-                      <p className="mt-2 text-sm text-amber-700">Seleccioná primero un proveedor.</p>
-                    )}
-                  </div>
+              <SESLineaArticuloRevision
+                key={linea.numeroLinea}
+                linea={linea}
+                estadoLinea={estadoLinea}
+                comparacionCodigoProveedor={comparacionCodigoProveedor}
+                esConcepto={esConcepto}
+                detalleAbierto={detalleAbierto}
+                opciones={opciones}
+                revisionPersistida={revisionPersistida}
+                lineaArticuloEnEdicion={lineaArticuloEnEdicion}
+                proveedorSeleccionado={proveedorSeleccionado}
+                semanticaCantidad={estado.resolucionCantidadDocumento?.semanticaCantidad ?? null}
+                onReabrirArticulo={() => reabrirArticulo(linea.numeroLinea)}
+                onConfirmarArticulo={() => cambiarEstadoLinea(linea.numeroLinea, confirmarAsociacion)}
+                onDescartarSugerencia={() => cambiarEstadoLinea(linea.numeroLinea, (actual) => ({
+                  ...reabrirSeleccionArticulo(actual),
+                  seleccionado: null,
+                }))}
+                onSeleccionarArticulo={(articulo) => {
+                  setEstado((actual) => seleccionarArticuloRevision(
+                    actual,
+                    linea.numeroLinea,
+                    articulo ?? null,
+                    'FUZZY',
+                  ))
+                  setDirty(true)
+                }}
+                onAlternarBusquedaManual={() => cambiarEstadoLinea(linea.numeroLinea, (actual) => ({
+                  ...actual,
+                  buscandoManual: !actual.buscandoManual,
+                  confirmado: false,
+                }))}
+                onSeleccionarArticuloManual={(articulo) => seleccionarArticuloManual(linea.numeroLinea, articulo)}
+                onAlternarDetalle={() => setDetalleLineas((actual) => ({
+                  ...actual,
+                  [linea.numeroLinea]: !actual[linea.numeroLinea],
+                }))}
+                onActualizarCampoExtraido={(campo, valor) => actualizarLineaExtraida(
+                  linea.numeroLinea,
+                  campo,
+                  valor,
                 )}
-
-                </fieldset>
-
-                <button
-                  type="button"
-                  className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:text-blue-900"
-                  onClick={() => setDetalleLineas((actual) => ({
-                    ...actual,
-                    [linea.numeroLinea]: !actual[linea.numeroLinea],
-                  }))}
-                >
-                  {detalleAbierto ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-                  {detalleAbierto ? 'Ocultar datos extraídos' : 'Ver / editar datos extraídos'}
-                </button>
-
-                {detalleAbierto && (
-                  <div className="mt-3 border-t border-slate-100 pt-3">
-                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                      {[
-                        ['descripcion', 'Descripción'],
-                        ['codigoProveedor', 'Código proveedor'],
-                        ['unidad', 'Unidad'],
-                        ['cantidad', 'Cantidad'],
-                        ['precioUnitarioLista', 'Precio lista'],
-                        ['descuentoPorcentaje', 'Descuento %'],
-                        ['descuentoImporte', 'Descuento importe'],
-                        ['precioUnitarioFinal', 'Precio final'],
-                        ['netoLinea', 'Neto línea'],
-                        ['ivaAlicuota', 'IVA %'],
-                        ['ivaImporte', 'IVA importe'],
-                      ].map(([campo, etiqueta]) => (
-                        <SESField key={campo} label={etiqueta}>
-                          <SESInput
-                            value={linea.extraido[campo] ?? ''}
-                            onChange={(event) => actualizarLineaExtraida(
-                              linea.numeroLinea,
-                              campo,
-                              event.target.value,
-                            )}
-                          />
-                        </SESField>
-                      ))}
-                    </div>
-                    {linea.extraido.tributosExtraidos.length > 0 && (
-                      <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                        {linea.extraido.tributosExtraidos.map((tributo, indice) => (
-                          <div key={`${tributo.codigoObservado ?? ''}:${indice}`} className="rounded-lg border border-slate-200 p-3">
-                            <p className="mb-2 text-xs font-semibold uppercase text-slate-500">Tributo {indice + 1}</p>
-                            <div className="space-y-2">
-                              {[
-                                ['codigoObservado', 'Código observado'],
-                                ['descripcionObservada', 'Descripción observada'],
-                                ['importe', 'Importe'],
-                              ].map(([campo, etiqueta]) => (
-                                <SESField key={campo} label={etiqueta}>
-                                  <SESInput
-                                    value={tributo[campo] ?? ''}
-                                    onChange={(event) => actualizarTributoLinea(
-                                      linea.numeroLinea,
-                                      indice,
-                                      campo,
-                                      event.target.value || null,
-                                    )}
-                                  />
-                                </SESField>
-                              ))}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
+                onActualizarTributo={(indice, campo, valor) => actualizarTributoLinea(
+                  linea.numeroLinea,
+                  indice,
+                  campo,
+                  valor,
                 )}
-
-                <fieldset
-                  disabled={revisionPersistida && lineaArticuloEnEdicion !== linea.numeroLinea}
-                  className="contents"
-                >
-                    {!esConcepto && estadoLinea.seleccionado && (
-                      <div className="mt-2 rounded-md border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600">
-                        {estadoLinea.maestroArticuloProveedor.estado === MAESTRO_ARTICULO_PROVEEDOR_ESTADOS.CARGANDO && (
-                          <p>Cargando datos registrados...</p>
-                        )}
-                        {estadoLinea.maestroArticuloProveedor.estado === MAESTRO_ARTICULO_PROVEEDOR_ESTADOS.ERROR && (
-                          <p className="text-red-700">No se pudo consultar el código registrado.</p>
-                        )}
-                        {estadoLinea.maestroArticuloProveedor.estado === MAESTRO_ARTICULO_PROVEEDOR_ESTADOS.CARGADO && (
-                          <div className="space-y-2">
-                            <p className="font-semibold text-slate-700">Código del proveedor</p>
-                            {comparacionCodigoProveedor === COMPARACION_CODIGO_PROVEEDOR_ESTADOS.COINCIDE && (
-                              <p className="text-emerald-700">{valorVisible(linea.extraido.codigoProveedor)} ✓</p>
-                            )}
-                            {comparacionCodigoProveedor === COMPARACION_CODIGO_PROVEEDOR_ESTADOS.DIFERENTE && (
-                              <div>
-                                <p>Factura: {valorVisible(linea.extraido.codigoProveedor)}</p>
-                                <p>Registrado: {valorVisible(estadoLinea.maestroArticuloProveedor.codigoProveedor)}</p>
-                              </div>
-                            )}
-                            {comparacionCodigoProveedor === COMPARACION_CODIGO_PROVEEDOR_ESTADOS.RELACION_INEXISTENTE && (
-                              <div>
-                                <p>Factura: {valorVisible(linea.extraido.codigoProveedor)}</p>
-                                <p>Este artículo todavía no tiene un código registrado para este proveedor.</p>
-                              </div>
-                            )}
-                            {comparacionCodigoProveedor === COMPARACION_CODIGO_PROVEEDOR_ESTADOS.MAESTRO_SIN_CODIGO && (
-                              <div>
-                                <p>Factura: {valorVisible(linea.extraido.codigoProveedor)}</p>
-                                <p>Registrado: —</p>
-                              </div>
-                            )}
-                            {comparacionCodigoProveedor === COMPARACION_CODIGO_PROVEEDOR_ESTADOS.SIN_CODIGO_DOCUMENTO && (
-                              <p>Código del proveedor: —</p>
-                            )}
-                            {permiteActualizarCodigoProveedor(comparacionCodigoProveedor) && (
-                              <label className="flex items-center gap-2 text-slate-700">
-                                <input
-                                  type="checkbox"
-                                  disabled={revisionPersistida}
-                                  checked={estadoLinea.actualizacionArticuloProveedor.actualizarCodigoProveedor}
-                                  onChange={(event) => cambiarEstadoLinea(
-                                    linea.numeroLinea,
-                                    (actual) => establecerActualizacionCodigoProveedor(actual, event.target.checked),
-                                  )}
-                                />
-                                Guardar el código {valorVisible(linea.extraido.codigoProveedor)}
-                              </label>
-                            )}
-                            <div className="flex flex-wrap gap-x-4 gap-y-1">
-                              <span>Presentación de compra: {valorVisible(estadoLinea.maestroArticuloProveedor.packCompra)}</span>
-                              <span>Unidades por artículo SES: {valorVisible(estadoLinea.maestroArticuloProveedor.packCantidad)}</span>
-                            </div>
-                            {estado.resolucionCantidadDocumento?.semanticaCantidad === 'PACK'
-                              && (!packCompraMaestroValido(estadoLinea)
-                                || estadoLinea.actualizacionArticuloProveedor.usarPackCompra === true) && (
-                              <div className="space-y-2">
-                                <SESField label="Pack Compra para esta factura">
-                                  <SESInput
-                                    inputMode="decimal"
-                                    value={estadoLinea.actualizacionArticuloProveedor.packCompra ?? ''}
-                                    onChange={(event) => {
-                                      cambiarEstadoLinea(linea.numeroLinea,
-                                        (actual) => editarPackCompra(actual, event.target.value))
-                                      setCantidadSesModificada(true)
-                                    }}
-                                  />
-                                </SESField>
-                                {!cantidadSesValida(estadoLinea.actualizacionArticuloProveedor.packCompra) && (
-                                  <p>Informá un decimal positivo de hasta 6 decimales.</p>
-                                )}
-                                <label className="flex items-center gap-2 text-slate-700">
-                                  <input
-                                    type="checkbox"
-                                    checked={estadoLinea.actualizacionArticuloProveedor.actualizarPackCompra === true}
-                                    disabled={!cantidadSesValida(estadoLinea.actualizacionArticuloProveedor.packCompra)}
-                                    onChange={(event) => {
-                                      cambiarEstadoLinea(linea.numeroLinea,
-                                        (actual) => establecerActualizacionPackCompra(actual, event.target.checked))
-                                      setCantidadSesModificada(true)
-                                    }}
-                                  />
-                                  Guardar Pack Compra para este proveedor
-                                </label>
-                                <p>Se usa al confirmar esta revisión. Guardar registra la intención para el envío posterior.</p>
-                              </div>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                {!esConcepto && (
-                  <div className="mt-3 grid gap-3 border-t border-slate-200 pt-3 sm:grid-cols-2">
-                    <div>
-                      <p className="text-xs font-semibold uppercase text-slate-500">Cantidad factura</p>
-                      <p className="mt-1 font-medium text-slate-800">{valorVisible(linea.extraido.cantidad)}</p>
-                    </div>
-                    <SESField label="Cantidad SES">
-                      <SESInput
-                        inputMode="decimal"
-                        value={
-                          estadoLinea.resolucionCantidad?.cantidadSesConfirmada
-                          ?? estadoLinea.resolucionCantidad?.cantidadSesPropuesta
-                          ?? ''
-                        }
-                        onChange={(event) => {
-                          cambiarEstadoLinea(
-                            linea.numeroLinea,
-                            (actual) => editarCantidadSes(actual, event.target.value),
-                          )
-                          setCantidadSesModificada(true)
-                          setDirty(true)
-                        }}
-                      />
-                    </SESField>
-                    <div className="sm:col-span-2">
-                      {estadoLinea.evaluandoCantidad && (
-                        <p className="text-xs text-blue-700">Evaluando Cantidad SES…</p>
-                      )}
-                      {estadoLinea.errorCantidad && (
-                        <p className="text-xs text-red-700">{estadoLinea.errorCantidad}</p>
-                      )}
-                      {estadoLinea.resolucionCantidad?.estado === 'PROPUESTA' && (
-                        <p className="text-xs text-emerald-700">Propuesta calculada automáticamente.</p>
-                      )}
-                      {estadoLinea.resolucionCantidad?.estado === 'AMBIGUA' && (
-                        <p className="text-xs text-amber-700">
-                          {mensajeCantidadAmbigua(estadoLinea.resolucionCantidad.motivo)}
-                        </p>
-                      )}
-                      {estadoLinea.resolucionCantidad?.origen === 'OPERADOR' && (
-                        <p className="text-xs text-slate-600">Cantidad indicada por el operador.</p>
-                      )}
-                    </div>
-                  </div>
+                onCambiarActualizacionCodigoProveedor={(checked) => cambiarEstadoLinea(
+                  linea.numeroLinea,
+                  (actual) => establecerActualizacionCodigoProveedor(actual, checked),
                 )}
-                </fieldset>
-              </article>
+                onCambiarPackCompra={(valor) => {
+                  setEstado((actual) => cambiarPackCompraRevision(actual, linea.numeroLinea, valor))
+                  setCantidadSesModificada(true)
+                  setDirty(true)
+                }}
+                onCambiarActualizacionPackCompra={(checked) => {
+                  cambiarEstadoLinea(linea.numeroLinea,
+                    (actual) => establecerActualizacionPackCompra(actual, checked))
+                  setCantidadSesModificada(true)
+                }}
+                onEditarCantidadSes={(valor) => {
+                  cambiarEstadoLinea(
+                    linea.numeroLinea,
+                    (actual) => editarCantidadSes(actual, valor),
+                  )
+                  setCantidadSesModificada(true)
+                  setDirty(true)
+                }}
+              />
             )
           })}
         </div>
@@ -1516,12 +1099,17 @@ export default function RevisionDocumentoComprasPage() {
 
       {estado.datosDraft.schemaVersion === 'compras_documento_v2' && revisionPersistida && (
         <SESInterpretacionEconomica
-          key={documento.updatedAt}
+          key={`${documento.updatedAt}:${estado.proveedor.seleccionado?.id ?? 'sin-proveedor'}`}
           datos={estado.datosDraft}
           propuestasEconomicas={estado.propuestasEconomicas}
           reglasEconomicas={estado.reglasEconomicas}
+          reglasEconomicasBase={reglasEconomicasBaseRevision(estado)}
+          proveedorId={estado.proveedor.seleccionado?.id ?? null}
+          semanticaCantidad={estado.resolucionCantidadDocumento?.semanticaCantidad ?? null}
+          dependenciasLineas={dependenciasEconomicasLineas}
           onEvaluar={(reglasEconomicas) => evaluarEconomiaRevision(
             documentoId,
+            estado.proveedor.seleccionado.id,
             reglasEconomicas,
             construirPacksCompraOperacionales(estado),
           )}

@@ -44,6 +44,9 @@ Si el documento informa ITC o REG ITC, conservá literalmente ITC y REG ITC. No 
 No combines ITC e IDC, no calcules Impuesto Interno, no distribuyas tributos globales, no completes importes tributarios ausentes y no sustituyas un total impreso por una suma calculada. No implementes aliases.
 Usá los totales documentales sólo para validar, interpretar columnas o advertir inconsistencias; nunca para fabricar datos de detalle faltantes.
 
+PROVEEDOR EXTRAÍDO
+proveedorExtraido representa al emisor/vendedor del comprobante, nunca al cliente/receptor/comprador. Transcribí cuit y razonSocial tal como aparecen del emisor. Si alguno no puede leerse con seguridad, usá null y registrá una advertencia; no inventes ni completes un valor dudoso.
+
 RESOLUCIONES
 No hagas matching ni completes IDs, códigos o descripciones SES. Las resoluciones de tipo, proveedor y artículos deben quedar PENDIENTES y con datos SES en null; para líneas CONCEPTO usá NO_APLICA.`
 

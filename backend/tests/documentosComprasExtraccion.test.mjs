@@ -234,3 +234,82 @@ test('rechaza resoluciones SES producidas durante OCR inicial', async () => {
   assert.equal(db.actual.datos_json, null)
   assert.equal(db.llamadas.some(([name]) => name === 'updateMany'), false)
 })
+
+const advertenciasCuitProveedor = (datos) => datos.advertencias.filter(
+  (item) => item.codigo === 'OTRO' && item.campo === 'proveedorExtraido.cuit',
+)
+
+test('CUIT válido en proveedorExtraido no agrega advertencia', async () => {
+  const datos = await crearDocumentoV2DesdeFixture() // cuit '30715770810', válido por mod-11
+  const deps = crearDependencias(datos)
+  const db = crearDb(crearDocumento())
+  await crearDocumentosComprasService(deps.opciones).extraerPendiente({
+    db, empresaId: EMPRESA_ID, usuarioId: USUARIO_ID, id: DOCUMENTO_ID,
+  })
+  assert.equal(advertenciasCuitProveedor(db.actual.datos_json).length, 0)
+})
+
+test('CUIT inválido en proveedorExtraido agrega advertencia OTRO sin corregir el dato ni bloquear el OCR', async () => {
+  const datos = await crearDocumentoV2DesdeFixture()
+  datos.proveedorExtraido.cuit = '30514521696' // inválido por mod-11
+  datos.proveedorExtraido.razonSocial = 'INGOLLA Refrescos'
+  const deps = crearDependencias(datos)
+  const db = crearDb(crearDocumento())
+  const result = await crearDocumentosComprasService(deps.opciones).extraerPendiente({
+    db, empresaId: EMPRESA_ID, usuarioId: USUARIO_ID, id: DOCUMENTO_ID,
+  })
+  assert.equal(result.reutilizado, false)
+  assert.equal(db.actual.datos_json.proveedorExtraido.cuit, '30514521696')
+  assert.equal(db.actual.datos_json.proveedorExtraido.razonSocial, 'INGOLLA Refrescos')
+  assert.equal(db.actual.datos_json.proveedorResuelto.estado, 'PENDIENTE')
+  assert.equal(db.actual.datos_json.proveedorResuelto.proveedorId, null)
+  const [advertencia] = advertenciasCuitProveedor(db.actual.datos_json)
+  assert.ok(advertencia)
+  assert.equal(typeof advertencia.mensaje, 'string')
+  assert.ok(advertencia.mensaje.length > 0)
+})
+
+test('CUIT null en proveedorExtraido no agrega la advertencia determinística de CUIT', async () => {
+  const datos = await crearDocumentoV2DesdeFixture()
+  datos.proveedorExtraido.cuit = null
+  const deps = crearDependencias(datos)
+  const db = crearDb(crearDocumento())
+  await crearDocumentosComprasService(deps.opciones).extraerPendiente({
+    db, empresaId: EMPRESA_ID, usuarioId: USUARIO_ID, id: DOCUMENTO_ID,
+  })
+  assert.equal(db.actual.datos_json.proveedorExtraido.cuit, null)
+  assert.equal(advertenciasCuitProveedor(db.actual.datos_json).length, 0)
+})
+
+test('una advertencia equivalente ya presente para proveedorExtraido.cuit no se duplica', async () => {
+  const datos = await crearDocumentoV2DesdeFixture()
+  datos.proveedorExtraido.cuit = '30514521696'
+  datos.advertencias.push({
+    codigo: 'OTRO',
+    campo: 'proveedorExtraido.cuit',
+    mensaje: 'Advertencia ya registrada por una ejecución anterior.',
+  })
+  const deps = crearDependencias(datos)
+  const db = crearDb(crearDocumento())
+  await crearDocumentosComprasService(deps.opciones).extraerPendiente({
+    db, empresaId: EMPRESA_ID, usuarioId: USUARIO_ID, id: DOCUMENTO_ID,
+  })
+  const coincidencias = advertenciasCuitProveedor(db.actual.datos_json)
+  assert.equal(coincidencias.length, 1)
+  assert.equal(coincidencias[0].mensaje, 'Advertencia ya registrada por una ejecución anterior.')
+})
+
+test('la advertencia de CUIT inválido convive con otras advertencias OCR ya presentes en el documento', async () => {
+  const datos = await crearDocumentoV2DesdeFixture()
+  datos.proveedorExtraido.cuit = '30514521696'
+  // La fixture ya trae una advertencia LINEA_PARCIAL ajena a proveedorExtraido.
+  assert.equal(datos.advertencias.length, 1)
+  const deps = crearDependencias(datos)
+  const db = crearDb(crearDocumento())
+  await crearDocumentosComprasService(deps.opciones).extraerPendiente({
+    db, empresaId: EMPRESA_ID, usuarioId: USUARIO_ID, id: DOCUMENTO_ID,
+  })
+  assert.equal(db.actual.datos_json.advertencias.length, 2)
+  assert.ok(db.actual.datos_json.advertencias.some((item) => item.codigo === 'LINEA_PARCIAL'))
+  assert.equal(advertenciasCuitProveedor(db.actual.datos_json).length, 1)
+})

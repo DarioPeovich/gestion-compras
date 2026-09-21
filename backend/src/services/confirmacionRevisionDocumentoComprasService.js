@@ -6,10 +6,10 @@ import {
 import { decimalAString6, decimalDesde } from '../utils/decimalCompras.js'
 import {
   conciliarEconomiaDocumentoCompras,
+  componerReglasEconomicas,
   confirmarPropuestaEconomica,
-  leerReglasEconomicasDocumentales,
+  leerCapasEconomicasDocumentales,
   leerReglasEconomicasActivas,
-  normalizarReglasEconomicasDocumentales,
   obtenerEsCombustibleMaestro,
   prepararResolucionesEconomicasConMaestros,
   validarReglasEconomicasTransitorias,
@@ -462,14 +462,18 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
         && Object.keys(entrada.reglasEconomicasTransitorias).length > 0) {
         errorPayload('Las reglas económicas transitorias sólo se admiten para documentos OCR v2')
       }
-      const reglasEconomicasDocumentales = documento.json_schema_version === 'compras_documento_v2'
-        ? leerReglasEconomicasDocumentales(documento.datos_json)
-        : {}
-      const reglasEconomicas = {
-        ...reglasEconomicasPersistidas,
-        ...reglasEconomicasDocumentales,
-        ...entrada.reglasEconomicasTransitorias,
-      }
+      const capasEconomicasDocumentales = documento.json_schema_version === 'compras_documento_v2'
+        ? leerCapasEconomicasDocumentales(documento.datos_json, proveedorId)
+        : { reglasDocumento: {}, reglasHistoricas: {} }
+      const reglasEconomicasDocumentales = componerReglasEconomicas(
+        capasEconomicasDocumentales.reglasHistoricas,
+        capasEconomicasDocumentales.reglasDocumento,
+      )
+      const reglasEconomicas = componerReglasEconomicas(
+        reglasEconomicasPersistidas,
+        reglasEconomicasDocumentales,
+        entrada.reglasEconomicasTransitorias,
+      )
 
       const fecha = ahora()
       const lineasFinales = []
@@ -552,9 +556,18 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
         }
       }
       delete datosFinales.interpretacionEconomicaConfirmada
-      if (Object.keys(reglasEconomicasDocumentales).length > 0) {
+      const reglasDocumentalesV2 = componerReglasEconomicas(
+        capasEconomicasDocumentales.reglasDocumento,
+        entrada.reglasEconomicasTransitorias,
+      )
+      if (Object.keys(reglasDocumentalesV2).length > 0
+        || capasEconomicasDocumentales.snapshotHistorico != null) {
         datosFinales.interpretacionEconomicaConfirmada = {
-          reglas: normalizarReglasEconomicasDocumentales(reglasEconomicasDocumentales),
+          version: 2,
+          reglas: validarReglasEconomicasTransitorias(reglasDocumentalesV2),
+          ...(capasEconomicasDocumentales.snapshotHistorico == null ? {} : {
+            snapshotHistorico: structuredClone(capasEconomicasDocumentales.snapshotHistorico),
+          }),
         }
       }
       let propuestasEconomicas = []
@@ -577,14 +590,6 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
             errorPayload('La confirmación económica no coincide con la propuesta vigente')
           }
           linea.resolucionEconomica = resolucionEconomica
-        }
-        const economiaConfirmada = datosFinales.lineas
-          .filter((linea) => linea.tipoLinea === 'ARTICULO')
-          .every((linea) => linea.resolucionEconomica != null)
-        if (economiaConfirmada && Object.keys(reglasEconomicas).length > 0) {
-          datosFinales.interpretacionEconomicaConfirmada = {
-            reglas: normalizarReglasEconomicasDocumentales(reglasEconomicas),
-          }
         }
       }
       validarJson(

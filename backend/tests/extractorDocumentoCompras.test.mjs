@@ -94,6 +94,14 @@ test('adapter conserva tributos documentales sin traducirlos ni calcularlos', ()
   assert.doesNotMatch(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /interpretá ITC como ICL/)
 })
 
+test('prompt instruye que proveedorExtraido es el emisor y exige advertencia ante duda', () => {
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /proveedorExtraido representa al emisor\/vendedor del comprobante/)
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /nunca al cliente\/receptor\/comprador/)
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /Transcribí cuit y razonSocial tal como aparecen del emisor/)
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /usá null y registrá una advertencia/)
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /no inventes ni completes un valor dudoso/)
+})
+
 test('prompt v2 separa evidencia, interpretación y proyección sin inventar valores', () => {
   assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /Primero conservá lo observado y después interpretá/)
   assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /estructuraColumnasEconomicas/)

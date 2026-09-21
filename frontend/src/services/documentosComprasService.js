@@ -81,6 +81,9 @@ export const obtenerRevision = async (documentoId) => {
     datos: data.datos,
     sugerencias: data.sugerencias,
     propuestasEconomicas: data.propuestasEconomicas ?? [],
+    reglasEconomicasProveedor: data.reglasEconomicasProveedor ?? {},
+    reglasEconomicasDocumentales: data.reglasEconomicasDocumentales ?? {},
+    reglasEconomicasHistoricas: data.reglasEconomicasHistoricas ?? {},
     reglasEconomicas: data.reglasEconomicas ?? {},
     ...(Object.hasOwn(data, 'conciliacionEconomica')
       ? { conciliacionEconomica: data.conciliacionEconomica }
@@ -90,6 +93,7 @@ export const obtenerRevision = async (documentoId) => {
 
 export const evaluarEconomiaRevision = async (
   documentoId,
+  proveedorId,
   reglasEconomicas,
   packsCompraOperacionales = [],
 ) => {
@@ -98,7 +102,7 @@ export const evaluarEconomiaRevision = async (
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ reglasEconomicas, packsCompraOperacionales }),
+      body: JSON.stringify({ proveedorId, reglasEconomicas, packsCompraOperacionales }),
     },
   )
   const data = await leerJson(response, 'No se pudo evaluar la interpretación económica.')
@@ -110,6 +114,24 @@ export const evaluarEconomiaRevision = async (
     )
   }
   return data.propuestasEconomicas
+}
+
+export const obtenerReglasEconomicasProveedor = async (documentoId, proveedorId) => {
+  const response = await apiClient(
+    `/documentos-compras/${documentoId}/reglas-economicas-proveedor/${encodeURIComponent(proveedorId)}`,
+  )
+  const data = await leerJson(response, 'No se pudieron cargar las reglas económicas del proveedor.')
+  if (
+    data.reglasEconomicasProveedor == null
+    || typeof data.reglasEconomicasProveedor !== 'object'
+    || Array.isArray(data.reglasEconomicasProveedor)
+  ) {
+    throw new DocumentosComprasServiceError(
+      'La respuesta de reglas económicas del proveedor no es válida.',
+      response.status,
+    )
+  }
+  return data.reglasEconomicasProveedor
 }
 
 export const obtenerCandidatos = async (documentoId, numeroLinea, proveedorId = null) => {

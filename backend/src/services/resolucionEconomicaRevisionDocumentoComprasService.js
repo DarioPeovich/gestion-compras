@@ -82,11 +82,18 @@ export const validarReglasEconomicasTransitorias = (reglas) => {
 export const normalizarReglasEconomicasDocumentales = (reglas) => {
   const normalizadas = validarReglasEconomicasTransitorias(reglas)
   if (normalizadas.PRECIO_COSTO == null) throw new ReglasEconomicasTransitoriasError()
-  normalizadas.PRECIO_COSTO.tokens = normalizadas.PRECIO_COSTO.tokens.map((token) => (
-    token.tipo === 'COLUMNA'
-      ? { ...token, magnitudValor: token.magnitudValor ?? 'UNITARIO_DOCUMENTAL' }
-      : token
-  ))
+  return normalizarReglasEconomicasParciales(normalizadas)
+}
+
+export const normalizarReglasEconomicasParciales = (reglas) => {
+  const normalizadas = validarReglasEconomicasTransitorias(reglas)
+  if (normalizadas.PRECIO_COSTO != null) {
+    normalizadas.PRECIO_COSTO.tokens = normalizadas.PRECIO_COSTO.tokens.map((token) => (
+      token.tipo === 'COLUMNA'
+        ? { ...token, magnitudValor: token.magnitudValor ?? 'UNITARIO_DOCUMENTAL' }
+        : token
+    ))
+  }
   for (const destino of ['IMP_INTERNO', 'ICL', 'IDC']) {
     if (normalizadas[destino]?.magnitud === 'UNITARIO') {
       normalizadas[destino].magnitud = 'UNITARIO_DOCUMENTAL'
@@ -95,13 +102,53 @@ export const normalizarReglasEconomicasDocumentales = (reglas) => {
   return normalizadas
 }
 
-export const leerReglasEconomicasDocumentales = (datos) => {
+export const componerReglasEconomicas = (...capas) => Object.assign(
+  {}, ...capas.map((reglas) => structuredClone(reglas ?? {})),
+)
+
+export const leerCapasEconomicasDocumentales = (datos, proveedorIdActual = null) => {
   const interpretacion = datos?.interpretacionEconomicaConfirmada
-  if (interpretacion == null) return {}
-  if (!clavesExactas(interpretacion, ['reglas'])) {
+  const proveedorComparado = proveedorIdActual ?? datos?.proveedorResuelto?.proveedorId ?? null
+  if (interpretacion == null) return { reglasDocumento: {}, reglasHistoricas: {} }
+  if (clavesExactas(interpretacion, ['reglas'])) {
+    const proveedorHistorico = datos?.proveedorResuelto?.proveedorId
+    return {
+      reglasDocumento: {},
+      reglasHistoricas: proveedorComparado == null || proveedorComparado === proveedorHistorico
+        ? normalizarReglasEconomicasDocumentales(interpretacion.reglas) : {},
+      snapshotHistorico: {
+        proveedorId: proveedorHistorico,
+        reglas: normalizarReglasEconomicasDocumentales(interpretacion.reglas),
+      },
+    }
+  }
+  const clavesV2 = Object.hasOwn(interpretacion, 'snapshotHistorico')
+    ? ['reglas', 'snapshotHistorico', 'version'] : ['reglas', 'version']
+  if (!clavesExactas(interpretacion, clavesV2) || interpretacion.version !== 2) {
     throw new ReglasEconomicasTransitoriasError()
   }
-  return normalizarReglasEconomicasDocumentales(interpretacion.reglas)
+  const snapshot = interpretacion.snapshotHistorico
+  if (snapshot != null && (!clavesExactas(snapshot, ['proveedorId', 'reglas'])
+    || !Number.isSafeInteger(snapshot.proveedorId) || snapshot.proveedorId <= 0)) {
+    throw new ReglasEconomicasTransitoriasError()
+  }
+  return {
+    reglasDocumento: normalizarReglasEconomicasParciales(interpretacion.reglas),
+    reglasHistoricas: snapshot != null
+      && (proveedorComparado == null || proveedorComparado === snapshot.proveedorId)
+      ? normalizarReglasEconomicasDocumentales(snapshot.reglas) : {},
+    ...(snapshot == null ? {} : {
+      snapshotHistorico: {
+        proveedorId: snapshot.proveedorId,
+        reglas: normalizarReglasEconomicasDocumentales(snapshot.reglas),
+      },
+    }),
+  }
+}
+
+export const leerReglasEconomicasDocumentales = (datos, proveedorIdActual = null) => {
+  const capas = leerCapasEconomicasDocumentales(datos, proveedorIdActual)
+  return componerReglasEconomicas(capas.reglasHistoricas, capas.reglasDocumento)
 }
 
 const articuloIdResuelto = (linea) => {
@@ -489,10 +536,14 @@ export const prepararRevisionEconomica = async ({
   reglasEconomicasTransitorias = {},
 }) => {
   if (datos?.schemaVersion !== 'compras_documento_v2') {
-    return { reglasEconomicas: {}, propuestasEconomicas: [], conciliacionEconomica: null }
+    return {
+      reglasEconomicasProveedor: {}, reglasEconomicasDocumentales: {},
+      reglasEconomicasHistoricas: {},
+      reglasEconomicas: {}, propuestasEconomicas: [], conciliacionEconomica: null,
+    }
   }
   const transitorias = validarReglasEconomicasTransitorias(reglasEconomicasTransitorias)
-  const documentales = leerReglasEconomicasDocumentales(datos)
+  const capasDocumentales = leerCapasEconomicasDocumentales(datos, proveedorId)
   const ids = [...new Set(datos.lineas.map(articuloIdResuelto).filter((id) => id != null))]
   const [reglasEconomicas, articulos] = await Promise.all([
     leerReglasEconomicasActivas({ db, proveedorId }),
@@ -511,14 +562,29 @@ export const prepararRevisionEconomica = async ({
         }),
   ])
   const maestrosPorId = new Map(articulos.map((articulo) => [articulo.hfsql_articulos_id, articulo]))
-  const reglasEfectivas = { ...reglasEconomicas, ...documentales, ...transitorias }
+  const reglasDocumentales = componerReglasEconomicas(
+    capasDocumentales.reglasHistoricas,
+    capasDocumentales.reglasDocumento,
+  )
+  const reglasEfectivas = componerReglasEconomicas(
+    reglasEconomicas,
+    reglasDocumentales,
+    transitorias,
+  )
   const propuestasEconomicas = prepararResolucionesEconomicasConMaestros({
     datos,
     reglasEconomicas: reglasEfectivas,
     maestrosPorId,
   })
   const conciliacionEconomica = conciliarEconomiaDocumentoCompras({ datos, maestrosPorId })
-  return { reglasEconomicas: reglasEfectivas, propuestasEconomicas, conciliacionEconomica }
+  return {
+    reglasEconomicasProveedor: reglasEconomicas,
+    reglasEconomicasDocumentales: capasDocumentales.reglasDocumento,
+    reglasEconomicasHistoricas: capasDocumentales.reglasHistoricas,
+    reglasEconomicas: reglasEfectivas,
+    propuestasEconomicas,
+    conciliacionEconomica,
+  }
 }
 
 export const prepararResolucionesEconomicas = async (entrada) => {

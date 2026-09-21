@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { Check, TriangleAlert } from 'lucide-react'
 
 import SESButton from '../ui/actions/SESButton.jsx'
@@ -7,13 +7,16 @@ import SESSelect from '../ui/forms/SESSelect.jsx'
 import SESSection from '../ui/layout/SESSection.jsx'
 import {
   columnasEconomicasRevision,
+  construirEvaluationKeyEconomica,
   construirReglaPrecioFuncional,
   construirReglasEconomicasTransitorias,
   crearBorradorReglasEconomicas,
   crearConfiguracionPrecioFuncional,
+  debeAplicarseEvaluacionEconomica,
   descripcionReglaPrecio,
   descripcionReglaTributo,
   destinosTributariosRevision,
+  extraerOverridesEconomicos,
   importeEconomicoVisible,
   interpretacionEconomicaResuelta,
   mensajeAmbiguedadEconomica,
@@ -96,6 +99,10 @@ export default function SESInterpretacionEconomica({
   datos,
   propuestasEconomicas = [],
   reglasEconomicas = {},
+  reglasEconomicasBase = {},
+  proveedorId = null,
+  semanticaCantidad = null,
+  dependenciasLineas = [],
   onEvaluar,
   onEvaluacionCompleta,
 }) {
@@ -113,6 +120,30 @@ export default function SESInterpretacionEconomica({
   const [preview, setPreview] = useState(propuestasEconomicas)
   const [evaluando, setEvaluando] = useState(false)
   const [error, setError] = useState('')
+
+  // Protección de concurrencia: requestId identifica cuál solicitud es la vigente (gana la
+  // última emitida, sin importar el orden de resolución); evaluationKeyRef refleja las
+  // dependencias económicas vigentes en todo momento, incluso sin una solicitud nueva en curso.
+  // Ambos refs se sincronizan con useLayoutEffect (no useEffect): el callback corre de forma
+  // síncrona durante la fase de commit, antes de que la pila de JS se desenrede y el navegador
+  // pueda drenar microtasks pendientes (como la continuación de una Promise de evaluar()). Con
+  // useEffect esa sincronización queda en una macrotask posterior, dejando una ventana en la que
+  // una respuesta tardía puede leer un valor todavía no actualizado.
+  const solicitudEconomicaRef = useRef(0)
+  const montadoRef = useRef(true)
+  useLayoutEffect(() => () => { montadoRef.current = false }, [])
+
+  const evaluationKeyVigente = construirEvaluationKeyEconomica({
+    proveedorId,
+    semanticaCantidad,
+    dependenciasLineas,
+    borradorReglas: borrador,
+    configuracionPrecio,
+  })
+  const evaluationKeyRef = useRef(evaluationKeyVigente)
+  useLayoutEffect(() => {
+    evaluationKeyRef.current = evaluationKeyVigente
+  })
 
   const cambiarPrecio = (seccion, campo, valor) => setConfiguracionPrecio((actual) => ({
     ...actual,
@@ -139,25 +170,39 @@ export default function SESInterpretacionEconomica({
         configuracion: configuracionPrecio,
         reglaOriginal: borrador.PRECIO_COSTO,
       })
-      reglas = construirReglasEconomicasTransitorias({
+      const reglasEditadas = construirReglasEconomicasTransitorias({
         borrador: { ...borrador, PRECIO_COSTO: reglaPrecio },
         destinosTributarios: destinos,
       })
+      reglas = extraerOverridesEconomicos({ reglasBase: reglasEconomicasBase, reglasEditadas })
     } catch (errorValidacion) {
       setError(errorValidacion.message)
       return
     }
+    solicitudEconomicaRef.current += 1
+    const requestId = solicitudEconomicaRef.current
+    const evaluationKey = evaluationKeyVigente
+    const vigente = () => debeAplicarseEvaluacionEconomica({
+      montado: montadoRef.current,
+      requestId,
+      requestIdVigente: solicitudEconomicaRef.current,
+      evaluationKey,
+      evaluationKeyVigente: evaluationKeyRef.current,
+    })
+
     setEvaluando(true)
     try {
       const propuestas = await onEvaluar(reglas)
+      if (!vigente()) return
       setPreview(propuestas)
       onEvaluacionCompleta?.({
         reglasEconomicasTransitorias: reglas,
         propuestasEconomicas: propuestas,
       })
+      setEvaluando(false)
     } catch (errorEvaluacion) {
+      if (!vigente()) return
       setError(errorEvaluacion.message || 'No se pudo evaluar la interpretación económica.')
-    } finally {
       setEvaluando(false)
     }
   }

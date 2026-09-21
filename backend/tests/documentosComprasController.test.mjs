@@ -333,3 +333,28 @@ test('controller evaluación económica transitoria delega sólo documento, Pris
   })
   assert.deepEqual(res.body, { ok: true, ...resultado })
 })
+
+test('controller defaults económicos delega documento, proveedor y Prisma empresarial', async () => {
+  let args
+  const reglasEconomicasProveedor = { ICL: { version: 1 } }
+  const controller = crearDocumentosComprasController({
+    revisionService: {
+      obtenerReglasEconomicasProveedor: async (value) => {
+        args = value
+        return reglasEconomicasProveedor
+      },
+    },
+  })
+  const req = {
+    prismaEmpresa: { tenant: 'A' },
+    params: { id: DOCUMENTO_ID, proveedorId: '21' },
+  }
+  const res = crearResponseJson()
+  await controller.obtenerReglasEconomicasProveedor(req, res, assert.fail)
+  assert.deepEqual(args, {
+    db: req.prismaEmpresa,
+    id: DOCUMENTO_ID,
+    proveedorId: '21',
+  })
+  assert.deepEqual(res.body, { ok: true, reglasEconomicasProveedor })
+})

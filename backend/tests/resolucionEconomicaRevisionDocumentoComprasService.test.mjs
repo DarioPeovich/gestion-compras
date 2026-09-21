@@ -3,10 +3,14 @@ import test from 'node:test'
 
 import {
   conciliarEconomiaDocumentoCompras,
+  componerReglasEconomicas,
   confirmarPropuestaEconomica,
   derivarToleranciasDocumentalesV1,
   leerReglasEconomicasDocumentales,
   leerReglasEconomicasActivas,
+  leerCapasEconomicasDocumentales,
+  normalizarReglasEconomicasDocumentales,
+  normalizarReglasEconomicasParciales,
   obtenerEsCombustibleMaestro,
   prepararResolucionesEconomicasConMaestros,
   prepararResolucionesEconomicas,
@@ -27,6 +31,50 @@ const reglaPrecio = {
 const reglaImpInterno = {
   version: 1, tipo: 'COLUMNA', encabezado: 'IMP INT', magnitud: 'UNITARIO',
 }
+
+test('procedencia V2 separa documento y snapshot histórico sin heurísticas', () => {
+  const datos = {
+    proveedorResuelto: { estado: 'RESUELTO', proveedorId: 7 },
+    interpretacionEconomicaConfirmada: {
+      version: 2,
+      reglas: { IMP_INTERNO: reglaImpInterno },
+      snapshotHistorico: { proveedorId: 7, reglas: { PRECIO_COSTO: reglaPrecio } },
+    },
+  }
+  const mismoProveedor = leerCapasEconomicasDocumentales(datos, 7)
+  assert.deepEqual(mismoProveedor.reglasDocumento,
+    normalizarReglasEconomicasParciales({ IMP_INTERNO: reglaImpInterno }))
+  assert.deepEqual(mismoProveedor.reglasHistoricas,
+    normalizarReglasEconomicasDocumentales({ PRECIO_COSTO: reglaPrecio }))
+
+  const otroProveedor = leerCapasEconomicasDocumentales(datos, 8)
+  assert.deepEqual(otroProveedor.reglasDocumento,
+    normalizarReglasEconomicasParciales({ IMP_INTERNO: reglaImpInterno }))
+  assert.deepEqual(otroProveedor.reglasHistoricas, {})
+})
+
+test('documento histórico conserva snapshot con mismo proveedor y lo descarta al cambiar', () => {
+  const datos = {
+    proveedorResuelto: { estado: 'RESUELTO', proveedorId: 7 },
+    interpretacionEconomicaConfirmada: { reglas: { PRECIO_COSTO: reglaPrecio } },
+  }
+  assert.deepEqual(
+    leerCapasEconomicasDocumentales(datos, 7).reglasHistoricas,
+    normalizarReglasEconomicasDocumentales({ PRECIO_COSTO: reglaPrecio }),
+  )
+  assert.deepEqual(leerCapasEconomicasDocumentales(datos, 8).reglasHistoricas, {})
+})
+
+test('composición económica conserva precedencia proveedor, histórico, documento y override', () => {
+  const resultado = componerReglasEconomicas(
+    { PRECIO_COSTO: { ...reglaPrecio, capa: 'PROVEEDOR' }, A: reglaImpInterno },
+    { PRECIO_COSTO: { ...reglaPrecio, capa: 'HISTORICO' }, B: reglaImpInterno },
+    { PRECIO_COSTO: { ...reglaPrecio, capa: 'DOCUMENTO' }, C: reglaImpInterno },
+    { PRECIO_COSTO: { ...reglaPrecio, capa: 'OPERADOR' }, D: reglaImpInterno },
+  )
+  assert.equal(resultado.PRECIO_COSTO.capa, 'OPERADOR')
+  assert.deepEqual(Object.keys(resultado).sort(), ['A', 'B', 'C', 'D', 'PRECIO_COSTO'])
+})
 
 test('UNITARIO_SES se recupera de la interpretación persistida sin reinterpretarse', () => {
   const reglas = {

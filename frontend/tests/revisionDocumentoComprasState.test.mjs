@@ -71,13 +71,15 @@ import {
 } from '../src/components/documentos/revisionDocumentoComprasState.js'
 
 test('Review conserva visible el CUIT OCR aunque sea inválido para matching', async () => {
+  // El bloque de Identificación (tipo/proveedor/duplicado) vive en SESIdentificacionDocumento.jsx
+  // desde la extracción de Fase 1 / Bloque 1; RevisionDocumentoComprasPage lo compone por props.
   const fuente = await readFile(
-    new URL('../src/components/documentos/RevisionDocumentoComprasPage.jsx', import.meta.url),
+    new URL('../src/components/documentos/SESIdentificacionDocumento.jsx', import.meta.url),
     'utf8',
   )
   assert.match(
     fuente,
-    /PDF: \{valorVisible\(estado\.datosDraft\.proveedorExtraido\.razonSocial\)\} — CUIT \{valorVisible\(estado\.datosDraft\.proveedorExtraido\.cuit\)\}/,
+    /PDF: \{valorVisible\(proveedorExtraido\.razonSocial\)\} — CUIT \{valorVisible\(proveedorExtraido\.cuit\)\}/,
   )
 })
 
@@ -371,8 +373,10 @@ const sugerencias = {
 }
 
 test('Review muestra una sola decisión accesible de cantidad junto al proveedor', async () => {
+  // El sector UNIDADES/PACK vive físicamente en SESIdentificacionDocumento.jsx (extracción de
+  // Fase 1 / Bloque 1); su fieldset queda fuera del disabled={revisionPersistida} igual que antes.
   const fuente = await readFile(
-    new URL('../src/components/documentos/RevisionDocumentoComprasPage.jsx', import.meta.url),
+    new URL('../src/components/documentos/SESIdentificacionDocumento.jsx', import.meta.url),
     'utf8',
   )
   assert.equal(
@@ -385,6 +389,13 @@ test('Review muestra una sola decisión accesible de cantidad junto al proveedor
   assert.match(fuente, /label="Recordar para este proveedor"/)
   const cierreProteccionHistorica = fuente.indexOf('</fieldset>', fuente.indexOf('disabled={revisionPersistida}'))
   assert.ok(cierreProteccionHistorica < fuente.indexOf('¿Cómo expresa las cantidades este proveedor?'))
+})
+
+test('Review sigue habilitando Continuar/Guardar cambios según cantidad SES modificada', async () => {
+  const fuente = await readFile(
+    new URL('../src/components/documentos/RevisionDocumentoComprasPage.jsx', import.meta.url),
+    'utf8',
+  )
   assert.match(fuente, /!puedeContinuarIngreso && !puedeConfirmarCambios/)
   assert.match(fuente, /setCantidadSesModificada\(true\)/)
   assert.doesNotMatch(fuente, /Guardar decisión/)
@@ -561,22 +572,32 @@ test('Review vuelve a verificar duplicado después de recargar los mismos identi
 })
 
 test('Review persistido separa la evidencia de los controles operacionales', async () => {
-  const fuente = await readFile(
-    new URL('../src/components/documentos/RevisionDocumentoComprasPage.jsx', import.meta.url),
-    'utf8',
-  )
-  const inicioArticulo = fuente.indexOf('<article key={linea.numeroLinea}')
-  const primerBloqueo = fuente.indexOf(
+  // Bloque 3A: el JSX de una línea de artículo/concepto vive ahora en
+  // SESLineaArticuloRevision.jsx; el orden relativo de sus fieldsets/controles
+  // se verifica ahí, y el wiring de estado de página se sigue verificando en
+  // RevisionDocumentoComprasPage.jsx.
+  const [fuente, componente] = await Promise.all([
+    readFile(
+      new URL('../src/components/documentos/RevisionDocumentoComprasPage.jsx', import.meta.url),
+      'utf8',
+    ),
+    readFile(
+      new URL('../src/components/documentos/SESLineaArticuloRevision.jsx', import.meta.url),
+      'utf8',
+    ),
+  ])
+  const inicioArticulo = componente.indexOf('export default function SESLineaArticuloRevision')
+  const primerBloqueo = componente.indexOf(
     'disabled={revisionPersistida && lineaArticuloEnEdicion !== linea.numeroLinea}',
     inicioArticulo,
   )
-  const cierrePrimerBloqueo = fuente.indexOf('</fieldset>', primerBloqueo)
-  const detalle = fuente.indexOf("'Ver / editar datos extraídos'", cierrePrimerBloqueo)
-  const segundoBloqueo = fuente.indexOf(
+  const cierrePrimerBloqueo = componente.indexOf('</fieldset>', primerBloqueo)
+  const detalle = componente.indexOf("'Ver / editar datos extraídos'", cierrePrimerBloqueo)
+  const segundoBloqueo = componente.indexOf(
     'disabled={revisionPersistida && lineaArticuloEnEdicion !== linea.numeroLinea}',
     detalle,
   )
-  const cantidadSes = fuente.indexOf('<SESField label="Cantidad SES">', segundoBloqueo)
+  const cantidadSes = componente.indexOf('<SESField label="Cantidad SES">', segundoBloqueo)
 
   assert.ok(primerBloqueo > inicioArticulo)
   assert.ok(cierrePrimerBloqueo < detalle)
@@ -603,7 +624,7 @@ test('Review persistido separa la evidencia de los controles operacionales', asy
     /setRevisionPersistida\(true\)[\s\S]*?setDatosExtraidosModificados\(false\)/,
   )
   assert.doesNotMatch(
-    fuente.slice(cierrePrimerBloqueo, segundoBloqueo),
+    componente.slice(cierrePrimerBloqueo, segundoBloqueo),
     /reabrirArticulo|cambiarArticuloLocal/,
   )
 })
@@ -2077,7 +2098,7 @@ test('la reserva de confirmación impide doble submit hasta liberar el request',
   assert.equal(reservarConfirmacion(control), true)
 })
 
-test('cambiar un artículo confirmado reabre alternativas sin perder estado independiente', () => {
+test('reabrir un artículo confirmado conserva provisionalmente su contexto hasta elegir otro', () => {
   const estado = crearEstadoRevision({
     datos,
     sugerencias: {
@@ -2095,14 +2116,17 @@ test('cambiar un artículo confirmado reabre alternativas sin perder estado inde
   }
   const cambiado = cambiarArticuloLocal(estado.lineas[1])
   assert.equal(cambiado.confirmado, false)
-  assert.equal(cambiado.mappingAprendido, false)
+  assert.equal(cambiado.mappingAprendido, true)
   assert.equal(cambiado.mostrarAlternativas, true)
   assert.equal(cambiado.seleccionado.articuloId, 100)
   assert.equal(cambiado.origenSeleccion, 'MAPPING_EXISTENTE')
   assert.equal(estado.lineas[2].mostrarAlternativas, false)
-  assert.deepEqual(cambiado.maestroArticuloProveedor, crearEstadoMaestroArticuloProveedor())
-  assert.deepEqual(cambiado.actualizacionArticuloProveedor, crearEstadoActualizacionArticuloProveedor())
-  assert.equal(cambiado.resolucionCantidad, null)
+  assert.strictEqual(cambiado.maestroArticuloProveedor, estado.lineas[1].maestroArticuloProveedor)
+  assert.strictEqual(
+    cambiado.actualizacionArticuloProveedor,
+    estado.lineas[1].actualizacionArticuloProveedor,
+  )
+  assert.strictEqual(cambiado.resolucionCantidad, estado.lineas[1].resolucionCantidad)
 
   const nuevaSeleccion = seleccionarAsociacion(cambiado, { articuloId: 300 }, 'FUZZY')
   assert.equal(confirmarAsociacion(nuevaSeleccion).confirmado, true)
@@ -2183,22 +2207,31 @@ test('reabrir sólo Lincoln 526 recarga maestro y transporta esCombustible false
 })
 
 test('Review deja Cambiar fuera del fieldset persistido y limpia el lector antes de reabrir', async () => {
-  const fuente = await readFile(
-    new URL('../src/components/documentos/RevisionDocumentoComprasPage.jsx', import.meta.url),
-    'utf8',
-  )
+  // Bloque 3A: el botón "Cambiar" y el fieldset persistido de una línea viven
+  // en SESLineaArticuloRevision.jsx; la página sólo conserva el wiring de
+  // reabrirArticulo/lectorMaestroRef y la orquestación de estado.
+  const [fuente, componente] = await Promise.all([
+    readFile(
+      new URL('../src/components/documentos/RevisionDocumentoComprasPage.jsx', import.meta.url),
+      'utf8',
+    ),
+    readFile(
+      new URL('../src/components/documentos/SESLineaArticuloRevision.jsx', import.meta.url),
+      'utf8',
+    ),
+  ])
   const inicioArticulos = fuente.indexOf('title="Artículos y conceptos"')
-  const botonPersistido = fuente.indexOf(
+  const componenteLinea = fuente.indexOf('<SESLineaArticuloRevision', inicioArticulos)
+  const botonPersistido = componente.indexOf(
     '{revisionPersistida && estadoLinea.confirmado && !esConcepto && (',
-    inicioArticulos,
   )
-  const fieldsetPersistido = fuente.indexOf(
+  const fieldsetPersistido = componente.indexOf(
     'disabled={revisionPersistida && lineaArticuloEnEdicion !== linea.numeroLinea}',
-    inicioArticulos,
   )
-  assert.ok(botonPersistido > inicioArticulos)
+  assert.ok(componenteLinea > inicioArticulos)
+  assert.ok(botonPersistido >= 0)
   assert.ok(botonPersistido < fieldsetPersistido)
-  assert.match(fuente, /const reabrirArticulo = \(numeroLinea\) => \{\s*lectorMaestroRef\.current\.limpiar\(\)\s*cambiarEstadoLinea\(numeroLinea, cambiarArticuloLocal\)\s*setLineaArticuloEnEdicion\(numeroLinea\)/)
+  assert.match(fuente, /const reabrirArticulo = \(numeroLinea\) => \{\s*lectorMaestroRef\.current\.limpiar\(\)\s*cambiarEstadoLinea\(numeroLinea, reabrirSeleccionArticulo\)\s*setLineaArticuloEnEdicion\(numeroLinea\)/)
   assert.match(fuente, /articuloModificado: lineaArticuloEnEdicion != null/)
   assert.match(fuente, /setDirty\(false\)\s*setRevisionPersistida\(true\)\s*setLineaArticuloEnEdicion\(null\)/)
 })

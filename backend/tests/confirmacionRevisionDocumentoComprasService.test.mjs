@@ -646,6 +646,7 @@ test('Review v2 recalcula con reglas transitorias del request y persiste la prop
     (linea) => linea.resolucionEconomica?.precioCosto.estado === 'CONFIRMADA',
   ), true)
   assert.deepEqual(segunda.datos.interpretacionEconomicaConfirmada, {
+    version: 2,
     reglas: { PRECIO_COSTO: reglaPrecioUnitarioSes },
   })
   assert.equal(segunda.datos.lineas[0].resolucionEconomica.precioCosto.origen, 'OPERADOR')

@@ -4,6 +4,7 @@ import { resolverDatosDocumentoCompras } from './resolucionDocumentoComprasServi
 import { validarDocumentoCompras } from '../utils/documentoComprasValidator.js'
 import { normalizarDescripcionProveedor } from '../utils/normalizacionArticulosProveedor.js'
 import {
+  leerReglasEconomicasActivas,
   prepararRevisionEconomica,
   prepararResolucionesEconomicas,
   validarReglasEconomicasTransitorias,
@@ -167,12 +168,19 @@ const validarPayloadEconomiaTransitoria = (payload) => {
     ? Object.keys(payload).sort().join(',')
     : ''
   if (payload == null || typeof payload !== 'object' || Array.isArray(payload)
-    || !['reglasEconomicas', 'packsCompraOperacionales,reglasEconomicas'].includes(claves)
+    || ![
+      'proveedorId,reglasEconomicas',
+      'packsCompraOperacionales,proveedorId,reglasEconomicas',
+    ].includes(claves)
     || (payload.packsCompraOperacionales !== undefined
       && !Array.isArray(payload.packsCompraOperacionales))) {
     throw new RevisionDocumentoComprasError('La evaluación económica transitoria no es válida', 400)
   }
   const vistos = new Set()
+  const proveedorId = validarProveedorId(payload.proveedorId)
+  if (proveedorId == null) {
+    throw new RevisionDocumentoComprasError('La evaluación económica transitoria no es válida', 400)
+  }
   const packsCompraOperacionales = (payload.packsCompraOperacionales ?? []).map((item) => {
     if (item == null || typeof item !== 'object' || Array.isArray(item)
       || Object.keys(item).sort().join(',') !== 'numeroLinea,packCompra'
@@ -187,6 +195,7 @@ const validarPayloadEconomiaTransitoria = (payload) => {
     return { ...item }
   })
   return {
+    proveedorId,
     reglasEconomicasTransitorias: validarReglasEconomicasTransitorias(payload.reglasEconomicas),
     packsCompraOperacionales,
   }
@@ -332,7 +341,11 @@ export const crearRevisionDocumentoComprasService = ({
     const sugerencias = await crearSugerenciasRevision(db, documento.datos_json)
     const proveedorId = sugerencias.proveedor?.proveedor?.id ?? null
     const preparacionEconomica = proveedorId == null
-      ? { reglasEconomicas: {}, propuestasEconomicas: [], conciliacionEconomica: null }
+      ? {
+          reglasEconomicasProveedor: {}, reglasEconomicasDocumentales: {},
+          reglasEconomicasHistoricas: {},
+          reglasEconomicas: {}, propuestasEconomicas: [], conciliacionEconomica: null,
+        }
       : await prepararRevisionEconomica({
           db,
           datos: documento.datos_json,
@@ -354,13 +367,16 @@ export const crearRevisionDocumentoComprasService = ({
       datos: documento.datos_json,
       sugerencias,
       propuestasEconomicas: preparacionEconomica.propuestasEconomicas,
+      reglasEconomicasProveedor: preparacionEconomica.reglasEconomicasProveedor,
+      reglasEconomicasDocumentales: preparacionEconomica.reglasEconomicasDocumentales,
+      reglasEconomicasHistoricas: preparacionEconomica.reglasEconomicasHistoricas,
       reglasEconomicas: preparacionEconomica.reglasEconomicas,
       conciliacionEconomica: preparacionEconomica.conciliacionEconomica,
     }
   },
 
   evaluarEconomiaRevision: async ({ db, id, payload }) => {
-    const { reglasEconomicasTransitorias, packsCompraOperacionales } =
+    const { proveedorId, reglasEconomicasTransitorias, packsCompraOperacionales } =
       validarPayloadEconomiaTransitoria(payload)
     const documento = await cargarDocumentoRevisable(db, id)
     if (documento.datos_json.schemaVersion !== 'compras_documento_v2') {
@@ -369,12 +385,12 @@ export const crearRevisionDocumentoComprasService = ({
         409,
       )
     }
-    const proveedorId = proveedorIdPersistido(documento.datos_json)
-    if (proveedorId == null) {
-      throw new RevisionDocumentoComprasError(
-        'El proveedor debe estar resuelto antes de evaluar la economía',
-        409,
-      )
+    const proveedorActivo = await db.compras_proveedores.findFirst({
+      where: { id: proveedorId, activo: true },
+      select: { id: true },
+    })
+    if (!proveedorActivo) {
+      throw new RevisionDocumentoComprasError('Proveedor no encontrado o inactivo', 404)
     }
     const datosEvaluacion = aplicarPacksCompraOperacionales(
       documento.datos_json,
@@ -387,6 +403,28 @@ export const crearRevisionDocumentoComprasService = ({
       reglasEconomicasTransitorias,
     })
     return { propuestasEconomicas }
+  },
+
+  obtenerReglasEconomicasProveedor: async ({ db, id, proveedorId: valorProveedor }) => {
+    const documento = await cargarDocumentoRevisable(db, id)
+    if (documento.datos_json.schemaVersion !== 'compras_documento_v2') {
+      throw new RevisionDocumentoComprasError(
+        'Las reglas económicas por proveedor sólo están disponibles para documentos OCR v2',
+        409,
+      )
+    }
+    const proveedorId = validarProveedorId(valorProveedor)
+    if (proveedorId == null) {
+      throw new RevisionDocumentoComprasError('El ID de Proveedor no es válido', 400)
+    }
+    const proveedorActivo = await db.compras_proveedores.findFirst({
+      where: { id: proveedorId, activo: true },
+      select: { id: true },
+    })
+    if (!proveedorActivo) {
+      throw new RevisionDocumentoComprasError('Proveedor no encontrado o inactivo', 404)
+    }
+    return leerReglasEconomicasActivas({ db, proveedorId })
   },
 
   obtenerCandidatos: async ({ db, id, numeroLinea: valorLinea, proveedorId: valorProveedor }) => {

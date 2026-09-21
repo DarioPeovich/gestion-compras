@@ -114,12 +114,9 @@ const operandoPrecioValido = (token) => (
     && DECIMAL_ECONOMICO.test(token.valor.trim())
 )
 
-const validarInterpretacionEconomicaConfirmada = (interpretacion) => {
-  if (!clavesExactas(interpretacion, ['reglas']) || !objetoPlano(interpretacion.reglas)) {
-    throw new DocumentoComprasValidationError()
-  }
-  const reglas = interpretacion.reglas
-  if (!Object.hasOwn(reglas, 'PRECIO_COSTO')
+const validarReglasInterpretacionEconomica = (reglas, requierePrecio) => {
+  if (!objetoPlano(reglas)
+    || (requierePrecio && !Object.hasOwn(reglas, 'PRECIO_COSTO'))
     || Object.keys(reglas).some((destino) => !DESTINOS_ECONOMICOS.has(destino))) {
     throw new DocumentoComprasValidationError()
   }
@@ -142,6 +139,29 @@ const validarInterpretacionEconomicaConfirmada = (interpretacion) => {
       || !MAGNITUDES_DOCUMENTALES.has(regla.magnitud)) {
       throw new DocumentoComprasValidationError()
     }
+  }
+}
+
+const validarInterpretacionEconomicaConfirmada = (interpretacion) => {
+  if (clavesExactas(interpretacion, ['reglas'])) {
+    validarReglasInterpretacionEconomica(interpretacion.reglas, true)
+    return
+  }
+  const tieneSnapshot = objetoPlano(interpretacion)
+    && Object.hasOwn(interpretacion, 'snapshotHistorico')
+  const claves = tieneSnapshot
+    ? ['reglas', 'snapshotHistorico', 'version'] : ['reglas', 'version']
+  if (!clavesExactas(interpretacion, claves) || interpretacion.version !== 2) {
+    throw new DocumentoComprasValidationError()
+  }
+  validarReglasInterpretacionEconomica(interpretacion.reglas, false)
+  if (tieneSnapshot) {
+    const snapshot = interpretacion.snapshotHistorico
+    if (!clavesExactas(snapshot, ['proveedorId', 'reglas'])
+      || !Number.isSafeInteger(snapshot.proveedorId) || snapshot.proveedorId <= 0) {
+      throw new DocumentoComprasValidationError()
+    }
+    validarReglasInterpretacionEconomica(snapshot.reglas, true)
   }
 }
 

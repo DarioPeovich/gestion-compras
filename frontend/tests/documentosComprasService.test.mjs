@@ -15,6 +15,7 @@ import {
   obtenerCandidatos,
   obtenerDocumento,
   obtenerPdf,
+  obtenerReglasEconomicasProveedor,
   obtenerRevision,
   subirDocumento,
   subirPdf,
@@ -125,6 +126,9 @@ test('obtenerRevision carga documento, datos y sugerencias sin transformarlos', 
     datos: { schemaVersion: 'compras_documento_v1', lineas: [] },
     sugerencias: { tipo: null, proveedor: null, lineas: [] },
     propuestasEconomicas: [{ numeroLinea: 1, estado: 'PROPUESTA' }],
+    reglasEconomicasProveedor: { PRECIO_COSTO: { version: 1, tipo: 'EXPRESION', tokens: [] } },
+    reglasEconomicasDocumentales: {},
+    reglasEconomicasHistoricas: {},
     reglasEconomicas: { PRECIO_COSTO: { version: 1, tipo: 'EXPRESION', tokens: [] } },
   }
   await conFetch(async (url, options) => {
@@ -147,6 +151,9 @@ test('obtenerRevision usa colecciones económicas vacías sólo cuando el backen
     async () => assert.deepEqual(await obtenerRevision(DOCUMENTO.id), {
       ...revision,
       propuestasEconomicas: [],
+      reglasEconomicasProveedor: {},
+      reglasEconomicasDocumentales: {},
+      reglasEconomicasHistoricas: {},
       reglasEconomicas: {},
     }),
   )
@@ -204,13 +211,14 @@ test('evaluarEconomiaRevision envía reglas transitorias y devuelve el preview d
     assert.equal(options.credentials, 'include')
     assert.equal(options.headers.get('Content-Type'), 'application/json')
     assert.deepEqual(JSON.parse(options.body), {
+      proveedorId: 21,
       reglasEconomicas,
       packsCompraOperacionales,
     })
     return respuestaJson({ ok: true, propuestasEconomicas })
   }, async () => {
     assert.deepEqual(
-      await evaluarEconomiaRevision(DOCUMENTO.id, reglasEconomicas, packsCompraOperacionales),
+      await evaluarEconomiaRevision(DOCUMENTO.id, 21, reglasEconomicas, packsCompraOperacionales),
       propuestasEconomicas,
     )
   })
@@ -220,9 +228,33 @@ test('evaluarEconomiaRevision rechaza un preview con contrato inválido', async 
   await conFetch(
     async () => respuestaJson({ ok: true, propuestasEconomicas: null }),
     async () => assert.rejects(
-      evaluarEconomiaRevision(DOCUMENTO.id, {}),
+      evaluarEconomiaRevision(DOCUMENTO.id, 21, {}),
       (error) => error instanceof DocumentosComprasServiceError
         && error.message === 'La respuesta de evaluación económica no es válida.',
+    ),
+  )
+})
+
+test('obtenerReglasEconomicasProveedor consulta el proveedor explícito y acepta vacío', async () => {
+  const urls = []
+  await conFetch(async (url) => {
+    urls.push(url)
+    return respuestaJson({ ok: true, reglasEconomicasProveedor: {} })
+  }, async () => {
+    assert.deepEqual(await obtenerReglasEconomicasProveedor(DOCUMENTO.id, '7/8'), {})
+  })
+  assert.deepEqual(urls, [
+    `http://localhost:3000/api/documentos-compras/${DOCUMENTO.id}/reglas-economicas-proveedor/7%2F8`,
+  ])
+})
+
+test('obtenerReglasEconomicasProveedor rechaza un contrato inválido', async () => {
+  await conFetch(
+    async () => respuestaJson({ ok: true, reglasEconomicasProveedor: [] }),
+    async () => assert.rejects(
+      obtenerReglasEconomicasProveedor(DOCUMENTO.id, 7),
+      (error) => error instanceof DocumentosComprasServiceError
+        && error.message === 'La respuesta de reglas económicas del proveedor no es válida.',
     ),
   )
 })
