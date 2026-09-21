@@ -373,22 +373,23 @@ const sugerencias = {
 }
 
 test('Review muestra una sola decisión accesible de cantidad junto al proveedor', async () => {
-  // El sector UNIDADES/PACK vive físicamente en SESIdentificacionDocumento.jsx (extracción de
-  // Fase 1 / Bloque 1); su fieldset queda fuera del disabled={revisionPersistida} igual que antes.
+  // Fase 2 / Paso 1: el sector de cantidad vive en SESInterpretacionDocumento.jsx (bloque
+  // Interpretación), compuesto desde RevisionDocumentoComprasPage sin ningún gate de
+  // revisionPersistida — sigue pudiendo resolverse antes de la primera confirmación.
+  // Fase 2 / Paso 3: la pregunta y las opciones usan terminología humana, no enums técnicos.
   const fuente = await readFile(
-    new URL('../src/components/documentos/SESIdentificacionDocumento.jsx', import.meta.url),
+    new URL('../src/components/documentos/SESInterpretacionDocumento.jsx', import.meta.url),
     'utf8',
   )
   assert.equal(
-    fuente.match(/¿Cómo expresa las cantidades este proveedor\?/g)?.length,
+    fuente.match(/¿Qué representa el valor de la columna Cantidad\?/g)?.length,
     1,
   )
   assert.match(fuente, /type="radio"/)
-  assert.match(fuente, /\['UNIDADES', 'Unidades'\]/)
-  assert.match(fuente, /\['PACK', 'Pack'\]/)
-  assert.match(fuente, /label="Recordar para este proveedor"/)
-  const cierreProteccionHistorica = fuente.indexOf('</fieldset>', fuente.indexOf('disabled={revisionPersistida}'))
-  assert.ok(cierreProteccionHistorica < fuente.indexOf('¿Cómo expresa las cantidades este proveedor?'))
+  assert.match(fuente, /UNIDADES: 'Unidades'/)
+  assert.match(fuente, /PACK: 'Packs o presentaciones de compra'/)
+  assert.match(fuente, /label="Recordar esta interpretación para las próximas facturas de este proveedor"/)
+  assert.doesNotMatch(fuente, /revisionPersistida/)
 })
 
 test('Review sigue habilitando Continuar/Guardar cambios según cantidad SES modificada', async () => {

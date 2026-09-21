@@ -164,6 +164,19 @@ export const crearDocumentosComprasController = ({
     }
   },
 
+  obtenerMapeosExactosProveedor: async (req, res, next) => {
+    try {
+      const mapeos = await revisionService.obtenerMapeosExactosProveedor({
+        db: req.prismaEmpresa,
+        id: req.params.id,
+        proveedorId: req.params.proveedorId,
+      })
+      res.json({ ok: true, mapeos })
+    } catch (error) {
+      next(error)
+    }
+  },
+
   evaluarCantidad: async (req, res, next) => {
     try {
       const resolucionCantidad = evaluadorCantidadService.evaluarCantidad(req.body ?? {})
@@ -193,6 +206,7 @@ export const crearDocumentosComprasController = ({
         id: req.params.id,
         usuarioId: req.auth.usuarioId,
         payload: req.body,
+        windevApiUrl: req.contextoEmpresa.windevApiUrl,
       })
       res.json({ ok: true, ...resultado })
     } catch (error) {
@@ -213,6 +227,7 @@ export const extraer = controller.extraer
 export const obtenerRevision = controller.obtenerRevision
 export const obtenerCandidatos = controller.obtenerCandidatos
 export const obtenerReglasEconomicasProveedor = controller.obtenerReglasEconomicasProveedor
+export const obtenerMapeosExactosProveedor = controller.obtenerMapeosExactosProveedor
 export const evaluarCantidad = controller.evaluarCantidad
 export const evaluarEconomiaRevision = controller.evaluarEconomiaRevision
 export const confirmarRevision = controller.confirmarRevision

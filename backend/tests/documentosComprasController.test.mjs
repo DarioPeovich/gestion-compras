@@ -11,6 +11,7 @@ import { crearDocumentosComprasController } from '../src/controllers/documentosC
 const EMPRESA_ID = '11111111-1111-4111-8111-111111111111'
 const USUARIO_ID = '22222222-2222-4222-8222-222222222222'
 const DOCUMENTO_ID = '33333333-3333-4333-8333-333333333333'
+const WINDEV_API_URL = 'http://windev.example'
 
 const crearResponseJson = () => ({
   statusCode: 200,
@@ -298,6 +299,7 @@ test('controller confirmar revisión delega body, usuario y Prisma empresarial',
     auth: { usuarioId: USUARIO_ID },
     params: { id: DOCUMENTO_ID },
     body: { updatedAt: 'version' },
+    contextoEmpresa: { empresaId: EMPRESA_ID, windevApiUrl: WINDEV_API_URL },
   }
   const res = crearResponseJson()
   await controller.confirmarRevision(req, res, assert.fail)
@@ -307,6 +309,7 @@ test('controller confirmar revisión delega body, usuario y Prisma empresarial',
     id: DOCUMENTO_ID,
     usuarioId: USUARIO_ID,
     payload: req.body,
+    windevApiUrl: WINDEV_API_URL,
   })
   assert.deepEqual(res.body, { ok: true, ...resultado })
 })

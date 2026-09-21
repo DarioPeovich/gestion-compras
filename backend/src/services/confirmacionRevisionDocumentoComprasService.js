@@ -301,6 +301,81 @@ const aprenderMapping = async ({ tx, linea, confirmacion, proveedorId, usuarioId
   return definicion.origen
 }
 
+const construirUrlArticuloPorId = (windevApiUrl, proveedorHfsqlId, articuloId) => {
+  const url = new URL(windevApiUrl)
+  url.pathname = `${url.pathname.replace(/\/+$/, '')}/apicompras/articulos/por-id/${proveedorHfsqlId}/${articuloId}`
+  return url.toString()
+}
+
+// El contrato de WinDev para "por-id" no es el de `articulosSyncService.mapearArticuloWinDev`
+// (usa `articulos_id` en vez de `hfsql_articulos_id`, no trae `fecha_actualizacion`): no encaja,
+// así que no se reutiliza esa función. Se proyectan únicamente los campos que consume la
+// confirmación (resolucionArticulo, Evaluator y conciliación) — no se arma una fila de caché.
+const proyectarMaestroWinDev = (articulo) => {
+  if (!articulo || typeof articulo !== 'object' || !enteroPositivo(articulo.articulos_id)) return null
+  return {
+    hfsql_articulos_id: articulo.articulos_id,
+    descripcion: typeof articulo.descripcion === 'string' ? articulo.descripcion : '',
+    imp_interno_monto: articulo.imp_interno_monto ?? null,
+    imp_transf_comb: articulo.imp_transf_comb ?? null,
+    imp_dioxido_carbono: articulo.imp_dioxido_carbono ?? null,
+    alicuota_iva: articulo.alicuota_iva ?? null,
+    extra: typeof articulo.es_combustible === 'boolean' ? { es_combustible: articulo.es_combustible } : null,
+  }
+}
+
+const buscarArticuloPorIdEnWinDev = async ({ windevApiUrl, proveedorHfsqlId, articuloId, fetchImpl }) => {
+  try {
+    const response = await fetchImpl(construirUrlArticuloPorId(windevApiUrl, proveedorHfsqlId, articuloId))
+    if (!response.ok) return null
+    const data = await response.json()
+    return proyectarMaestroWinDev(Array.isArray(data) ? data[0] : data)
+  } catch {
+    return null
+  }
+}
+
+// Hidrata los maestros de artículo necesarios para confirmar: prioriza compras_articulos_cache
+// y, sólo para los IDs confirmados que faltan ahí, busca el artículo por ID directamente en
+// WinDev/HFSQL de la empresa actual (caso: artículo dado de alta en WinDev durante la misma
+// factura, todavía no sincronizado al caché). Se ejecuta antes de abrir la transacción de
+// persistencia: nunca mantiene una transacción PostgreSQL abierta durante esta llamada externa.
+// No escribe en compras_articulos_cache (la política de sincronización queda fuera de esta tarea).
+const resolverMaestrosArticulosConfirmados = async ({
+  db, windevApiUrl, proveedorId, idsArticulo, fetchImpl,
+}) => {
+  const cacheados = await db.compras_articulos_cache.findMany({
+    where: { hfsql_articulos_id: { in: idsArticulo } },
+    select: {
+      hfsql_articulos_id: true,
+      descripcion: true,
+      imp_interno_monto: true,
+      imp_transf_comb: true,
+      imp_dioxido_carbono: true,
+      alicuota_iva: true,
+      extra: true,
+    },
+  })
+  const maestrosPorId = new Map(cacheados.map((articulo) => [articulo.hfsql_articulos_id, articulo]))
+  const faltantes = idsArticulo.filter((articuloId) => !maestrosPorId.has(articuloId))
+  if (faltantes.length === 0 || !windevApiUrl) return maestrosPorId
+
+  const proveedor = await db.compras_proveedores.findUnique({
+    where: { id: proveedorId },
+    select: { hfsql_proveedores_id: true },
+  })
+  const proveedorHfsqlId = Number(proveedor?.hfsql_proveedores_id)
+  if (!Number.isInteger(proveedorHfsqlId) || proveedorHfsqlId <= 0) return maestrosPorId
+
+  const encontrados = await Promise.all(faltantes.map((articuloId) => buscarArticuloPorIdEnWinDev({
+    windevApiUrl, proveedorHfsqlId, articuloId, fetchImpl,
+  })))
+  for (const articulo of encontrados) {
+    if (articulo) maestrosPorId.set(articulo.hfsql_articulos_id, articulo)
+  }
+  return maestrosPorId
+}
+
 const revalidarDuplicado = async ({ tx, datos, proveedorId, tipoId }) => {
   const { puntoVenta, numero } = datos.encabezado
   if (!enteroPositivo(puntoVenta) || !enteroPositivo(numero)) {
@@ -339,10 +414,20 @@ const revalidarDuplicado = async ({ tx, datos, proveedorId, tipoId }) => {
 
 export const crearConfirmacionRevisionDocumentoComprasService = ({
   ahora = () => new Date(),
+  fetchImpl = globalThis.fetch,
 } = {}) => ({
-  confirmarRevision: async ({ db, id, usuarioId, payload }) => {
+  confirmarRevision: async ({ db, id, usuarioId, payload, windevApiUrl }) => {
     const documentoId = validarIdDocumento(id)
     const entrada = validarPayload(payload)
+
+    const idsArticulo = [...new Set(entrada.articulosConfirmados.map((item) => item.articuloId))]
+    const maestrosPorId = await resolverMaestrosArticulosConfirmados({
+      db,
+      windevApiUrl,
+      proveedorId: entrada.proveedorConfirmado.proveedorId,
+      idsArticulo,
+      fetchImpl,
+    })
 
     return db.$transaction(async (tx) => {
       const documento = await tx.compras_documentos.findUnique({
@@ -437,23 +522,10 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
         }
       }
 
-      const idsArticulo = [...new Set(entrada.articulosConfirmados.map((item) => item.articuloId))]
-      const articulos = await tx.compras_articulos_cache.findMany({
-        where: { hfsql_articulos_id: { in: idsArticulo } },
-        select: {
-          hfsql_articulos_id: true,
-          descripcion: true,
-          imp_interno_monto: true,
-          imp_transf_comb: true,
-          imp_dioxido_carbono: true,
-          alicuota_iva: true,
-          extra: true,
-        },
-      })
-      const articulosPorId = new Map(articulos.map((articulo) => [articulo.hfsql_articulos_id, articulo]))
-      if (articulosPorId.size !== idsArticulo.length) {
+      if (maestrosPorId.size !== idsArticulo.length) {
         throw new ConfirmacionRevisionDocumentoComprasError('Uno o más artículos no existen', 409)
       }
+      const articulosPorId = maestrosPorId
 
       const reglasEconomicasPersistidas = documento.json_schema_version === 'compras_documento_v2'
         ? await leerReglasEconomicasActivas({ db: tx, proveedorId })

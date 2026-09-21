@@ -1,10 +1,11 @@
-import { Check } from 'lucide-react'
+import { Check, ChevronDown, ChevronUp } from 'lucide-react'
 
 import SESProveedorSection from '../comprobantes/SESProveedorSection.jsx'
 import SESButton from '../ui/actions/SESButton.jsx'
 import SESBadge from '../ui/feedback/SESBadge.jsx'
-import SESCheckbox from '../ui/forms/SESCheckbox.jsx'
+import SESField from '../ui/forms/SESField.jsx'
 import SESFormRow from '../ui/forms/SESFormRow.jsx'
+import SESInput from '../ui/forms/SESInput.jsx'
 import SESSection from '../ui/layout/SESSection.jsx'
 import { DUPLICADO_ESTADOS } from './revisionDocumentoComprasState.js'
 
@@ -20,15 +21,16 @@ export default function SESIdentificacionDocumento({
   advertenciasProveedor,
   avisoProveedor,
   selectorProveedorAbierto,
-  resolucionCantidadDocumento,
+  encabezado,
+  datosAbiertos,
   duplicado,
   onConfirmarTipo,
   onCambiarTipo,
   onConfirmarProveedor,
   onCambiarProveedor,
   onSeleccionarProveedor,
-  onCambiarSemanticaCantidad,
-  onCambiarRecordarSemanticaCantidad,
+  onAlternarDatosAbiertos,
+  onActualizarCampoEncabezado,
   onReintentarDuplicado,
 }) {
   return (
@@ -145,34 +147,43 @@ export default function SESIdentificacionDocumento({
       )}
       </fieldset>
 
-      <fieldset className="mt-3 rounded-lg border border-slate-200 bg-white px-4 py-3">
-        <legend className="px-1 text-sm font-semibold text-slate-800">
-          ¿Cómo expresa las cantidades este proveedor?
-        </legend>
-        <div className="mt-1 flex flex-wrap items-center gap-x-6 gap-y-3">
-          {[
-            ['UNIDADES', 'Unidades'],
-            ['PACK', 'Pack'],
-          ].map(([valor, etiqueta]) => (
-            <label key={valor} className="inline-flex cursor-pointer items-center gap-2 text-sm text-slate-700">
-              <input
-                type="radio"
-                name="semantica-cantidad-documento"
-                value={valor}
-                checked={resolucionCantidadDocumento?.semanticaCantidad === valor}
-                onChange={() => onCambiarSemanticaCantidad(valor)}
-                className="h-4 w-4 border-slate-300 text-blue-600 focus:ring-2 focus:ring-blue-100"
-              />
-              {etiqueta}
-            </label>
-          ))}
-          <SESCheckbox
-            label="Recordar para este proveedor"
-            checked={resolucionCantidadDocumento?.guardarComoDefaultProveedor === true}
-            disabled={resolucionCantidadDocumento == null}
-            onChange={(event) => onCambiarRecordarSemanticaCantidad(event.target.checked)}
-          />
+      <fieldset disabled={revisionPersistida} className="contents">
+      <div className="mt-3 rounded-lg border border-slate-100 bg-slate-50/30 p-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase text-slate-500">Datos del documento</p>
+            <p className="mt-1 text-sm text-slate-600">
+              {valorVisible(encabezado.fechaEmision)} · PV {valorVisible(encabezado.puntoVenta)} · N.º {valorVisible(encabezado.numero)}
+            </p>
+          </div>
+          <SESButton size="sm" variant="secondary" onClick={onAlternarDatosAbiertos}>
+            {datosAbiertos ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+            {datosAbiertos ? 'Ocultar edición' : 'Editar datos'}
+          </SESButton>
         </div>
+        {datosAbiertos && (
+          <div className="mt-3 border-t border-slate-100 pt-3">
+            <SESFormRow>
+              {[
+                ['fechaEmision', 'Fecha de emisión', 'date'],
+                ['fechaVencimiento', 'Vencimiento', 'date'],
+                ['puntoVenta', 'Punto de venta', 'number'],
+                ['numero', 'Número', 'number'],
+                ['periodoFiscal', 'Período fiscal', 'text'],
+                ['moneda', 'Moneda', 'text'],
+              ].map(([campo, etiqueta, tipo]) => (
+                <SESField key={campo} label={etiqueta} className="col-span-12 md:col-span-4">
+                  <SESInput
+                    type={tipo}
+                    value={encabezado[campo] ?? ''}
+                    onChange={(event) => onActualizarCampoEncabezado(campo, event.target.value || null)}
+                  />
+                </SESField>
+              ))}
+            </SESFormRow>
+          </div>
+        )}
+      </div>
       </fieldset>
 
       <fieldset disabled={revisionPersistida} className="contents">

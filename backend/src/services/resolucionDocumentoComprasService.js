@@ -49,7 +49,7 @@ const buscarProveedorUnicoPorCuit = async (db, cuit) => {
   return coincidencias.length === 1 ? coincidencias[0].id : null
 }
 
-const buscarArticuloMapeado = async ({ db, proveedorId, linea }) => {
+export const buscarArticuloMapeado = async ({ db, proveedorId, linea }) => {
   const codigo = linea.extraido.codigoProveedor
   let mapping
   let origenMatch

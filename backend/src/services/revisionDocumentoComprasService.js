@@ -1,6 +1,9 @@
 import { Prisma } from '@prisma/client'
 
-import { resolverDatosDocumentoCompras } from './resolucionDocumentoComprasService.js'
+import {
+  buscarArticuloMapeado,
+  resolverDatosDocumentoCompras,
+} from './resolucionDocumentoComprasService.js'
 import { validarDocumentoCompras } from '../utils/documentoComprasValidator.js'
 import { normalizarDescripcionProveedor } from '../utils/normalizacionArticulosProveedor.js'
 import {
@@ -333,6 +336,14 @@ const proyectarCandidato = (articulo) => ({
   codBarras: articulo.cod_barras,
 })
 
+const proyectarMapeoExacto = (numeroLinea, resolucion) => ({
+  numeroLinea,
+  articuloId: resolucion.articuloId,
+  codigoSes: resolucion.codigoSes,
+  descripcion: resolucion.descripcionSes,
+  origenMatch: resolucion.origenMatch,
+})
+
 export const crearRevisionDocumentoComprasService = ({
   preseleccionar = preseleccionarArticulos,
 } = {}) => ({
@@ -425,6 +436,36 @@ export const crearRevisionDocumentoComprasService = ({
       throw new RevisionDocumentoComprasError('Proveedor no encontrado o inactivo', 404)
     }
     return leerReglasEconomicasActivas({ db, proveedorId })
+  },
+
+  // Rematch exacto: al cambiar de proveedor dentro de una revisión ya abierta, reutiliza la
+  // misma resolución por mapping (código proveedor, o descripción cuando no hay código) que ya
+  // se aplica al extraer/cargar el documento. No escribe mappings ni el documento; es una
+  // operación de sólo lectura equivalente, para el proveedor indicado, a la que ya corre en
+  // resolverDatosDocumentoCompras/buscarArticuloMapeado.
+  obtenerMapeosExactosProveedor: async ({ db, id, proveedorId: valorProveedor }) => {
+    const documento = await cargarDocumentoRevisable(db, id)
+    const proveedorId = validarProveedorId(valorProveedor)
+    if (proveedorId == null) {
+      throw new RevisionDocumentoComprasError('El ID de Proveedor no es válido', 400)
+    }
+    const proveedorActivo = await db.compras_proveedores.findFirst({
+      where: { id: proveedorId, activo: true },
+      select: { id: true },
+    })
+    if (!proveedorActivo) {
+      throw new RevisionDocumentoComprasError('Proveedor no encontrado o inactivo', 404)
+    }
+
+    const lineasArticulo = documento.datos_json.lineas.filter(
+      (linea) => linea.tipoLinea === 'ARTICULO',
+    )
+    const mapeos = []
+    for (const linea of lineasArticulo) {
+      const resolucion = await buscarArticuloMapeado({ db, proveedorId, linea })
+      if (resolucion != null) mapeos.push(proyectarMapeoExacto(linea.numeroLinea, resolucion))
+    }
+    return mapeos
   },
 
   obtenerCandidatos: async ({ db, id, numeroLinea: valorLinea, proveedorId: valorProveedor }) => {

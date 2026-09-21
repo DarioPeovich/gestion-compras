@@ -134,6 +134,20 @@ export const obtenerReglasEconomicasProveedor = async (documentoId, proveedorId)
   return data.reglasEconomicasProveedor
 }
 
+export const obtenerMapeosExactosProveedor = async (documentoId, proveedorId) => {
+  const response = await apiClient(
+    `/documentos-compras/${documentoId}/mapeos-exactos-proveedor/${encodeURIComponent(proveedorId)}`,
+  )
+  const data = await leerJson(response, 'No se pudieron obtener las asociaciones aprendidas del proveedor.')
+  if (!Array.isArray(data.mapeos)) {
+    throw new DocumentosComprasServiceError(
+      'La respuesta de asociaciones aprendidas no es válida.',
+      response.status,
+    )
+  }
+  return data.mapeos
+}
+
 export const obtenerCandidatos = async (documentoId, numeroLinea, proveedorId = null) => {
   const query = proveedorId == null || proveedorId === ''
     ? ''

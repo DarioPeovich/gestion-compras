@@ -1232,6 +1232,39 @@ export const confirmarAsociacion = (estadoLinea) => ({
   confirmado: Boolean(estadoLinea.seleccionado),
 })
 
+// Rematch exacto tras cambiar de proveedor: reutiliza literalmente seleccionarArticuloRevision
+// (mismas invalidaciones de maestro/Pack Compra/Cantidad SES/economía que ya aplica cualquier
+// selección de artículo) y confirmarAsociacion (misma regla de "confirmado" que ya usan fuzzy y
+// manual) — el mapping exacto sólo se distingue por origenSeleccion y por marcar
+// mappingAprendido, con el mismo criterio ya existente en esMappingAprendido.
+// También fija `sugerencia` con la misma forma que ya produce el backend para una resolución por
+// mapping (proyectarSugerenciaArticulo): es el campo que el efecto de fuzzy en la página usa como
+// guarda para no volver a pedir candidatos de una línea ya resuelta, y así no se duplica esa regla.
+export const aplicarMapeoExactoRevision = (estado, numeroLinea, mapeo) => {
+  const { articuloId, codigoSes, descripcion, origenMatch } = mapeo
+  const articulo = { articuloId, codigoSes, descripcion }
+  const actualizado = seleccionarArticuloRevision(estado, numeroLinea, articulo, 'MAPPING_EXISTENTE')
+  return {
+    ...actualizado,
+    lineas: {
+      ...actualizado.lineas,
+      [numeroLinea]: {
+        ...confirmarAsociacion(actualizado.lineas[numeroLinea]),
+        mappingAprendido: esMappingAprendido({ origen: origenMatch }),
+        sugerencia: { estado: 'SUGERIDO', origen: origenMatch, articulo },
+      },
+    },
+  }
+}
+
+export const incorporarMapeosExactosProveedor = (estado, proveedorId, mapeos) => {
+  if (estado.proveedor.seleccionado?.id !== proveedorId) return estado
+  return mapeos.reduce(
+    (acumulado, mapeo) => aplicarMapeoExactoRevision(acumulado, mapeo.numeroLinea, mapeo),
+    estado,
+  )
+}
+
 export const cambiarTipoLocal = (estado) => ({
   ...estado,
   tipo: {

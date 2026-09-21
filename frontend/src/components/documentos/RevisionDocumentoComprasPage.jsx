@@ -6,12 +6,10 @@ import SESButton from '../ui/actions/SESButton.jsx'
 import SESBadge from '../ui/feedback/SESBadge.jsx'
 import SESConfirmDialog from '../ui/feedback/SESConfirmDialog.jsx'
 import useSESToast from '../ui/feedback/useSESToast.js'
-import SESField from '../ui/forms/SESField.jsx'
-import SESFormRow from '../ui/forms/SESFormRow.jsx'
-import SESInput from '../ui/forms/SESInput.jsx'
 import SESSection from '../ui/layout/SESSection.jsx'
 import PdfPreviewDialog from './PdfPreviewDialog.jsx'
 import SESIdentificacionDocumento from './SESIdentificacionDocumento.jsx'
+import SESInterpretacionDocumento from './SESInterpretacionDocumento.jsx'
 import SESInterpretacionEconomica from './SESInterpretacionEconomica.jsx'
 import SESInterpretacionPieFactura from './SESInterpretacionPieFactura.jsx'
 import SESLineaArticuloRevision from './SESLineaArticuloRevision.jsx'
@@ -22,6 +20,7 @@ import {
   evaluarCantidadDocumento,
   evaluarEconomiaRevision,
   obtenerCandidatos,
+  obtenerMapeosExactosProveedor,
   obtenerPdf,
   obtenerReglasEconomicasProveedor,
   obtenerRevision,
@@ -54,6 +53,7 @@ import {
   establecerActualizacionCodigoProveedor,
   fallarCargaMaestroArticuloProveedor,
   incorporarCandidatos,
+  incorporarMapeosExactosProveedor,
   incorporarReglasEconomicasProveedor,
   iniciarCargaMaestroArticuloProveedor,
   iniciarCambioProveedorLocal,
@@ -143,6 +143,7 @@ export default function RevisionDocumentoComprasPage() {
   const solicitudMaestroRef = useRef(0)
   const solicitudCantidadRef = useRef(0)
   const proveedorDefaultsCargadoRef = useRef(null)
+  const mapeosExactosCargadoRef = useRef(null)
   const lectorMaestroRef = useRef(null)
   if (lectorMaestroRef.current === null) {
     lectorMaestroRef.current = crearLectorMaestroArticuloProveedor(articulosService.buscarPorId)
@@ -159,6 +160,7 @@ export default function RevisionDocumentoComprasPage() {
   const [avisoProveedor, setAvisoProveedor] = useState('')
   const [detalleLineas, setDetalleLineas] = useState({})
   const [datosAbiertos, setDatosAbiertos] = useState(false)
+  const [edicionCantidadAbierta, setEdicionCantidadAbierta] = useState(false)
   const [resumenAbierto, setResumenAbierto] = useState(false)
   const [cancelacionAbierta, setCancelacionAbierta] = useState(false)
   const [pdfAbierto, setPdfAbierto] = useState(false)
@@ -194,6 +196,7 @@ export default function RevisionDocumentoComprasPage() {
       const resultado = await obtenerRevision(documentoId)
       lectorMaestroRef.current.limpiar()
       proveedorDefaultsCargadoRef.current = resultado.sugerencias.proveedor?.proveedor?.id ?? null
+      mapeosExactosCargadoRef.current = resultado.sugerencias.proveedor?.proveedor?.id ?? null
       setDocumento(resultado.documento)
       setEstado(crearEstadoRevision(resultado))
       setDuplicado(crearEstadoDuplicado())
@@ -238,6 +241,30 @@ export default function RevisionDocumentoComprasPage() {
         })
       })
   }, [documentoId, estado?.datosDraft.schemaVersion, estado?.proveedor.seleccionado?.id, showToast])
+
+  // Rematch exacto: al resolverse (o cambiar) el proveedor dentro de una revisión ya abierta,
+  // reintenta la misma resolución por mapping que ya corre al extraer/cargar el documento
+  // (mismo criterio que el efecto de reglas económicas de arriba: proveedorId como clave,
+  // guard por ref para descartar respuestas tardías de un proveedor que ya se dejó de usar).
+  // No depende de schemaVersion: el mapping por código/descripción es válido en V1 y V2.
+  useEffect(() => {
+    const proveedorId = estado?.proveedor.seleccionado?.id
+    if (!proveedorId || mapeosExactosCargadoRef.current === proveedorId) return
+    mapeosExactosCargadoRef.current = proveedorId
+    obtenerMapeosExactosProveedor(documentoId, proveedorId)
+      .then((mapeos) => setEstado((actual) => incorporarMapeosExactosProveedor(
+        actual,
+        proveedorId,
+        mapeos,
+      )))
+      .catch((error) => {
+        if (mapeosExactosCargadoRef.current !== proveedorId) return
+        showToast({
+          type: 'error',
+          message: error?.message || 'No se pudieron verificar las asociaciones aprendidas del proveedor.',
+        })
+      })
+  }, [documentoId, estado?.proveedor.seleccionado?.id, showToast])
 
   useEffect(() => {
     if (estado?.datosDraft.schemaVersion !== 'compras_documento_v2') return undefined
@@ -611,6 +638,12 @@ export default function RevisionDocumentoComprasPage() {
     setDirty(true)
   }
 
+  const alternarDatosAbiertos = () => setDatosAbiertos((abierto) => !abierto)
+
+  const abrirEdicionCantidad = () => setEdicionCantidadAbierta(true)
+
+  const cerrarEdicionCantidad = () => setEdicionCantidadAbierta(false)
+
   const actualizarLineaExtraida = (numeroLinea, campo, valor) => {
     const invalidaIdentidad = ['descripcion', 'codigoProveedor'].includes(campo)
     setEstado((actual) => ({
@@ -668,6 +701,7 @@ export default function RevisionDocumentoComprasPage() {
   const cambiarProveedor = (proveedor) => {
     lectorMaestroRef.current.limpiar()
     proveedorDefaultsCargadoRef.current = null
+    mapeosExactosCargadoRef.current = null
     setEstado((actual) => cambiarProveedorRevision(actual, proveedorParaSelector(proveedor)))
     setSelectorProveedorAbierto(false)
     setAvisoProveedor('Al cambiar el proveedor deben revisarse nuevamente las asociaciones de artículos.')
@@ -933,17 +967,51 @@ export default function RevisionDocumentoComprasPage() {
         advertenciasProveedor={advertenciasProveedor}
         avisoProveedor={avisoProveedor}
         selectorProveedorAbierto={selectorProveedorAbierto}
-        resolucionCantidadDocumento={estado.resolucionCantidadDocumento}
+        encabezado={encabezado}
+        datosAbiertos={datosAbiertos}
         duplicado={duplicado}
         onConfirmarTipo={confirmarTipo}
         onCambiarTipo={cambiarTipo}
         onConfirmarProveedor={confirmarProveedor}
         onCambiarProveedor={abrirCambioProveedor}
         onSeleccionarProveedor={cambiarProveedor}
-        onCambiarSemanticaCantidad={cambiarSemanticaCantidad}
-        onCambiarRecordarSemanticaCantidad={cambiarRecordarSemanticaCantidad}
+        onAlternarDatosAbiertos={alternarDatosAbiertos}
+        onActualizarCampoEncabezado={actualizarEncabezado}
         onReintentarDuplicado={reintentarDuplicado}
       />
+
+      <SESInterpretacionDocumento
+        resolucionCantidadDocumento={estado.resolucionCantidadDocumento}
+        edicionCantidadAbierta={edicionCantidadAbierta}
+        onCambiarSemanticaCantidad={cambiarSemanticaCantidad}
+        onCambiarRecordarSemanticaCantidad={cambiarRecordarSemanticaCantidad}
+        onAbrirEdicionCantidad={abrirEdicionCantidad}
+        onCerrarEdicionCantidad={cerrarEdicionCantidad}
+      />
+
+      {estado.datosDraft.schemaVersion === 'compras_documento_v2' && revisionPersistida && (
+        <SESInterpretacionEconomica
+          key={`${documento.updatedAt}:${estado.proveedor.seleccionado?.id ?? 'sin-proveedor'}`}
+          datos={estado.datosDraft}
+          propuestasEconomicas={estado.propuestasEconomicas}
+          reglasEconomicas={estado.reglasEconomicas}
+          reglasEconomicasBase={reglasEconomicasBaseRevision(estado)}
+          proveedorId={estado.proveedor.seleccionado?.id ?? null}
+          semanticaCantidad={estado.resolucionCantidadDocumento?.semanticaCantidad ?? null}
+          dependenciasLineas={dependenciasEconomicasLineas}
+          onEvaluar={(reglasEconomicas) => evaluarEconomiaRevision(
+            documentoId,
+            estado.proveedor.seleccionado.id,
+            reglasEconomicas,
+            construirPacksCompraOperacionales(estado),
+          )}
+          onEvaluacionCompleta={(evaluacion) => {
+            setEstado((actual) => aplicarEvaluacionEconomicaRevision(actual, evaluacion))
+            setEconomiaModificada(true)
+            setDirty(true)
+          }}
+        />
+      )}
 
       <fieldset disabled={revisionPersistida} className="contents">
 
@@ -966,39 +1034,6 @@ export default function RevisionDocumentoComprasPage() {
           <p className="font-semibold">✓ Documento listo para registrar</p>
         </div>
       )}
-
-      <SESSection
-        variant="executive"
-        title="Datos del documento"
-        subtitle={`${valorVisible(encabezado.fechaEmision)} · PV ${valorVisible(encabezado.puntoVenta)} · N.º ${valorVisible(encabezado.numero)}`}
-        actions={(
-          <SESButton size="sm" variant="secondary" onClick={() => setDatosAbiertos((abierto) => !abierto)}>
-            {datosAbiertos ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-            {datosAbiertos ? 'Ocultar edición' : 'Editar datos'}
-          </SESButton>
-        )}
-      >
-        {datosAbiertos && (
-          <SESFormRow>
-            {[
-              ['fechaEmision', 'Fecha de emisión', 'date'],
-              ['fechaVencimiento', 'Vencimiento', 'date'],
-              ['puntoVenta', 'Punto de venta', 'number'],
-              ['numero', 'Número', 'number'],
-              ['periodoFiscal', 'Período fiscal', 'text'],
-              ['moneda', 'Moneda', 'text'],
-            ].map(([campo, etiqueta, tipo]) => (
-              <SESField key={campo} label={etiqueta} className="col-span-12 md:col-span-4">
-                <SESInput
-                  type={tipo}
-                  value={encabezado[campo] ?? ''}
-                  onChange={(event) => actualizarEncabezado(campo, event.target.value || null)}
-                />
-              </SESField>
-            ))}
-          </SESFormRow>
-        )}
-      </SESSection>
 
       </fieldset>
 
@@ -1096,30 +1131,6 @@ export default function RevisionDocumentoComprasPage() {
           })}
         </div>
       </SESSection>
-
-      {estado.datosDraft.schemaVersion === 'compras_documento_v2' && revisionPersistida && (
-        <SESInterpretacionEconomica
-          key={`${documento.updatedAt}:${estado.proveedor.seleccionado?.id ?? 'sin-proveedor'}`}
-          datos={estado.datosDraft}
-          propuestasEconomicas={estado.propuestasEconomicas}
-          reglasEconomicas={estado.reglasEconomicas}
-          reglasEconomicasBase={reglasEconomicasBaseRevision(estado)}
-          proveedorId={estado.proveedor.seleccionado?.id ?? null}
-          semanticaCantidad={estado.resolucionCantidadDocumento?.semanticaCantidad ?? null}
-          dependenciasLineas={dependenciasEconomicasLineas}
-          onEvaluar={(reglasEconomicas) => evaluarEconomiaRevision(
-            documentoId,
-            estado.proveedor.seleccionado.id,
-            reglasEconomicas,
-            construirPacksCompraOperacionales(estado),
-          )}
-          onEvaluacionCompleta={(evaluacion) => {
-            setEstado((actual) => aplicarEvaluacionEconomicaRevision(actual, evaluacion))
-            setEconomiaModificada(true)
-            setDirty(true)
-          }}
-        />
-      )}
 
       <fieldset disabled={revisionPersistida} className="contents">
 

@@ -17,6 +17,27 @@ test('Fase 1 / Bloque 1: la página ya no inlinea el sector de Identificación, 
   assert.match(pagina, /<SESIdentificacionDocumento\b/)
 })
 
+test('Fase 2 / Paso 2: "Datos del documento" pertenece a SESIdentificacionDocumento y ya no es un sector inline de la página', async () => {
+  const [pagina, componente] = await Promise.all([leerPagina(), leerComponente()])
+  // Ya no existe como sector propio de la página entre Interpretación y Artículos.
+  assert.doesNotMatch(pagina, /Datos del documento/)
+  // Vive dentro de SESIdentificacionDocumento, componiéndose por props (no estado propio).
+  assert.match(componente, /Datos del documento/)
+  assert.match(pagina, /encabezado=\{encabezado\}/)
+  assert.match(pagina, /datosAbiertos=\{datosAbiertos\}/)
+  assert.match(pagina, /onAlternarDatosAbiertos=\{alternarDatosAbiertos\}/)
+  assert.match(pagina, /onActualizarCampoEncabezado=\{actualizarEncabezado\}/)
+  assert.match(pagina, /const alternarDatosAbiertos = \(\) => setDatosAbiertos\(\(abierto\) => !abierto\)/)
+})
+
+test('Fase 2 / Paso 2B: "Datos del documento" ya no se renderiza como un SESSection anidado dentro de Identificación', async () => {
+  // Corrige el anidamiento "tarjeta dentro de tarjeta": SESIdentificacionDocumento debe seguir
+  // teniendo un único SESSection (el exterior, "Identificación"); "Datos del documento" pasa a
+  // ser una subsección visual simple, de menor jerarquía, dentro de ese mismo SESSection.
+  const componente = await leerComponente()
+  assert.equal((componente.match(/<SESSection\b/g) ?? []).length, 1)
+})
+
 test('Fase 1 / Bloque 1: los callbacks pasados al bloque de Identificación invocan exactamente las mismas transiciones de estado que antes de la extracción', async () => {
   const pagina = await leerPagina()
   // Tipo
@@ -51,7 +72,22 @@ test('Fase 1 / Bloque 1: SESIdentificacionDocumento es de presentación — no d
   assert.doesNotMatch(componente, /createContext/)
 })
 
-test('Fase 1 / Bloque 1: el gating disabled={revisionPersistida} de tipo/proveedor/duplicado se conserva sin cambios', async () => {
+test('Fase 2 / Paso 2: tipo/proveedor, datos del documento y duplicado permanecen bloqueados por revisionPersistida', async () => {
+  // Protege por responsabilidad (no por conteo accidental de ocurrencias): cada sector debe
+  // quedar anidado dentro de su propio fieldset disabled={revisionPersistida}.
   const componente = await leerComponente()
-  assert.equal((componente.match(/disabled=\{revisionPersistida\}/g) ?? []).length, 2)
+  const protegidoPorRevisionPersistida = (ancla) => {
+    const inicioAncla = componente.indexOf(ancla)
+    assert.ok(inicioAncla >= 0, `no se encontró "${ancla}" en SESIdentificacionDocumento.jsx`)
+    const aperturaGate = componente.lastIndexOf('disabled={revisionPersistida}', inicioAncla)
+    assert.ok(aperturaGate >= 0, `"${ancla}" no está precedido por ningún disabled={revisionPersistida}`)
+    const cierreGate = componente.indexOf('</fieldset>', aperturaGate)
+    assert.ok(
+      cierreGate > inicioAncla,
+      `"${ancla}" no queda dentro del fieldset disabled={revisionPersistida} más cercano`,
+    )
+  }
+  protegidoPorRevisionPersistida('Tipo documental')
+  protegidoPorRevisionPersistida('Datos del documento')
+  protegidoPorRevisionPersistida('Duplicado:')
 })

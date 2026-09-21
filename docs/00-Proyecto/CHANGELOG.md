@@ -2,6 +2,13 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Review OCR — flujo semántico, rematch exacto y artículo nuevo sin sincronizar — 21/09/2026
+
+- Fase 2 (Paso 4): `SESInterpretacionEconomica` quedó reubicada en el orden visual definitivo — Identificación → Interpretación → Interpretación económica → Artículos y conceptos → Resumen del documento → Interpretación del pie de factura. Validado manualmente sobre la factura Lincoln.
+- Rematch exacto al cambiar de proveedor dentro de una revisión ya abierta: Review vuelve a resolver por mapping aprendido (código, o descripción cuando no hay código) contra el proveedor recién seleccionado, reutilizando la misma resolución que ya corre al extraer/cargar el documento; las líneas sin mapping siguen su camino por fuzzy/manual sin cambios. Validado manualmente: las asociaciones aprendidas de Lincoln se recuperaron automáticamente antes de ofrecer fuzzy.
+- Confirmación de revisión: si un artículo confirmado todavía no está en `compras_articulos_cache` (por ejemplo, uno recién dado de alta en WinDev durante la misma factura), `confirmarRevision` lo busca por ID directamente en WinDev/HFSQL de la empresa actual —antes de abrir la transacción de persistencia— y usa esos datos para la resolución del artículo, el Evaluator y la conciliación. No escribe en el caché. Validado con el caso real de `GASEOSA H2OH MANZANA 1.5L` (`hfsql_articulos_id` 13379).
+- Pendiente inmediato siguiente: definir/recuperar la política de sincronización automática incremental multiempresa de `compras_articulos_cache` (alcance, periodicidad y disparo) — deliberadamente fuera de este cierre.
+
 ## Cierre OCR E2E y control de diferencia total — 18/09/2026
 
 - Se cerró el E2E de **Trafigura Argentina S.A.**, Factura A `01111-00197635`, comprobante final ID `6`: ICL/ITC `12767672.69`, IDC `1280783.38`, Impuesto Interno `14048456.07`, IIBB `2546052.91`, Total SES reconstruido `90205407.16` y Total Final Documental `90205407.17`. Cabecera, saldo y cuenta corriente conservaron `90205407.17`; el centavo de diferencia no se distribuyó ni deformó las líneas.

@@ -12,6 +12,7 @@ import {
   listar,
   obtener,
   obtenerCandidatos,
+  obtenerMapeosExactosProveedor,
   obtenerReglasEconomicasProveedor,
   obtenerRevision,
 } from '../controllers/documentosCompras.controller.js'
@@ -32,6 +33,7 @@ router.get('/:id/pdf', abrirPdf)
 router.post('/:id/extraer', extraer)
 router.get('/:id/revision', obtenerRevision)
 router.get('/:id/reglas-economicas-proveedor/:proveedorId', obtenerReglasEconomicasProveedor)
+router.get('/:id/mapeos-exactos-proveedor/:proveedorId', obtenerMapeosExactosProveedor)
 router.post('/:id/evaluar-economia-revision', evaluarEconomiaRevision)
 router.post('/:id/confirmar-revision', confirmarRevision)
 router.get('/:id/lineas/:numeroLinea/candidatos', obtenerCandidatos)
