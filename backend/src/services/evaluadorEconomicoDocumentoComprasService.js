@@ -100,6 +100,8 @@ const ajusteAmbiguo = (motivo, netoDocumental = null) => ({
   motivo,
 })
 
+const SEMANTICAS_DESCUENTO = new Set(['DESCUENTO_IMPORTE', 'DESCUENTO_PORCENTAJE'])
+
 const buscarValorColumna = ({ encabezado, estructuraColumnasEconomicas, linea }) => {
   const coincidencias = estructuraColumnasEconomicas.filter(
     (columna) => columna?.encabezadoObservado === encabezado,
@@ -111,6 +113,13 @@ const buscarValorColumna = ({ encabezado, estructuraColumnasEconomicas, linea })
     (valor) => valor?.ordenColumna === coincidencias[0].ordenColumna,
   ) ?? []
   if (valores.length !== 1 || valores[0].valorDecimal == null) {
+    // Una columna identificada sin ambigüedad (una sola coincidencia) como bonificación o
+    // descuento, con la celda vacía en esta línea puntual, significa que esta línea no tiene
+    // bonificación — no que falte el dato. No se generaliza a otras semánticas: por ejemplo,
+    // Precio de Costo vacío sigue siendo VALOR_DOCUMENTAL_NO_DISPONIBLE.
+    if (SEMANTICAS_DESCUENTO.has(coincidencias[0].semantica)) {
+      return { valor: decimalDesde('0') }
+    }
     return { motivo: M.VALOR_DOCUMENTAL_NO_DISPONIBLE }
   }
   try {

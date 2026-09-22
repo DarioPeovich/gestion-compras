@@ -268,13 +268,20 @@ test('C2 escenario 10: una resolución posterior al unmount no debe instalar est
   assert.equal(seAplicaDesmontado, false)
 })
 
-test('C2 wiring: SESInterpretacionEconomica descarta respuestas no vigentes antes de tocar loading/preview/error', async () => {
+test('C2 wiring: SESInterpretacionEconomica descarta respuestas no vigentes antes de tocar preview/error, pero libera evaluando en ambas ramas (Paso 5)', async () => {
   const componente = await readFile(new URL(
     '../src/components/documentos/SESInterpretacionEconomica.jsx', import.meta.url,
   ), 'utf8')
   assert.match(componente, /solicitudEconomicaRef\.current \+= 1/)
   assert.match(componente, /debeAplicarseEvaluacionEconomica\(\{/)
-  assert.match(componente, /if \(!vigente\(\)\) return/)
+  // Paso 5: una respuesta obsoleta sigue sin aplicarse (setPreview/onEvaluacionCompleta quedan
+  // fuera de esta rama), pero evaluando ya no queda pegado en true — se libera antes de salir,
+  // en las dos ramas (éxito y error) que pueden descartar la respuesta.
+  const descartesConLiberacion = componente.match(
+    /if \(!vigente\(\)\) \{\s*setEvaluando\(false\)\s*return\s*\}/g,
+  ) ?? []
+  assert.equal(descartesConLiberacion.length, 2)
+  assert.doesNotMatch(componente, /if \(!vigente\(\)\) return\b/)
   assert.doesNotMatch(componente, /finally \{\s*setEvaluando\(false\)/)
 })
 
@@ -291,8 +298,22 @@ test('C2 wiring: evaluationKeyRef y montadoRef se sincronizan con useLayoutEffec
   ), 'utf8')
   assert.match(componente, /import \{ useLayoutEffect, useRef, useState \} from 'react'/)
   assert.doesNotMatch(componente, /\buseEffect\(/)
-  assert.match(componente, /useLayoutEffect\(\(\) => \(\) => \{ montadoRef\.current = false \}, \[\]\)/)
   assert.match(componente, /useLayoutEffect\(\(\) => \{\s*evaluationKeyRef\.current = evaluationKeyVigente\s*\}\)/)
+})
+
+// Bug real demostrado en ejecución (StrictMode, desarrollo): setup → cleanup → setup de nuevo
+// al montar. Si el setup del useLayoutEffect de montadoRef no repone `current = true`, ese
+// cleanup simulado deja montadoRef.current en false para siempre, aunque el componente sigue
+// montado — toda evaluación económica queda descartada por "no montado" desde el primer render.
+test('C2 wiring: el setup de montadoRef repone current=true (sobrevive al setup/cleanup/setup de StrictMode)', async () => {
+  const componente = await readFile(new URL(
+    '../src/components/documentos/SESInterpretacionEconomica.jsx', import.meta.url,
+  ), 'utf8')
+  assert.match(
+    componente,
+    /useLayoutEffect\(\(\) => \{\s*montadoRef\.current = true\s*return \(\) => \{ montadoRef\.current = false \}\s*\}, \[\]\)/,
+  )
+  assert.doesNotMatch(componente, /useLayoutEffect\(\(\) => \(\) => \{ montadoRef\.current = false \}, \[\]\)/)
 })
 
 test('C2 wiring: RevisionDocumentoComprasPage pasa las dependencias económicas al componente', async () => {

@@ -150,6 +150,94 @@ test('Lincoln convierte exactamente 526, 5072 y 7035 a unidades SES con BONIF ce
   })
 })
 
+test('1+5. columna de descuento identificada sin ambigüedad con celda vacía se evalúa como 0 (ausencia de bonificación) y la expresión completa propone', () => {
+  const resultado = evaluar({
+    linea: crearLinea({ valores: [[1, '100']] }), // BONIF. (orden 2) no observado en esta línea
+    estructura: [
+      columna(1, 'P.UNIT', 'PRECIO_UNITARIO_LISTA'),
+      columna(2, 'BONIF.', 'DESCUENTO_IMPORTE'),
+    ],
+    reglas: { PRECIO_COSTO: reglaPrecio('P.UNIT', '-', 'BONIF.') },
+  })
+  assert.equal(resultado.estado, 'PROPUESTA')
+  assert.equal(resultado.resolucionEconomica.precioCosto.estado, 'PROPUESTA')
+  assert.equal(resultado.resolucionEconomica.precioCosto.motivo, null)
+  assert.equal(resultado.resolucionEconomica.precioCosto.valorUnitarioDocumental, '100.000000')
+})
+
+test('2. columna de Precio de Costo con celda vacía sigue AMBIGUA por VALOR_DOCUMENTAL_NO_DISPONIBLE — el 0 no se generaliza', () => {
+  const resultado = evaluar({
+    linea: crearLinea({ valores: [] }),
+    estructura: [columna(1, 'P.UNIT', 'PRECIO_UNITARIO_LISTA')],
+    reglas: { PRECIO_COSTO: reglaPrecio('P.UNIT') },
+  })
+  assert.equal(resultado.estado, 'AMBIGUA')
+  assert.equal(resultado.resolucionEconomica.precioCosto.motivo, M.VALOR_DOCUMENTAL_NO_DISPONIBLE)
+})
+
+test('3. columna de descuento con valor real conserva ese valor, no se fuerza a 0', () => {
+  const resultado = evaluar({
+    linea: crearLinea({ valores: [[1, '100'], [2, '15']] }),
+    estructura: [
+      columna(1, 'P.UNIT', 'PRECIO_UNITARIO_LISTA'),
+      columna(2, 'BONIF.', 'DESCUENTO_IMPORTE'),
+    ],
+    reglas: { PRECIO_COSTO: reglaPrecio('P.UNIT', '-', 'BONIF.') },
+  })
+  assert.equal(resultado.estado, 'PROPUESTA')
+  assert.equal(resultado.resolucionEconomica.precioCosto.valorUnitarioDocumental, '85.000000')
+})
+
+test('4a. columna de descuento inexistente en la estructura no se convierte a 0 (sigue COLUMNA_NO_ENCONTRADA)', () => {
+  const resultado = evaluar({
+    linea: crearLinea({ valores: [[1, '100']] }),
+    estructura: [columna(1, 'P.UNIT', 'PRECIO_UNITARIO_LISTA')],
+    reglas: { PRECIO_COSTO: reglaPrecio('P.UNIT', '-', 'BONIF.') },
+  })
+  assert.equal(resultado.estado, 'AMBIGUA')
+  assert.equal(resultado.resolucionEconomica.precioCosto.motivo, M.COLUMNA_NO_ENCONTRADA)
+})
+
+test('4b. columna con semántica ambigua (no descuento) y celda vacía no se convierte a 0', () => {
+  const resultado = evaluar({
+    linea: crearLinea({ valores: [[1, '100']] }),
+    estructura: [
+      columna(1, 'P.UNIT', 'PRECIO_UNITARIO_LISTA'),
+      columna(2, 'VALOR'), // semantica null -> clasificacionSemantica AMBIGUA, no es descuento
+    ],
+    reglas: { PRECIO_COSTO: reglaPrecio('P.UNIT', '-', 'VALOR') },
+  })
+  assert.equal(resultado.estado, 'AMBIGUA')
+  assert.equal(resultado.resolucionEconomica.precioCosto.motivo, M.VALOR_DOCUMENTAL_NO_DISPONIBLE)
+})
+
+test('4c. columna de descuento duplicada no se convierte a 0 (sigue COLUMNA_DUPLICADA)', () => {
+  const resultado = evaluar({
+    linea: crearLinea({ valores: [[1, '100']] }),
+    estructura: [
+      columna(1, 'P.UNIT', 'PRECIO_UNITARIO_LISTA'),
+      columna(2, 'BONIF.', 'DESCUENTO_IMPORTE'),
+      columna(3, 'BONIF.', 'DESCUENTO_IMPORTE'),
+    ],
+    reglas: { PRECIO_COSTO: reglaPrecio('P.UNIT', '-', 'BONIF.') },
+  })
+  assert.equal(resultado.estado, 'AMBIGUA')
+  assert.equal(resultado.resolucionEconomica.precioCosto.motivo, M.COLUMNA_DUPLICADA)
+})
+
+test('columna de descuento por porcentaje con celda vacía también se evalúa como 0', () => {
+  const resultado = evaluar({
+    linea: crearLinea({ valores: [[1, '100']] }),
+    estructura: [
+      columna(1, 'P.UNIT', 'PRECIO_UNITARIO_LISTA'),
+      columna(2, 'DESC %', 'DESCUENTO_PORCENTAJE'),
+    ],
+    reglas: { PRECIO_COSTO: reglaPrecio('P.UNIT', '-', 'DESC %') },
+  })
+  assert.equal(resultado.estado, 'PROPUESTA')
+  assert.equal(resultado.resolucionEconomica.precioCosto.valorUnitarioDocumental, '100.000000')
+})
+
 test('expresión de una columna redondea HALF_UP a seis al convertir QD/QS', () => {
   const linea = crearLinea({ cantidad: '1', valores: [[1, '100']] })
   linea.resolucionCantidad.cantidadSesConfirmada = '3.000000'

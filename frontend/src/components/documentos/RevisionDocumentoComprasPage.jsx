@@ -33,6 +33,7 @@ import {
   cambiarProveedorRevision,
   reabrirSeleccionArticulo,
   cambiarResolucionConceptoPieFactura,
+  algunaCargaMaestroPuedeAlterarPackCompra,
   cambiarTipoLocal,
   clasificarErrorConfirmacion,
   compararCodigoProveedor,
@@ -798,6 +799,8 @@ export default function RevisionDocumentoComprasPage() {
     () => estado ? construirDependenciasEconomicasLineas(estado) : [],
     [estado],
   )
+  const cargandoDatosMaestroParaEconomia = estado != null
+    && algunaCargaMaestroPuedeAlterarPackCompra(estado)
   const catalogosTributariosListos = estado != null
     && (estado.datosDraft.schemaVersion !== 'compras_documento_v2'
       || (catalogoTributos.estado === 'CARGADO'
@@ -999,6 +1002,7 @@ export default function RevisionDocumentoComprasPage() {
           proveedorId={estado.proveedor.seleccionado?.id ?? null}
           semanticaCantidad={estado.resolucionCantidadDocumento?.semanticaCantidad ?? null}
           dependenciasLineas={dependenciasEconomicasLineas}
+          cargandoDatosMaestro={cargandoDatosMaestroParaEconomia}
           onEvaluar={(reglasEconomicas) => evaluarEconomiaRevision(
             documentoId,
             estado.proveedor.seleccionado.id,

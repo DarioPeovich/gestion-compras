@@ -841,9 +841,18 @@ test('Interpretación económica usa encabezadoObservado literal y construye Lin
     lineas: [],
   }
   assert.deepEqual(columnasEconomicasRevision(datosEconomicos), [
-    { ordenColumna: 4, encabezado: 'P.Unit' },
-    { ordenColumna: 5, encabezado: 'Bonif.' },
-    { ordenColumna: 6, encabezado: 'Imp.Int.' },
+    {
+      ordenColumna: 4, encabezado: 'P.Unit',
+      semantica: 'PRECIO_UNITARIO_LISTA', clasificacionSemantica: null, fundamento: null,
+    },
+    {
+      ordenColumna: 5, encabezado: 'Bonif.',
+      semantica: 'DESCUENTO_IMPORTE', clasificacionSemantica: null, fundamento: null,
+    },
+    {
+      ordenColumna: 6, encabezado: 'Imp.Int.',
+      semantica: 'TRIBUTO_LINEA', clasificacionSemantica: null, fundamento: null,
+    },
   ])
 
   const borrador = crearBorradorReglasEconomicas({

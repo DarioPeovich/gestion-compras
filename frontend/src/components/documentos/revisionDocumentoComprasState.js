@@ -119,6 +119,31 @@ export const obtenerPackCompraEfectivo = (linea) => {
   return packCompraMaestroValido(linea) ? linea.maestroArticuloProveedor.packCompra : null
 }
 
+// Paso 5: si el operador ya fijó Pack Compra explícitamente (mismo gate que ya usa
+// obtenerPackCompraEfectivo), la carga automática de la ficha proveedor-artículo no puede
+// alterar el Pack Compra operacional de esa línea — no hay nada que esperar. En caso contrario,
+// mientras esa carga no haya terminado (todavía no corresponde al proveedor/artículo vigente, o
+// sigue IDLE/CARGANDO) el Pack Compra efectivo todavía puede cambiar.
+export const cargaMaestroPuedeAlterarPackCompra = (linea, proveedorId) => {
+  if (linea.tipoLinea !== 'ARTICULO' || linea.actualizacionArticuloProveedor?.usarPackCompra === true) {
+    return false
+  }
+  const articuloId = linea.seleccionado?.articuloId
+  if (!proveedorId || !articuloId) return false
+  const maestro = linea.maestroArticuloProveedor
+  const mismaConsulta = maestro?.proveedorId === proveedorId && maestro?.articuloId === articuloId
+  return !mismaConsulta
+    || maestro.estado === MAESTRO_ARTICULO_PROVEEDOR_ESTADOS.IDLE
+    || maestro.estado === MAESTRO_ARTICULO_PROVEEDOR_ESTADOS.CARGANDO
+}
+
+export const algunaCargaMaestroPuedeAlterarPackCompra = (estado) => {
+  const proveedorId = estado.proveedor.seleccionado?.id ?? null
+  return Object.values(estado.lineas).some(
+    (linea) => cargaMaestroPuedeAlterarPackCompra(linea, proveedorId),
+  )
+}
+
 export const entradaEvaluacionCantidad = (linea, estadoLinea, semanticaCantidad) => ({
   cantidadDocumental: linea.extraido.cantidad,
   semanticaCantidad,
@@ -353,6 +378,9 @@ export const columnasEconomicasRevision = (datos) => (
       .map((columna) => ({
         ordenColumna: columna.ordenColumna,
         encabezado: columna.encabezadoObservado,
+        semantica: columna.semantica ?? null,
+        clasificacionSemantica: columna.clasificacionSemantica ?? null,
+        fundamento: columna.fundamento ?? null,
       }))
     : []
 )
@@ -478,6 +506,62 @@ export const crearConfiguracionPrecioFuncional = (regla) => {
     tipoDescuento: '',
     precio: tokens[0]?.tipo === 'COLUMNA' ? precio : vacia.precio,
   }
+}
+
+const CANDIDATAS_SEMANTICA_PRECIO = ['PRECIO_UNITARIO_LISTA', 'PRECIO_UNITARIO_FINAL']
+
+const columnaUnicaPorSemantica = (columnas, semantica) => {
+  const candidatas = columnas.filter((columna) => columna.clasificacionSemantica === 'DIRECTA'
+    && columna.semantica === semantica)
+  return candidatas.length === 1 ? candidatas[0] : null
+}
+
+// Paso 5 (Fase 2): preselecciona Precio de Costo y Bonificación con la metadata OCR V2 ya
+// presente en estructuraColumnasEconomicas (semantica/clasificacionSemantica), pero sólo cuando
+// todavía no hay ninguna decisión que respetar: ni una regla PRECIO_COSTO persistida completa
+// (reglaPersistida), ni un valor ya presente en configuracionPrecio (persistido parcial o ya
+// elegido por el operador). Nunca inventa una fórmula nueva: usa exactamente la misma
+// representación {precio, descuento, tipoDescuento} que ya consume construirReglaPrecioFuncional.
+// Si hay más de una columna candidata compatible, no elige arbitrariamente y deja el campo tal
+// como llegó (comportamiento V1).
+export const preseleccionarConfiguracionPrecioDesdeOcr = ({
+  configuracionPrecio,
+  reglaPersistida,
+  columnas,
+}) => {
+  if (reglaPrecioCompleta(reglaPersistida) || !Array.isArray(columnas)) return configuracionPrecio
+  let resultado = configuracionPrecio
+
+  if (resultado.precio.encabezado === '') {
+    const candidatasPrecio = columnas.filter((columna) => columna.clasificacionSemantica === 'DIRECTA'
+      && CANDIDATAS_SEMANTICA_PRECIO.includes(columna.semantica))
+    if (candidatasPrecio.length === 1) {
+      resultado = {
+        ...resultado,
+        precio: { encabezado: candidatasPrecio[0].encabezado, magnitudValor: 'UNITARIO_DOCUMENTAL' },
+      }
+    }
+  }
+
+  if (resultado.tipoDescuento === TIPOS_DESCUENTO_PRECIO.NO && resultado.descuento.encabezado === '') {
+    const columnaImporte = columnaUnicaPorSemantica(columnas, 'DESCUENTO_IMPORTE')
+    const columnaPorcentaje = columnaUnicaPorSemantica(columnas, 'DESCUENTO_PORCENTAJE')
+    if (columnaImporte && !columnaPorcentaje) {
+      resultado = {
+        ...resultado,
+        tipoDescuento: TIPOS_DESCUENTO_PRECIO.IMPORTE,
+        descuento: { encabezado: columnaImporte.encabezado, magnitudValor: 'UNITARIO_DOCUMENTAL' },
+      }
+    } else if (columnaPorcentaje && !columnaImporte) {
+      resultado = {
+        ...resultado,
+        tipoDescuento: TIPOS_DESCUENTO_PRECIO.PORCENTAJE,
+        descuento: { encabezado: columnaPorcentaje.encabezado, magnitudValor: '' },
+      }
+    }
+  }
+
+  return resultado
 }
 
 export const construirReglaPrecioFuncional = ({ configuracion, reglaOriginal }) => {

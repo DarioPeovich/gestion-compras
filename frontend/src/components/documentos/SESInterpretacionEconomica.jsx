@@ -20,6 +20,7 @@ import {
   importeEconomicoVisible,
   interpretacionEconomicaResuelta,
   mensajeAmbiguedadEconomica,
+  preseleccionarConfiguracionPrecioDesdeOcr,
   TIPOS_DESCUENTO_PRECIO,
 } from './revisionDocumentoComprasState.js'
 
@@ -103,6 +104,7 @@ export default function SESInterpretacionEconomica({
   proveedorId = null,
   semanticaCantidad = null,
   dependenciasLineas = [],
+  cargandoDatosMaestro = false,
   onEvaluar,
   onEvaluacionCompleta,
 }) {
@@ -115,7 +117,11 @@ export default function SESInterpretacionEconomica({
   const [editando, setEditando] = useState(!resueltaInicial)
   const [borrador, setBorrador] = useState(() => crearBorradorReglasEconomicas(reglasEconomicas))
   const [configuracionPrecio, setConfiguracionPrecio] = useState(() => (
-    crearConfiguracionPrecioFuncional(borrador.PRECIO_COSTO)
+    preseleccionarConfiguracionPrecioDesdeOcr({
+      configuracionPrecio: crearConfiguracionPrecioFuncional(borrador.PRECIO_COSTO),
+      reglaPersistida: borrador.PRECIO_COSTO,
+      columnas,
+    })
   ))
   const [preview, setPreview] = useState(propuestasEconomicas)
   const [evaluando, setEvaluando] = useState(false)
@@ -131,7 +137,17 @@ export default function SESInterpretacionEconomica({
   // una respuesta tardía puede leer un valor todavía no actualizado.
   const solicitudEconomicaRef = useRef(0)
   const montadoRef = useRef(true)
-  useLayoutEffect(() => () => { montadoRef.current = false }, [])
+  // El setup debe reponer montadoRef.current = true explícitamente: en desarrollo, StrictMode
+  // ejecuta setup → cleanup → setup de nuevo apenas montado el componente, para simular un
+  // remonte. Si el setup no hiciera nada más que devolver el cleanup, ese cleanup simulado
+  // dejaría montadoRef.current en false para siempre, aunque el componente sigue montado — que
+  // es exactamente lo que demostró el log temporal (montadoRefActual: false con el componente
+  // visible). Al reponerlo en cada setup, sólo el cleanup real (desmontaje verdadero, sin un
+  // setup posterior) lo deja en false.
+  useLayoutEffect(() => {
+    montadoRef.current = true
+    return () => { montadoRef.current = false }
+  }, [])
 
   const evaluationKeyVigente = construirEvaluationKeyEconomica({
     proveedorId,
@@ -193,7 +209,13 @@ export default function SESInterpretacionEconomica({
     setEvaluando(true)
     try {
       const propuestas = await onEvaluar(reglas)
-      if (!vigente()) return
+      // Una respuesta obsoleta nunca se aplica (protección de concurrencia intacta), pero esta
+      // ejecución de evaluar() ya terminó de todos modos: evaluando debe liberarse igual, o el
+      // botón queda deshabilitado para siempre esperando una respuesta que ya no se va a usar.
+      if (!vigente()) {
+        setEvaluando(false)
+        return
+      }
       setPreview(propuestas)
       onEvaluacionCompleta?.({
         reglasEconomicasTransitorias: reglas,
@@ -201,7 +223,10 @@ export default function SESInterpretacionEconomica({
       })
       setEvaluando(false)
     } catch (errorEvaluacion) {
-      if (!vigente()) return
+      if (!vigente()) {
+        setEvaluando(false)
+        return
+      }
       setError(errorEvaluacion.message || 'No se pudo evaluar la interpretación económica.')
       setEvaluando(false)
     }
@@ -355,8 +380,10 @@ export default function SESInterpretacionEconomica({
           )}
 
           <div className="flex flex-wrap items-center gap-3">
-            <SESButton disabled={evaluando} onClick={() => void evaluar()}>
-              {evaluando ? 'Evaluando interpretación…' : 'Evaluar interpretación'}
+            <SESButton disabled={evaluando || cargandoDatosMaestro} onClick={() => void evaluar()}>
+              {cargandoDatosMaestro
+                ? 'Cargando datos de artículos…'
+                : evaluando ? 'Evaluando interpretación…' : 'Evaluar interpretación'}
             </SESButton>
             {error && <p className="text-sm text-red-700">{error}</p>}
           </div>
