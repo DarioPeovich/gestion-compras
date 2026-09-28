@@ -1,7 +1,7 @@
 # ROADMAP
 
 Última actualización:
-2026-09-15
+2026-09-27
 
 Versión del producto:
 Compras v1.1.0
@@ -138,7 +138,7 @@ Versión del módulo: Compras v1.1.0
 
 ✔ E2E final de Trafigura cerrado con Total SES `90205407.16`, Total Final Documental `90205407.17` y diferencia `0.01` preservada sin deformar líneas
 
-**Próximo bloque inmediato:** refactor UI/UX de Review. OCR/Review continúa operativo y validado, pero no se declara agotado mientras permanezcan estas mejoras de experiencia.
+**Próximo bloque inmediato:** refactor Review → Wizard V2, en curso. Paso 1 (Encabezado) y Paso 2 (Interpretación de columnas del detalle) ya están cerrados y validados manualmente. Próximo microbloque: Paso 3.1 (sincronización/matching de artículos del proveedor con artículos SES), con diseño UX ya validado en Excalidraw — no debe rediseñarse desde cero al retomarlo. OCR/Review continúa operativo y validado, pero no se declara agotado mientras permanezcan estas mejoras de experiencia.
 
 Pendientes del próximo bloque y posteriores:
 

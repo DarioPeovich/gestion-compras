@@ -2,6 +2,15 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Wizard V2 — Review OCR: Paso 1 y Paso 2 cerrados — 27/09/2026
+
+- Se inició la migración de Review OCR hacia un Wizard de pasos, cada uno respondiendo una única pregunta funcional, en reemplazo progresivo de la pantalla única de Review V1.
+- Paso 1 — Encabezado: cerrado y validado manualmente. Permite revisar/corregir proveedor, tipo de documento, fecha, punto de venta/número, vencimiento, período fiscal y moneda, junto con el control de duplicado asociado.
+- Paso 2 — Interpretación de columnas del detalle: cerrado y validado manualmente. Responde qué es cada columna física impresa (no todavía cómo se usa su valor), mediante el nuevo contrato OCR `estructuraColumnasDetalle` (una entrada por columna realmente presente, con `ordenColumna`, `encabezadoObservado` y `semantica`, entre 13 semánticas admitidas).
+- El operador acepta o corrige cada interpretación (Aceptar/Cambiar) antes de poder avanzar; un documento histórico sin `estructuraColumnasDetalle` sigue siendo compatible sin bloquear el avance.
+- Las aceptaciones/correcciones del Paso 2 son, por ahora, estado local de la pantalla: sobreviven la navegación entre pasos de la misma revisión, pero no hay persistencia backend ni aprendizaje reutilizable para futuras facturas todavía.
+- Próximo bloque: Paso 3.1 (sincronización/matching de artículos del proveedor con artículos SES), con UX ya diseñada y validada en Excalidraw.
+
 ## Review OCR — flujo semántico, rematch exacto y artículo nuevo sin sincronizar — 21/09/2026
 
 - Fase 2 (Paso 4): `SESInterpretacionEconomica` quedó reubicada en el orden visual definitivo — Identificación → Interpretación → Interpretación económica → Artículos y conceptos → Resumen del documento → Interpretación del pie de factura. Validado manualmente sobre la factura Lincoln.

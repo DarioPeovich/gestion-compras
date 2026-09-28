@@ -5,19 +5,25 @@ import {
 
 export const COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION = 'compras_documento_v2'
 
+const SEMANTICAS_ECONOMICAS = [
+  'PRECIO_UNITARIO_LISTA',
+  'DESCUENTO_PORCENTAJE',
+  'DESCUENTO_IMPORTE',
+  'PRECIO_UNITARIO_FINAL',
+  'NETO_LINEA',
+  'IMPORTE_TOTAL_LINEA',
+  'IVA_ALICUOTA',
+  'IVA_IMPORTE',
+  'TRIBUTO_LINEA',
+]
+
 export const COMPRAS_DOCUMENTO_V2_ENUMS = Object.freeze({
-  semanticasEconomicas: [
-    'PRECIO_UNITARIO_LISTA',
-    'DESCUENTO_PORCENTAJE',
-    'DESCUENTO_IMPORTE',
-    'PRECIO_UNITARIO_FINAL',
-    'NETO_LINEA',
-    'IMPORTE_TOTAL_LINEA',
-    'IVA_ALICUOTA',
-    'IVA_IMPORTE',
-    'TRIBUTO_LINEA',
-  ],
+  semanticasEconomicas: SEMANTICAS_ECONOMICAS,
   clasificacionesSemanticas: ['DIRECTA', 'INFERIDA_DOCUMENTO', 'AMBIGUA'],
+  // Concepto de columna para estructuraColumnasDetalle (TODAS las columnas del detalle, no sólo
+  // las económicas): reutiliza exactamente las semánticas económicas existentes y agrega las
+  // no económicas mínimas pedidas. No introduce una taxonomía nueva ni reemplaza la existente.
+  semanticasColumnaDetalle: ['CODIGO', 'CANTIDAD', 'DESCRIPCION', 'UNIDAD', ...SEMANTICAS_ECONOMICAS],
 })
 
 const nullableString = { type: ['string', 'null'] }
@@ -31,6 +37,7 @@ export const comprasDocumentoV2Schema = structuredClone(comprasDocumentoV1Schema
 comprasDocumentoV2Schema.required.splice(
   comprasDocumentoV2Schema.required.indexOf('lineas'),
   0,
+  'estructuraColumnasDetalle',
   'estructuraColumnasEconomicas',
 )
 comprasDocumentoV2Schema.properties.schemaVersion = {
@@ -40,6 +47,10 @@ comprasDocumentoV2Schema.properties.schemaVersion = {
 comprasDocumentoV2Schema.properties.estructuraColumnasEconomicas = {
   type: 'array',
   items: { $ref: '#/$defs/columnaEconomica' },
+}
+comprasDocumentoV2Schema.properties.estructuraColumnasDetalle = {
+  type: 'array',
+  items: { $ref: '#/$defs/columnaDetalle' },
 }
 
 comprasDocumentoV2Schema.$defs.columnaEconomica = {
@@ -66,6 +77,23 @@ comprasDocumentoV2Schema.$defs.columnaEconomica = {
       enum: COMPRAS_DOCUMENTO_V2_ENUMS.clasificacionesSemanticas,
     },
     fundamento: nullableString,
+  },
+}
+
+// Representación mínima de TODAS las columnas del detalle (económicas y no económicas), para
+// que Paso 2 del Wizard pueda identificar qué es cada columna impresa sin depender todavía de
+// clasificacionSemantica/fundamento (esa profundidad sigue siendo exclusiva de columnaEconomica).
+comprasDocumentoV2Schema.$defs.columnaDetalle = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['ordenColumna', 'encabezadoObservado', 'semantica'],
+  properties: {
+    ordenColumna: { type: 'integer', minimum: 1 },
+    encabezadoObservado: nullableString,
+    semantica: {
+      type: ['string', 'null'],
+      enum: [...COMPRAS_DOCUMENTO_V2_ENUMS.semanticasColumnaDetalle, null],
+    },
   },
 }
 

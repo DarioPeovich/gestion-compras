@@ -53,10 +53,21 @@ const columnasBase = () => [
   },
 ]
 
+const columnasDetalleBase = () => [
+  { ordenColumna: 1, encabezadoObservado: 'CÓDIGO', semantica: 'CODIGO' },
+  { ordenColumna: 2, encabezadoObservado: 'CANTIDAD', semantica: 'CANTIDAD' },
+  { ordenColumna: 3, encabezadoObservado: 'DESCRIPCIÓN', semantica: 'DESCRIPCION' },
+  { ordenColumna: 4, encabezadoObservado: 'P.UNIT', semantica: 'PRECIO_UNITARIO_LISTA' },
+  { ordenColumna: 5, encabezadoObservado: 'BONIF.', semantica: 'DESCUENTO_IMPORTE' },
+  { ordenColumna: 6, encabezadoObservado: 'IVA %', semantica: 'IVA_ALICUOTA' },
+  { ordenColumna: 7, encabezadoObservado: 'PRECIO', semantica: 'IMPORTE_TOTAL_LINEA' },
+]
+
 const crearV2 = () => {
   const datos = structuredClone(fixtureV1)
   datos.schemaVersion = COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION
   datos.estructuraColumnasEconomicas = columnasBase()
+  datos.estructuraColumnasDetalle = columnasDetalleBase()
   datos.advertencias.push({
     codigo: 'SEMANTICA_ECONOMICA_AMBIGUA',
     campo: 'estructuraColumnasEconomicas',
@@ -838,6 +849,15 @@ test('fixture técnico tipo Lincoln preserva evidencia económica sin reglas de 
     { ordenColumna: 6, encabezadoGrupoObservado: null, encabezadoObservado: 'IMP INT', semantica: 'TRIBUTO_LINEA', clasificacionSemantica: 'INFERIDA_DOCUMENTO', fundamento: 'La columna concilia con el total tributario observado.' },
     { ordenColumna: 7, encabezadoGrupoObservado: null, encabezadoObservado: 'PRECIO', semantica: 'IMPORTE_TOTAL_LINEA', clasificacionSemantica: 'INFERIDA_DOCUMENTO', fundamento: 'La columna concilia con el total documental.' },
   ]
+  datos.estructuraColumnasDetalle = [
+    { ordenColumna: 1, encabezadoObservado: 'CÓDIGO', semantica: 'CODIGO' },
+    { ordenColumna: 2, encabezadoObservado: 'CANTIDAD', semantica: 'CANTIDAD' },
+    { ordenColumna: 3, encabezadoObservado: 'DESCRIPCIÓN', semantica: 'DESCRIPCION' },
+    { ordenColumna: 4, encabezadoObservado: 'P.UNIT', semantica: 'PRECIO_UNITARIO_LISTA' },
+    { ordenColumna: 5, encabezadoObservado: 'BONIF.', semantica: 'DESCUENTO_IMPORTE' },
+    { ordenColumna: 6, encabezadoObservado: 'IMP INT', semantica: 'TRIBUTO_LINEA' },
+    { ordenColumna: 7, encabezadoObservado: 'PRECIO', semantica: 'IMPORTE_TOTAL_LINEA' },
+  ]
   const ejemplos = [
     ['1.000', '13307.10', '1996.07', '946.83', '14972.51'],
     ['1.000', '12407.21', null, '426.32', '15811.26'],
@@ -869,4 +889,85 @@ test('fixture técnico tipo Lincoln preserva evidencia económica sin reglas de 
   })
   assert.equal(validarComprasDocumentoV2(datos), datos)
   assert.equal(datos.lineas[2].extraido.cantidad, '0.006')
+
+  assert.equal(datos.estructuraColumnasDetalle.length, 7)
+  assert.deepEqual(
+    datos.estructuraColumnasDetalle.map((columna) => columna.ordenColumna),
+    [1, 2, 3, 4, 5, 6, 7],
+  )
+  const porOrden = new Map(datos.estructuraColumnasDetalle.map((columna) => [columna.ordenColumna, columna]))
+  assert.deepEqual(porOrden.get(1), { ordenColumna: 1, encabezadoObservado: 'CÓDIGO', semantica: 'CODIGO' })
+  assert.deepEqual(porOrden.get(2), { ordenColumna: 2, encabezadoObservado: 'CANTIDAD', semantica: 'CANTIDAD' })
+  assert.deepEqual(porOrden.get(3), { ordenColumna: 3, encabezadoObservado: 'DESCRIPCIÓN', semantica: 'DESCRIPCION' })
+  assert.equal(porOrden.get(4).semantica, 'PRECIO_UNITARIO_LISTA')
+  assert.equal(porOrden.get(5).semantica, 'DESCUENTO_IMPORTE')
+  assert.equal(porOrden.get(6).semantica, 'TRIBUTO_LINEA')
+  assert.equal(porOrden.get(7).semantica, 'IMPORTE_TOTAL_LINEA')
+})
+
+test('estructuraColumnasDetalle', async (t) => {
+  const ajv = new Ajv2020({ allErrors: true, strict: true })
+  const validarSchema = ajv.compile(comprasDocumentoV2Schema)
+
+  await t.test('acepta la estructura completa CÓDIGO/CANTIDAD/DESCRIPCIÓN/P.UNIT./BONIF./IMP INT/PRECIO', () => {
+    const datos = crearV2()
+    datos.estructuraColumnasDetalle = [
+      { ordenColumna: 1, encabezadoObservado: 'CÓDIGO', semantica: 'CODIGO' },
+      { ordenColumna: 2, encabezadoObservado: 'CANTIDAD', semantica: 'CANTIDAD' },
+      { ordenColumna: 3, encabezadoObservado: 'DESCRIPCIÓN', semantica: 'DESCRIPCION' },
+      { ordenColumna: 4, encabezadoObservado: 'P.UNIT', semantica: 'PRECIO_UNITARIO_LISTA' },
+      { ordenColumna: 5, encabezadoObservado: 'BONIF.', semantica: 'DESCUENTO_IMPORTE' },
+      { ordenColumna: 6, encabezadoObservado: 'IMP INT', semantica: 'TRIBUTO_LINEA' },
+      { ordenColumna: 7, encabezadoObservado: 'PRECIO', semantica: 'IMPORTE_TOTAL_LINEA' },
+    ]
+    assert.equal(validarComprasDocumentoV2(datos), datos)
+  })
+
+  await t.test('conserva encabezado y semántica de CODIGO/CANTIDAD/DESCRIPCION, y admite UNIDAD', () => {
+    const datos = crearV2()
+    datos.estructuraColumnasDetalle.push({ ordenColumna: 8, encabezadoObservado: 'UN.', semantica: 'UNIDAD' })
+    const validado = validarComprasDocumentoV2(datos)
+    assert.equal(validado.estructuraColumnasDetalle[0].encabezadoObservado, 'CÓDIGO')
+    assert.equal(validado.estructuraColumnasDetalle[0].semantica, 'CODIGO')
+    assert.equal(validado.estructuraColumnasDetalle[1].encabezadoObservado, 'CANTIDAD')
+    assert.equal(validado.estructuraColumnasDetalle[1].semantica, 'CANTIDAD')
+    assert.equal(validado.estructuraColumnasDetalle[2].encabezadoObservado, 'DESCRIPCIÓN')
+    assert.equal(validado.estructuraColumnasDetalle[2].semantica, 'DESCRIPCION')
+    assert.equal(validado.estructuraColumnasDetalle[7].semantica, 'UNIDAD')
+  })
+
+  await t.test('admite semántica null para una columna no identificada con seguridad', () => {
+    const datos = crearV2()
+    datos.estructuraColumnasDetalle.push({ ordenColumna: 8, encabezadoObservado: 'OBS.', semantica: null })
+    assert.equal(validarComprasDocumentoV2(datos), datos)
+  })
+
+  await t.test('rechaza semántica fuera de enum y additionalProperties', () => {
+    const conSemanticaInvalida = crearV2()
+    conSemanticaInvalida.estructuraColumnasDetalle[0].semantica = 'PACK'
+    assert.equal(validarSchema(conSemanticaInvalida), false)
+
+    const conPropiedadExtra = crearV2()
+    conPropiedadExtra.estructuraColumnasDetalle[0].clasificacionSemantica = 'DIRECTA'
+    assert.equal(validarSchema(conPropiedadExtra), false)
+  })
+
+  await t.test('las columnas económicas y su flujo siguen funcionando exactamente como antes', () => {
+    const datos = crearV2()
+    assert.equal(validarComprasDocumentoV2(datos), datos)
+    assert.equal(datos.estructuraColumnasEconomicas.length, 4)
+    assert.equal(datos.estructuraColumnasEconomicas[0].semantica, 'PRECIO_UNITARIO_LISTA')
+    // estructuraColumnasDetalle es independiente: mutarla no afecta la validación económica.
+    debeFallarV2((invalido) => { invalido.estructuraColumnasEconomicas[1].ordenColumna = 4 })
+  })
+
+  await t.test('un documento v2 histórico sin estructuraColumnasDetalle sigue siendo válido', () => {
+    const datos = crearV2()
+    delete datos.estructuraColumnasDetalle
+    // El schema crudo (el mismo que usa Structured Outputs) sí la exige: la compatibilidad no
+    // viene de aflojar el contrato, sino del validador que la documentación describe abajo.
+    assert.equal(validarSchema(datos), false)
+    assert.equal(validarComprasDocumentoV2(datos), datos)
+    assert.equal('estructuraColumnasDetalle' in datos, false)
+  })
 })

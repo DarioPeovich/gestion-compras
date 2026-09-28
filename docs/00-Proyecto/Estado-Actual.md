@@ -2,7 +2,7 @@
 
 Versión vigente: **Compras v1.1.0**
 
-Última actualización: **15/09/2026**
+Última actualización: **27/09/2026**
 
 ## Punto de corte y etapa vigente
 
@@ -345,6 +345,17 @@ OpenAI se consume exclusivamente desde backend. La API key se obtiene de `OPENAI
 La bandeja permite subir PDF, JPG, JPEG o PNG; las imágenes se normalizan al PDF documental final antes de ejecutar o reintentar la extracción, revisar y continuar al ingreso. El OCR conserva literalmente tributos observados mediante `tributosGlobalesExtraidos`/`tributosExtraidos`, `codigoObservado`, `descripcionObservada` e `importe`; una sigla impresa como ITC no se reinterpreta durante la extracción. Review exige una única resolución confirmada de `TOTAL_COMPROBANTE`, permite clasificar evidencia conocida como `INFORMACION_ADICIONAL` no registrable y no bloquea el avance por filas positivas no-total que permanezcan sin resolver. Esas filas no se transportan como componentes fiscales; `NuevoComprobante` realiza el cierre fiscal final asistido.
 
 Review interpreta el documento y formula decisiones de negocio; `NuevoComprobante` valida y registra. El retorno `Review → NuevoComprobante → Volver a revisión → Guardar → Continuar al ingreso` vuelve a cargar la revisión persistida y conserva resoluciones no dependientes de la corrección. La precarga protege IVA y tributos fiscales documentales contra efectos automáticos posteriores.
+
+### Wizard V2 — Review OCR (en migración)
+
+Review OCR está migrando progresivamente de una única pantalla a un Wizard de pasos, cada uno respondiendo una única pregunta funcional.
+
+- **Paso 1 — Encabezado:** cerrado y validado manualmente.
+- **Paso 2 — Interpretación de columnas del detalle:** cerrado y validado manualmente. Incorpora el contrato `estructuraColumnasDetalle`.
+- Las decisiones del Paso 2 (Aceptar/Cambiar) todavía viven sólo en estado local de la pantalla; la persistencia y el aprendizaje reutilizable para futuras facturas quedan pendientes de diseño.
+- Próximo bloque: Paso 3.1 (sincronización/matching de artículos del proveedor con artículos SES), con diseño UX ya validado en Excalidraw.
+
+El detalle funcional completo está en [Especificación funcional de Compras](../01-Backend/04-Compras-Especificacion-Funcional.md).
 
 ### Matching vigente
 

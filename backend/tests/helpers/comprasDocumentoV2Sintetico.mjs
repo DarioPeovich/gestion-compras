@@ -29,6 +29,9 @@ export const crearDocumentoV2DesdeFixture = async (
     clasificacionSemantica: 'DIRECTA',
     fundamento: null,
   }]
+  datos.estructuraColumnasDetalle = [
+    { ordenColumna: 4, encabezadoObservado: 'PRECIO UNITARIO', semantica: 'PRECIO_UNITARIO_LISTA' },
+  ]
   datos.lineas = datos.lineas.map((linea) => resolucionesIniciales({
     ...linea,
     extraido: {
@@ -51,6 +54,15 @@ export const crearLincolnV2Sintetico = async () => {
     { ordenColumna: 5, encabezadoGrupoObservado: null, encabezadoObservado: 'BONIF.', semantica: 'DESCUENTO_IMPORTE', clasificacionSemantica: 'DIRECTA', fundamento: null },
     { ordenColumna: 6, encabezadoGrupoObservado: null, encabezadoObservado: 'IMP INT', semantica: 'TRIBUTO_LINEA', clasificacionSemantica: 'INFERIDA_DOCUMENTO', fundamento: 'La columna concilia con el total tributario observado.' },
     { ordenColumna: 7, encabezadoGrupoObservado: null, encabezadoObservado: 'PRECIO', semantica: 'IMPORTE_TOTAL_LINEA', clasificacionSemantica: 'INFERIDA_DOCUMENTO', fundamento: 'La columna concilia con el total documental.' },
+  ]
+  datos.estructuraColumnasDetalle = [
+    { ordenColumna: 1, encabezadoObservado: 'CÓDIGO', semantica: 'CODIGO' },
+    { ordenColumna: 2, encabezadoObservado: 'CANTIDAD', semantica: 'CANTIDAD' },
+    { ordenColumna: 3, encabezadoObservado: 'DESCRIPCIÓN', semantica: 'DESCRIPCION' },
+    { ordenColumna: 4, encabezadoObservado: 'P.UNIT', semantica: 'PRECIO_UNITARIO_LISTA' },
+    { ordenColumna: 5, encabezadoObservado: 'BONIF.', semantica: 'DESCUENTO_IMPORTE' },
+    { ordenColumna: 6, encabezadoObservado: 'IMP INT', semantica: 'TRIBUTO_LINEA' },
+    { ordenColumna: 7, encabezadoObservado: 'PRECIO', semantica: 'IMPORTE_TOTAL_LINEA' },
   ]
   const ejemplos = [
     ['1.000', '13307.10', '1996.07', '946.83', '14972.51'],
@@ -94,6 +106,9 @@ export const crearAmbiguoV2Sintetico = async () => {
     clasificacionSemantica: 'AMBIGUA',
     fundamento: 'No es posible determinar con seguridad el significado económico de la columna.',
   }]
+  datos.estructuraColumnasDetalle = [
+    { ordenColumna: 4, encabezadoObservado: 'VALOR', semantica: null },
+  ]
   datos.advertencias.push({
     codigo: 'SEMANTICA_ECONOMICA_AMBIGUA',
     campo: 'estructuraColumnasEconomicas[0]',

@@ -229,6 +229,38 @@ Ejecutar las verificaciones solicitadas y las técnicamente proporcionales al ri
 
 Actualizar las fuentes oficiales sólo cuando esté autorizado y registrar el estado real, distinguiendo implementación, validación y trabajo pendiente.
 
+### Roles en el ciclo (Dario + ChatGPT ↔ Claude/Codex)
+
+La secuencia anterior se ejecuta dentro de una división de roles estable:
+
+**Dario + ChatGPT** analizan, diseñan funcionalmente, deciden UX y reglas de negocio, descomponen el trabajo en microobjetivos, y prueban/depuran el resultado real.
+
+**Claude/Codex** (la IA ejecutora) inspecciona técnicamente cuando la tarea lo requiere, implementa exactamente el microobjetivo acordado, adapta o ejecuta las pruebas correspondientes, y reporta los resultados con honestidad.
+
+La IA ejecutora no decide cómo debe funcionar una versión nueva (por ejemplo V2) sólo porque la anterior (V1) funcione de una manera determinada: puede inspeccionar V1 para entenderla, pero el diseño de V2 pertenece a Dario + ChatGPT.
+
+### Ciclo preferido a nivel de bloque de trabajo
+
+```text
+Microobjetivo
+    ↓
+Implementación
+    ↓
+Prueba real
+    ↓
+Corrección (si corresponde)
+    ↓
+Cierre funcional
+    ↓
+Documentación
+    ↓
+Punto seguro / commit
+    ↓
+Siguiente microobjetivo
+```
+
+Es la misma metodología de las secciones anteriores, aplicada de forma iterativa: cada "implementación → validación → documentación" de un microobjetivo se cierra con un punto seguro antes de abrir el siguiente, en vez de acumular varios microobjetivos sin cerrar.
+
 ## 10. Reglas para redactar prompts de Codex
 
 Un prompt de implementación debe incluir, como mínimo:
@@ -282,6 +314,17 @@ Al comenzar una conversación nueva sobre SES Compras, el asistente debe:
 
 El asistente no debe depender de la memoria de conversaciones anteriores. La continuidad debe reconstruirse desde el repositorio y su documentación oficial.
 
+### Cierre de una conversación y paso a una conversación nueva
+
+No es necesario esperar a que una conversación se vuelva enorme o pierda contexto útil. Conviene aprovechar los cierres naturales de un bloque de trabajo para empezar un chat nuevo. Antes de cambiar de chat:
+
+1. cerrar con una prueba real (no sólo tests automatizados);
+2. actualizar la documentación correspondiente;
+3. dejar explícito cuál es el próximo microobjetivo;
+4. crear el punto seguro/commit correspondiente, cuando el alcance lo autorice.
+
+La conversación nueva debe poder reconstruir el estado del proyecto leyendo la documentación vigente (ver el orden de lectura de la sección 2), sin depender de recordar conversaciones anteriores extensas.
+
 ## 12. Principios generales
 
 1. **Comprender antes de modificar.** Toda acción debe partir de evidencia del repositorio.
@@ -295,5 +338,8 @@ El asistente no debe depender de la memoria de conversaciones anteriores. La con
 9. **Proteger el trabajo existente.** Los cambios previos del usuario o de otras tareas no deben alterarse ni presentarse como propios.
 10. **No realizar acciones irreversibles sin autorización.** Commits, cambios de contratos, migraciones, despliegues y operaciones externas requieren alcance explícito.
 11. **Las decisiones arquitectónicas implementadas, probadas y documentadas forman parte del proyecto.** Una decisión validada deja de considerarse una alternativa abierta. El asistente no debe volver a proponer soluciones descartadas, salvo que exista una nueva necesidad funcional o una instrucción explícita para revisar la decisión.
+12. **Preferir microobjetivos acotados a megaprompts extensos.** No alejarse demasiado del último estado conocido que funciona.
+13. **Un diseño Excalidraw validado es la especificación UX del bloque.** No debe reinterpretarse silenciosamente desde el código existente. El flujo de validación UX es: Dario dibuja → ChatGPT explicita qué entendió → Dario confirma o corrige → el ejecutor implementa.
+14. **Ante un bug, evidencia de ejecución real antes que teoría.** Priorizar pantalla, F12, Network, Console y logs de backend para reducir el problema, antes de abrir una auditoría de código amplia.
 
 El cumplimiento de estos principios es obligatorio para cualquier asistente de IA que participe en SES Compras.

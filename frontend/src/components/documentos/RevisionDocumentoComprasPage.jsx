@@ -8,6 +8,7 @@ import SESConfirmDialog from '../ui/feedback/SESConfirmDialog.jsx'
 import useSESToast from '../ui/feedback/useSESToast.js'
 import SESSection from '../ui/layout/SESSection.jsx'
 import PdfPreviewDialog from './PdfPreviewDialog.jsx'
+import SESColumnasDetalleRevision from './SESColumnasDetalleRevision.jsx'
 import SESIdentificacionDocumento from './SESIdentificacionDocumento.jsx'
 import SESInterpretacionDocumento from './SESInterpretacionDocumento.jsx'
 import SESInterpretacionEconomica from './SESInterpretacionEconomica.jsx'
@@ -60,6 +61,12 @@ import {
   iniciarCambioProveedorLocal,
   liberarConfirmacion,
   MAESTRO_ARTICULO_PROVEEDOR_ESTADOS,
+  avanzarPasoWizard,
+  columnasDetallePuedenAvanzar,
+  encabezadoRevisionPuedeAvanzar,
+  PASOS_WIZARD_REVISION,
+  pasoWizardInicial,
+  retrocederPasoWizard,
   reglasEconomicasBaseRevision,
   resolverEstadoDuplicado,
   reservarConfirmacion,
@@ -163,6 +170,13 @@ export default function RevisionDocumentoComprasPage() {
   const [datosAbiertos, setDatosAbiertos] = useState(false)
   const [edicionCantidadAbierta, setEdicionCantidadAbierta] = useState(false)
   const [resumenAbierto, setResumenAbierto] = useState(false)
+  // Esqueleto transitorio del Wizard: no afecta ni reinicializa `estado` (el dominio funcional
+  // del Review sigue viviendo en su propio useState, ajeno a este paso de navegación).
+  const [pasoWizard, setPasoWizard] = useState(pasoWizardInicial())
+  // Correcciones locales del Paso 2 (Detalle del comprobante): overrides por ordenColumna, ajeno
+  // a estado.datosDraft — nunca muta estructuraColumnasDetalle, sólo la sobrescribe visualmente.
+  // No persiste ni sobrevive F5; sólo necesita sobrevivir navegación dentro de esta instancia.
+  const [columnasDetalleOverrides, setColumnasDetalleOverrides] = useState({})
   const [cancelacionAbierta, setCancelacionAbierta] = useState(false)
   const [pdfAbierto, setPdfAbierto] = useState(false)
   const [blobUrl, setBlobUrl] = useState(null)
@@ -935,53 +949,127 @@ export default function RevisionDocumentoComprasPage() {
   ].filter(Boolean).join(' ')
   const encabezado = estado.datosDraft.encabezado
   const advertenciasProveedor = advertenciasProveedorExtraido(estado.datosDraft)
+  const encabezadoPuedeAvanzar = encabezadoRevisionPuedeAvanzar({
+    tipo: estado.tipo, proveedor: estado.proveedor, duplicado,
+  })
+  const columnasDetallePuedenAvanzarValor = columnasDetallePuedenAvanzar(
+    estado.datosDraft, columnasDetalleOverrides,
+  )
+  const cambiarSemanticaColumnaDetalle = (ordenColumna, semantica) => setColumnasDetalleOverrides(
+    (actual) => ({ ...actual, [ordenColumna]: { semantica } }),
+  )
+
+  // Reutilizados sin cambios tanto en el Paso 1 (Encabezado) como, temporalmente, dentro del
+  // Review V1 completo — mismo componente, mismas props, una sola vez cada uno.
+  const seccionEncabezadoSuperior = (
+    <SESSection
+      variant="premium"
+      icon={FileSearch}
+      title="Revisar documento"
+      subtitle={documento.nombreOriginal || 'Documento de compras'}
+      actions={(
+        <div className="flex items-center gap-2">
+          <SESBadge variant="warning">En revisión</SESBadge>
+          <SESButton size="sm" variant="secondary" onClick={abrirPdf}>
+            <FileText className="h-4 w-4" /> Ver PDF
+          </SESButton>
+        </div>
+      )}
+    >
+      <div className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+        <p><span className="text-slate-500">Tipo:</span> <strong>{tipoExtraido || 'No identificado'}</strong></p>
+        <p><span className="text-slate-500">Fecha:</span> <strong>{valorVisible(encabezado.fechaEmision)}</strong></p>
+        <p><span className="text-slate-500">PV / Número:</span> <strong>{valorVisible(encabezado.puntoVenta)} / {valorVisible(encabezado.numero)}</strong></p>
+        <p><span className="text-slate-500">Moneda:</span> <strong>{valorVisible(encabezado.moneda)}</strong></p>
+      </div>
+    </SESSection>
+  )
+
+  // Paso 1 del Wizard permite corregir Identificación aun con revisionPersistida=true; el
+  // Review V1 transitorio conserva el bloqueo histórico. Mismos props/handlers en ambos casos:
+  // sólo cambia permitirEdicionPersistida.
+  const renderIdentificacion = (permitirEdicionPersistida) => (
+    <SESIdentificacionDocumento
+      revisionPersistida={revisionPersistida}
+      permitirEdicionPersistida={permitirEdicionPersistida}
+      tipo={estado.tipo}
+      tipoExtraido={tipoExtraido}
+      proveedor={estado.proveedor}
+      proveedorSeleccionado={proveedorSeleccionado}
+      proveedorExtraido={estado.datosDraft.proveedorExtraido}
+      advertenciasProveedor={advertenciasProveedor}
+      avisoProveedor={avisoProveedor}
+      selectorProveedorAbierto={selectorProveedorAbierto}
+      encabezado={encabezado}
+      datosAbiertos={datosAbiertos}
+      duplicado={duplicado}
+      onConfirmarTipo={confirmarTipo}
+      onCambiarTipo={cambiarTipo}
+      onConfirmarProveedor={confirmarProveedor}
+      onCambiarProveedor={abrirCambioProveedor}
+      onSeleccionarProveedor={cambiarProveedor}
+      onAlternarDatosAbiertos={alternarDatosAbiertos}
+      onActualizarCampoEncabezado={actualizarEncabezado}
+      onReintentarDuplicado={reintentarDuplicado}
+    />
+  )
 
   return (
     <div className="space-y-4">
-      <SESSection
-        variant="premium"
-        icon={FileSearch}
-        title="Revisar documento"
-        subtitle={documento.nombreOriginal || 'Documento de compras'}
-        actions={(
-          <div className="flex items-center gap-2">
-            <SESBadge variant="warning">En revisión</SESBadge>
-            <SESButton size="sm" variant="secondary" onClick={abrirPdf}>
-              <FileText className="h-4 w-4" /> Ver PDF
-            </SESButton>
-          </div>
-        )}
-      >
-        <div className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
-          <p><span className="text-slate-500">Tipo:</span> <strong>{tipoExtraido || 'No identificado'}</strong></p>
-          <p><span className="text-slate-500">Fecha:</span> <strong>{valorVisible(encabezado.fechaEmision)}</strong></p>
-          <p><span className="text-slate-500">PV / Número:</span> <strong>{valorVisible(encabezado.puntoVenta)} / {valorVisible(encabezado.numero)}</strong></p>
-          <p><span className="text-slate-500">Moneda:</span> <strong>{valorVisible(encabezado.moneda)}</strong></p>
+      {/* Navegación del Wizard (Review OCR V2). */}
+      <div className="flex items-center justify-between rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-500">
+        <span>
+          Wizard — paso {pasoWizard + 1} de {PASOS_WIZARD_REVISION.length}
+        </span>
+        <div className="flex gap-2">
+          <SESButton
+            size="sm"
+            variant="secondary"
+            disabled={pasoWizard === 0}
+            onClick={() => setPasoWizard((actual) => retrocederPasoWizard(actual))}
+          >
+            Anterior
+          </SESButton>
+          <SESButton
+            size="sm"
+            variant="secondary"
+            disabled={
+              pasoWizard === PASOS_WIZARD_REVISION.length - 1
+              || (pasoWizard === 0 && !encabezadoPuedeAvanzar)
+              || (pasoWizard === 1 && !columnasDetallePuedenAvanzarValor)
+            }
+            onClick={() => setPasoWizard(
+              (actual) => avanzarPasoWizard(actual, PASOS_WIZARD_REVISION.length),
+            )}
+          >
+            Siguiente
+          </SESButton>
         </div>
-      </SESSection>
+      </div>
 
-      <SESIdentificacionDocumento
-        revisionPersistida={revisionPersistida}
-        tipo={estado.tipo}
-        tipoExtraido={tipoExtraido}
-        proveedor={estado.proveedor}
-        proveedorSeleccionado={proveedorSeleccionado}
-        proveedorExtraido={estado.datosDraft.proveedorExtraido}
-        advertenciasProveedor={advertenciasProveedor}
-        avisoProveedor={avisoProveedor}
-        selectorProveedorAbierto={selectorProveedorAbierto}
-        encabezado={encabezado}
-        datosAbiertos={datosAbiertos}
-        duplicado={duplicado}
-        onConfirmarTipo={confirmarTipo}
-        onCambiarTipo={cambiarTipo}
-        onConfirmarProveedor={confirmarProveedor}
-        onCambiarProveedor={abrirCambioProveedor}
-        onSeleccionarProveedor={cambiarProveedor}
-        onAlternarDatosAbiertos={alternarDatosAbiertos}
-        onActualizarCampoEncabezado={actualizarEncabezado}
-        onReintentarDuplicado={reintentarDuplicado}
-      />
+      {pasoWizard === 0 && (
+        <>
+          {seccionEncabezadoSuperior}
+          {renderIdentificacion(true)}
+        </>
+      )}
+
+      {pasoWizard === 1 && (
+        <>
+          {seccionEncabezadoSuperior}
+          <SESColumnasDetalleRevision
+            datos={estado.datosDraft}
+            overrides={columnasDetalleOverrides}
+            onCambiarSemantica={cambiarSemanticaColumnaDetalle}
+          />
+        </>
+      )}
+
+      {pasoWizard === 2 && (
+      <>
+      {seccionEncabezadoSuperior}
+
+      {renderIdentificacion(false)}
 
       <SESInterpretacionDocumento
         resolucionCantidadDocumento={estado.resolucionCantidadDocumento}
@@ -1222,6 +1310,8 @@ export default function RevisionDocumentoComprasPage() {
           </div>
         </div>
       </div>
+      </>
+      )}
 
       <PdfPreviewDialog
         open={pdfAbierto}

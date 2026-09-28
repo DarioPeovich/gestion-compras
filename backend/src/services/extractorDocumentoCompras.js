@@ -21,6 +21,9 @@ Preservá en encabezadoObservado el texto visible útil sin traducirlo ni conver
 Para cada línea generá exactamente una entrada en valoresEconomicosObservados por cada columna económica definida, usando el mismo ordenColumna. Una celda vacía debe estar presente con valorObservado null y valorDecimal null; nunca omitas la celda.
 valorObservado conserva el texto visible, incluidos separadores, símbolos o porcentajes. valorDecimal contiene el decimal canónico sólo si la lectura numérica es segura. Por ejemplo, "$ 32.018,31" puede corresponder a "32018.31". Si aparece "S/CARGO", conservá ese texto y usá valorDecimal null; no lo conviertas en cero.
 
+ESTRUCTURA COMPLETA DE COLUMNAS
+En estructuraColumnasDetalle incluí una entrada por cada columna de la tabla principal de detalle, económica y no económica, usando el mismo ordenColumna absoluto base 1 que usás para estructuraColumnasEconomicas. encabezadoObservado es el mismo texto visible que usarías para esa columna en estructuraColumnasEconomicas. semantica identifica el concepto de la columna: usá CODIGO, CANTIDAD, DESCRIPCION o UNIDAD para las columnas no económicas correspondientes, y la misma semántica ya utilizada en estructuraColumnasEconomicas para las columnas económicas. Usá null sólo si ninguno de esos conceptos aplica con seguridad. No agregues acá clasificacionSemantica ni fundamento; esa profundidad sigue siendo exclusiva de estructuraColumnasEconomicas.
+
 INTERPRETACIÓN DE COLUMNAS
 El encabezado es evidencia, no autoridad semántica. Nunca clasifiques una columna sólo porque se llame PRECIO, IMPORTE, TOTAL, VALOR o P.UNIT. Considerá en conjunto encabezado, posición, valores de todas las líneas, cantidades, descuentos, tributos, subtotales, totales y consistencia matemática interna del documento.
 Usá DIRECTA sólo cuando la presentación documental identifique inequívocamente el significado. Normalmente su fundamento es null.

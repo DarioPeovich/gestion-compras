@@ -76,8 +76,16 @@ const validarIntegridad = (datos) => {
   for (const linea of datos.lineas) validarLinea({ linea, columnas, columnasPorOrden })
 }
 
+// Compatibilidad con documentos v2 persistidos antes de estructuraColumnasDetalle: el schema la
+// exige (Structured Outputs de OpenAI no admite propiedades opcionales, sólo required+nullable),
+// pero un documento histórico legítimo no la tiene. Se valida una copia con el default mínimo
+// inyectado; el documento original devuelto no se altera. No requiere migración de datos.
+const conEstructuraColumnasDetalleCompatible = (datos) => (
+  Array.isArray(datos?.estructuraColumnasDetalle) ? datos : { ...datos, estructuraColumnasDetalle: [] }
+)
+
 export const validarComprasDocumentoV2 = (datos) => {
-  if (!validarSchema(datos)) invalido()
+  if (!validarSchema(conEstructuraColumnasDetalleCompatible(datos))) invalido()
   validarIntegridad(datos)
   return datos
 }

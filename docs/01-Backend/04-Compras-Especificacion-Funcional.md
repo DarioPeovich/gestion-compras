@@ -274,6 +274,59 @@ La extracción utiliza OpenAI Responses API con Structured Outputs y contrato `c
 
 `compras_articulos_cache` sólo aporta candidatos fuzzy; no es fuente maestra ni reemplaza las búsquedas operativas contra WinDev/HFSQL. El crecimiento futuro del catálogo requerirá revisar la performance de esa búsqueda aproximada.
 
+El punto 7 se precisa en la sección siguiente: la equivalencia confirmada en pantalla no alimenta el mapeo de inmediato; el mapeo queda aprendido recién al confirmar la revisión completa.
+
+### Cuándo se resuelve, persiste y aprende en Review
+
+```text
+DURANTE REVIEW SE RESUELVE.
+CONFIRMAR CAMBIOS PERSISTE.
+ALGUNAS RESOLUCIONES ADEMÁS GENERAN APRENDIZAJE.
+EL INGRESO DEL COMPROBANTE APLICA LAS ACTUALIZACIONES QUE CORRESPONDAN SOBRE WINDEV/HFSQL.
+```
+
+Mientras el operador revisa un documento, cada decisión (tipo, proveedor, artículo por línea, semántica de cantidad, Pack Compra, interpretación económica) vive únicamente en el estado de la pantalla. Ninguna de ellas se persiste, y ninguna puede afectar una factura futura, hasta que el operador confirma la revisión. "Continuar al ingreso" no es una segunda persistencia funcional: si la revisión ya está persistida y no hay cambios pendientes, sólo navega; si los hay, confirma primero exactamente igual que "Confirmar cambios" y recién entonces continúa. Confirmar la revisión es la frontera transaccional única que consolida todo lo pendiente de esa factura.
+
+| Decisión | Vive localmente durante la edición | Se persiste al confirmar Review | Genera aprendizaje reutilizable | Actualiza maestro WinDev/HFSQL | Momento del efecto sobre el maestro |
+| --- | --- | --- | --- | --- | --- |
+| Proveedor / tipo documental | Sí | Sí | No | No | — |
+| Matching proveedor → artículo SES | Sí | Sí | Sí, automático, sin acción explícita adicional | No directamente | El mapeo queda persistido al confirmar; no actualiza WinDev por sí solo |
+| Semántica de Cantidad (UNIDADES/PACK) | Sí | Sí | Sólo si el operador eligió "guardar como predeterminado" | No | — |
+| Pack Compra / código de proveedor a actualizar | Sí | Sí (como decisión/flag de esta factura) | No es aprendizaje del proveedor: es una instrucción sobre ese artículo puntual | Sí, si la decisión quedó marcada | Durante el ingreso del comprobante, no durante Review |
+| Interpretación económica (Precio de Costo, tributos) | Sí | Sí, dentro del propio documento | Existe lectura de una configuración reutilizable por proveedor, pero no se encontró que Review V1 la escriba actualmente | No | — |
+
+**Proveedor y tipo documental.** Pertenecen exclusivamente a esta factura. No generan aprendizaje ni actualización de maestro.
+
+**Matching proveedor → artículo SES.** Confirmar la asociación de un artículo en pantalla no aprende nada por sí solo: sólo marca esa línea como resuelta en la revisión en curso. El mapeo (por código de proveedor o por descripción normalizada) recién queda aprendido, de forma automática y sin ningún checkbox, cuando se confirma la revisión completa.
+
+**Semántica de Cantidad.** La decisión pertenece primero al documento. Sólo se convierte en default del proveedor si el operador elige explícitamente "guardar como predeterminado", y aun así el default recién se escribe al confirmar la revisión junto con todo lo demás, no en el momento de tildar la opción.
+
+**Pack Compra y código de proveedor.** Review persiste la decisión/flag de "actualizar" como parte de esta factura al confirmar. La actualización real del artículo en el maestro WinDev/HFSQL ocurre después, durante el ingreso del comprobante (ver [Integración Node–WinDev](05-Integracion-Node-WinDev.md)) — no durante Review.
+
+**Interpretación económica.** Lo que el operador confirma (fórmula de Precio de Costo, tributos) se persiste dentro del propio documento. Existe una lectura de configuración económica reutilizable por proveedor, pensada para proponer valores en futuras facturas del mismo proveedor, pero no se encontró ningún camino de código que la escriba: Review V1 no debe considerarse, por ahora, que aprenda esa configuración económica como default del proveedor.
+
+### Regla de cierre funcional
+
+Una funcionalidad relevante de SES no debe considerarse completamente cerrada sólo porque el código y las pruebas estén terminados. Para reglas de negocio importantes, el cierre comprende implementación, pruebas, validación E2E cuando corresponda, y documentación de la regla funcional definitiva. Esto no debe convertirse en burocracia ni documentar detalles triviales de UI o implementación: la documentación funcional se concentra en qué decide el operador, cuándo queda firme, qué se aprende, qué se reutiliza, qué invalida qué cuando sea relevante, y qué actualiza maestros o sistemas externos.
+
+### Wizard V2 — Review OCR
+
+Principio: Review interpreta y resuelve el documento; `NuevoComprobante` valida y registra. El Wizard V2 reorganiza esa interpretación en pasos secuenciales, cada uno respondiendo una única pregunta funcional, en reemplazo progresivo de la pantalla única de Review V1. Documenta el estado actual del Wizard, no un diseño futuro.
+
+**Paso 1 — Encabezado.** Estado: cerrado y validado manualmente. Permite revisar/corregir exclusivamente la identificación documental: proveedor, tipo de documento, fecha, punto de venta/número, vencimiento, período fiscal cuando corresponde, moneda, y el control de duplicado asociado a esos datos. No mezcla interpretación económica ni artículos — esas preguntas pertenecen a pasos posteriores del Wizard.
+
+**Paso 2 — Interpretación de columnas del detalle.** Estado: cerrado y validado manualmente. Responde una única pregunta: ¿qué es cada columna física impresa del detalle? Se apoya en el contrato OCR `estructuraColumnasDetalle`, incorporado a `compras_documento_v2`: un array con una entrada por cada columna realmente presente en la tabla principal (económica y no económica), cada una con `ordenColumna`, `encabezadoObservado` y `semantica`.
+
+Semánticas admitidas actualmente: `CODIGO`, `CANTIDAD`, `DESCRIPCION`, `UNIDAD`, `PRECIO_UNITARIO_LISTA`, `DESCUENTO_PORCENTAJE`, `DESCUENTO_IMPORTE`, `PRECIO_UNITARIO_FINAL`, `NETO_LINEA`, `IMPORTE_TOTAL_LINEA`, `IVA_ALICUOTA`, `IVA_IMPORTE`, `TRIBUTO_LINEA`.
+
+El Paso 2 identifica exclusivamente la semántica documental/física de la columna. Todavía NO pregunta si una Cantidad significa unidad o pack, la composición del pack, la fórmula de Precio de Costo, el matching entre el artículo del proveedor y el artículo SES, ni la interpretación fiscal del pie — esas preguntas pertenecen a pasos posteriores del Wizard, todavía no implementados.
+
+UX funcional vigente: una propuesta OCR todavía no aceptada muestra la interpretación junto a **Cambiar** (chico/secundario) y **Aceptar** (acción principal); Cambiar abre un selector inline con las 13 semánticas admitidas, en lenguaje de operador, sin exponer el enum interno. Después de Aceptar, o de Cambiar y Confirmar, la fila pasa a mostrar únicamente "✓ interpretación" + **Cambiar**. "Siguiente" sólo se habilita cuando todas las columnas presentes quedan resueltas de esta forma. Un documento histórico sin `estructuraColumnasDetalle` (o con el array vacío) sigue siendo compatible: se trata como si no tuviera columnas que interpretar y no bloquea el avance.
+
+**Persistencia — muy importante.** Aceptar/Cambiar en el Paso 2 es estado local de React en `RevisionDocumentoComprasPage`; avanzar y retroceder entre pasos conserva ese estado local, pero no existe todavía ninguna persistencia backend específica de estas aceptaciones, y un F5 las pierde. No debe afirmarse que el sistema ya aprendió estas semánticas para futuras facturas del proveedor. Se mantiene la misma distinción ya establecida más arriba: **resolver en Review ≠ aprender para futuras facturas ≠ actualizar maestros WinDev/HFSQL.**
+
+**Continuidad.** Próximo bloque funcional: Paso 3.1 — sincronización/matching de artículos del proveedor con artículos SES. Su UX ya fue diseñada y validada en Excalidraw; no debe rediseñarse desde cero al retomarla.
+
 ### Precisión económica y adaptación
 
 Los cálculos usan `decimal.js`, escala de seis decimales y `ROUND_HALF_UP`. Cada línea puede transportar `netoLinea`, y backend persiste:

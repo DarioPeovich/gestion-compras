@@ -121,6 +121,13 @@ test('prompt v2 separa evidencia, interpretación y proyección sin inventar val
   assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /SEMANTICA_ECONOMICA_AMBIGUA/)
 })
 
+test('prompt instruye estructuraColumnasDetalle para todas las columnas del detalle', () => {
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /estructuraColumnasDetalle/)
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /económica y no económica/)
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /CODIGO, CANTIDAD, DESCRIPCION o UNIDAD/)
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /No agregues acá clasificacionSemantica ni fundamento/)
+})
+
 test('adapter acepta evidencia v2 sintética, ambigüedad y celda vacía', async () => {
   const ambiguo = await crearAmbiguoV2Sintetico()
   const fake = crearClienteFake({

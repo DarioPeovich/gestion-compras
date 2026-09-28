@@ -385,6 +385,90 @@ export const columnasEconomicasRevision = (datos) => (
     : []
 )
 
+// Paso 2 del Wizard: TODAS las columnas del detalle (económicas y no económicas), ordenadas por
+// ordenColumna. Documentos históricos sin estructuraColumnasDetalle devuelven [] — Paso 2 debe
+// mostrar un mensaje, no reconstruir nada desde estructuraColumnasEconomicas ni campos planos.
+export const columnasDetalleRevision = (datos) => (
+  Array.isArray(datos?.estructuraColumnasDetalle)
+    ? datos.estructuraColumnasDetalle
+      .filter((columna) => typeof columna?.encabezadoObservado === 'string'
+        && columna.encabezadoObservado.length > 0)
+      .map((columna) => ({
+        ordenColumna: columna.ordenColumna,
+        encabezado: columna.encabezadoObservado,
+        semantica: columna.semantica ?? null,
+      }))
+      .sort((a, b) => a.ordenColumna - b.ordenColumna)
+    : []
+)
+
+const ETIQUETAS_SEMANTICA_COLUMNA_DETALLE = Object.freeze({
+  CODIGO: 'Código',
+  CANTIDAD: 'Cantidad',
+  DESCRIPCION: 'Descripción',
+  UNIDAD: 'Unidad',
+  PRECIO_UNITARIO_LISTA: 'Precio unitario',
+  DESCUENTO_PORCENTAJE: 'Bonificación / descuento %',
+  DESCUENTO_IMPORTE: 'Bonificación / descuento',
+  PRECIO_UNITARIO_FINAL: 'Precio unitario final',
+  NETO_LINEA: 'Importe neto',
+  IMPORTE_TOTAL_LINEA: 'Importe total',
+  IVA_ALICUOTA: 'Alícuota IVA',
+  IVA_IMPORTE: 'Importe IVA',
+  TRIBUTO_LINEA: 'Impuesto / tributo',
+})
+
+export const etiquetaSemanticaColumnaDetalle = (semantica) => (
+  ETIQUETAS_SEMANTICA_COLUMNA_DETALLE[semantica] ?? 'Sin interpretar'
+)
+
+// Mismas 13 semánticas que ETIQUETAS_SEMANTICA_COLUMNA_DETALLE, en el mismo orden, para poblar
+// el selector de "Cambiar"/"Indicar qué representa" sin exponer el enum interno al operador.
+export const OPCIONES_SEMANTICA_COLUMNA_DETALLE = Object.freeze(
+  Object.entries(ETIQUETAS_SEMANTICA_COLUMNA_DETALLE).map(([semantica, etiqueta]) => ({
+    semantica, etiqueta,
+  })),
+)
+
+const columnaDetalleResuelta = (semantica) => (
+  Object.hasOwn(ETIQUETAS_SEMANTICA_COLUMNA_DETALLE, semantica ?? '')
+)
+
+// Aplica las decisiones locales del operador (decisiones, indexadas por ordenColumna) sobre la
+// propuesta de columnasDetalleRevision, sin mutar datos.estructuraColumnasDetalle ni el estado
+// que llega de OCR: decisiones vive aparte, en el estado de React de la página. "Aceptar" y
+// "Cambiar" escriben la misma decisión (la primera con el valor propuesto por OCR sin tocarlo, la
+// segunda con el valor elegido); ambas cuentan como decidida === true.
+//
+// Una propuesta OCR visible NO es, por sí sola, una confirmación del operador: hasta que exista
+// una decisión, la columna NO se considera resuelta aunque OCR ya haya identificado su semántica
+// (aceptada/aprendida es lo que habilita avanzar, no la sola presencia de una propuesta).
+// aprendida queda siempre en false: no existe hoy ninguna fuente real de aprendizaje persistido;
+// el campo sólo prepara el modelo de presentación para cuando exista, sin simular datos.
+export const preguntasColumnasDetalle = (datos, decisiones = {}) => (
+  columnasDetalleRevision(datos).map((columna) => {
+    const decidida = Object.hasOwn(decisiones ?? {}, columna.ordenColumna)
+    const semantica = decidida ? decisiones[columna.ordenColumna]?.semantica ?? null : columna.semantica
+    const aprendida = false
+    return {
+      ordenColumna: columna.ordenColumna,
+      encabezado: columna.encabezado,
+      semantica,
+      origen: decidida ? 'OPERADOR' : 'OCR',
+      aceptada: decidida,
+      aprendida,
+      resuelta: (decidida || aprendida) && columnaDetalleResuelta(semantica),
+    }
+  })
+)
+
+// Documento histórico sin estructuraColumnasDetalle → columnasDetalleRevision devuelve [] →
+// every() sobre un array vacío es true: nunca bloquea Siguiente, sin necesidad de un caso
+// especial.
+export const columnasDetallePuedenAvanzar = (datos, decisiones = {}) => (
+  preguntasColumnasDetalle(datos, decisiones).every((pregunta) => pregunta.resuelta)
+)
+
 export const destinosTributariosRevision = ({ datos, propuestasEconomicas }) => {
   const destinos = new Set()
   for (const propuesta of Array.isArray(propuestasEconomicas) ? propuestasEconomicas : []) {
@@ -1739,3 +1823,32 @@ export const TOTALES_DOCUMENTALES = Object.freeze([
   ['iva', 'IVA'],
   ['total', 'Total'],
 ])
+
+// Navegación del Wizard (Review OCR V2). 'ENCABEZADO' y 'COLUMNAS_DETALLE' son pasos reales
+// (Paso 1 y Paso 2); 'REVIEW_V1_TRANSITORIO' es el Review actual completo, usado temporalmente
+// como destino de "Siguiente" mientras el Paso 3 todavía no existe. Cuando exista un Paso 3 real,
+// esta última entrada se reemplaza — no representa ningún paso funcional definitivo del Wizard.
+export const PASOS_WIZARD_REVISION = Object.freeze([
+  'ENCABEZADO', 'COLUMNAS_DETALLE', 'REVIEW_V1_TRANSITORIO',
+])
+
+export const pasoWizardInicial = () => 0
+
+export const avanzarPasoWizard = (pasoActual, totalPasos) => (
+  pasoActual < totalPasos - 1 ? pasoActual + 1 : pasoActual
+)
+
+export const retrocederPasoWizard = (pasoActual) => (
+  pasoActual > 0 ? pasoActual - 1 : pasoActual
+)
+
+// Condición para que el Paso 1 (Encabezado) permita avanzar: reutiliza exactamente los mismos
+// tres indicadores que ya usa calcularProgresoRevision (tipo/proveedor confirmados y ausencia
+// de duplicado) — sin sus condiciones de artículos/cantidades, que pertenecen a pasos
+// posteriores todavía no implementados. No es una regla de negocio nueva: es la misma
+// combinación que hoy ya se muestra junta en las badges del footer de RevisionDocumentoComprasPage.
+export const encabezadoRevisionPuedeAvanzar = ({ tipo, proveedor, duplicado }) => (
+  tipo?.confirmado === true
+  && proveedor?.confirmado === true
+  && duplicado?.estado === DUPLICADO_ESTADOS.SIN_DUPLICADO
+)

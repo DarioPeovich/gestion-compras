@@ -13,6 +13,7 @@ const valorVisible = (valor) => valor == null || valor === '' ? '—' : String(v
 
 export default function SESIdentificacionDocumento({
   revisionPersistida,
+  permitirEdicionPersistida = false,
   tipo,
   tipoExtraido,
   proveedor,
@@ -33,14 +34,22 @@ export default function SESIdentificacionDocumento({
   onActualizarCampoEncabezado,
   onReintentarDuplicado,
 }) {
+  // Bloqueo histórico de V1 (revisionPersistida) se conserva salvo que el llamador habilite
+  // explícitamente permitirEdicionPersistida (usado por el Paso 1 del Wizard).
+  const bloqueadoPorPersistencia = revisionPersistida && !permitirEdicionPersistida
+
   return (
-    <SESSection variant="executive" title="Identificación" subtitle="Confirmá tipo y proveedor antes de validar el comprobante">
-      <fieldset disabled={revisionPersistida} className="contents">
+    <SESSection
+      variant="executive"
+      title="Encabezado del comprobante"
+      subtitle="Revisá los datos interpretados por SES y cambiá solamente lo que sea necesario."
+    >
+      <fieldset disabled={bloqueadoPorPersistencia} className="contents">
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="rounded-lg border border-slate-100 bg-slate-50/30 p-3">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <p className="text-xs font-semibold uppercase text-slate-500">Tipo documental</p>
+              <p className="text-xs font-semibold uppercase text-slate-500">Tipo de documento</p>
               {tipo.confirmado ? (
                 <p className="mt-1 flex items-center gap-2 font-semibold text-emerald-700">
                   <Check className="h-4 w-4" /> {tipo.seleccionado?.descripcion}
@@ -147,7 +156,7 @@ export default function SESIdentificacionDocumento({
       )}
       </fieldset>
 
-      <fieldset disabled={revisionPersistida} className="contents">
+      <fieldset disabled={bloqueadoPorPersistencia} className="contents">
       <div className="mt-3 rounded-lg border border-slate-100 bg-slate-50/30 p-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
@@ -186,7 +195,7 @@ export default function SESIdentificacionDocumento({
       </div>
       </fieldset>
 
-      <fieldset disabled={revisionPersistida} className="contents">
+      <fieldset disabled={bloqueadoPorPersistencia} className="contents">
       <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg bg-slate-50 px-3 py-2 text-sm">
         <span className="font-medium text-slate-700">Duplicado:</span>
         {duplicado.estado === DUPLICADO_ESTADOS.SIN_DATOS && <span className="text-slate-500">Confirmá tipo, proveedor, PV y número.</span>}
