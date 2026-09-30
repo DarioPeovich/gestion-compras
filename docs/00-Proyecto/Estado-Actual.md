@@ -69,7 +69,7 @@ Estado aproximado: **80 %**
 - Migración `20260819000000_formularios_generales` aplicada en `compras_dev`
 - FORM Administrativo para las series generales de `NDInt_Cmp` y `NCInt_Cmp`
 - Modelo, almacenamiento local, runtime y API de Documentos de Compras
-- Extracción con OpenAI Responses API y Structured Outputs mediante contratos versionados `compras_documento_v1` y `compras_documento_v2`
+- Extracción con OpenAI Responses API y Structured Outputs mediante contratos versionados `compras_documento_v1` y `compras_documento_v2`; el contrato v2 preserva `conceptosPieObservados` (evidencia documental literal del pie) separado de las estructuras normalizadas SES
 - Resolución, revisión, matching y aprendizaje de equivalencias de artículos
 - Cierre transaccional opcional de `documento_id` durante `POST /api/comprobantes/registrar`
 - Motor económico decimal a seis decimales con `decimal.js` y `ROUND_HALF_UP`
@@ -350,10 +350,18 @@ Review interpreta el documento y formula decisiones de negocio; `NuevoComprobant
 
 Review OCR está migrando progresivamente de una única pantalla a un Wizard de pasos, cada uno respondiendo una única pregunta funcional.
 
-- **Paso 1 — Encabezado:** cerrado y validado manualmente.
-- **Paso 2 — Interpretación de columnas del detalle:** cerrado y validado manualmente. Incorpora el contrato `estructuraColumnasDetalle`.
-- Las decisiones del Paso 2 (Aceptar/Cambiar) todavía viven sólo en estado local de la pantalla; la persistencia y el aprendizaje reutilizable para futuras facturas quedan pendientes de diseño.
-- Próximo bloque: Paso 3.1 (sincronización/matching de artículos del proveedor con artículos SES), con diseño UX ya validado en Excalidraw.
+- **Paso 1 — Encabezado:** implementado y probado manualmente.
+- **Paso 2 — Interpretación de columnas del detalle:** implementado y probado manualmente. Incorpora el contrato `estructuraColumnasDetalle`.
+- **Paso 3.1 — Correspondencia de artículos:** implementado dentro del Wizard, reutilizando matching y selección de artículos SES.
+- **Paso 3.2 — Pack Compra:** implementado dentro del Wizard.
+- **Paso 3.3/3.4 — Cantidades:** implementa la evaluación normal y el tratamiento de cantidades no convencionales cuando corresponde.
+- **Paso 3.5 — Bonificación / precio de costo:** implementado cuando el documento contiene bonificación.
+- **Paso 4 — Totales del comprobante:** implementado.
+- **Paso 5 — Sábana / Resumen de la interpretación:** implementado. El operador confirmó el recorrido funcional completo del Wizard hasta esta pantalla.
+
+El Wizard V2 **no está cerrado E2E**. Al pulsar **Confirmar interpretación y continuar**, Review puede guardar y reconstruir nuevamente su estado, pero la transición hacia `NuevoComprobante` no se completa de forma confiable. En las últimas pruebas reales el botón volvió a quedar disponible en la Sábana sin que ocurriera la navegación. Existe como hipótesis técnica que la confirmación vuelve a disparar cargas, validaciones o reconstrucciones asíncronas y que la continuación se evalúa antes de que el estado vuelva a estabilizarse; esta explicación no está demostrada como causa definitiva.
+
+Próximo microobjetivo exclusivo: diagnosticar y resolver la transición final **Review/Sábana → NuevoComprobante**, preservando los pasos ya implementados. Hasta entonces, `NuevoComprobante` no debe considerarse alcanzado E2E desde el Wizard V2.
 
 El detalle funcional completo está en [Especificación funcional de Compras](../01-Backend/04-Compras-Especificacion-Funcional.md).
 

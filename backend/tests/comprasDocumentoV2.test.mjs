@@ -7,6 +7,7 @@ import Ajv2020 from 'ajv/dist/2020.js'
 import { comprasDocumentoV1Schema } from '../src/schemas/comprasDocumentoV1.schema.js'
 import {
   COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION,
+  SEMANTICAS_PIE,
   comprasDocumentoV2Schema,
 } from '../src/schemas/comprasDocumentoV2.schema.js'
 import { validarComprasDocumentoV1 } from '../src/utils/comprasDocumentoV1Validator.js'
@@ -68,6 +69,7 @@ const crearV2 = () => {
   datos.schemaVersion = COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION
   datos.estructuraColumnasEconomicas = columnasBase()
   datos.estructuraColumnasDetalle = columnasDetalleBase()
+  datos.conceptosPieObservados = null
   datos.advertencias.push({
     codigo: 'SEMANTICA_ECONOMICA_AMBIGUA',
     campo: 'estructuraColumnasEconomicas',
@@ -969,5 +971,119 @@ test('estructuraColumnasDetalle', async (t) => {
     assert.equal(validarSchema(datos), false)
     assert.equal(validarComprasDocumentoV2(datos), datos)
     assert.equal('estructuraColumnasDetalle' in datos, false)
+  })
+})
+
+test('conceptosPieObservados', async (t) => {
+  const ajv = new Ajv2020({ allErrors: true, strict: true })
+  const validarSchema = ajv.compile(comprasDocumentoV2Schema)
+
+  await t.test('SEMANTICAS_PIE exporta los cinco identificadores esperados', () => {
+    assert.deepEqual([...SEMANTICAS_PIE], [
+      'NETO_GRAVADO', 'NETO_NO_GRAVADO', 'EXENTO', 'IVA_TOTAL', 'TOTAL_COMPROBANTE',
+    ])
+  })
+
+  await t.test('A — concepto con semantica conocida valida correctamente', () => {
+    const datos = crearV2()
+    datos.conceptosPieObservados = [
+      {
+        orden: 1,
+        etiquetaObservada: 'SUBTOTAL',
+        valorObservado: '255057.15',
+        valorDecimal: '255057.15',
+        semantica: 'NETO_GRAVADO',
+      },
+    ]
+    assert.equal(validarComprasDocumentoV2(datos), datos)
+    assert.equal(datos.conceptosPieObservados[0].etiquetaObservada, 'SUBTOTAL')
+  })
+
+  await t.test('B — concepto con semantica null (tributo u origen desconocido) valida correctamente', () => {
+    const datos = crearV2()
+    datos.conceptosPieObservados = [
+      {
+        orden: 1,
+        etiquetaObservada: 'SUBTOTAL',
+        valorObservado: '255057.15',
+        valorDecimal: '255057.15',
+        semantica: 'NETO_GRAVADO',
+      },
+      {
+        orden: 2,
+        etiquetaObservada: 'PER. XYZ',
+        valorObservado: '800,00',
+        valorDecimal: '800.00',
+        semantica: null,
+      },
+    ]
+    assert.equal(validarComprasDocumentoV2(datos), datos)
+    assert.equal(datos.conceptosPieObservados[1].semantica, null)
+    assert.equal(datos.conceptosPieObservados[1].etiquetaObservada, 'PER. XYZ')
+  })
+
+  await t.test('C — documento v2 histórico sin conceptosPieObservados sigue siendo válido', () => {
+    const datos = crearV2()
+    delete datos.conceptosPieObservados // simula documento persistido antes de este campo
+    assert.equal('conceptosPieObservados' in datos, false)
+    // El schema crudo lo exige (strict mode); el validador inyecta null para compatibilidad.
+    assert.equal(validarSchema(datos), false)
+    assert.equal(validarComprasDocumentoV2(datos), datos)
+    assert.equal('conceptosPieObservados' in datos, false)
+  })
+
+  await t.test('C — documento v2 con conceptosPieObservados null también valida', () => {
+    const datos = crearV2()
+    datos.conceptosPieObservados = null
+    assert.equal(validarComprasDocumentoV2(datos), datos)
+    assert.equal(datos.conceptosPieObservados, null)
+  })
+
+  await t.test('D — el campo sobrevive validarDocumentoCompras sin ser eliminado', () => {
+    const datos = crearV2()
+    datos.conceptosPieObservados = [
+      {
+        orden: 1,
+        etiquetaObservada: 'SUBTOTAL',
+        valorObservado: '255057.15',
+        valorDecimal: '255057.15',
+        semantica: 'NETO_GRAVADO',
+      },
+    ]
+    const resultado = validarDocumentoCompras({
+      datos,
+      jsonSchemaVersion: COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION,
+    })
+    assert.equal(resultado, datos)
+    assert.equal(resultado.conceptosPieObservados[0].etiquetaObservada, 'SUBTOTAL')
+  })
+
+  await t.test('rechaza semantica fuera del enum permitido', () => {
+    const datos = crearV2()
+    datos.conceptosPieObservados = [
+      {
+        orden: 1,
+        etiquetaObservada: 'TOTAL',
+        valorObservado: '308619.15',
+        valorDecimal: '308619.15',
+        semantica: 'OTRO',
+      },
+    ]
+    assert.equal(validarSchema(datos), false)
+  })
+
+  await t.test('rechaza additionalProperties en un concepto', () => {
+    const datos = crearV2()
+    datos.conceptosPieObservados = [
+      {
+        orden: 1,
+        etiquetaObservada: 'SUBTOTAL',
+        valorObservado: '255057.15',
+        valorDecimal: '255057.15',
+        semantica: 'NETO_GRAVADO',
+        campoExtra: 'no permitido',
+      },
+    ]
+    assert.equal(validarSchema(datos), false)
   })
 })

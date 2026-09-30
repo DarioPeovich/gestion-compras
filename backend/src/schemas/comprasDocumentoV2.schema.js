@@ -17,6 +17,16 @@ const SEMANTICAS_ECONOMICAS = [
   'TRIBUTO_LINEA',
 ]
 
+// Semánticas para conceptos del pie/resumen/totales del documento.
+// Reutiliza los mismos identificadores que conceptosPieFactura.js para coherencia semántica.
+export const SEMANTICAS_PIE = Object.freeze([
+  'NETO_GRAVADO',
+  'NETO_NO_GRAVADO',
+  'EXENTO',
+  'IVA_TOTAL',
+  'TOTAL_COMPROBANTE',
+])
+
 export const COMPRAS_DOCUMENTO_V2_ENUMS = Object.freeze({
   semanticasEconomicas: SEMANTICAS_ECONOMICAS,
   clasificacionesSemanticas: ['DIRECTA', 'INFERIDA_DOCUMENTO', 'AMBIGUA'],
@@ -39,6 +49,7 @@ comprasDocumentoV2Schema.required.splice(
   0,
   'estructuraColumnasDetalle',
   'estructuraColumnasEconomicas',
+  'conceptosPieObservados',
 )
 comprasDocumentoV2Schema.properties.schemaVersion = {
   type: 'string',
@@ -123,5 +134,31 @@ comprasDocumentoV2Schema.$defs.lineaExtraida.properties.valoresEconomicosObserva
 comprasDocumentoV2Schema.$defs.advertencia.properties.codigo.enum.push(
   'SEMANTICA_ECONOMICA_AMBIGUA',
 )
+
+// Evidencia documental del pie/resumen/totales tal como aparece en el documento.
+// Separado de totalesExtraidos (interpretación normalizada) para preservar la etiqueta observada.
+// El campo es required en el contrato enviado a OpenAI (strict mode no admite opcionales),
+// pero null es válido cuando el pie no es identificable. Documentos históricos sin el campo
+// se tratan como null en el validador para compatibilidad sin migración.
+comprasDocumentoV2Schema.$defs.conceptoPieObservado = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['orden', 'etiquetaObservada', 'valorObservado', 'valorDecimal', 'semantica'],
+  properties: {
+    orden: { type: 'integer', minimum: 1 },
+    etiquetaObservada: nullableString,
+    valorObservado: nullableString,
+    valorDecimal: nullableDecimal,
+    semantica: {
+      type: ['string', 'null'],
+      enum: [...SEMANTICAS_PIE, null],
+    },
+  },
+}
+
+comprasDocumentoV2Schema.properties.conceptosPieObservados = {
+  type: ['array', 'null'],
+  items: { $ref: '#/$defs/conceptoPieObservado' },
+}
 
 export default comprasDocumentoV2Schema

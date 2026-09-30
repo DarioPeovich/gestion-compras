@@ -260,7 +260,13 @@ documento PROCESADO
 
 `compras_documentos` conserva metadatos, huella SHA-256, JSON versionado, auditoría y vínculo final; el PDF reside en el storage configurado por `SES_DOCUMENT_STORAGE_ROOT`. La bandeja, la subida desde PC y los estados `PENDIENTE`/`PROCESADO` están operativos. QR temporal, portal móvil y reserva/claim por operador permanecen futuros.
 
-La extracción utiliza OpenAI Responses API con Structured Outputs y contrato `compras_documento_v1`. API key, modelo y timeout son configuración exclusiva del backend. Los tributos extraídos preservan literalmente código, descripción e importe observados; una clasificación tributaria posterior pertenece a SES y no al modelo.
+La extracción utiliza OpenAI Responses API con Structured Outputs y contrato `compras_documento_v2` (versión vigente). API key, modelo y timeout son configuración exclusiva del backend. Los tributos extraídos preservan literalmente código, descripción e importe observados; una clasificación tributaria posterior pertenece a SES y no al modelo.
+
+El contrato `compras_documento_v2` preserva en `datos_json` dos capas de información sobre el pie del comprobante:
+
+- **Evidencia documental (`conceptosPieObservados`):** array de conceptos tal como aparecen en el pie del documento físico, con `etiquetaObservada` (texto literal del papel, sin traducción), `valorObservado` (texto impreso), `valorDecimal` (decimal normalizado o null si la lectura es insegura), `orden` y `semantica` (puede ser null cuando el significado no puede determinarse). Ejemplo: si el papel dice "SUBTOTAL", `etiquetaObservada` queda como `"SUBTOTAL"` aunque el modelo lo clasifique como `NETO_GRAVADO`. Un valor documental recortado produce `valorObservado` parcial con `valorDecimal null`.
+
+- **Interpretación normalizada SES (`totalesExtraidos`, `ivaExtraido`, `tributosGlobalesExtraidos`, `tributosTotalesExtraidos`):** proyecciones estructuradas para consumo interno de SES. Documentos históricos sin `conceptosPieObservados` siguen siendo compatibles; el campo se trata como null sin migración.
 
 ### Reglas de matching
 
@@ -319,13 +325,15 @@ Principio: Review interpreta y resuelve el documento; `NuevoComprobante` valida 
 
 Semánticas admitidas actualmente: `CODIGO`, `CANTIDAD`, `DESCRIPCION`, `UNIDAD`, `PRECIO_UNITARIO_LISTA`, `DESCUENTO_PORCENTAJE`, `DESCUENTO_IMPORTE`, `PRECIO_UNITARIO_FINAL`, `NETO_LINEA`, `IMPORTE_TOTAL_LINEA`, `IVA_ALICUOTA`, `IVA_IMPORTE`, `TRIBUTO_LINEA`.
 
-El Paso 2 identifica exclusivamente la semántica documental/física de la columna. Todavía NO pregunta si una Cantidad significa unidad o pack, la composición del pack, la fórmula de Precio de Costo, el matching entre el artículo del proveedor y el artículo SES, ni la interpretación fiscal del pie — esas preguntas pertenecen a pasos posteriores del Wizard, todavía no implementados.
+El Paso 2 identifica exclusivamente la semántica documental/física de la columna. No pregunta si una Cantidad significa unidad o pack, la composición del pack, la fórmula de Precio de Costo, el matching entre el artículo del proveedor y el artículo SES ni la interpretación fiscal del pie; esas preguntas se resuelven en los pasos posteriores ya incorporados al Wizard.
 
 UX funcional vigente: una propuesta OCR todavía no aceptada muestra la interpretación junto a **Cambiar** (chico/secundario) y **Aceptar** (acción principal); Cambiar abre un selector inline con las 13 semánticas admitidas, en lenguaje de operador, sin exponer el enum interno. Después de Aceptar, o de Cambiar y Confirmar, la fila pasa a mostrar únicamente "✓ interpretación" + **Cambiar**. "Siguiente" sólo se habilita cuando todas las columnas presentes quedan resueltas de esta forma. Un documento histórico sin `estructuraColumnasDetalle` (o con el array vacío) sigue siendo compatible: se trata como si no tuviera columnas que interpretar y no bloquea el avance.
 
 **Persistencia — muy importante.** Aceptar/Cambiar en el Paso 2 es estado local de React en `RevisionDocumentoComprasPage`; avanzar y retroceder entre pasos conserva ese estado local, pero no existe todavía ninguna persistencia backend específica de estas aceptaciones, y un F5 las pierde. No debe afirmarse que el sistema ya aprendió estas semánticas para futuras facturas del proveedor. Se mantiene la misma distinción ya establecida más arriba: **resolver en Review ≠ aprender para futuras facturas ≠ actualizar maestros WinDev/HFSQL.**
 
-**Continuidad.** Próximo bloque funcional: Paso 3.1 — sincronización/matching de artículos del proveedor con artículos SES. Su UX ya fue diseñada y validada en Excalidraw; no debe rediseñarse desde cero al retomarla.
+**Pasos posteriores implementados.** El flujo continúa con Correspondencia de artículos, Pack Compra, evaluación de cantidades y cantidades no convencionales cuando corresponda, interpretación de bonificación/precio de costo, Totales del comprobante y Sábana/Resumen. El operador comprobó manualmente que el Wizard permite recorrer estos bloques y llegar a la Sábana final.
+
+**Límite vigente.** El Wizard V2 no está cerrado E2E. La acción **Confirmar interpretación y continuar** todavía no completa de forma confiable la navegación desde Review/Sábana hacia `NuevoComprobante`. Se observó que, después de confirmar, Review puede guardar, recargar o reconstruir datos y volver a habilitar la acción sin navegar. La hipótesis actual relaciona el problema con validaciones o reconstrucciones asíncronas posteriores a la confirmación, pero no se considera una causa demostrada. El próximo microobjetivo es exclusivamente diagnosticar y resolver esta transición final; hasta entonces no debe afirmarse que `NuevoComprobante` fue alcanzado E2E desde el nuevo Wizard.
 
 ### Precisión económica y adaptación
 

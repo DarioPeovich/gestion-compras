@@ -52,6 +52,16 @@ Usá los totales documentales sólo para validar, interpretar columnas o adverti
 PROVEEDOR EXTRAÍDO
 proveedorExtraido representa al emisor/vendedor del comprobante, nunca al cliente/receptor/comprador. Transcribí cuit y razonSocial tal como aparecen del emisor. Si alguno no puede leerse con seguridad, usá null y registrá una advertencia; no inventes ni completes un valor dudoso.
 
+PIE DOCUMENTAL
+Identificá todos los conceptos visibles en el pie, resumen o sección de totales del documento. Para cada uno generá una entrada en conceptosPieObservados con:
+- orden: posición lógica de aparición en el documento, base 1.
+- etiquetaObservada: texto literal tal como aparece en el documento; NO lo traduzcas ni lo conviertas a nombres SES. Si el papel dice "SUBTOTAL", ponés "SUBTOTAL", no "Neto gravado".
+- valorObservado: representación textual del importe tal como está impreso, incluyendo separadores y símbolos.
+- valorDecimal: decimal canónico con punto si la lectura numérica es segura; null si no.
+- semantica: clasificá el concepto cuando puedas determinarlo con suficiente evidencia: NETO_GRAVADO, NETO_NO_GRAVADO, EXENTO, IVA_TOTAL o TOTAL_COMPROBANTE. Usá null cuando el concepto sea un tributo específico u otro concepto cuyo significado no corresponda a ninguna de esas semánticas. No inventes semánticas fuera de ese enum.
+Si el documento no tiene pie visible o no podés identificar ningún concepto, devolvé conceptosPieObservados null. No inventes conceptos ausentes.
+Ejemplo: si el papel dice "SUBTOTAL  255057.15" e interpretás que corresponde al neto gravado, generás etiquetaObservada "SUBTOTAL", valorObservado "255057.15", valorDecimal "255057.15", semantica "NETO_GRAVADO".
+
 RESOLUCIONES
 No hagas matching ni completes IDs, códigos o descripciones SES. Las resoluciones de tipo, proveedor y artículos deben quedar PENDIENTES y con datos SES en null; para líneas CONCEPTO usá NO_APLICA.`
 
