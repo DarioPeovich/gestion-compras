@@ -6,6 +6,8 @@ import {
   crearExtractorDocumentoCompras,
   ExtractorDocumentoComprasError,
   INSTRUCCIONES_EXTRACCION_DOCUMENTO,
+  INSTRUCCIONES_IDENTIFICACION_FISCAL,
+  identificacionFiscalSchema,
 } from '../src/services/extractorDocumentoCompras.js'
 import { comprasDocumentoV2Schema } from '../src/schemas/comprasDocumentoV2.schema.js'
 import {
@@ -15,6 +17,12 @@ import {
 
 const config = { apiKey: 'clave-de-prueba', model: 'modelo-documental-test', timeoutMs: 4321 }
 const salida = await crearLincolnV2Sintetico()
+const identificacionFiscal = {
+  razonSocial: salida.proveedorExtraido.razonSocial,
+  cuitObservado: '30-71577081-0',
+  cuitNormalizado: '30715770810',
+  lecturaSegura: true,
+}
 
 const crearClienteFake = (response, { createError, responseError } = {}) => {
   const llamadas = { uploads: [], responses: [], deletes: [] }
@@ -33,6 +41,17 @@ const crearClienteFake = (response, { createError, responseError } = {}) => {
         create: async (args) => {
           llamadas.responses.push(args)
           if (responseError) throw responseError
+          if (args.text?.format?.name === 'identificacion_fiscal_emisor') {
+            return {
+              id: 'resp-fiscal-test',
+              status: 'completed',
+              model: response?.model,
+              output: [{
+                type: 'message',
+                content: [{ type: 'output_text', text: JSON.stringify(identificacionFiscal) }],
+              }],
+            }
+          }
           return response
         },
       },
@@ -57,7 +76,13 @@ test('adapter OpenAI construye Files + Responses strict y limpia el archivo remo
 
   assert.deepEqual(clientConfig, config)
   assert.deepEqual(fake.llamadas.uploads, [{ file: pdf, purpose: 'user_data' }])
-  const request = fake.llamadas.responses[0]
+  assert.equal(fake.llamadas.responses.length, 2)
+  const request = fake.llamadas.responses.find(
+    (item) => item.text.format.name === 'compras_documento_v2',
+  )
+  const requestFiscal = fake.llamadas.responses.find(
+    (item) => item.text.format.name === 'identificacion_fiscal_emisor',
+  )
   assert.equal(request.model, config.model)
   assert.equal(request.instructions, INSTRUCCIONES_EXTRACCION_DOCUMENTO)
   assert.equal(request.input[0].content[0].type, 'input_file')
@@ -70,13 +95,44 @@ test('adapter OpenAI construye Files + Responses strict y limpia el archivo remo
     schema: comprasDocumentoV2Schema,
   })
   assert.equal(request.store, false)
+  assert.equal(requestFiscal.instructions, INSTRUCCIONES_IDENTIFICACION_FISCAL)
+  assert.equal(requestFiscal.input[0].content[0].file_id, 'file-test')
+  assert.deepEqual(requestFiscal.text.format, {
+    type: 'json_schema',
+    name: 'identificacion_fiscal_emisor',
+    strict: true,
+    schema: identificacionFiscalSchema,
+  })
   assert.deepEqual(fake.llamadas.deletes, ['file-test'])
   assert.deepEqual(result, {
     datos: salida,
-    proveedor: 'OPENAI',
+    proveedor: 'OPENAI_DOBLE_LECTURA',
     modelo: 'modelo-efectivo',
     responseId: 'resp-test',
+    identificacionFiscalResponseId: 'resp-fiscal-test',
+    identificacionFiscalAplicada: true,
   })
+})
+
+test('lectura fiscal focalizada reemplaza únicamente proveedorExtraido cuando el CUIT es válido', async () => {
+  const datos = structuredClone(salida)
+  datos.proveedorExtraido = { cuit: '30514521696', razonSocial: 'Lectura completa incorrecta' }
+  const fake = crearClienteFake({
+    id: 'resp-documento',
+    status: 'completed',
+    model: 'modelo-efectivo',
+    output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(datos) }] }],
+  })
+  const extractor = crearExtractorDocumentoCompras({
+    obtenerConfig: () => config,
+    crearCliente: () => fake.cliente,
+  })
+  const resultado = await extractor({ pdf: Readable.from('pdf') })
+  assert.deepEqual(resultado.datos.proveedorExtraido, {
+    cuit: '30715770810',
+    razonSocial: salida.proveedorExtraido.razonSocial,
+  })
+  assert.equal(resultado.identificacionFiscalAplicada, true)
 })
 
 test('adapter conserva tributos documentales sin traducirlos ni calcularlos', () => {
@@ -126,6 +182,9 @@ test('prompt instruye estructuraColumnasDetalle para todas las columnas del deta
   assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /económica y no económica/)
   assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /CODIGO, CANTIDAD, DESCRIPCION o UNIDAD/)
   assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /No agregues acá clasificacionSemantica ni fundamento/)
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /Una columna impresa pero vacía y una serie vertical de valores sin título son dos columnas distintas/)
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /Conservá la columna sin título con encabezadoObservado null/)
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /no alcanza para decidirla automáticamente/)
 })
 
 test('adapter acepta evidencia v2 sintética, ambigüedad y celda vacía', async () => {

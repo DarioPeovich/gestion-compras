@@ -6,6 +6,7 @@ import {
   comprasDocumentoV2Schema,
 } from '../schemas/comprasDocumentoV2.schema.js'
 import { validarDocumentoCompras } from '../utils/documentoComprasValidator.js'
+import { esCuitArgentinoValido } from '../utils/cuitArgentino.js'
 
 export const INSTRUCCIONES_EXTRACCION_DOCUMENTO = `Extraé exclusivamente la información visible del Documento de Compras adjunto usando compras_documento_v2.
 
@@ -18,6 +19,7 @@ EVIDENCIA ECONÓMICA
 Identificá la tabla principal de detalle y la posición física absoluta base 1 de todas sus columnas. En estructuraColumnasEconomicas incluí sólo columnas económicas: precios, importes, descuentos, bonificaciones, porcentajes económicos, impuestos, alícuotas, netos, subtotales o totales de línea. Código, descripción, unidad y cantidad continúan en sus campos existentes.
 ordenColumna cuenta también las columnas no económicas, aunque éstas no se incluyan en estructuraColumnasEconomicas. No generes IDs, coordenadas, bounding boxes ni geometría OCR.
 Preservá en encabezadoObservado el texto visible útil sin traducirlo ni convertirlo a nombres SES. Usá encabezadoGrupoObservado para un agrupador visible y null si no existe. Podés conservar encabezados multilínea con \\n. No inventes encabezados ausentes.
+No asignes por proximidad un encabezado impreso a una serie de valores que aparece desplazada a su lado. Una columna impresa pero vacía y una serie vertical de valores sin título son dos columnas distintas aunque no exista una línea vertical que las separe. Conservá la columna sin título con encabezadoObservado null. Si su significado no es inequívoco, usá AMBIGUA con semantica null; la coincidencia con una alícuota del resumen fiscal puede mencionarse como fundamento, pero no alcanza para decidirla automáticamente.
 Para cada línea generá exactamente una entrada en valoresEconomicosObservados por cada columna económica definida, usando el mismo ordenColumna. Una celda vacía debe estar presente con valorObservado null y valorDecimal null; nunca omitas la celda.
 valorObservado conserva el texto visible, incluidos separadores, símbolos o porcentajes. valorDecimal contiene el decimal canónico sólo si la lectura numérica es segura. Por ejemplo, "$ 32.018,31" puede corresponder a "32018.31". Si aparece "S/CARGO", conservá ese texto y usá valorDecimal null; no lo conviertas en cero.
 
@@ -52,6 +54,23 @@ proveedorExtraido representa al emisor/vendedor del comprobante, nunca al client
 
 RESOLUCIONES
 No hagas matching ni completes IDs, códigos o descripciones SES. Las resoluciones de tipo, proveedor y artículos deben quedar PENDIENTES y con datos SES en null; para líneas CONCEPTO usá NO_APLICA.`
+
+export const INSTRUCCIONES_IDENTIFICACION_FISCAL = `Leé exclusivamente la identificación fiscal del emisor o vendedor del comprobante.
+Ignorá por completo al cliente, receptor o comprador.
+Transcribí literalmente la razón social y el CUIT del emisor tal como están impresos.
+No infieras, completes ni corrijas dígitos. Si no puede leerse con seguridad, devolvé null.`
+
+export const identificacionFiscalSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['razonSocial', 'cuitObservado', 'cuitNormalizado', 'lecturaSegura'],
+  properties: {
+    razonSocial: { type: ['string', 'null'] },
+    cuitObservado: { type: ['string', 'null'] },
+    cuitNormalizado: { type: ['string', 'null'], pattern: '^[0-9]{11}$' },
+    lecturaSegura: { type: 'boolean' },
+  },
+}
 
 export class ExtractorDocumentoComprasError extends Error {
   constructor(code, message, status = 502, options) {
@@ -128,6 +147,26 @@ const obtenerTextoEstructurado = (response) => {
   return output
 }
 
+const aplicarIdentificacionFiscal = (datos, identificacion) => {
+  const cuit = identificacion?.cuitNormalizado
+  const identificacionValida = identificacion?.lecturaSegura === true
+    && typeof cuit === 'string'
+    && esCuitArgentinoValido(cuit)
+
+  if (!identificacionValida) return { datos, aplicada: false }
+  const razonSocial = typeof identificacion.razonSocial === 'string'
+    && identificacion.razonSocial.trim() !== ''
+    ? identificacion.razonSocial.trim()
+    : datos.proveedorExtraido.razonSocial
+  return {
+    aplicada: true,
+    datos: {
+      ...datos,
+      proveedorExtraido: { cuit, razonSocial },
+    },
+  }
+}
+
 export const crearExtractorDocumentoCompras = ({
   obtenerConfig = obtenerOpenAIDocumentosConfig,
   crearCliente = (config) => new OpenAI({
@@ -151,30 +190,49 @@ export const crearExtractorDocumentoCompras = ({
     const file = await client.files.create({ file: pdf, purpose: 'user_data' })
     fileId = file.id
 
-    const response = await client.responses.create({
-      model: config.model,
-      instructions: INSTRUCCIONES_EXTRACCION_DOCUMENTO,
-      input: [{
-        role: 'user',
-        content: [
-          { type: 'input_file', file_id: fileId, detail: 'high' },
-          { type: 'input_text', text: 'Extraé este Documento de Compras.' },
-        ],
-      }],
-      text: {
-        format: {
-          type: 'json_schema',
-          name: COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION,
-          strict: true,
-          schema: comprasDocumentoV2Schema,
+    const contenidoArchivo = (texto) => [{
+      role: 'user',
+      content: [
+        { type: 'input_file', file_id: fileId, detail: 'high' },
+        { type: 'input_text', text: texto },
+      ],
+    }]
+    const [response, responseIdentificacion] = await Promise.all([
+      client.responses.create({
+        model: config.model,
+        instructions: INSTRUCCIONES_EXTRACCION_DOCUMENTO,
+        input: contenidoArchivo('Extraé este Documento de Compras.'),
+        text: {
+          format: {
+            type: 'json_schema',
+            name: COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION,
+            strict: true,
+            schema: comprasDocumentoV2Schema,
+          },
         },
-      },
-      store: false,
-    })
+        store: false,
+      }),
+      client.responses.create({
+        model: config.model,
+        instructions: INSTRUCCIONES_IDENTIFICACION_FISCAL,
+        input: contenidoArchivo('Identificá solamente al emisor y transcribí su CUIT.'),
+        text: {
+          format: {
+            type: 'json_schema',
+            name: 'identificacion_fiscal_emisor',
+            strict: true,
+            schema: identificacionFiscalSchema,
+          },
+        },
+        store: false,
+      }),
+    ])
 
     let datos
+    let identificacionFiscal
     try {
       datos = JSON.parse(obtenerTextoEstructurado(response))
+      identificacionFiscal = JSON.parse(obtenerTextoEstructurado(responseIdentificacion))
     } catch (error) {
       if (error instanceof ExtractorDocumentoComprasError) throw error
       throw new ExtractorDocumentoComprasError(
@@ -182,6 +240,9 @@ export const crearExtractorDocumentoCompras = ({
         'El servicio devolvió una extracción inválida',
       )
     }
+
+    const identificacion = aplicarIdentificacionFiscal(datos, identificacionFiscal)
+    datos = identificacion.datos
 
     try {
       validarDocumentoCompras({
@@ -197,9 +258,11 @@ export const crearExtractorDocumentoCompras = ({
 
     return {
       datos,
-      proveedor: 'OPENAI',
+      proveedor: identificacion.aplicada ? 'OPENAI_DOBLE_LECTURA' : 'OPENAI',
       modelo: response.model || config.model,
       responseId: response.id ?? null,
+      identificacionFiscalResponseId: responseIdentificacion.id ?? null,
+      identificacionFiscalAplicada: identificacion.aplicada,
     }
   } catch (error) {
     throw traducirErrorOpenAI(error)

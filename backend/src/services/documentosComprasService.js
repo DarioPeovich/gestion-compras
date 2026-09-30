@@ -451,7 +451,7 @@ export const crearDocumentosComprasService = ({
       datos_json: datosConAdvertencias,
       json_schema_version: COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION,
       ocr_fecha: fecha,
-      ocr_proveedor: 'OPENAI',
+      ocr_proveedor: resultado.proveedor,
       ocr_modelo: resultado.modelo,
       json_updated_at: fecha,
       ocr_por_usuario_id: usuarioId,
