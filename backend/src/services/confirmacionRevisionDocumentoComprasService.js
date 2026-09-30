@@ -570,8 +570,11 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
           (actual) => actual.numeroLinea === linea.numeroLinea,
         )
         const resolucionCantidadSinCambios = lineaPersistida?.resolucionCantidad != null
-          && JSON.stringify(lineaPersistida.resolucionCantidad)
-            === JSON.stringify(confirmacion.resolucionCantidad)
+          && lineaPersistida.resolucionCantidad.estado === confirmacion.resolucionCantidad?.estado
+          && lineaPersistida.resolucionCantidad.cantidadSesPropuesta === confirmacion.resolucionCantidad?.cantidadSesPropuesta
+          && lineaPersistida.resolucionCantidad.cantidadSesConfirmada === confirmacion.resolucionCantidad?.cantidadSesConfirmada
+          && lineaPersistida.resolucionCantidad.origen === confirmacion.resolucionCantidad?.origen
+          && lineaPersistida.resolucionCantidad.motivo === confirmacion.resolucionCantidad?.motivo
         const evidenciaEconomicaSinCambios = JSON.stringify(lineaPersistida?.extraido)
           === JSON.stringify(linea.extraido)
         const packCompraPersistido = lineaPersistida?.actualizacionArticuloProveedor

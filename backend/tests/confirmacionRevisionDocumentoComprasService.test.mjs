@@ -924,3 +924,85 @@ test('líneas repetidas conservan identidad y fallo de persistencia aborta la op
     (e) => e.status === 409 && e instanceof ConfirmacionRevisionDocumentoComprasError,
   )
 })
+
+test('conserva resolucionEconomica cuando resolucionCantidad tiene mismos valores con distinto orden de propiedades', async () => {
+  // Regresión: JSON.stringify es sensible al orden de propiedades.
+  // PostgreSQL jsonb puede devolver las claves en un orden distinto al que produce el frontend.
+  // Si el orden difiere, el backend eliminaba la resolucionEconomica aunque los valores sean idénticos.
+  const datos = convertirFacturaV2(await cargarFactura())
+  const articulos = [
+    { hfsql_articulos_id: 101, descripcion: 'Artículo SES', imp_interno_monto: '0.000000', imp_transf_comb: '0.000000', imp_dioxido_carbono: '0.000000', extra: { es_combustible: false } },
+    { hfsql_articulos_id: 202, descripcion: 'Artículo SES', imp_interno_monto: '0.000000', imp_transf_comb: '0.000000', imp_dioxido_carbono: '0.000000', extra: { es_combustible: false } },
+  ]
+
+  // Primera confirmación: persiste resolucionEconomica en ambas líneas
+  const primeraDb = await crearDb({
+    documento: { datos_json: datos, json_schema_version: 'compras_documento_v2' },
+    articulos,
+  })
+  const primera = await confirmar(primeraDb, await crearPayload({
+    datos: structuredClone(datos),
+    reglasEconomicasTransitorias: { PRECIO_COSTO: reglaPrecioUnitarioSes },
+  }))
+  const propuestas = primera.propuestasEconomicas
+  const payloadConEconomia = await crearPayload({
+    datos: structuredClone(primera.datos),
+    updatedAt: FECHA_CONFIRMACION.toISOString(),
+    reglasEconomicasTransitorias: { PRECIO_COSTO: reglaPrecioUnitarioSes },
+  })
+  for (const propuesta of propuestas) {
+    const confirmacion = payloadConEconomia.articulosConfirmados.find(
+      (item) => item.numeroLinea === propuesta.numeroLinea,
+    )
+    confirmacion.resolucionEconomica = aceptarResolucionEconomica(propuesta.resolucionEconomica)
+  }
+  const segundaDb = await crearDb({
+    documento: { datos_json: primera.datos, json_schema_version: 'compras_documento_v2', updated_at: FECHA_CONFIRMACION },
+    articulos,
+  })
+  const segunda = await confirmar(segundaDb, payloadConEconomia)
+  assert.equal(segunda.datos.lineas.every((linea) => 'resolucionEconomica' in linea), true)
+
+  // Segunda reapertura: el frontend envía resolucionCantidad con propiedades en orden distinto
+  // al que PostgreSQL jsonb devolvió al persistir (simula la regresión real).
+  const payloadReapertura = await crearPayload({
+    datos: structuredClone(segunda.datos),
+    updatedAt: FECHA_CONFIRMACION.toISOString(),
+  })
+  for (const confirmacion of payloadReapertura.articulosConfirmados) {
+    const lineaPersistida = segunda.datos.lineas.find((l) => l.numeroLinea === confirmacion.numeroLinea)
+    const rc = lineaPersistida.resolucionCantidad
+    // Reordena propiedades: el frontend construye en orden diferente al que devuelve jsonb
+    confirmacion.resolucionCantidad = {
+      estado: rc.estado,
+      cantidadSesPropuesta: rc.cantidadSesPropuesta,
+      cantidadSesConfirmada: rc.cantidadSesConfirmada,
+      origen: rc.origen,
+      motivo: rc.motivo,
+    }
+    // Verificar que el orden realmente difiere (la regresión requiere esto)
+    const ordenPersistido = Object.keys(rc).join(',')
+    const ordenReordenado = Object.keys(confirmacion.resolucionCantidad).join(',')
+    // Solo aplica el test de regresión si el orden efectivamente difiere
+    if (ordenPersistido !== ordenReordenado) {
+      assert.notEqual(
+        JSON.stringify(rc),
+        JSON.stringify(confirmacion.resolucionCantidad),
+        `línea ${confirmacion.numeroLinea}: JSON.stringify difiere según el orden`,
+      )
+    }
+  }
+
+  const reaperturaDb = await crearDb({
+    documento: { datos_json: segunda.datos, json_schema_version: 'compras_documento_v2', updated_at: FECHA_CONFIRMACION },
+    articulos,
+  })
+  const reapertura = await confirmar(reaperturaDb, payloadReapertura)
+
+  // La resolucionEconomica debe conservarse porque los valores son idénticos
+  assert.deepEqual(
+    reapertura.datos.lineas.map((linea) => linea.resolucionEconomica),
+    segunda.datos.lineas.map((linea) => linea.resolucionEconomica),
+    'resolucionEconomica debe conservarse cuando resolucionCantidad tiene mismos valores con distinto orden',
+  )
+})
