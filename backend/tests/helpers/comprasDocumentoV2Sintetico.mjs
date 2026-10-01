@@ -21,6 +21,7 @@ export const crearDocumentoV2DesdeFixture = async (
 ) => {
   const datos = await leer(nombre)
   datos.schemaVersion = 'compras_documento_v2'
+  datos.proveedorExtraido = { ...datos.proveedorExtraido, cuitObservado: null }
   datos.estructuraColumnasEconomicas = [{
     ordenColumna: 4,
     encabezadoGrupoObservado: null,

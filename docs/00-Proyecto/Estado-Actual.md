@@ -69,7 +69,7 @@ Estado aproximado: **80 %**
 - Migración `20260819000000_formularios_generales` aplicada en `compras_dev`
 - FORM Administrativo para las series generales de `NDInt_Cmp` y `NCInt_Cmp`
 - Modelo, almacenamiento local, runtime y API de Documentos de Compras
-- Extracción con OpenAI Responses API y Structured Outputs mediante contratos versionados `compras_documento_v1` y `compras_documento_v2`; el contrato v2 preserva `conceptosPieObservados` (evidencia documental literal del pie) separado de las estructuras normalizadas SES
+- Extracción con OpenAI Responses API y Structured Outputs mediante contratos versionados `compras_documento_v1` y `compras_documento_v2`; el contrato v2 preserva `conceptosPieObservados` (evidencia documental literal del pie) separado de las estructuras normalizadas SES; `proveedorExtraido.cuitObservado` conserva el CUIT literal del comprobante tal como está impreso, separado del `cuit` normalizado de 11 dígitos
 - Resolución, revisión, matching y aprendizaje de equivalencias de artículos
 - Cierre transaccional opcional de `documento_id` durante `POST /api/comprobantes/registrar`
 - Motor económico decimal a seis decimales con `decimal.js` y `ROUND_HALF_UP`

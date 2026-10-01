@@ -104,8 +104,16 @@ test('adapter OpenAI construye Files + Responses strict y limpia el archivo remo
     schema: identificacionFiscalSchema,
   })
   assert.deepEqual(fake.llamadas.deletes, ['file-test'])
+  const datosEsperados = {
+    ...salida,
+    proveedorExtraido: {
+      cuit: salida.proveedorExtraido.cuit,
+      razonSocial: salida.proveedorExtraido.razonSocial,
+      cuitObservado: identificacionFiscal.cuitObservado,
+    },
+  }
   assert.deepEqual(result, {
-    datos: salida,
+    datos: datosEsperados,
     proveedor: 'OPENAI_DOBLE_LECTURA',
     modelo: 'modelo-efectivo',
     responseId: 'resp-test',
@@ -131,6 +139,7 @@ test('lectura fiscal focalizada reemplaza únicamente proveedorExtraido cuando e
   assert.deepEqual(resultado.datos.proveedorExtraido, {
     cuit: '30715770810',
     razonSocial: salida.proveedorExtraido.razonSocial,
+    cuitObservado: identificacionFiscal.cuitObservado,
   })
   assert.equal(resultado.identificacionFiscalAplicada, true)
 })
@@ -153,7 +162,7 @@ test('adapter conserva tributos documentales sin traducirlos ni calcularlos', ()
 test('prompt instruye que proveedorExtraido es el emisor y exige advertencia ante duda', () => {
   assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /proveedorExtraido representa al emisor\/vendedor del comprobante/)
   assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /nunca al cliente\/receptor\/comprador/)
-  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /Transcribí cuit y razonSocial tal como aparecen del emisor/)
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /cuitObservado es el CUIT tal como está impreso/)
   assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /usá null y registrá una advertencia/)
   assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /no inventes ni completes un valor dudoso/)
 })
@@ -307,4 +316,74 @@ test('adapter traduce auth, rate limit, timeout y red a errores públicos seguro
       assert.deepEqual(fake.llamadas.deletes, ['file-test'])
     })
   }
+})
+
+test('cuitObservado — segunda lectura segura persiste literal, cuit y razonSocial', async () => {
+  const datos = structuredClone(salida)
+  datos.proveedorExtraido = { cuit: null, razonSocial: null, cuitObservado: null }
+  const fake = crearClienteFake({
+    id: 'resp-cuit',
+    status: 'completed',
+    model: 'modelo-efectivo',
+    output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(datos) }] }],
+  })
+  const extractor = crearExtractorDocumentoCompras({
+    obtenerConfig: () => config,
+    crearCliente: () => fake.cliente,
+  })
+  const resultado = await extractor({ pdf: Readable.from('pdf') })
+  assert.deepEqual(resultado.datos.proveedorExtraido, {
+    cuit: '30715770810',
+    razonSocial: identificacionFiscal.razonSocial,
+    cuitObservado: '30-71577081-0',
+  })
+  assert.equal(resultado.identificacionFiscalAplicada, true)
+  assert.equal(resultado.proveedor, 'OPENAI_DOBLE_LECTURA')
+})
+
+test('cuitObservado — segunda lectura no segura no altera proveedorExtraido', async () => {
+  const fake = crearClienteFake(
+    {
+      id: 'resp-inseguro',
+      status: 'completed',
+      model: 'modelo-efectivo',
+      output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(salida) }] }],
+    },
+    { responseError: null },
+  )
+  const identificacionInsegura = { razonSocial: 'X', cuitObservado: '20-11111111-1', cuitNormalizado: '20111111111', lecturaSegura: false }
+  const clienteInseguro = {
+    ...fake.cliente,
+    responses: {
+      create: async (args) => {
+        if (args.text?.format?.name === 'identificacion_fiscal_emisor') {
+          return {
+            id: 'resp-fiscal-inseguro',
+            status: 'completed',
+            output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(identificacionInsegura) }] }],
+          }
+        }
+        return {
+          id: 'resp-doc-inseguro',
+          status: 'completed',
+          model: 'modelo-efectivo',
+          output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(salida) }] }],
+        }
+      },
+    },
+  }
+  const extractor = crearExtractorDocumentoCompras({
+    obtenerConfig: () => config,
+    crearCliente: () => clienteInseguro,
+  })
+  const resultado = await extractor({ pdf: Readable.from('pdf') })
+  assert.deepEqual(resultado.datos.proveedorExtraido, salida.proveedorExtraido)
+  assert.equal(resultado.identificacionFiscalAplicada, false)
+  assert.equal(resultado.proveedor, 'OPENAI')
+})
+
+test('cuitObservado — prompt menciona cuitObservado como literal impreso', () => {
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /cuitObservado/)
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /CUIT tal como está impreso/)
+  assert.match(INSTRUCCIONES_EXTRACCION_DOCUMENTO, /11 dígitos consecutivos/)
 })

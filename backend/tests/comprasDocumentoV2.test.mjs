@@ -67,6 +67,7 @@ const columnasDetalleBase = () => [
 const crearV2 = () => {
   const datos = structuredClone(fixtureV1)
   datos.schemaVersion = COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION
+  datos.proveedorExtraido = { ...datos.proveedorExtraido, cuitObservado: null }
   datos.estructuraColumnasEconomicas = columnasBase()
   datos.estructuraColumnasDetalle = columnasDetalleBase()
   datos.conceptosPieObservados = null
@@ -1084,6 +1085,49 @@ test('conceptosPieObservados', async (t) => {
         campoExtra: 'no permitido',
       },
     ]
+    assert.equal(validarSchema(datos), false)
+  })
+})
+
+test('cuitObservado en proveedorExtraido', async (t) => {
+  const ajv = new Ajv2020({ allErrors: true, strict: true })
+  const validarSchema = ajv.compile(comprasDocumentoV2Schema)
+
+  await t.test('A — documento con cuitObservado literal valida correctamente', () => {
+    const datos = crearV2()
+    datos.proveedorExtraido.cuitObservado = '30-71577081-0'
+    assert.equal(validarSchema(datos), true, JSON.stringify(validarSchema.errors))
+    assert.equal(validarComprasDocumentoV2(datos).proveedorExtraido.cuitObservado, '30-71577081-0')
+    assert.equal(validarComprasDocumentoV2(datos).proveedorExtraido.cuit, datos.proveedorExtraido.cuit)
+  })
+
+  await t.test('B — cuitObservado null también valida', () => {
+    const datos = crearV2()
+    datos.proveedorExtraido.cuitObservado = null
+    assert.equal(validarSchema(datos), true, JSON.stringify(validarSchema.errors))
+  })
+
+  await t.test('C — documento v2 histórico sin cuitObservado sigue siendo válido (conCamposCompatibles)', () => {
+    const datos = crearV2()
+    delete datos.proveedorExtraido.cuitObservado
+    assert.equal(Object.hasOwn(datos.proveedorExtraido, 'cuitObservado'), false)
+    assert.doesNotThrow(() => validarComprasDocumentoV2(datos))
+    assert.equal(Object.hasOwn(datos.proveedorExtraido, 'cuitObservado'), false)
+  })
+
+  await t.test('D — cuitObservado sobrevive validarDocumentoCompras sin ser eliminado', () => {
+    const datos = crearV2()
+    datos.proveedorExtraido.cuitObservado = '30-71577081-0'
+    const resultado = validarDocumentoCompras({
+      datos,
+      jsonSchemaVersion: COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION,
+    })
+    assert.equal(resultado.proveedorExtraido.cuitObservado, '30-71577081-0')
+  })
+
+  await t.test('rechaza additionalProperties en proveedorExtraido', () => {
+    const datos = crearV2()
+    datos.proveedorExtraido.campoExtra = 'no permitido'
     assert.equal(validarSchema(datos), false)
   })
 })

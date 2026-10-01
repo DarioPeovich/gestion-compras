@@ -50,7 +50,7 @@ No combines ITC e IDC, no calcules Impuesto Interno, no distribuyas tributos glo
 Usá los totales documentales sólo para validar, interpretar columnas o advertir inconsistencias; nunca para fabricar datos de detalle faltantes.
 
 PROVEEDOR EXTRAÍDO
-proveedorExtraido representa al emisor/vendedor del comprobante, nunca al cliente/receptor/comprador. Transcribí cuit y razonSocial tal como aparecen del emisor. Si alguno no puede leerse con seguridad, usá null y registrá una advertencia; no inventes ni completes un valor dudoso.
+proveedorExtraido representa al emisor/vendedor del comprobante, nunca al cliente/receptor/comprador. Transcribí razonSocial tal como aparece del emisor. cuitObservado es el CUIT tal como está impreso (ej. "20-12345678-9"); cuit es únicamente la secuencia de 11 dígitos consecutivos (ej. "20123456789"). Si alguno no puede leerse con seguridad, usá null y registrá una advertencia; no inventes ni completes un valor dudoso.
 
 PIE DOCUMENTAL
 Identificá todos los conceptos visibles en el pie, resumen o sección de totales del documento. Para cada uno generá una entrada en conceptosPieObservados con:
@@ -168,11 +168,15 @@ const aplicarIdentificacionFiscal = (datos, identificacion) => {
     && identificacion.razonSocial.trim() !== ''
     ? identificacion.razonSocial.trim()
     : datos.proveedorExtraido.razonSocial
+  const cuitObservado = typeof identificacion.cuitObservado === 'string'
+    && identificacion.cuitObservado.trim() !== ''
+    ? identificacion.cuitObservado.trim()
+    : null
   return {
     aplicada: true,
     datos: {
       ...datos,
-      proveedorExtraido: { cuit, razonSocial },
+      proveedorExtraido: { cuit, razonSocial, cuitObservado },
     },
   }
 }

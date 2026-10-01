@@ -262,6 +262,8 @@ documento PROCESADO
 
 La extracción utiliza OpenAI Responses API con Structured Outputs y contrato `compras_documento_v2` (versión vigente). API key, modelo y timeout son configuración exclusiva del backend. Los tributos extraídos preservan literalmente código, descripción e importe observados; una clasificación tributaria posterior pertenece a SES y no al modelo.
 
+El encabezado del comprobante incluye en `proveedorExtraido` dos representaciones del CUIT del emisor: `cuitObservado` (texto literal impreso, ej. `"20-12345678-9"`) y `cuit` (secuencia normalizada de 11 dígitos, ej. `"20123456789"`). Ambos valores provienen de una segunda lectura OCR focalizada exclusivamente en la identificación fiscal del emisor; si esa lectura no es segura, `cuitObservado` queda en null y `cuit` conserva el valor de la lectura principal. Documentos históricos sin `cuitObservado` siguen siendo compatibles.
+
 El contrato `compras_documento_v2` preserva en `datos_json` dos capas de información sobre el pie del comprobante:
 
 - **Evidencia documental (`conceptosPieObservados`):** array de conceptos tal como aparecen en el pie del documento físico, con `etiquetaObservada` (texto literal del papel, sin traducción), `valorObservado` (texto impreso), `valorDecimal` (decimal normalizado o null si la lectura es insegura), `orden` y `semantica` (puede ser null cuando el significado no puede determinarse). Ejemplo: si el papel dice "SUBTOTAL", `etiquetaObservada` queda como `"SUBTOTAL"` aunque el modelo lo clasifique como `NETO_GRAVADO`. Un valor documental recortado produce `valorObservado` parcial con `valorDecimal null`.

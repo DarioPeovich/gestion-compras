@@ -85,6 +85,10 @@ const conCamposCompatibles = (datos) => {
   const copia = { ...datos }
   if (!Array.isArray(copia.estructuraColumnasDetalle)) copia.estructuraColumnasDetalle = []
   if (!Object.hasOwn(copia, 'conceptosPieObservados')) copia.conceptosPieObservados = null
+  if (copia.proveedorExtraido != null
+    && !Object.hasOwn(copia.proveedorExtraido, 'cuitObservado')) {
+    copia.proveedorExtraido = { ...copia.proveedorExtraido, cuitObservado: null }
+  }
   return copia
 }
 

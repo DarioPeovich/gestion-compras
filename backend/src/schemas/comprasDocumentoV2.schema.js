@@ -44,6 +44,11 @@ const nullableDecimal = {
 
 export const comprasDocumentoV2Schema = structuredClone(comprasDocumentoV1Schema)
 
+// Extiende proveedorExtraido en V2 para conservar el CUIT literal del comprobante.
+// La segunda lectura fiscal ya lo extrae; este campo lo persiste separado del normalizado.
+comprasDocumentoV2Schema.$defs.proveedorExtraido.required.push('cuitObservado')
+comprasDocumentoV2Schema.$defs.proveedorExtraido.properties.cuitObservado = nullableString
+
 comprasDocumentoV2Schema.required.splice(
   comprasDocumentoV2Schema.required.indexOf('lineas'),
   0,
