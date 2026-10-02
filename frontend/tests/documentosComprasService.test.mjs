@@ -6,6 +6,7 @@ import { suscribirSesionInvalida } from '../src/services/apiClient.js'
 import {
   DocumentosComprasServiceError,
   confirmarRevision,
+  confirmarVerificacion,
   crearDocumentoDesdeCapturaMovil,
   eliminarDocumento,
   evaluarCantidadDocumento,
@@ -41,6 +42,34 @@ const conFetch = async (fetchImpl, prueba) => {
     globalThis.fetch = fetchAnterior
   }
 }
+
+test('confirmarVerificacion envía el contrato acotado de correcciones documentales', async () => {
+  const correcciones = {
+    encabezado: { fechaEmision: '2026-09-10' },
+    proveedor: { cuitObservado: '30-12345678-9', cuit: '30123456789' },
+    lineas: [{
+      numeroLinea: 1,
+      cantidad: '0.018',
+      valoresEconomicosObservados: [{
+        ordenColumna: 7, valorObservado: '21554.59', valorDecimal: '21554.59',
+      }],
+    }],
+    pie: { conceptosPieObservados: [{
+      orden: 1, etiquetaObservada: 'TOTAL', valorObservado: '308619.1', valorDecimal: '308619.1',
+    }] },
+  }
+  let request
+  await conFetch(async (url, options) => {
+    request = { url, options }
+    return new Response(JSON.stringify({ ok: true, verificacionDocumental: { confirmada: true } }), {
+      status: 200, headers: { 'Content-Type': 'application/json' },
+    })
+  }, async () => confirmarVerificacion(DOCUMENTO.id, true, correcciones))
+
+  assert.match(request.url, new RegExp(`/documentos-compras/${DOCUMENTO.id}/verificacion-documental$`))
+  assert.equal(request.options.method, 'PATCH')
+  assert.deepEqual(JSON.parse(request.options.body), { confirmada: true, correcciones })
+})
 
 const respuestaJson = (data, status = 200) => new Response(JSON.stringify(data), {
   status,

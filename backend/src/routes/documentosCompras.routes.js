@@ -15,6 +15,7 @@ import {
   obtenerMapeosExactosProveedor,
   obtenerReglasEconomicasProveedor,
   obtenerRevision,
+  verificarDocumentacion,
 } from '../controllers/documentosCompras.controller.js'
 import autenticarRequest from '../middleware/autenticarRequest.js'
 import { procesarUploadCapturaMovil } from '../middleware/capturaMovilUpload.js'
@@ -35,6 +36,7 @@ router.get('/:id/revision', obtenerRevision)
 router.get('/:id/reglas-economicas-proveedor/:proveedorId', obtenerReglasEconomicasProveedor)
 router.get('/:id/mapeos-exactos-proveedor/:proveedorId', obtenerMapeosExactosProveedor)
 router.post('/:id/evaluar-economia-revision', evaluarEconomiaRevision)
+router.patch('/:id/verificacion-documental', verificarDocumentacion)
 router.post('/:id/confirmar-revision', confirmarRevision)
 router.get('/:id/lineas/:numeroLinea/candidatos', obtenerCandidatos)
 router.get('/:id', obtener)

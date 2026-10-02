@@ -342,6 +342,12 @@ const separarExtensionesOperacionales = (datos, jsonSchemaVersion) => {
     validarInterpretacionEconomicaConfirmada(datos.interpretacionEconomicaConfirmada)
     delete copiaDatos.interpretacionEconomicaConfirmada
   }
+  if (Object.hasOwn(datos, 'verificacionDocumental')) {
+    const vd = datos.verificacionDocumental
+    if (vd == null || typeof vd !== 'object' || Array.isArray(vd)
+      || typeof vd.confirmada !== 'boolean') throw new DocumentoComprasValidationError()
+    delete copiaDatos.verificacionDocumental
+  }
   if (!Array.isArray(datos.lineas)) return copiaDatos
   copiaDatos.lineas = datos.lineas.map((linea) => {
     if (linea == null || typeof linea !== 'object' || Array.isArray(linea)) return linea

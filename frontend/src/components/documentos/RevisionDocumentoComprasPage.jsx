@@ -9,6 +9,7 @@ import useSESToast from '../ui/feedback/useSESToast.js'
 import SESSection from '../ui/layout/SESSection.jsx'
 import PdfPreviewDialog from './PdfPreviewDialog.jsx'
 import SESColumnasDetalleRevision from './SESColumnasDetalleRevision.jsx'
+import SESVerificacionDocumental from './SESVerificacionDocumental.jsx'
 import SESIdentificacionDocumento from './SESIdentificacionDocumento.jsx'
 import SESInterpretacionDocumento from './SESInterpretacionDocumento.jsx'
 import SESInterpretacionEconomica from './SESInterpretacionEconomica.jsx'
@@ -18,6 +19,7 @@ import { articulosService } from '../../services/articulosService.js'
 import { obtenerTributos, obtenerTributosRoles } from '../../services/tributosService.js'
 import {
   confirmarRevision,
+  confirmarVerificacion,
   evaluarCantidadDocumento,
   evaluarEconomiaRevision,
   obtenerCandidatos,
@@ -84,6 +86,9 @@ import {
   entradaEvaluacionCantidad,
   puedeConfirmarCambiosRevision,
   TOTALES_DOCUMENTALES,
+  verificacionDocumentalConfirmada,
+  verificacionDocumentalPuedeAvanzar,
+  extraerCorreccionesVerificacion,
 } from './revisionDocumentoComprasState.js'
 import {
   puedeContinuarIngresoDocumento,
@@ -193,6 +198,7 @@ export default function RevisionDocumentoComprasPage() {
   const [datosExtraidosModificados, setDatosExtraidosModificados] = useState(false)
   const [economiaModificada, setEconomiaModificada] = useState(false)
   const [pieFacturaModificado, setPieFacturaModificado] = useState(false)
+  const [guardandoVerificacion, setGuardandoVerificacion] = useState(false)
   const [catalogoTributos, setCatalogoTributos] = useState({
     estado: 'IDLE',
     datos: [],
@@ -1016,6 +1022,46 @@ export default function RevisionDocumentoComprasPage() {
 
   return (
     <div className="space-y-4">
+      {/* Pre-Wizard: Verificación Documental, mostrada mientras no esté confirmada */}
+      {!verificacionDocumentalConfirmada(estado.datosDraft) && (
+        <SESVerificacionDocumental
+          datos={estado.datosDraft}
+          guardando={guardandoVerificacion}
+          onActualizarDatos={(updater) => {
+            setEstado((actual) => ({
+              ...actual,
+              datosDraft: updater(actual.datosDraft),
+            }))
+            setDatosExtraidosModificados(true)
+            setDirty(true)
+          }}
+          onConfirmar={async (confirmada, correcciones = null) => {
+            setGuardandoVerificacion(true)
+            try {
+              const correccionesActuales = correcciones
+                ?? (confirmada ? extraerCorreccionesVerificacion(estado.datosDraft) : null)
+              await confirmarVerificacion(documentoId, confirmada, correccionesActuales)
+              if (confirmada) setPasoWizard(0)
+            } catch (error) {
+              showToast({ type: 'error', message: error?.message || 'No se pudo guardar la verificación.' })
+              setEstado((actual) => ({
+                ...actual,
+                datosDraft: {
+                  ...actual.datosDraft,
+                  verificacionDocumental: { confirmada: !confirmada },
+                },
+              }))
+            } finally {
+              setGuardandoVerificacion(false)
+            }
+          }}
+        />
+      )}
+
+      {/* Wizard: navegación y pasos, solo cuando la verificación documental está confirmada */}
+      {verificacionDocumentalConfirmada(estado.datosDraft) && (
+      <>
+
       {/* Navegación del Wizard (Review OCR V2). */}
       <div className="flex items-center justify-between rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-500">
         <span>
@@ -1310,6 +1356,9 @@ export default function RevisionDocumentoComprasPage() {
           </div>
         </div>
       </div>
+      </>
+      )}
+
       </>
       )}
 

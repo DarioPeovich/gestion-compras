@@ -6,6 +6,7 @@ import documentosComprasService from '../services/documentosComprasService.js'
 import revisionDocumentoComprasService from '../services/revisionDocumentoComprasService.js'
 import confirmacionRevisionDocumentoComprasService from '../services/confirmacionRevisionDocumentoComprasService.js'
 import evaluadorCantidadDocumentoComprasService from '../services/evaluadorCantidadDocumentoComprasService.js'
+import verificacionDocumentalService from '../services/verificacionDocumentalService.js'
 
 const nombreInlineSeguro = (nombreOriginal, documentoId) => {
   const nombre = typeof nombreOriginal === 'string'
@@ -19,6 +20,7 @@ export const crearDocumentosComprasController = ({
   revisionService = revisionDocumentoComprasService,
   confirmacionService = confirmacionRevisionDocumentoComprasService,
   evaluadorCantidadService = evaluadorCantidadDocumentoComprasService,
+  verificacionService = verificacionDocumentalService,
   asegurarActualizacionArticulos = asegurarArticulosActualizados,
 } = {}) => ({
   crear: async (req, res, next) => {
@@ -226,6 +228,20 @@ export const crearDocumentosComprasController = ({
       next(error)
     }
   },
+
+  verificarDocumentacion: async (req, res, next) => {
+    try {
+      const resultado = await verificacionService.confirmarVerificacion({
+        db: req.prismaEmpresa,
+        id: req.params.id,
+        confirmada: req.body?.confirmada,
+        correcciones: req.body?.correcciones ?? null,
+      })
+      res.json({ ok: true, ...resultado })
+    } catch (error) {
+      next(error)
+    }
+  },
 })
 
 const controller = crearDocumentosComprasController()
@@ -244,3 +260,4 @@ export const obtenerMapeosExactosProveedor = controller.obtenerMapeosExactosProv
 export const evaluarCantidad = controller.evaluarCantidad
 export const evaluarEconomiaRevision = controller.evaluarEconomiaRevision
 export const confirmarRevision = controller.confirmarRevision
+export const verificarDocumentacion = controller.verificarDocumentacion

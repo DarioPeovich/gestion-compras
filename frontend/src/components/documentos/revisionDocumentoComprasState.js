@@ -36,6 +36,127 @@ export const cambiarResolucionConceptoPieFactura = (estado, claveConcepto, resol
   }
 }
 
+export const actualizarProveedorExtraido = (datos, campo, valor) => ({
+  ...datos,
+  proveedorExtraido: {
+    ...datos.proveedorExtraido,
+    [campo]: valor == null || valor === '' ? null : String(valor),
+  },
+})
+
+
+export const normalizarDecimalDocumental = (valor) => {
+  if (valor == null || String(valor).trim() === '') return null
+  const texto = String(valor).trim().replace(/\s+/g, '')
+  const ultimoPunto = texto.lastIndexOf('.')
+  const ultimaComa = texto.lastIndexOf(',')
+  let normalizado = texto
+  if (ultimoPunto >= 0 && ultimaComa >= 0) {
+    const separadorDecimal = ultimoPunto > ultimaComa ? '.' : ','
+    const separadorMiles = separadorDecimal === '.' ? ',' : '.'
+    normalizado = texto.split(separadorMiles).join('').replace(separadorDecimal, '.')
+  } else if (ultimaComa >= 0) {
+    normalizado = texto.replace(',', '.')
+  }
+  if (!/^-?\d+(?:\.\d+)?$/.test(normalizado)) return null
+  const [enteroConSigno, fraccion] = normalizado.split('.')
+  const negativo = enteroConSigno.startsWith('-')
+  const entero = enteroConSigno.replace('-', '').replace(/^0+(?=\d)/, '') || '0'
+  return `${negativo ? '-' : ''}${entero}${fraccion == null ? '' : `.${fraccion}`}`
+}
+
+
+export const actualizarCuitDocumental = (datos, valor) => {
+  const cuitObservado = valor == null || valor === '' ? null : String(valor)
+  const digitos = cuitObservado?.replace(/\D/g, '') ?? ''
+  return {
+    ...datos,
+    proveedorExtraido: {
+      ...datos.proveedorExtraido,
+      cuitObservado,
+      cuit: digitos.length === 11 ? digitos : null,
+    },
+  }
+}
+
+
+export const actualizarValorEconomicoObservado = ({ datos, numeroLinea, ordenColumna, valor }) => {
+  const valorObservado = valor == null || valor === '' ? null : String(valor)
+  const valorDecimal = normalizarDecimalDocumental(valorObservado)
+  return {
+    ...datos,
+    lineas: datos.lineas.map((linea) => linea.numeroLinea !== numeroLinea ? linea : ({
+      ...linea,
+      extraido: {
+        ...linea.extraido,
+        valoresEconomicosObservados: (linea.extraido.valoresEconomicosObservados ?? []).map(
+          (observado) => observado.ordenColumna !== ordenColumna ? observado : ({
+            ...observado,
+            valorObservado,
+            valorDecimal,
+          }),
+        ),
+      },
+    })),
+  }
+}
+
+
+export const actualizarConceptoPieObservado = ({ datos, orden, campo, valor }) => ({
+  ...datos,
+  conceptosPieObservados: (datos.conceptosPieObservados ?? []).map((concepto) => {
+    if (concepto.orden !== orden) return concepto
+    const valorNormalizado = valor == null || valor === '' ? null : String(valor)
+    if (campo === 'etiquetaObservada') return { ...concepto, etiquetaObservada: valorNormalizado }
+    if (campo === 'valorObservado') {
+      return {
+        ...concepto,
+        valorObservado: valorNormalizado,
+        valorDecimal: normalizarDecimalDocumental(valorNormalizado),
+      }
+    }
+    return concepto
+  }),
+})
+
+
+export const actualizarTotalExtraido = (datos, campo, valor) => ({
+  ...datos,
+  totalesExtraidos: {
+    ...datos.totalesExtraidos,
+    [campo]: valor == null || valor === '' ? null : String(valor),
+  },
+})
+
+
+export const actualizarIvaExtraido = (datos, indice, campo, valor) => ({
+  ...datos,
+  ivaExtraido: (datos.ivaExtraido ?? []).map((fila, i) =>
+    i === indice ? { ...fila, [campo]: valor == null || valor === '' ? null : String(valor) } : fila,
+  ),
+})
+
+
+export const actualizarTributoGlobal = (datos, indice, campo, valor) => ({
+  ...datos,
+  tributosGlobalesExtraidos: (datos.tributosGlobalesExtraidos ?? []).map((fila, i) =>
+    i === indice ? { ...fila, [campo]: valor == null || valor === '' ? null : String(valor) } : fila,
+  ),
+})
+
+
+export const actualizarTributoTotalExtraido = (datos, indice, campo, valor) => ({
+  ...datos,
+  totalesExtraidos: {
+    ...datos.totalesExtraidos,
+    tributosTotalesExtraidos: ((datos.totalesExtraidos ?? {}).tributosTotalesExtraidos ?? [])
+      .map((fila, i) =>
+        i === indice ? { ...fila, [campo]: valor == null || valor === '' ? null : String(valor) } : fila,
+      ),
+  },
+})
+
+
 export const actualizarCampoExtraidoLinea = ({ datos, numeroLinea, campo, valor }) => {
   const valorNormalizado = valor == null || valor === '' ? null : String(valor)
   const semantica = SEMANTICAS_ECONOMICAS_POR_CAMPO[campo]
@@ -1831,6 +1952,70 @@ export const TOTALES_DOCUMENTALES = Object.freeze([
 export const PASOS_WIZARD_REVISION = Object.freeze([
   'ENCABEZADO', 'COLUMNAS_DETALLE', 'REVIEW_V1_TRANSITORIO',
 ])
+
+export const verificacionDocumentalConfirmada = (datosDraft) =>
+  datosDraft?.verificacionDocumental?.confirmada === true
+
+
+export const verificacionDocumentalPuedeAvanzar = (datosDraft) =>
+  verificacionDocumentalConfirmada(datosDraft)
+
+
+export const actualizarVerificacionDocumental = (datosDraft, confirmada) => ({
+  ...datosDraft,
+  verificacionDocumental: { confirmada },
+})
+
+// Extrae el contrato explícito de correcciones documentales para PATCH verificacion-documental.
+// Solo incluye campos editables desde Verificación; excluye campos de resolución SES.
+
+export const extraerCorreccionesVerificacion = (datos) => {
+  const encabezado = datos?.encabezado ?? {}
+  const proveedor = datos?.proveedorExtraido ?? {}
+  const lineasArticulo = (datos?.lineas ?? []).filter((l) => l.tipoLinea === 'ARTICULO')
+
+  return {
+    encabezado: {
+      fechaEmision: encabezado.fechaEmision ?? null,
+      fechaVencimiento: encabezado.fechaVencimiento ?? null,
+      puntoVenta: encabezado.puntoVenta ?? null,
+      numero: encabezado.numero ?? null,
+      periodoFiscal: encabezado.periodoFiscal ?? null,
+    },
+    proveedor: {
+      razonSocial: proveedor.razonSocial ?? null,
+      cuit: proveedor.cuit ?? null,
+      cuitObservado: proveedor.cuitObservado ?? proveedor.cuit ?? null,
+    },
+    lineas: lineasArticulo.map((linea) => ({
+      numeroLinea: linea.numeroLinea,
+      codigoProveedor: linea.extraido?.codigoProveedor ?? null,
+      descripcion: linea.extraido?.descripcion ?? null,
+      unidad: linea.extraido?.unidad ?? null,
+      cantidad: linea.extraido?.cantidad ?? null,
+      valoresEconomicosObservados: Array.isArray(linea.extraido?.valoresEconomicosObservados)
+        ? linea.extraido.valoresEconomicosObservados.map((valor) => ({
+            ordenColumna: valor.ordenColumna,
+            valorObservado: valor.valorObservado ?? null,
+            valorDecimal: valor.valorDecimal ?? null,
+          }))
+        : [],
+    })),
+    ...(Array.isArray(datos?.conceptosPieObservados)
+      ? {
+          pie: {
+            conceptosPieObservados: datos.conceptosPieObservados.map((concepto) => ({
+              orden: concepto.orden,
+              etiquetaObservada: concepto.etiquetaObservada ?? null,
+              valorObservado: concepto.valorObservado ?? null,
+              valorDecimal: concepto.valorDecimal ?? null,
+            })),
+          },
+        }
+      : {}),
+  }
+}
+
 
 export const pasoWizardInicial = () => 0
 

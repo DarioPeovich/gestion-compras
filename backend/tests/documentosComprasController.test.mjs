@@ -397,3 +397,27 @@ test('controller defaults económicos delega documento, proveedor y Prisma empre
   })
   assert.deepEqual(res.body, { ok: true, reglasEconomicasProveedor })
 })
+
+test('controller verificar documentación delega Prisma, ID y confirmada', async () => {
+  let args
+  const verificacionDocumental = { confirmada: true }
+  const controller = crearDocumentosComprasController({
+    verificacionService: {
+      confirmarVerificacion: async (value) => { args = value; return { verificacionDocumental } },
+    },
+  })
+  const req = {
+    prismaEmpresa: { tenant: 'A' },
+    params: { id: DOCUMENTO_ID },
+    body: { confirmada: true },
+  }
+  const res = crearResponseJson()
+  await controller.verificarDocumentacion(req, res, assert.fail)
+  assert.deepEqual(args, {
+    db: req.prismaEmpresa,
+    id: DOCUMENTO_ID,
+    confirmada: true,
+    correcciones: null,
+  })
+  assert.deepEqual(res.body, { ok: true, verificacionDocumental })
+})

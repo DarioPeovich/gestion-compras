@@ -167,6 +167,24 @@ export const obtenerCandidatos = async (documentoId, numeroLinea, proveedorId = 
   return data.candidatos.slice(0, 5)
 }
 
+export const confirmarVerificacion = async (documentoId, confirmada, correcciones = null) => {
+  const response = await apiClient(`/documentos-compras/${documentoId}/verificacion-documental`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(correcciones != null ? { confirmada, correcciones } : { confirmada }),
+  })
+  const data = await leerJson(response, 'No se pudo guardar la verificación documental.')
+
+  if (data.verificacionDocumental == null || typeof data.verificacionDocumental.confirmada !== 'boolean') {
+    throw new DocumentosComprasServiceError(
+      'La respuesta de verificación no es válida.',
+      response.status,
+    )
+  }
+
+  return { verificacionDocumental: data.verificacionDocumental }
+}
+
 export const confirmarRevision = async (documentoId, payload) => {
   const response = await apiClient(`/documentos-compras/${documentoId}/confirmar-revision`, {
     method: 'POST',
