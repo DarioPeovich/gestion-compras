@@ -1064,9 +1064,42 @@ export default function RevisionDocumentoComprasPage() {
 
       {/* Navegación del Wizard (Review OCR V2). */}
       <div className="flex items-center justify-between rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-500">
-        <span>
-          Wizard — paso {pasoWizard + 1} de {PASOS_WIZARD_REVISION.length}
-        </span>
+        <div className="flex items-center gap-3">
+          <SESButton
+            size="sm"
+            variant="ghost"
+            disabled={guardandoVerificacion}
+            onClick={async () => {
+              setEstado((actual) => ({
+                ...actual,
+                datosDraft: {
+                  ...actual.datosDraft,
+                  verificacionDocumental: { confirmada: false },
+                },
+              }))
+              setGuardandoVerificacion(true)
+              try {
+                await confirmarVerificacion(documentoId, false, null)
+              } catch (error) {
+                showToast({ type: 'error', message: error?.message || 'No se pudo reabrir la verificación.' })
+                setEstado((actual) => ({
+                  ...actual,
+                  datosDraft: {
+                    ...actual.datosDraft,
+                    verificacionDocumental: { confirmada: true },
+                  },
+                }))
+              } finally {
+                setGuardandoVerificacion(false)
+              }
+            }}
+          >
+            Revisar datos del documento
+          </SESButton>
+          <span>
+            Wizard — paso {pasoWizard + 1} de {PASOS_WIZARD_REVISION.length}
+          </span>
+        </div>
         <div className="flex gap-2">
           <SESButton
             size="sm"

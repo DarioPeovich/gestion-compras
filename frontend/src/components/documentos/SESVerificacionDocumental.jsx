@@ -161,11 +161,6 @@ export default function SESVerificacionDocumental({
     onConfirmar(true, extraerCorreccionesVerificacion(datos))
   }
 
-  const handleDesconfirmar = () => {
-    onActualizarDatos((draft) => actualizarVerificacionDocumental(draft, false))
-    onConfirmar(false)
-  }
-
   const tipoComprobante = [
     datos?.tipoDocumento?.categoriaExtraida,
     datos?.tipoDocumento?.letraExtraida,
@@ -372,16 +367,6 @@ export default function SESVerificacionDocumental({
             )}
           </div>
           <div className="flex gap-2">
-            {confirmada && (
-              <SESButton
-                variant="secondary"
-                size="sm"
-                disabled={guardando}
-                onClick={handleDesconfirmar}
-              >
-                Reabrir verificación
-              </SESButton>
-            )}
             <SESButton
               disabled={guardando || confirmada}
               onClick={handleConfirmar}
