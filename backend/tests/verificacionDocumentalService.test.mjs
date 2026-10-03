@@ -447,7 +447,7 @@ test('persiste evidencia económica sin modificar el escalar interpretado', asyn
   assert.equal(guardada.extraido.importeTotalLinea, '211554.59')
 })
 
-test('persiste etiqueta y valor del pie sin modificar semántica ni proyecciones', async () => {
+test('persiste etiqueta y valor del pie sin modificar semántica y alinea la proyección confirmada', async () => {
   const datos = await cargarFactura()
   datos.conceptosPieObservados = [{
     orden: 1, etiquetaObservada: 'SUBT0TAL', valorObservado: '255057.15',
@@ -470,7 +470,7 @@ test('persiste etiqueta y valor del pie sin modificar semántica ni proyecciones
     orden: 1, etiquetaObservada: 'SUBTOTAL', valorObservado: '255.057,15',
     valorDecimal: '255057.15', semantica: 'NETO_GRAVADO',
   })
-  assert.deepEqual(guardado.totalesExtraidos, totalesOriginales)
+  assert.deepEqual(guardado.totalesExtraidos, { ...totalesOriginales, netoGravado: '255057.15' })
 })
 
 // ─── Tests de sincronización escalar (B.2 fix) ────────────────────────────

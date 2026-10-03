@@ -1,3 +1,5 @@
+import { fetchWinDev } from './windevHttp.js'
+
 const PROCESO = 'proveedores'
 const FRESCURA_PREDETERMINADA_MINUTOS = 10
 const TIMEOUT_PREDETERMINADO_MS = 20000
@@ -146,7 +148,7 @@ export const sincronizarProveedores = async ({
   db,
   windevApiUrl,
   postgresDatabase,
-  fetchImpl = globalThis.fetch,
+  fetchImpl = fetchWinDev,
 } = {}) => {
   if (!db) throw new Error('Prisma empresarial no está disponible')
   if (typeof postgresDatabase !== 'string' || postgresDatabase === '') {
@@ -169,7 +171,7 @@ export const asegurarProveedoresActualizados = async ({
   db,
   windevApiUrl,
   postgresDatabase,
-  fetchImpl = globalThis.fetch,
+  fetchImpl = fetchWinDev,
   ahora = new Date(),
 } = {}) => {
   if (!db) throw new Error('Prisma empresarial no está disponible')

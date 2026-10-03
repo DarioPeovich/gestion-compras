@@ -1,3 +1,5 @@
+import { fetchWinDev } from '../services/windevHttp.js'
+
 const construirUrlArticulos = (windevApiUrl, segmentos) => {
   if (typeof windevApiUrl !== 'string' || windevApiUrl.trim() === '') {
     throw new Error('windevApiUrl empresarial no está configurada')
@@ -20,6 +22,40 @@ const construirUrlArticulos = (windevApiUrl, segmentos) => {
   return url.toString()
 }
 
+const esperar = (milisegundos) => new Promise((resolve) => setTimeout(resolve, milisegundos))
+
+const contieneArticulo = (data, articuloId) => {
+  const articulos = Array.isArray(data) ? data : data ? [data] : []
+  return articulos.some(
+    (articulo) => Number(articulo?.articulos_id) === Number(articuloId),
+  )
+}
+
+const consultarFichaGeneral = async (url, articuloId) => {
+  const pausas = [0, 50, 150]
+  let ultimoError
+
+  for (const pausa of pausas) {
+    if (pausa > 0) await esperar(pausa)
+
+    try {
+      const response = await fetchWinDev(url)
+      if (!response.ok) {
+        ultimoError = new Error('Error al llamar a WinDev API')
+        continue
+      }
+
+      const data = await response.json()
+      if (contieneArticulo(data, articuloId)) return data
+      ultimoError = new Error('WinDev no devolvió la ficha general solicitada')
+    } catch (error) {
+      ultimoError = error
+    }
+  }
+
+  throw ultimoError ?? new Error('Error al llamar a WinDev API')
+}
+
 export const buscarPorCodigoProveedor = async (req, res, next) => {
   try {
     const { proveedorId, codigo } = req.params
@@ -29,7 +65,7 @@ export const buscarPorCodigoProveedor = async (req, res, next) => {
       codigo,
     ])
 
-    const response = await fetch(url)
+    const response = await fetchWinDev(url)
     if (!response.ok) throw new Error('Error al llamar a WinDev API')
 
     const data = await response.json()
@@ -55,7 +91,7 @@ export const buscarPorCodigoBarras = async (req, res, next) => {
       codBarras,
     ])
 
-    const response = await fetch(url)
+    const response = await fetchWinDev(url)
     if (!response.ok) throw new Error('Error al llamar a WinDev API')
 
     const data = await response.json()
@@ -105,7 +141,7 @@ export const buscarPorCodigoSes = async (req, res, next) => {
       proveedorHfsqlId,
       articuloSesId,
     ])
-    const response = await fetch(url)
+    const response = await fetchWinDev(url)
     if (!response.ok) throw new Error('Error al llamar a WinDev API')
 
     const data = await response.json()
@@ -131,7 +167,7 @@ export const buscarPorDescripcion = async (req, res, next) => {
       proveedorId,
       texto,
     ])
-    const response = await fetch(url)
+    const response = await fetchWinDev(url)
     if (!response.ok) throw new Error('Error al llamar a WinDev API')
     const data = await response.json()
     res.json({ ok: true, data })
@@ -143,23 +179,29 @@ export const buscarPorId = async (req, res, next) => {
   try {
     const { proveedorId, articuloId } = req.params
     const proveedorLocalId = Number(proveedorId)
-    const proveedor = await req.prismaEmpresa.compras_proveedores.findUnique({
-      where: { id: proveedorLocalId },
-      select: { hfsql_proveedores_id: true },
-    })
-    if (!proveedor) {
-      return res.status(404).json({
-        ok: false,
-        error: 'Proveedor no encontrado',
-      })
-    }
+    let proveedorHfsqlId = 0
 
-    const proveedorHfsqlId = Number(proveedor.hfsql_proveedores_id)
-    if (!Number.isInteger(proveedorHfsqlId) || proveedorHfsqlId <= 0) {
-      return res.status(422).json({
-        ok: false,
-        error: 'El proveedor no tiene un ID HFSQL válido asociado',
+    // Proveedor 0 solicita explícitamente la ficha general. Para cualquier otro valor se
+    // conserva el contrato V1: el ID local se traduce al proveedor HFSQL correspondiente.
+    if (proveedorLocalId !== 0) {
+      const proveedor = await req.prismaEmpresa.compras_proveedores.findUnique({
+        where: { id: proveedorLocalId },
+        select: { hfsql_proveedores_id: true },
       })
+      if (!proveedor) {
+        return res.status(404).json({
+          ok: false,
+          error: 'Proveedor no encontrado',
+        })
+      }
+
+      proveedorHfsqlId = Number(proveedor.hfsql_proveedores_id)
+      if (!Number.isInteger(proveedorHfsqlId) || proveedorHfsqlId <= 0) {
+        return res.status(422).json({
+          ok: false,
+          error: 'El proveedor no tiene un ID HFSQL válido asociado',
+        })
+      }
     }
 
     const url = construirUrlArticulos(req.contextoEmpresa.windevApiUrl, [
@@ -167,9 +209,13 @@ export const buscarPorId = async (req, res, next) => {
       proveedorHfsqlId,
       articuloId,
     ])
-    const response = await fetch(url)
-    if (!response.ok) throw new Error('Error al llamar a WinDev API')
-    const data = await response.json()
+    const data = proveedorHfsqlId === 0
+      ? await consultarFichaGeneral(url, articuloId)
+      : await (async () => {
+          const response = await fetchWinDev(url)
+          if (!response.ok) throw new Error('Error al llamar a WinDev API')
+          return response.json()
+        })()
     res.json({ ok: true, data })
   } catch (error) {
     next(error)

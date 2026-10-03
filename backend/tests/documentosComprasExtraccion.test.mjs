@@ -64,7 +64,7 @@ const crearDependencias = (datos) => {
       }),
       extraerDocumentoCompras: async (args) => {
         extractorLlamadas.push(args)
-        return { datos, proveedor: 'OPENAI', modelo: 'modelo-test', responseId: 'resp-test' }
+        return { datos, proveedor: 'OPENAI_DOBLE_LECTURA', modelo: 'modelo-test', responseId: 'resp-test' }
       },
       ahora: () => FECHA,
     },
@@ -140,7 +140,7 @@ for (const [nombre, fixture] of [
       datos_json: datos,
       json_schema_version: 'compras_documento_v2',
       ocr_fecha: FECHA,
-      ocr_proveedor: 'OPENAI',
+      ocr_proveedor: 'OPENAI_DOBLE_LECTURA',
       ocr_modelo: 'modelo-test',
       json_updated_at: FECHA,
       ocr_por_usuario_id: USUARIO_ID,

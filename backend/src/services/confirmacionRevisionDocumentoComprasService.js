@@ -14,7 +14,8 @@ import {
   prepararResolucionesEconomicasConMaestros,
   validarReglasEconomicasTransitorias,
 } from './resolucionEconomicaRevisionDocumentoComprasService.js'
-import { pieFacturaListoParaRegistrar } from './resolucionPieFacturaDocumentoComprasService.js'
+import { documentoComprasListoParaRegistrar } from './listoParaRegistrarDocumentoComprasService.js'
+import { fetchWinDev } from './windevHttp.js'
 
 const UUID_VALIDO = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const ORIGENES_SELECCION = new Set(['MAPPING_EXISTENTE', 'FUZZY', 'BUSQUEDA_MANUAL'])
@@ -414,7 +415,7 @@ const revalidarDuplicado = async ({ tx, datos, proveedorId, tipoId }) => {
 
 export const crearConfirmacionRevisionDocumentoComprasService = ({
   ahora = () => new Date(),
-  fetchImpl = globalThis.fetch,
+  fetchImpl = fetchWinDev,
 } = {}) => ({
   confirmarRevision: async ({ db, id, usuarioId, payload, windevApiUrl }) => {
     const documentoId = validarIdDocumento(id)
@@ -699,11 +700,10 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
           estado: 'PENDIENTE',
           updatedAt: fecha,
           proveedorId,
-          listoParaRegistrar: documento.json_schema_version !== 'compras_documento_v2'
-            || (datosFinales.lineas.every((linea) => linea.tipoLinea !== 'ARTICULO'
-              || linea.resolucionEconomica != null)
-              && conciliacionEconomica?.estado === 'CONCILIADA'
-              && pieFacturaListoParaRegistrar(datosFinales)),
+          listoParaRegistrar: documentoComprasListoParaRegistrar({
+            jsonSchemaVersion: documento.json_schema_version,
+            datos: datosFinales,
+          }),
         },
         datos: datosFinales,
         propuestasEconomicas,

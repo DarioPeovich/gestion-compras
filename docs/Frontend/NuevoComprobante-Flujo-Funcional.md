@@ -36,7 +36,9 @@ PDF → extracción OCR v2 → resolución/revisión → guardar revisión
 
 Review formula decisiones de negocio al operador y construye la representación técnica. La interfaz funcional de interpretación económica pregunta por la columna de precio, su magnitud y si existe descuento como importe o porcentaje; el operador no necesita editar tokens ni un AST.
 
-La rigurosidad de líneas y artículos se mantiene separada de la resolución del pie. Para continuar, debe existir una única resolución confirmada de `TOTAL_COMPROBANTE`. `INFORMACION_ADICIONAL` representa evidencia documental conocida que no se registra; las filas positivas no-total pueden permanecer `SIN_RESOLVER` sin bloquear el paso y no se transportan como componentes fiscales. `NuevoComprobante` realiza el cierre fiscal final asistido.
+La rigurosidad de líneas y artículos se mantiene separada de la resolución del pie. Para continuar, debe existir una única resolución confirmada de `TOTAL_COMPROBANTE`. `INFORMACION_ADICIONAL` representa evidencia documental conocida que no se registra. El Wizard V2 exige clasificar explícitamente toda fila del pie con importe distinto de cero; una fila sin resolver o `INFORMACION_ADICIONAL` no se transporta como componente fiscal. `NuevoComprobante` realiza el cierre fiscal final asistido.
+
+El documento sale de Review cuando todas las líneas `ARTICULO` tienen resolución económica y el Total Final Documental está confirmado; una conciliación económica `NO_CONCILIADA` con `DIFERENCIA_DOCUMENTAL` es advertencia y no bloquea por sí sola. La diferencia se trata en `NuevoComprobante` y en el registro con el control Total SES / Total Final Documental.
 
 El adaptador entrega una precarga genérica con:
 
@@ -44,7 +46,7 @@ El adaptador entrega una precarga genérica con:
 - `proveedorId` y ficha `proveedorSeleccionado`;
 - punto de venta, número, fecha de emisión, vencimiento y período fiscal operativo;
 - líneas independientes, cantidades SES confirmadas, precios, IVA e impuestos unitarios;
-- filas del IVA fiscal confirmado;
+- filas del IVA fiscal confirmado; si el documento informa una única fila de IVA sin alícuota impresa, la alícuota se completa desde los renglones gravados ya resueltos sólo cuando todos determinan un único tipo de IVA, conservando el importe documental y su base (o `netoGravado` si falta). No se infiere por `importe / base`, no se sustituye el IVA documental por el calculado desde artículos y `ivaExtraido.alicuota` sigue en `null`. Con alícuotas distintas o sin renglones gravados, la precarga falla con `IVA_ALICUOTA_NO_DETERMINABLE`;
 - ICL, IDC e Impuesto Interno del pie;
 - tributos adicionales resueltos con identidad y rol;
 - la referencia estructural obligatoria y canónica `TOTAL_COMPROBANTE`;

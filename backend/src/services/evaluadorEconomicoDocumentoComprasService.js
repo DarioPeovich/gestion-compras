@@ -406,8 +406,7 @@ export const evaluarEconomiaDocumentoCompras = ({
   const cantidadDocumentalEconomica = cantidadDocumental.valor
   if (!Array.isArray(estructuraColumnasEconomicas)
     || !Array.isArray(linea?.extraido?.valoresEconomicosObservados)
-    || linea?.tipoLinea !== 'ARTICULO'
-    || typeof maestroArticulo?.es_combustible !== 'boolean') {
+    || linea?.tipoLinea !== 'ARTICULO') {
     return ambiguedadGlobal(M.TIPO_ARTICULO_NO_RESUELTO)
   }
 
@@ -420,6 +419,20 @@ export const evaluarEconomiaDocumentoCompras = ({
     cantidadSes,
   })
   const resolucionEconomica = { precioCosto }
+
+  if (typeof maestroArticulo?.es_combustible !== 'boolean') {
+    resolucionEconomica.ajustePrecisionNeto = evaluarAjustePrecisionNeto({
+      precioCosto,
+      estructuraColumnasEconomicas,
+      linea,
+      cantidadSes,
+    })
+    return {
+      estado: AMBIGUA,
+      motivo: M.TIPO_ARTICULO_NO_RESUELTO,
+      resolucionEconomica,
+    }
+  }
 
   if (maestroArticulo.es_combustible) {
     resolucionEconomica.icl = evaluarTributo({

@@ -2,6 +2,21 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Cierre OCR V2 / Review V2 → NuevoComprobante — 03/10/2026
+
+- Se cerró E2E el recorrido `OCR → Verificación Documental → Wizard V2 → Sábana → NuevoComprobante` con la factura Lincoln Refrescos `0004-00254179` (documento `00af8a84-31b5-439f-83b2-7e919693ab37`). En Verificación se corrigieron SUBTOTAL `133801.88 → 133881.88` y PER. 5329 `4015.46 → 4016.46`; `NuevoComprobante` mostró neto gravado `133881.88`, IVA `28115.20`, Impuesto Interno `9555.09`, percepción `4016.46`, Total y Total impreso `175568.63` y diferencia `0`. Los dos artículos en `$0` corresponden a bonificación del 100%. La prueba llegó hasta la precarga; el comprobante no se registró.
+- Wizard V2 completo: Encabezado, Columnas, Correspondencia de artículos, Pack Compra, Cantidades y no convencionales, Bonificación cuando corresponde, Totales y Sábana. **Revisar datos del documento** vuelve a la Verificación desde cualquier paso, incluida la Sábana.
+- Verificación Documental es la verdad documental: las correcciones de importes del pie y la confirmación de Verificación sincronizan o reconcilian `totalesExtraidos`, `ivaExtraido` y los tributos cuando la correspondencia es inequívoca; ante ambigüedad se rechaza explícitamente (`422`, mensaje en pantalla) sin persistencia parcial. `resolucionesPieFactura` se conserva.
+- `listoParaRegistrar` usa una regla única en `GET /revision` y `confirmar-revision`: resoluciones económicas completas y Total Final Documental confirmado. La conciliación económica pasa a ser control y advertencia; `DIFERENCIA_DOCUMENTAL` ya no bloquea la salida hacia `NuevoComprobante`. Un clic en la Sábana produce una sola confirmación; se eliminó la reconfirmación automática de hasta cuatro intentos.
+- Precarga: si el documento informa IVA total sin alícuota, se completa desde los renglones gravados resueltos sólo con un único tipo de IVA inequívoco, conservando el importe documental (`IVA_ALICUOTA_NO_DETERMINABLE` en caso contrario).
+- El paso de bonificación reutiliza la columna de precio validada en el Paso 2 cuando es la única de su tipo.
+- En Totales, todo concepto con importe distinto de cero debe quedar clasificado (estructural, tributo SES o `INFORMACION_ADICIONAL`); los ceros no bloquean. En la Sábana, `TOTAL_COMPROBANTE` se muestra al final.
+- Las llamadas Node → WinDev comparten un control de concurrencia por origen (`windevHttp.js`, 2 en curso por proceso, `WINDEV_MAX_CONEXIONES`) con reintento de GET/HEAD ante rechazo por saturación del Webmaster; resolvió los HTTP 500 intermitentes al precargar fichas de artículos en `/ingresar`.
+- **Cambiar** el tipo de documento reabre la selección como pendiente en vez de borrarla. F5, cerrar la pestaña o el navegador advierten cuando hay cambios sin confirmar.
+- UX: `Siguiente` primario y `Anterior` secundario; **Revisar datos del documento** como acción secundaria visible con ícono `Pencil`.
+- Limitaciones conocidas: sin borrador persistente del Wizard; la navegación por menú lateral o botón Atrás no advierte; no hay cambio manual real de tipo documental.
+- Validación del cierre: frontend `565/565` y build Vite correctos; backend `734` aprobados, `2` omitidos y `3` fallos preexistentes de aislamiento PostgreSQL real (`comprobantesMultiempresa`, `proveedoresMultiempresa`, `remitosMultiempresa`), ajenos a este hito.
+
 ## Wizard V2 — Review OCR: Paso 1 y Paso 2 cerrados — 27/09/2026
 
 - Se inició la migración de Review OCR hacia un Wizard de pasos, cada uno respondiendo una única pregunta funcional, en reemplazo progresivo de la pantalla única de Review V1.

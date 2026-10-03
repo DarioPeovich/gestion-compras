@@ -387,7 +387,7 @@ test('evaluación transitoria carga documento real y produce Lincoln sin escribi
   }
   datos.lineas[0].resolucionCantidad = {
     estado: 'CONFIRMADA', cantidadSesPropuesta: '0.144000',
-    cantidadSesConfirmada: '6.000000', origen: 'OPERADOR', motivo: null,
+    cantidadSesConfirmada: '1.000000', origen: 'OPERADOR', motivo: null,
   }
   datos.resolucionCantidadDocumento = { semanticaCantidad: 'PACK' }
   datos.interpretacionEconomicaConfirmada = {
@@ -447,6 +447,15 @@ test('evaluación transitoria carga documento real y produce Lincoln sin escribi
       },
       proveedorId: 8,
       packsCompraOperacionales: [{ numeroLinea: 3, packCompra: '24.000000' }],
+      contextoOperacional: {
+        semanticaCantidad: 'PACK',
+        articulos: [{
+          numeroLinea: 3,
+          articuloId: 7035,
+          esCombustible: false,
+          cantidadSesConfirmada: '6.000000',
+        }],
+      },
     },
   })
   const [propuesta] = resultado.propuestasEconomicas

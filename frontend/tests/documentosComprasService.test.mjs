@@ -231,6 +231,15 @@ test('evaluarEconomiaRevision envía reglas transitorias y devuelve el preview d
     resolucionEconomica: {},
   }]
   const packsCompraOperacionales = [{ numeroLinea: 5, packCompra: '24.000000' }]
+  const contextoOperacional = {
+    semanticaCantidad: 'PACK',
+    articulos: [{
+      numeroLinea: 5,
+      articuloId: 7035,
+      esCombustible: false,
+      cantidadSesConfirmada: '6.000000',
+    }],
+  }
   await conFetch(async (url, options) => {
     assert.equal(
       url,
@@ -243,11 +252,14 @@ test('evaluarEconomiaRevision envía reglas transitorias y devuelve el preview d
       proveedorId: 21,
       reglasEconomicas,
       packsCompraOperacionales,
+      contextoOperacional,
     })
     return respuestaJson({ ok: true, propuestasEconomicas })
   }, async () => {
     assert.deepEqual(
-      await evaluarEconomiaRevision(DOCUMENTO.id, 21, reglasEconomicas, packsCompraOperacionales),
+      await evaluarEconomiaRevision(
+        DOCUMENTO.id, 21, reglasEconomicas, packsCompraOperacionales, contextoOperacional,
+      ),
       propuestasEconomicas,
     )
   })

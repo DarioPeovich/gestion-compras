@@ -1,3 +1,5 @@
+import { fetchWinDev } from '../services/windevHttp.js'
+
 const construirUrlCatalogo = (windevApiUrl, recurso) => {
   if (typeof windevApiUrl !== 'string' || windevApiUrl.trim() === '') {
     throw new Error('windevApiUrl empresarial no está configurada')
@@ -32,7 +34,7 @@ const rolValido = (rol) => rol != null
 // =============================================================================
 export const getTributos = async (req, res, next) => {
   try {
-    const response = await fetch(construirUrlCatalogo(
+    const response = await fetchWinDev(construirUrlCatalogo(
       req.contextoEmpresa.windevApiUrl,
       'tributos',
     ))
@@ -48,7 +50,7 @@ export const getTributos = async (req, res, next) => {
 // =============================================================================
 export const getTributosRoles = async (req, res, next) => {
   try {
-    const response = await fetch(construirUrlCatalogo(
+    const response = await fetchWinDev(construirUrlCatalogo(
       req.contextoEmpresa.windevApiUrl,
       'tributos-roles',
     ))

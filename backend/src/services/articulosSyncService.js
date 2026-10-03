@@ -1,4 +1,5 @@
 import Decimal from 'decimal.js'
+import { fetchWinDev } from './windevHttp.js'
 
 const PROCESO = 'articulos'
 const LOTE_IDS = 2000
@@ -269,7 +270,7 @@ export const sincronizarArticulos = ({
   db,
   windevApiUrl,
   postgresDatabase,
-  fetchImpl = globalThis.fetch,
+  fetchImpl = fetchWinDev,
   timeoutMs = TIMEOUT_PREDETERMINADO_MS,
   loteIds = LOTE_IDS,
   maxVacios = MAX_RANGOS_VACIOS_CONSECUTIVOS,
@@ -305,7 +306,7 @@ export const asegurarArticulosActualizados = async ({
   db,
   windevApiUrl,
   postgresDatabase,
-  fetchImpl = globalThis.fetch,
+  fetchImpl = fetchWinDev,
   ahora = new Date(),
 } = {}) => {
   if (!db) throw new ArticulosSyncError('Prisma empresarial no está disponible', 500)

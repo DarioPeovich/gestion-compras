@@ -96,13 +96,19 @@ export const evaluarEconomiaRevision = async (
   proveedorId,
   reglasEconomicas,
   packsCompraOperacionales = [],
+  contextoOperacional = null,
 ) => {
   const response = await apiClient(
     `/documentos-compras/${documentoId}/evaluar-economia-revision`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ proveedorId, reglasEconomicas, packsCompraOperacionales }),
+      body: JSON.stringify({
+        proveedorId,
+        reglasEconomicas,
+        packsCompraOperacionales,
+        ...(contextoOperacional == null ? {} : { contextoOperacional }),
+      }),
     },
   )
   const data = await leerJson(response, 'No se pudo evaluar la interpretación económica.')

@@ -94,7 +94,7 @@ test('descripción y Código Proveedor usan la URL empresarial y conservan contr
   }
 })
 
-test('ID traduce proveedor PostgreSQL a HFSQL y conserva íntegra la respuesta WinDev', async () => {
+test('ID conserva el contrato V1 y traduce proveedor PostgreSQL a HFSQL', async () => {
   const consultas = []
   const db = {
     compras_proveedores: {
@@ -122,6 +122,117 @@ test('ID traduce proveedor PostgreSQL a HFSQL y conserva íntegra la respuesta W
   assert.equal(resultado.res.body.data[0].pack_cantidad, 6)
   assert.equal(resultado.res.body.data[0].pack_compra, 24)
   assert.equal(resultado.res.body.data[0].relacion_existe, true)
+})
+
+test('ID recupera la ficha general aunque el artículo no tenga relación con el proveedor', async () => {
+  const articuloGeneral = {
+    ...ARTICULO,
+    articulos_id: 4973,
+    es_combustible: false,
+    relacion_existe: false,
+  }
+  const db = {
+    compras_proveedores: {
+      findUnique: async () => ({ hfsql_proveedores_id: 7001 }),
+    },
+  }
+  const resultado = await ejecutar(buscarPorId, {
+    ...reqEmpresa({ db }),
+    params: { proveedorId: '0', articuloId: '4973' },
+    query: {},
+  }, () => respuestaJson([articuloGeneral]))
+
+  assert.equal(resultado.error, undefined)
+  assert.deepEqual(resultado.urls, [
+    `${URL_EMPRESA_1}/apicompras/articulos/por-id/0/4973`,
+  ])
+  assert.equal(resultado.res.body.data[0].es_combustible, false)
+  assert.equal(resultado.res.body.data[0].relacion_existe, false)
+})
+
+test('ID con proveedor 0 consulta la ficha general para 7035', async () => {
+  const articuloGeneral = {
+    ...ARTICULO,
+    articulos_id: 7035,
+    es_combustible: false,
+    relacion_existe: false,
+  }
+  const db = {
+    compras_proveedores: {
+      findUnique: async () => ({ hfsql_proveedores_id: 7001 }),
+    },
+  }
+  const resultado = await ejecutar(buscarPorId, {
+    ...reqEmpresa({ db }),
+    params: { proveedorId: '0', articuloId: '7035' },
+    query: {},
+  }, () => respuestaJson([articuloGeneral]))
+
+  assert.equal(resultado.error, undefined)
+  assert.deepEqual(resultado.urls, [
+    `${URL_EMPRESA_1}/apicompras/articulos/por-id/0/7035`,
+  ])
+  assert.equal(resultado.res.statusCode, 200)
+  assert.equal(resultado.res.body.data[0].es_combustible, false)
+})
+
+test('ID con proveedor 0 consulta la ficha general para 13319', async () => {
+  const articuloGeneral = {
+    ...ARTICULO,
+    articulos_id: 13319,
+    es_combustible: false,
+    relacion_existe: false,
+  }
+  const db = {
+    compras_proveedores: {
+      findUnique: async () => ({ hfsql_proveedores_id: 7001 }),
+    },
+  }
+  const resultado = await ejecutar(buscarPorId, {
+    ...reqEmpresa({ db }),
+    params: { proveedorId: '0', articuloId: '13319' },
+    query: {},
+  }, () => respuestaJson([articuloGeneral]))
+
+  assert.equal(resultado.error, undefined)
+  assert.deepEqual(resultado.urls, [
+    `${URL_EMPRESA_1}/apicompras/articulos/por-id/0/13319`,
+  ])
+  assert.equal(resultado.res.statusCode, 200)
+  assert.equal(resultado.res.body.data[0].es_combustible, false)
+})
+
+test('ID reintenta la ficha general cuando WinDev falla transitoriamente', async () => {
+  const articuloGeneral = {
+    ...ARTICULO,
+    articulos_id: 5072,
+    es_combustible: false,
+    relacion_existe: false,
+  }
+  const db = {
+    compras_proveedores: {
+      findUnique: async () => ({ hfsql_proveedores_id: 7001 }),
+    },
+  }
+  let consultasGenerales = 0
+  const resultado = await ejecutar(buscarPorId, {
+    ...reqEmpresa({ db }),
+    params: { proveedorId: '0', articuloId: '5072' },
+    query: {},
+  }, (url) => {
+    consultasGenerales += 1
+    return consultasGenerales === 1
+      ? respuestaJson({ error: 'WinDev ocupado' }, 500)
+      : respuestaJson([articuloGeneral])
+  })
+
+  assert.equal(resultado.error, undefined)
+  assert.deepEqual(resultado.urls, [
+    `${URL_EMPRESA_1}/apicompras/articulos/por-id/0/5072`,
+    `${URL_EMPRESA_1}/apicompras/articulos/por-id/0/5072`,
+  ])
+  assert.equal(resultado.res.statusCode, 200)
+  assert.equal(resultado.res.body.data[0].es_combustible, false)
 })
 
 test('Código de Barras traduce proveedor con el Prisma empresarial', async () => {

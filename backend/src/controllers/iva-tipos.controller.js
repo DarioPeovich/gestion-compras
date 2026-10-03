@@ -1,3 +1,5 @@
+import { fetchWinDev } from '../services/windevHttp.js'
+
 const construirUrlIvaTipos = (windevApiUrl) => {
   if (typeof windevApiUrl !== 'string' || windevApiUrl.trim() === '') {
     throw new Error('windevApiUrl empresarial no está configurada')
@@ -24,7 +26,7 @@ const construirUrlIvaTipos = (windevApiUrl) => {
 // =============================================================================
 export const getIvaTipos = async (req, res, next) => {
   try {
-    const response = await fetch(construirUrlIvaTipos(req.contextoEmpresa.windevApiUrl))
+    const response = await fetchWinDev(construirUrlIvaTipos(req.contextoEmpresa.windevApiUrl))
     const data     = await response.json()
     res.json({ ok: true, data: data || [] })
   } catch (error) {

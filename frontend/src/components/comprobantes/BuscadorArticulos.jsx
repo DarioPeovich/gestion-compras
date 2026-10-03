@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { createPortal } from "react-dom";
 import apiClient from "../../services/apiClient.js";
 
-export default function BuscadorArticulos({ proveedorId, onSeleccionar }) {
+export default function BuscadorArticulos({ proveedorId, onSeleccionar, mostrarCosto = true }) {
   const [modo, setModo] = useState("descripcion");
   const [texto, setTexto] = useState("");
   const [resultados, setResultados] = useState([]);
@@ -190,13 +190,15 @@ export default function BuscadorArticulos({ proveedorId, onSeleccionar }) {
               <div className="text-sm font-medium text-gray-800">{a.descripcion}</div>
               <div className="text-xs text-gray-400 flex gap-3">
                 {a.cod_barras && <span>CB: {a.cod_barras}</span>}
-                <span>
-                  Costo: ${" "}
-                  {Number(a.precio_costo_proveedor || a.precio_costo).toLocaleString(
-                    "es-AR",
-                    { minimumFractionDigits: 3 }
-                  )}
-                </span>
+                {mostrarCosto && (
+                  <span>
+                    Costo: ${" "}
+                    {Number(a.precio_costo_proveedor || a.precio_costo).toLocaleString(
+                      "es-AR",
+                      { minimumFractionDigits: 3 }
+                    )}
+                  </span>
+                )}
               </div>
             </button>
           ))}

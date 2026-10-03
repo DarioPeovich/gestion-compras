@@ -201,8 +201,26 @@ const resolverIva = (linea, ficha, tiposIva) => {
   }
 }
 
-const crearIvaFiscalV2 = ({ datos, tiposIva }) => (datos.ivaExtraido ?? []).map((fila, indice) => {
-  const alicuota = numeroDecimal(fila.alicuota, `ivaExtraido[${indice}].alicuota`, { minimo: 0 })
+// Cuando el documento informa una única fila de IVA sin imprimir su tasa, la alícuota se completa
+// desde los renglones gravados ya resueltos (ficha SES o tasa documental de la línea), sólo si
+// todos determinan el mismo tipo de IVA. Nunca se infiere por importe / base ni se persiste.
+const alicuotaIvaDesdeRenglones = ({ datos, items, indice }) => {
+  if ((datos.ivaExtraido ?? []).length !== 1) return null
+  const gravados = items.filter((item) => Number(item.alicuota_iva) > 0)
+  const tipos = new Map(gravados.map((item) => [String(item.iva_tipo_id), Number(item.alicuota_iva)]))
+  if (gravados.length === 0 || tipos.size !== 1) {
+    error('IVA_ALICUOTA_NO_DETERMINABLE',
+      'El IVA documental no informa su alícuota y los renglones gravados no determinan una única alícuota SES',
+      { indice, alicuotasRenglones: [...new Set(tipos.values())] })
+  }
+  return [...tipos.values()][0]
+}
+
+const crearIvaFiscalV2 = ({ datos, tiposIva, items }) => (datos.ivaExtraido ?? []).map((fila, indice) => {
+  const alicuotaSes = fila.alicuota == null || fila.alicuota === ''
+    ? alicuotaIvaDesdeRenglones({ datos, items, indice })
+    : null
+  const alicuota = alicuotaSes ?? numeroDecimal(fila.alicuota, `ivaExtraido[${indice}].alicuota`, { minimo: 0 })
   const coincidencias = tiposIva.filter(
     (tipo) => Math.abs(Number(tipo.alicuota) - alicuota) <= TOLERANCIA_ALICUOTA,
   )
@@ -670,7 +688,7 @@ export const crearPrecargaComprobanteDesdeDocumento = ({
     ? resolverPieFacturaV2({ datos, items, tributos, tributosRoles })
     : null
   const ivaFiscal = datos.schemaVersion === 'compras_documento_v2'
-    ? crearIvaFiscalV2({ datos, tiposIva })
+    ? crearIvaFiscalV2({ datos, tiposIva, items })
     : []
   const totalTributoFiscal = (tributoSesId) => pieFactura?.tributosResueltos
     .filter((tributo) => tributo.tributoSesId === tributoSesId)

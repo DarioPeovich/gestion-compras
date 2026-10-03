@@ -12,7 +12,7 @@ import {
   prepararResolucionesEconomicas,
   validarReglasEconomicasTransitorias,
 } from './resolucionEconomicaRevisionDocumentoComprasService.js'
-import { pieFacturaListoParaRegistrar } from './resolucionPieFacturaDocumentoComprasService.js'
+import { documentoComprasListoParaRegistrar } from './listoParaRegistrarDocumentoComprasService.js'
 
 const UUID_VALIDO = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const MAXIMO_CANDIDATOS = 5
@@ -167,14 +167,13 @@ const proveedorIdPersistido = (datos) => {
 }
 
 const validarPayloadEconomiaTransitoria = (payload) => {
-  const claves = payload != null && typeof payload === 'object' && !Array.isArray(payload)
-    ? Object.keys(payload).sort().join(',')
-    : ''
+  const clavesPermitidas = new Set([
+    'proveedorId', 'reglasEconomicas', 'packsCompraOperacionales', 'contextoOperacional',
+  ])
   if (payload == null || typeof payload !== 'object' || Array.isArray(payload)
-    || ![
-      'proveedorId,reglasEconomicas',
-      'packsCompraOperacionales,proveedorId,reglasEconomicas',
-    ].includes(claves)
+    || !Object.hasOwn(payload, 'proveedorId')
+    || !Object.hasOwn(payload, 'reglasEconomicas')
+    || Object.keys(payload).some((clave) => !clavesPermitidas.has(clave))
     || (payload.packsCompraOperacionales !== undefined
       && !Array.isArray(payload.packsCompraOperacionales))) {
     throw new RevisionDocumentoComprasError('La evaluación económica transitoria no es válida', 400)
@@ -197,10 +196,40 @@ const validarPayloadEconomiaTransitoria = (payload) => {
     vistos.add(item.numeroLinea)
     return { ...item }
   })
+  let contextoOperacional = null
+  if (payload.contextoOperacional !== undefined) {
+    const contexto = payload.contextoOperacional
+    if (contexto == null || typeof contexto !== 'object' || Array.isArray(contexto)
+      || Object.keys(contexto).sort().join(',') !== 'articulos,semanticaCantidad'
+      || !['PACK', 'UNIDADES'].includes(contexto.semanticaCantidad)
+      || !Array.isArray(contexto.articulos)) {
+      throw new RevisionDocumentoComprasError('La evaluación económica transitoria no es válida', 400)
+    }
+    const lineasVistas = new Set()
+    contextoOperacional = {
+      semanticaCantidad: contexto.semanticaCantidad,
+      articulos: contexto.articulos.map((item) => {
+        if (item == null || typeof item !== 'object' || Array.isArray(item)
+          || Object.keys(item).sort().join(',') !== 'articuloId,cantidadSesConfirmada,esCombustible,numeroLinea'
+          || !Number.isSafeInteger(item.numeroLinea) || item.numeroLinea <= 0
+          || !Number.isSafeInteger(item.articuloId) || item.articuloId <= 0
+          || ![true, false, null].includes(item.esCombustible)
+          || typeof item.cantidadSesConfirmada !== 'string'
+          || !/^(?:0|[1-9]\d{0,7})\.\d{6}$/.test(item.cantidadSesConfirmada)
+          || !/[1-9]/.test(item.cantidadSesConfirmada)
+          || lineasVistas.has(item.numeroLinea)) {
+          throw new RevisionDocumentoComprasError('La evaluación económica transitoria no es válida', 400)
+        }
+        lineasVistas.add(item.numeroLinea)
+        return { ...item }
+      }),
+    }
+  }
   return {
     proveedorId,
     reglasEconomicasTransitorias: validarReglasEconomicasTransitorias(payload.reglasEconomicas),
     packsCompraOperacionales,
+    contextoOperacional,
   }
 }
 
@@ -225,6 +254,43 @@ const aplicarPacksCompraOperacionales = (datos, packs) => {
           linea.actualizacionArticuloProveedor?.actualizarCodigoProveedor === true,
       },
     } : linea),
+  }
+}
+
+const aplicarContextoOperacionalEconomia = (datos, contexto) => {
+  if (contexto == null) return datos
+  const porLinea = new Map(contexto.articulos.map((item) => [item.numeroLinea, item]))
+  for (const numeroLinea of porLinea.keys()) {
+    if (!datos.lineas.some((linea) => linea.numeroLinea === numeroLinea && linea.tipoLinea === 'ARTICULO')) {
+      throw new RevisionDocumentoComprasError('La evaluación económica transitoria no es válida', 400)
+    }
+  }
+  return {
+    ...datos,
+    resolucionCantidadDocumento: {
+      ...datos.resolucionCantidadDocumento,
+      semanticaCantidad: contexto.semanticaCantidad,
+    },
+    lineas: datos.lineas.map((linea) => {
+      const item = porLinea.get(linea.numeroLinea)
+      if (item == null) return linea
+      return {
+        ...linea,
+        resolucionArticulo: {
+          ...linea.resolucionArticulo,
+          estado: 'RESUELTO',
+          articuloId: item.articuloId,
+          esCombustible: item.esCombustible,
+        },
+        resolucionCantidad: {
+          ...linea.resolucionCantidad,
+          estado: 'CONFIRMADA',
+          cantidadSesConfirmada: item.cantidadSesConfirmada,
+          origen: 'OPERADOR',
+          motivo: null,
+        },
+      }
+    }),
   }
 }
 
@@ -369,11 +435,10 @@ export const crearRevisionDocumentoComprasService = ({
         nombreOriginal: documento.pdf_nombre_original,
         estado: documento.estado,
         pdfPageCount: documento.pdf_page_count,
-        listoParaRegistrar: documento.json_schema_version !== 'compras_documento_v2'
-          || (documento.datos_json.lineas.every((linea) => linea.tipoLinea !== 'ARTICULO'
-            || linea.resolucionEconomica != null)
-            && preparacionEconomica.conciliacionEconomica?.estado === 'CONCILIADA'
-            && pieFacturaListoParaRegistrar(documento.datos_json)),
+        listoParaRegistrar: documentoComprasListoParaRegistrar({
+          jsonSchemaVersion: documento.json_schema_version,
+          datos: documento.datos_json,
+        }),
       },
       datos: documento.datos_json,
       sugerencias,
@@ -387,7 +452,9 @@ export const crearRevisionDocumentoComprasService = ({
   },
 
   evaluarEconomiaRevision: async ({ db, id, payload }) => {
-    const { proveedorId, reglasEconomicasTransitorias, packsCompraOperacionales } =
+    const {
+      proveedorId, reglasEconomicasTransitorias, packsCompraOperacionales, contextoOperacional,
+    } =
       validarPayloadEconomiaTransitoria(payload)
     const documento = await cargarDocumentoRevisable(db, id)
     if (documento.datos_json.schemaVersion !== 'compras_documento_v2') {
@@ -403,9 +470,9 @@ export const crearRevisionDocumentoComprasService = ({
     if (!proveedorActivo) {
       throw new RevisionDocumentoComprasError('Proveedor no encontrado o inactivo', 404)
     }
-    const datosEvaluacion = aplicarPacksCompraOperacionales(
-      documento.datos_json,
-      packsCompraOperacionales,
+    const datosEvaluacion = aplicarContextoOperacionalEconomia(
+      aplicarPacksCompraOperacionales(documento.datos_json, packsCompraOperacionales),
+      contextoOperacional,
     )
     const propuestasEconomicas = await prepararResolucionesEconomicas({
       db,

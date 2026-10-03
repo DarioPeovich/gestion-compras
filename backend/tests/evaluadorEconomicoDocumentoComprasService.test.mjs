@@ -434,12 +434,13 @@ test('combustible resuelve sólo ICL/IDC y admite fallback maestro real', () => 
   assert.equal('impInterno' in resultado.resolucionEconomica, false)
 })
 
-test('esCombustible no booleano produce ambigüedad global', () => {
+test('esCombustible no booleano conserva el precio calculable y deja pendiente sólo el tipo fiscal', () => {
   for (const es_combustible of [null, undefined, 0, 'false']) {
     const resultado = evaluar({ maestro: { es_combustible, imp_interno_monto: '0' } })
-    assert.deepEqual(resultado, {
-      estado: 'AMBIGUA', motivo: M.TIPO_ARTICULO_NO_RESUELTO, resolucionEconomica: null,
-    })
+    assert.equal(resultado.estado, 'AMBIGUA')
+    assert.equal(resultado.motivo, M.TIPO_ARTICULO_NO_RESUELTO)
+    assert.equal(resultado.resolucionEconomica.precioCosto.estado, 'PROPUESTA')
+    assert.equal(resultado.resolucionEconomica.precioCosto.valorUnitarioSesPropuesto, '100.000000')
   }
 })
 

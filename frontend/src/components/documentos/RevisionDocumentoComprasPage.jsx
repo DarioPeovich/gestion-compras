@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, ChevronUp, FileSearch, FileText } from 'lucide-react'
+import { ChevronDown, ChevronUp, FileSearch, FileText, Pencil } from 'lucide-react'
 import { useNavigate, useParams } from 'react-router-dom'
 
 import SESButton from '../ui/actions/SESButton.jsx'
@@ -10,7 +10,12 @@ import SESSection from '../ui/layout/SESSection.jsx'
 import PdfPreviewDialog from './PdfPreviewDialog.jsx'
 import SESColumnasDetalleRevision from './SESColumnasDetalleRevision.jsx'
 import SESVerificacionDocumental from './SESVerificacionDocumental.jsx'
+import SESBonificacionWizard from './SESBonificacionWizard.jsx'
+import SESResumenInterpretacionWizard from './SESResumenInterpretacionWizard.jsx'
+import SESCorrespondenciaArticulosRevision from './SESCorrespondenciaArticulosRevision.jsx'
 import SESIdentificacionDocumento from './SESIdentificacionDocumento.jsx'
+import SESComposicionArticulosWizard from './SESComposicionArticulosWizard.jsx'
+import SESCantidadesNoConvencionalesWizard from './SESCantidadesNoConvencionalesWizard.jsx'
 import SESInterpretacionDocumento from './SESInterpretacionDocumento.jsx'
 import SESInterpretacionEconomica from './SESInterpretacionEconomica.jsx'
 import SESInterpretacionPieFactura from './SESInterpretacionPieFactura.jsx'
@@ -33,10 +38,11 @@ import {
   advertenciasProveedorExtraido,
   calcularProgresoRevision,
   cambiarPackCompraRevision,
+  claveEvaluacionCantidad,
   cambiarProveedorRevision,
   reabrirSeleccionArticulo,
   cambiarResolucionConceptoPieFactura,
-  algunaCargaMaestroPuedeAlterarPackCompra,
+  datosMaestrosArticulosSeleccionadosListos,
   cambiarTipoLocal,
   clasificarErrorConfirmacion,
   compararCodigoProveedor,
@@ -46,12 +52,14 @@ import {
   continuarRevisionDocumentoCompras,
   construirDependenciasEconomicasLineas,
   construirPacksCompraOperacionales,
+  construirContextoOperacionalEconomia,
   construirConceptosPieFactura,
   construirPayloadConfirmacion,
   crearEstadoDuplicado,
   crearEstadoRevision,
   crearLectorMaestroArticuloProveedor,
   debeConfirmarSalida,
+  registrarAdvertenciaSalidaSinConfirmar,
   DUPLICADO_ESTADOS,
   etiquetaTributoObservado,
   establecerActualizacionCodigoProveedor,
@@ -65,10 +73,18 @@ import {
   MAESTRO_ARTICULO_PROVEEDOR_ESTADOS,
   avanzarPasoWizard,
   columnasDetallePuedenAvanzar,
+  cantidadesNoConvencionalesPuedenAvanzar,
+  cantidadesConvencionalesPuedenAvanzar,
+  bonificacionPuedeAvanzar,
+  reinterpretarColumnaDetalle,
+  correspondenciasArticulosPuedenAvanzar,
   encabezadoRevisionPuedeAvanzar,
-  PASOS_WIZARD_REVISION,
+  packsCompraPuedenAvanzar,
+  totalesComprobantePuedenAvanzar,
+  pasosWizardRevision,
   pasoWizardInicial,
   retrocederPasoWizard,
+  resumenInterpretacionPuedeConfirmarse,
   reglasEconomicasBaseRevision,
   resolverEstadoDuplicado,
   reservarConfirmacion,
@@ -76,19 +92,19 @@ import {
   cambiarSemanticaCantidadDocumento,
   seleccionarArticuloRevision,
   establecerRecordarSemanticaCantidadLocal,
+  establecerTipoFiscalArticuloRevision,
   aplicarEvaluacionCantidad,
   aplicarEvaluacionEconomicaRevision,
   actualizarCampoExtraidoLinea,
   editarCantidadSes,
   economiaPendienteDePersistir,
   establecerActualizacionPackCompra,
-  obtenerPackCompraEfectivo,
   entradaEvaluacionCantidad,
+  extraerCorreccionesVerificacion,
   puedeConfirmarCambiosRevision,
   TOTALES_DOCUMENTALES,
-  verificacionDocumentalConfirmada,
   verificacionDocumentalPuedeAvanzar,
-  extraerCorreccionesVerificacion,
+  verificacionDocumentalConfirmada,
 } from './revisionDocumentoComprasState.js'
 import {
   puedeContinuarIngresoDocumento,
@@ -317,6 +333,8 @@ export default function RevisionDocumentoComprasPage() {
     return () => clearTimeout(inicio)
   }, [cargarRevision])
 
+  useEffect(() => registrarAdvertenciaSalidaSinConfirmar({ dirty }), [dirty])
+
   useEffect(() => {
     if (!estado) return
     const proveedorId = estado.proveedor.seleccionado?.id
@@ -478,14 +496,7 @@ export default function RevisionDocumentoComprasPage() {
         estadoLinea.resolucionCantidad?.estado === 'CONFIRMADA'
         || estadoLinea.maestroArticuloProveedor.estado !== MAESTRO_ARTICULO_PROVEEDOR_ESTADOS.CARGADO
       ) return false
-      const maestro = estadoLinea.maestroArticuloProveedor
-      const key = [
-        semanticaCantidad,
-        linea.extraido.cantidad,
-        maestro.packCantidad,
-        obtenerPackCompraEfectivo(estadoLinea),
-        maestro.relacionExiste,
-      ].join(':')
+      const key = claveEvaluacionCantidad(linea, estadoLinea, semanticaCantidad)
       return estadoLinea.evaluacionCantidadKey !== key
     })
     if (pendientes.length === 0) return
@@ -493,14 +504,11 @@ export default function RevisionDocumentoComprasPage() {
     const inicio = setTimeout(() => {
       for (const linea of pendientes) {
         const estadoLinea = estado.lineas[linea.numeroLinea]
-        const maestro = estadoLinea.maestroArticuloProveedor
-        const evaluacionCantidadKey = [
+        const evaluacionCantidadKey = claveEvaluacionCantidad(
+          linea,
+          estadoLinea,
           semanticaCantidad,
-          linea.extraido.cantidad,
-          maestro.packCantidad,
-          obtenerPackCompraEfectivo(estadoLinea),
-          maestro.relacionExiste,
-        ].join(':')
+        )
         solicitudCantidadRef.current += 1
         const evaluacionCantidadRequestId = solicitudCantidadRef.current
         setEstado((actual) => ({
@@ -522,6 +530,13 @@ export default function RevisionDocumentoComprasPage() {
           if (
             vigente.evaluacionCantidadKey !== evaluacionCantidadKey
             || vigente.evaluacionCantidadRequestId !== evaluacionCantidadRequestId
+            || claveEvaluacionCantidad(
+              actual.datosDraft.lineas.find(
+                (item) => item.numeroLinea === linea.numeroLinea,
+              ),
+              vigente,
+              actual.resolucionCantidadDocumento?.semanticaCantidad ?? null,
+            ) !== evaluacionCantidadKey
           ) return actual
           return {
             ...actual,
@@ -819,13 +834,16 @@ export default function RevisionDocumentoComprasPage() {
     () => estado ? construirDependenciasEconomicasLineas(estado) : [],
     [estado],
   )
+  const datosMaestrosArticulosListos = estado != null
+    && datosMaestrosArticulosSeleccionadosListos(estado)
   const cargandoDatosMaestroParaEconomia = estado != null
-    && algunaCargaMaestroPuedeAlterarPackCompra(estado)
+    && !datosMaestrosArticulosListos
   const catalogosTributariosListos = estado != null
     && (estado.datosDraft.schemaVersion !== 'compras_documento_v2'
       || (catalogoTributos.estado === 'CARGADO'
         && catalogoRolesTributarios.estado === 'CARGADO'))
-  const puedeContinuarIngreso = catalogosTributariosListos && puedeContinuarIngresoDocumento({
+  const puedeContinuarIngreso = datosMaestrosArticulosListos
+    && catalogosTributariosListos && puedeContinuarIngresoDocumento({
     documento,
     revisionPersistida,
     dirty,
@@ -841,7 +859,7 @@ export default function RevisionDocumentoComprasPage() {
     else navigate('/documentos-compras')
   }
 
-  const puedeConfirmarCambios = catalogosTributariosListos && puedeConfirmarCambiosRevision({
+  const cambiosRevisionConfirmables = puedeConfirmarCambiosRevision({
     revisionPersistida,
     semanticaCantidadModificada,
     cantidadSesModificada,
@@ -851,13 +869,18 @@ export default function RevisionDocumentoComprasPage() {
     economiaPendienteDePersistir: economiaPendientePersistencia,
     pieFacturaModificado,
   })
+  const resumenPuedeConfirmarse = datosMaestrosArticulosListos
+    && estado != null
+    && resumenInterpretacionPuedeConfirmarse(estado)
+  const puedeConfirmarCambios = (catalogosTributariosListos && cambiosRevisionConfirmables)
+    || (resumenPuedeConfirmarse && !puedeContinuarIngreso)
   const guardandoCambiosRevision = revisionPersistida
     && puedeConfirmarCambios
     && !puedeContinuarIngreso
-
   const confirmarRevisionActual = async () => {
     if (
-      !puedeConfirmarCambios
+      !datosMaestrosArticulosListos
+      || !puedeConfirmarCambios
       || !reservarConfirmacion(confirmacionEnCursoRef)
     ) return false
 
@@ -925,6 +948,8 @@ export default function RevisionDocumentoComprasPage() {
     }
   }
 
+  // Un click es una única confirmación: si el backend todavía no está listo para registrar, se
+  // recarga la revisión persistida y se permanece en Review, sin reconfirmar automáticamente.
   const continuar = () => {
     void continuarRevisionDocumentoCompras({
       puedeContinuarIngreso,
@@ -961,9 +986,70 @@ export default function RevisionDocumentoComprasPage() {
   const columnasDetallePuedenAvanzarValor = columnasDetallePuedenAvanzar(
     estado.datosDraft, columnasDetalleOverrides,
   )
-  const cambiarSemanticaColumnaDetalle = (ordenColumna, semantica) => setColumnasDetalleOverrides(
-    (actual) => ({ ...actual, [ordenColumna]: { semantica } }),
+  const correspondenciasPuedenAvanzar = correspondenciasArticulosPuedenAvanzar(estado)
+  const esperandoFichasMaestras = !datosMaestrosArticulosListos
+  const fichasMaestrasConError = Object.values(estado.lineas).some((linea) => (
+    linea.tipoLinea === 'ARTICULO'
+    && linea.seleccionado?.articuloId
+    && linea.maestroArticuloProveedor?.estado === MAESTRO_ARTICULO_PROVEEDOR_ESTADOS.ERROR
+  ))
+  const pasosWizard = pasosWizardRevision(estado)
+  const pasoWizardActual = pasosWizard[pasoWizard]
+  const packsCompraPuedenAvanzarValor = packsCompraPuedenAvanzar(estado)
+  const cantidadesConvencionalesPuedenAvanzarValor = cantidadesConvencionalesPuedenAvanzar(estado)
+  const cantidadesNoConvencionalesPuedenAvanzarValor = cantidadesNoConvencionalesPuedenAvanzar(estado)
+  const bonificacionPuedeAvanzarValor = bonificacionPuedeAvanzar(estado)
+  const totalesComprobantePuedenAvanzarValor = totalesComprobantePuedenAvanzar(
+    estado.datosDraft,
   )
+  const cambiarSemanticaColumnaDetalle = (ordenColumna, semantica) => {
+    setColumnasDetalleOverrides((actual) => ({ ...actual, [ordenColumna]: { semantica } }))
+    setEstado((actual) => ({
+      ...actual,
+      datosDraft: reinterpretarColumnaDetalle(actual.datosDraft, ordenColumna, semantica),
+    }))
+    setDirty(true)
+    setDatosExtraidosModificados(true)
+  }
+  const avanzarWizard = () => {
+    if (esperandoFichasMaestras) return
+    const siguienteEstado = pasoWizardActual === 'CORRESPONDENCIA_ARTICULOS'
+      && estado.resolucionCantidadDocumento?.semanticaCantidad !== 'PACK'
+      ? cambiarSemanticaCantidadDocumento(estado, 'PACK')
+      : estado
+    if (siguienteEstado !== estado) {
+      setEstado(siguienteEstado)
+      setSemanticaCantidadModificada(true)
+      setDirty(true)
+    }
+    const pasosSiguientes = pasosWizardRevision(siguienteEstado)
+    setPasoWizard((actual) => avanzarPasoWizard(actual, pasosSiguientes.length))
+  }
+  const cambiarPasoWizard = (identificador) => {
+    const indice = pasosWizard.indexOf(identificador)
+    if (indice >= 0) setPasoWizard(indice)
+  }
+  const reintentarFichasMaestras = () => {
+    lectorMaestroRef.current.limpiar()
+    setEstado((actual) => ({
+      ...actual,
+      lineas: Object.fromEntries(Object.entries(actual.lineas).map(([numero, linea]) => (
+        linea.tipoLinea === 'ARTICULO'
+          && linea.seleccionado?.articuloId
+          && linea.maestroArticuloProveedor?.estado === MAESTRO_ARTICULO_PROVEEDOR_ESTADOS.ERROR
+          ? [numero, {
+              ...linea,
+              maestroArticuloProveedor: {
+                ...linea.maestroArticuloProveedor,
+                estado: MAESTRO_ARTICULO_PROVEEDOR_ESTADOS.IDLE,
+                requestId: null,
+                error: '',
+              },
+            }]
+          : [numero, linea]
+      ))),
+    }))
+  }
 
   // Reutilizados sin cambios tanto en el Paso 1 (Encabezado) como, temporalmente, dentro del
   // Review V1 completo — mismo componente, mismas props, una sola vez cada uno.
@@ -1066,8 +1152,8 @@ export default function RevisionDocumentoComprasPage() {
       <div className="flex items-center justify-between rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-500">
         <div className="flex items-center gap-3">
           <SESButton
-            size="sm"
-            variant="ghost"
+            variant="secondary"
+            icon={Pencil}
             disabled={guardandoVerificacion}
             onClick={async () => {
               setEstado((actual) => ({
@@ -1097,12 +1183,11 @@ export default function RevisionDocumentoComprasPage() {
             Revisar datos del documento
           </SESButton>
           <span>
-            Wizard — paso {pasoWizard + 1} de {PASOS_WIZARD_REVISION.length}
+            Wizard — paso {pasoWizard + 1} de {pasosWizard.length}
           </span>
         </div>
         <div className="flex gap-2">
           <SESButton
-            size="sm"
             variant="secondary"
             disabled={pasoWizard === 0}
             onClick={() => setPasoWizard((actual) => retrocederPasoWizard(actual))}
@@ -1110,30 +1195,47 @@ export default function RevisionDocumentoComprasPage() {
             Anterior
           </SESButton>
           <SESButton
-            size="sm"
-            variant="secondary"
+            variant="primary"
             disabled={
-              pasoWizard === PASOS_WIZARD_REVISION.length - 1
-              || (pasoWizard === 0 && !encabezadoPuedeAvanzar)
-              || (pasoWizard === 1 && !columnasDetallePuedenAvanzarValor)
+              pasoWizard === pasosWizard.length - 1
+              || esperandoFichasMaestras
+              || (pasoWizardActual === 'ENCABEZADO' && !encabezadoPuedeAvanzar)
+              || (pasoWizardActual === 'COLUMNAS_DETALLE' && !columnasDetallePuedenAvanzarValor)
+              || (pasoWizardActual === 'CORRESPONDENCIA_ARTICULOS' && !correspondenciasPuedenAvanzar)
+              || (pasoWizardActual === 'PACK_COMPRA_ARTICULOS'
+                && (!packsCompraPuedenAvanzarValor
+                  || !cantidadesConvencionalesPuedenAvanzarValor))
+              || (pasoWizardActual === 'CANTIDADES_NO_CONVENCIONALES'
+                && !cantidadesNoConvencionalesPuedenAvanzarValor)
+              || (pasoWizardActual === 'BONIFICACION'
+                && !bonificacionPuedeAvanzarValor)
+              || (pasoWizardActual === 'TOTALES_COMPROBANTE'
+                && !totalesComprobantePuedenAvanzarValor)
             }
-            onClick={() => setPasoWizard(
-              (actual) => avanzarPasoWizard(actual, PASOS_WIZARD_REVISION.length),
-            )}
+            onClick={avanzarWizard}
           >
             Siguiente
           </SESButton>
         </div>
       </div>
 
-      {pasoWizard === 0 && (
+      {fichasMaestrasConError && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <span>No se pudieron cargar todos los datos de los artículos. Reintentá para continuar.</span>
+          <SESButton size="sm" variant="secondary" onClick={reintentarFichasMaestras}>
+            Reintentar datos de artículos
+          </SESButton>
+        </div>
+      )}
+
+      {pasoWizardActual === 'ENCABEZADO' && (
         <>
           {seccionEncabezadoSuperior}
           {renderIdentificacion(true)}
         </>
       )}
 
-      {pasoWizard === 1 && (
+      {pasoWizardActual === 'COLUMNAS_DETALLE' && (
         <>
           {seccionEncabezadoSuperior}
           <SESColumnasDetalleRevision
@@ -1144,7 +1246,187 @@ export default function RevisionDocumentoComprasPage() {
         </>
       )}
 
-      {pasoWizard === 2 && (
+      {pasoWizardActual === 'CORRESPONDENCIA_ARTICULOS' && (
+        <>
+          {seccionEncabezadoSuperior}
+          <SESCorrespondenciaArticulosRevision
+            datos={estado.datosDraft}
+            lineas={estado.lineas}
+            proveedorSeleccionado={proveedorSeleccionado}
+            onReabrirArticulo={reabrirArticulo}
+            onConfirmarArticulo={(numeroLinea) => cambiarEstadoLinea(
+              numeroLinea,
+              confirmarAsociacion,
+            )}
+            onSeleccionarArticulo={(numeroLinea, articulo) => {
+              setEstado((actual) => seleccionarArticuloRevision(
+                actual,
+                numeroLinea,
+                articulo,
+                'FUZZY',
+              ))
+              setDirty(true)
+            }}
+            onAlternarBusquedaManual={(numeroLinea) => cambiarEstadoLinea(
+              numeroLinea,
+              (actual) => ({
+                ...actual,
+                buscandoManual: !actual.buscandoManual,
+                confirmado: false,
+              }),
+            )}
+            onSeleccionarArticuloManual={seleccionarArticuloManual}
+          />
+        </>
+      )}
+
+      {pasoWizardActual === 'PACK_COMPRA_ARTICULOS' && (
+        <>
+          {seccionEncabezadoSuperior}
+          <SESComposicionArticulosWizard
+            datos={estado.datosDraft}
+            lineas={estado.lineas}
+            onCambiarPackCompra={(numeroLinea, valor) => {
+              setEstado((actual) => cambiarPackCompraRevision(actual, numeroLinea, valor))
+              setCantidadSesModificada(true)
+              setDirty(true)
+            }}
+          />
+        </>
+      )}
+
+      {pasoWizardActual === 'CANTIDADES_NO_CONVENCIONALES' && (
+        <>
+          {seccionEncabezadoSuperior}
+          <SESCantidadesNoConvencionalesWizard
+            estado={estado}
+            onConfirmarCantidad={(numeroLinea, valor) => {
+              setEstado((actual) => ({
+                ...actual,
+                lineas: {
+                  ...actual.lineas,
+                  [numeroLinea]: editarCantidadSes(actual.lineas[numeroLinea], valor),
+                },
+                propuestasEconomicas: [],
+                conciliacionEconomica: null,
+              }))
+              setCantidadSesModificada(true)
+              setDirty(true)
+            }}
+          />
+        </>
+      )}
+
+      {pasoWizardActual === 'BONIFICACION' && (
+        <>
+          {seccionEncabezadoSuperior}
+          <SESBonificacionWizard
+            datos={estado.datosDraft}
+            reglasEconomicas={estado.reglasEconomicas}
+            reglasEconomicasBase={reglasEconomicasBaseRevision(estado)}
+            propuestasEconomicas={estado.propuestasEconomicas}
+            tiposFiscalesArticulos={Object.fromEntries(
+              estado.datosDraft.lineas
+                .filter((linea) => linea.tipoLinea === 'ARTICULO')
+                .map((linea) => [
+                  linea.numeroLinea,
+                  estado.lineas[linea.numeroLinea]?.maestroArticuloProveedor?.esCombustible,
+                ]),
+            )}
+            cargandoDatosMaestro={cargandoDatosMaestroParaEconomia}
+            onEvaluar={(reglasEconomicas) => evaluarEconomiaRevision(
+              documentoId,
+              estado.proveedor.seleccionado.id,
+              reglasEconomicas,
+              construirPacksCompraOperacionales(estado),
+              construirContextoOperacionalEconomia(estado),
+            )}
+            onEvaluacionCompleta={(evaluacion) => {
+              setEstado((actual) => aplicarEvaluacionEconomicaRevision(actual, evaluacion))
+              setEconomiaModificada(true)
+              setDirty(true)
+            }}
+            onResolucionPendiente={(pendiente) => {
+              if (!pendiente) return
+              setEstado((actual) => ({
+                ...actual,
+                propuestasEconomicas: [],
+                conciliacionEconomica: null,
+              }))
+            }}
+            onCambiarTipoArticulo={(numeroLinea, esCombustible) => {
+              setEstado((actual) => establecerTipoFiscalArticuloRevision(
+                actual,
+                numeroLinea,
+                esCombustible,
+              ))
+              setEconomiaModificada(true)
+              setDirty(true)
+            }}
+          />
+        </>
+      )}
+
+      {pasoWizardActual === 'TOTALES_COMPROBANTE' && (
+        <>
+          {seccionEncabezadoSuperior}
+          <SESInterpretacionPieFactura
+            conceptos={conceptosPieFactura}
+            tributos={catalogoTributos.datos}
+            rolesTributarios={catalogoRolesTributarios.datos}
+            cargandoTributos={catalogoTributos.estado === 'CARGANDO'}
+            cargandoRolesTributarios={catalogoRolesTributarios.estado === 'CARGANDO'}
+            errorTributos={catalogoTributos.error}
+            errorRolesTributarios={catalogoRolesTributarios.error}
+            disabled={confirmacionRevision.estado === CONFIRMACION_REVISION_ESTADOS.GUARDANDO}
+            title="Interpretación de los totales del comprobante"
+            subtitle="SES resolvió los totales claros. Revisá solamente lo que necesita tu decisión; estos importes no vuelven a sumarse a las líneas."
+            onChange={(claveConcepto, resolucion) => {
+              setEstado((actual) => cambiarResolucionConceptoPieFactura(
+                actual,
+                claveConcepto,
+                resolucion,
+              ))
+              setPieFacturaModificado(true)
+              setDirty(true)
+            }}
+          />
+        </>
+      )}
+
+      {pasoWizardActual === 'RESUMEN_INTERPRETACION' && (
+        <>
+          {seccionEncabezadoSuperior}
+          <SESResumenInterpretacionWizard
+            estado={estado}
+            columnasDetalleOverrides={columnasDetalleOverrides}
+            onCambiarPaso={cambiarPasoWizard}
+          />
+          <div className="sticky bottom-0 flex items-center justify-end rounded-xl border border-slate-200 bg-white p-3 shadow-lg">
+            <div className="text-right">
+              <SESButton
+                disabled={
+                  confirmacionRevision.estado === CONFIRMACION_REVISION_ESTADOS.GUARDANDO
+                  || !resumenPuedeConfirmarse
+                  || (!puedeContinuarIngreso && !puedeConfirmarCambios)
+                }
+                onClick={continuar}
+              >
+                {confirmacionRevision.estado === CONFIRMACION_REVISION_ESTADOS.GUARDANDO
+                  ? 'Guardando revisión...'
+                  : 'Confirmar interpretación y continuar'}
+              </SESButton>
+              <p className={`mt-1 text-xs ${resumenPuedeConfirmarse ? 'text-slate-500' : 'text-amber-700'}`}>
+                {resumenPuedeConfirmarse
+                  ? 'Abrirá el ingreso del comprobante.'
+                  : 'Hay datos incompletos. Volvé al bloque marcado para resolverlos.'}
+              </p>
+            </div>
+          </div>
+        </>
+      )}
+
+      {pasoWizardActual === 'REVIEW_V1_TRANSITORIO' && (
       <>
       {seccionEncabezadoSuperior}
 
@@ -1175,6 +1457,7 @@ export default function RevisionDocumentoComprasPage() {
             estado.proveedor.seleccionado.id,
             reglasEconomicas,
             construirPacksCompraOperacionales(estado),
+            construirContextoOperacionalEconomia(estado),
           )}
           onEvaluacionCompleta={(evaluacion) => {
             setEstado((actual) => aplicarEvaluacionEconomicaRevision(actual, evaluacion))

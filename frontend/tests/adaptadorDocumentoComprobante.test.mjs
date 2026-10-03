@@ -1017,3 +1017,140 @@ test('transformación pura no muta inputs congelados', () => {
   assert.equal(resultado.documentoId, 'doc-frozen')
   assert.equal(entradas.datos.lineas[0].extraido.precioUnitarioFinal, '100.000000')
 })
+
+const tiposIvaMixtos = [
+  { ivaTiposID: 3, alicuota: 0, descripcion: 'Exento' },
+  { ivaTiposID: 4, alicuota: 10.5, descripcion: 'IVA 10,5%' },
+  { ivaTiposID: 5, alicuota: 21, descripcion: 'IVA 21%' },
+]
+
+const lineaV2SinTasa = (numeroLinea, articuloId) => {
+  const linea = lineaArticulo(numeroLinea, articuloId, {
+    extraido: { ivaAlicuota: null, ivaImporte: null },
+  })
+  linea.resolucionArticulo.esCombustible = false
+  linea.resolucionEconomica = resolucionEconomicaConfirmada({ precio: '100.000000' })
+  return linea
+}
+
+const datosV2IvaSinTasa = ({ lineas, ivaExtraido, netoGravado = '1000.00', iva = '210.00', total = '1210.00' }) => {
+  const datos = datosBase(lineas)
+  datos.schemaVersion = 'compras_documento_v2'
+  datos.estructuraColumnasEconomicas = []
+  datos.ivaExtraido = ivaExtraido
+  datos.totalesExtraidos = { ...datos.totalesExtraidos, netoGravado, iva, total }
+  return resolverEstructuralesV2(datos)
+}
+
+test('IVA documental con alícuota impresa conserva el comportamiento actual', () => {
+  const datos = datosV2IvaSinTasa({
+    lineas: [lineaV2SinTasa(1, 7)],
+    ivaExtraido: [{ alicuota: '21.00', baseImponible: '1000.00', importe: '210.00' }],
+  })
+  const resultado = crear({
+    datos,
+    tiposIva: tiposIvaMixtos,
+    articulos: { 7: ficha(7, { es_combustible: false, IvaTiposID: 4, alicuota_iva: 10.5 }) },
+  })
+
+  assert.equal(resultado.formulario.items[0].alicuota_iva, 10.5)
+  assert.deepEqual(resultado.formulario.ivaFilas, [{
+    _uid: 'iva-documental-0', iva_tipo_id: '5', alicuota: 21,
+    base_imponible: 1000, importe_iva: 210, _importeEditado: true,
+  }])
+})
+
+test('IVA documental sin alícuota usa la única alícuota SES de los renglones y conserva importe y base', () => {
+  const datos = datosV2IvaSinTasa({
+    lineas: [lineaV2SinTasa(1, 6), lineaV2SinTasa(2, 7)],
+    ivaExtraido: [{ alicuota: null, baseImponible: '1999.00', importe: '419.79' }],
+  })
+  const resultado = crear({
+    datos,
+    tiposIva: tiposIvaMixtos,
+    articulos: {
+      6: ficha(6, { es_combustible: false }),
+      7: ficha(7, { es_combustible: false }),
+    },
+  })
+
+  assert.deepEqual(resultado.formulario.ivaFilas, [{
+    _uid: 'iva-documental-0', iva_tipo_id: '5', alicuota: 21,
+    base_imponible: 1999, importe_iva: 419.79, _importeEditado: true,
+  }])
+  assert.equal(resultado.formulario.pieFiscalOrigen.iva, true)
+  assert.equal(datos.ivaExtraido[0].alicuota, null)
+})
+
+test('IVA documental sin alícuota con renglones de alícuotas distintas no se infiere', () => {
+  const datos = datosV2IvaSinTasa({
+    lineas: [lineaV2SinTasa(1, 6), lineaV2SinTasa(2, 7)],
+    ivaExtraido: [{ alicuota: null, baseImponible: null, importe: '315.00' }],
+  })
+  assert.throws(
+    () => crear({
+      datos,
+      tiposIva: tiposIvaMixtos,
+      articulos: {
+        6: ficha(6, { es_combustible: false }),
+        7: ficha(7, { es_combustible: false, IvaTiposID: 4, alicuota_iva: 10.5 }),
+      },
+    }),
+    (e) => e instanceof AdaptadorDocumentoComprobanteError
+      && e.codigo === 'IVA_ALICUOTA_NO_DETERMINABLE'
+      && e.detalle.alicuotasRenglones.length === 2,
+  )
+})
+
+test('IVA documental sin alícuota y sin renglones gravados que la determinen no se inventa', () => {
+  const datos = datosV2IvaSinTasa({
+    lineas: [lineaV2SinTasa(1, 6)],
+    ivaExtraido: [{ alicuota: null, baseImponible: null, importe: '210.00' }],
+  })
+  assert.throws(
+    () => crear({
+      datos,
+      tiposIva: tiposIvaMixtos,
+      articulos: { 6: ficha(6, { es_combustible: false, IvaTiposID: 3, alicuota_iva: 0 }) },
+    }),
+    (e) => e instanceof AdaptadorDocumentoComprobanteError && e.codigo === 'IVA_ALICUOTA_NO_DETERMINABLE',
+  )
+})
+
+test('varias filas IVA documentales con una sin alícuota no se completan desde los renglones', () => {
+  const datos = datosV2IvaSinTasa({
+    lineas: [lineaV2SinTasa(1, 6)],
+    ivaExtraido: [
+      { alicuota: '21.00', baseImponible: '1000.00', importe: '210.00' },
+      { alicuota: null, baseImponible: null, importe: '0.00' },
+    ],
+  })
+  assert.throws(
+    () => crear({ datos, tiposIva: tiposIvaMixtos, articulos: { 6: ficha(6, { es_combustible: false }) } }),
+    (e) => e instanceof AdaptadorDocumentoComprobanteError
+      && e.codigo === 'DATO_DOCUMENTAL_INCOMPLETO'
+      && e.message === 'ivaExtraido[1].alicuota no está informado',
+  )
+})
+
+test('Lincoln: IVA INSCRIPTO sin tasa impresa con 11 artículos SES 21% conserva 28115.20', () => {
+  const ids = [526, 522, 5004, 5015, 5343, 13379, 6881, 4973, 5072, 7035, 13319]
+  const datos = datosV2IvaSinTasa({
+    lineas: ids.map((id, indice) => lineaV2SinTasa(indice + 1, id)),
+    ivaExtraido: [{ importe: '28115.20', alicuota: null, baseImponible: null }],
+    netoGravado: '133801.88',
+    iva: '28115.20',
+    total: '175568.63',
+  })
+  const resultado = crear({
+    datos,
+    tiposIva: tiposIvaMixtos,
+    articulos: Object.fromEntries(ids.map((id) => [id, ficha(id, { es_combustible: false })])),
+  })
+
+  assert.deepEqual(resultado.formulario.ivaFilas, [{
+    _uid: 'iva-documental-0', iva_tipo_id: '5', alicuota: 21,
+    base_imponible: 133801.88, importe_iva: 28115.2, _importeEditado: true,
+  }])
+  assert.equal(datos.ivaExtraido[0].alicuota, null)
+})

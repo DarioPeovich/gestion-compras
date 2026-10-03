@@ -1,3 +1,5 @@
+import { fetchWinDev } from "./windevHttp.js";
+
 export const TIMEOUT_POST_WINDEV_MS = 8000;
 export const TIMEOUT_STATUS_WINDEV_MS = 20000;
 const TIMEOUT_GET_WINDEV_MS = 4000;
@@ -6,15 +8,8 @@ const DEMORA_CONFIRMACION_WINDEV_MS = 500;
 
 const esperar = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export const fetchConTimeout = async (url, options, timeoutMs) => {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(url, { ...options, signal: controller.signal });
-  } finally {
-    clearTimeout(timeoutId);
-  }
-};
+export const fetchConTimeout = (url, options, timeoutMs) =>
+  fetchWinDev(url, options, { timeoutMs });
 
 export const leerJsonSeguro = async (response) => {
   const texto = await response.text();

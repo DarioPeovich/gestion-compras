@@ -1,3 +1,5 @@
+import { fetchWinDev } from '../services/windevHttp.js'
+
 const construirUrlSucursales = (windevApiUrl, segmentos = []) => {
   if (typeof windevApiUrl !== 'string' || windevApiUrl.trim() === '') {
     throw new Error('windevApiUrl empresarial no está configurada')
@@ -27,7 +29,7 @@ const construirUrlSucursales = (windevApiUrl, segmentos = []) => {
 // =============================================================================
 export const getSucursales = async (req, res, next) => {
   try {
-    const response = await fetch(construirUrlSucursales(req.contextoEmpresa.windevApiUrl))
+    const response = await fetchWinDev(construirUrlSucursales(req.contextoEmpresa.windevApiUrl))
     const data     = await response.json()
     // WinDev devuelve array directo, no { data: [] }
     const lista = Array.isArray(data) ? data : (data.data || [])
@@ -43,7 +45,7 @@ export const getSucursales = async (req, res, next) => {
 export const getDepositosPorSucursal = async (req, res, next) => {
   try {
     const { sucursalId } = req.params
-    const response = await fetch(construirUrlSucursales(
+    const response = await fetchWinDev(construirUrlSucursales(
       req.contextoEmpresa.windevApiUrl,
       ['depositos', sucursalId],
     ))

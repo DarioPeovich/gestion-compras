@@ -100,6 +100,19 @@ Actualmente los procesos principales son:
 - Sincronización de proveedores.
 - Consulta de operaciones.
 
+## Concurrencia de llamadas Node → WinDev
+
+El Webmaster de WinDev rechaza conexiones con HTTP 500 y un `fault` de "número máximo de conexiones simultáneas" mucho antes de su límite nominal de 10. Medido contra el sitio real: 2 solicitudes en curso no producen rechazos, 3 ya los producen y 4 rechazan aproximadamente la mitad. Además WinDev atiende las solicitudes en serie (unos 140 ms por ficha de artículo), por lo que más concurrencia no mejora el rendimiento.
+
+Todas las llamadas de Node a WinDev pasan por un cliente HTTP compartido (`backend/src/services/windevHttp.js`, `fetchWinDev`): controladores de artículos, IVA, tributos y sucursales, `windevClient` (estado y operaciones), la hidratación de maestros de `confirmar-revision` y las sincronizaciones de artículos y proveedores.
+
+- Cupo por proceso Node y por origen WinDev: 2 solicitudes en curso por defecto, configurable con `WINDEV_MAX_CONEXIONES`. El excedente espera en una cola FIFO. Empresas, operadores y documentos que apuntan al mismo WinDev comparten el cupo; orígenes distintos no se bloquean entre sí.
+- El timeout de una solicitud empieza a correr cuando obtiene el cupo, no durante la espera en cola.
+- Sólo GET y HEAD que reciben el rechazo de saturación se reintentan: 3 veces, con pausas de 150, 400 y 900 ms y una variación aleatoria. Otros errores HTTP no se reintentan. Los POST nunca se reintentan y conservan el protocolo de confirmación de operaciones.
+- El cupo es por proceso: con varias instancias Node contra el mismo WinDev, su suma no debe superar 2 (por ejemplo, `WINDEV_MAX_CONEXIONES=1` en cada una). Otros clientes de WinDev consumen la misma capacidad y no son visibles para el cupo.
+
+Quedan fuera del cliente compartido el job inactivo `jobs/cargaArticulos.js` y la ruta temporal de diagnóstico `test.controller.js`.
+
 ## Sincronización multiempresa de artículos
 
 El mecanismo vigente es `POST /api/sync/articulos`. Opera sobre una única empresa determinada por la sesión:

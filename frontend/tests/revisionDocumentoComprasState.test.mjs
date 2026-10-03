@@ -10,6 +10,8 @@ import {
   aplicarEvaluacionEconomicaRevision,
   actualizarCampoExtraidoLinea,
   calcularProgresoRevision,
+  cargasMaestrasSeleccionadasPendientes,
+  datosMaestrosArticulosSeleccionadosListos,
   cambiarArticuloLocal,
   cambiarResolucionConceptoPieFactura,
   cambiarProveedorLocal,
@@ -24,6 +26,7 @@ import {
   construirReglaPrecioFuncional,
   construirReglasEconomicasTransitorias,
   construirPacksCompraOperacionales,
+  construirContextoOperacionalEconomia,
   construirConceptosPieFactura,
   construirPayloadConfirmacion,
   confirmarResolucionEconomicaPropuesta,
@@ -40,6 +43,7 @@ import {
   esMappingAprendido,
   etiquetaTributoObservado,
   establecerActualizacionCodigoProveedor,
+  establecerTipoFiscalArticuloRevision,
   editarCantidadSes,
   editarPackCompra,
   economiaPendienteDePersistir,
@@ -316,7 +320,20 @@ test('PackCompra maestro queda disponible para evaluación sin solicitar aprendi
     },
     codigoDocumento: 'ABC',
   })
-  const estado = { ...base, lineas: { ...base.lineas, 1: cargada } }
+  const estado = {
+    ...base,
+    resolucionCantidadDocumento: { semanticaCantidad: 'PACK' },
+    lineas: { ...base.lineas, 1: cargada },
+  }
+  estado.lineas[1].resolucionCantidad = {
+    ...estado.lineas[1].resolucionCantidad,
+    estado: 'CONFIRMADA',
+    cantidadSesConfirmada: '6',
+  }
+  estado.lineas[1].seleccionado = {
+    ...estado.lineas[1].seleccionado,
+    articuloId: '100',
+  }
   assert.deepEqual(cargada.actualizacionArticuloProveedor, {
     actualizarCodigoProveedor: false,
     packCompra: '24',
@@ -327,6 +344,73 @@ test('PackCompra maestro queda disponible para evaluación sin solicitar aprendi
     numeroLinea: 1,
     packCompra: '24.000000',
   }])
+  assert.deepEqual(construirContextoOperacionalEconomia(estado), {
+    semanticaCantidad: 'PACK',
+    articulos: [{
+      numeroLinea: 1,
+      articuloId: 100,
+      esCombustible: false,
+      cantidadSesConfirmada: '6.000000',
+    }],
+  })
+})
+
+test('la carga maestra invalida una evaluación iniciada antes de conocer el Pack Compra', () => {
+  const base = crearEstadoRevision({ datos: datosResueltos, sugerencias })
+  const lineaAnterior = {
+    ...base.lineas[1],
+    evaluacionCantidadKey: 'PACK:1:0::true',
+    evaluacionCantidadRequestId: 7,
+    evaluandoCantidad: true,
+    resolucionCantidad: {
+      estado: 'AMBIGUA',
+      cantidadSesPropuesta: null,
+      cantidadSesConfirmada: null,
+      origen: 'EVALUADOR',
+      motivo: 'PACK_COMPRA_INVALIDO',
+    },
+  }
+  const cargada = completarCargaMaestroArticuloProveedor(
+    iniciarCargaMaestroArticuloProveedor(lineaAnterior, 20, 100, 8),
+    {
+      proveedorId: 20,
+      articuloId: 100,
+      requestId: 8,
+      ficha: { relacion_existe: true, pack_compra: 12, pack_cantidad: 0 },
+    },
+  )
+
+  assert.equal(obtenerPackCompraEfectivo(cargada), '12')
+  assert.equal(cargada.resolucionCantidad, null)
+  assert.equal(cargada.evaluacionCantidadKey, null)
+  assert.equal(cargada.evaluacionCantidadRequestId, null)
+  assert.equal(cargada.evaluandoCantidad, false)
+})
+
+test('resolver el tipo fiscal conserva la decisión operativa e invalida la conciliación', () => {
+  const estado = {
+    lineas: {
+      10: {
+        maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor({
+          estado: 'CARGADO',
+          esCombustible: null,
+        }),
+      },
+    },
+    propuestasEconomicas: [{
+      numeroLinea: 10,
+      estado: 'AMBIGUA',
+      motivo: 'TIPO_ARTICULO_NO_RESUELTO',
+    }],
+    conciliacionEconomica: { estado: 'NO_CONCILIADA' },
+  }
+
+  const resuelto = establecerTipoFiscalArticuloRevision(estado, 10, false)
+
+  assert.equal(resuelto.lineas[10].maestroArticuloProveedor.esCombustible, false)
+  assert.equal(resuelto.propuestasEconomicas, estado.propuestasEconomicas)
+  assert.equal(resuelto.conciliacionEconomica, null)
+  assert.equal(estado.lineas[10].maestroArticuloProveedor.esCombustible, null)
 })
 
 test('confirmación de Review transporta Pack Compra canónico sin exigir guardar maestro', () => {
@@ -548,10 +632,37 @@ test('Review conecta la recarga real al resultado intermedio de confirmar-revisi
   )
 
   assert.match(fuente, /return \{ listoParaRegistrar: resultado\.documento\.listoParaRegistrar \}/)
-  assert.match(fuente, /recargarRevision: cargarRevision/)
+  assert.match(fuente, /recargarRevision: cargarRevision,/)
   assert.match(fuente, /const resultado = await obtenerRevision\(documentoId\)/)
   assert.match(fuente, /setEstado\(crearEstadoRevision\(resultado\)\)/)
   assert.match(fuente, /Revisión guardada\. Continúe con los datos pendientes\./)
+})
+
+test('un click de continuación ejecuta una única confirmar-revision aunque no quede listo', async () => {
+  const eventos = []
+  const resultado = await continuarRevisionDocumentoCompras({
+    puedeContinuarIngreso: false,
+    confirmarRevision: async () => {
+      eventos.push('confirmar-revision')
+      return { listoParaRegistrar: false }
+    },
+    recargarRevision: async () => eventos.push('recargar-revision'),
+    navegarIngreso: () => eventos.push('navegar-ingreso'),
+  })
+
+  assert.equal(resultado, false)
+  assert.deepEqual(eventos, ['confirmar-revision', 'recargar-revision'])
+})
+
+test('Review no reconfirma automáticamente después de recargar una confirmación no lista', async () => {
+  const fuente = await readFile(
+    new URL('../src/components/documentos/RevisionDocumentoComprasPage.jsx', import.meta.url),
+    'utf8',
+  )
+
+  assert.match(fuente, /recargarRevision: cargarRevision,/)
+  assert.equal(fuente.match(/continuarRevisionDocumentoCompras\(\{/g).length, 1)
+  assert.doesNotMatch(fuente, /continuacionSolicitada|intentosContinuacionRef|decidirContinuacionTrasRecarga/)
 })
 
 test('Review vuelve a verificar duplicado después de recargar los mismos identificadores', async () => {
@@ -642,7 +753,7 @@ test('footer distingue guardar cambios, continuar y confirmación en curso', asy
   assert.match(footer, /CONFIRMACION_REVISION_ESTADOS\.GUARDANDO\s*\? 'Guardando revisión\.\.\.'/)
   assert.match(footer, /guardandoCambiosRevision\s*\? 'Guardar cambios'/)
   assert.match(footer, /revisionPersistida\s*\? 'Continuar al ingreso'\s*:\s*'Continuar'/)
-  assert.equal(footer.match(/onClick=\{continuar\}/g)?.length, 1)
+  assert.equal(footer.match(/onClick=\{continuar\}/g)?.length, 2)
   assert.doesNotMatch(footer, /onClick=\{confirmarRevisionActual\}/)
 })
 
@@ -1638,11 +1749,24 @@ test('Cambiar reabre tipo y proveedor persistidos sin alterar datos_json', () =>
   const proveedorCambiado = iniciarCambioProveedorLocal(estado)
 
   assert.equal(tipoCambiado.tipo.confirmado, false)
-  assert.equal(tipoCambiado.tipo.seleccionado, null)
+  assert.deepEqual(tipoCambiado.tipo.seleccionado, estado.tipo.seleccionado)
   assert.equal(proveedorCambiado.proveedor.confirmado, false)
   assert.equal(proveedorCambiado.proveedor.seleccionado.id, 20)
   assert.deepEqual(tipoCambiado.datosDraft, estado.datosDraft)
   assert.deepEqual(proveedorCambiado.datosDraft, estado.datosDraft)
+})
+
+test('tipo confirmado → Cambiar → misma selección pendiente → Confirmar → confirmado', () => {
+  const estado = crearEstadoRevision({ datos: datosResueltos, sugerencias })
+  assert.equal(estado.tipo.confirmado, true)
+
+  const pendiente = cambiarTipoLocal(estado)
+  assert.equal(pendiente.tipo.confirmado, false)
+  assert.deepEqual(pendiente.tipo.seleccionado, estado.tipo.seleccionado)
+
+  // Misma transición que confirmarTipo en RevisionDocumentoComprasPage.
+  const reconfirmado = { ...pendiente, tipo: { ...pendiente.tipo, confirmado: true } }
+  assert.deepEqual(reconfirmado.tipo, estado.tipo)
 })
 
 test('tipo, proveedor y sugerencias no determinísticas requieren confirmación explícita', () => {
@@ -1790,7 +1914,7 @@ test('cambiar el código documental reinicia la decisión tomada sobre el valor 
   assert.equal(trasEditarCodigo.actualizacionArticuloProveedor.actualizarCodigoProveedor, false)
 })
 
-test('deduplica lecturas maestras por proveedor y artículo y normaliza objeto o array', async () => {
+test('deduplica lecturas maestras y consulta la ficha general con proveedor 0', async () => {
   const llamadas = []
   const lector = crearLectorMaestroArticuloProveedor(async (articuloId, proveedorId) => {
     llamadas.push({ articuloId, proveedorId })
@@ -1803,7 +1927,7 @@ test('deduplica lecturas maestras por proveedor y artículo y normaliza objeto o
   ])
 
   assert.equal(primera, segunda)
-  assert.deepEqual(llamadas, [{ articuloId: 100, proveedorId: 20 }])
+  assert.deepEqual(llamadas, [{ articuloId: 100, proveedorId: 0 }])
 
   const lineaUno = iniciarCargaMaestroArticuloProveedor(
     { maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor() },
@@ -1819,6 +1943,95 @@ test('deduplica lecturas maestras por proveedor y artículo y normaliza objeto o
   )
   assert.equal(lineaUno.maestroArticuloProveedor.requestId, 10)
   assert.equal(lineaDos.maestroArticuloProveedor.requestId, 11)
+})
+
+test('limita la ráfaga de fichas maestras y reintenta una falla transitoria', async () => {
+  let activas = 0
+  let maximo = 0
+  const intentos = new Map()
+  const liberar = []
+  const lector = crearLectorMaestroArticuloProveedor(async (articuloId, proveedorId) => {
+    assert.equal(proveedorId, 0)
+    activas += 1
+    maximo = Math.max(maximo, activas)
+    intentos.set(articuloId, (intentos.get(articuloId) ?? 0) + 1)
+    await new Promise((resolve) => liberar.push(resolve))
+    activas -= 1
+    if (articuloId === 2 && intentos.get(articuloId) === 1) throw new Error('transitorio')
+    return { articulos_id: articuloId }
+  }, { concurrenciaMaxima: 2, reintentosAutomaticos: 1 })
+
+  const lecturas = [1, 2, 3].map((articuloId) => lector.cargar({ proveedorId: 149, articuloId }))
+  await Promise.resolve()
+  await Promise.resolve()
+  assert.equal(activas, 2)
+  liberar.shift()()
+  liberar.shift()()
+  await new Promise((resolve) => setImmediate(resolve))
+  while (liberar.length > 0) {
+    liberar.shift()()
+    await new Promise((resolve) => setImmediate(resolve))
+  }
+  await Promise.all(lecturas)
+
+  assert.equal(maximo, 2)
+  assert.equal(intentos.get(2), 2)
+})
+
+test('bloquea el wizard mientras faltan fichas maestras de artículos ya seleccionados', () => {
+  const base = {
+    proveedor: { seleccionado: { id: 149 } },
+    lineas: {
+      1: {
+        tipoLinea: 'ARTICULO',
+        seleccionado: { articuloId: 5072 },
+        maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor(),
+      },
+      2: {
+        tipoLinea: 'ARTICULO',
+        seleccionado: null,
+        maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor(),
+      },
+    },
+  }
+
+  assert.equal(cargasMaestrasSeleccionadasPendientes(base), true)
+  assert.equal(datosMaestrosArticulosSeleccionadosListos(base), false)
+
+  const cargado = {
+    ...base,
+    lineas: {
+      ...base.lineas,
+      1: {
+        ...base.lineas[1],
+        maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor({
+          estado: 'CARGADO',
+          proveedorId: 149,
+          articuloId: 5072,
+        }),
+      },
+    },
+  }
+  assert.equal(cargasMaestrasSeleccionadasPendientes(cargado), false)
+  assert.equal(datosMaestrosArticulosSeleccionadosListos(cargado), true)
+
+  const fallido = {
+    ...cargado,
+    lineas: {
+      ...cargado.lineas,
+      1: {
+        ...cargado.lineas[1],
+        maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor({
+          estado: 'ERROR',
+          proveedorId: 149,
+          articuloId: 5072,
+          error: 'Error interno del servidor',
+        }),
+      },
+    },
+  }
+  assert.equal(cargasMaestrasSeleccionadasPendientes(fallido), true)
+  assert.equal(datosMaestrosArticulosSeleccionadosListos(fallido), false)
 })
 
 test('una respuesta maestra tardía no reemplaza la consulta vigente', () => {

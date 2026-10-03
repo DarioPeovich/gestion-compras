@@ -730,6 +730,8 @@ test('Review v2 recalcula con reglas transitorias del request y persiste la prop
     '0.000000',
   )
   assert.equal(soloPie.propuestasEconomicas.every((item) => item.estado === 'PROPUESTA'), true)
+  assert.equal(soloPie.conciliacionEconomica.estado, 'NO_CONCILIADA')
+  assert.equal(soloPie.documento.listoParaRegistrar, true)
 
   const evidenciaEditadaPayload = await crearPayload({
     datos: structuredClone(segunda.datos),

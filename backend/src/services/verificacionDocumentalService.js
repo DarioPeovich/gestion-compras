@@ -1,3 +1,9 @@
+import {
+  CorreccionPieNoProyectableError,
+  reconciliarProyeccionesPie,
+  sincronizarCorreccionPie,
+} from './sincronizacionPieDocumentalService.js'
+
 export class VerificacionDocumentalError extends Error {
   constructor(mensaje, status = 400) {
     super(mensaje)
@@ -138,6 +144,22 @@ const aplicarCorrecionesPie = (datos, correcciones) => {
   if (Array.isArray(correcciones.pie.conceptosPieObservados)
     && Array.isArray(resultado.conceptosPieObservados)) {
     const parches = new Map(correcciones.pie.conceptosPieObservados.map((c) => [c.orden, c]))
+    try {
+      for (const anterior of resultado.conceptosPieObservados) {
+        const parche = parches.get(anterior.orden)
+        if (parche == null) continue
+        resultado = sincronizarCorreccionPie({
+          datos: resultado,
+          anterior,
+          nuevoValor: parche.valorDecimal ?? null,
+        })
+      }
+    } catch (error) {
+      if (error instanceof CorreccionPieNoProyectableError) {
+        throw new VerificacionDocumentalError(error.message, 422)
+      }
+      throw error
+    }
     resultado = {
       ...resultado,
       conceptosPieObservados: resultado.conceptosPieObservados.map((concepto) => {
@@ -187,6 +209,16 @@ export const crearVerificacionDocumentalService = () => ({
     datosActualizados = aplicarCorreccionesProveedor(datosActualizados, correcciones)
     datosActualizados = aplicarCorreccionesLineas(datosActualizados, correcciones)
     datosActualizados = aplicarCorrecionesPie(datosActualizados, correcciones)
+    if (confirmada) {
+      try {
+        datosActualizados = reconciliarProyeccionesPie(datosActualizados)
+      } catch (error) {
+        if (error instanceof CorreccionPieNoProyectableError) {
+          throw new VerificacionDocumentalError(error.message, 422)
+        }
+        throw error
+      }
+    }
     datosActualizados = { ...datosActualizados, verificacionDocumental: { confirmada } }
 
     await db.compras_documentos.updateMany({

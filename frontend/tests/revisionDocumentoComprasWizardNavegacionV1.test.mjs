@@ -4,13 +4,24 @@ import test from 'node:test'
 
 import {
   avanzarPasoWizard,
+  bonificacionPuedeAvanzar,
+  bonificacionRequierePaso,
+  cantidadesConvencionalesPuedenAvanzar,
+  cantidadesNoConvencionalesPuedenAvanzar,
   columnasDetalleRevision,
+  correspondenciaArticuloResuelta,
+  correspondenciasArticulosPuedenAvanzar,
   DUPLICADO_ESTADOS,
   encabezadoRevisionPuedeAvanzar,
   etiquetaSemanticaColumnaDetalle,
+  lineasCantidadNoConvencional,
   PASOS_WIZARD_REVISION,
+  pasosWizardRevision,
   pasoWizardInicial,
   retrocederPasoWizard,
+  resolverTotalesEstructuralesClaros,
+  resumenInterpretacionPuedeConfirmarse,
+  totalesComprobantePuedenAvanzar,
 } from '../src/components/documentos/revisionDocumentoComprasState.js'
 
 const leerPagina = () => readFile(new URL(
@@ -19,6 +30,14 @@ const leerPagina = () => readFile(new URL(
 
 const leerColumnasDetalle = () => readFile(new URL(
   '../src/components/documentos/SESColumnasDetalleRevision.jsx', import.meta.url,
+), 'utf8')
+
+const leerCorrespondenciaArticulos = () => readFile(new URL(
+  '../src/components/documentos/SESCorrespondenciaArticulosRevision.jsx', import.meta.url,
+), 'utf8')
+
+const leerResumenInterpretacion = () => readFile(new URL(
+  '../src/components/documentos/SESResumenInterpretacionWizard.jsx', import.meta.url,
 ), 'utf8')
 
 const encabezadoResuelto = () => ({
@@ -89,7 +108,7 @@ test('4. wiring: la pantalla nunca imprime el enum interno, sólo la etiqueta tr
   assert.match(componente, /key=\{pregunta\.ordenColumna\}/)
 })
 
-test('5. estructura vacía o histórica no rompe y permite continuar hacia Review V1', async () => {
+test('5. estructura vacía o histórica no rompe y permite continuar hacia Paso 3.1', async () => {
   assert.deepEqual(columnasDetalleRevision({}), [])
   assert.deepEqual(columnasDetalleRevision({ estructuraColumnasDetalle: [] }), [])
   assert.deepEqual(columnasDetalleRevision(null), [])
@@ -103,37 +122,358 @@ test('5. estructura vacía o histórica no rompe y permite continuar hacia Revie
   const pagina = await leerPagina()
   assert.match(
     pagina,
-    /disabled=\{\s*pasoWizard === PASOS_WIZARD_REVISION\.length - 1\s*\|\|\s*\(pasoWizard === 0 && !encabezadoPuedeAvanzar\)\s*\|\|\s*\(pasoWizard === 1 && !columnasDetallePuedenAvanzarValor\)\s*\}/,
+    /pasoWizardActual === 'COLUMNAS_DETALLE' && !columnasDetallePuedenAvanzarValor/,
   )
 })
 
-test('6a. navegación Paso 1 → Paso 2 → Review V1 (Siguiente)', () => {
+test('6a. navegación integra decisiones, totales y sábana final', () => {
+  const pasos = PASOS_WIZARD_REVISION
   assert.equal(pasoWizardInicial(), 0)
-  assert.equal(PASOS_WIZARD_REVISION[0], 'ENCABEZADO')
+  assert.equal(pasos[0], 'ENCABEZADO')
 
-  const paso2 = avanzarPasoWizard(0, PASOS_WIZARD_REVISION.length)
+  const paso2 = avanzarPasoWizard(0, pasos.length)
   assert.equal(paso2, 1)
-  assert.equal(PASOS_WIZARD_REVISION[paso2], 'COLUMNAS_DETALLE')
+  assert.equal(pasos[paso2], 'COLUMNAS_DETALLE')
 
-  const reviewV1 = avanzarPasoWizard(paso2, PASOS_WIZARD_REVISION.length)
-  assert.equal(reviewV1, 2)
-  assert.equal(PASOS_WIZARD_REVISION[reviewV1], 'REVIEW_V1_TRANSITORIO')
+  const paso31 = avanzarPasoWizard(paso2, pasos.length)
+  assert.equal(paso31, 2)
+  assert.equal(pasos[paso31], 'CORRESPONDENCIA_ARTICULOS')
 
-  // No hay Paso 4 todavía: Siguiente no avanza más allá de Review V1.
-  assert.equal(avanzarPasoWizard(reviewV1, PASOS_WIZARD_REVISION.length), reviewV1)
+  const composicion = avanzarPasoWizard(paso31, pasos.length)
+  assert.equal(composicion, 3)
+  assert.equal(pasos[composicion], 'PACK_COMPRA_ARTICULOS')
+  const cantidades = avanzarPasoWizard(composicion, pasos.length)
+  assert.equal(pasos[cantidades], 'CANTIDADES_NO_CONVENCIONALES')
+
+  const bonificacion = avanzarPasoWizard(cantidades, pasos.length)
+  assert.equal(pasos[bonificacion], 'BONIFICACION')
+
+  const totales = avanzarPasoWizard(bonificacion, pasos.length)
+  assert.equal(pasos[totales], 'TOTALES_COMPROBANTE')
+
+  const resumen = avanzarPasoWizard(totales, pasos.length)
+  assert.equal(pasos[resumen], 'RESUMEN_INTERPRETACION')
+  assert.equal(avanzarPasoWizard(resumen, pasos.length), resumen)
 })
 
-test('6b. navegación Review V1 → Paso 2 → Paso 1 (Anterior)', () => {
-  const paso2 = retrocederPasoWizard(2)
+test('6d. 3.5 aparece sólo con bonificación y exige un cálculo económico válido', () => {
+  const estado = {
+    datosDraft: {
+      estructuraColumnasEconomicas: [
+        {
+          ordenColumna: 1,
+          encabezadoObservado: 'P.UNIT',
+          semantica: 'PRECIO_UNITARIO_LISTA',
+          clasificacionSemantica: 'DIRECTA',
+        },
+        {
+          ordenColumna: 2,
+          encabezadoObservado: 'BONIF.',
+          semantica: 'DESCUENTO_IMPORTE',
+          clasificacionSemantica: 'DIRECTA',
+        },
+      ],
+      lineas: [{ numeroLinea: 1, tipoLinea: 'ARTICULO', extraido: {} }],
+    },
+    reglasEconomicas: {},
+    propuestasEconomicas: [],
+  }
+  assert.equal(bonificacionRequierePaso(estado), true)
+  assert.ok(pasosWizardRevision(estado).includes('BONIFICACION'))
+  assert.equal(bonificacionPuedeAvanzar(estado), false)
+
+  estado.reglasEconomicas.PRECIO_COSTO = {
+    version: 1,
+    tipo: 'EXPRESION',
+    tokens: [
+      { tipo: 'COLUMNA', encabezado: 'P.UNIT', magnitudValor: 'UNITARIO_DOCUMENTAL' },
+      { tipo: 'OPERADOR', valor: '-' },
+      { tipo: 'COLUMNA', encabezado: 'BONIF.', magnitudValor: 'TOTAL_LINEA' },
+    ],
+  }
+  estado.propuestasEconomicas = [{
+    numeroLinea: 1,
+    estado: 'PROPUESTA',
+    resolucionEconomica: {
+      precioCosto: { estado: 'PROPUESTA', valorUnitarioSesPropuesto: '12.500000' },
+    },
+  }]
+  assert.equal(bonificacionPuedeAvanzar(estado), true)
+
+  // Las propuestas vigentes son la evidencia final del cálculo. La navegación no vuelve a
+  // reconstruir la fórmula, porque cualquier cambio de opción ya invalida estas propuestas.
+  estado.reglasEconomicas = {}
+  assert.equal(bonificacionPuedeAvanzar(estado), true)
+
+  // Un precio visible no alcanza si falta el tipo fiscal: la propuesta completa todavía
+  // no puede persistirse ni trasladarse al ingreso del comprobante.
+  estado.datosDraft.lineas.push({ numeroLinea: 10, tipoLinea: 'ARTICULO', extraido: {} })
+  estado.propuestasEconomicas.push({
+    numeroLinea: 10,
+    estado: 'AMBIGUA',
+    motivo: 'TIPO_ARTICULO_NO_RESUELTO',
+    resolucionEconomica: {
+      precioCosto: { estado: 'PROPUESTA', valorUnitarioSesPropuesto: '10.000000' },
+    },
+  })
+  assert.equal(bonificacionPuedeAvanzar(estado), false)
+
+  estado.propuestasEconomicas[1].resolucionEconomica = null
+  assert.equal(bonificacionPuedeAvanzar(estado), false)
+
+  const sinBonificacion = {
+    ...estado,
+    datosDraft: {
+      ...estado.datosDraft,
+      estructuraColumnasEconomicas: [estado.datosDraft.estructuraColumnasEconomicas[0]],
+    },
+  }
+  assert.equal(bonificacionRequierePaso(sinBonificacion), false)
+  assert.ok(!pasosWizardRevision(sinBonificacion).includes('BONIFICACION'))
+})
+
+test('6j. Paso 3.3 espera cantidades convencionales y deriva las no convencionales a 3.4', () => {
+  const estado = {
+    datosDraft: { lineas: [
+      { numeroLinea: 1, tipoLinea: 'ARTICULO', extraido: { cantidad: '2' } },
+      { numeroLinea: 2, tipoLinea: 'ARTICULO', extraido: { cantidad: '0.018' } },
+    ] },
+    resolucionCantidadDocumento: { semanticaCantidad: 'PACK' },
+    lineas: {
+      1: { evaluandoCantidad: true, resolucionCantidad: null },
+      2: { evaluandoCantidad: false, resolucionCantidad: { estado: 'AMBIGUA' } },
+    },
+  }
+  assert.equal(cantidadesConvencionalesPuedenAvanzar(estado), false)
+  estado.lineas[1] = {
+    evaluandoCantidad: false,
+    resolucionCantidad: { estado: 'PROPUESTA', cantidadSesPropuesta: '12.000000' },
+  }
+  assert.equal(cantidadesConvencionalesPuedenAvanzar(estado), true)
+})
+
+test('6k. La sábana no permite confirmar cantidades o precios incompletos', () => {
+  const estado = {
+    datosDraft: {
+      estructuraColumnasEconomicas: [],
+      lineas: [{ numeroLinea: 1, tipoLinea: 'ARTICULO', extraido: {} }],
+      totalesExtraidos: {},
+      ivaExtraido: [],
+      tributosGlobalesExtraidos: [],
+      resolucionesPieFactura: [],
+    },
+    lineas: {
+      1: {
+        confirmado: true,
+        seleccionado: { articuloId: 1 },
+        origenSeleccion: 'MAPPING_EXISTENTE',
+        actualizacionArticuloProveedor: {
+          usarPackCompra: true,
+          packCompra: '6.000000',
+        },
+        resolucionCantidad: null,
+      },
+    },
+    propuestasEconomicas: [],
+  }
+  assert.equal(resumenInterpretacionPuedeConfirmarse(estado), false)
+  estado.lineas[1].resolucionCantidad = {
+    estado: 'PROPUESTA', cantidadSesPropuesta: '6.000000',
+  }
+  assert.equal(resumenInterpretacionPuedeConfirmarse(estado), true)
+})
+
+test('6l. La sábana completa permite reconfirmar una revisión persistida todavía no registrable', async () => {
+  const pantalla = await readFile(
+    new URL('../src/components/documentos/RevisionDocumentoComprasPage.jsx', import.meta.url),
+    'utf8',
+  )
+
+  assert.match(
+    pantalla,
+    /const puedeConfirmarCambios = \(catalogosTributariosListos && cambiosRevisionConfirmables\)\s*\|\| \(resumenPuedeConfirmarse && !puedeContinuarIngreso\)/,
+  )
+})
+
+test('6f. Paso 5 reúne lo aprendido y permite volver a cada decisión', async () => {
+  const componente = await leerResumenInterpretacion()
+  assert.match(componente, /Resumen de la interpretación/)
+  assert.match(componente, /Columnas interpretadas/)
+  assert.match(componente, /Artículos, presentaciones y cantidades/)
+  assert.match(componente, /Precio de costo/)
+  assert.match(componente, /Totales del comprobante/)
+  assert.match(componente, /Cambiar artículos/)
+  assert.match(componente, /Cambiar presentaciones/)
+  assert.match(componente, /Cambiar cantidades/)
+  assert.match(componente, /descripcionReglaPrecio/)
+})
+
+test('6i. Bonificación muestra la misma evaluación que gobierna Siguiente', async () => {
+  const componente = await readFile(new URL(
+    '../src/components/documentos/SESBonificacionWizard.jsx', import.meta.url,
+  ), 'utf8')
+  assert.match(componente, /const resultados = propuestasEconomicas/)
+  assert.doesNotMatch(componente, /useState\(propuestasEconomicas\)/)
+  assert.doesNotMatch(componente, /setPropuestas\(/)
+  assert.match(componente, /TIPO_ARTICULO_NO_RESUELTO/)
+  assert.match(componente, /¿Este artículo es combustible\?/)
+  assert.match(componente, /No combustible/)
+  assert.match(componente, /Recalcular con los tipos indicados/)
+  assert.match(componente, /Recalcular con datos de WinDev/)
+  assert.match(
+    componente,
+    /configuracion\.tipoDescuento === TIPOS_DESCUENTO_PRECIO\.IMPORTE\) return/,
+  )
+  assert.match(
+    componente,
+    /configuracion\.descuento\.magnitudValor === magnitudValor\) return/,
+  )
+})
+
+test('6g. Paso 4 exige interpretar los totales materiales antes de la sábana', () => {
+  const datos = {
+    totalesExtraidos: { total: '100.000000', iva: '21.000000' },
+    ivaExtraido: [],
+    tributosGlobalesExtraidos: [],
+    resolucionesPieFactura: [],
+  }
+  assert.equal(totalesComprobantePuedenAvanzar(datos), false)
+  datos.resolucionesPieFactura = [
+    {
+      claveConcepto: 'ESTRUCTURAL:IVA_TOTAL',
+      tipoResolucion: 'ESTRUCTURAL',
+      conceptoEstructural: 'IVA_TOTAL',
+      tributoSesId: null,
+      tributosRolesID: null,
+    },
+    {
+      claveConcepto: 'ESTRUCTURAL:TOTAL_COMPROBANTE',
+      tipoResolucion: 'ESTRUCTURAL',
+      conceptoEstructural: 'TOTAL_COMPROBANTE',
+      tributoSesId: null,
+      tributosRolesID: null,
+    },
+  ]
+  assert.equal(totalesComprobantePuedenAvanzar(datos), true)
+})
+
+test('6h. Paso 4 precarga como resueltos los totales estructurales claros', () => {
+  const datos = {
+    totalesExtraidos: { total: '121.000000', iva: '21.000000' },
+    ivaExtraido: [],
+    tributosGlobalesExtraidos: [],
+    resolucionesPieFactura: [],
+  }
+  const resuelto = resolverTotalesEstructuralesClaros(datos)
+  assert.equal(resuelto.resolucionesPieFactura.length, 2)
+  assert.equal(totalesComprobantePuedenAvanzar(resuelto), true)
+  assert.deepEqual(datos.resolucionesPieFactura, [])
+})
+
+test('6b. navegación vuelve desde 3.4 a composición y luego a matching', () => {
+  const pasos = PASOS_WIZARD_REVISION
+  const cantidades = 4
+  assert.equal(pasos[cantidades], 'CANTIDADES_NO_CONVENCIONALES')
+
+  const composicion = retrocederPasoWizard(cantidades)
+  assert.equal(composicion, 3)
+  assert.equal(pasos[composicion], 'PACK_COMPRA_ARTICULOS')
+
+  const paso31 = retrocederPasoWizard(composicion)
+  assert.equal(paso31, 2)
+  assert.equal(pasos[paso31], 'CORRESPONDENCIA_ARTICULOS')
+
+  const paso2 = retrocederPasoWizard(paso31)
   assert.equal(paso2, 1)
-  assert.equal(PASOS_WIZARD_REVISION[paso2], 'COLUMNAS_DETALLE')
+  assert.equal(pasos[paso2], 'COLUMNAS_DETALLE')
 
   const paso1 = retrocederPasoWizard(paso2)
   assert.equal(paso1, 0)
-  assert.equal(PASOS_WIZARD_REVISION[paso1], 'ENCABEZADO')
+  assert.equal(pasos[paso1], 'ENCABEZADO')
 
   // Anterior queda bloqueado en el Paso 1.
   assert.equal(retrocederPasoWizard(paso1), paso1)
+})
+
+test('6c. 3.4 sólo aparece para cantidades PACK positivas menores que uno', () => {
+  const estadoLincoln = {
+    datosDraft: {
+      lineas: [
+        { numeroLinea: 1, tipoLinea: 'ARTICULO', extraido: { cantidad: '0.006' } },
+        { numeroLinea: 2, tipoLinea: 'ARTICULO', extraido: { cantidad: '2' } },
+      ],
+    },
+    lineas: {
+      1: { resolucionCantidad: { estado: 'AMBIGUA', cantidadSesPropuesta: '0.144000' } },
+      2: { resolucionCantidad: { estado: 'RESUELTA', cantidadSesPropuesta: '48' } },
+    },
+    resolucionCantidadDocumento: { semanticaCantidad: 'PACK' },
+  }
+  assert.deepEqual(
+    lineasCantidadNoConvencional(estadoLincoln).map((linea) => linea.numeroLinea),
+    [1],
+  )
+  assert.ok(pasosWizardRevision(estadoLincoln).includes('CANTIDADES_NO_CONVENCIONALES'))
+  assert.equal(cantidadesNoConvencionalesPuedenAvanzar(estadoLincoln), false)
+
+  estadoLincoln.lineas[1].resolucionCantidad = {
+    estado: 'CONFIRMADA',
+    cantidadSesConfirmada: '6',
+  }
+  assert.equal(cantidadesNoConvencionalesPuedenAvanzar(estadoLincoln), true)
+
+  const estadoRojo = {
+    ...estadoLincoln,
+    datosDraft: {
+      lineas: [{ numeroLinea: 1, tipoLinea: 'ARTICULO', extraido: { cantidad: '4' } }],
+    },
+  }
+  assert.deepEqual(lineasCantidadNoConvencional(estadoRojo), [])
+  assert.ok(!pasosWizardRevision(estadoRojo).includes('CANTIDADES_NO_CONVENCIONALES'))
+})
+
+test('6d. Paso 3.1 exige confirmación explícita y una identidad SES válida por artículo', () => {
+  const datosDraft = {
+    lineas: [
+      { numeroLinea: 1, tipoLinea: 'ARTICULO' },
+      { numeroLinea: 2, tipoLinea: 'CONCEPTO' },
+    ],
+  }
+  const base = {
+    datosDraft,
+    lineas: {
+      1: {
+        confirmado: false,
+        seleccionado: { articuloId: 101 },
+        origenSeleccion: 'FUZZY',
+      },
+      2: { confirmado: true },
+    },
+  }
+  assert.equal(correspondenciasArticulosPuedenAvanzar(base), false)
+  assert.equal(correspondenciaArticuloResuelta(base.lineas[1]), false)
+  assert.equal(correspondenciasArticulosPuedenAvanzar({
+    ...base,
+    lineas: { ...base.lineas, 1: { ...base.lineas[1], confirmado: true } },
+  }), true)
+  assert.equal(correspondenciasArticulosPuedenAvanzar({
+    ...base,
+    lineas: {
+      ...base.lineas,
+      1: { ...base.lineas[1], confirmado: true, origenSeleccion: null },
+    },
+  }), false)
+})
+
+test('6e. Paso 3.1 muestra todos los artículos, resueltos y pendientes, sin dominios posteriores', async () => {
+  const componente = await leerCorrespondenciaArticulos()
+  assert.match(componente, /datos\.lineas\.filter\(\(linea\) => linea\.tipoLinea === 'ARTICULO'\)/)
+  assert.match(componente, /correspondenciaArticuloResuelta\(estadoLinea\)/)
+  assert.match(componente, /<Check /)
+  assert.match(componente, />\s*Cambiar\s*</)
+  assert.match(componente, />\s*Confirmar\s*</)
+  assert.match(componente, /mostrarCosto=\{false\}/)
+  assert.doesNotMatch(componente, /Cantidad SES|Pack Compra|Precio de Costo|IVA|pie fiscal/)
 })
 
 test('6c. Siguiente desde Encabezado sigue exigiendo tipo/proveedor/duplicado resueltos (sin regla nueva)', () => {
@@ -153,7 +493,7 @@ test('7a. wiring: Paso 1 sigue reutilizando el mismo SESIdentificacionDocumento,
   assert.match(pagina, /const renderIdentificacion = \(permitirEdicionPersistida\) => \(\s*<SESIdentificacionDocumento/)
   assert.match(
     pagina,
-    /pasoWizard === 0 && \(\s*<>\s*\{seccionEncabezadoSuperior\}\s*\{renderIdentificacion\(true\)\}\s*<\/>\s*\)\}/,
+    /pasoWizardActual === 'ENCABEZADO' && \(\s*<>\s*\{seccionEncabezadoSuperior\}\s*\{renderIdentificacion\(true\)\}\s*<\/>\s*\)\}/,
   )
 })
 
@@ -179,7 +519,7 @@ test('7c. wiring: la navegación no reinicializa el estado principal del Review'
   )
   assert.match(
     pagina,
-    /onClick=\{\(\) => setPasoWizard\(\s*\(actual\) => avanzarPasoWizard\(actual, PASOS_WIZARD_REVISION\.length\),\s*\)\}/,
+    /const avanzarWizard = \(\) => \{[\s\S]*pasoWizardActual === 'CORRESPONDENCIA_ARTICULOS'[\s\S]*cambiarSemanticaCantidadDocumento\(estado, 'PACK'\)[\s\S]*pasosWizardRevision\(siguienteEstado\)[\s\S]*setPasoWizard\(\(actual\) => avanzarPasoWizard\(actual, pasosSiguientes\.length\)\)/,
   )
 })
 
@@ -192,13 +532,13 @@ test('7d. wiring: cada rama del Wizard muestra sólo lo que le corresponde (sin 
     return pagina.slice(inicio, fin)
   }
 
-  const ramaPaso1 = ramaEntre('{pasoWizard === 0 && (', '{pasoWizard === 1 && (')
+  const ramaPaso1 = ramaEntre("{pasoWizardActual === 'ENCABEZADO' && (", "{pasoWizardActual === 'COLUMNAS_DETALLE' && (")
   assert.doesNotMatch(ramaPaso1, /SESColumnasDetalleRevision/)
   assert.doesNotMatch(ramaPaso1, /SESInterpretacionDocumento\b/)
   assert.doesNotMatch(ramaPaso1, /SESInterpretacionEconomica/)
   assert.doesNotMatch(ramaPaso1, /SESLineaArticuloRevision/)
 
-  const ramaPaso2 = ramaEntre('{pasoWizard === 1 && (', '{pasoWizard === 2 && (')
+  const ramaPaso2 = ramaEntre("{pasoWizardActual === 'COLUMNAS_DETALLE' && (", "{pasoWizardActual === 'CORRESPONDENCIA_ARTICULOS' && (")
   assert.match(ramaPaso2, /<SESColumnasDetalleRevision\s*\n\s*datos=\{estado\.datosDraft\}/)
   assert.doesNotMatch(ramaPaso2, /<SESIdentificacionDocumento/)
   assert.doesNotMatch(ramaPaso2, /SESInterpretacionDocumento\b/)
@@ -206,4 +546,28 @@ test('7d. wiring: cada rama del Wizard muestra sólo lo que le corresponde (sin 
   assert.doesNotMatch(ramaPaso2, /SESLineaArticuloRevision/)
   assert.doesNotMatch(ramaPaso2, /Artículos y conceptos/)
   assert.doesNotMatch(ramaPaso2, /Resumen del documento/)
+
+  const ramaPaso31 = ramaEntre("{pasoWizardActual === 'CORRESPONDENCIA_ARTICULOS' && (", "{pasoWizardActual === 'PACK_COMPRA_ARTICULOS' && (")
+  assert.match(ramaPaso31, /<SESCorrespondenciaArticulosRevision/)
+  assert.doesNotMatch(ramaPaso31, /SESInterpretacionDocumento\b/)
+  assert.doesNotMatch(ramaPaso31, /SESInterpretacionEconomica/)
+  assert.doesNotMatch(ramaPaso31, /SESLineaArticuloRevision/)
+
+  const ramaPaso33 = ramaEntre("{pasoWizardActual === 'PACK_COMPRA_ARTICULOS' && (", "{pasoWizardActual === 'CANTIDADES_NO_CONVENCIONALES' && (")
+  assert.match(ramaPaso33, /<SESComposicionArticulosWizard/)
+  assert.doesNotMatch(ramaPaso33, /SESInterpretacionEconomica/)
+  assert.doesNotMatch(ramaPaso33, /SESLineaArticuloRevision/)
+
+  const ramaPaso34 = ramaEntre("{pasoWizardActual === 'CANTIDADES_NO_CONVENCIONALES' && (", "{pasoWizardActual === 'BONIFICACION' && (")
+  assert.match(ramaPaso34, /<SESCantidadesNoConvencionalesWizard/)
+  assert.doesNotMatch(ramaPaso34, /SESInterpretacionEconomica/)
+  assert.doesNotMatch(ramaPaso34, /SESLineaArticuloRevision/)
+
+  const ramaPaso35 = ramaEntre("{pasoWizardActual === 'BONIFICACION' && (", "{pasoWizardActual === 'TOTALES_COMPROBANTE' && (")
+  assert.match(ramaPaso35, /<SESBonificacionWizard/)
+  assert.doesNotMatch(ramaPaso35, /SESInterpretacionEconomica/)
+  assert.doesNotMatch(ramaPaso35, /SESLineaArticuloRevision/)
+
+  const ramaPaso4 = ramaEntre("{pasoWizardActual === 'TOTALES_COMPROBANTE' && (", "{pasoWizardActual === 'RESUMEN_INTERPRETACION' && (")
+  assert.match(ramaPaso4, /Interpretación de los totales del comprobante/)
 })

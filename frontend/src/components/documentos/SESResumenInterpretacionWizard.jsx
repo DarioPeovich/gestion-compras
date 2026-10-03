@@ -1,0 +1,157 @@
+import SESButton from '../ui/actions/SESButton.jsx'
+import SESSection from '../ui/layout/SESSection.jsx'
+import {
+  bonificacionRequierePaso,
+  construirConceptosPieFactura,
+  descripcionReglaPrecio,
+  etiquetaSemanticaColumnaDetalle,
+  importeEconomicoVisible,
+  lineasCantidadNoConvencional,
+  obtenerPackCompraEfectivo,
+  preguntasColumnasDetalle,
+} from './revisionDocumentoComprasState.js'
+
+const Bloque = ({ titulo, acciones, children }) => (
+  <section className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+    <div className="flex items-center justify-between gap-4 bg-slate-50 px-4 py-3">
+      <h3 className="font-semibold text-slate-900">{titulo}</h3>
+      <div className="flex flex-wrap justify-end gap-2">
+        {acciones.map((accion) => (
+          <SESButton key={`${accion.paso}:${accion.etiqueta}`} size="sm" variant="secondary" onClick={() => accion.onCambiar(accion.paso)}>
+            {accion.etiqueta ?? 'Cambiar'}
+          </SESButton>
+        ))}
+      </div>
+    </div>
+    <div className="px-4 py-3">{children}</div>
+  </section>
+)
+
+const valor = (dato) => dato == null || dato === '' ? '—' : String(dato)
+
+const CLAVE_TOTAL_COMPROBANTE = 'ESTRUCTURAL:TOTAL_COMPROBANTE'
+
+export default function SESResumenInterpretacionWizard({
+  estado,
+  columnasDetalleOverrides = {},
+  onCambiarPaso,
+}) {
+  const datos = estado.datosDraft
+  const encabezado = datos.encabezado
+  const columnas = preguntasColumnasDetalle(datos, columnasDetalleOverrides)
+  const propuestasPorLinea = new Map(
+    estado.propuestasEconomicas.map((propuesta) => [propuesta.numeroLinea, propuesta]),
+  )
+  const articulos = datos.lineas.filter((linea) => linea.tipoLinea === 'ARTICULO')
+  const conceptosPie = construirConceptosPieFactura(datos)
+  const renderConceptoPie = (concepto) => (
+    <div key={concepto.claveConcepto} className="flex items-center justify-between gap-4 py-2 text-sm">
+      <div>
+        <strong>{concepto.etiqueta}</strong>
+        <p className="text-xs text-slate-500">
+          {concepto.resolucion?.tipoResolucion === 'ESTRUCTURAL'
+            ? concepto.resolucion.conceptoEstructural.replaceAll('_', ' ').toLowerCase()
+            : concepto.resolucion?.tipoResolucion === 'TRIBUTO_SES'
+              ? 'Tributo SES'
+              : concepto.resolucion?.tipoResolucion === 'INFORMACION_ADICIONAL'
+                ? 'Información adicional — no registrar'
+                : 'Pendiente'}
+        </p>
+      </div>
+      <strong>$ {importeEconomicoVisible(concepto.importe)}</strong>
+    </div>
+  )
+  const accion = (paso, etiqueta = 'Cambiar') => ({ paso, etiqueta, onCambiar: onCambiarPaso })
+  const pasoCantidades = lineasCantidadNoConvencional(estado).length > 0
+    ? 'CANTIDADES_NO_CONVENCIONALES'
+    : 'PACK_COMPRA_ARTICULOS'
+  const pasoPrecio = bonificacionRequierePaso(estado)
+    ? 'BONIFICACION'
+    : 'COLUMNAS_DETALLE'
+
+  return (
+    <SESSection
+      variant="executive"
+      title="Resumen de la interpretación"
+      subtitle="Revisá en una sola vista lo que SES aprendió de este comprobante."
+    >
+      <div className="mx-auto max-w-5xl space-y-4">
+        <Bloque titulo="Encabezado" acciones={[accion('ENCABEZADO')]}>
+          <div className="grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
+            <p><span className="text-slate-500">Tipo:</span> <strong>{valor(estado.tipo.seleccionado?.descripAbrev)}</strong></p>
+            <p><span className="text-slate-500">Proveedor:</span> <strong>{valor(estado.proveedor.seleccionado?.razonSocial ?? estado.proveedor.seleccionado?.razon_social)}</strong></p>
+            <p><span className="text-slate-500">Fecha:</span> <strong>{valor(encabezado.fechaEmision)}</strong></p>
+            <p><span className="text-slate-500">Comprobante:</span> <strong>{valor(encabezado.puntoVenta)} / {valor(encabezado.numero)}</strong></p>
+          </div>
+        </Bloque>
+
+        <Bloque titulo="Columnas interpretadas" acciones={[accion('COLUMNAS_DETALLE')]}>
+          <div className="flex flex-wrap gap-2">
+            {columnas.map((columna) => (
+              <span key={columna.ordenColumna} className="rounded-full bg-slate-100 px-3 py-1 text-sm text-slate-700">
+                <strong>{columna.encabezado}</strong>: {etiquetaSemanticaColumnaDetalle(columna.semantica)}
+              </span>
+            ))}
+          </div>
+        </Bloque>
+
+        <Bloque
+          titulo="Artículos, presentaciones y cantidades"
+          acciones={[
+            accion('CORRESPONDENCIA_ARTICULOS', 'Cambiar artículos'),
+            accion('PACK_COMPRA_ARTICULOS', 'Cambiar presentaciones'),
+            accion(pasoCantidades, 'Cambiar cantidades'),
+          ]}
+        >
+          <div className="divide-y divide-slate-100">
+            {articulos.map((linea) => {
+              const estadoLinea = estado.lineas[linea.numeroLinea]
+              return (
+                <div key={linea.numeroLinea} className="grid gap-1 py-3 text-sm md:grid-cols-[2fr_2fr_1fr_1fr]">
+                  <strong className="text-slate-900">{valor(linea.extraido?.descripcion)}</strong>
+                  <span className="text-slate-700">{valor(estadoLinea?.seleccionado?.descripcion)}</span>
+                  <span>Pack: <strong>{valor(obtenerPackCompraEfectivo(estadoLinea))}</strong></span>
+                  <span>Cantidad SES: <strong>{valor(estadoLinea?.resolucionCantidad?.cantidadSesConfirmada ?? estadoLinea?.resolucionCantidad?.cantidadSesPropuesta)}</strong></span>
+                </div>
+              )
+            })}
+          </div>
+        </Bloque>
+
+        <Bloque titulo="Precio de costo" acciones={[accion(pasoPrecio)]}>
+          <p className="mb-3 text-sm text-slate-700">
+            <span className="text-slate-500">Fórmula:</span>{' '}
+            <strong>{descripcionReglaPrecio(estado.reglasEconomicas.PRECIO_COSTO)}</strong>
+          </p>
+          <div className="divide-y divide-slate-100">
+            {articulos.map((linea) => {
+              const precio = propuestasPorLinea.get(linea.numeroLinea)
+                ?.resolucionEconomica?.precioCosto?.valorUnitarioSesPropuesto
+              return (
+                <div key={linea.numeroLinea} className="flex justify-between gap-4 py-2 text-sm">
+                  <span>{valor(linea.extraido?.descripcion)}</span>
+                  <strong>$ {precio == null ? '—' : importeEconomicoVisible(precio)}</strong>
+                </div>
+              )
+            })}
+          </div>
+        </Bloque>
+
+        <Bloque titulo="Totales del comprobante" acciones={[accion('TOTALES_COMPROBANTE')]}>
+          <div className="divide-y divide-slate-100">
+            {conceptosPie
+              .filter((concepto) => concepto.claveConcepto !== CLAVE_TOTAL_COMPROBANTE)
+              .map(renderConceptoPie)}
+          </div>
+          {conceptosPie
+            .filter((concepto) => concepto.claveConcepto === CLAVE_TOTAL_COMPROBANTE)
+            .map((concepto) => (
+              <div key={concepto.claveConcepto} className="border-t border-slate-300">
+                {renderConceptoPie(concepto)}
+              </div>
+            ))}
+        </Bloque>
+      </div>
+    </SESSection>
+  )
+}

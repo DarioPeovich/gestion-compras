@@ -48,6 +48,8 @@ export default function SESInterpretacionPieFactura({
   errorTributos,
   errorRolesTributarios,
   disabled = false,
+  title = 'Interpretación del pie de factura',
+  subtitle = 'Identificá cada total documental para conciliación; esta selección no vuelve a sumar importes de las líneas.',
   onChange,
 }) {
   if (!Array.isArray(conceptos) || conceptos.length === 0) return null
@@ -55,15 +57,15 @@ export default function SESInterpretacionPieFactura({
   return (
     <SESSection
       variant="executive"
-      title="Interpretación del pie de factura"
-      subtitle="Identificá cada total documental para conciliación; esta selección no vuelve a sumar importes de las líneas."
+      title={title}
+      subtitle={subtitle}
     >
       {(errorTributos || errorRolesTributarios) && (
         <p className="mb-4 text-sm text-red-600">
           {errorTributos || errorRolesTributarios}
         </p>
       )}
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="mx-auto grid max-w-4xl gap-4">
         {conceptos.map((concepto) => {
           const resolucion = concepto.resolucion
           const esTotalFinal = concepto.claveConcepto === CLAVE_TOTAL_COMPROBANTE

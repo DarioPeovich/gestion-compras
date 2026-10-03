@@ -108,7 +108,7 @@ test('wiring: RevisionDocumentoComprasPage deriva cargandoDatosMaestroParaEconom
   ), 'utf8')
   assert.match(
     pagina,
-    /const cargandoDatosMaestroParaEconomia = estado != null\s*&& algunaCargaMaestroPuedeAlterarPackCompra\(estado\)/,
+    /const datosMaestrosArticulosListos = estado != null[\s\S]*datosMaestrosArticulosSeleccionadosListos\(estado\)[\s\S]*const cargandoDatosMaestroParaEconomia = estado != null\s*&& !datosMaestrosArticulosListos/,
   )
   assert.doesNotMatch(pagina, /useState\(false\).*cargandoDatosMaestro/)
   assert.match(pagina, /cargandoDatosMaestro=\{cargandoDatosMaestroParaEconomia\}/)

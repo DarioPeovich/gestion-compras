@@ -10,7 +10,9 @@ import {
   actualizarValorEconomicoObservado,
   actualizarVerificacionDocumental,
   construirConceptosPieFactura,
+  CorreccionPieNoProyectableError,
   extraerCorreccionesVerificacion,
+  reconciliarProyeccionesPie,
   verificacionDocumentalConfirmada,
 } from './revisionDocumentoComprasState.js'
 
@@ -156,8 +158,31 @@ export default function SESVerificacionDocumental({
     actualizarDocumental((draft) => actualizarProveedorExtraido(draft, campo, valor))
   }, [actualizarDocumental])
 
+  const [errorPie, setErrorPie] = useState('')
+  const corregirConceptoPie = (orden, campo, valor) => {
+    let siguiente
+    try {
+      siguiente = actualizarConceptoPieObservado({ datos, orden, campo, valor })
+    } catch (error) {
+      if (!(error instanceof CorreccionPieNoProyectableError)) throw error
+      setErrorPie(error.message)
+      return
+    }
+    setErrorPie('')
+    actualizarDocumental(() => siguiente)
+  }
+
   const handleConfirmar = () => {
-    onActualizarDatos((draft) => actualizarVerificacionDocumental(draft, true))
+    let reconciliado
+    try {
+      reconciliado = reconciliarProyeccionesPie(datos)
+    } catch (error) {
+      if (!(error instanceof CorreccionPieNoProyectableError)) throw error
+      setErrorPie(error.message)
+      return
+    }
+    setErrorPie('')
+    onActualizarDatos(() => actualizarVerificacionDocumental(reconciliado, true))
     onConfirmar(true, extraerCorreccionesVerificacion(datos))
   }
 
@@ -315,23 +340,20 @@ export default function SESVerificacionDocumental({
           <div className="flex justify-end">
             <div className="w-80 space-y-2">
               <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Pie del comprobante</p>
+              {errorPie && <p className="text-sm text-red-600">{errorPie}</p>}
               <div className="space-y-1 rounded-lg border border-slate-200 bg-white p-3">
                 {conceptosPieObservados.map((concepto) => (
                   <div key={concepto.orden} className="flex items-center justify-between gap-2">
                     <div className="max-w-[10rem] flex-1">
                       <CeldaEditable
                         valor={concepto.etiquetaObservada}
-                        onGuardar={(v) => actualizarDocumental((draft) => actualizarConceptoPieObservado({
-                          datos: draft, orden: concepto.orden, campo: 'etiquetaObservada', valor: v,
-                        }))}
+                        onGuardar={(v) => corregirConceptoPie(concepto.orden, 'etiquetaObservada', v)}
                       />
                     </div>
                     <div className="w-32">
                       <CeldaEditable
                         valor={concepto.valorObservado}
-                        onGuardar={(v) => actualizarDocumental((draft) => actualizarConceptoPieObservado({
-                          datos: draft, orden: concepto.orden, campo: 'valorObservado', valor: v,
-                        }))}
+                        onGuardar={(v) => corregirConceptoPie(concepto.orden, 'valorObservado', v)}
                       />
                     </div>
                   </div>

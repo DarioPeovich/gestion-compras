@@ -2,7 +2,7 @@
 
 Versión vigente: **Compras v1.1.0**
 
-Última actualización: **27/09/2026**
+Última actualización: **03/10/2026**
 
 ## Punto de corte y etapa vigente
 
@@ -342,13 +342,13 @@ PDF_SUBIDO o CAPTURA_MOVIL
 
 OpenAI se consume exclusivamente desde backend. La API key se obtiene de `OPENAI_API_KEY`, el modelo de `OPENAI_DOCUMENT_MODEL` y el timeout de `OPENAI_DOCUMENT_TIMEOUT_MS`; no hay secretos hardcodeados, expuestos al frontend ni persistidos en la base empresarial. Cambiar cuenta, proyecto, key o modelo no exige alterar el contrato documental ni los datos. La implementación utiliza Responses API con Structured Outputs y schema versionado.
 
-La bandeja permite subir PDF, JPG, JPEG o PNG; las imágenes se normalizan al PDF documental final antes de ejecutar o reintentar la extracción, revisar y continuar al ingreso. El OCR conserva literalmente tributos observados mediante `tributosGlobalesExtraidos`/`tributosExtraidos`, `codigoObservado`, `descripcionObservada` e `importe`; una sigla impresa como ITC no se reinterpreta durante la extracción. Review exige una única resolución confirmada de `TOTAL_COMPROBANTE`, permite clasificar evidencia conocida como `INFORMACION_ADICIONAL` no registrable y no bloquea el avance por filas positivas no-total que permanezcan sin resolver. Esas filas no se transportan como componentes fiscales; `NuevoComprobante` realiza el cierre fiscal final asistido.
+La bandeja permite subir PDF, JPG, JPEG o PNG; las imágenes se normalizan al PDF documental final antes de ejecutar o reintentar la extracción, revisar y continuar al ingreso. El OCR conserva literalmente tributos observados mediante `tributosGlobalesExtraidos`/`tributosExtraidos`, `codigoObservado`, `descripcionObservada` e `importe`; una sigla impresa como ITC no se reinterpreta durante la extracción. Review exige una única resolución confirmada de `TOTAL_COMPROBANTE` y permite clasificar evidencia conocida como `INFORMACION_ADICIONAL` no registrable. El Wizard V2 exige clasificar explícitamente toda fila del pie con importe distinto de cero; las filas sin resolver o informativas no se transportan como componentes fiscales. `NuevoComprobante` realiza el cierre fiscal final asistido.
 
 Review interpreta el documento y formula decisiones de negocio; `NuevoComprobante` valida y registra. El retorno `Review → NuevoComprobante → Volver a revisión → Guardar → Continuar al ingreso` vuelve a cargar la revisión persistida y conserva resoluciones no dependientes de la corrección. La precarga protege IVA y tributos fiscales documentales contra efectos automáticos posteriores.
 
-### Wizard V2 — Review OCR (en migración)
+### Wizard V2 — Review OCR
 
-Review OCR está migrando progresivamente de una única pantalla a un Wizard de pasos, cada uno respondiendo una única pregunta funcional.
+Review OCR migró de una única pantalla a un Wizard de pasos, cada uno respondiendo una única pregunta funcional, precedido por la Verificación Documental.
 
 - **Paso 1 — Encabezado:** implementado y probado manualmente.
 - **Paso 2 — Interpretación de columnas del detalle:** implementado y probado manualmente. Incorpora el contrato `estructuraColumnasDetalle`.
@@ -357,11 +357,22 @@ Review OCR está migrando progresivamente de una única pantalla a un Wizard de 
 - **Paso 3.3/3.4 — Cantidades:** implementa la evaluación normal y el tratamiento de cantidades no convencionales cuando corresponde.
 - **Paso 3.5 — Bonificación / precio de costo:** implementado cuando el documento contiene bonificación.
 - **Paso 4 — Totales del comprobante:** implementado.
-- **Paso 5 — Sábana / Resumen de la interpretación:** implementado. El operador confirmó el recorrido funcional completo del Wizard hasta esta pantalla.
+- **Paso 5 — Sábana / Resumen de la interpretación:** implementado.
 
-El Wizard V2 **no está cerrado E2E**. Al pulsar **Confirmar interpretación y continuar**, Review puede guardar y reconstruir nuevamente su estado, pero la transición hacia `NuevoComprobante` no se completa de forma confiable. En las últimas pruebas reales el botón volvió a quedar disponible en la Sábana sin que ocurriera la navegación. Existe como hipótesis técnica que la confirmación vuelve a disparar cargas, validaciones o reconstrucciones asíncronas y que la continuación se evalúa antes de que el estado vuelva a estabilizarse; esta explicación no está demostrada como causa definitiva.
+Estado: **CERRADO E2E HASTA NUEVOCOMPROBANTE** con la factura Lincoln Refrescos `0004-00254179` (documento `00af8a84-31b5-439f-83b2-7e919693ab37`): `OCR → Verificación Documental → Wizard V2 → Sábana → NuevoComprobante`. En Verificación se corrigieron SUBTOTAL `133801.88 → 133881.88` y PER. 5329 `4015.46 → 4016.46`, y la corrección llegó hasta `NuevoComprobante`, que mostró neto gravado `133881.88`, IVA `28115.20`, Impuesto Interno `9555.09`, percepción `4016.46`, Total y Total impreso `175568.63` y diferencia `0`. Los dos artículos con importe `$0` son correctos (bonificación del 100%). La prueba llegó hasta la precarga de `NuevoComprobante`; el comprobante no se registró.
 
-Próximo microobjetivo exclusivo: diagnosticar y resolver la transición final **Review/Sábana → NuevoComprobante**, preservando los pasos ya implementados. Hasta entonces, `NuevoComprobante` no debe considerarse alcanzado E2E desde el Wizard V2.
+Reglas vigentes validadas en este cierre:
+
+- La Verificación Documental es la verdad documental confirmada por el operador. **Revisar datos del documento** permite volver a ella desde cualquier paso del Wizard y desde la Sábana.
+- Las correcciones de importes del pie y la confirmación de Verificación sincronizan o reconcilian las proyecciones normalizadas (`totalesExtraidos`, `ivaExtraido`, tributos) cuando la correspondencia es inequívoca; ante ambigüedad la operación se rechaza explícitamente, sin persistencia parcial.
+- Si el documento informa IVA total sin alícuota, la alícuota se completa desde los artículos SES sólo cuando existe una única alícuota gravada inequívoca; el importe documental de IVA no se sustituye.
+- El paso de bonificación reutiliza la columna de precio ya decidida en el Paso 2 cuando es la única de su tipo.
+- En Totales, todo concepto con importe distinto de cero debe quedar clasificado; los importes cero no bloquean. `INFORMACION_ADICIONAL` representa evidencia conocida que no se registra.
+- La conciliación económica es control y advertencia: `DIFERENCIA_DOCUMENTAL` no bloquea por sí sola la salida hacia `NuevoComprobante`; el control definitivo de diferencia queda en ingreso/registración. Un clic en la Sábana produce una sola confirmación lógica, sin reintentos automáticos.
+- **Cambiar** el tipo de documento reabre la selección actual como pendiente y permite reconfirmarla.
+- No hay borrador persistente del Wizard: al abandonar se acepta recomenzar. F5, cerrar la pestaña o el navegador advierten cuando hay cambios sin confirmar.
+
+Limitaciones y pendientes conocidos: persistencia de borrador del Wizard; protección de la navegación interna (menú lateral, botón Atrás); cambio manual real del tipo documental (Factura/NC/ND/Remito, letras A/B/C); casos ambiguos de sincronización del pie (semánticas repetidas, etiquetas que difieren entre pie y tributos); matching más flexible de etiquetas del pie.
 
 El detalle funcional completo está en [Especificación funcional de Compras](../01-Backend/04-Compras-Especificacion-Funcional.md).
 
@@ -555,6 +566,8 @@ Se encuentran implementados:
 - pruebas automatizadas y pruebas manuales integrales validadas.
 
 El protocolo transaccional y de reconciliación descrito corresponde a comprobantes. Remitos conserva su flujo específico y no debe considerarse implementado con exactamente el mismo mecanismo.
+
+Todas las llamadas Node → WinDev comparten un control de concurrencia por origen WinDev (2 en curso por proceso por defecto, `WINDEV_MAX_CONEXIONES`) y reintentan sólo GET/HEAD ante el rechazo por saturación de conexiones del Webmaster. Con varias instancias Node contra el mismo WinDev, la suma de cupos no debe superar 2. El detalle está en [Integración Node–WinDev](../01-Backend/05-Integracion-Node-WinDev.md).
 
 ### Disponibilidad de servicios
 
