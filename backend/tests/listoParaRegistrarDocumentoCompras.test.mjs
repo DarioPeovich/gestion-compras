@@ -11,6 +11,13 @@ const resolucionTotal = {
   tributoSesId: null,
   tributosRolesID: null,
 }
+const resolucionEstructural = (conceptoEstructural) => ({
+  claveConcepto: `ESTRUCTURAL:${conceptoEstructural}`,
+  tipoResolucion: 'ESTRUCTURAL',
+  conceptoEstructural,
+  tributoSesId: null,
+  tributosRolesID: null,
+})
 
 const destinoConfirmado = (valor) => ({
   estado: 'CONFIRMADA',
@@ -27,7 +34,11 @@ const datosConDiferencia = () => ({
   schemaVersion: 'compras_documento_v2',
   resolucionCantidadDocumento: { semanticaCantidad: 'UNIDADES' },
   totalesExtraidos: { netoGravado: '990.00', iva: '207.90', total: '1197.90' },
-  resolucionesPieFactura: [resolucionTotal],
+  resolucionesPieFactura: [
+    resolucionEstructural('NETO_GRAVADO'),
+    resolucionEstructural('IVA_TOTAL'),
+    resolucionTotal,
+  ],
   lineas: [{
     numeroLinea: 1,
     tipoLinea: 'ARTICULO',

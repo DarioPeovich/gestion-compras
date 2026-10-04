@@ -13,6 +13,9 @@ const CAMPOS_ESTRUCTURALES_PIE = Object.freeze([
   ['iva', 'IVA_TOTAL', 'IVA'],
   ['total', 'TOTAL_COMPROBANTE', 'Total comprobante'],
 ])
+const IDENTIDADES_ESTRUCTURALES = new Set(
+  CAMPOS_ESTRUCTURALES_PIE.map(([, semantica]) => semantica),
+)
 
 const textoObservado = (valor) => typeof valor === 'string' && valor.trim() ? valor.trim() : null
 
@@ -52,6 +55,35 @@ export const resolucionesPiePorClave = (datos) => new Map(
   (Array.isArray(datos?.resolucionesPieFactura) ? datos.resolucionesPieFactura : [])
     .map((resolucion) => [resolucion.claveConcepto, structuredClone(resolucion)]),
 )
+
+const identidadEstructuralExplicita = (concepto) => {
+  const canonica = concepto.claveConcepto.startsWith('ESTRUCTURAL:')
+    ? concepto.claveConcepto.slice('ESTRUCTURAL:'.length)
+    : null
+  if (IDENTIDADES_ESTRUCTURALES.has(canonica)) return canonica
+  const resuelta = concepto.resolucion?.tipoResolucion === 'ESTRUCTURAL'
+    ? concepto.resolucion.conceptoEstructural
+    : null
+  return IDENTIDADES_ESTRUCTURALES.has(resuelta) ? resuelta : null
+}
+
+// Las colecciones OCR son proyecciones paralelas de la misma evidencia. Sólo una identidad
+// estructural explícita permite agrupar apariciones; texto e importe nunca crean identidad.
+const consolidarIdentidadesEstructurales = (conceptos) => {
+  const representante = new Map()
+  for (const concepto of conceptos) {
+    const identidad = identidadEstructuralExplicita(concepto)
+    if (identidad == null) continue
+    const anterior = representante.get(identidad)
+    if (anterior == null || concepto.claveConcepto === `ESTRUCTURAL:${identidad}`) {
+      representante.set(identidad, concepto)
+    }
+  }
+  return conceptos.filter((concepto) => {
+    const identidad = identidadEstructuralExplicita(concepto)
+    return identidad == null || representante.get(identidad) === concepto
+  })
+}
 
 export const construirConceptosPieFactura = (datos) => {
   const resoluciones = resolucionesPiePorClave(datos)
@@ -104,7 +136,7 @@ export const construirConceptosPieFactura = (datos) => {
 
   agregarTributos(datos?.tributosGlobalesExtraidos, 'tributosGlobalesExtraidos', false)
   agregarTributos(totales.tributosTotalesExtraidos, 'totalesExtraidos.tributosTotalesExtraidos', true)
-  return conceptos
+  return consolidarIdentidadesEstructurales(conceptos)
 }
 
 export const importeMaterialPie = (valor) => !/^[-+]?0*(?:\.0*)?$/.test(String(valor ?? '').trim())

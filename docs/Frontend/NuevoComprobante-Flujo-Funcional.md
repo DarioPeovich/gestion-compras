@@ -1,7 +1,7 @@
 # NuevoComprobante — flujo funcional y contrato OCR/Review
 
 **Estado:** vigente  
-**Actualización:** 15/09/2026  
+**Actualización:** 04/10/2026
 **Alcance:** ingreso manual y precarga desde Documentos de Compras hasta la registración
 
 ## 1. Propósito
@@ -34,11 +34,11 @@ PDF → extracción OCR v2 → resolución/revisión → guardar revisión
     → POST /api/comprobantes/registrar → documento PROCESADO
 ```
 
-Review formula decisiones de negocio al operador y construye la representación técnica. La interfaz funcional de interpretación económica pregunta por la columna de precio, su magnitud y si existe descuento como importe o porcentaje; el operador no necesita editar tokens ni un AST.
+Review formula decisiones de negocio al operador y construye la representación técnica. Precio de costo es una interpretación obligatoria: la interfaz pregunta por la columna de precio, su magnitud y si existe descuento como importe o porcentaje, o permite confirmar explícitamente `Sin descuento/bonificación`. El operador no necesita editar tokens ni un AST. Las columnas `TRIBUTO_LINEA` se completan en el Paso 2 con destino `IMP_INTERNO`/`ICL`/`IDC` y magnitud documental.
 
 La rigurosidad de líneas y artículos se mantiene separada de la resolución del pie. Para continuar, debe existir una única resolución confirmada de `TOTAL_COMPROBANTE`. `INFORMACION_ADICIONAL` representa evidencia documental conocida que no se registra. El Wizard V2 exige clasificar explícitamente toda fila del pie con importe distinto de cero; una fila sin resolver o `INFORMACION_ADICIONAL` no se transporta como componente fiscal. `NuevoComprobante` realiza el cierre fiscal final asistido.
 
-El documento sale de Review cuando todas las líneas `ARTICULO` tienen resolución económica y el Total Final Documental está confirmado; una conciliación económica `NO_CONCILIADA` con `DIFERENCIA_DOCUMENTAL` es advertencia y no bloquea por sí sola. La diferencia se trata en `NuevoComprobante` y en el registro con el control Total SES / Total Final Documental.
+El documento sale de Review cuando todas las líneas `ARTICULO` tienen resolución económica completa —incluido Precio de costo—, todo hecho económico material independiente del pie está resuelto y el Total Final Documental está confirmado; `INFORMACION_ADICIONAL` y los importes cero no bloquean. Una conciliación económica `NO_CONCILIADA` con `DIFERENCIA_DOCUMENTAL` es advertencia y no bloquea por sí sola. La diferencia se trata en `NuevoComprobante` y en el registro con el control Total SES / Total Final Documental.
 
 El adaptador entrega una precarga genérica con:
 
@@ -46,7 +46,7 @@ El adaptador entrega una precarga genérica con:
 - `proveedorId` y ficha `proveedorSeleccionado`;
 - punto de venta, número, fecha de emisión, vencimiento y período fiscal operativo;
 - líneas independientes, cantidades SES confirmadas, precios, IVA e impuestos unitarios;
-- filas del IVA fiscal confirmado; si el documento informa una única fila de IVA sin alícuota impresa, la alícuota se completa desde los renglones gravados ya resueltos sólo cuando todos determinan un único tipo de IVA, conservando el importe documental y su base (o `netoGravado` si falta). No se infiere por `importe / base`, no se sustituye el IVA documental por el calculado desde artículos y `ivaExtraido.alicuota` sigue en `null`. Con alícuotas distintas o sin renglones gravados, la precarga falla con `IVA_ALICUOTA_NO_DETERMINABLE`;
+- filas del IVA fiscal confirmado; si el documento informa una única fila de IVA sin alícuota impresa, la alícuota se completa desde los renglones gravados ya resueltos sólo cuando todos determinan un único tipo de IVA, conservando el importe documental y su base (o `netoGravado` si falta). No se infiere por `importe / base`, no se sustituye el IVA documental por el calculado desde artículos y `ivaExtraido.alicuota` sigue en `null`. Con alícuotas distintas o sin renglones gravados, la precarga falla con `IVA_ALICUOTA_NO_DETERMINABLE`. Si existen varias filas IVA, una fila cero sin base usa base cero y una fila material sin base falla con `IVA_BASE_NO_DETERMINABLE`; el neto gravado no se replica sobre cada fila;
 - ICL, IDC e Impuesto Interno del pie;
 - tributos adicionales resueltos con identidad y rol;
 - la referencia estructural obligatoria y canónica `TOTAL_COMPROBANTE`;
@@ -290,7 +290,9 @@ El evaluador resuelve primero multiplicación/división y luego suma/resta. No h
 }
 ```
 
-El primer contrato representa Lincoln (`P.UNIT - BONIF.`); el segundo representa WINEROD (`PRECIO - PRECIO × DTO / 100`). Las reglas efectivas pueden provenir de una configuración activa del proveedor o de la decisión transitoria de Review; las aceptadas quedan en `interpretacionEconomicaConfirmada` del documento. El evaluador determinista produce propuestas y el operador acepta o corrige; React no evalúa la economía ni este flujo crea automáticamente una nueva regla maestra del proveedor.
+El primer contrato representa Lincoln (`P.UNIT - BONIF.`); el segundo representa WINEROD (`PRECIO - PRECIO × DTO / 100`). Sin bonificación, `PRECIO_COSTO` usa la misma estructura `EXPRESION` con un único token `COLUMNA`. Para tributos por línea, las reglas V1 `COLUMNA` usan el destino `IMP_INTERNO`, `ICL` o `IDC`, el encabezado documental y `magnitud`. Una regla documental tiene prioridad; sólo si no existe se conserva el fallback del evaluador al maestro SES.
+
+Las reglas efectivas pueden provenir de una configuración activa del proveedor o de la decisión transitoria de Review; las aceptadas quedan en `interpretacionEconomicaConfirmada` del documento. El evaluador determinista produce propuestas y el operador acepta o corrige; React no evalúa la economía ni este flujo crea automáticamente una nueva regla maestra del proveedor.
 
 ## 14. Payload y persistencia
 
@@ -373,6 +375,8 @@ Las tres bandas se validaron con WINEROD:
 - **Prueba 1 — AUTOMATICA:** Factura A `0001-00000784`, ID `7`; Total SES `176143.490000`, documental `176143.520000`, diferencia `0.030000`, aceptación `NULL/NULL`. Con `Actualizar stock = false` y `Act. Precio = true`, WinDev quedó `APLICADA` por costo y `fecha_actualizacion_stock = NULL`; `operacion_id`/`APLICADA` no equivalen a actualización de stock. Resultado: **CERRADA CORRECTAMENTE**.
 - **Prueba 2 — REQUIERE_ACEPTACION:** Factura A `0001-00000785`, ID `8`; Total SES `176143.490000`, documental y cuenta corriente `176243.490000`, diferencia `100.000000`, porcentaje visual aproximado `0,057%`, UUID autenticado y timestamp servidor persistidos. Resultado: **CERRADA CORRECTAMENTE**.
 - **Prueba 3 — BLOQUEADA:** Factura A `0001-00000786`; Total SES `176143.490`, documental `180000.000`, diferencia `3856.510`, porcentaje visual `2,143%`; sin override, POST ni registro, con formulario conservado. Resultado: **CERRADA CORRECTAMENTE**.
+
+Una validación posterior del Wizard V2 utilizó el documento Trafigura `d3f7b984-ae4b-4160-9461-7ac742fad679` y se detuvo en `NuevoComprobante`, sin registrar. Confirmó `PRECIO/UNI` como Precio unitario, Precio de costo sin bonificación, ICL/IDC documentales por línea y globales, IIBB, renglones de resumen como `INFORMACION_ADICIONAL`, Total Final Documental y una diferencia de `0,01` aceptable por redondeo. Lincoln y Nanni completaron el mismo recorrido manual hasta la precarga. Estas validaciones no introducen reglas particulares por proveedor o formato.
 
 ## 17. Limitaciones conocidas
 

@@ -240,6 +240,10 @@ test('evaluarEconomiaRevision envía reglas transitorias y devuelve el preview d
       cantidadSesConfirmada: '6.000000',
     }],
   }
+  const interpretacionDetalle = {
+    columnas: [{ ordenColumna: 5, semantica: 'NETO_LINEA' }],
+    lineas: [{ numeroLinea: 5, netoLinea: '1048.63' }],
+  }
   await conFetch(async (url, options) => {
     assert.equal(
       url,
@@ -253,12 +257,14 @@ test('evaluarEconomiaRevision envía reglas transitorias y devuelve el preview d
       reglasEconomicas,
       packsCompraOperacionales,
       contextoOperacional,
+      interpretacionDetalle,
     })
     return respuestaJson({ ok: true, propuestasEconomicas })
   }, async () => {
     assert.deepEqual(
       await evaluarEconomiaRevision(
         DOCUMENTO.id, 21, reglasEconomicas, packsCompraOperacionales, contextoOperacional,
+        interpretacionDetalle,
       ),
       propuestasEconomicas,
     )

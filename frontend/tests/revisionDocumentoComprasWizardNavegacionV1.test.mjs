@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
+import {
+  construirConceptosPieFactura as construirConceptosPieFacturaBackend,
+  pieFacturaListoParaRegistrar,
+} from '../../backend/src/services/resolucionPieFacturaDocumentoComprasService.js'
 
 import {
   avanzarPasoWizard,
@@ -23,6 +27,7 @@ import {
   resumenInterpretacionPuedeConfirmarse,
   totalesComprobantePuedenAvanzar,
 } from '../src/components/documentos/revisionDocumentoComprasState.js'
+import { construirConceptosPieFactura } from '../src/services/conceptosPieFactura.js'
 
 const leerPagina = () => readFile(new URL(
   '../src/components/documentos/RevisionDocumentoComprasPage.jsx', import.meta.url,
@@ -156,7 +161,7 @@ test('6a. navegación integra decisiones, totales y sábana final', () => {
   assert.equal(avanzarPasoWizard(resumen, pasos.length), resumen)
 })
 
-test('6d. 3.5 aparece sólo con bonificación y exige un cálculo económico válido', () => {
+test('6d. Precio de costo aparece con o sin bonificación y exige un cálculo económico válido', () => {
   const estado = {
     datosDraft: {
       estructuraColumnasEconomicas: [
@@ -200,10 +205,18 @@ test('6d. 3.5 aparece sólo con bonificación y exige un cálculo económico vá
   }]
   assert.equal(bonificacionPuedeAvanzar(estado), true)
 
-  // Las propuestas vigentes son la evidencia final del cálculo. La navegación no vuelve a
-  // reconstruir la fórmula, porque cualquier cambio de opción ya invalida estas propuestas.
+  // Una propuesta aislada no reemplaza el contrato que la produjo.
   estado.reglasEconomicas = {}
-  assert.equal(bonificacionPuedeAvanzar(estado), true)
+  assert.equal(bonificacionPuedeAvanzar(estado), false)
+  estado.reglasEconomicas.PRECIO_COSTO = {
+    version: 1,
+    tipo: 'EXPRESION',
+    tokens: [
+      { tipo: 'COLUMNA', encabezado: 'P.UNIT', magnitudValor: 'UNITARIO_DOCUMENTAL' },
+      { tipo: 'OPERADOR', valor: '-' },
+      { tipo: 'COLUMNA', encabezado: 'BONIF.', magnitudValor: 'TOTAL_LINEA' },
+    ],
+  }
 
   // Un precio visible no alcanza si falta el tipo fiscal: la propuesta completa todavía
   // no puede persistirse ni trasladarse al ingreso del comprobante.
@@ -229,7 +242,8 @@ test('6d. 3.5 aparece sólo con bonificación y exige un cálculo económico vá
     },
   }
   assert.equal(bonificacionRequierePaso(sinBonificacion), false)
-  assert.ok(!pasosWizardRevision(sinBonificacion).includes('BONIFICACION'))
+  assert.ok(pasosWizardRevision(sinBonificacion).includes('BONIFICACION'))
+  assert.equal(bonificacionPuedeAvanzar(sinBonificacion), false)
 })
 
 test('6j. Paso 3.3 espera cantidades convencionales y deriva las no convencionales a 3.4', () => {
@@ -280,6 +294,21 @@ test('6k. La sábana no permite confirmar cantidades o precios incompletos', () 
   estado.lineas[1].resolucionCantidad = {
     estado: 'PROPUESTA', cantidadSesPropuesta: '6.000000',
   }
+  assert.equal(resumenInterpretacionPuedeConfirmarse(estado), false)
+  estado.reglasEconomicas = {
+    PRECIO_COSTO: {
+      version: 1,
+      tipo: 'EXPRESION',
+      tokens: [{ tipo: 'COLUMNA', encabezado: 'P.UNIT', magnitudValor: 'UNITARIO_DOCUMENTAL' }],
+    },
+  }
+  estado.propuestasEconomicas = [{
+    numeroLinea: 1,
+    estado: 'PROPUESTA',
+    resolucionEconomica: {
+      precioCosto: { estado: 'PROPUESTA', valorUnitarioSesPropuesto: '12.500000' },
+    },
+  }]
   assert.equal(resumenInterpretacionPuedeConfirmarse(estado), true)
 })
 
@@ -308,7 +337,7 @@ test('6f. Paso 5 reúne lo aprendido y permite volver a cada decisión', async (
   assert.match(componente, /descripcionReglaPrecio/)
 })
 
-test('6i. Bonificación muestra la misma evaluación que gobierna Siguiente', async () => {
+test('6i. Precio de costo muestra la misma evaluación que gobierna Siguiente', async () => {
   const componente = await readFile(new URL(
     '../src/components/documentos/SESBonificacionWizard.jsx', import.meta.url,
   ), 'utf8')
@@ -320,14 +349,14 @@ test('6i. Bonificación muestra la misma evaluación que gobierna Siguiente', as
   assert.match(componente, /No combustible/)
   assert.match(componente, /Recalcular con los tipos indicados/)
   assert.match(componente, /Recalcular con datos de WinDev/)
-  assert.match(
-    componente,
-    /configuracion\.tipoDescuento === TIPOS_DESCUENTO_PRECIO\.IMPORTE\) return/,
-  )
-  assert.match(
-    componente,
-    /configuracion\.descuento\.magnitudValor === magnitudValor\) return/,
-  )
+  assert.match(componente, /title="Precio de costo"/)
+  assert.match(componente, /Sin descuento\/bonificación/)
+})
+
+test('6i. Precio de costo en la sábana vuelve siempre al paso económico', async () => {
+  const componente = await leerResumenInterpretacion()
+  assert.match(componente, /const pasoPrecio = 'BONIFICACION'/)
+  assert.match(componente, /<Bloque titulo="Precio de costo" acciones=\{\[accion\(pasoPrecio\)\]\}>/)
 })
 
 test('6g. Paso 4 exige interpretar los totales materiales antes de la sábana', () => {
@@ -368,6 +397,47 @@ test('6h. Paso 4 precarga como resueltos los totales estructurales claros', () =
   assert.equal(resuelto.resolucionesPieFactura.length, 2)
   assert.equal(totalesComprobantePuedenAvanzar(resuelto), true)
   assert.deepEqual(datos.resolucionesPieFactura, [])
+})
+
+test('6i. identidad estructural explícita agrupa apariciones sin usar importe ni etiqueta', () => {
+  const datos = {
+    totalesExtraidos: {
+      netoGravado: '21.00', iva: '21.00', total: '42.00',
+      tributosTotalesExtraidos: [{
+        codigoObservado: null, descripcionObservada: 'Resumen', importe: '21.00',
+      }],
+    },
+    ivaExtraido: [],
+    tributosGlobalesExtraidos: [
+      { codigoObservado: 'EVIDENCIA', descripcionObservada: null, importe: '999.00' },
+      { codigoObservado: 'PERCEPCION', descripcionObservada: null, importe: '21.00' },
+    ],
+    resolucionesPieFactura: [
+      { claveConcepto: 'ESTRUCTURAL:NETO_GRAVADO', tipoResolucion: 'ESTRUCTURAL', conceptoEstructural: 'NETO_GRAVADO', tributoSesId: null, tributosRolesID: null },
+      { claveConcepto: 'ESTRUCTURAL:IVA_TOTAL', tipoResolucion: 'ESTRUCTURAL', conceptoEstructural: 'IVA_TOTAL', tributoSesId: null, tributosRolesID: null },
+      { claveConcepto: 'ESTRUCTURAL:TOTAL_COMPROBANTE', tipoResolucion: 'ESTRUCTURAL', conceptoEstructural: 'TOTAL_COMPROBANTE', tributoSesId: null, tributosRolesID: null },
+      { claveConcepto: 'tributosGlobalesExtraidos:0', tipoResolucion: 'ESTRUCTURAL', conceptoEstructural: 'IVA_TOTAL', tributoSesId: null, tributosRolesID: null },
+    ],
+  }
+  const claves = construirConceptosPieFactura(datos).map((concepto) => concepto.claveConcepto)
+  assert.deepEqual(
+    construirConceptosPieFacturaBackend(datos).map((concepto) => concepto.claveConcepto),
+    claves,
+  )
+  assert.equal(claves.filter((clave) => clave === 'ESTRUCTURAL:IVA_TOTAL').length, 1)
+  assert.equal(claves.includes('tributosGlobalesExtraidos:0'), false)
+  assert.ok(claves.includes('ESTRUCTURAL:NETO_GRAVADO'))
+  assert.ok(claves.includes('tributosGlobalesExtraidos:1'))
+  assert.ok(claves.includes('totalesExtraidos.tributosTotalesExtraidos:0'))
+  assert.equal(totalesComprobantePuedenAvanzar(datos), false)
+  assert.equal(pieFacturaListoParaRegistrar(datos), false)
+
+  datos.resolucionesPieFactura.push(
+    { claveConcepto: 'tributosGlobalesExtraidos:1', tipoResolucion: 'INFORMACION_ADICIONAL', conceptoEstructural: null, tributoSesId: null, tributosRolesID: null },
+    { claveConcepto: 'totalesExtraidos.tributosTotalesExtraidos:0', tipoResolucion: 'INFORMACION_ADICIONAL', conceptoEstructural: null, tributoSesId: null, tributosRolesID: null },
+  )
+  assert.equal(totalesComprobantePuedenAvanzar(datos), true)
+  assert.equal(pieFacturaListoParaRegistrar(datos), true)
 })
 
 test('6b. navegación vuelve desde 3.4 a composición y luego a matching', () => {

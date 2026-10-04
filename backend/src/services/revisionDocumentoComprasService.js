@@ -169,6 +169,7 @@ const proveedorIdPersistido = (datos) => {
 const validarPayloadEconomiaTransitoria = (payload) => {
   const clavesPermitidas = new Set([
     'proveedorId', 'reglasEconomicas', 'packsCompraOperacionales', 'contextoOperacional',
+    'interpretacionDetalle',
   ])
   if (payload == null || typeof payload !== 'object' || Array.isArray(payload)
     || !Object.hasOwn(payload, 'proveedorId')
@@ -230,6 +231,78 @@ const validarPayloadEconomiaTransitoria = (payload) => {
     reglasEconomicasTransitorias: validarReglasEconomicasTransitorias(payload.reglasEconomicas),
     packsCompraOperacionales,
     contextoOperacional,
+    interpretacionDetalle: validarInterpretacionDetalle(payload.interpretacionDetalle),
+  }
+}
+
+const SEMANTICAS_COLUMNA_DETALLE = new Set([
+  'CODIGO', 'CANTIDAD', 'DESCRIPCION', 'UNIDAD', 'PRECIO_UNITARIO_LISTA', 'DESCUENTO_PORCENTAJE',
+  'DESCUENTO_IMPORTE', 'PRECIO_UNITARIO_FINAL', 'NETO_LINEA', 'IMPORTE_TOTAL_LINEA',
+  'IVA_ALICUOTA', 'IVA_IMPORTE', 'TRIBUTO_LINEA',
+])
+
+const invalidaEvaluacion = () => {
+  throw new RevisionDocumentoComprasError('La evaluación económica transitoria no es válida', 400)
+}
+
+// Interpretación de columnas decidida en el Paso 2 del Wizard (todavía no persistida): semántica
+// por columna económica y netoLinea por línea, exactamente como los recibirá confirmar-revision.
+const validarInterpretacionDetalle = (interpretacion) => {
+  if (interpretacion === undefined) return null
+  if (interpretacion == null || typeof interpretacion !== 'object' || Array.isArray(interpretacion)
+    || Object.keys(interpretacion).sort().join(',') !== 'columnas,lineas'
+    || !Array.isArray(interpretacion.columnas) || !Array.isArray(interpretacion.lineas)) {
+    invalidaEvaluacion()
+  }
+  const ordenes = new Set()
+  const columnas = interpretacion.columnas.map((columna) => {
+    if (columna == null || typeof columna !== 'object' || Array.isArray(columna)
+      || Object.keys(columna).sort().join(',') !== 'ordenColumna,semantica'
+      || !Number.isSafeInteger(columna.ordenColumna) || ordenes.has(columna.ordenColumna)
+      || (columna.semantica !== null && !SEMANTICAS_COLUMNA_DETALLE.has(columna.semantica))) {
+      invalidaEvaluacion()
+    }
+    ordenes.add(columna.ordenColumna)
+    return { ...columna }
+  })
+  const numeros = new Set()
+  const lineas = interpretacion.lineas.map((linea) => {
+    if (linea == null || typeof linea !== 'object' || Array.isArray(linea)
+      || Object.keys(linea).sort().join(',') !== 'netoLinea,numeroLinea'
+      || !Number.isSafeInteger(linea.numeroLinea) || numeros.has(linea.numeroLinea)
+      || (linea.netoLinea !== null
+        && (typeof linea.netoLinea !== 'string' || !/^-?\d+(?:\.\d+)?$/.test(linea.netoLinea)))) {
+      invalidaEvaluacion()
+    }
+    numeros.add(linea.numeroLinea)
+    return { ...linea }
+  })
+  return { columnas, lineas }
+}
+
+const aplicarInterpretacionDetalle = (datos, interpretacion) => {
+  if (interpretacion == null) return datos
+  const semanticaPorOrden = new Map(interpretacion.columnas.map((c) => [c.ordenColumna, c.semantica]))
+  const netoPorLinea = new Map(interpretacion.lineas.map((l) => [l.numeroLinea, l.netoLinea]))
+  const columnasExistentes = new Set((datos.estructuraColumnasEconomicas ?? []).map((c) => c.ordenColumna))
+  if ([...semanticaPorOrden.keys()].some((orden) => !columnasExistentes.has(orden))
+    || [...netoPorLinea.keys()].some((numero) => !datos.lineas.some(
+      (linea) => linea.numeroLinea === numero && linea.tipoLinea === 'ARTICULO',
+    ))) {
+    invalidaEvaluacion()
+  }
+  return {
+    ...datos,
+    estructuraColumnasEconomicas: datos.estructuraColumnasEconomicas.map((columna) => (
+      semanticaPorOrden.has(columna.ordenColumna)
+        ? { ...columna, semantica: semanticaPorOrden.get(columna.ordenColumna) }
+        : columna
+    )),
+    lineas: datos.lineas.map((linea) => (
+      netoPorLinea.has(linea.numeroLinea)
+        ? { ...linea, extraido: { ...linea.extraido, netoLinea: netoPorLinea.get(linea.numeroLinea) } }
+        : linea
+    )),
   }
 }
 
@@ -454,6 +527,7 @@ export const crearRevisionDocumentoComprasService = ({
   evaluarEconomiaRevision: async ({ db, id, payload }) => {
     const {
       proveedorId, reglasEconomicasTransitorias, packsCompraOperacionales, contextoOperacional,
+      interpretacionDetalle,
     } =
       validarPayloadEconomiaTransitoria(payload)
     const documento = await cargarDocumentoRevisable(db, id)
@@ -471,7 +545,10 @@ export const crearRevisionDocumentoComprasService = ({
       throw new RevisionDocumentoComprasError('Proveedor no encontrado o inactivo', 404)
     }
     const datosEvaluacion = aplicarContextoOperacionalEconomia(
-      aplicarPacksCompraOperacionales(documento.datos_json, packsCompraOperacionales),
+      aplicarPacksCompraOperacionales(
+        aplicarInterpretacionDetalle(documento.datos_json, interpretacionDetalle),
+        packsCompraOperacionales,
+      ),
       contextoOperacional,
     )
     const propuestasEconomicas = await prepararResolucionesEconomicas({

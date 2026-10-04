@@ -2,15 +2,28 @@ import { useState } from 'react'
 import { Check, CircleHelp } from 'lucide-react'
 
 import SESButton from '../ui/actions/SESButton.jsx'
+import SESField from '../ui/forms/SESField.jsx'
 import SESSelect from '../ui/forms/SESSelect.jsx'
 import SESSection from '../ui/layout/SESSection.jsx'
 import {
   etiquetaSemanticaColumnaDetalle,
+  MAGNITUDES_TRIBUTO_LINEA,
   OPCIONES_SEMANTICA_COLUMNA_DETALLE,
   preguntasColumnasDetalle,
 } from './revisionDocumentoComprasState.js'
 
-export default function SESColumnasDetalleRevision({ datos, overrides = {}, onCambiarSemantica }) {
+const DESTINOS_TRIBUTARIOS = [
+  ['IMP_INTERNO', 'Impuesto Interno'], ['ICL', 'ICL'], ['IDC', 'IDC'],
+]
+const ETIQUETAS_MAGNITUD = {
+  UNITARIO_DOCUMENTAL: 'Por unidad facturada',
+  UNITARIO_SES: 'Por cada unidad SES contenida en la presentación',
+  TOTAL_LINEA: 'Por el total de la línea',
+}
+
+export default function SESColumnasDetalleRevision({
+  datos, overrides = {}, onCambiarSemantica, onCambiarTributo,
+}) {
   const preguntas = preguntasColumnasDetalle(datos, overrides)
   const pendientes = preguntas.filter((pregunta) => !pregunta.resuelta)
   const resueltas = preguntas.filter((pregunta) => pregunta.resuelta)
@@ -31,6 +44,32 @@ export default function SESColumnasDetalleRevision({ datos, overrides = {}, onCa
     onCambiarSemantica(ordenColumna, semantica)
     setOrdenColumnaEnEdicion(null)
     setBorrador('')
+  }
+
+  const editorTributo = (pregunta) => {
+    if (pregunta.semantica !== 'TRIBUTO_LINEA') return null
+    const decision = pregunta.decisionTributaria ?? {}
+    const actualizar = (cambios) => onCambiarTributo(pregunta.ordenColumna, {
+      destino: decision.destino ?? '',
+      magnitud: decision.magnitud ?? null,
+      ...cambios,
+    })
+    return (
+      <div className="mt-3 grid gap-3 rounded-lg border border-blue-100 bg-blue-50 p-3 md:grid-cols-2">
+        <SESField label="¿Qué tributo representa?">
+          <SESSelect value={decision.destino ?? ''} onChange={(event) => actualizar({ destino: event.target.value })}>
+            <option value="">Seleccioná un tributo…</option>
+            {DESTINOS_TRIBUTARIOS.map(([valor, etiqueta]) => <option key={valor} value={valor}>{etiqueta}</option>)}
+          </SESSelect>
+        </SESField>
+        <SESField label="¿Cómo está expresado?">
+          <SESSelect value={decision.magnitud ?? ''} onChange={(event) => actualizar({ magnitud: event.target.value })}>
+            <option value="">Seleccioná una magnitud…</option>
+            {MAGNITUDES_TRIBUTO_LINEA.map((valor) => <option key={valor} value={valor}>{ETIQUETAS_MAGNITUD[valor]}</option>)}
+          </SESSelect>
+        </SESField>
+      </div>
+    )
   }
 
   return (
@@ -81,6 +120,7 @@ export default function SESColumnasDetalleRevision({ datos, overrides = {}, onCa
                         <SESButton size="sm" variant="secondary" onClick={() => abrirEdicion(pregunta)}>Otra interpretación</SESButton>
                       </div>
                     )}
+                    {editorTributo(pregunta)}
                   </div>
                 </div>
               </div>
@@ -110,6 +150,7 @@ export default function SESColumnasDetalleRevision({ datos, overrides = {}, onCa
                       <SESButton size="sm" variant="secondary" onClick={() => abrirEdicion(pregunta)}>Cambiar</SESButton>
                     </>
                   )}
+                  {editorTributo(pregunta)}
                 </div>
               ))}
             </div>

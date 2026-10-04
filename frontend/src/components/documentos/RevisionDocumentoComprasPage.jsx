@@ -53,6 +53,7 @@ import {
   construirDependenciasEconomicasLineas,
   construirPacksCompraOperacionales,
   construirContextoOperacionalEconomia,
+  construirInterpretacionDetalleEconomia,
   construirConceptosPieFactura,
   construirPayloadConfirmacion,
   crearEstadoDuplicado,
@@ -60,6 +61,7 @@ import {
   crearLectorMaestroArticuloProveedor,
   debeConfirmarSalida,
   registrarAdvertenciaSalidaSinConfirmar,
+  incorporarSugerenciaProveedorRevision,
   DUPLICADO_ESTADOS,
   etiquetaTributoObservado,
   establecerActualizacionCodigoProveedor,
@@ -75,8 +77,11 @@ import {
   columnasDetallePuedenAvanzar,
   cantidadesNoConvencionalesPuedenAvanzar,
   cantidadesConvencionalesPuedenAvanzar,
-  bonificacionPuedeAvanzar,
+  bonificacionRequierePaso,
+  precioCostoPuedeAvanzar,
   reinterpretarColumnaDetalle,
+  aplicarDecisionTributariaPaso2,
+  reconstruirDecisionesTributariasPaso2,
   correspondenciasArticulosPuedenAvanzar,
   encabezadoRevisionPuedeAvanzar,
   packsCompraPuedenAvanzar,
@@ -103,7 +108,6 @@ import {
   extraerCorreccionesVerificacion,
   puedeConfirmarCambiosRevision,
   TOTALES_DOCUMENTALES,
-  verificacionDocumentalPuedeAvanzar,
   verificacionDocumentalConfirmada,
 } from './revisionDocumentoComprasState.js'
 import {
@@ -174,6 +178,7 @@ export default function RevisionDocumentoComprasPage() {
   const proveedorDefaultsCargadoRef = useRef(null)
   const mapeosExactosCargadoRef = useRef(null)
   const lectorMaestroRef = useRef(null)
+  const evaluacionEconomicaAutomaticaRef = useRef('')
   if (lectorMaestroRef.current === null) {
     lectorMaestroRef.current = crearLectorMaestroArticuloProveedor(articulosService.buscarPorId)
   }
@@ -235,7 +240,12 @@ export default function RevisionDocumentoComprasPage() {
       proveedorDefaultsCargadoRef.current = resultado.sugerencias.proveedor?.proveedor?.id ?? null
       mapeosExactosCargadoRef.current = resultado.sugerencias.proveedor?.proveedor?.id ?? null
       setDocumento(resultado.documento)
-      setEstado(crearEstadoRevision(resultado))
+      const estadoRevision = crearEstadoRevision(resultado)
+      setEstado(estadoRevision)
+      setColumnasDetalleOverrides(reconstruirDecisionesTributariasPaso2({
+        datos: estadoRevision.datosDraft,
+        reglasEconomicas: estadoRevision.reglasEconomicas,
+      }))
       setDuplicado(crearEstadoDuplicado())
       setRevisionDuplicado((revision) => revision + 1)
       setDirty(false)
@@ -744,6 +754,18 @@ export default function RevisionDocumentoComprasPage() {
     setDirty(true)
   }
 
+  const actualizarSugerenciaProveedor = async () => {
+    try {
+      const resultado = await obtenerRevision(documentoId)
+      const sugerencia = resultado.sugerencias?.proveedor
+      if (sugerencia?.proveedor?.id == null) return
+      lectorMaestroRef.current.limpiar()
+      setEstado((actual) => incorporarSugerenciaProveedorRevision(actual, sugerencia))
+    } catch (error) {
+      showToast({ type: 'error', message: error?.message || 'No se pudo actualizar la sugerencia de proveedor.' })
+    }
+  }
+
   const confirmarTipo = () => {
     setEstado((actual) => ({ ...actual, tipo: { ...actual.tipo, confirmado: true } }))
     setDirty(true)
@@ -872,6 +894,41 @@ export default function RevisionDocumentoComprasPage() {
   const resumenPuedeConfirmarse = datosMaestrosArticulosListos
     && estado != null
     && resumenInterpretacionPuedeConfirmarse(estado)
+
+  useEffect(() => {
+    if (!estado || bonificacionRequierePaso(estado) || !datosMaestrosArticulosListos) return
+    const reglas = estado.reglasEconomicasTransitorias ?? {}
+    if (Object.hasOwn(reglas, 'PRECIO_COSTO')) return
+    const tieneDecisionTributaria = ['IMP_INTERNO', 'ICL', 'IDC']
+      .some((destino) => Object.hasOwn(reglas, destino))
+    if (!tieneDecisionTributaria || !estado.proveedor.seleccionado?.id) return
+    const contexto = construirContextoOperacionalEconomia(estado)
+    const articulos = estado.datosDraft.lineas.filter((linea) => linea.tipoLinea === 'ARTICULO')
+    if (contexto.articulos.length !== articulos.length) return
+    const key = JSON.stringify({ reglas, contexto, interpretacion: construirInterpretacionDetalleEconomia(estado) })
+    if (evaluacionEconomicaAutomaticaRef.current === key) return
+    evaluacionEconomicaAutomaticaRef.current = key
+    let vigente = true
+    evaluarEconomiaRevision(
+      documentoId,
+      estado.proveedor.seleccionado.id,
+      reglas,
+      construirPacksCompraOperacionales(estado),
+      contexto,
+      construirInterpretacionDetalleEconomia(estado),
+    ).then((propuestasEconomicas) => {
+      if (!vigente || evaluacionEconomicaAutomaticaRef.current !== key) return
+      setEstado((actual) => aplicarEvaluacionEconomicaRevision(actual, {
+        reglasEconomicasTransitorias: reglas,
+        propuestasEconomicas,
+      }))
+    }).catch((error) => {
+      if (!vigente || evaluacionEconomicaAutomaticaRef.current !== key) return
+      evaluacionEconomicaAutomaticaRef.current = ''
+      showToast({ type: 'error', message: error?.message || 'No se pudo evaluar la interpretación económica.' })
+    })
+    return () => { vigente = false }
+  }, [datosMaestrosArticulosListos, documentoId, estado, showToast])
   const puedeConfirmarCambios = (catalogosTributariosListos && cambiosRevisionConfirmables)
     || (resumenPuedeConfirmarse && !puedeContinuarIngreso)
   const guardandoCambiosRevision = revisionPersistida
@@ -998,18 +1055,37 @@ export default function RevisionDocumentoComprasPage() {
   const packsCompraPuedenAvanzarValor = packsCompraPuedenAvanzar(estado)
   const cantidadesConvencionalesPuedenAvanzarValor = cantidadesConvencionalesPuedenAvanzar(estado)
   const cantidadesNoConvencionalesPuedenAvanzarValor = cantidadesNoConvencionalesPuedenAvanzar(estado)
-  const bonificacionPuedeAvanzarValor = bonificacionPuedeAvanzar(estado)
+  const precioCostoPuedeAvanzarValor = precioCostoPuedeAvanzar(estado)
   const totalesComprobantePuedenAvanzarValor = totalesComprobantePuedenAvanzar(
     estado.datosDraft,
   )
   const cambiarSemanticaColumnaDetalle = (ordenColumna, semantica) => {
-    setColumnasDetalleOverrides((actual) => ({ ...actual, [ordenColumna]: { semantica } }))
+    setColumnasDetalleOverrides((actual) => ({
+      ...actual,
+      [ordenColumna]: {
+        semantica,
+        ...(semantica === 'TRIBUTO_LINEA' ? { tributo: actual[ordenColumna]?.tributo ?? null } : {}),
+      },
+    }))
     setEstado((actual) => ({
       ...actual,
       datosDraft: reinterpretarColumnaDetalle(actual.datosDraft, ordenColumna, semantica),
     }))
     setDirty(true)
     setDatosExtraidosModificados(true)
+  }
+  const cambiarTributoColumnaDetalle = (ordenColumna, tributo) => {
+    setColumnasDetalleOverrides((actual) => ({
+      ...actual,
+      [ordenColumna]: { semantica: 'TRIBUTO_LINEA', tributo },
+    }))
+    setEstado((actual) => aplicarDecisionTributariaPaso2(actual, {
+      ordenColumna,
+      destino: tributo.destino,
+      magnitud: tributo.magnitud,
+    }))
+    setEconomiaModificada(true)
+    setDirty(true)
   }
   const avanzarWizard = () => {
     if (esperandoFichasMaestras) return
@@ -1127,7 +1203,10 @@ export default function RevisionDocumentoComprasPage() {
               const correccionesActuales = correcciones
                 ?? (confirmada ? extraerCorreccionesVerificacion(estado.datosDraft) : null)
               await confirmarVerificacion(documentoId, confirmada, correccionesActuales)
-              if (confirmada) setPasoWizard(0)
+              if (confirmada) {
+                setPasoWizard(0)
+                if (!estado.proveedor.confirmado) void actualizarSugerenciaProveedor()
+              }
             } catch (error) {
               showToast({ type: 'error', message: error?.message || 'No se pudo guardar la verificación.' })
               setEstado((actual) => ({
@@ -1208,7 +1287,7 @@ export default function RevisionDocumentoComprasPage() {
               || (pasoWizardActual === 'CANTIDADES_NO_CONVENCIONALES'
                 && !cantidadesNoConvencionalesPuedenAvanzarValor)
               || (pasoWizardActual === 'BONIFICACION'
-                && !bonificacionPuedeAvanzarValor)
+                && !precioCostoPuedeAvanzarValor)
               || (pasoWizardActual === 'TOTALES_COMPROBANTE'
                 && !totalesComprobantePuedenAvanzarValor)
             }
@@ -1242,6 +1321,7 @@ export default function RevisionDocumentoComprasPage() {
             datos={estado.datosDraft}
             overrides={columnasDetalleOverrides}
             onCambiarSemantica={cambiarSemanticaColumnaDetalle}
+            onCambiarTributo={cambiarTributoColumnaDetalle}
           />
         </>
       )}
@@ -1340,6 +1420,7 @@ export default function RevisionDocumentoComprasPage() {
               reglasEconomicas,
               construirPacksCompraOperacionales(estado),
               construirContextoOperacionalEconomia(estado),
+              construirInterpretacionDetalleEconomia(estado),
             )}
             onEvaluacionCompleta={(evaluacion) => {
               setEstado((actual) => aplicarEvaluacionEconomicaRevision(actual, evaluacion))
@@ -1458,6 +1539,7 @@ export default function RevisionDocumentoComprasPage() {
             reglasEconomicas,
             construirPacksCompraOperacionales(estado),
             construirContextoOperacionalEconomia(estado),
+            construirInterpretacionDetalleEconomia(estado),
           )}
           onEvaluacionCompleta={(evaluacion) => {
             setEstado((actual) => aplicarEvaluacionEconomicaRevision(actual, evaluacion))

@@ -634,7 +634,7 @@ test('Review conecta la recarga real al resultado intermedio de confirmar-revisi
   assert.match(fuente, /return \{ listoParaRegistrar: resultado\.documento\.listoParaRegistrar \}/)
   assert.match(fuente, /recargarRevision: cargarRevision,/)
   assert.match(fuente, /const resultado = await obtenerRevision\(documentoId\)/)
-  assert.match(fuente, /setEstado\(crearEstadoRevision\(resultado\)\)/)
+  assert.match(fuente, /const estadoRevision = crearEstadoRevision\(resultado\)\s+setEstado\(estadoRevision\)/)
   assert.match(fuente, /Revisión guardada\. Continúe con los datos pendientes\./)
 })
 
@@ -2727,4 +2727,139 @@ test('Review conecta interpretación del pie al catálogo real y al guardado exi
   assert.match(componente, /rol\.tributosRolesID/)
   assert.match(componente, /tributosRolesID:\s*null/)
   assert.doesNotMatch(componente, /PER\.\s*5329|Lincoln|tributoSesId:\s*[1-9]/)
+})
+
+test('Verificación con CUIT corregido: la sugerencia por CUIT exacto propone el proveedor sin confirmarlo', async () => {
+  const { incorporarSugerenciaProveedorRevision } = await import('../src/components/documentos/revisionDocumentoComprasState.js')
+  // Carga inicial con CUIT OCR erróneo: el backend no sugirió proveedor.
+  const sinSugerencia = crearEstadoRevision({ datos, sugerencias: { ...sugerencias, proveedor: null } })
+  assert.equal(sinSugerencia.proveedor.seleccionado, null)
+
+  // Tras confirmar Verificación, GET /revision sugiere por CUIT_EXACTO (caso Nanni).
+  const sugerencia = {
+    estado: 'SUGERIDO',
+    origen: 'CUIT_EXACTO',
+    proveedor: { id: 44, razonSocial: 'Nanni distribuidora s.a.', cuit: '30525455196' },
+  }
+  const propuesto = incorporarSugerenciaProveedorRevision(sinSugerencia, sugerencia)
+  assert.equal(propuesto.proveedor.seleccionado.id, 44)
+  assert.equal(propuesto.proveedor.confirmado, false)
+  assert.deepEqual(propuesto.proveedor.sugerencia, sugerencia)
+  assert.deepEqual(propuesto.datosDraft.lineas.map((linea) => linea.numeroLinea),
+    sinSugerencia.datosDraft.lineas.map((linea) => linea.numeroLinea))
+
+  // Un proveedor ya confirmado por el operador no se reemplaza; sin sugerencia no cambia nada.
+  const confirmado = { ...sinSugerencia, proveedor: { ...sinSugerencia.proveedor, seleccionado: { id: 20 }, confirmado: true } }
+  assert.strictEqual(incorporarSugerenciaProveedorRevision(confirmado, sugerencia), confirmado)
+  assert.strictEqual(incorporarSugerenciaProveedorRevision(sinSugerencia, { estado: 'PENDIENTE', proveedor: null }), sinSugerencia)
+  assert.strictEqual(incorporarSugerenciaProveedorRevision(propuesto, sugerencia), propuesto)
+})
+
+test('Review vuelve a pedir la sugerencia de proveedor al confirmar Verificación sin proveedor confirmado', async () => {
+  const fuente = await readFile(
+    new URL('../src/components/documentos/RevisionDocumentoComprasPage.jsx', import.meta.url),
+    'utf8',
+  )
+  assert.match(fuente, /if \(!estado\.proveedor\.confirmado\) void actualizarSugerenciaProveedor\(\)/)
+  assert.match(fuente, /const resultado = await obtenerRevision\(documentoId\)\s+const sugerencia = resultado\.sugerencias\?\.proveedor/)
+  assert.match(fuente, /setEstado\(\(actual\) => incorporarSugerenciaProveedorRevision\(actual, sugerencia\)\)/)
+})
+
+test('la evaluación económica recibe la interpretación de columnas decidida en el Paso 2', async () => {
+  const {
+    construirInterpretacionDetalleEconomia,
+    reinterpretarColumnaDetalle,
+  } = await import('../src/components/documentos/revisionDocumentoComprasState.js')
+  const borrador = {
+    estructuraColumnasDetalle: [{ ordenColumna: 5, encabezadoObservado: 'Neto', semantica: null }],
+    estructuraColumnasEconomicas: [{
+      ordenColumna: 5, encabezadoObservado: 'Neto', semantica: null, clasificacionSemantica: 'AMBIGUA',
+    }],
+    lineas: [
+      {
+        numeroLinea: 1,
+        tipoLinea: 'ARTICULO',
+        extraido: {
+          netoLinea: null,
+          valoresEconomicosObservados: [{ ordenColumna: 5, valorDecimal: '1048.63' }],
+        },
+      },
+      { numeroLinea: 2, tipoLinea: 'CONCEPTO', extraido: { netoLinea: '10.00' } },
+    ],
+  }
+  const decidido = reinterpretarColumnaDetalle(borrador, 5, 'NETO_LINEA')
+
+  assert.deepEqual(construirInterpretacionDetalleEconomia({ datosDraft: decidido }), {
+    columnas: [{ ordenColumna: 5, semantica: 'NETO_LINEA' }],
+    lineas: [{ numeroLinea: 1, netoLinea: '1048.63' }],
+  })
+  assert.equal(construirInterpretacionDetalleEconomia({ datosDraft: { lineas: [] } }), null)
+
+  const fuente = await readFile(
+    new URL('../src/components/documentos/RevisionDocumentoComprasPage.jsx', import.meta.url),
+    'utf8',
+  )
+  assert.equal(
+    fuente.match(/construirContextoOperacionalEconomia\(estado\),\s*construirInterpretacionDetalleEconomia\(estado\),/g).length,
+    2,
+  )
+})
+
+test('Paso 2 exige completar destino y magnitud documental del tributo por línea', async () => {
+  const {
+    columnasDetallePuedenAvanzar,
+    preguntasColumnasDetalle,
+  } = await import('../src/components/documentos/revisionDocumentoComprasState.js')
+  const datosTributo = {
+    estructuraColumnasDetalle: [{ ordenColumna: 6, encabezadoObservado: 'Imp. Int.', semantica: 'TRIBUTO_LINEA' }],
+    estructuraColumnasEconomicas: [{ ordenColumna: 6, encabezadoObservado: 'Imp. Int.', semantica: 'TRIBUTO_LINEA' }],
+    lineas: [],
+  }
+  assert.equal(columnasDetallePuedenAvanzar(datosTributo, {}), false)
+  const incompleta = { 6: { semantica: 'TRIBUTO_LINEA', tributo: {
+    destino: 'IMP_INTERNO', magnitud: null,
+  } } }
+  assert.equal(preguntasColumnasDetalle(datosTributo, incompleta)[0].resuelta, false)
+  incompleta[6].tributo.magnitud = 'UNITARIO_DOCUMENTAL'
+  assert.equal(columnasDetallePuedenAvanzar(datosTributo, incompleta), true)
+})
+
+test('Paso 2 materializa y reconstruye la regla documental V1', async () => {
+  const {
+    aplicarDecisionTributariaPaso2,
+    reconstruirDecisionesTributariasPaso2,
+  } = await import('../src/components/documentos/revisionDocumentoComprasState.js')
+  const reglaHistorica = {
+    version: 1, tipo: 'COLUMNA', encabezado: 'Imp. Int.', magnitud: 'TOTAL_LINEA',
+  }
+  const datosTributo = {
+    estructuraColumnasEconomicas: [{ ordenColumna: 6, encabezadoObservado: 'Imp. Int.', semantica: 'TRIBUTO_LINEA' }],
+    lineas: [{ numeroLinea: 1, tipoLinea: 'ARTICULO', extraido: {} }],
+  }
+  const estado = {
+    datosDraft: datosTributo,
+    reglasEconomicasProveedor: {}, reglasEconomicasHistoricas: { IMP_INTERNO: reglaHistorica },
+    reglasEconomicasDocumentales: {}, reglasEconomicasTransitorias: {}, propuestasEconomicas: [],
+  }
+  const documental = aplicarDecisionTributariaPaso2(estado, {
+    ordenColumna: 6, destino: 'IMP_INTERNO', magnitud: 'UNITARIO_DOCUMENTAL',
+  })
+  assert.deepEqual(documental.reglasEconomicasTransitorias.IMP_INTERNO, {
+    version: 1, tipo: 'COLUMNA', encabezado: 'Imp. Int.', magnitud: 'UNITARIO_DOCUMENTAL',
+  })
+  assert.deepEqual(reconstruirDecisionesTributariasPaso2({
+    datos: datosTributo, reglasEconomicas: documental.reglasEconomicas,
+  })[6].tributo, {
+    destino: 'IMP_INTERNO', magnitud: 'UNITARIO_DOCUMENTAL',
+  })
+})
+
+test('Paso 2 tributario no ofrece elegir maestro SES como origen de una columna documental', async () => {
+  const fuente = await readFile(
+    new URL('../src/components/documentos/SESColumnasDetalleRevision.jsx', import.meta.url),
+    'utf8',
+  )
+  assert.match(fuente, /¿Qué tributo representa\?/)
+  assert.match(fuente, /¿Cómo está expresado\?/)
+  assert.doesNotMatch(fuente, /¿De dónde se obtiene\?|Información del artículo SES|Seleccioná una fuente/)
 })

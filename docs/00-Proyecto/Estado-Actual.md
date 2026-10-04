@@ -2,7 +2,7 @@
 
 Versión vigente: **Compras v1.1.0**
 
-Última actualización: **03/10/2026**
+Última actualización: **04/10/2026**
 
 ## Punto de corte y etapa vigente
 
@@ -294,10 +294,10 @@ El contrato completo está en [NuevoComprobante — flujo funcional y contrato O
 
 ### Validación técnica
 
-- El cierre vigente validó frontend con `351/351` tests y build Vite correcto.
-- Backend registró `614` pruebas aprobadas, `2` omitidas y `3` fallos preexistentes, causados por una base PostgreSQL externa de tests desalineada que no contiene `compras_proveedores.existe`; no constituyen una regresión del bloque.
-- Los tests focalizados cubren Total Final Documental, control de diferencia y aceptación, IVA intervenido, combustible puro/no combustible/mixto, precarga, retorno a Review, persistencia fiscal/operativa y WINEROD.
-- El lint focalizado conserva seis incidencias preexistentes fuera del alcance del cierre.
+- El cierre vigente validó frontend con `579/579` tests y build Vite correcto (1930 módulos transformados).
+- Backend registró `738` pruebas aprobadas, `2` omitidas y `3` fallos preexistentes, causados por una base PostgreSQL externa de tests desalineada que no contiene `compras_proveedores.existe`; no constituyen una regresión del bloque. La regresión focal de economía, pie y Review aprobó `125/125`.
+- Los tests focalizados cubren Total Final Documental, control de diferencia y aceptación, IVA intervenido, combustible puro/no combustible/mixto, precarga, retorno a Review, persistencia fiscal/operativa, WINEROD, Precio de costo sin bonificación, tributos documentales por línea, identidad estructural del pie y coherencia frontend/backend.
+- El lint de los archivos modificados y `git diff --check` son correctos. El lint global conserva 10 incidencias preexistentes fuera del alcance del cierre.
 
 ### Pendiente
 
@@ -351,28 +351,37 @@ Review interpreta el documento y formula decisiones de negocio; `NuevoComprobant
 Review OCR migró de una única pantalla a un Wizard de pasos, cada uno respondiendo una única pregunta funcional, precedido por la Verificación Documental.
 
 - **Paso 1 — Encabezado:** implementado y probado manualmente.
-- **Paso 2 — Interpretación de columnas del detalle:** implementado y probado manualmente. Incorpora el contrato `estructuraColumnasDetalle`.
+- **Paso 2 — Interpretación de columnas del detalle:** implementado y probado manualmente. Incorpora el contrato `estructuraColumnasDetalle`. Para una columna `TRIBUTO_LINEA`, completa en el mismo paso el destino `IMP_INTERNO`/`ICL`/`IDC` y la magnitud documental `UNITARIO_DOCUMENTAL`/`UNITARIO_SES`/`TOTAL_LINEA`, reutilizando las reglas económicas V1.
 - **Paso 3.1 — Correspondencia de artículos:** implementado dentro del Wizard, reutilizando matching y selección de artículos SES.
 - **Paso 3.2 — Pack Compra:** implementado dentro del Wizard.
 - **Paso 3.3/3.4 — Cantidades:** implementa la evaluación normal y el tratamiento de cantidades no convencionales cuando corresponde.
-- **Paso 3.5 — Bonificación / precio de costo:** implementado cuando el documento contiene bonificación.
+- **Paso 3.5 — Precio de costo:** implementado como interpretación económica obligatoria, exista o no bonificación. La bonificación es un componente opcional de la fórmula; sin descuento se construye una regla `PRECIO_COSTO` de un solo token.
 - **Paso 4 — Totales del comprobante:** implementado.
 - **Paso 5 — Sábana / Resumen de la interpretación:** implementado.
 
-Estado: **CERRADO E2E HASTA NUEVOCOMPROBANTE** con la factura Lincoln Refrescos `0004-00254179` (documento `00af8a84-31b5-439f-83b2-7e919693ab37`): `OCR → Verificación Documental → Wizard V2 → Sábana → NuevoComprobante`. En Verificación se corrigieron SUBTOTAL `133801.88 → 133881.88` y PER. 5329 `4015.46 → 4016.46`, y la corrección llegó hasta `NuevoComprobante`, que mostró neto gravado `133881.88`, IVA `28115.20`, Impuesto Interno `9555.09`, percepción `4016.46`, Total y Total impreso `175568.63` y diferencia `0`. Los dos artículos con importe `$0` son correctos (bonificación del 100%). La prueba llegó hasta la precarga de `NuevoComprobante`; el comprobante no se registró.
+Estado: **CERRADO E2E HASTA NUEVOCOMPROBANTE**. El recorrido `OCR → Verificación Documental → Wizard V2 → Sábana → NuevoComprobante` fue validado manualmente, sin registrar los comprobantes de estas pruebas, con Lincoln, Nanni y Trafigura.
+
+- **Lincoln Refrescos** `0004-00254179` (documento `00af8a84-31b5-439f-83b2-7e919693ab37`): en Verificación se corrigieron SUBTOTAL `133801.88 → 133881.88` y PER. 5329 `4015.46 → 4016.46`; `NuevoComprobante` mostró neto gravado `133881.88`, IVA `28115.20`, Impuesto Interno `9555.09`, percepción `4016.46`, Total y Total impreso `175568.63` y diferencia `0`. Los dos artículos con importe `$0` corresponden a bonificación del 100%.
+- **Nanni** (documento `0f87891f-44d6-4dd3-b207-7eb9d5142463`): validó el tributo documental por línea, la prioridad de la regla confirmada sobre el maestro SES y la precarga de una única base IVA material, sin duplicar el neto gravado.
+- **Trafigura** (documento `d3f7b984-ae4b-4160-9461-7ac742fad679`): validó `PRECIO/UNI` como Precio unitario, Precio de costo sin bonificación, ICL/IDC documentales por línea y globales, la composición vigente de Impuesto Interno de combustible, percepción IIBB, resúmenes como `INFORMACION_ADICIONAL`, Total Final Documental y una diferencia final de `0,01` aceptable por redondeo. La prueba se detuvo en `NuevoComprobante`.
+
+La implementación es general: no contiene condiciones por proveedor, CUIT, UUID, etiqueta particular ni formato de estos documentos.
 
 Reglas vigentes validadas en este cierre:
 
 - La Verificación Documental es la verdad documental confirmada por el operador. **Revisar datos del documento** permite volver a ella desde cualquier paso del Wizard y desde la Sábana.
 - Las correcciones de importes del pie y la confirmación de Verificación sincronizan o reconcilian las proyecciones normalizadas (`totalesExtraidos`, `ivaExtraido`, tributos) cuando la correspondencia es inequívoca; ante ambigüedad la operación se rechaza explícitamente, sin persistencia parcial.
 - Si el documento informa IVA total sin alícuota, la alícuota se completa desde los artículos SES sólo cuando existe una única alícuota gravada inequívoca; el importe documental de IVA no se sustituye.
-- El paso de bonificación reutiliza la columna de precio ya decidida en el Paso 2 cuando es la única de su tipo.
-- En Totales, todo concepto con importe distinto de cero debe quedar clasificado; los importes cero no bloquean. `INFORMACION_ADICIONAL` representa evidencia conocida que no se registra.
+- Precio de costo reutiliza la columna de precio decidida en el Paso 2. `PRECIO_UNITARIO_LISTA` tiene prioridad funcional sobre `PRECIO_UNITARIO_FINAL`; varias candidatas equivalentes no se eligen automáticamente.
+- Las reglas documentales de tributos por línea se evalúan de forma independiente del precio y prevalecen sobre el valor del maestro SES. El maestro continúa como fallback cuando no existe una regla documental para ese destino.
+- Una aparición con identidad estructural explícita pertenece al concepto canónico correspondiente y no crea una segunda obligación económica. La evidencia observada permanece en el documento; no se deduplica por igualdad de etiqueta o importe, y tributos, percepciones o resúmenes sin identidad inequívoca continúan separados.
+- En Totales, todo hecho económico material independiente debe quedar clasificado; los importes cero no bloquean. `INFORMACION_ADICIONAL` representa evidencia conocida que no se registra ni bloquea.
+- El gating del Wizard, la Sábana y backend exige Precio de costo vigente, propuestas económicas completas por artículo, conceptos materiales del pie resueltos y Total Final Documental canónico. La Sábana no puede confirmarse con Precio de costo `Sin definir`.
 - La conciliación económica es control y advertencia: `DIFERENCIA_DOCUMENTAL` no bloquea por sí sola la salida hacia `NuevoComprobante`; el control definitivo de diferencia queda en ingreso/registración. Un clic en la Sábana produce una sola confirmación lógica, sin reintentos automáticos.
 - **Cambiar** el tipo de documento reabre la selección actual como pendiente y permite reconfirmarla.
 - No hay borrador persistente del Wizard: al abandonar se acepta recomenzar. F5, cerrar la pestaña o el navegador advierten cuando hay cambios sin confirmar.
 
-Limitaciones y pendientes conocidos: persistencia de borrador del Wizard; protección de la navegación interna (menú lateral, botón Atrás); cambio manual real del tipo documental (Factura/NC/ND/Remito, letras A/B/C); casos ambiguos de sincronización del pie (semánticas repetidas, etiquetas que difieren entre pie y tributos); matching más flexible de etiquetas del pie.
+Limitaciones y pendientes conocidos: persistencia de borrador del Wizard; protección de la navegación interna (menú lateral, botón Atrás); cambio manual real del tipo documental (Factura/NC/ND/Remito, letras A/B/C); casos ambiguos de sincronización del pie (semánticas repetidas, etiquetas que difieren entre pie y tributos); matching más flexible de etiquetas del pie; distinguir visualmente una inferencia OCR nueva de una decisión humana confirmada y definir su confirmación/aprendizaje inicial; permitir intentar **Siguiente** y explicar exactamente qué dato falta en lugar de limitarse a deshabilitar la acción; evaluar una mini guía contextual después de acumular más E2E reales; revisar el nombre y el alcance de **Otra interpretación**.
 
 El detalle funcional completo está en [Especificación funcional de Compras](../01-Backend/04-Compras-Especificacion-Funcional.md).
 

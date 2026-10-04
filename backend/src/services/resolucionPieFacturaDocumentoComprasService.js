@@ -6,6 +6,7 @@ const CAMPOS_ESTRUCTURALES = [
   ['total', 'TOTAL_COMPROBANTE'],
 ]
 const CLAVE_TOTAL_COMPROBANTE = 'ESTRUCTURAL:TOTAL_COMPROBANTE'
+const IDENTIDADES_ESTRUCTURALES = new Set(CAMPOS_ESTRUCTURALES.map(([, semantica]) => semantica))
 
 const texto = (valor) => typeof valor === 'string' && valor.trim() ? valor.trim() : null
 
@@ -39,6 +40,35 @@ const firmaTributo = (tributo) => [
   decimalComparable(tributo?.importe),
 ].join('|')
 
+const identidadEstructuralExplicita = (concepto) => {
+  const canonica = concepto.claveConcepto.startsWith('ESTRUCTURAL:')
+    ? concepto.claveConcepto.slice('ESTRUCTURAL:'.length)
+    : null
+  if (IDENTIDADES_ESTRUCTURALES.has(canonica)) return canonica
+  const resuelta = concepto.resolucion?.tipoResolucion === 'ESTRUCTURAL'
+    ? concepto.resolucion.conceptoEstructural
+    : null
+  return IDENTIDADES_ESTRUCTURALES.has(resuelta) ? resuelta : null
+}
+
+// Las colecciones OCR son proyecciones paralelas de la misma evidencia. Sólo una identidad
+// estructural explícita permite agrupar apariciones; texto e importe nunca crean identidad.
+const consolidarIdentidadesEstructurales = (conceptos) => {
+  const representante = new Map()
+  for (const concepto of conceptos) {
+    const identidad = identidadEstructuralExplicita(concepto)
+    if (identidad == null) continue
+    const anterior = representante.get(identidad)
+    if (anterior == null || concepto.claveConcepto === `ESTRUCTURAL:${identidad}`) {
+      representante.set(identidad, concepto)
+    }
+  }
+  return conceptos.filter((concepto) => {
+    const identidad = identidadEstructuralExplicita(concepto)
+    return identidad == null || representante.get(identidad) === concepto
+  })
+}
+
 export const construirConceptosPieFactura = (datos) => {
   const resoluciones = new Map((Array.isArray(datos?.resolucionesPieFactura)
     ? datos.resolucionesPieFactura : []).map((resolucion) => [resolucion.claveConcepto, resolucion]))
@@ -64,7 +94,7 @@ export const construirConceptosPieFactura = (datos) => {
   }
   agregar(datos?.tributosGlobalesExtraidos, 'tributosGlobalesExtraidos', false)
   agregar(totales.tributosTotalesExtraidos, 'totalesExtraidos.tributosTotalesExtraidos', true)
-  return conceptos
+  return consolidarIdentidadesEstructurales(conceptos)
 }
 
 const decimalRepresentable = (valor) => {
@@ -94,6 +124,19 @@ export const pieFacturaListoParaRegistrar = (datos) => {
     ? datos.resolucionesPieFactura : []).filter((actual) => (
     actual?.conceptoEstructural === 'TOTAL_COMPROBANTE'
   ))
-  return resolucionesTotal.length === 1
-    && resolucionesTotal[0].claveConcepto === CLAVE_TOTAL_COMPROBANTE
+  if (resolucionesTotal.length !== 1
+    || resolucionesTotal[0].claveConcepto !== CLAVE_TOTAL_COMPROBANTE) return false
+
+  return conceptos.every((concepto) => {
+    if (!/^[-+]?0*(?:\.0*)?$/.test(String(concepto.importe ?? '').trim())) {
+      const actual = concepto.resolucion
+      if (actual?.tipoResolucion === 'INFORMACION_ADICIONAL') return true
+      if (actual?.tipoResolucion === 'TRIBUTO_SES') {
+        return Number.isSafeInteger(actual.tributoSesId) && actual.tributoSesId > 0
+          && Number.isSafeInteger(actual.tributosRolesID) && actual.tributosRolesID > 0
+      }
+      return actual?.tipoResolucion === 'ESTRUCTURAL'
+    }
+    return true
+  })
 }

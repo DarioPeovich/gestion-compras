@@ -6,6 +6,7 @@ import {
   calcularSimilitudDescripcion,
   crearRevisionDocumentoComprasService,
 } from '../src/services/revisionDocumentoComprasService.js'
+import { confirmarPropuestaEconomica } from '../src/services/resolucionEconomicaRevisionDocumentoComprasService.js'
 import { crearLincolnV2Sintetico } from './helpers/comprasDocumentoV2Sintetico.mjs'
 
 const DOCUMENTO_ID = '33333333-3333-4333-8333-333333333333'
@@ -783,4 +784,110 @@ test('servicio read-only no importa OpenAI ni ejecuta escrituras', async () => {
   )
   assert.doesNotMatch(source, /openai|extractorDocumento/i)
   assert.doesNotMatch(source, /\.create(?:Many)?\(|\.update(?:Many)?\(|\.upsert\(|\.delete(?:Many)?\(/)
+})
+
+const escenarioEvaluacionTransitoria = async (modificarDatos = (datos) => datos) => {
+  const datos = await crearLincolnV2Sintetico()
+  datos.lineas = [datos.lineas[2]]
+  datos.proveedorResuelto = { estado: 'RESUELTO', proveedorId: 7 }
+  datos.lineas[0].resolucionArticulo = {
+    estado: 'RESUELTO', articuloId: 7035, codigoSes: '7035',
+    descripcionSes: 'Lincoln', esCombustible: false, origenMatch: 'SELECCION_OPERADOR',
+  }
+  datos.resolucionCantidadDocumento = { semanticaCantidad: 'PACK' }
+  const db = await crearDb({
+    datos: modificarDatos(datos),
+    documento: { json_schema_version: 'compras_documento_v2' },
+    articulo: {
+      hfsql_articulos_id: 7035, descripcion: 'Lincoln', extra: { es_combustible: false },
+      imp_interno_monto: '99.000000', imp_transf_comb: null, imp_dioxido_carbono: null,
+    },
+    proveedor: {
+      id: 8, razon_social: 'Proveedor operativo B', cuit: '30715770810', condicion_pago: 'Contado',
+      dias_pago: 0, email: null, telefono: null, direccion: null, semantica_cantidad_default: null,
+    },
+    reglasEconomicas: [{
+      proveedor_id: 8, activo: true, destino: 'PRECIO_COSTO',
+      definicion_json: {
+        version: 1, tipo: 'EXPRESION',
+        tokens: [{ tipo: 'COLUMNA', encabezado: 'P.UNIT', magnitudValor: 'UNITARIO_DOCUMENTAL' }],
+      },
+    }],
+  })
+  return db
+}
+
+const payloadEvaluacion = (interpretacionDetalle) => ({
+  reglasEconomicas: {},
+  proveedorId: 8,
+  packsCompraOperacionales: [{ numeroLinea: 3, packCompra: '24.000000' }],
+  contextoOperacional: {
+    semanticaCantidad: 'PACK',
+    articulos: [{ numeroLinea: 3, articuloId: 7035, esCombustible: false, cantidadSesConfirmada: '6.000000' }],
+  },
+  ...(interpretacionDetalle === undefined ? {} : { interpretacionDetalle }),
+})
+
+// Paso 2: el operador interpreta la columna PRECIO como importe neto de la línea.
+const interpretacionPaso2 = {
+  columnas: [{ ordenColumna: 7, semantica: 'NETO_LINEA' }],
+  lineas: [{ numeroLinea: 3, netoLinea: '6458.21' }],
+}
+const borradorPaso2 = (datos) => ({
+  ...datos,
+  estructuraColumnasEconomicas: datos.estructuraColumnasEconomicas.map((columna) => (
+    columna.ordenColumna === 7 ? { ...columna, semantica: 'NETO_LINEA' } : columna
+  )),
+  lineas: datos.lineas.map((linea) => ({ ...linea, extraido: { ...linea.extraido, netoLinea: '6458.21' } })),
+})
+
+const aceptarPropuesta = (resolucionEconomica) => Object.fromEntries(
+  Object.entries(resolucionEconomica).map(([clave, destino]) => [clave, clave === 'ajustePrecisionNeto'
+    ? { ...destino, estado: 'CONFIRMADA', valorConfirmado: destino.valorPropuesto }
+    : { ...destino, estado: 'CONFIRMADA', valorUnitarioSesConfirmado: destino.valorUnitarioSesPropuesto }]),
+)
+
+test('evaluación transitoria usa la interpretación de columnas del Paso 2, la misma que reevalúa confirmar-revision', async () => {
+  const service = crearRevisionDocumentoComprasService()
+  const conInterpretacion = await service.evaluarEconomiaRevision({
+    db: await escenarioEvaluacionTransitoria(), id: DOCUMENTO_ID, payload: payloadEvaluacion(interpretacionPaso2),
+  })
+  const sinInterpretacion = await service.evaluarEconomiaRevision({
+    db: await escenarioEvaluacionTransitoria(), id: DOCUMENTO_ID, payload: payloadEvaluacion(),
+  })
+  // Lo que confirmar-revision obtiene al reevaluar desde el borrador del Wizard.
+  const desdeBorrador = await service.evaluarEconomiaRevision({
+    db: await escenarioEvaluacionTransitoria(borradorPaso2), id: DOCUMENTO_ID, payload: payloadEvaluacion(),
+  })
+
+  const [propuesta] = conInterpretacion.propuestasEconomicas
+  const [vigente] = desdeBorrador.propuestasEconomicas
+  assert.equal(propuesta.resolucionEconomica.ajustePrecisionNeto.netoDocumental, '6458.210000')
+  assert.deepEqual(propuesta, vigente)
+  assert.notEqual(
+    confirmarPropuestaEconomica({ propuesta: vigente, confirmacion: aceptarPropuesta(propuesta.resolucionEconomica) }),
+    null,
+  )
+
+  const [desactualizada] = sinInterpretacion.propuestasEconomicas
+  assert.equal(desactualizada.resolucionEconomica.ajustePrecisionNeto.netoDocumental, null)
+  assert.equal(
+    confirmarPropuestaEconomica({ propuesta: vigente, confirmacion: aceptarPropuesta(desactualizada.resolucionEconomica) }),
+    null,
+  )
+})
+
+test('interpretación de columnas inválida en la evaluación transitoria responde 400', async () => {
+  const service = crearRevisionDocumentoComprasService()
+  for (const interpretacionDetalle of [
+    { columnas: [{ ordenColumna: 99, semantica: 'NETO_LINEA' }], lineas: [] },
+    { columnas: [{ ordenColumna: 7, semantica: 'INVENTADA' }], lineas: [] },
+    { columnas: [], lineas: [{ numeroLinea: 3, netoLinea: 'abc' }] },
+    { columnas: [], lineas: [{ numeroLinea: 99, netoLinea: null }] },
+    { columnas: [] },
+  ]) {
+    await assert.rejects(service.evaluarEconomiaRevision({
+      db: await escenarioEvaluacionTransitoria(), id: DOCUMENTO_ID, payload: payloadEvaluacion(interpretacionDetalle),
+    }), (error) => error.status === 400)
+  }
 })

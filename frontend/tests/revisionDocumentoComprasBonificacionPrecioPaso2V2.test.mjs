@@ -38,13 +38,10 @@ const datosLincoln = () => ({
   lineas: [],
 })
 
-const configuracionPaso6 = (datos) => completarPrecioConColumnaValidadaEnDetalle({
-  configuracionPrecio: preseleccionarConfiguracionPrecioDesdeOcr({
-    configuracionPrecio: VACIA,
-    reglaPersistida: null,
-    columnas: columnasEconomicasRevision(datos),
-  }),
-  datos,
+const configuracionPaso6 = (datos) => preseleccionarConfiguracionPrecioDesdeOcr({
+  configuracionPrecio: completarPrecioConColumnaValidadaEnDetalle({ configuracionPrecio: VACIA, datos }),
+  reglaPersistida: null,
+  columnas: columnasEconomicasRevision(datos),
 })
 
 test('Lincoln: el precio validado en Paso 2 (INFERIDA_DOCUMENTO) alimenta el Paso 6', () => {
@@ -64,6 +61,33 @@ test('Lincoln: el precio validado en Paso 2 (INFERIDA_DOCUMENTO) alimenta el Pas
     { tipo: 'OPERADOR', valor: '-' },
     { tipo: 'COLUMNA', encabezado: 'BONIF.', magnitudValor: 'TOTAL_LINEA' },
   ])
+})
+
+test('Precio unitario confirmado sin bonificación genera PRECIO_COSTO de un solo token', () => {
+  const base = datosLincoln()
+  const datos = {
+    ...base,
+    estructuraColumnasDetalle: base.estructuraColumnasDetalle.filter(
+      (columna) => columna.semantica !== 'DESCUENTO_IMPORTE',
+    ),
+    estructuraColumnasEconomicas: base.estructuraColumnasEconomicas.filter(
+      (columna) => columna.semantica !== 'DESCUENTO_IMPORTE',
+    ),
+  }
+  const configuracion = configuracionPaso6(datos)
+  assert.deepEqual(construirReglaPrecioFuncional({
+    configuracion: {
+      ...configuracion,
+      reconocida: true,
+      tipoDescuento: TIPOS_DESCUENTO_PRECIO.NO,
+    },
+  }), {
+    version: 1,
+    tipo: 'EXPRESION',
+    tokens: [{
+      tipo: 'COLUMNA', encabezado: 'P.UNIT', magnitudValor: 'UNITARIO_DOCUMENTAL',
+    }],
+  })
 })
 
 test('columna de precio reasignada por el operador en Paso 2 alimenta el Paso 6', () => {
@@ -107,7 +131,7 @@ test('si Paso 2 muestra otra semántica para la columna no se usa', () => {
   assert.equal(configuracionPaso6(datos).precio.encabezado, '')
 })
 
-test('dos columnas de precio validadas no eligen arbitrariamente', () => {
+test('con Precio unitario y Precio unitario final validados, la bonificación usa el Precio unitario', () => {
   const base = datosLincoln()
   const datos = {
     ...base,
@@ -120,7 +144,92 @@ test('dos columnas de precio validadas no eligen arbitrariamente', () => {
       economica(8, 'P.FINAL', 'PRECIO_UNITARIO_FINAL', 'INFERIDA_DOCUMENTO'),
     ],
   }
+  assert.deepEqual(configuracionPaso6(datos).precio, { encabezado: 'P.UNIT', magnitudValor: 'UNITARIO_DOCUMENTAL' })
+})
+
+test('dos columnas validadas como Precio unitario no eligen arbitrariamente', () => {
+  const base = datosLincoln()
+  const datos = {
+    ...base,
+    estructuraColumnasDetalle: [
+      ...base.estructuraColumnasDetalle,
+      { ordenColumna: 8, encabezadoObservado: 'P.LISTA', semantica: 'PRECIO_UNITARIO_LISTA' },
+    ],
+    estructuraColumnasEconomicas: [
+      ...base.estructuraColumnasEconomicas,
+      economica(8, 'P.LISTA', 'PRECIO_UNITARIO_LISTA', 'INFERIDA_DOCUMENTO'),
+    ],
+  }
   assert.equal(configuracionPaso6(datos).precio.encabezado, '')
+})
+
+test('una columna DIRECTA Precio unitario final no se adelanta al Precio unitario validado en Paso 2', () => {
+  const base = datosLincoln()
+  const datos = {
+    ...base,
+    estructuraColumnasDetalle: [
+      ...base.estructuraColumnasDetalle,
+      { ordenColumna: 8, encabezadoObservado: 'P.FINAL', semantica: 'PRECIO_UNITARIO_FINAL' },
+    ],
+    estructuraColumnasEconomicas: [
+      ...base.estructuraColumnasEconomicas,
+      economica(8, 'P.FINAL', 'PRECIO_UNITARIO_FINAL', 'DIRECTA'),
+    ],
+  }
+  assert.equal(configuracionPaso6(datos).precio.encabezado, 'P.UNIT')
+})
+
+// Estructura real de Nanni (Factura A 00056-00126093): OCR dejó Sugerido y Neto ambiguas.
+const datosNanni = () => ({
+  estructuraColumnasDetalle: [
+    { ordenColumna: 1, encabezadoObservado: 'Código', semantica: 'CODIGO' },
+    { ordenColumna: 2, encabezadoObservado: 'Cant.', semantica: 'CANTIDAD' },
+    { ordenColumna: 3, encabezadoObservado: 'Descripción', semantica: 'DESCRIPCION' },
+    { ordenColumna: 4, encabezadoObservado: 'Sugerido', semantica: null },
+    { ordenColumna: 5, encabezadoObservado: 'Neto', semantica: null },
+    { ordenColumna: 6, encabezadoObservado: 'Imp. Int.', semantica: 'TRIBUTO_LINEA' },
+    { ordenColumna: 7, encabezadoObservado: 'Dto', semantica: 'DESCUENTO_PORCENTAJE' },
+    { ordenColumna: 8, encabezadoObservado: 'Final', semantica: 'PRECIO_UNITARIO_FINAL' },
+    { ordenColumna: 9, encabezadoObservado: 'Total', semantica: 'IMPORTE_TOTAL_LINEA' },
+  ],
+  estructuraColumnasEconomicas: [
+    economica(4, 'Sugerido', null, 'AMBIGUA'),
+    economica(5, 'Neto', null, 'AMBIGUA'),
+    economica(6, 'Imp. Int.', 'TRIBUTO_LINEA', 'DIRECTA'),
+    economica(7, 'Dto', 'DESCUENTO_PORCENTAJE', 'DIRECTA'),
+    economica(8, 'Final', 'PRECIO_UNITARIO_FINAL', 'INFERIDA_DOCUMENTO'),
+    economica(9, 'Total', 'IMPORTE_TOTAL_LINEA', 'DIRECTA'),
+  ],
+  lineas: [],
+})
+
+test('Nanni: Neto → Precio unitario y Dto → descuento % permiten la bonificación Porcentaje sin volver a pedir el precio', () => {
+  let datos = datosNanni()
+  for (const [orden, semantica] of [
+    [4, 'NO_APLICA'], [5, 'PRECIO_UNITARIO_LISTA'], [7, 'DESCUENTO_PORCENTAJE'],
+    [8, 'PRECIO_UNITARIO_FINAL'], [9, 'IMPORTE_TOTAL_LINEA'], [6, 'TRIBUTO_LINEA'],
+  ]) datos = reinterpretarColumnaDetalle(datos, orden, semantica)
+
+  const configuracion = configuracionPaso6(datos)
+  assert.deepEqual(configuracion.precio, { encabezado: 'Neto', magnitudValor: 'UNITARIO_DOCUMENTAL' })
+
+  const regla = construirReglaPrecioFuncional({
+    configuracion: {
+      ...configuracion,
+      reconocida: true,
+      tipoDescuento: TIPOS_DESCUENTO_PRECIO.PORCENTAJE,
+      descuento: { encabezado: 'Dto', magnitudValor: '' },
+    },
+  })
+  assert.deepEqual(regla.tokens, [
+    { tipo: 'COLUMNA', encabezado: 'Neto', magnitudValor: 'UNITARIO_DOCUMENTAL' },
+    { tipo: 'OPERADOR', valor: '-' },
+    { tipo: 'COLUMNA', encabezado: 'Neto', magnitudValor: 'UNITARIO_DOCUMENTAL' },
+    { tipo: 'OPERADOR', valor: '*' },
+    { tipo: 'COLUMNA_ESCALAR', encabezado: 'Dto' },
+    { tipo: 'OPERADOR', valor: '/' },
+    { tipo: 'CONSTANTE', valor: '100' },
+  ])
 })
 
 test('el contrato V1 de preselección OCR no cambia: INFERIDA_DOCUMENTO sola no preselecciona', () => {
@@ -132,9 +241,13 @@ test('el contrato V1 de preselección OCR no cambia: INFERIDA_DOCUMENTO sola no 
   assert.equal(resultado.precio.encabezado, '')
 })
 
-test('SESBonificacionWizard completa el precio con el Paso 2 después de la preselección OCR', async () => {
+test('SESBonificacionWizard toma primero el precio del Paso 2 y sólo después la preselección OCR', async () => {
   const componente = await readFile(new URL(
     '../src/components/documentos/SESBonificacionWizard.jsx', import.meta.url,
   ), 'utf8')
-  assert.match(componente, /completarPrecioConColumnaValidadaEnDetalle\(\{\s*configuracionPrecio: preseleccionarConfiguracionPrecioDesdeOcr\(/)
+  assert.match(componente, /preseleccionarConfiguracionPrecioDesdeOcr\(\{\s*configuracionPrecio: completarPrecioConColumnaValidadaEnDetalle\(/)
+  assert.match(componente, /title="Precio de costo"/)
+  assert.match(componente, /Sin descuento\/bonificación/)
+  assert.match(componente, /if \(regla\) return persistida/)
+  assert.match(componente, /reglaOriginal: reglasEconomicas\?\.PRECIO_COSTO/)
 })

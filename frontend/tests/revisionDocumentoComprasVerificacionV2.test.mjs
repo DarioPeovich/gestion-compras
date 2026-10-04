@@ -65,5 +65,5 @@ test('6. actualizarVerificacionDocumental(datos, false) deja confirmada=false', 
 // ── 7. confirmar nuevamente mantiene el comportamiento existente: pasoWizard = 0 ──
 test('7. el handler onConfirmar llama setPasoWizard(0) al confirmar', async () => {
   const pagina = await leerPagina()
-  assert.match(pagina, /if \(confirmada\) setPasoWizard\(0\)/)
+  assert.match(pagina, /if \(confirmada\) \{\s*setPasoWizard\(0\)/)
 })

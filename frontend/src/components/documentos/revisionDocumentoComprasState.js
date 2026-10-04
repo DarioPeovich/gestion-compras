@@ -557,6 +557,9 @@ export const continuarRevisionDocumentoCompras = async ({
 }
 
 const DESTINOS_TRIBUTARIOS = ['IMP_INTERNO', 'ICL', 'IDC']
+export const MAGNITUDES_TRIBUTO_LINEA = Object.freeze([
+  'UNITARIO_DOCUMENTAL', 'UNITARIO_SES', 'TOTAL_LINEA',
+])
 const CAMPOS_TRIBUTARIOS = {
   IMP_INTERNO: 'impInterno',
   ICL: 'icl',
@@ -684,6 +687,10 @@ export const preguntasColumnasDetalle = (datos, decisiones = {}) => (
       ? decisiones[columna.ordenColumna]?.semantica ?? null
       : semanticaPropuesta
     const aprendida = false
+    const decisionTributaria = decisiones[columna.ordenColumna]?.tributo ?? null
+    const tributoResuelto = semantica !== 'TRIBUTO_LINEA'
+      || (DESTINOS_TRIBUTARIOS.includes(decisionTributaria?.destino)
+        && MAGNITUDES_TRIBUTO_LINEA.includes(decisionTributaria?.magnitud))
     return {
       ordenColumna: columna.ordenColumna,
       encabezado: ivaPosible ? 'Valor sin título' : columna.encabezado,
@@ -691,7 +698,8 @@ export const preguntasColumnasDetalle = (datos, decisiones = {}) => (
       origen: decidida ? 'OPERADOR' : 'OCR',
       aceptada: decidida,
       aprendida,
-      resuelta: columnaDetalleResuelta(semantica),
+      resuelta: columnaDetalleResuelta(semantica) && tributoResuelto,
+      decisionTributaria,
       valoresObservados: decimalesObservadosColumna(datos, columna.ordenColumna),
       sugerencia: ivaPosible ? 'IVA_ALICUOTA' : null,
       mensajeSugerencia: ivaPosible
@@ -759,6 +767,46 @@ export const reinterpretarColumnaDetalle = (datos, ordenColumna, semantica) => {
 export const columnasDetallePuedenAvanzar = (datos, decisiones = {}) => (
   preguntasColumnasDetalle(datos, decisiones).every((pregunta) => pregunta.resuelta)
 )
+
+const reglaTributariaParaColumna = (reglas, encabezado) => Object.entries(reglas ?? {})
+  .find(([destino, regla]) => DESTINOS_TRIBUTARIOS.includes(destino)
+    && regla?.tipo === 'COLUMNA' && regla.encabezado === encabezado)
+
+export const reconstruirDecisionesTributariasPaso2 = ({ datos, reglasEconomicas = {} }) => {
+  const tributarias = columnasEconomicasRevision(datos)
+    .filter((columna) => columna.semantica === 'TRIBUTO_LINEA')
+  const decisiones = {}
+  for (const columna of tributarias) {
+    const encontrada = reglaTributariaParaColumna(reglasEconomicas, columna.encabezado)
+    if (encontrada) {
+      decisiones[columna.ordenColumna] = {
+        semantica: 'TRIBUTO_LINEA',
+        tributo: {
+          destino: encontrada[0], magnitud: encontrada[1].magnitud,
+        },
+      }
+    }
+  }
+  return decisiones
+}
+
+export const aplicarDecisionTributariaPaso2 = (estado, {
+  ordenColumna, destino, magnitud = null,
+}) => {
+  if (!DESTINOS_TRIBUTARIOS.includes(destino)
+    || !MAGNITUDES_TRIBUTO_LINEA.includes(magnitud)) return estado
+  const columna = columnasEconomicasRevision(estado.datosDraft)
+    .find((actual) => actual.ordenColumna === ordenColumna)
+  if (!columna || columna.semantica !== 'TRIBUTO_LINEA') return estado
+  const reglasEconomicasTransitorias = {
+    ...(estado.reglasEconomicasTransitorias ?? {}),
+    [destino]: { version: 1, tipo: 'COLUMNA', encabezado: columna.encabezado, magnitud },
+  }
+  return aplicarEvaluacionEconomicaRevision(estado, {
+    reglasEconomicasTransitorias,
+    propuestasEconomicas: [],
+  })
+}
 
 export const destinosTributariosRevision = ({ datos, propuestasEconomicas }) => {
   const destinos = new Set()
@@ -941,16 +989,22 @@ export const preseleccionarConfiguracionPrecioDesdeOcr = ({
 
 // Wizard V2: el Paso 2 presenta al operador la semántica de cada columna del detalle y no deja
 // avanzar con columnas sin interpretar, así que al llegar a Bonificación esa semántica ya es una
-// decisión validada aunque OCR la haya clasificado como INFERIDA_DOCUMENTO. Sólo se usa cuando la
-// columna figura en el Paso 2 con la misma semántica y es la única de precio.
+// decisión validada aunque OCR la haya clasificado como INFERIDA_DOCUMENTO. La bonificación se
+// descuenta del precio unitario previo al descuento: se usa la única columna validada como
+// PRECIO_UNITARIO_LISTA y, sólo si no hay ninguna, la única PRECIO_UNITARIO_FINAL. Con dos columnas
+// de la misma semántica no se elige.
 export const completarPrecioConColumnaValidadaEnDetalle = ({ configuracionPrecio, datos }) => {
   if (configuracionPrecio.precio.encabezado !== '') return configuracionPrecio
   const semanticaEnDetalle = new Map(columnasDetalleRevision(datos)
     .map((columna) => [columna.ordenColumna, columna.semantica]))
-  const candidatas = columnasEconomicasRevision(datos).filter((columna) => (
+  const validadas = columnasEconomicasRevision(datos).filter((columna) => (
     CANDIDATAS_SEMANTICA_PRECIO.includes(columna.semantica)
     && semanticaEnDetalle.get(columna.ordenColumna) === columna.semantica
   ))
+  const listas = validadas.filter((columna) => columna.semantica === 'PRECIO_UNITARIO_LISTA')
+  const candidatas = listas.length > 0
+    ? listas
+    : validadas.filter((columna) => columna.semantica === 'PRECIO_UNITARIO_FINAL')
   if (candidatas.length !== 1) return configuracionPrecio
   return {
     ...configuracionPrecio,
@@ -1206,6 +1260,25 @@ export const construirPacksCompraOperacionales = (estado) => estado.datosDraft.l
       : null
   })
   .filter(Boolean)
+
+// La evaluación económica debe usar la interpretación de columnas del Paso 2 (todavía sólo en el
+// borrador), la misma que confirmar-revision reevalúa: semántica por columna y netoLinea por línea.
+export const construirInterpretacionDetalleEconomia = (estado) => (
+  Array.isArray(estado.datosDraft.estructuraColumnasEconomicas)
+    ? {
+        columnas: estado.datosDraft.estructuraColumnasEconomicas.map((columna) => ({
+          ordenColumna: columna.ordenColumna,
+          semantica: columna.semantica ?? null,
+        })),
+        lineas: estado.datosDraft.lineas
+          .filter((linea) => linea.tipoLinea === 'ARTICULO')
+          .map((linea) => ({
+            numeroLinea: linea.numeroLinea,
+            netoLinea: linea.extraido?.netoLinea ?? null,
+          })),
+      }
+    : null
+)
 
 export const construirContextoOperacionalEconomia = (estado) => ({
   semanticaCantidad: estado.resolucionCantidadDocumento?.semanticaCantidad ?? null,
@@ -1952,6 +2025,17 @@ export const cambiarProveedorRevision = (estado, proveedor) => {
   }
 }
 
+// Tras confirmar Verificación Documental (por ejemplo, con el CUIT corregido), la sugerencia de
+// proveedor que el backend recalcula por CUIT exacto reemplaza a la de la carga inicial, sólo si
+// el operador todavía no confirmó un proveedor. La propuesta sigue requiriendo confirmación.
+export const incorporarSugerenciaProveedorRevision = (estado, sugerencia) => {
+  const proveedor = sugerencia?.proveedor ?? null
+  if (estado.proveedor.confirmado || proveedor == null) return estado
+  if (estado.proveedor.seleccionado?.id === proveedor.id) return estado
+  const actualizado = cambiarProveedorRevision(estado, proveedor)
+  return { ...actualizado, proveedor: { ...actualizado.proveedor, sugerencia } }
+}
+
 export const incorporarCandidatos = (estadoLinea, candidatos) => ({
   ...estadoLinea,
   candidatos: candidatos.slice(0, 5),
@@ -2265,8 +2349,8 @@ const valorEconomicoPropuestoValido = (valor) => (
   /^(?:0|[1-9]\d*)\.\d{6}$/.test(String(valor ?? ''))
 )
 
-export const bonificacionPuedeAvanzar = (estado) => {
-  if (!bonificacionRequierePaso(estado)) return true
+export const precioCostoPuedeAvanzar = (estado) => {
+  if (!reglaPrecioCompleta(estado?.reglasEconomicas?.PRECIO_COSTO)) return false
   const propuestas = new Map((estado.propuestasEconomicas ?? []).map(
     (propuesta) => [propuesta.numeroLinea, propuesta],
   ))
@@ -2279,6 +2363,10 @@ export const bonificacionPuedeAvanzar = (estado) => {
       && valorEconomicoPropuestoValido(precio.valorUnitarioSesPropuesto)
   })
 }
+
+// Alias transitorio: el identificador interno del paso continúa siendo BONIFICACION, pero su
+// obligación funcional es resolver Precio de costo, exista o no una bonificación documental.
+export const bonificacionPuedeAvanzar = precioCostoPuedeAvanzar
 
 export const establecerTipoFiscalArticuloRevision = (estado, numeroLinea, esCombustible) => {
   if (typeof esCombustible !== 'boolean' || estado.lineas[numeroLinea] == null) return estado
@@ -2306,7 +2394,7 @@ export const resumenInterpretacionPuedeConfirmarse = (estado) => {
   return correspondenciasArticulosPuedenAvanzar(estado)
     && packsCompraPuedenAvanzar(estado)
     && cantidadesCompletas
-    && bonificacionPuedeAvanzar(estado)
+    && precioCostoPuedeAvanzar(estado)
     && totalesComprobantePuedenAvanzar(estado.datosDraft)
 }
 
@@ -2428,7 +2516,6 @@ export const extraerCorreccionesVerificacion = (datos) => {
 export const pasosWizardRevision = (estado) => PASOS_WIZARD_REVISION.filter((paso) => (
   !(estado && paso === 'CANTIDADES_NO_CONVENCIONALES'
     && lineasCantidadNoConvencional(estado).length === 0)
-  && !(estado && paso === 'BONIFICACION' && !bonificacionRequierePaso(estado))
 ))
 
 export const pasoWizardInicial = () => 0

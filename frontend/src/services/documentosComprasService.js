@@ -97,6 +97,7 @@ export const evaluarEconomiaRevision = async (
   reglasEconomicas,
   packsCompraOperacionales = [],
   contextoOperacional = null,
+  interpretacionDetalle = null,
 ) => {
   const response = await apiClient(
     `/documentos-compras/${documentoId}/evaluar-economia-revision`,
@@ -108,6 +109,7 @@ export const evaluarEconomiaRevision = async (
         reglasEconomicas,
         packsCompraOperacionales,
         ...(contextoOperacional == null ? {} : { contextoOperacional }),
+        ...(interpretacionDetalle == null ? {} : { interpretacionDetalle }),
       }),
     },
   )

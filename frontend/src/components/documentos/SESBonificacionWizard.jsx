@@ -1,6 +1,8 @@
 import { useState } from 'react'
 
 import SESButton from '../ui/actions/SESButton.jsx'
+import SESField from '../ui/forms/SESField.jsx'
+import SESSelect from '../ui/forms/SESSelect.jsx'
 import SESSection from '../ui/layout/SESSection.jsx'
 import {
   columnasBonificacionRevision,
@@ -17,27 +19,39 @@ import {
 const configuracionInicial = ({ datos, reglasEconomicas }) => {
   const regla = reglasEconomicas?.PRECIO_COSTO
   const persistida = crearConfiguracionPrecioFuncional(regla)
-  if (persistida.reconocida
-    && [TIPOS_DESCUENTO_PRECIO.IMPORTE, TIPOS_DESCUENTO_PRECIO.PORCENTAJE]
-      .includes(persistida.tipoDescuento)) return persistida
+  if (regla) return persistida
 
   const columnas = columnasEconomicasRevision(datos)
-  const preseleccionada = completarPrecioConColumnaValidadaEnDetalle({
-    configuracionPrecio: preseleccionarConfiguracionPrecioDesdeOcr({
+  const preseleccionada = preseleccionarConfiguracionPrecioDesdeOcr({
+    configuracionPrecio: completarPrecioConColumnaValidadaEnDetalle({
       configuracionPrecio: crearConfiguracionPrecioFuncional(null),
-      reglaPersistida: null,
-      columnas,
+      datos,
     }),
-    datos,
+    reglaPersistida: null,
+    columnas,
   })
   const bonificaciones = columnasBonificacionRevision(datos)
+  if (bonificaciones.length === 0) {
+    return { ...preseleccionada, tipoDescuento: TIPOS_DESCUENTO_PRECIO.NO }
+  }
+  if (bonificaciones.length === 1) {
+    const bonificacion = bonificaciones[0]
+    return {
+      ...preseleccionada,
+      tipoDescuento: bonificacion.semantica === 'DESCUENTO_PORCENTAJE'
+        ? TIPOS_DESCUENTO_PRECIO.PORCENTAJE
+        : TIPOS_DESCUENTO_PRECIO.IMPORTE,
+      descuento: {
+        encabezado: bonificacion.encabezado,
+        magnitudValor: bonificacion.semantica === 'DESCUENTO_IMPORTE'
+          ? preseleccionada.descuento.magnitudValor : '',
+      },
+    }
+  }
   return {
     ...preseleccionada,
     tipoDescuento: '',
-    descuento: {
-      encabezado: bonificaciones.length === 1 ? bonificaciones[0].encabezado : '',
-      magnitudValor: '',
-    },
+    descuento: { encabezado: '', magnitudValor: '' },
   }
 }
 
@@ -48,11 +62,21 @@ const precioPropuesto = (propuesta) => (
 )
 
 const formulaVisible = (configuracion) => {
+  if (configuracion.tipoDescuento === TIPOS_DESCUENTO_PRECIO.NO) {
+    if (configuracion.precio.magnitudValor === 'UNITARIO_SES') return 'Precio por artículo SES'
+    if (configuracion.precio.magnitudValor === 'TOTAL_LINEA') {
+      return 'Precio total de la línea ÷ unidades SES'
+    }
+    return '(Precio unitario × cantidad facturada) ÷ unidades SES'
+  }
   if (configuracion.tipoDescuento === TIPOS_DESCUENTO_PRECIO.PORCENTAJE) {
     return '(Precio unitario × cantidad facturada) − bonificación porcentual; resultado ÷ unidades SES'
   }
   if (configuracion.descuento.magnitudValor === 'UNITARIO_DOCUMENTAL') {
     return '((Precio unitario − bonificación por unidad) × cantidad facturada) ÷ unidades SES'
+  }
+  if (configuracion.descuento.magnitudValor === 'UNITARIO_SES') {
+    return 'Precio por artículo SES − bonificación por artículo SES'
   }
   if (configuracion.descuento.magnitudValor === 'TOTAL_LINEA') {
     return '((Precio unitario × cantidad facturada) − bonificación total de la línea) ÷ unidades SES'
@@ -80,6 +104,18 @@ export default function SESBonificacionWizard({
   const [error, setError] = useState('')
   const [tiposArticuloResueltos, setTiposArticuloResueltos] = useState(() => new Set())
   const [requiereRecalculoTipo, setRequiereRecalculoTipo] = useState(false)
+  const columnas = columnasEconomicasRevision(datos)
+  const hayBonificacionDocumental = columnasBonificacionRevision(datos).length > 0
+  const muestraOpcionesBonificacion = hayBonificacionDocumental
+    || [TIPOS_DESCUENTO_PRECIO.IMPORTE, TIPOS_DESCUENTO_PRECIO.PORCENTAJE]
+      .includes(configuracion.tipoDescuento)
+
+  const actualizarConfiguracion = (siguiente) => {
+    setConfiguracion(siguiente)
+    setError('')
+    setEvaluacionRealizada(false)
+    onResolucionPendiente?.(true)
+  }
 
   const evaluarConfiguracion = async (siguiente) => {
     setConfiguracion(siguiente)
@@ -88,7 +124,10 @@ export default function SESBonificacionWizard({
     onResolucionPendiente?.(true)
     let reglaPrecio
     try {
-      reglaPrecio = construirReglaPrecioFuncional({ configuracion: siguiente })
+      reglaPrecio = construirReglaPrecioFuncional({
+        configuracion: siguiente,
+        reglaOriginal: reglasEconomicas?.PRECIO_COSTO,
+      })
     } catch (errorValidacion) {
       setError(errorValidacion.message)
       return
@@ -112,34 +151,26 @@ export default function SESBonificacionWizard({
     }
   }
 
-  const elegirPorcentaje = () => void evaluarConfiguracion({
+  const cambiarPrecio = (campo, valor) => actualizarConfiguracion({
     ...configuracion,
     reconocida: true,
-    tipoDescuento: TIPOS_DESCUENTO_PRECIO.PORCENTAJE,
-    descuento: { ...configuracion.descuento, magnitudValor: '' },
+    precio: { ...configuracion.precio, [campo]: valor },
   })
 
-  const elegirImporte = () => {
-    if (configuracion.tipoDescuento === TIPOS_DESCUENTO_PRECIO.IMPORTE) return
-    onResolucionPendiente?.(true)
-    setConfiguracion((actual) => ({
-      ...actual,
-      reconocida: true,
-      tipoDescuento: TIPOS_DESCUENTO_PRECIO.IMPORTE,
-      descuento: { ...actual.descuento, magnitudValor: '' },
-    }))
-  }
+  const elegirTipoDescuento = (tipoDescuento) => actualizarConfiguracion({
+    ...configuracion,
+    reconocida: true,
+    tipoDescuento,
+    ...(tipoDescuento === TIPOS_DESCUENTO_PRECIO.NO
+      ? { descuento: { encabezado: '', magnitudValor: '' } }
+      : {}),
+  })
 
-  const elegirMagnitudImporte = (magnitudValor) => {
-    if (configuracion.tipoDescuento === TIPOS_DESCUENTO_PRECIO.IMPORTE
-      && configuracion.descuento.magnitudValor === magnitudValor) return
-    void evaluarConfiguracion({
-      ...configuracion,
-      reconocida: true,
-      tipoDescuento: TIPOS_DESCUENTO_PRECIO.IMPORTE,
-      descuento: { ...configuracion.descuento, magnitudValor },
-    })
-  }
+  const cambiarDescuento = (campo, valor) => actualizarConfiguracion({
+    ...configuracion,
+    reconocida: true,
+    descuento: { ...configuracion.descuento, [campo]: valor },
+  })
 
   const resultados = propuestasEconomicas
     .map((propuesta) => ({
@@ -148,6 +179,13 @@ export default function SESBonificacionWizard({
       linea: datos.lineas.find((linea) => linea.numeroLinea === propuesta.numeroLinea),
     }))
     .filter((resultado) => resultado.precio != null)
+  const hayRelacionPresentacion = datos.lineas.some((linea) => {
+    const documental = Number(linea.extraido?.cantidad)
+    const ses = Number(linea.resolucionCantidad?.cantidadSesConfirmada
+      ?? linea.resolucionCantidad?.cantidadSesPropuesta)
+    return Number.isFinite(documental) && Number.isFinite(ses) && documental > 0
+      && Math.abs(documental - ses) > 0.000001
+  })
   const tiposArticuloPendientes = propuestasEconomicas
     .filter((propuesta) => (
       propuesta.estado === 'AMBIGUA'
@@ -171,61 +209,138 @@ export default function SESBonificacionWizard({
   }
   const configuracionCompleta = configuracion.precio.encabezado !== ''
     && configuracion.precio.magnitudValor !== ''
-    && configuracion.descuento.encabezado !== ''
-    && (configuracion.tipoDescuento === TIPOS_DESCUENTO_PRECIO.PORCENTAJE
+    && (configuracion.tipoDescuento === TIPOS_DESCUENTO_PRECIO.NO
+      || (configuracion.tipoDescuento === TIPOS_DESCUENTO_PRECIO.PORCENTAJE
+        && configuracion.descuento.encabezado !== '')
       || (configuracion.tipoDescuento === TIPOS_DESCUENTO_PRECIO.IMPORTE
+        && configuracion.descuento.encabezado !== ''
         && configuracion.descuento.magnitudValor !== ''))
 
   return (
     <SESSection
       variant="executive"
-      title="Interpretación de la bonificación"
-      subtitle="Indicá cómo aplica la bonificación para obtener el precio de costo real."
+      title="Precio de costo"
+      subtitle="Confirmá cómo se obtiene el precio de costo de cada artículo SES."
     >
       <div className="mx-auto max-w-4xl space-y-5">
+        {!configuracion.reconocida && (
+          <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+            La regla histórica tiene una fórmula válida que no coincide con las opciones guiadas.
+            Se conservará mientras no elijas una nueva configuración.
+          </div>
+        )}
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <SESField label="Columna de precio">
+            <SESSelect
+              value={configuracion.precio.encabezado}
+              disabled={evaluando || cargandoDatosMaestro}
+              onChange={(event) => cambiarPrecio('encabezado', event.target.value)}
+            >
+              <option value="">Seleccioná una columna…</option>
+              {columnas.map((columna, indice) => (
+                <option key={`${columna.ordenColumna}:${indice}`} value={columna.encabezado}>
+                  {columna.encabezado}
+                </option>
+              ))}
+            </SESSelect>
+          </SESField>
+          <SESField label="¿Cómo está expresado el precio?">
+            <SESSelect
+              value={configuracion.precio.magnitudValor}
+              disabled={evaluando || cargandoDatosMaestro}
+              onChange={(event) => cambiarPrecio('magnitudValor', event.target.value)}
+            >
+              <option value="">Seleccioná una magnitud…</option>
+              <option value="UNITARIO_DOCUMENTAL">Por unidad facturada</option>
+              <option value="UNITARIO_SES">Por cada unidad SES contenida en la presentación</option>
+              <option value="TOTAL_LINEA">Por el total de la línea</option>
+            </SESSelect>
+          </SESField>
+        </div>
+
         <div>
           <p className="font-semibold text-slate-800">
-            ¿El valor de la bonificación representa un monto o un porcentaje?
+            ¿El artículo tiene descuento o bonificación?
           </p>
           <div className="mt-3 flex flex-wrap gap-3">
             <SESButton
-              variant={configuracion.tipoDescuento === TIPOS_DESCUENTO_PRECIO.IMPORTE ? 'primary' : 'secondary'}
+              variant={configuracion.tipoDescuento === TIPOS_DESCUENTO_PRECIO.NO ? 'primary' : 'secondary'}
               disabled={evaluando || cargandoDatosMaestro}
-              onClick={elegirImporte}
+              onClick={() => elegirTipoDescuento(TIPOS_DESCUENTO_PRECIO.NO)}
             >
-              Monto
+              Sin descuento/bonificación
             </SESButton>
-            <SESButton
-              variant={configuracion.tipoDescuento === TIPOS_DESCUENTO_PRECIO.PORCENTAJE ? 'primary' : 'secondary'}
-              disabled={evaluando || cargandoDatosMaestro}
-              onClick={elegirPorcentaje}
-            >
-              Porcentaje
-            </SESButton>
+            {muestraOpcionesBonificacion && (
+              <>
+                <SESButton
+                  variant={configuracion.tipoDescuento === TIPOS_DESCUENTO_PRECIO.IMPORTE ? 'primary' : 'secondary'}
+                  disabled={evaluando || cargandoDatosMaestro}
+                  onClick={() => elegirTipoDescuento(TIPOS_DESCUENTO_PRECIO.IMPORTE)}
+                >
+                  Monto
+                </SESButton>
+                <SESButton
+                  variant={configuracion.tipoDescuento === TIPOS_DESCUENTO_PRECIO.PORCENTAJE ? 'primary' : 'secondary'}
+                  disabled={evaluando || cargandoDatosMaestro}
+                  onClick={() => elegirTipoDescuento(TIPOS_DESCUENTO_PRECIO.PORCENTAJE)}
+                >
+                  Porcentaje
+                </SESButton>
+              </>
+            )}
           </div>
         </div>
 
-        {configuracion.tipoDescuento === TIPOS_DESCUENTO_PRECIO.IMPORTE && (
+        {[TIPOS_DESCUENTO_PRECIO.IMPORTE, TIPOS_DESCUENTO_PRECIO.PORCENTAJE]
+          .includes(configuracion.tipoDescuento) && (
           <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-            <p className="font-semibold text-slate-800">
-              ¿El monto es por unidad de facturación o corresponde al total de la línea?
-            </p>
-            <div className="mt-3 flex flex-wrap gap-3">
-              <SESButton
-                variant={configuracion.descuento.magnitudValor === 'UNITARIO_DOCUMENTAL' ? 'primary' : 'secondary'}
+            <SESField label="Columna de descuento o bonificación">
+              <SESSelect
+                value={configuracion.descuento.encabezado}
                 disabled={evaluando || cargandoDatosMaestro}
-                onClick={() => elegirMagnitudImporte('UNITARIO_DOCUMENTAL')}
+                onChange={(event) => cambiarDescuento('encabezado', event.target.value)}
               >
-                Por unidad
-              </SESButton>
-              <SESButton
-                variant={configuracion.descuento.magnitudValor === 'TOTAL_LINEA' ? 'primary' : 'secondary'}
-                disabled={evaluando || cargandoDatosMaestro}
-                onClick={() => elegirMagnitudImporte('TOTAL_LINEA')}
-              >
-                Sobre el total de la línea
-              </SESButton>
-            </div>
+                <option value="">Seleccioná una columna…</option>
+                {columnas.map((columna, indice) => (
+                  <option key={`${columna.ordenColumna}:${indice}`} value={columna.encabezado}>
+                    {columna.encabezado}
+                  </option>
+                ))}
+              </SESSelect>
+            </SESField>
+            {configuracion.tipoDescuento === TIPOS_DESCUENTO_PRECIO.IMPORTE && (
+              <div className="mt-4">
+                <p className="font-semibold text-slate-800">
+                  ¿El monto es por unidad de facturación o corresponde al total de la línea?
+                </p>
+                <div className="mt-3 flex flex-wrap gap-3">
+                  <SESButton
+                    variant={configuracion.descuento.magnitudValor === 'UNITARIO_DOCUMENTAL' ? 'primary' : 'secondary'}
+                    disabled={evaluando || cargandoDatosMaestro}
+                    onClick={() => cambiarDescuento('magnitudValor', 'UNITARIO_DOCUMENTAL')}
+                  >
+                    Por unidad
+                  </SESButton>
+                  {hayRelacionPresentacion && (
+                    <SESButton
+                      variant={configuracion.descuento.magnitudValor === 'UNITARIO_SES' ? 'primary' : 'secondary'}
+                      disabled={evaluando || cargandoDatosMaestro}
+                      onClick={() => cambiarDescuento('magnitudValor', 'UNITARIO_SES')}
+                    >
+                      Por cada unidad SES contenida en la presentación
+                    </SESButton>
+                  )}
+                  <SESButton
+                    variant={configuracion.descuento.magnitudValor === 'TOTAL_LINEA' ? 'primary' : 'secondary'}
+                    disabled={evaluando || cargandoDatosMaestro}
+                    onClick={() => cambiarDescuento('magnitudValor', 'TOTAL_LINEA')}
+                  >
+                    Sobre el total de la línea
+                  </SESButton>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -306,7 +421,7 @@ export default function SESBonificacionWizard({
             disabled={cargandoDatosMaestro}
             onClick={() => void evaluarConfiguracion(configuracion)}
           >
-            Mostrar cálculo
+            Calcular precio de costo
           </SESButton>
         )}
 

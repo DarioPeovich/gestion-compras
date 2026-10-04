@@ -216,6 +216,26 @@ const alicuotaIvaDesdeRenglones = ({ datos, items, indice }) => {
   return [...tipos.values()][0]
 }
 
+const baseImponibleIvaDocumental = ({ datos, fila, indice }) => {
+  if (fila.baseImponible != null && fila.baseImponible !== '') {
+    return numeroDecimal(fila.baseImponible, `ivaExtraido[${indice}].baseImponible`, { minimo: 0 })
+  }
+  if ((datos.ivaExtraido ?? []).length === 1) {
+    return numeroDecimal(
+      datos.totalesExtraidos?.netoGravado,
+      `ivaExtraido[${indice}].baseImponible`,
+      { minimo: 0 },
+    )
+  }
+  const importe = numeroDecimal(fila.importe, `ivaExtraido[${indice}].importe`, { minimo: 0 })
+  if (importe === 0) return 0
+  error(
+    'IVA_BASE_NO_DETERMINABLE',
+    'Una fila material de IVA no informa su base imponible y el documento contiene varias alícuotas',
+    { indice },
+  )
+}
+
 const crearIvaFiscalV2 = ({ datos, tiposIva, items }) => (datos.ivaExtraido ?? []).map((fila, indice) => {
   const alicuotaSes = fila.alicuota == null || fila.alicuota === ''
     ? alicuotaIvaDesdeRenglones({ datos, items, indice })
@@ -231,11 +251,7 @@ const crearIvaFiscalV2 = ({ datos, tiposIva, items }) => (datos.ivaExtraido ?? [
     _uid: `iva-documental-${indice}`,
     iva_tipo_id: String(coincidencias[0].ivaTiposID),
     alicuota: Number(coincidencias[0].alicuota),
-    base_imponible: numeroDecimal(
-      fila.baseImponible ?? datos.totalesExtraidos?.netoGravado,
-      `ivaExtraido[${indice}].baseImponible`,
-      { minimo: 0 },
-    ),
+    base_imponible: baseImponibleIvaDocumental({ datos, fila, indice }),
     importe_iva: numeroDecimal(fila.importe, `ivaExtraido[${indice}].importe`, { minimo: 0 }),
     _importeEditado: true,
   }

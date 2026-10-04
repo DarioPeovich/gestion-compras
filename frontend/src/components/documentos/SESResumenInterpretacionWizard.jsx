@@ -1,9 +1,9 @@
 import SESButton from '../ui/actions/SESButton.jsx'
 import SESSection from '../ui/layout/SESSection.jsx'
 import {
-  bonificacionRequierePaso,
   construirConceptosPieFactura,
   descripcionReglaPrecio,
+  descripcionReglaTributo,
   etiquetaSemanticaColumnaDetalle,
   importeEconomicoVisible,
   lineasCantidadNoConvencional,
@@ -30,6 +30,11 @@ const Bloque = ({ titulo, acciones, children }) => (
 const valor = (dato) => dato == null || dato === '' ? '—' : String(dato)
 
 const CLAVE_TOTAL_COMPROBANTE = 'ESTRUCTURAL:TOTAL_COMPROBANTE'
+const TRIBUTOS_LINEA = [
+  ['IMP_INTERNO', 'impInterno', 'Impuesto Interno'],
+  ['ICL', 'icl', 'ICL'],
+  ['IDC', 'idc', 'IDC'],
+]
 
 export default function SESResumenInterpretacionWizard({
   estado,
@@ -65,9 +70,7 @@ export default function SESResumenInterpretacionWizard({
   const pasoCantidades = lineasCantidadNoConvencional(estado).length > 0
     ? 'CANTIDADES_NO_CONVENCIONALES'
     : 'PACK_COMPRA_ARTICULOS'
-  const pasoPrecio = bonificacionRequierePaso(estado)
-    ? 'BONIFICACION'
-    : 'COLUMNAS_DETALLE'
+  const pasoPrecio = 'BONIFICACION'
 
   return (
     <SESSection
@@ -131,6 +134,34 @@ export default function SESResumenInterpretacionWizard({
                 <div key={linea.numeroLinea} className="flex justify-between gap-4 py-2 text-sm">
                   <span>{valor(linea.extraido?.descripcion)}</span>
                   <strong>$ {precio == null ? '—' : importeEconomicoVisible(precio)}</strong>
+                </div>
+              )
+            })}
+          </div>
+        </Bloque>
+
+        <Bloque titulo="Tributos por línea" acciones={[accion('COLUMNAS_DETALLE')]}>
+          <div className="space-y-1 text-sm text-slate-700">
+            {TRIBUTOS_LINEA.map(([destino, , etiqueta]) => {
+              const descripcion = descripcionReglaTributo(destino, estado.reglasEconomicas[destino])
+              if (!descripcion) return null
+              return <p key={destino}><strong>{etiqueta}:</strong> {descripcion}</p>
+            })}
+          </div>
+          <div className="mt-3 divide-y divide-slate-100">
+            {articulos.map((linea) => {
+              const propuesta = propuestasPorLinea.get(linea.numeroLinea)
+              const resultados = TRIBUTOS_LINEA.map(([, campo, etiqueta]) => {
+                const resolucion = propuesta?.resolucionEconomica?.[campo]
+                if (!resolucion) return null
+                const origen = resolucion.origen === 'MAESTRO_SES' ? 'maestro SES' : 'documento'
+                return `${etiqueta}: $ ${importeEconomicoVisible(resolucion.valorUnitarioSesPropuesto)} · ${origen}`
+              }).filter(Boolean)
+              if (resultados.length === 0) return null
+              return (
+                <div key={linea.numeroLinea} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
+                  <span>{valor(linea.extraido?.descripcion)}</span>
+                  <span className="font-medium text-slate-800">{resultados.join(' · ')}</span>
                 </div>
               )
             })}

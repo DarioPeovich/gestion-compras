@@ -1133,6 +1133,59 @@ test('varias filas IVA documentales con una sin alícuota no se completan desde 
   )
 })
 
+test('Nanni: una fila IVA cero sin base no duplica el neto gravado confirmado', () => {
+  const datos = datosV2IvaSinTasa({
+    lineas: [lineaV2SinTasa(1, 7)],
+    ivaExtraido: [
+      { alicuota: '21.00', baseImponible: '221323.54', importe: '46477.94' },
+      { alicuota: '10.50', baseImponible: null, importe: '0.00' },
+    ],
+    netoGravado: '221323.54',
+    iva: '46477.94',
+    total: '1094194.36',
+  })
+  const resultado = crear({
+    datos,
+    tiposIva: tiposIvaMixtos,
+    articulos: { 7: ficha(7, { es_combustible: false, IvaTiposID: 4, alicuota_iva: 10.5 }) },
+  })
+
+  assert.deepEqual(resultado.formulario.ivaFilas, [
+    {
+      _uid: 'iva-documental-0', iva_tipo_id: '5', alicuota: 21,
+      base_imponible: 221323.54, importe_iva: 46477.94, _importeEditado: true,
+    },
+    {
+      _uid: 'iva-documental-1', iva_tipo_id: '4', alicuota: 10.5,
+      base_imponible: 0, importe_iva: 0, _importeEditado: true,
+    },
+  ])
+  assert.equal(
+    resultado.formulario.ivaFilas.reduce((total, fila) => total + fila.base_imponible, 0),
+    221323.54,
+  )
+})
+
+test('varias filas IVA no inventan la base faltante de una fila material', () => {
+  const datos = datosV2IvaSinTasa({
+    lineas: [lineaV2SinTasa(1, 7)],
+    ivaExtraido: [
+      { alicuota: '21.00', baseImponible: '1000.00', importe: '210.00' },
+      { alicuota: '10.50', baseImponible: null, importe: '10.50' },
+    ],
+  })
+
+  assert.throws(
+    () => crear({
+      datos,
+      tiposIva: tiposIvaMixtos,
+      articulos: { 7: ficha(7, { es_combustible: false, IvaTiposID: 4, alicuota_iva: 10.5 }) },
+    }),
+    (e) => e instanceof AdaptadorDocumentoComprobanteError
+      && e.codigo === 'IVA_BASE_NO_DETERMINABLE',
+  )
+})
+
 test('Lincoln: IVA INSCRIPTO sin tasa impresa con 11 artículos SES 21% conserva 28115.20', () => {
   const ids = [526, 522, 5004, 5015, 5343, 13379, 6881, 4973, 5072, 7035, 13319]
   const datos = datosV2IvaSinTasa({

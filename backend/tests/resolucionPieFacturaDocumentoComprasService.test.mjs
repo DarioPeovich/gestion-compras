@@ -46,11 +46,18 @@ test('deduplica el total tributario y conserva el cero observado', () => {
   ])
 })
 
-test('sólo el total canónico confirmado bloquea y el resto del pie puede quedar sin resolver', () => {
+test('listoParaRegistrar exige el total canónico y todo hecho material independiente resuelto', () => {
   const entrada = datos()
   entrada.resolucionesPieFactura.push({
     claveConcepto: 'ESTRUCTURAL:TOTAL_COMPROBANTE', tipoResolucion: 'ESTRUCTURAL',
     conceptoEstructural: 'TOTAL_COMPROBANTE', tributoSesId: null,
+  })
+  assert.equal(pieFacturaListoParaRegistrar(entrada), false)
+  entrada.resolucionesPieFactura = []
+  resolverEstructurales(entrada)
+  entrada.resolucionesPieFactura.push({
+    claveConcepto: 'tributosGlobalesExtraidos:0', tipoResolucion: 'TRIBUTO_SES',
+    conceptoEstructural: null, tributoSesId: 5, tributosRolesID: 2,
   })
   assert.equal(pieFacturaListoParaRegistrar(entrada), true)
   entrada.resolucionesPieFactura = []
@@ -69,6 +76,39 @@ test('sólo el total canónico confirmado bloquea y el resto del pie puede queda
   entrada.resolucionesPieFactura.pop()
   entrada.totalesExtraidos.total = null
   assert.equal(pieFacturaListoParaRegistrar(entrada), false)
+})
+
+test('una segunda aparición con identidad IVA_TOTAL pertenece al concepto canónico', () => {
+  const entrada = datos()
+  entrada.tributosGlobalesExtraidos.push({
+    codigoObservado: 'OTRA EVIDENCIA', descripcionObservada: null, importe: '999.000000',
+  })
+  entrada.resolucionesPieFactura.push({
+    claveConcepto: 'tributosGlobalesExtraidos:2', tipoResolucion: 'ESTRUCTURAL',
+    conceptoEstructural: 'IVA_TOTAL', tributoSesId: null, tributosRolesID: null,
+  })
+  const conceptos = construirConceptosPieFactura(entrada)
+  assert.equal(conceptos.filter((concepto) => (
+    concepto.resolucion?.conceptoEstructural === 'IVA_TOTAL'
+      || concepto.claveConcepto === 'ESTRUCTURAL:IVA_TOTAL'
+  )).length, 1)
+  assert.equal(conceptos.some((concepto) => concepto.claveConcepto === 'tributosGlobalesExtraidos:2'), false)
+  assert.equal(entrada.tributosGlobalesExtraidos.length, 3)
+  assert.equal(entrada.resolucionesPieFactura.length, 1)
+})
+
+test('igual importe no fusiona semánticas distintas, percepciones ni resúmenes', () => {
+  const entrada = datos()
+  entrada.totalesExtraidos.netoGravado = '21.000000'
+  entrada.tributosGlobalesExtraidos[0].importe = '21.000000'
+  entrada.totalesExtraidos.tributosTotalesExtraidos = [{
+    codigoObservado: null, descripcionObservada: 'Resumen documental', importe: '21.000000',
+  }]
+  const claves = construirConceptosPieFactura(entrada).map((concepto) => concepto.claveConcepto)
+  assert.ok(claves.includes('ESTRUCTURAL:NETO_GRAVADO'))
+  assert.ok(claves.includes('ESTRUCTURAL:IVA_TOTAL'))
+  assert.ok(claves.includes('tributosGlobalesExtraidos:0'))
+  assert.ok(claves.includes('totalesExtraidos.tributosTotalesExtraidos:0'))
 })
 
 test('INFORMACION_ADICIONAL no bloquea el pie ni compite con el total final', () => {
