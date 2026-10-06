@@ -135,3 +135,61 @@ test('cero no bloquea y Decimal(14,6) debe ser exactamente representable', () =>
   entrada.totalesExtraidos.total = '1.0000000'
   assert.equal(pieFacturaListoParaRegistrar(entrada), true)
 })
+
+test('recupera el total canónico desde evidencia estructural segura sin relajar su resolución', () => {
+  const entrada = {
+    conceptosPieObservados: [{
+      orden: 8,
+      semantica: 'TOTAL_COMPROBANTE',
+      valorObservado: '65787.1',
+      valorDecimal: null,
+      etiquetaObservada: 'Total',
+    }],
+    totalesExtraidos: { total: null },
+    ivaExtraido: [],
+    tributosGlobalesExtraidos: [],
+    resolucionesPieFactura: [],
+  }
+  const total = construirConceptosPieFactura(entrada).find(
+    (concepto) => concepto.claveConcepto === 'ESTRUCTURAL:TOTAL_COMPROBANTE',
+  )
+  assert.equal(total?.importe, '65787.1')
+  assert.equal(pieFacturaListoParaRegistrar(entrada), false)
+
+  entrada.resolucionesPieFactura.push({
+    claveConcepto: 'ESTRUCTURAL:TOTAL_COMPROBANTE',
+    tipoResolucion: 'ESTRUCTURAL',
+    conceptoEstructural: 'TOTAL_COMPROBANTE',
+    tributoSesId: null,
+    tributosRolesID: null,
+  })
+  assert.equal(pieFacturaListoParaRegistrar(entrada), true)
+})
+
+test('evidencia estructural no parseable permanece pendiente sin fabricar un total', () => {
+  const entrada = {
+    conceptosPieObservados: [{
+      orden: 1,
+      semantica: 'TOTAL_COMPROBANTE',
+      valorObservado: '65.787.10',
+      valorDecimal: null,
+      etiquetaObservada: 'Total',
+    }],
+    totalesExtraidos: { total: null },
+    ivaExtraido: [],
+    tributosGlobalesExtraidos: [],
+    resolucionesPieFactura: [{
+      claveConcepto: 'ESTRUCTURAL:TOTAL_COMPROBANTE',
+      tipoResolucion: 'ESTRUCTURAL',
+      conceptoEstructural: 'TOTAL_COMPROBANTE',
+      tributoSesId: null,
+      tributosRolesID: null,
+    }],
+  }
+  const total = construirConceptosPieFactura(entrada).find(
+    (concepto) => concepto.claveConcepto === 'ESTRUCTURAL:TOTAL_COMPROBANTE',
+  )
+  assert.ok(total)
+  assert.equal(total.importe, null)
+  assert.equal(pieFacturaListoParaRegistrar(entrada), false)
+})

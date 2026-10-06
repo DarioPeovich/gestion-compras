@@ -90,11 +90,30 @@ const aplicarCorreccionLinea = (linea, correccion, semanticaPorOrden) => {
         }
       })
     : extraidoActual.valoresEconomicosObservados
+  const valoresDetallePorOrden = new Map(
+    (Array.isArray(correccion.valoresColumnasDetalleObservados)
+      ? correccion.valoresColumnasDetalleObservados
+      : []).map((valor) => [valor.ordenColumna, valor]),
+  )
+  const valoresColumnasDetalleObservados = Array.isArray(
+    extraidoActual.valoresColumnasDetalleObservados,
+  )
+    ? extraidoActual.valoresColumnasDetalleObservados.map((valor) => {
+        const correccionValor = valoresDetallePorOrden.get(valor.ordenColumna)
+        return correccionValor == null ? valor : {
+          ...valor,
+          valorObservado: correccionValor.valorObservado ?? null,
+          valorDecimal: correccionValor.valorDecimal ?? null,
+        }
+      })
+    : extraidoActual.valoresColumnasDetalleObservados
   const extraidoNuevo = {
     ...extraidoActual,
     ...actualizacionesEscalares,
     ...parche,
     ...(valoresEconomicosObservados === undefined ? {} : { valoresEconomicosObservados }),
+    ...(valoresColumnasDetalleObservados === undefined
+      ? {} : { valoresColumnasDetalleObservados }),
   }
 
   const cambioIdentificacion = (
@@ -210,14 +229,7 @@ export const crearVerificacionDocumentalService = () => ({
     datosActualizados = aplicarCorreccionesLineas(datosActualizados, correcciones)
     datosActualizados = aplicarCorrecionesPie(datosActualizados, correcciones)
     if (confirmada) {
-      try {
-        datosActualizados = reconciliarProyeccionesPie(datosActualizados)
-      } catch (error) {
-        if (error instanceof CorreccionPieNoProyectableError) {
-          throw new VerificacionDocumentalError(error.message, 422)
-        }
-        throw error
-      }
+      datosActualizados = reconciliarProyeccionesPie(datosActualizados)
     }
     datosActualizados = { ...datosActualizados, verificacionDocumental: { confirmada } }
 

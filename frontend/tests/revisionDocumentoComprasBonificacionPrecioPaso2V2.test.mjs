@@ -46,12 +46,13 @@ const configuracionPaso6 = (datos) => preseleccionarConfiguracionPrecioDesdeOcr(
 
 test('Lincoln: el precio validado en Paso 2 (INFERIDA_DOCUMENTO) alimenta el Paso 6', () => {
   const configuracion = configuracionPaso6(datosLincoln())
-  assert.deepEqual(configuracion.precio, { encabezado: 'P.UNIT', magnitudValor: 'UNITARIO_DOCUMENTAL' })
+  assert.deepEqual(configuracion.precio, { encabezado: 'P.UNIT', magnitudValor: '' })
 
   const regla = construirReglaPrecioFuncional({
     configuracion: {
       ...configuracion,
       reconocida: true,
+      precio: { ...configuracion.precio, magnitudValor: 'UNITARIO_DOCUMENTAL' },
       tipoDescuento: TIPOS_DESCUENTO_PRECIO.IMPORTE,
       descuento: { encabezado: 'BONIF.', magnitudValor: 'TOTAL_LINEA' },
     },
@@ -79,13 +80,14 @@ test('Precio unitario confirmado sin bonificación genera PRECIO_COSTO de un sol
     configuracion: {
       ...configuracion,
       reconocida: true,
+      precio: { ...configuracion.precio, magnitudValor: 'UNITARIO_SES' },
       tipoDescuento: TIPOS_DESCUENTO_PRECIO.NO,
     },
   }), {
     version: 1,
     tipo: 'EXPRESION',
     tokens: [{
-      tipo: 'COLUMNA', encabezado: 'P.UNIT', magnitudValor: 'UNITARIO_DOCUMENTAL',
+      tipo: 'COLUMNA', encabezado: 'P.UNIT', magnitudValor: 'UNITARIO_SES',
     }],
   })
 })
@@ -113,7 +115,7 @@ test('OCR DIRECTA sigue preseleccionando igual y no es reemplazado', () => {
       economica(8, 'P.FINAL', 'PRECIO_UNITARIO_FINAL', 'INFERIDA_DOCUMENTO'),
     ],
   }
-  assert.deepEqual(configuracionPaso6(datos).precio, { encabezado: 'P.UNIT', magnitudValor: 'UNITARIO_DOCUMENTAL' })
+  assert.deepEqual(configuracionPaso6(datos).precio, { encabezado: 'P.UNIT', magnitudValor: '' })
 })
 
 test('sin Paso 2 (documento sin estructuraColumnasDetalle) no se completa el precio', () => {
@@ -144,7 +146,7 @@ test('con Precio unitario y Precio unitario final validados, la bonificación us
       economica(8, 'P.FINAL', 'PRECIO_UNITARIO_FINAL', 'INFERIDA_DOCUMENTO'),
     ],
   }
-  assert.deepEqual(configuracionPaso6(datos).precio, { encabezado: 'P.UNIT', magnitudValor: 'UNITARIO_DOCUMENTAL' })
+  assert.deepEqual(configuracionPaso6(datos).precio, { encabezado: 'P.UNIT', magnitudValor: '' })
 })
 
 test('dos columnas validadas como Precio unitario no eligen arbitrariamente', () => {
@@ -211,12 +213,13 @@ test('Nanni: Neto → Precio unitario y Dto → descuento % permiten la bonifica
   ]) datos = reinterpretarColumnaDetalle(datos, orden, semantica)
 
   const configuracion = configuracionPaso6(datos)
-  assert.deepEqual(configuracion.precio, { encabezado: 'Neto', magnitudValor: 'UNITARIO_DOCUMENTAL' })
+  assert.deepEqual(configuracion.precio, { encabezado: 'Neto', magnitudValor: '' })
 
   const regla = construirReglaPrecioFuncional({
     configuracion: {
       ...configuracion,
       reconocida: true,
+      precio: { ...configuracion.precio, magnitudValor: 'UNITARIO_DOCUMENTAL' },
       tipoDescuento: TIPOS_DESCUENTO_PRECIO.PORCENTAJE,
       descuento: { encabezado: 'Dto', magnitudValor: '' },
     },
@@ -250,4 +253,9 @@ test('SESBonificacionWizard toma primero el precio del Paso 2 y sólo después l
   assert.match(componente, /Sin descuento\/bonificación/)
   assert.match(componente, /if \(regla\) return persistida/)
   assert.match(componente, /reglaOriginal: reglasEconomicas\?\.PRECIO_COSTO/)
+  assert.match(componente, /const \[tipoDescuentoConfirmadoPorOperador, setTipoDescuentoConfirmadoPorOperador\] = useState\(false\)/)
+  assert.match(componente, /const sinDescuentoDerivado = !hayBonificacionDocumental/)
+  assert.match(componente, /configuracion\.tipoDescuento === TIPOS_DESCUENTO_PRECIO\.NO && !sinDescuentoDerivado/)
+  assert.match(componente, /esta derivación no se presenta como una decisión del operador/)
+  assert.match(componente, /setTipoDescuentoConfirmadoPorOperador\(true\)/)
 })

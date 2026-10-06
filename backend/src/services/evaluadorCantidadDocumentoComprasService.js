@@ -67,10 +67,14 @@ export const evaluarCantidadDocumentoCompras = ({
   semanticaCantidad,
   packVenta,
   packCompra,
+  unidadesPorPresentacion,
   relacionProveedorDisponible,
 }) => {
-  if (!['UNIDADES', 'PACK'].includes(semanticaCantidad)) {
+  if (!['UNIDADES', 'PACK', 'PRESENTACION', 'OTRA'].includes(semanticaCantidad)) {
     return ambigua(RESOLUCION_CANTIDAD_MOTIVOS.SEMANTICA_NO_DEFINIDA)
+  }
+  if (semanticaCantidad === 'OTRA') {
+    return ambigua(RESOLUCION_CANTIDAD_MOTIVOS.REQUIERE_REVISION_OPERADOR)
   }
   const cantidad = decimalPositivo(cantidadDocumental)
   if (!cantidad) return ambigua(RESOLUCION_CANTIDAD_MOTIVOS.CANTIDAD_DOCUMENTAL_INVALIDA)
@@ -83,6 +87,9 @@ export const evaluarCantidadDocumentoCompras = ({
       return ambigua(RESOLUCION_CANTIDAD_MOTIVOS.RELACION_PROVEEDOR_NO_DISPONIBLE)
     }
     compra = decimalPositivo(packCompra)
+    if (!compra) return ambigua(RESOLUCION_CANTIDAD_MOTIVOS.PACK_COMPRA_INVALIDO)
+  } else if (semanticaCantidad === 'PRESENTACION') {
+    compra = decimalPositivo(unidadesPorPresentacion)
     if (!compra) return ambigua(RESOLUCION_CANTIDAD_MOTIVOS.PACK_COMPRA_INVALIDO)
   }
 

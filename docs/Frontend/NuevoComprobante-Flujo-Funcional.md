@@ -1,7 +1,7 @@
 # NuevoComprobante — flujo funcional y contrato OCR/Review
 
 **Estado:** vigente  
-**Actualización:** 04/10/2026
+**Actualización:** 05/10/2026
 **Alcance:** ingreso manual y precarga desde Documentos de Compras hasta la registración
 
 ## 1. Propósito
@@ -34,11 +34,13 @@ PDF → extracción OCR v2 → resolución/revisión → guardar revisión
     → POST /api/comprobantes/registrar → documento PROCESADO
 ```
 
-Review formula decisiones de negocio al operador y construye la representación técnica. Precio de costo es una interpretación obligatoria: la interfaz pregunta por la columna de precio, su magnitud y si existe descuento como importe o porcentaje, o permite confirmar explícitamente `Sin descuento/bonificación`. El operador no necesita editar tokens ni un AST. Las columnas `TRIBUTO_LINEA` se completan en el Paso 2 con destino `IMP_INTERNO`/`ICL`/`IDC` y magnitud documental.
+Review formula decisiones de negocio al operador y construye la representación técnica. Precio de costo es una interpretación obligatoria: la interfaz pregunta por la columna de precio y su magnitud. Si existe descuento documental permite interpretarlo como importe o porcentaje; si no existe esa columna, puede derivar una propuesta operativa sin bonificación, distinguida visualmente de una confirmación humana. El operador no necesita editar tokens ni un AST. Las columnas `TRIBUTO_LINEA` se completan en el Paso 2 con destino `IMP_INTERNO`/`ICL`/`IDC` y magnitud documental.
 
 La rigurosidad de líneas y artículos se mantiene separada de la resolución del pie. Para continuar, debe existir una única resolución confirmada de `TOTAL_COMPROBANTE`. `INFORMACION_ADICIONAL` representa evidencia documental conocida que no se registra. El Wizard V2 exige clasificar explícitamente toda fila del pie con importe distinto de cero; una fila sin resolver o `INFORMACION_ADICIONAL` no se transporta como componente fiscal. `NuevoComprobante` realiza el cierre fiscal final asistido.
 
 El documento sale de Review cuando todas las líneas `ARTICULO` tienen resolución económica completa —incluido Precio de costo—, todo hecho económico material independiente del pie está resuelto y el Total Final Documental está confirmado; `INFORMACION_ADICIONAL` y los importes cero no bloquean. Una conciliación económica `NO_CONCILIADA` con `DIFERENCIA_DOCUMENTAL` es advertencia y no bloquea por sí sola. La diferencia se trata en `NuevoComprobante` y en el registro con el control Total SES / Total Final Documental.
+
+Al confirmar la Sábana, Review materializa automáticamente las propuestas económicas completas e inequívocas que todavía no poseen `resolucionEconomica`. La resolución conserva la procedencia calculada (`REGLA_PROVEEDOR`, documento, maestro o evaluador, según corresponda) y no se rotula como decisión del operador. Las propuestas ambiguas o incompletas permanecen pendientes y no habilitan la adaptación a `NuevoComprobante`.
 
 El adaptador entrega una precarga genérica con:
 
@@ -62,6 +64,10 @@ La ficha de proveedor y su ID se hidratan juntos. `SESProveedorSection` mantiene
 Desde `/documentos-compras/:id/ingresar`, `Volver a revisión` navega nuevamente a la revisión del mismo documento. Al continuar otra vez, el servicio vuelve a obtener la revisión persistida y reconstruye la precarga; no depende de conservar el estado efímero de `NuevoComprobante`.
 
 Review conserva resoluciones persistidas que no dependen del dato corregido. Los cambios que sí invalidan dependencias —por ejemplo proveedor, artículo, magnitud económica o semántica de cantidad— reabren solamente los controles afectados. La navegación al ingreso exige documento `PENDIENTE`, `listoParaRegistrar = true`, revisión persistida y completa, y ausencia de cambios locales sin guardar.
+
+El nombre histórico `listoParaRegistrar` en esta frontera significa que Review tiene información suficiente para construir de forma segura la precarga: como mínimo, artículo SES identificable, Cantidad SES determinable y Precio Unitario SES utilizable para cada línea `ARTICULO`, además de encabezado suficiente y Total Final Documental inequívoco. No significa que el comprobante ya esté registrado ni garantiza por sí solo todos los controles que ejecutan `NuevoComprobante` y `POST /api/comprobantes/registrar`. Una evolución futura puede separar explícitamente `puedePrecargarNuevoComprobante` de `listoParaRegistrarComprobante`; este cierre no renombra el contrato vigente.
+
+Review no es otro `NuevoComprobante`: resuelve lo necesario para trasladar una verdad documental y operativa utilizable. Una derivación completamente determinística basada en decisiones ya tomadas puede materializarse automáticamente conservando su procedencia; una inferencia OCR/IA no se convierte por eso en decisión del operador. Lo que no sea esencial para construir la precarga puede permanecer como asistencia o advertencia y completarse en `NuevoComprobante` cuando el contrato vigente lo admita de forma segura.
 
 ## 4. Dos verdades deliberadamente separadas
 
@@ -376,7 +382,9 @@ Las tres bandas se validaron con WINEROD:
 - **Prueba 2 — REQUIERE_ACEPTACION:** Factura A `0001-00000785`, ID `8`; Total SES `176143.490000`, documental y cuenta corriente `176243.490000`, diferencia `100.000000`, porcentaje visual aproximado `0,057%`, UUID autenticado y timestamp servidor persistidos. Resultado: **CERRADA CORRECTAMENTE**.
 - **Prueba 3 — BLOQUEADA:** Factura A `0001-00000786`; Total SES `176143.490`, documental `180000.000`, diferencia `3856.510`, porcentaje visual `2,143%`; sin override, POST ni registro, con formulario conservado. Resultado: **CERRADA CORRECTAMENTE**.
 
-Una validación posterior del Wizard V2 utilizó el documento Trafigura `d3f7b984-ae4b-4160-9461-7ac742fad679` y se detuvo en `NuevoComprobante`, sin registrar. Confirmó `PRECIO/UNI` como Precio unitario, Precio de costo sin bonificación, ICL/IDC documentales por línea y globales, IIBB, renglones de resumen como `INFORMACION_ADICIONAL`, Total Final Documental y una diferencia de `0,01` aceptable por redondeo. Lincoln y Nanni completaron el mismo recorrido manual hasta la precarga. Estas validaciones no introducen reglas particulares por proveedor o formato.
+Una validación posterior del Wizard V2 utilizó el documento Trafigura `d3f7b984-ae4b-4160-9461-7ac742fad679` y se detuvo en `NuevoComprobante`, sin registrar. Confirmó `PRECIO/UNI` como Precio unitario, Precio de costo sin bonificación, ICL/IDC documentales por línea y globales, IIBB, renglones de resumen como `INFORMACION_ADICIONAL`, Total Final Documental y una diferencia de `0,01` aceptable por redondeo. Lincoln y Nanni completaron el mismo recorrido manual hasta la precarga.
+
+Maxiconsumo, Factura A `3152-614915`, documento `2f9fb4f3-bce6-495a-8e3b-cdc73b8520e7`, cerró la validación de Presentación: UxB `10/24/10` produjo Cantidad SES `10/24/10` y Precio Unitario SES `2727.19/454.46/1487.52`. La precarga conservó neto documental `53054.14`, IVA `11141.37`, RG3337 `1591.62` como percepción de IVA y Total Final Documental `65787.10`; el cálculo `65787.13` se mostró como diferencia `-0.03`, sin forzar coincidencia. No se registró el comprobante. Estas validaciones no introducen reglas particulares por proveedor o formato.
 
 ## 17. Limitaciones conocidas
 

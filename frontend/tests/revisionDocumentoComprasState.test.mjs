@@ -1659,11 +1659,12 @@ test('seleccionar semántica sólo cambia la decisión documental y recordar req
   const recordar = establecerRecordarSemanticaCantidadLocal(unidades, true)
 
   assert.deepEqual(unidades.resolucionCantidadDocumento, {
+    version: 2,
     semanticaCantidad: 'UNIDADES',
-    guardarComoDefaultProveedor: false,
+    ordenColumnaUnidadesPorPresentacion: null,
     origen: RESOLUCION_CANTIDAD_ORIGENES.OPERADOR,
   })
-  assert.equal(recordar.resolucionCantidadDocumento.guardarComoDefaultProveedor, true)
+  assert.equal(recordar.resolucionCantidadDocumento.guardarComoDefaultProveedor, undefined)
   assert.equal(base.proveedor.seleccionado.semanticaCantidadDefault, 'PACK')
   assert.deepEqual(datosResueltos, original)
 })

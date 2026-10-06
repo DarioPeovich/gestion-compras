@@ -202,7 +202,7 @@ const validarPayloadEconomiaTransitoria = (payload) => {
     const contexto = payload.contextoOperacional
     if (contexto == null || typeof contexto !== 'object' || Array.isArray(contexto)
       || Object.keys(contexto).sort().join(',') !== 'articulos,semanticaCantidad'
-      || !['PACK', 'UNIDADES'].includes(contexto.semanticaCantidad)
+      || !['PACK', 'UNIDADES', 'PRESENTACION', 'OTRA'].includes(contexto.semanticaCantidad)
       || !Array.isArray(contexto.articulos)) {
       throw new RevisionDocumentoComprasError('La evaluación económica transitoria no es válida', 400)
     }
@@ -210,19 +210,43 @@ const validarPayloadEconomiaTransitoria = (payload) => {
     contextoOperacional = {
       semanticaCantidad: contexto.semanticaCantidad,
       articulos: contexto.articulos.map((item) => {
+        const firma = Object.keys(item ?? {}).sort().join(',')
+        const firmaLegacy = firma === 'articuloId,cantidadSesConfirmada,esCombustible,numeroLinea'
+        const firmaV2 = firma === 'articuloId,cantidadSesConfirmada,esCombustible,numeroLinea,origenPresentacion,packVenta,unidadesPorPresentacion'
         if (item == null || typeof item !== 'object' || Array.isArray(item)
-          || Object.keys(item).sort().join(',') !== 'articuloId,cantidadSesConfirmada,esCombustible,numeroLinea'
+          || (!firmaLegacy && !firmaV2)
           || !Number.isSafeInteger(item.numeroLinea) || item.numeroLinea <= 0
           || !Number.isSafeInteger(item.articuloId) || item.articuloId <= 0
           || ![true, false, null].includes(item.esCombustible)
           || typeof item.cantidadSesConfirmada !== 'string'
           || !/^(?:0|[1-9]\d{0,7})\.\d{6}$/.test(item.cantidadSesConfirmada)
           || !/[1-9]/.test(item.cantidadSesConfirmada)
+          || (firmaV2 && ![null, 'COLUMNA_DOCUMENTO', 'MAESTRO_PROVEEDOR_ARTICULO', 'OPERADOR']
+            .includes(item.origenPresentacion))
+          || (firmaV2 && item.unidadesPorPresentacion !== null
+            && (typeof item.unidadesPorPresentacion !== 'string'
+              || !/^(?:0|[1-9]\d{0,7})\.\d{6}$/.test(item.unidadesPorPresentacion)
+              || !/[1-9]/.test(item.unidadesPorPresentacion)))
+          || (firmaV2 && item.packVenta !== null
+            && (typeof item.packVenta !== 'string'
+              || !/^(?:0|[1-9]\d{0,7})\.\d{6}$/.test(item.packVenta)
+              || !/[1-9]/.test(item.packVenta)))
+          || (firmaV2 && !(
+            (item.origenPresentacion === null
+              && item.unidadesPorPresentacion === null && item.packVenta === null)
+            || (item.origenPresentacion !== null
+              && item.unidadesPorPresentacion !== null && item.packVenta !== null)
+          ))
           || lineasVistas.has(item.numeroLinea)) {
           throw new RevisionDocumentoComprasError('La evaluación económica transitoria no es válida', 400)
         }
         lineasVistas.add(item.numeroLinea)
-        return { ...item }
+        return firmaV2 ? { ...item } : {
+          ...item,
+          unidadesPorPresentacion: null,
+          packVenta: null,
+          origenPresentacion: null,
+        }
       }),
     }
   }
@@ -236,7 +260,8 @@ const validarPayloadEconomiaTransitoria = (payload) => {
 }
 
 const SEMANTICAS_COLUMNA_DETALLE = new Set([
-  'CODIGO', 'CANTIDAD', 'DESCRIPCION', 'UNIDAD', 'PRECIO_UNITARIO_LISTA', 'DESCUENTO_PORCENTAJE',
+  'CODIGO', 'CANTIDAD', 'DESCRIPCION', 'UNIDAD', 'UNIDADES_POR_PRESENTACION',
+  'PRECIO_UNITARIO_LISTA', 'DESCUENTO_PORCENTAJE',
   'DESCUENTO_IMPORTE', 'PRECIO_UNITARIO_FINAL', 'NETO_LINEA', 'IMPORTE_TOTAL_LINEA',
   'IVA_ALICUOTA', 'IVA_IMPORTE', 'TRIBUTO_LINEA',
 ])
@@ -362,6 +387,14 @@ const aplicarContextoOperacionalEconomia = (datos, contexto) => {
           origen: 'OPERADOR',
           motivo: null,
         },
+        ...(item.unidadesPorPresentacion == null ? {} : {
+          resolucionPresentacion: {
+            estado: 'CONFIRMADA',
+            unidadesPorPresentacion: item.unidadesPorPresentacion,
+            packVenta: item.packVenta,
+            origen: item.origenPresentacion,
+          },
+        }),
       }
     }),
   }

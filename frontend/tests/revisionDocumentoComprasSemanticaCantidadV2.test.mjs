@@ -128,20 +128,25 @@ const verificarCambio = (desde, hasta) => {
 
   const cambiado = cambiarSemanticaCantidadDocumento(inicial, hasta)
 
-  assert.deepEqual(cambiado.resolucionCantidadDocumento, {
-    semanticaCantidad: hasta,
-    guardarComoDefaultProveedor: false,
-    origen: 'OPERADOR',
-  })
+  assert.deepEqual(cambiado.resolucionCantidadDocumento, hasta === 'PACK'
+    ? {
+        semanticaCantidad: hasta,
+        guardarComoDefaultProveedor: false,
+        origen: 'OPERADOR',
+      }
+    : {
+        version: 2,
+        semanticaCantidad: hasta,
+        ordenColumnaUnidadesPorPresentacion: null,
+        origen: 'OPERADOR',
+      })
   assert.equal(cambiado.lineas[1].resolucionCantidad, null)
   assert.equal(cambiado.lineas[1].evaluacionCantidadKey, null)
   assert.equal(cambiado.lineas[1].evaluacionCantidadRequestId, null)
   assert.equal(cambiado.lineas[1].evaluandoCantidad, false)
   assert.equal(cambiado.lineas[1].errorCantidad, '')
-  assert.deepEqual(
-    cambiado.lineas[2].resolucionCantidad,
-    inicial.lineas[2].resolucionCantidad,
-  )
+  assert.deepEqual(cambiado.lineas[2].resolucionCantidad,
+    hasta === 'PACK' ? inicial.lineas[2].resolucionCantidad : null)
 
   for (const numero of [1, 2]) {
     assert.strictEqual(cambiado.lineas[numero].seleccionado, identidades[numero].seleccionado)

@@ -73,7 +73,6 @@ const CeldaEditable = ({ valor, tipo = 'text', onGuardar }) => {
   if (editando) {
     return (
       <input
-        // eslint-disable-next-line jsx-a11y/no-autofocus
         autoFocus
         type={tipo}
         value={valorLocal}
@@ -173,14 +172,7 @@ export default function SESVerificacionDocumental({
   }
 
   const handleConfirmar = () => {
-    let reconciliado
-    try {
-      reconciliado = reconciliarProyeccionesPie(datos)
-    } catch (error) {
-      if (!(error instanceof CorreccionPieNoProyectableError)) throw error
-      setErrorPie(error.message)
-      return
-    }
+    const reconciliado = reconciliarProyeccionesPie(datos)
     setErrorPie('')
     onActualizarDatos(() => actualizarVerificacionDocumental(reconciliado, true))
     onConfirmar(true, extraerCorreccionesVerificacion(datos))
@@ -305,6 +297,20 @@ export default function SESVerificacionDocumental({
                         <CeldaEditable
                           valor={linea.extraido?.[col.campo]}
                           onGuardar={(v) => actualizarLinea(linea.numeroLinea, col.campo, v)}
+                        />
+                      ) : linea.extraido?.valoresColumnasDetalleObservados?.some(
+                        (observado) => observado.ordenColumna === col.ordenColumna,
+                      ) ? (
+                        <CeldaEditable
+                          valor={linea.extraido.valoresColumnasDetalleObservados.find(
+                            (observado) => observado.ordenColumna === col.ordenColumna,
+                          )?.valorObservado}
+                          onGuardar={(v) => actualizarDocumental((draft) => actualizarValorEconomicoObservado({
+                            datos: draft,
+                            numeroLinea: linea.numeroLinea,
+                            ordenColumna: col.ordenColumna,
+                            valor: v,
+                          }))}
                         />
                       ) : col.economica && linea.extraido?.valoresEconomicosObservados?.some(
                         (observado) => observado.ordenColumna === col.ordenColumna,

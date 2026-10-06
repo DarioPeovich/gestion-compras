@@ -38,6 +38,7 @@ import {
   advertenciasProveedorExtraido,
   calcularProgresoRevision,
   cambiarPackCompraRevision,
+  confirmarPresentacionDesdeMaestro,
   claveEvaluacionCantidad,
   cambiarProveedorRevision,
   reabrirSeleccionArticulo,
@@ -72,6 +73,7 @@ import {
   iniciarCargaMaestroArticuloProveedor,
   iniciarCambioProveedorLocal,
   liberarConfirmacion,
+  mensajePendientePasoWizard,
   MAESTRO_ARTICULO_PROVEEDOR_ESTADOS,
   avanzarPasoWizard,
   columnasDetallePuedenAvanzar,
@@ -84,6 +86,7 @@ import {
   reconstruirDecisionesTributariasPaso2,
   correspondenciasArticulosPuedenAvanzar,
   encabezadoRevisionPuedeAvanzar,
+  interpretacionCantidadPuedeAvanzar,
   packsCompraPuedenAvanzar,
   totalesComprobantePuedenAvanzar,
   pasosWizardRevision,
@@ -102,6 +105,7 @@ import {
   aplicarEvaluacionEconomicaRevision,
   actualizarCampoExtraidoLinea,
   editarCantidadSes,
+  editarPresentacionOperador,
   economiaPendienteDePersistir,
   establecerActualizacionPackCompra,
   entradaEvaluacionCantidad,
@@ -199,9 +203,8 @@ export default function RevisionDocumentoComprasPage() {
   // Esqueleto transitorio del Wizard: no afecta ni reinicializa `estado` (el dominio funcional
   // del Review sigue viviendo en su propio useState, ajeno a este paso de navegación).
   const [pasoWizard, setPasoWizard] = useState(pasoWizardInicial())
-  // Correcciones locales del Paso 2 (Detalle del comprobante): overrides por ordenColumna, ajeno
-  // a estado.datosDraft — nunca muta estructuraColumnasDetalle, sólo la sobrescribe visualmente.
-  // No persiste ni sobrevive F5; sólo necesita sobrevivir navegación dentro de esta instancia.
+  // Proyección visual del Paso 2 por ordenColumna. La decisión confirmada también se guarda en
+  // datosDraft para reconstruirla al navegar o reabrir el Review sin alterar la evidencia OCR.
   const [columnasDetalleOverrides, setColumnasDetalleOverrides] = useState({})
   const [cancelacionAbierta, setCancelacionAbierta] = useState(false)
   const [pdfAbierto, setPdfAbierto] = useState(false)
@@ -506,7 +509,9 @@ export default function RevisionDocumentoComprasPage() {
         estadoLinea.resolucionCantidad?.estado === 'CONFIRMADA'
         || estadoLinea.maestroArticuloProveedor.estado !== MAESTRO_ARTICULO_PROVEEDOR_ESTADOS.CARGADO
       ) return false
-      const key = claveEvaluacionCantidad(linea, estadoLinea, semanticaCantidad)
+      const key = claveEvaluacionCantidad(
+        linea, estadoLinea, semanticaCantidad, estado.resolucionCantidadDocumento,
+      )
       return estadoLinea.evaluacionCantidadKey !== key
     })
     if (pendientes.length === 0) return
@@ -518,6 +523,7 @@ export default function RevisionDocumentoComprasPage() {
           linea,
           estadoLinea,
           semanticaCantidad,
+          estado.resolucionCantidadDocumento,
         )
         solicitudCantidadRef.current += 1
         const evaluacionCantidadRequestId = solicitudCantidadRef.current
@@ -534,7 +540,9 @@ export default function RevisionDocumentoComprasPage() {
             },
           },
         }))
-        evaluarCantidadDocumento(entradaEvaluacionCantidad(linea, estadoLinea, semanticaCantidad))
+        evaluarCantidadDocumento(entradaEvaluacionCantidad(
+          linea, estadoLinea, semanticaCantidad, estado.resolucionCantidadDocumento,
+        ))
           .then((resolucionCantidad) => setEstado((actual) => {
           const vigente = actual.lineas[linea.numeroLinea]
           if (
@@ -546,6 +554,7 @@ export default function RevisionDocumentoComprasPage() {
               ),
               vigente,
               actual.resolucionCantidadDocumento?.semanticaCantidad ?? null,
+              actual.resolucionCantidadDocumento,
             ) !== evaluacionCantidadKey
           ) return actual
           return {
@@ -1053,12 +1062,35 @@ export default function RevisionDocumentoComprasPage() {
   const pasosWizard = pasosWizardRevision(estado)
   const pasoWizardActual = pasosWizard[pasoWizard]
   const packsCompraPuedenAvanzarValor = packsCompraPuedenAvanzar(estado)
+  const interpretacionCantidadPuedeAvanzarValor = interpretacionCantidadPuedeAvanzar(
+    estado.resolucionCantidadDocumento,
+  )
   const cantidadesConvencionalesPuedenAvanzarValor = cantidadesConvencionalesPuedenAvanzar(estado)
   const cantidadesNoConvencionalesPuedenAvanzarValor = cantidadesNoConvencionalesPuedenAvanzar(estado)
   const precioCostoPuedeAvanzarValor = precioCostoPuedeAvanzar(estado)
   const totalesComprobantePuedenAvanzarValor = totalesComprobantePuedenAvanzar(
     estado.datosDraft,
   )
+  const pasoWizardPuedeAvanzar = (
+    (pasoWizardActual !== 'ENCABEZADO' || encabezadoPuedeAvanzar)
+    && (pasoWizardActual !== 'COLUMNAS_DETALLE' || columnasDetallePuedenAvanzarValor)
+    && (pasoWizardActual !== 'CORRESPONDENCIA_ARTICULOS' || correspondenciasPuedenAvanzar)
+    && (pasoWizardActual !== 'PACK_COMPRA_ARTICULOS'
+      || (interpretacionCantidadPuedeAvanzarValor
+        && packsCompraPuedenAvanzarValor
+        && cantidadesConvencionalesPuedenAvanzarValor))
+    && (pasoWizardActual !== 'CANTIDADES_NO_CONVENCIONALES'
+      || cantidadesNoConvencionalesPuedenAvanzarValor)
+    && (pasoWizardActual !== 'BONIFICACION' || precioCostoPuedeAvanzarValor)
+    && (pasoWizardActual !== 'TOTALES_COMPROBANTE'
+      || totalesComprobantePuedenAvanzarValor)
+  )
+  const mensajePasoPendiente = pasoWizardPuedeAvanzar ? '' : mensajePendientePasoWizard({
+    paso: pasoWizardActual,
+    estado,
+    duplicado,
+    columnasDetalleOverrides,
+  })
   const cambiarSemanticaColumnaDetalle = (ordenColumna, semantica) => {
     setColumnasDetalleOverrides((actual) => ({
       ...actual,
@@ -1067,10 +1099,29 @@ export default function RevisionDocumentoComprasPage() {
         ...(semantica === 'TRIBUTO_LINEA' ? { tributo: actual[ordenColumna]?.tributo ?? null } : {}),
       },
     }))
-    setEstado((actual) => ({
-      ...actual,
-      datosDraft: reinterpretarColumnaDetalle(actual.datosDraft, ordenColumna, semantica),
-    }))
+    setEstado((actual) => {
+      const semanticaAnterior = actual.datosDraft.estructuraColumnasDetalle
+        ?.find((columna) => columna.ordenColumna === ordenColumna)?.semantica ?? null
+      const datosDraft = reinterpretarColumnaDetalle(
+        actual.datosDraft, ordenColumna, semantica,
+      )
+      const afectaPresentacion = actual.resolucionCantidadDocumento?.version === 2
+        && actual.resolucionCantidadDocumento.semanticaCantidad === 'PRESENTACION'
+        && semanticaAnterior !== semantica
+        && [semanticaAnterior, semantica].includes('UNIDADES_POR_PRESENTACION')
+      if (!afectaPresentacion) return { ...actual, datosDraft }
+      const origenAnterior = actual.resolucionCantidadDocumento.origen
+      const recalculado = cambiarSemanticaCantidadDocumento(
+        { ...actual, datosDraft }, 'PRESENTACION',
+      )
+      return {
+        ...recalculado,
+        resolucionCantidadDocumento: {
+          ...recalculado.resolucionCantidadDocumento,
+          origen: origenAnterior,
+        },
+      }
+    })
     setDirty(true)
     setDatosExtraidosModificados(true)
   }
@@ -1089,16 +1140,11 @@ export default function RevisionDocumentoComprasPage() {
   }
   const avanzarWizard = () => {
     if (esperandoFichasMaestras) return
-    const siguienteEstado = pasoWizardActual === 'CORRESPONDENCIA_ARTICULOS'
-      && estado.resolucionCantidadDocumento?.semanticaCantidad !== 'PACK'
-      ? cambiarSemanticaCantidadDocumento(estado, 'PACK')
-      : estado
-    if (siguienteEstado !== estado) {
-      setEstado(siguienteEstado)
-      setSemanticaCantidadModificada(true)
-      setDirty(true)
+    if (!pasoWizardPuedeAvanzar) {
+      showToast({ type: 'warning', message: mensajePasoPendiente })
+      return
     }
-    const pasosSiguientes = pasosWizardRevision(siguienteEstado)
+    const pasosSiguientes = pasosWizardRevision(estado)
     setPasoWizard((actual) => avanzarPasoWizard(actual, pasosSiguientes.length))
   }
   const cambiarPasoWizard = (identificador) => {
@@ -1278,18 +1324,6 @@ export default function RevisionDocumentoComprasPage() {
             disabled={
               pasoWizard === pasosWizard.length - 1
               || esperandoFichasMaestras
-              || (pasoWizardActual === 'ENCABEZADO' && !encabezadoPuedeAvanzar)
-              || (pasoWizardActual === 'COLUMNAS_DETALLE' && !columnasDetallePuedenAvanzarValor)
-              || (pasoWizardActual === 'CORRESPONDENCIA_ARTICULOS' && !correspondenciasPuedenAvanzar)
-              || (pasoWizardActual === 'PACK_COMPRA_ARTICULOS'
-                && (!packsCompraPuedenAvanzarValor
-                  || !cantidadesConvencionalesPuedenAvanzarValor))
-              || (pasoWizardActual === 'CANTIDADES_NO_CONVENCIONALES'
-                && !cantidadesNoConvencionalesPuedenAvanzarValor)
-              || (pasoWizardActual === 'BONIFICACION'
-                && !precioCostoPuedeAvanzarValor)
-              || (pasoWizardActual === 'TOTALES_COMPROBANTE'
-                && !totalesComprobantePuedenAvanzarValor)
             }
             onClick={avanzarWizard}
           >
@@ -1297,6 +1331,12 @@ export default function RevisionDocumentoComprasPage() {
           </SESButton>
         </div>
       </div>
+
+      {mensajePasoPendiente && !esperandoFichasMaestras && (
+        <p role="status" className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          {mensajePasoPendiente}
+        </p>
+      )}
 
       {fichasMaestrasConError && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
@@ -1366,8 +1406,33 @@ export default function RevisionDocumentoComprasPage() {
           <SESComposicionArticulosWizard
             datos={estado.datosDraft}
             lineas={estado.lineas}
+            resolucionCantidadDocumento={estado.resolucionCantidadDocumento}
+            onCambiarSemantica={cambiarSemanticaCantidad}
             onCambiarPackCompra={(numeroLinea, valor) => {
               setEstado((actual) => cambiarPackCompraRevision(actual, numeroLinea, valor))
+              setCantidadSesModificada(true)
+              setDirty(true)
+            }}
+            onAceptarPresentacionMaestro={(numeroLinea) => {
+              setEstado((actual) => confirmarPresentacionDesdeMaestro(actual, numeroLinea))
+              setCantidadSesModificada(true)
+              setDirty(true)
+            }}
+            onCambiarPresentacion={(numeroLinea, valor) => {
+              setEstado((actual) => editarPresentacionOperador(actual, numeroLinea, valor))
+              setCantidadSesModificada(true)
+              setDirty(true)
+            }}
+            onConfirmarCantidad={(numeroLinea, valor) => {
+              setEstado((actual) => ({
+                ...actual,
+                lineas: {
+                  ...actual.lineas,
+                  [numeroLinea]: editarCantidadSes(actual.lineas[numeroLinea], valor),
+                },
+                propuestasEconomicas: [],
+                conciliacionEconomica: null,
+              }))
               setCantidadSesModificada(true)
               setDirty(true)
             }}

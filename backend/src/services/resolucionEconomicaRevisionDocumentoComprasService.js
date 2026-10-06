@@ -7,7 +7,12 @@ import { construirConceptosPieFactura } from './resolucionPieFacturaDocumentoCom
 
 const DESTINOS = new Set(['PRECIO_COSTO', 'IMP_INTERNO', 'ICL', 'IDC'])
 const OPERADORES = new Set(['+', '-', '*', '/'])
-const MAGNITUDES = new Set(['UNITARIO', 'UNITARIO_DOCUMENTAL', 'UNITARIO_SES', 'TOTAL_LINEA'])
+const MAGNITUDES_PRECIO = new Set([
+  'UNITARIO', 'UNITARIO_DOCUMENTAL', 'UNITARIO_SES', 'UNITARIO_PRESENTACION', 'TOTAL_LINEA',
+])
+const MAGNITUDES_TRIBUTO = new Set([
+  'UNITARIO', 'UNITARIO_DOCUMENTAL', 'UNITARIO_SES', 'TOTAL_LINEA',
+])
 
 export class ReglasEconomicasTransitoriasError extends Error {
   constructor() {
@@ -27,7 +32,7 @@ const columnaValida = (token) => (
   && token.tipo === 'COLUMNA'
   && typeof token.encabezado === 'string'
   && token.encabezado.trim().length > 0
-  && (token.magnitudValor === undefined || MAGNITUDES.has(token.magnitudValor))
+  && (token.magnitudValor === undefined || MAGNITUDES_PRECIO.has(token.magnitudValor))
 const columnaEscalarValida = (token) => clavesExactas(token, ['encabezado', 'tipo'])
   && token.tipo === 'COLUMNA_ESCALAR'
   && typeof token.encabezado === 'string'
@@ -66,7 +71,7 @@ const tributoValido = (regla) => clavesExactas(
   && regla.tipo === 'COLUMNA'
   && typeof regla.encabezado === 'string'
   && regla.encabezado.trim().length > 0
-  && MAGNITUDES.has(regla.magnitud)
+  && MAGNITUDES_TRIBUTO.has(regla.magnitud)
 
 export const validarReglasEconomicasTransitorias = (reglas) => {
   if (!objetoPlano(reglas) || Object.keys(reglas).some((destino) => !DESTINOS.has(destino))) {
@@ -629,6 +634,32 @@ export const confirmarPropuestaEconomica = ({ propuesta, confirmacion }) => {
   return resultado
 }
 
+export const materializarPropuestaEconomicaInequivoca = (propuesta) => {
+  if (propuesta?.estado !== 'PROPUESTA' || propuesta.motivo != null
+    || propuesta.resolucionEconomica == null
+    || typeof propuesta.resolucionEconomica !== 'object'
+    || Array.isArray(propuesta.resolucionEconomica)) return null
+
+  const entradas = Object.entries(propuesta.resolucionEconomica)
+  if (entradas.length === 0) return null
+  const confirmacion = {}
+  for (const [clave, destino] of entradas) {
+    const esAjuste = clave === 'ajustePrecisionNeto'
+    const campoPropuesto = esAjuste ? 'valorPropuesto' : 'valorUnitarioSesPropuesto'
+    const campoConfirmado = esAjuste ? 'valorConfirmado' : 'valorUnitarioSesConfirmado'
+    if (destino?.estado !== 'PROPUESTA' || destino.motivo != null
+      || typeof destino.origen !== 'string'
+      || typeof destino[campoPropuesto] !== 'string') return null
+    confirmacion[clave] = {
+      ...structuredClone(destino),
+      estado: 'CONFIRMADA',
+      [campoConfirmado]: destino[campoPropuesto],
+    }
+  }
+
+  return confirmarPropuestaEconomica({ propuesta, confirmacion })
+}
+
 export const obtenerEsCombustibleMaestro = (articulo) => (
   typeof articulo?.extra?.es_combustible === 'boolean' ? articulo.extra.es_combustible : null
 )
@@ -636,4 +667,5 @@ export const obtenerEsCombustibleMaestro = (articulo) => (
 export default Object.freeze({
   prepararResolucionesEconomicas,
   confirmarPropuestaEconomica,
+  materializarPropuestaEconomicaInequivoca,
 })

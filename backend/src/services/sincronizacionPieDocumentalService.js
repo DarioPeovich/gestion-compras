@@ -121,10 +121,10 @@ export const sincronizarCorreccionPie = ({ datos, anterior, nuevoValor }) => {
   }
 }
 
-// Reconciliación al confirmar Verificación: conceptosPieObservados ya contiene la verdad que el
-// operador confirma; las proyecciones con un valor histórico distinto se alinean cuando existe una
-// única correspondencia por semántica (estructurales) o por etiqueta (tributos). Lo que ya está
-// alineado no se toca, y una proyección vacía no se crea.
+// Reconciliación best effort al confirmar Verificación: conceptosPieObservados ya contiene la
+// verdad que el operador confirma. Una proyección histórica sólo se alinea cuando la relación es
+// inequívoca; una ambigüedad se conserva para el Wizard y nunca convierte la mera confirmación en
+// una corrección inválida. Las ediciones reales siguen el camino estricto sincronizarCorreccionPie.
 const multiconjunto = (valores) => valores.map(decimalComparable).sort().join('|')
 
 const reconciliarEstructurales = (datos) => {
@@ -139,9 +139,7 @@ const reconciliarEstructurales = (datos) => {
     if (proyectado != null && !candidatos.some(
       (concepto) => decimalComparable(concepto.valorDecimal) === decimalComparable(proyectado),
     )) {
-      if (candidatos.length !== 1) {
-        rechazar(candidatos[0], 'el pie tiene más de un concepto con la misma interpretación y ninguno coincide con el documento normalizado')
-      }
+      if (candidatos.length !== 1) continue
       totales = { ...totales, [campo]: candidatos[0].valorDecimal }
     }
     if (semantica !== 'IVA_TOTAL' || !Array.isArray(ivaExtraido) || ivaExtraido.length === 0) continue
@@ -150,9 +148,7 @@ const reconciliarEstructurales = (datos) => {
     if (multiconjunto(importes) === multiconjunto(evidencia)) continue
     if (candidatos.length === 1 && ivaExtraido.length === 1) {
       ivaExtraido = [{ ...ivaExtraido[0], importe: candidatos[0].valorDecimal }]
-      continue
     }
-    rechazar(candidatos[0], 'el IVA documental no puede alinearse inequívocamente con sus filas')
   }
   return {
     ...datos,
@@ -172,9 +168,7 @@ const reconciliarTributos = ({ tributos, conceptos }) => {
       .filter(({ tributo }) => etiquetaTributo(tributo) === etiqueta)
     if (mismaEtiqueta.length === 0) continue
     if (mismaEtiqueta.some(({ tributo }) => decimalComparable(tributo?.importe) === valor)) continue
-    if (mismaEtiqueta.length !== 1) {
-      rechazar(concepto, 'existe más de un tributo con la misma etiqueta y ninguno coincide con el valor confirmado')
-    }
+    if (mismaEtiqueta.length !== 1) continue
     const { indice } = mismaEtiqueta[0]
     resultado = resultado.map((tributo, actual) => (
       actual === indice ? { ...tributo, importe: concepto.valorDecimal } : tributo

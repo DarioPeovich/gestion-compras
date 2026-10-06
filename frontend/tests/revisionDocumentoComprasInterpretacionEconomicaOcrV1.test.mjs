@@ -33,20 +33,20 @@ test('columnasEconomicasRevision conserva semantica/clasificacionSemantica/funda
   }])
 })
 
-test('A. PRECIO_UNITARIO_LISTA + DIRECTA preselecciona la columna de Precio de Costo', () => {
+test('A. PRECIO_UNITARIO_LISTA + DIRECTA propone la columna pero no inventa su magnitud', () => {
   const columnas = [columna('PRECIO_UNITARIO_LISTA', 'DIRECTA', 'P.UNIT')]
   const resultado = preseleccionarConfiguracionPrecioDesdeOcr({
     configuracionPrecio: VACIA, reglaPersistida: undefined, columnas,
   })
-  assert.deepEqual(resultado.precio, { encabezado: 'P.UNIT', magnitudValor: 'UNITARIO_DOCUMENTAL' })
+  assert.deepEqual(resultado.precio, { encabezado: 'P.UNIT', magnitudValor: '' })
 })
 
-test('B. PRECIO_UNITARIO_FINAL + DIRECTA preselecciona la columna de Precio de Costo', () => {
+test('B. PRECIO_UNITARIO_FINAL + DIRECTA propone la columna pero no inventa su magnitud', () => {
   const columnas = [columna('PRECIO_UNITARIO_FINAL', 'DIRECTA', 'PRECIO NETO')]
   const resultado = preseleccionarConfiguracionPrecioDesdeOcr({
     configuracionPrecio: VACIA, reglaPersistida: undefined, columnas,
   })
-  assert.deepEqual(resultado.precio, { encabezado: 'PRECIO NETO', magnitudValor: 'UNITARIO_DOCUMENTAL' })
+  assert.deepEqual(resultado.precio, { encabezado: 'PRECIO NETO', magnitudValor: '' })
 })
 
 test('C. DESCUENTO_IMPORTE + DIRECTA preselecciona bonificación como importe', () => {

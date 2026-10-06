@@ -68,12 +68,34 @@ const validarLinea = ({ linea, columnas, columnasPorOrden }) => {
   }
 }
 
+const validarEvidenciaDetalle = (datos) => {
+  if (!Array.isArray(datos.estructuraColumnasDetalle)) return
+  // La ausencia completa identifica un documento histórico. No se inventan celdas para él.
+  const lineasConEvidencia = datos.lineas.filter((linea) => Array.isArray(
+    linea?.extraido?.valoresColumnasDetalleObservados,
+  ))
+  if (lineasConEvidencia.length === 0) return
+  if (lineasConEvidencia.length !== datos.lineas.length) invalido()
+  const columnas = new Set(datos.estructuraColumnasDetalle.map((columna) => columna.ordenColumna))
+  for (const linea of datos.lineas) {
+    const valores = linea.extraido.valoresColumnasDetalleObservados
+    if (!Array.isArray(valores)) continue
+    if (valores.length !== columnas.size) invalido()
+    const vistos = new Set()
+    for (const valor of valores) {
+      if (!columnas.has(valor.ordenColumna) || vistos.has(valor.ordenColumna)) invalido()
+      vistos.add(valor.ordenColumna)
+    }
+  }
+}
+
 const validarIntegridad = (datos) => {
   const columnasPorOrden = validarColumnas(datos.estructuraColumnasEconomicas)
   const columnas = new Map(
     datos.estructuraColumnasEconomicas.map((columna) => [columna.ordenColumna, columna]),
   )
   for (const linea of datos.lineas) validarLinea({ linea, columnas, columnasPorOrden })
+  validarEvidenciaDetalle(datos)
 }
 
 // Compatibilidad con documentos v2 persistidos antes de campos nuevos requeridos por el schema:
@@ -88,6 +110,17 @@ const conCamposCompatibles = (datos) => {
   if (copia.proveedorExtraido != null
     && !Object.hasOwn(copia.proveedorExtraido, 'cuitObservado')) {
     copia.proveedorExtraido = { ...copia.proveedorExtraido, cuitObservado: null }
+  }
+  if (Array.isArray(copia.lineas)) {
+    copia.lineas = copia.lineas.map((linea) => (
+      linea?.extraido != null
+      && !Object.hasOwn(linea.extraido, 'valoresColumnasDetalleObservados')
+        ? {
+            ...linea,
+            extraido: { ...linea.extraido, valoresColumnasDetalleObservados: [] },
+          }
+        : linea
+    ))
   }
   return copia
 }

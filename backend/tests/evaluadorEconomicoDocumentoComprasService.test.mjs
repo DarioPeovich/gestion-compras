@@ -583,6 +583,86 @@ test('distingue unitario documental, por artículo y total de línea con PACK', 
   assert.equal(totalLinea.resolucionEconomica.precioCosto.valorUnitarioSesPropuesto, '2252.090000')
 })
 
+test('PRESENTACION desacopla precio por unidad y precio por Presentación (Pack)', () => {
+  const crearCaso = (
+    valor, magnitudValor, packVenta = '1.000000', unidadesPorPresentacion = '10.000000',
+  ) => {
+    const linea = crearLinea({ cantidad: '1', valores: [[1, valor]] })
+    linea.resolucionCantidad.cantidadSesConfirmada = decimalDesde(
+      unidadesPorPresentacion,
+    ).dividedBy(packVenta).toFixed(6)
+    linea.resolucionPresentacion = {
+      estado: 'CONFIRMADA',
+      unidadesPorPresentacion,
+      packVenta,
+      origen: 'COLUMNA_DOCUMENTO',
+    }
+    return evaluarEconomiaDocumentoCompras({
+      linea,
+      estructuraColumnasEconomicas: [columna(1, 'PRECIO')],
+      reglasEconomicas: {
+        PRECIO_COSTO: reglaPrecioConMagnitudes({ encabezado: 'PRECIO', magnitudValor }),
+      },
+      maestroArticulo: { es_combustible: false, imp_interno_monto: '0' },
+      semanticaCantidad: 'PRESENTACION',
+    })
+  }
+
+  assert.equal(
+    crearCaso('2727.19', 'UNITARIO_SES')
+      .resolucionEconomica.precioCosto.valorUnitarioSesPropuesto,
+    '2727.190000',
+  )
+  assert.equal(
+    crearCaso('2727.19', 'UNITARIO_SES', '1.000000', '24.000000')
+      .resolucionEconomica.precioCosto.valorUnitarioSesPropuesto,
+    '2727.190000',
+  )
+  assert.equal(
+    crearCaso('27271.90', 'UNITARIO_PRESENTACION')
+      .resolucionEconomica.precioCosto.valorUnitarioSesPropuesto,
+    '2727.190000',
+  )
+  assert.equal(
+    crearCaso('500', 'UNITARIO_PRESENTACION', '2.000000')
+      .resolucionEconomica.precioCosto.valorUnitarioSesPropuesto,
+    '100.000000',
+  )
+})
+
+test('Maxiconsumo conserva los tres precios UNITARIO_SES al variar UxB', () => {
+  const casos = [
+    ['2727.19', '10.000000'],
+    ['454.46', '24.000000'],
+    ['1487.52', '10.000000'],
+  ]
+  for (const [precio, unidadesPorPresentacion] of casos) {
+    const linea = crearLinea({ cantidad: '1', valores: [[1, precio]] })
+    linea.resolucionCantidad.cantidadSesConfirmada = unidadesPorPresentacion
+    linea.resolucionPresentacion = {
+      estado: 'CONFIRMADA',
+      unidadesPorPresentacion,
+      packVenta: '1.000000',
+      origen: 'COLUMNA_DOCUMENTO',
+    }
+    const resultado = evaluarEconomiaDocumentoCompras({
+      linea,
+      estructuraColumnasEconomicas: [columna(1, 'PRECIO')],
+      reglasEconomicas: {
+        PRECIO_COSTO: reglaPrecioConMagnitudes({
+          encabezado: 'PRECIO', magnitudValor: 'UNITARIO_SES',
+        }),
+      },
+      maestroArticulo: { es_combustible: false, imp_interno_monto: '0' },
+      semanticaCantidad: 'PRESENTACION',
+    })
+    assert.equal(
+      resultado.resolucionEconomica.precioCosto.valorUnitarioSesPropuesto,
+      `${precio}0000`,
+    )
+  }
+})
+
 test('tributo UNITARIO_SES conserva directamente el valor por artículo', () => {
   const linea = crearLinea({ cantidad: '2', valores: [[1, '2252.09'], [2, '10.5']] })
   linea.resolucionCantidad.cantidadSesConfirmada = '48.000000'

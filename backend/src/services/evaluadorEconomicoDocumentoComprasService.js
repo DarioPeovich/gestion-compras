@@ -23,7 +23,12 @@ export const RESOLUCION_ECONOMICA_MOTIVOS = Object.freeze({
 const { PROPUESTA, AMBIGUA } = RESOLUCION_ECONOMICA_ESTADOS
 const M = RESOLUCION_ECONOMICA_MOTIVOS
 const OPERADORES = new Set(['+', '-', '*', '/'])
-const MAGNITUDES = new Set(['UNITARIO', 'UNITARIO_DOCUMENTAL', 'UNITARIO_SES', 'TOTAL_LINEA'])
+const MAGNITUDES_PRECIO = new Set([
+  'UNITARIO', 'UNITARIO_DOCUMENTAL', 'UNITARIO_SES', 'UNITARIO_PRESENTACION', 'TOTAL_LINEA',
+])
+const MAGNITUDES_TRIBUTO = new Set([
+  'UNITARIO', 'UNITARIO_DOCUMENTAL', 'UNITARIO_SES', 'TOTAL_LINEA',
+])
 
 const decimalPositivo = (valor) => {
   try {
@@ -136,7 +141,7 @@ const tokenColumnaValido = (token) => (
   && token.tipo === 'COLUMNA'
   && typeof token.encabezado === 'string'
   && token.encabezado.length > 0
-  && (token.magnitudValor === undefined || MAGNITUDES.has(token.magnitudValor))
+  && (token.magnitudValor === undefined || MAGNITUDES_PRECIO.has(token.magnitudValor))
 
 const tokenColumnaEscalarValido = (token) => clavesExactas(token, ['encabezado', 'tipo'])
   && token.tipo === 'COLUMNA_ESCALAR'
@@ -160,9 +165,15 @@ const tokenOperadorValido = (token) => clavesExactas(token, ['tipo', 'valor'])
   && OPERADORES.has(token.valor)
 
 const normalizarValorATotalLinea = ({
-  valor, magnitud, cantidadDocumentalEconomica, cantidadSes,
+  valor, magnitud, cantidadDocumentalEconomica, cantidadSes, resolucionPresentacion,
 }) => {
   if (magnitud === 'UNITARIO_SES') return valor.times(cantidadSes)
+  if (magnitud === 'UNITARIO_PRESENTACION') {
+    const unidades = decimalPositivo(resolucionPresentacion?.unidadesPorPresentacion)
+    const packVenta = decimalPositivo(resolucionPresentacion?.packVenta)
+    if (unidades === null || packVenta === null) return null
+    return valor.times(packVenta).dividedBy(unidades).times(cantidadSes)
+  }
   if (['UNITARIO', 'UNITARIO_DOCUMENTAL'].includes(magnitud)) {
     return valor.times(cantidadDocumentalEconomica)
   }
@@ -171,20 +182,21 @@ const normalizarValorATotalLinea = ({
 
 const evaluarOperando = ({
   token, estructuraColumnasEconomicas, linea, cantidadDocumentalEconomica, cantidadSes,
+  resolucionPresentacion,
 }) => {
   if (tokenColumnaValido(token)) {
     const columna = buscarValorColumna({
       encabezado: token.encabezado, estructuraColumnasEconomicas, linea,
     })
     if (columna.motivo) return columna
-    return {
-      valor: normalizarValorATotalLinea({
+    const valor = normalizarValorATotalLinea({
         valor: columna.valor,
         magnitud: token.magnitudValor ?? 'UNITARIO_DOCUMENTAL',
         cantidadDocumentalEconomica,
         cantidadSes,
-      }),
-    }
+        resolucionPresentacion,
+      })
+    return valor === null ? { motivo: M.PACK_COMPRA_NO_DISPONIBLE } : { valor }
   }
   if (tokenColumnaEscalarValido(token)) {
     return buscarValorColumna({
@@ -199,6 +211,7 @@ const evaluarOperando = ({
 
 const evaluarExpresionPrecio = ({
   regla, estructuraColumnasEconomicas, linea, cantidadDocumentalEconomica, cantidadSes,
+  resolucionPresentacion,
 }) => {
   if (!clavesExactas(regla, ['tipo', 'tokens', 'version'])
     || regla.version !== 1
@@ -219,6 +232,7 @@ const evaluarExpresionPrecio = ({
         linea,
         cantidadDocumentalEconomica,
         cantidadSes,
+        resolucionPresentacion,
       })
       if (operando.motivo) return operando
       secuencia.push(operando.valor)
@@ -252,10 +266,12 @@ const evaluarExpresionPrecio = ({
 
 const evaluarPrecioCosto = ({
   regla, estructuraColumnasEconomicas, linea, cantidadDocumentalEconomica, cantidadSes,
+  resolucionPresentacion,
 }) => {
   if (regla == null) return precioAmbiguo(M.REGLA_PRECIO_AUSENTE)
   const evaluacion = evaluarExpresionPrecio({
     regla, estructuraColumnasEconomicas, linea, cantidadDocumentalEconomica, cantidadSes,
+    resolucionPresentacion,
   })
   if (evaluacion.motivo) return precioAmbiguo(evaluacion.motivo)
   if (evaluacion.valor.isNegative()) return precioAmbiguo(M.RESULTADO_NEGATIVO)
@@ -280,7 +296,7 @@ const reglaTributoValida = (regla) => clavesExactas(
   && regla.tipo === 'COLUMNA'
   && typeof regla.encabezado === 'string'
   && regla.encabezado.length > 0
-  && MAGNITUDES.has(regla.magnitud)
+  && MAGNITUDES_TRIBUTO.has(regla.magnitud)
 
 const evaluarTributo = ({
   regla, campoMaestro, estructuraColumnasEconomicas, linea, maestroArticulo,
@@ -417,6 +433,7 @@ export const evaluarEconomiaDocumentoCompras = ({
     linea,
     cantidadDocumentalEconomica,
     cantidadSes,
+    resolucionPresentacion: linea.resolucionPresentacion,
   })
   const resolucionEconomica = { precioCosto }
 

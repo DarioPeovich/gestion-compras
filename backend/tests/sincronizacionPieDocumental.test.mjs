@@ -48,6 +48,30 @@ const datosLincoln = () => ({
   resolucionesPieFactura: resoluciones(),
 })
 
+// Maxiconsumo A 3152-614915: varias apariciones documentales de IVA, incluidas filas cero.
+// La evidencia no define una identidad 1:1 con ivaExtraido y Verificación no debe inventarla.
+const datosMaxiconsumo = () => ({
+  schemaVersion: 'compras_documento_v2',
+  totalesExtraidos: {
+    iva: '11141.37', total: '65787.10', exento: null,
+    netoGravado: '53054.14', netoNoGravado: '0.00', tributosTotalesExtraidos: [],
+  },
+  tributosGlobalesExtraidos: [],
+  ivaExtraido: [
+    { importe: '11141.37', alicuota: '21.00', baseImponible: '53054.14' },
+    { importe: '0.00', alicuota: '10.50', baseImponible: '0.00' },
+  ],
+  conceptosPieObservados: [
+    { orden: 1, semantica: 'NETO_GRAVADO', valorDecimal: '53054.14', valorObservado: '53054.14', etiquetaObservada: 'Gravado' },
+    { orden: 2, semantica: 'NETO_NO_GRAVADO', valorDecimal: '0.00', valorObservado: '0.00', etiquetaObservada: 'No Gravado' },
+    { orden: 3, semantica: 'IVA_TOTAL', valorDecimal: '11141.37', valorObservado: '11141.37', etiquetaObservada: 'I.V.A. Inscripto 21%' },
+    { orden: 4, semantica: 'IVA_TOTAL', valorDecimal: '0.00', valorObservado: '0.00', etiquetaObservada: 'I.V.A. Inscripto 10.5%' },
+    { orden: 5, semantica: 'IVA_TOTAL', valorDecimal: '0.00', valorObservado: '0.00', etiquetaObservada: 'I.V.A. No Inscr.' },
+    { orden: 6, semantica: 'TOTAL_COMPROBANTE', valorDecimal: '65787.10', valorObservado: '65787.10', etiquetaObservada: 'Total' },
+  ],
+  resolucionesPieFactura: [],
+})
+
 const concepto = (datos, orden) => datos.conceptosPieObservados.find((item) => item.orden === orden)
 
 test('corregir NETO_GRAVADO propaga el importe a totalesExtraidos.netoGravado', () => {
@@ -214,6 +238,40 @@ test('Lincoln: Confirmar datos del documento reconcilia 133801.88/4015.46 → 13
   assert.deepEqual(persistido.resolucionesPieFactura, resoluciones())
 })
 
+test('Maxiconsumo: múltiples filas IVA sin edición confirman sin elegir ni reescribir evidencia', async () => {
+  const datos = datosMaxiconsumo()
+  const original = structuredClone(datos)
+  const escrituras = []
+  const db = crearDb({ id: DOCUMENTO_ID, estado: 'PENDIENTE', datos_json: datos }, escrituras)
+
+  await crearVerificacionDocumentalService().confirmarVerificacion({
+    db, id: DOCUMENTO_ID, confirmada: true, correcciones: correccionesPie(datos, {}),
+  })
+
+  const persistido = escrituras[0].datos_json
+  assert.deepEqual(persistido.conceptosPieObservados, original.conceptosPieObservados)
+  assert.deepEqual(persistido.ivaExtraido, original.ivaExtraido)
+  assert.deepEqual(persistido.totalesExtraidos, original.totalesExtraidos)
+  assert.deepEqual(persistido.verificacionDocumental, { confirmada: true })
+})
+
+test('Maxiconsumo: editar un IVA ambiguo sigue rechazando sin persistir ni alterar evidencia', async () => {
+  const datos = datosMaxiconsumo()
+  const original = structuredClone(datos)
+  const escrituras = []
+  const db = crearDb({ id: DOCUMENTO_ID, estado: 'PENDIENTE', datos_json: datos }, escrituras)
+
+  await assert.rejects(
+    crearVerificacionDocumentalService().confirmarVerificacion({
+      db, id: DOCUMENTO_ID, confirmada: true,
+      correcciones: correccionesPie(datos, { 3: '11141.38' }),
+    }),
+    (error) => error.status === 422 && /más de un concepto con la misma interpretación/.test(error.message),
+  )
+  assert.equal(escrituras.length, 0)
+  assert.deepEqual(datos, original)
+})
+
 test('desconfirmar Verificación no reconcilia proyecciones', async () => {
   const datos = datosLincolnDivergente()
   const escrituras = []
@@ -245,19 +303,22 @@ test('reconciliar un pie ya alineado no cambia nada, aunque repita semánticas',
   assert.deepEqual(reconciliarProyeccionesPie(rojo), rojo)
 })
 
-test('una divergencia ambigua al confirmar devuelve 422 y no persiste', async () => {
+test('una divergencia histórica ambigua no bloquea confirmar ni elige una proyección', async () => {
   const datos = datosLincolnDivergente()
   datos.tributosGlobalesExtraidos.push(tributo('PER. 5329', null, '1.00'))
+  const original = structuredClone(datos)
   const escrituras = []
   const db = crearDb({ id: DOCUMENTO_ID, estado: 'PENDIENTE', datos_json: datos }, escrituras)
 
-  await assert.rejects(
-    crearVerificacionDocumentalService().confirmarVerificacion({ db, id: DOCUMENTO_ID, confirmada: true }),
-    (error) => error.status === 422 && /más de un tributo con la misma etiqueta/.test(error.message),
-  )
-  assert.equal(escrituras.length, 0)
+  await crearVerificacionDocumentalService().confirmarVerificacion({
+    db, id: DOCUMENTO_ID, confirmada: true,
+  })
+  assert.deepEqual(escrituras[0].datos_json.tributosGlobalesExtraidos, original.tributosGlobalesExtraidos)
+  assert.deepEqual(escrituras[0].datos_json.conceptosPieObservados, original.conceptosPieObservados)
 
   const dosNetos = datosLincolnDivergente()
   dosNetos.conceptosPieObservados.push({ orden: 7, semantica: 'NETO_GRAVADO', valorDecimal: '1.00', etiquetaObservada: 'OTRO' })
-  assert.throws(() => reconciliarProyeccionesPie(dosNetos), CorreccionPieNoProyectableError)
+  const reconciliado = reconciliarProyeccionesPie(dosNetos)
+  assert.equal(reconciliado.totalesExtraidos.netoGravado, '133801.88')
+  assert.deepEqual(reconciliado.conceptosPieObservados, dosNetos.conceptosPieObservados)
 })

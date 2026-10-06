@@ -28,13 +28,48 @@ export const esVersionDocumentoComprasSoportada = (jsonSchemaVersion) =>
   VALIDADORES.has(jsonSchemaVersion)
 
 const validarResolucionCantidadDocumento = (resolucion) => {
-  if (
-    resolucion == null
-    || typeof resolucion !== 'object'
-    || Array.isArray(resolucion)
-    || Object.keys(resolucion).length !== 1
-    || !['UNIDADES', 'PACK'].includes(resolucion.semanticaCantidad)
-  ) throw new DocumentoComprasValidationError()
+  if (resolucion == null || typeof resolucion !== 'object' || Array.isArray(resolucion)) {
+    throw new DocumentoComprasValidationError()
+  }
+  const claves = Object.keys(resolucion).sort().join(',')
+  const legacy = claves === 'semanticaCantidad'
+    && ['UNIDADES', 'PACK'].includes(resolucion.semanticaCantidad)
+  const version2 = claves === 'ordenColumnaUnidadesPorPresentacion,semanticaCantidad,version'
+    && resolucion.version === 2
+    && ['UNIDADES', 'PRESENTACION', 'OTRA'].includes(resolucion.semanticaCantidad)
+    && (resolucion.ordenColumnaUnidadesPorPresentacion === null
+      || (Number.isSafeInteger(resolucion.ordenColumnaUnidadesPorPresentacion)
+        && resolucion.ordenColumnaUnidadesPorPresentacion > 0))
+    && (resolucion.semanticaCantidad === 'PRESENTACION'
+      || resolucion.ordenColumnaUnidadesPorPresentacion === null)
+  if (!legacy && !version2) throw new DocumentoComprasValidationError()
+}
+
+const SEMANTICAS_COLUMNA_DETALLE_CONFIRMADAS = new Set([
+  'CODIGO', 'CANTIDAD', 'DESCRIPCION', 'UNIDAD', 'UNIDADES_POR_PRESENTACION',
+  'PRECIO_UNITARIO_LISTA', 'DESCUENTO_PORCENTAJE', 'DESCUENTO_IMPORTE',
+  'PRECIO_UNITARIO_FINAL', 'NETO_LINEA', 'IMPORTE_TOTAL_LINEA', 'IVA_ALICUOTA',
+  'IVA_IMPORTE', 'TRIBUTO_LINEA',
+])
+
+const validarInterpretacionColumnasDetalleConfirmada = (interpretacion) => {
+  if (interpretacion == null || typeof interpretacion !== 'object' || Array.isArray(interpretacion)
+    || Object.keys(interpretacion).sort().join(',') !== 'columnas,version'
+    || interpretacion.version !== 1 || !Array.isArray(interpretacion.columnas)) {
+    throw new DocumentoComprasValidationError()
+  }
+  const ordenes = new Set()
+  for (const columna of interpretacion.columnas) {
+    if (columna == null || typeof columna !== 'object' || Array.isArray(columna)
+      || Object.keys(columna).sort().join(',') !== 'ordenColumna,semantica'
+      || !Number.isSafeInteger(columna.ordenColumna) || columna.ordenColumna <= 0
+      || ordenes.has(columna.ordenColumna)
+      || (columna.semantica !== 'NO_APLICA'
+        && !SEMANTICAS_COLUMNA_DETALLE_CONFIRMADAS.has(columna.semantica))) {
+      throw new DocumentoComprasValidationError()
+    }
+    ordenes.add(columna.ordenColumna)
+  }
 }
 
 const CONCEPTOS_ESTRUCTURALES_PIE = new Set([
@@ -93,6 +128,7 @@ const validarResolucionesPieFactura = (resoluciones) => {
 
 const DESTINOS_ECONOMICOS = new Set(['PRECIO_COSTO', 'IMP_INTERNO', 'ICL', 'IDC'])
 const MAGNITUDES_DOCUMENTALES = new Set(['UNITARIO_DOCUMENTAL', 'UNITARIO_SES', 'TOTAL_LINEA'])
+const MAGNITUDES_PRECIO = new Set([...MAGNITUDES_DOCUMENTALES, 'UNITARIO_PRESENTACION'])
 const OPERADORES_ECONOMICOS = new Set(['+', '-', '*', '/'])
 const DECIMAL_ECONOMICO = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/
 
@@ -101,7 +137,7 @@ const operandoPrecioValido = (token) => (
     && token.tipo === 'COLUMNA'
     && typeof token.encabezado === 'string'
     && token.encabezado.trim().length > 0
-    && MAGNITUDES_DOCUMENTALES.has(token.magnitudValor)
+    && MAGNITUDES_PRECIO.has(token.magnitudValor)
 ) || (
   clavesExactas(token, ['encabezado', 'tipo'])
     && token.tipo === 'COLUMNA_ESCALAR'
@@ -321,6 +357,20 @@ export const actualizacionArticuloProveedorValida = (valor) => {
     && /[1-9]/.test(valor.packCompra)
 }
 
+const resolucionPresentacionValida = (valor) => valor != null
+  && typeof valor === 'object'
+  && !Array.isArray(valor)
+  && Object.keys(valor).sort().join(',')
+    === 'estado,origen,packVenta,unidadesPorPresentacion'
+  && valor.estado === 'CONFIRMADA'
+  && ['COLUMNA_DOCUMENTO', 'MAESTRO_PROVEEDOR_ARTICULO', 'OPERADOR'].includes(valor.origen)
+  && typeof valor.unidadesPorPresentacion === 'string'
+  && /^(?:0|[1-9]\d{0,7})\.\d{6}$/.test(valor.unidadesPorPresentacion)
+  && /[1-9]/.test(valor.unidadesPorPresentacion)
+  && typeof valor.packVenta === 'string'
+  && /^(?:0|[1-9]\d{0,7})\.\d{6}$/.test(valor.packVenta)
+  && /[1-9]/.test(valor.packVenta)
+
 const separarExtensionesOperacionales = (datos, jsonSchemaVersion) => {
   if (datos == null || typeof datos !== 'object' || Array.isArray(datos)) return datos
   const copiaDatos = { ...datos }
@@ -342,6 +392,15 @@ const separarExtensionesOperacionales = (datos, jsonSchemaVersion) => {
     validarInterpretacionEconomicaConfirmada(datos.interpretacionEconomicaConfirmada)
     delete copiaDatos.interpretacionEconomicaConfirmada
   }
+  if (Object.hasOwn(datos, 'interpretacionColumnasDetalleConfirmada')) {
+    if (jsonSchemaVersion !== COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION) {
+      throw new DocumentoComprasValidationError()
+    }
+    validarInterpretacionColumnasDetalleConfirmada(
+      datos.interpretacionColumnasDetalleConfirmada,
+    )
+    delete copiaDatos.interpretacionColumnasDetalleConfirmada
+  }
   if (Object.hasOwn(datos, 'verificacionDocumental')) {
     const vd = datos.verificacionDocumental
     if (vd == null || typeof vd !== 'object' || Array.isArray(vd)
@@ -354,7 +413,9 @@ const separarExtensionesOperacionales = (datos, jsonSchemaVersion) => {
     const tieneActualizacion = Object.hasOwn(linea, 'actualizacionArticuloProveedor')
     const tieneResolucionCantidad = Object.hasOwn(linea, 'resolucionCantidad')
     const tieneResolucionEconomica = Object.hasOwn(linea, 'resolucionEconomica')
-    if (!tieneActualizacion && !tieneResolucionCantidad && !tieneResolucionEconomica) return linea
+    const tieneResolucionPresentacion = Object.hasOwn(linea, 'resolucionPresentacion')
+    if (!tieneActualizacion && !tieneResolucionCantidad && !tieneResolucionEconomica
+      && !tieneResolucionPresentacion) return linea
     const copia = { ...linea }
     if (tieneActualizacion) {
       const actualizacion = linea.actualizacionArticuloProveedor
@@ -376,6 +437,14 @@ const separarExtensionesOperacionales = (datos, jsonSchemaVersion) => {
       ) throw new DocumentoComprasValidationError()
       validarResolucionEconomicaLinea(linea)
       delete copia.resolucionEconomica
+    }
+    if (tieneResolucionPresentacion) {
+      if (jsonSchemaVersion !== COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION
+        || linea.tipoLinea !== 'ARTICULO'
+        || !resolucionPresentacionValida(linea.resolucionPresentacion)) {
+        throw new DocumentoComprasValidationError()
+      }
+      delete copia.resolucionPresentacion
     }
     return copia
   })

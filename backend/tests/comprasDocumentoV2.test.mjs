@@ -101,6 +101,22 @@ const crearV2 = () => {
         valorDecimal: extraido.importeTotalLinea,
       },
     ]
+    extraido.valoresColumnasDetalleObservados = columnasDetalleBase().map((columna) => {
+      const economico = extraido.valoresEconomicosObservados.find(
+        (valor) => valor.ordenColumna === columna.ordenColumna,
+      )
+      if (economico) return { ...economico }
+      const valor = {
+        1: extraido.codigoProveedor,
+        2: extraido.cantidad,
+        3: extraido.descripcion,
+      }[columna.ordenColumna] ?? null
+      return {
+        ordenColumna: columna.ordenColumna,
+        valorObservado: valor,
+        valorDecimal: columna.ordenColumna === 2 ? valor : null,
+      }
+    })
   }
   return datos
 }
@@ -383,6 +399,35 @@ test('despacho versionado conserva v1 y separa contratos', async (t) => {
         datos,
         jsonSchemaVersion: COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION,
       }), { name: 'DocumentoComprasValidationError', code: 'INVALID_STRUCTURED_OUTPUT' })
+    }
+  })
+
+  await t.test('cantidad V2 y resolución de Presentación conviven sin reinterpretar legacy', () => {
+    const datos = crearV2()
+    datos.resolucionCantidadDocumento = {
+      version: 2,
+      semanticaCantidad: 'PRESENTACION',
+      ordenColumnaUnidadesPorPresentacion: 2,
+    }
+    datos.lineas[0].resolucionPresentacion = {
+      estado: 'CONFIRMADA',
+      unidadesPorPresentacion: '10.000000',
+      packVenta: '1.000000',
+      origen: 'COLUMNA_DOCUMENTO',
+    }
+    assert.equal(validarDocumentoV2Operacional(datos), datos)
+
+    for (const mutar of [
+      (actual) => { actual.resolucionCantidadDocumento.version = 1 },
+      (actual) => { actual.resolucionCantidadDocumento.semanticaCantidad = 'PACK' },
+      (actual) => { actual.lineas[0].resolucionPresentacion.origen = 'OCR' },
+      (actual) => { actual.lineas[0].resolucionPresentacion.unidadesPorPresentacion = '10' },
+    ]) {
+      const invalido = structuredClone(datos)
+      mutar(invalido)
+      assert.throws(() => validarDocumentoV2Operacional(invalido), {
+        name: 'DocumentoComprasValidationError', code: 'INVALID_STRUCTURED_OUTPUT',
+      })
     }
   })
 
@@ -929,6 +974,9 @@ test('estructuraColumnasDetalle', async (t) => {
   await t.test('conserva encabezado y semántica de CODIGO/CANTIDAD/DESCRIPCION, y admite UNIDAD', () => {
     const datos = crearV2()
     datos.estructuraColumnasDetalle.push({ ordenColumna: 8, encabezadoObservado: 'UN.', semantica: 'UNIDAD' })
+    for (const linea of datos.lineas) linea.extraido.valoresColumnasDetalleObservados.push({
+      ordenColumna: 8, valorObservado: linea.extraido.unidad, valorDecimal: null,
+    })
     const validado = validarComprasDocumentoV2(datos)
     assert.equal(validado.estructuraColumnasDetalle[0].encabezadoObservado, 'CÓDIGO')
     assert.equal(validado.estructuraColumnasDetalle[0].semantica, 'CODIGO')
@@ -942,6 +990,9 @@ test('estructuraColumnasDetalle', async (t) => {
   await t.test('admite semántica null para una columna no identificada con seguridad', () => {
     const datos = crearV2()
     datos.estructuraColumnasDetalle.push({ ordenColumna: 8, encabezadoObservado: 'OBS.', semantica: null })
+    for (const linea of datos.lineas) linea.extraido.valoresColumnasDetalleObservados.push({
+      ordenColumna: 8, valorObservado: null, valorDecimal: null,
+    })
     assert.equal(validarComprasDocumentoV2(datos), datos)
   })
 
@@ -967,11 +1018,18 @@ test('estructuraColumnasDetalle', async (t) => {
   await t.test('un documento v2 histórico sin estructuraColumnasDetalle sigue siendo válido', () => {
     const datos = crearV2()
     delete datos.estructuraColumnasDetalle
+    for (const linea of datos.lineas) delete linea.extraido.valoresColumnasDetalleObservados
     // El schema crudo (el mismo que usa Structured Outputs) sí la exige: la compatibilidad no
     // viene de aflojar el contrato, sino del validador que la documentación describe abajo.
     assert.equal(validarSchema(datos), false)
     assert.equal(validarComprasDocumentoV2(datos), datos)
     assert.equal('estructuraColumnasDetalle' in datos, false)
+  })
+
+  await t.test('rechaza evidencia completa presente sólo en algunas líneas', () => {
+    const datos = crearV2()
+    delete datos.lineas[0].extraido.valoresColumnasDetalleObservados
+    assert.throws(() => validarComprasDocumentoV2(datos))
   })
 })
 

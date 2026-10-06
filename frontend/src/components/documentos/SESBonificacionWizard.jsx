@@ -63,7 +63,10 @@ const precioPropuesto = (propuesta) => (
 
 const formulaVisible = (configuracion) => {
   if (configuracion.tipoDescuento === TIPOS_DESCUENTO_PRECIO.NO) {
-    if (configuracion.precio.magnitudValor === 'UNITARIO_SES') return 'Precio por artículo SES'
+    if (configuracion.precio.magnitudValor === 'UNITARIO_SES') return 'Precio por unidad SES'
+    if (configuracion.precio.magnitudValor === 'UNITARIO_PRESENTACION') {
+      return 'Precio por Presentación (Pack) convertido a Precio Unitario SES'
+    }
     if (configuracion.precio.magnitudValor === 'TOTAL_LINEA') {
       return 'Precio total de la línea ÷ unidades SES'
     }
@@ -101,6 +104,7 @@ export default function SESBonificacionWizard({
   }))
   const [evaluando, setEvaluando] = useState(false)
   const [evaluacionRealizada, setEvaluacionRealizada] = useState(false)
+  const [tipoDescuentoConfirmadoPorOperador, setTipoDescuentoConfirmadoPorOperador] = useState(false)
   const [error, setError] = useState('')
   const [tiposArticuloResueltos, setTiposArticuloResueltos] = useState(() => new Set())
   const [requiereRecalculoTipo, setRequiereRecalculoTipo] = useState(false)
@@ -157,14 +161,17 @@ export default function SESBonificacionWizard({
     precio: { ...configuracion.precio, [campo]: valor },
   })
 
-  const elegirTipoDescuento = (tipoDescuento) => actualizarConfiguracion({
-    ...configuracion,
-    reconocida: true,
-    tipoDescuento,
-    ...(tipoDescuento === TIPOS_DESCUENTO_PRECIO.NO
-      ? { descuento: { encabezado: '', magnitudValor: '' } }
-      : {}),
-  })
+  const elegirTipoDescuento = (tipoDescuento) => {
+    setTipoDescuentoConfirmadoPorOperador(true)
+    actualizarConfiguracion({
+      ...configuracion,
+      reconocida: true,
+      tipoDescuento,
+      ...(tipoDescuento === TIPOS_DESCUENTO_PRECIO.NO
+        ? { descuento: { encabezado: '', magnitudValor: '' } }
+        : {}),
+    })
+  }
 
   const cambiarDescuento = (campo, valor) => actualizarConfiguracion({
     ...configuracion,
@@ -215,6 +222,9 @@ export default function SESBonificacionWizard({
       || (configuracion.tipoDescuento === TIPOS_DESCUENTO_PRECIO.IMPORTE
         && configuracion.descuento.encabezado !== ''
         && configuracion.descuento.magnitudValor !== ''))
+  const sinDescuentoDerivado = !hayBonificacionDocumental
+    && configuracion.tipoDescuento === TIPOS_DESCUENTO_PRECIO.NO
+    && !tipoDescuentoConfirmadoPorOperador
 
   return (
     <SESSection
@@ -252,9 +262,12 @@ export default function SESBonificacionWizard({
               onChange={(event) => cambiarPrecio('magnitudValor', event.target.value)}
             >
               <option value="">Seleccioná una magnitud…</option>
-              <option value="UNITARIO_DOCUMENTAL">Por unidad facturada</option>
-              <option value="UNITARIO_SES">Por cada unidad SES contenida en la presentación</option>
-              <option value="TOTAL_LINEA">Por el total de la línea</option>
+              <option value="UNITARIO_SES">Precio por unidad</option>
+              <option value="UNITARIO_PRESENTACION">Precio por Presentación (Pack)</option>
+              <option value="TOTAL_LINEA">Precio por el total de la línea</option>
+              {configuracion.precio.magnitudValor === 'UNITARIO_DOCUMENTAL' && (
+                <option value="UNITARIO_DOCUMENTAL">Por unidad facturada (regla histórica)</option>
+              )}
             </SESSelect>
           </SESField>
         </div>
@@ -265,7 +278,8 @@ export default function SESBonificacionWizard({
           </p>
           <div className="mt-3 flex flex-wrap gap-3">
             <SESButton
-              variant={configuracion.tipoDescuento === TIPOS_DESCUENTO_PRECIO.NO ? 'primary' : 'secondary'}
+              variant={configuracion.tipoDescuento === TIPOS_DESCUENTO_PRECIO.NO && !sinDescuentoDerivado
+                ? 'primary' : 'secondary'}
               disabled={evaluando || cargandoDatosMaestro}
               onClick={() => elegirTipoDescuento(TIPOS_DESCUENTO_PRECIO.NO)}
             >
@@ -290,6 +304,13 @@ export default function SESBonificacionWizard({
               </>
             )}
           </div>
+          {sinDescuentoDerivado && (
+            <p className="mt-2 text-sm text-sky-800">
+              No se detectó una columna de descuento en este comprobante. SES propone calcular
+              sin descuento; esta derivación no se presenta como una decisión del operador ni se
+              aprende como regla general del proveedor.
+            </p>
+          )}
         </div>
 
         {[TIPOS_DESCUENTO_PRECIO.IMPORTE, TIPOS_DESCUENTO_PRECIO.PORCENTAJE]

@@ -47,6 +47,28 @@ export const decimalAString6 = (valor) => (
   decimalDesde(valor).toDecimalPlaces(ESCALA_ECONOMICA, Decimal.ROUND_HALF_UP).toFixed(ESCALA_ECONOMICA)
 )
 
+// Espejo del normalizador documental del frontend. Conserva el texto OCR cuando no puede
+// interpretarlo de forma completa, en lugar de extraer o fabricar un importe parcial.
+export const normalizarDecimalDocumental = (valor) => {
+  if (valor == null || String(valor).trim() === '') return null
+  const texto = String(valor).trim().replace(/\s+/g, '')
+  const ultimoPunto = texto.lastIndexOf('.')
+  const ultimaComa = texto.lastIndexOf(',')
+  let normalizado = texto
+  if (ultimoPunto >= 0 && ultimaComa >= 0) {
+    const separadorDecimal = ultimoPunto > ultimaComa ? '.' : ','
+    const separadorMiles = separadorDecimal === '.' ? ',' : '.'
+    normalizado = texto.split(separadorMiles).join('').replace(separadorDecimal, '.')
+  } else if (ultimaComa >= 0) {
+    normalizado = texto.replace(',', '.')
+  }
+  if (!/^-?\d+(?:\.\d+)?$/.test(normalizado)) return null
+  const [enteroConSigno, fraccion] = normalizado.split('.')
+  const negativo = enteroConSigno.startsWith('-')
+  const entero = enteroConSigno.replace('-', '').replace(/^0+(?=\d)/, '') || '0'
+  return `${negativo ? '-' : ''}${entero}${fraccion == null ? '' : `.${fraccion}`}`
+}
+
 export const sumarDecimal = (...valores) => decimalAString6(
   valores.reduce(
     (total, valor, indice) => total.plus(decimalDesde(valor, `sumando[${indice}]`)),

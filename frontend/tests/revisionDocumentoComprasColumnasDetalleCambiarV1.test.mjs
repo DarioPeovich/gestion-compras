@@ -4,6 +4,7 @@ import test from 'node:test'
 
 import {
   columnasDetallePuedenAvanzar,
+  OPCIONES_SEMANTICA_COLUMNA_DETALLE,
   preguntasColumnasDetalle,
   reinterpretarColumnaDetalle,
 } from '../src/components/documentos/revisionDocumentoComprasState.js'
@@ -38,7 +39,7 @@ const datosRojo = () => ({
   })),
 })
 
-test('las columnas claras quedan resueltas sin pedir aceptaciones repetitivas', () => {
+test('las columnas claras quedan como propuestas no confirmadas y no bloquean', () => {
   const preguntas = preguntasColumnasDetalle({
     estructuraColumnasDetalle: [
       { ordenColumna: 1, encabezadoObservado: 'Detalle', semantica: 'DESCRIPCION' },
@@ -46,12 +47,22 @@ test('las columnas claras quedan resueltas sin pedir aceptaciones repetitivas', 
     ],
     lineas: [],
   })
-  assert.equal(preguntas.every((pregunta) => pregunta.resuelta), true)
+  assert.equal(preguntas.every((pregunta) => pregunta.resuelta === false), true)
+  assert.equal(preguntas.every((pregunta) => pregunta.requiereDecision === false), true)
+  assert.equal(columnasDetallePuedenAvanzar({
+    estructuraColumnasDetalle: [
+      { ordenColumna: 1, encabezadoObservado: 'Detalle', semantica: 'DESCRIPCION' },
+      { ordenColumna: 2, encabezadoObservado: 'Cantidad', semantica: 'CANTIDAD' },
+    ],
+    lineas: [],
+  }), true)
 })
 
 test('el patrón Rojo queda como una única ambigüedad con sugerencia de IVA', () => {
   const preguntas = preguntasColumnasDetalle(datosRojo())
-  const pendientes = preguntas.filter((pregunta) => !pregunta.resuelta)
+  const pendientes = preguntas.filter(
+    (pregunta) => pregunta.requiereDecision && !pregunta.resuelta,
+  )
   assert.equal(pendientes.length, 1)
   assert.equal(pendientes[0].encabezado, 'Valor sin título')
   assert.equal(pendientes[0].sugerencia, 'IVA_ALICUOTA')
@@ -92,15 +103,29 @@ test('una columna realmente sin título se conserva y se muestra al operador', (
   assert.equal(pregunta.resuelta, false)
 })
 
+test('el selector ofrece Unidades por Presentación con la semántica existente', () => {
+  assert.deepEqual(
+    OPCIONES_SEMANTICA_COLUMNA_DETALLE.find(
+      (opcion) => opcion.semantica === 'UNIDADES_POR_PRESENTACION',
+    ),
+    {
+      semantica: 'UNIDADES_POR_PRESENTACION',
+      etiqueta: 'Unidades por Presentación (Pack)',
+    },
+  )
+})
+
 test('la pantalla presenta una pregunta simple y el resto en forma compacta', async () => {
   const componente = await readFile(new URL(
     '../src/components/documentos/SESColumnasDetalleRevision.jsx', import.meta.url,
   ), 'utf8')
-  assert.match(componente, /Revisá solamente lo que necesita tu decisión/)
+  assert.match(componente, /Confirmá solamente lo que necesita una decisión económica/)
   assert.match(componente, /Esta columna necesita revisión/)
   assert.match(componente, /Es IVA \{pregunta\.valoresObservados\[0\]\} %/)
-  assert.match(componente, /Otra interpretación/)
-  assert.match(componente, /Columnas resueltas/)
+  assert.match(componente, /Ver opciones/)
+  assert.doesNotMatch(componente, /Otra interpretación/)
+  assert.match(componente, /Propuestas OCR — no confirmadas/)
+  assert.match(componente, /Columnas confirmadas/)
   assert.match(componente, /Valores encontrados/)
   assert.doesNotMatch(componente, />Aceptar</)
 })

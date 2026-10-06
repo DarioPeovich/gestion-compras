@@ -71,7 +71,9 @@ export default function SESInterpretacionPieFactura({
           const esTotalFinal = concepto.claveConcepto === CLAVE_TOTAL_COMPROBANTE
           const totalConfirmado = resolucion?.tipoResolucion === 'ESTRUCTURAL'
             && resolucion.conceptoEstructural === 'TOTAL_COMPROBANTE'
-          const pendiente = esTotalFinal && importeMaterial(concepto.importe) && !totalConfirmado
+          const importePendiente = concepto.importe == null
+          const pendiente = esTotalFinal
+            && (importePendiente || (importeMaterial(concepto.importe) && !totalConfirmado))
           const sinResolver = !esTotalFinal && importeMaterial(concepto.importe) && resolucion == null
           const tributoIncompleto = resolucion?.tipoResolucion === 'TRIBUTO_SES'
             && !resolucionCompleta(resolucion)
@@ -99,11 +101,22 @@ export default function SESInterpretacionPieFactura({
                   Propuesta documental: {ETIQUETAS_ESTRUCTURALES[concepto.semanticaOcr]}
                 </p>
               )}
+              {importePendiente && (
+                <p className="mt-2 text-xs text-amber-700">
+                  {concepto.valorObservado
+                    ? `Importe observado: ${concepto.valorObservado}. ` : ''}
+                  Corregí el importe desde “Revisar datos del documento” para continuar.
+                </p>
+              )}
 
               <div className="mt-4 grid gap-3">
                 <SESField
                   label="¿Qué representa este valor?"
-                  error={pendiente ? 'Falta indicar qué representa.' : ''}
+                  error={pendiente
+                    ? (importePendiente
+                        ? 'Falta confirmar el importe final.'
+                        : 'Falta indicar qué representa.')
+                    : ''}
                 >
                   <SESSelect
                     value={valorSelectorPrincipal(resolucion)}

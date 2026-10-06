@@ -351,37 +351,43 @@ Review interpreta el documento y formula decisiones de negocio; `NuevoComprobant
 Review OCR migró de una única pantalla a un Wizard de pasos, cada uno respondiendo una única pregunta funcional, precedido por la Verificación Documental.
 
 - **Paso 1 — Encabezado:** implementado y probado manualmente.
-- **Paso 2 — Interpretación de columnas del detalle:** implementado y probado manualmente. Incorpora el contrato `estructuraColumnasDetalle`. Para una columna `TRIBUTO_LINEA`, completa en el mismo paso el destino `IMP_INTERNO`/`ICL`/`IDC` y la magnitud documental `UNITARIO_DOCUMENTAL`/`UNITARIO_SES`/`TOTAL_LINEA`, reutilizando las reglas económicas V1.
+- **Paso 2 — Interpretación de columnas del detalle:** implementado y probado manualmente. Incorpora `estructuraColumnasDetalle` y preserva todas las celdas en `valoresColumnasDetalleObservados`. Las inferencias claras se muestran como propuestas OCR no confirmadas y no bloqueantes; UxB, tributos y ambigüedades requieren decisión explícita. Para `TRIBUTO_LINEA`, completa destino y magnitud reutilizando las reglas V1.
 - **Paso 3.1 — Correspondencia de artículos:** implementado dentro del Wizard, reutilizando matching y selección de artículos SES.
-- **Paso 3.2 — Pack Compra:** implementado dentro del Wizard.
-- **Paso 3.3/3.4 — Cantidades:** implementa la evaluación normal y el tratamiento de cantidades no convencionales cuando corresponde.
-- **Paso 3.5 — Precio de costo:** implementado como interpretación económica obligatoria, exista o no bonificación. La bonificación es un componente opcional de la fórmula; sin descuento se construye una regla `PRECIO_COSTO` de un solo token.
+- **Paso 3.2 — Cantidad y Presentación (Pack):** para contratos nuevos separa `UNIDADES`, `PRESENTACION` y `OTRA`; UxB documental, maestro y operador conservan procedencia por línea. Los contratos históricos `UNIDADES`/`PACK` continúan por el camino legacy.
+- **Paso 3.3/3.4 — Cantidades:** mantiene `Cantidad SES = Cantidad impresa × unidades por Presentación / PackVenta` y el tratamiento de cantidades no convencionales.
+- **Paso 3.5 — Precio de costo:** obligatorio exista o no bonificación. Precio por unidad usa `UNITARIO_SES`; Precio por Presentación usa `UNITARIO_PRESENTACION`; `UNITARIO_DOCUMENTAL`, `TOTAL_LINEA` y expresiones históricas conservan significado.
 - **Paso 4 — Totales del comprobante:** implementado.
 - **Paso 5 — Sábana / Resumen de la interpretación:** implementado.
 
-Estado: **CERRADO E2E HASTA NUEVOCOMPROBANTE**. El recorrido `OCR → Verificación Documental → Wizard V2 → Sábana → NuevoComprobante` fue validado manualmente, sin registrar los comprobantes de estas pruebas, con Lincoln, Nanni y Trafigura.
+Estado: **CERRADO E2E HASTA NUEVOCOMPROBANTE**. El recorrido `OCR → Verificación Documental → Wizard V2 → Sábana → NuevoComprobante` fue validado manualmente, sin registrar los comprobantes de estas pruebas, con Lincoln, Nanni, Trafigura y Maxiconsumo.
 
 - **Lincoln Refrescos** `0004-00254179` (documento `00af8a84-31b5-439f-83b2-7e919693ab37`): en Verificación se corrigieron SUBTOTAL `133801.88 → 133881.88` y PER. 5329 `4015.46 → 4016.46`; `NuevoComprobante` mostró neto gravado `133881.88`, IVA `28115.20`, Impuesto Interno `9555.09`, percepción `4016.46`, Total y Total impreso `175568.63` y diferencia `0`. Los dos artículos con importe `$0` corresponden a bonificación del 100%.
 - **Nanni** (documento `0f87891f-44d6-4dd3-b207-7eb9d5142463`): validó el tributo documental por línea, la prioridad de la regla confirmada sobre el maestro SES y la precarga de una única base IVA material, sin duplicar el neto gravado.
 - **Trafigura** (documento `d3f7b984-ae4b-4160-9461-7ac742fad679`): validó `PRECIO/UNI` como Precio unitario, Precio de costo sin bonificación, ICL/IDC documentales por línea y globales, la composición vigente de Impuesto Interno de combustible, percepción IIBB, resúmenes como `INFORMACION_ADICIONAL`, Total Final Documental y una diferencia final de `0,01` aceptable por redondeo. La prueba se detuvo en `NuevoComprobante`.
+- **Maxiconsumo** `3152-614915` (documento `2f9fb4f3-bce6-495a-8e3b-cdc73b8520e7`): validó UxB documental `10/24/10`, Cantidad SES `10/24/10`, Precio Unitario SES `2727.19/454.46/1487.52`, RG3337 como percepción de IVA, Total Final Documental `65787.10` y reconstrucción `65787.13`. La diferencia `-0.03` quedó como control asistivo y la navegación llegó a `NuevoComprobante`.
 
 La implementación es general: no contiene condiciones por proveedor, CUIT, UUID, etiqueta particular ni formato de estos documentos.
+
+El refactor Cantidad/Presentación/Precio está implementado, cubierto por pruebas automatizadas y cerrado manualmente con Maxiconsumo hasta `NuevoComprobante`.
 
 Reglas vigentes validadas en este cierre:
 
 - La Verificación Documental es la verdad documental confirmada por el operador. **Revisar datos del documento** permite volver a ella desde cualquier paso del Wizard y desde la Sábana.
 - Las correcciones de importes del pie y la confirmación de Verificación sincronizan o reconcilian las proyecciones normalizadas (`totalesExtraidos`, `ivaExtraido`, tributos) cuando la correspondencia es inequívoca; ante ambigüedad la operación se rechaza explícitamente, sin persistencia parcial.
 - Si el documento informa IVA total sin alícuota, la alícuota se completa desde los artículos SES sólo cuando existe una única alícuota gravada inequívoca; el importe documental de IVA no se sustituye.
-- Precio de costo reutiliza la columna de precio decidida en el Paso 2. `PRECIO_UNITARIO_LISTA` tiene prioridad funcional sobre `PRECIO_UNITARIO_FINAL`; varias candidatas equivalentes no se eligen automáticamente.
+- Cantidad impresa y Precio impreso se interpretan de forma independiente. UxB documental resuelve sólo la factura actual y no actualiza automáticamente PackCompra maestro; si falta, el maestro es propuesta revisable y el operador puede reemplazarla para esa factura.
+- Precio de costo reutiliza la columna propuesta/decidida en el Paso 2. `PRECIO_UNITARIO_LISTA` tiene prioridad funcional sobre `PRECIO_UNITARIO_FINAL`; varias candidatas equivalentes no se eligen automáticamente y la magnitud nunca se preconfirma como `UNITARIO_DOCUMENTAL`.
+- Cuando no existe columna de descuento, SES puede proponer operativamente una fórmula sin bonificación. Esa derivación no se muestra como decisión explícita del operador, no afirma que el proveedor nunca aplique descuentos y no se aprende como regla general.
 - Las reglas documentales de tributos por línea se evalúan de forma independiente del precio y prevalecen sobre el valor del maestro SES. El maestro continúa como fallback cuando no existe una regla documental para ese destino.
 - Una aparición con identidad estructural explícita pertenece al concepto canónico correspondiente y no crea una segunda obligación económica. La evidencia observada permanece en el documento; no se deduplica por igualdad de etiqueta o importe, y tributos, percepciones o resúmenes sin identidad inequívoca continúan separados.
 - En Totales, todo hecho económico material independiente debe quedar clasificado; los importes cero no bloquean. `INFORMACION_ADICIONAL` representa evidencia conocida que no se registra ni bloquea.
-- El gating del Wizard, la Sábana y backend exige Precio de costo vigente, propuestas económicas completas por artículo, conceptos materiales del pie resueltos y Total Final Documental canónico. La Sábana no puede confirmarse con Precio de costo `Sin definir`.
+- El gating del Wizard, la Sábana y backend exige Precio de costo vigente, propuestas económicas completas por artículo, conceptos materiales del pie resueltos y Total Final Documental canónico. Al confirmar, las propuestas completas e inequívocas se materializan como resoluciones conservando su procedencia automática; las ambiguas continúan bloqueando. La Sábana no puede confirmarse con Precio de costo `Sin definir`.
+- En cada paso, **Siguiente** permite intentar el avance y explica el primer pendiente de los gates existentes; no convierte propuestas OCR opcionales en obligaciones.
 - La conciliación económica es control y advertencia: `DIFERENCIA_DOCUMENTAL` no bloquea por sí sola la salida hacia `NuevoComprobante`; el control definitivo de diferencia queda en ingreso/registración. Un clic en la Sábana produce una sola confirmación lógica, sin reintentos automáticos.
 - **Cambiar** el tipo de documento reabre la selección actual como pendiente y permite reconfirmarla.
 - No hay borrador persistente del Wizard: al abandonar se acepta recomenzar. F5, cerrar la pestaña o el navegador advierten cuando hay cambios sin confirmar.
 
-Limitaciones y pendientes conocidos: persistencia de borrador del Wizard; protección de la navegación interna (menú lateral, botón Atrás); cambio manual real del tipo documental (Factura/NC/ND/Remito, letras A/B/C); casos ambiguos de sincronización del pie (semánticas repetidas, etiquetas que difieren entre pie y tributos); matching más flexible de etiquetas del pie; distinguir visualmente una inferencia OCR nueva de una decisión humana confirmada y definir su confirmación/aprendizaje inicial; permitir intentar **Siguiente** y explicar exactamente qué dato falta en lugar de limitarse a deshabilitar la acción; evaluar una mini guía contextual después de acumular más E2E reales; revisar el nombre y el alcance de **Otra interpretación**.
+Limitaciones y pendientes conocidos: persistencia de borrador del Wizard; protección de la navegación interna (menú lateral, botón Atrás); cambio manual real del tipo documental; casos ambiguos de sincronización y matching del pie; aprendizaje reutilizable por familia/formato; mini guía contextual; revisar **Otra interpretación**; separar conceptualmente en nombres/contratos futuros `puedePrecargarNuevoComprobante` de `listoParaRegistrarComprobante`; y transporte efectivo de una actualización explícita de PackCompra hacia WinDev. Esta última deuda no afecta el uso documental de UxB en la factura actual.
 
 El detalle funcional completo está en [Especificación funcional de Compras](../01-Backend/04-Compras-Especificacion-Funcional.md).
 

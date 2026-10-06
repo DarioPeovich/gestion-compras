@@ -33,7 +33,14 @@ export const COMPRAS_DOCUMENTO_V2_ENUMS = Object.freeze({
   // Concepto de columna para estructuraColumnasDetalle (TODAS las columnas del detalle, no sólo
   // las económicas): reutiliza exactamente las semánticas económicas existentes y agrega las
   // no económicas mínimas pedidas. No introduce una taxonomía nueva ni reemplaza la existente.
-  semanticasColumnaDetalle: ['CODIGO', 'CANTIDAD', 'DESCRIPCION', 'UNIDAD', ...SEMANTICAS_ECONOMICAS],
+  semanticasColumnaDetalle: [
+    'CODIGO',
+    'CANTIDAD',
+    'DESCRIPCION',
+    'UNIDAD',
+    'UNIDADES_POR_PRESENTACION',
+    ...SEMANTICAS_ECONOMICAS,
+  ],
 })
 
 const nullableString = { type: ['string', 'null'] }
@@ -124,16 +131,34 @@ comprasDocumentoV2Schema.$defs.valorEconomicoObservado = {
   },
 }
 
+// Evidencia de todas las celdas del detalle. Se conserva en paralelo a
+// valoresEconomicosObservados para no cambiar el contrato de los evaluadores históricos.
+comprasDocumentoV2Schema.$defs.valorColumnaDetalleObservado = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['ordenColumna', 'valorObservado', 'valorDecimal'],
+  properties: {
+    ordenColumna: { type: 'integer', minimum: 1 },
+    valorObservado: nullableString,
+    valorDecimal: nullableDecimal,
+  },
+}
+
 comprasDocumentoV2Schema.$defs.lineaExtraida.required.splice(
   comprasDocumentoV2Schema.$defs.lineaExtraida.required.indexOf('ivaAlicuota'),
   0,
   'importeTotalLinea',
 )
 comprasDocumentoV2Schema.$defs.lineaExtraida.required.push('valoresEconomicosObservados')
+comprasDocumentoV2Schema.$defs.lineaExtraida.required.push('valoresColumnasDetalleObservados')
 comprasDocumentoV2Schema.$defs.lineaExtraida.properties.importeTotalLinea = nullableDecimal
 comprasDocumentoV2Schema.$defs.lineaExtraida.properties.valoresEconomicosObservados = {
   type: 'array',
   items: { $ref: '#/$defs/valorEconomicoObservado' },
+}
+comprasDocumentoV2Schema.$defs.lineaExtraida.properties.valoresColumnasDetalleObservados = {
+  type: 'array',
+  items: { $ref: '#/$defs/valorColumnaDetalleObservado' },
 }
 
 comprasDocumentoV2Schema.$defs.advertencia.properties.codigo.enum.push(

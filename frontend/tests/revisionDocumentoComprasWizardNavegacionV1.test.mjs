@@ -19,6 +19,8 @@ import {
   encabezadoRevisionPuedeAvanzar,
   etiquetaSemanticaColumnaDetalle,
   lineasCantidadNoConvencional,
+  mensajePendientePasoWizard,
+  normalizarDecimalDocumental,
   PASOS_WIZARD_REVISION,
   pasosWizardRevision,
   pasoWizardInicial,
@@ -127,7 +129,7 @@ test('5. estructura vacía o histórica no rompe y permite continuar hacia Paso 
   const pagina = await leerPagina()
   assert.match(
     pagina,
-    /pasoWizardActual === 'COLUMNAS_DETALLE' && !columnasDetallePuedenAvanzarValor/,
+    /pasoWizardActual !== 'COLUMNAS_DETALLE' \|\| columnasDetallePuedenAvanzarValor/,
   )
 })
 
@@ -271,10 +273,16 @@ test('6k. La sábana no permite confirmar cantidades o precios incompletos', () 
     datosDraft: {
       estructuraColumnasEconomicas: [],
       lineas: [{ numeroLinea: 1, tipoLinea: 'ARTICULO', extraido: {} }],
-      totalesExtraidos: {},
+      totalesExtraidos: { total: '100.000000' },
       ivaExtraido: [],
       tributosGlobalesExtraidos: [],
-      resolucionesPieFactura: [],
+      resolucionesPieFactura: [{
+        claveConcepto: 'ESTRUCTURAL:TOTAL_COMPROBANTE',
+        tipoResolucion: 'ESTRUCTURAL',
+        conceptoEstructural: 'TOTAL_COMPROBANTE',
+        tributoSesId: null,
+        tributosRolesID: null,
+      }],
     },
     lineas: {
       1: {
@@ -288,6 +296,7 @@ test('6k. La sábana no permite confirmar cantidades o precios incompletos', () 
         resolucionCantidad: null,
       },
     },
+    resolucionCantidadDocumento: { semanticaCantidad: 'PACK' },
     propuestasEconomicas: [],
   }
   assert.equal(resumenInterpretacionPuedeConfirmarse(estado), false)
@@ -397,6 +406,66 @@ test('6h. Paso 4 precarga como resueltos los totales estructurales claros', () =
   assert.equal(resuelto.resolucionesPieFactura.length, 2)
   assert.equal(totalesComprobantePuedenAvanzar(resuelto), true)
   assert.deepEqual(datos.resolucionesPieFactura, [])
+})
+
+test('6h. Total observado seguro sigue visible y habilita el mismo contrato front/back', () => {
+  const datos = {
+    conceptosPieObservados: [{
+      orden: 8,
+      semantica: 'TOTAL_COMPROBANTE',
+      valorObservado: '65787.1',
+      valorDecimal: null,
+      etiquetaObservada: 'Total',
+    }],
+    totalesExtraidos: { total: null },
+    ivaExtraido: [],
+    tributosGlobalesExtraidos: [],
+    resolucionesPieFactura: [],
+  }
+
+  assert.equal(normalizarDecimalDocumental('65787.1'), '65787.1')
+  const concepto = construirConceptosPieFactura(datos).find(
+    (actual) => actual.claveConcepto === 'ESTRUCTURAL:TOTAL_COMPROBANTE',
+  )
+  assert.equal(concepto?.importe, '65787.1')
+  assert.equal(concepto?.etiqueta, 'Total')
+  assert.equal(concepto?.origenDocumental, 'conceptosPieObservados')
+  assert.equal(totalesComprobantePuedenAvanzar(datos), false)
+
+  const resuelto = resolverTotalesEstructuralesClaros(datos)
+  assert.equal(totalesComprobantePuedenAvanzar(resuelto), true)
+  assert.equal(pieFacturaListoParaRegistrar(resuelto), true)
+})
+
+test('6h. Total observado no parseable conserva evidencia y bloquea sin inventar importe', async () => {
+  const datos = {
+    conceptosPieObservados: [{
+      orden: 1,
+      semantica: 'TOTAL_COMPROBANTE',
+      valorObservado: '65.787.10',
+      valorDecimal: null,
+      etiquetaObservada: 'Total',
+    }],
+    totalesExtraidos: { total: null },
+    ivaExtraido: [],
+    tributosGlobalesExtraidos: [],
+    resolucionesPieFactura: [],
+  }
+
+  assert.equal(normalizarDecimalDocumental('65.787.10'), null)
+  const concepto = construirConceptosPieFactura(datos).find(
+    (actual) => actual.claveConcepto === 'ESTRUCTURAL:TOTAL_COMPROBANTE',
+  )
+  assert.equal(concepto?.importe, null)
+  assert.equal(concepto?.valorObservado, '65.787.10')
+  const resuelto = resolverTotalesEstructuralesClaros(datos)
+  assert.equal(totalesComprobantePuedenAvanzar(resuelto), false)
+  assert.equal(pieFacturaListoParaRegistrar(resuelto), false)
+
+  const componente = await readFile(new URL(
+    '../src/components/documentos/SESInterpretacionPieFactura.jsx', import.meta.url,
+  ), 'utf8')
+  assert.match(componente, /Corregí el importe desde “Revisar datos del documento”/)
 })
 
 test('6i. identidad estructural explícita agrupa apariciones sin usar importe ni etiqueta', () => {
@@ -556,6 +625,39 @@ test('6c. Siguiente desde Encabezado sigue exigiendo tipo/proveedor/duplicado re
   }), false)
 })
 
+test('6c. Siguiente explica el primer pendiente real sin agregar gates ni bloquear propuestas opcionales', async () => {
+  const estado = {
+    tipo: { confirmado: true },
+    proveedor: { confirmado: true },
+    datosDraft: {
+      estructuraColumnasDetalle: [
+        { ordenColumna: 1, encabezadoObservado: 'Precio', semantica: 'PRECIO_UNITARIO_LISTA' },
+        { ordenColumna: 2, encabezadoObservado: 'Imp.Int.', semantica: 'TRIBUTO_LINEA' },
+      ],
+      estructuraColumnasEconomicas: [],
+      lineas: [],
+    },
+    lineas: {},
+    reglasEconomicas: {},
+    propuestasEconomicas: [],
+  }
+  assert.equal(
+    mensajePendientePasoWizard({
+      paso: 'COLUMNAS_DETALLE', estado, columnasDetalleOverrides: {},
+    }),
+    'Completá qué tributo representa y cómo está expresada la columna “Imp.Int.”.',
+  )
+  assert.equal(
+    mensajePendientePasoWizard({ paso: 'BONIFICACION', estado }),
+    'Completá la columna y la forma del Precio de costo.',
+  )
+
+  const pagina = await leerPagina()
+  assert.match(pagina, /if \(!pasoWizardPuedeAvanzar\) \{\s*showToast\(\{ type: 'warning', message: mensajePasoPendiente \}\)/)
+  assert.match(pagina, /disabled=\{\s*pasoWizard === pasosWizard\.length - 1\s*\|\| esperandoFichasMaestras\s*\}/)
+  assert.match(pagina, /<p role="status"/)
+})
+
 test('7a. wiring: Paso 1 sigue reutilizando el mismo SESIdentificacionDocumento, sin duplicarlo', async () => {
   const pagina = await leerPagina()
   const ocurrencias = pagina.match(/<SESIdentificacionDocumento/g) ?? []
@@ -589,8 +691,9 @@ test('7c. wiring: la navegación no reinicializa el estado principal del Review'
   )
   assert.match(
     pagina,
-    /const avanzarWizard = \(\) => \{[\s\S]*pasoWizardActual === 'CORRESPONDENCIA_ARTICULOS'[\s\S]*cambiarSemanticaCantidadDocumento\(estado, 'PACK'\)[\s\S]*pasosWizardRevision\(siguienteEstado\)[\s\S]*setPasoWizard\(\(actual\) => avanzarPasoWizard\(actual, pasosSiguientes\.length\)\)/,
+    /const avanzarWizard = \(\) => \{\s*if \(esperandoFichasMaestras\) return\s*if \(!pasoWizardPuedeAvanzar\)/,
   )
+  assert.doesNotMatch(pagina, /cambiarSemanticaCantidadDocumento\(estado, 'PACK'\)/)
 })
 
 test('7d. wiring: cada rama del Wizard muestra sólo lo que le corresponde (sin mezclar pasos)', async () => {

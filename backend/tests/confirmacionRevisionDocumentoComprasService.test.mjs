@@ -6,6 +6,9 @@ import {
   ConfirmacionRevisionDocumentoComprasError,
   crearConfirmacionRevisionDocumentoComprasService,
 } from '../src/services/confirmacionRevisionDocumentoComprasService.js'
+import {
+  construirConceptosPieFactura,
+} from '../src/services/resolucionPieFacturaDocumentoComprasService.js'
 
 const DOCUMENTO_ID = '33333333-3333-4333-8333-333333333333'
 const USUARIO_ID = '22222222-2222-4222-8222-222222222222'
@@ -54,6 +57,20 @@ const aceptarResolucionEconomica = (propuesta) => Object.fromEntries(
     else confirmado.valorUnitarioSesConfirmado = valor.valorUnitarioSesPropuesto
     return [clave, confirmado]
   }),
+)
+
+const resolverPieSinPendientes = (datos) => construirConceptosPieFactura(datos).map(
+  ({ claveConcepto }) => {
+    const conceptoEstructural = claveConcepto.startsWith('ESTRUCTURAL:')
+      ? claveConcepto.slice('ESTRUCTURAL:'.length) : null
+    return {
+      claveConcepto,
+      tipoResolucion: conceptoEstructural == null ? 'INFORMACION_ADICIONAL' : 'ESTRUCTURAL',
+      conceptoEstructural,
+      tributoSesId: null,
+      tributosRolesID: null,
+    }
+  },
 )
 
 const crearPayload = async (cambios = {}) => ({
@@ -329,6 +346,59 @@ test('persiste UNIDADES o PACK en el documento sin actualizar el default si no s
   }
 })
 
+test('cantidad V2 persiste Presentación por línea sin escribir defaults ni PackCompra maestro', async () => {
+  const datos = convertirFacturaV2(await cargarFactura())
+  const payload = await crearPayload({
+    datos,
+    resolucionCantidadDocumento: {
+      version: 2,
+      semanticaCantidad: 'PRESENTACION',
+      ordenColumnaUnidadesPorPresentacion: 2,
+    },
+  })
+  const presentaciones = ['10.000000', '24.000000']
+  payload.articulosConfirmados = payload.articulosConfirmados.map((linea, indice) => ({
+    ...linea,
+    resolucionCantidad: {
+      estado: 'CONFIRMADA',
+      cantidadSesPropuesta: presentaciones[indice],
+      cantidadSesConfirmada: presentaciones[indice],
+      origen: 'EVALUADOR',
+      motivo: null,
+    },
+    resolucionPresentacion: {
+      estado: 'CONFIRMADA',
+      unidadesPorPresentacion: presentaciones[indice],
+      packVenta: '1.000000',
+      origen: 'COLUMNA_DOCUMENTO',
+    },
+  }))
+  const db = await crearDb({
+    documento: { datos_json: datos, json_schema_version: 'compras_documento_v2' },
+  })
+
+  const resultado = await confirmar(db, payload)
+
+  assert.deepEqual(resultado.datos.resolucionCantidadDocumento, {
+    version: 2,
+    semanticaCantidad: 'PRESENTACION',
+    ordenColumnaUnidadesPorPresentacion: 2,
+  })
+  assert.deepEqual(
+    resultado.datos.lineas.map((linea) => linea.resolucionPresentacion),
+    presentaciones.map((unidadesPorPresentacion) => ({
+      estado: 'CONFIRMADA',
+      unidadesPorPresentacion,
+      packVenta: '1.000000',
+      origen: 'COLUMNA_DOCUMENTO',
+    })),
+  )
+  assert.deepEqual(db.llamadas.proveedor, [])
+  assert.equal(resultado.datos.lineas.every(
+    (linea) => linea.actualizacionArticuloProveedor.actualizarPackCompra !== true,
+  ), true)
+})
+
 test('autorización explícita actualiza el default del proveedor confirmado dentro de la transacción', async () => {
   for (const semanticaCantidad of ['UNIDADES', 'PACK']) {
     const payload = await crearPayload({
@@ -529,7 +599,7 @@ test('rechaza decisiones inválidas o true sin artículo/código documental util
   )
 })
 
-test('confirmación acepta v2 y conserva evidencia económica al reconstruir', async () => {
+test('confirmación v2 no materializa propuestas económicas ambiguas ni habilita el registro', async () => {
   const datos = convertirFacturaV2(await cargarFactura())
   const db = await crearDb({
     documento: {
@@ -589,8 +659,9 @@ test('confirmación v2 persiste y devuelve las resoluciones operativas del pie',
   assert.equal(resultado.datos.lineas[0].extraido.tributosExtraidos.length > 0, true)
 })
 
-test('Review v2 recalcula con reglas transitorias del request y persiste la propuesta aceptada', async () => {
+test('Review v2 materializa propuestas inequívocas y conserva la aceptación explícita posterior', async () => {
   const datos = convertirFacturaV2(await cargarFactura())
+  datos.resolucionesPieFactura = resolverPieSinPendientes(datos)
   const articulos = [
     {
       hfsql_articulos_id: 101, descripcion: 'Combustible SES',
@@ -612,10 +683,23 @@ test('Review v2 recalcula con reglas transitorias del request y persiste la prop
     datos: structuredClone(datos),
     reglasEconomicasTransitorias: { PRECIO_COSTO: reglaPrecioUnitarioSes },
   }))
-  assert.equal(primera.documento.listoParaRegistrar, false)
+  assert.equal(primera.documento.listoParaRegistrar, true)
   assert.equal(primera.propuestasEconomicas.every((item) => item.estado === 'PROPUESTA'), true)
   assert.equal(primera.datos.lineas[0].resolucionArticulo.esCombustible, false)
-  assert.equal('resolucionEconomica' in primera.datos.lineas[0], false)
+  assert.equal(primera.datos.lineas.every(
+    (linea) => linea.resolucionEconomica?.precioCosto.estado === 'CONFIRMADA',
+  ), true)
+  for (const linea of primera.datos.lineas.filter((actual) => actual.tipoLinea === 'ARTICULO')) {
+    for (const [clave, destino] of Object.entries(linea.resolucionEconomica)) {
+      assert.notEqual(destino.origen, 'OPERADOR')
+      assert.equal(
+        clave === 'ajustePrecisionNeto'
+          ? destino.valorConfirmado : destino.valorUnitarioSesConfirmado,
+        clave === 'ajustePrecisionNeto'
+          ? destino.valorPropuesto : destino.valorUnitarioSesPropuesto,
+      )
+    }
+  }
 
   const payload = await crearPayload({
     datos: structuredClone(primera.datos),
@@ -640,7 +724,7 @@ test('Review v2 recalcula con reglas transitorias del request y persiste la prop
     reglasEconomicas: [],
   })
   const segunda = await confirmar(segundaDb, payload)
-  assert.equal(segunda.documento.listoParaRegistrar, false)
+  assert.equal(segunda.documento.listoParaRegistrar, true)
   assert.equal(segunda.conciliacionEconomica.estado, 'NO_CONCILIADA')
   assert.equal(segunda.datos.lineas.every(
     (linea) => linea.resolucionEconomica?.precioCosto.estado === 'CONFIRMADA',
@@ -750,13 +834,22 @@ test('Review v2 recalcula con reglas transitorias del request y persiste la prop
     articulos,
     reglasEconomicas: [],
   }), evidenciaEditadaPayload)
-  assert.equal('resolucionEconomica' in evidenciaEditada.datos.lineas[0], false)
+  assert.equal(evidenciaEditada.datos.lineas[0].resolucionEconomica.precioCosto.estado, 'CONFIRMADA')
+  assert.equal(
+    evidenciaEditada.datos.lineas[0].resolucionEconomica.precioCosto.valorUnitarioSesConfirmado,
+    evidenciaEditada.propuestasEconomicas[0]
+      .resolucionEconomica.precioCosto.valorUnitarioSesPropuesto,
+  )
+  assert.notEqual(
+    evidenciaEditada.datos.lineas[0].resolucionEconomica.precioCosto.origen,
+    'OPERADOR',
+  )
   assert.deepEqual(
     evidenciaEditada.datos.interpretacionEconomicaConfirmada,
     segunda.datos.interpretacionEconomicaConfirmada,
   )
   assert.equal(evidenciaEditada.propuestasEconomicas[0].estado, 'PROPUESTA')
-  assert.equal(evidenciaEditada.documento.listoParaRegistrar, false)
+  assert.equal(evidenciaEditada.documento.listoParaRegistrar, true)
 })
 
 test('esCombustible confirmado prevalece sobre cache ausente o contradictorio', async () => {

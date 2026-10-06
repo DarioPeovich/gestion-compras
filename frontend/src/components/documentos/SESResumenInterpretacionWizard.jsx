@@ -2,12 +2,14 @@ import SESButton from '../ui/actions/SESButton.jsx'
 import SESSection from '../ui/layout/SESSection.jsx'
 import {
   construirConceptosPieFactura,
+  cantidadDocumentoVisible,
   descripcionReglaPrecio,
   descripcionReglaTributo,
   etiquetaSemanticaColumnaDetalle,
   importeEconomicoVisible,
   lineasCantidadNoConvencional,
   obtenerPackCompraEfectivo,
+  obtenerResolucionPresentacionEfectiva,
   preguntasColumnasDetalle,
 } from './revisionDocumentoComprasState.js'
 
@@ -35,6 +37,16 @@ const TRIBUTOS_LINEA = [
   ['ICL', 'icl', 'ICL'],
   ['IDC', 'idc', 'IDC'],
 ]
+
+const precioImpreso = (datos, linea) => {
+  const columnas = (datos.estructuraColumnasDetalle ?? []).filter((columna) => (
+    ['PRECIO_UNITARIO_LISTA', 'PRECIO_UNITARIO_FINAL'].includes(columna.semantica)
+  ))
+  if (columnas.length !== 1) return null
+  return linea.extraido?.valoresColumnasDetalleObservados
+    ?.find((observado) => observado.ordenColumna === columnas[0].ordenColumna)
+    ?.valorObservado ?? null
+}
 
 export default function SESResumenInterpretacionWizard({
   estado,
@@ -109,12 +121,21 @@ export default function SESResumenInterpretacionWizard({
           <div className="divide-y divide-slate-100">
             {articulos.map((linea) => {
               const estadoLinea = estado.lineas[linea.numeroLinea]
+              const presentacion = obtenerResolucionPresentacionEfectiva({
+                lineaDocumento: linea,
+                estadoLinea,
+                resolucionCantidadDocumento: estado.resolucionCantidadDocumento,
+              })
               return (
-                <div key={linea.numeroLinea} className="grid gap-1 py-3 text-sm md:grid-cols-[2fr_2fr_1fr_1fr]">
+                <div key={linea.numeroLinea} className="grid gap-1 py-3 text-sm md:grid-cols-[2fr_2fr_1fr_1fr_1fr]">
                   <strong className="text-slate-900">{valor(linea.extraido?.descripcion)}</strong>
                   <span className="text-slate-700">{valor(estadoLinea?.seleccionado?.descripcion)}</span>
-                  <span>Pack: <strong>{valor(obtenerPackCompraEfectivo(estadoLinea))}</strong></span>
-                  <span>Cantidad SES: <strong>{valor(estadoLinea?.resolucionCantidad?.cantidadSesConfirmada ?? estadoLinea?.resolucionCantidad?.cantidadSesPropuesta)}</strong></span>
+                  <span>Cantidad impresa: <strong>{cantidadDocumentoVisible(linea.extraido?.cantidad)}</strong></span>
+                  <span>Presentación (Pack): <strong>{cantidadDocumentoVisible(
+                    presentacion?.unidadesPorPresentacion
+                    ?? obtenerPackCompraEfectivo(estadoLinea),
+                  )}</strong></span>
+                  <span>Cantidad SES: <strong>{cantidadDocumentoVisible(estadoLinea?.resolucionCantidad?.cantidadSesConfirmada ?? estadoLinea?.resolucionCantidad?.cantidadSesPropuesta)}</strong></span>
                 </div>
               )
             })}
@@ -131,9 +152,10 @@ export default function SESResumenInterpretacionWizard({
               const precio = propuestasPorLinea.get(linea.numeroLinea)
                 ?.resolucionEconomica?.precioCosto?.valorUnitarioSesPropuesto
               return (
-                <div key={linea.numeroLinea} className="flex justify-between gap-4 py-2 text-sm">
+                <div key={linea.numeroLinea} className="grid gap-2 py-2 text-sm sm:grid-cols-[2fr_1fr_1fr]">
                   <span>{valor(linea.extraido?.descripcion)}</span>
-                  <strong>$ {precio == null ? '—' : importeEconomicoVisible(precio)}</strong>
+                  <span>Precio impreso: <strong>{valor(precioImpreso(datos, linea))}</strong></span>
+                  <strong>Precio Unitario SES: $ {precio == null ? '—' : importeEconomicoVisible(precio)}</strong>
                 </div>
               )
             })}

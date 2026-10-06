@@ -97,6 +97,37 @@ test('PACK positivo menor que uno conserva propuesta pero requiere revisión', (
   }
 })
 
+test('PRESENTACION usa UxB documental sin exigir relación maestra', () => {
+  for (const [unidadesPorPresentacion, esperado] of [
+    ['10', '10.000000'], ['24', '24.000000'], ['10', '10.000000'],
+  ]) {
+    const resultado = evaluarCantidadDocumentoCompras({
+      cantidadDocumental: '1',
+      semanticaCantidad: 'PRESENTACION',
+      unidadesPorPresentacion,
+      packVenta: '1',
+      relacionProveedorDisponible: false,
+    })
+    assert.equal(resultado.estado, 'PROPUESTA')
+    assert.equal(resultado.cantidadSesPropuesta, esperado)
+  }
+})
+
+test('PRESENTACION conserva PackVenta y OTRA requiere confirmación directa', () => {
+  assert.equal(evaluarCantidadDocumentoCompras({
+    cantidadDocumental: '1',
+    semanticaCantidad: 'PRESENTACION',
+    unidadesPorPresentacion: '10',
+    packVenta: '2',
+  }).cantidadSesPropuesta, '5.000000')
+  assert.equal(evaluarCantidadDocumentoCompras({
+    cantidadDocumental: '1', semanticaCantidad: 'PRESENTACION',
+  }).motivo, RESOLUCION_CANTIDAD_MOTIVOS.PACK_COMPRA_INVALIDO)
+  assert.equal(evaluarCantidadDocumentoCompras({
+    cantidadDocumental: '1', semanticaCantidad: 'OTRA',
+  }).motivo, RESOLUCION_CANTIDAD_MOTIVOS.REQUIERE_REVISION_OPERADOR)
+})
+
 test('Evaluator no contiene Number, parseFloat ni excepciones de proveedor o artículo', async () => {
   const fuente = await readFile(new URL('../src/services/evaluadorCantidadDocumentoComprasService.js', import.meta.url), 'utf8')
   assert.doesNotMatch(fuente, /\b(?:Number|parseFloat)\s*\(/)

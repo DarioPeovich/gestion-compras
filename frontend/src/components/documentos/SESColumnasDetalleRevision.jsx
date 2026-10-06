@@ -25,8 +25,13 @@ export default function SESColumnasDetalleRevision({
   datos, overrides = {}, onCambiarSemantica, onCambiarTributo,
 }) {
   const preguntas = preguntasColumnasDetalle(datos, overrides)
-  const pendientes = preguntas.filter((pregunta) => !pregunta.resuelta)
+  const pendientes = preguntas.filter(
+    (pregunta) => pregunta.requiereDecision && !pregunta.resuelta,
+  )
   const resueltas = preguntas.filter((pregunta) => pregunta.resuelta)
+  const propuestas = preguntas.filter(
+    (pregunta) => !pregunta.requiereDecision && !pregunta.resuelta,
+  )
   const [ordenColumnaEnEdicion, setOrdenColumnaEnEdicion] = useState(null)
   const [borrador, setBorrador] = useState('')
 
@@ -77,7 +82,7 @@ export default function SESColumnasDetalleRevision({
       <SESSection
         variant="executive"
         title="Interpretación del detalle"
-        subtitle="SES resolvió las columnas claras. Revisá solamente lo que necesita tu decisión."
+        subtitle="SES propone las columnas claras. Confirmá solamente lo que necesita una decisión económica."
       >
         {preguntas.length === 0 ? (
           <p className="text-sm text-slate-600">
@@ -112,12 +117,20 @@ export default function SESColumnasDetalleRevision({
                       </div>
                     ) : (
                       <div className="mt-3 flex flex-wrap gap-2">
+                        {pregunta.semantica && !pregunta.sugerencia && (
+                          <SESButton size="sm" onClick={() => confirmarEdicion(
+                            pregunta.ordenColumna,
+                            pregunta.semantica,
+                          )}>
+                            Aceptar {etiquetaSemanticaColumnaDetalle(pregunta.semantica)}
+                          </SESButton>
+                        )}
                         {pregunta.sugerencia && (
                           <SESButton size="sm" onClick={() => confirmarEdicion(pregunta.ordenColumna, pregunta.sugerencia)}>
                             Es IVA {pregunta.valoresObservados[0]} %
                           </SESButton>
                         )}
-                        <SESButton size="sm" variant="secondary" onClick={() => abrirEdicion(pregunta)}>Otra interpretación</SESButton>
+                        <SESButton size="sm" variant="secondary" onClick={() => abrirEdicion(pregunta)}>Ver opciones</SESButton>
                       </div>
                     )}
                     {editorTributo(pregunta)}
@@ -126,9 +139,41 @@ export default function SESColumnasDetalleRevision({
               </div>
             ))}
 
-            <div className="overflow-hidden rounded-lg border border-slate-200">
-              <div className="bg-slate-50 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Columnas resueltas</div>
-              {resueltas.map((pregunta) => (
+            {propuestas.length > 0 && (
+              <div className="overflow-hidden rounded-lg border border-slate-200">
+                <div className="bg-slate-50 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Propuestas OCR — no confirmadas
+                </div>
+                {propuestas.map((pregunta) => (
+                  <div key={pregunta.ordenColumna} className="flex items-center justify-between gap-4 border-t border-slate-100 px-4 py-2.5 text-sm">
+                    <span className="font-medium text-slate-900">{pregunta.encabezado}</span>
+                    {ordenColumnaEnEdicion === pregunta.ordenColumna ? (
+                      <div className="ml-auto flex flex-wrap items-center gap-2">
+                        <SESSelect value={borrador} onChange={(event) => setBorrador(event.target.value)}>
+                          {OPCIONES_SEMANTICA_COLUMNA_DETALLE.map((opcion) => (
+                            <option key={opcion.semantica} value={opcion.semantica}>{opcion.etiqueta}</option>
+                          ))}
+                        </SESSelect>
+                        <SESButton size="sm" onClick={() => confirmarEdicion(pregunta.ordenColumna)}>Confirmar</SESButton>
+                        <SESButton size="sm" variant="secondary" onClick={cancelarEdicion}>Cancelar</SESButton>
+                      </div>
+                    ) : (
+                      <>
+                        <span className="ml-auto text-slate-600">
+                          Propuesta: {etiquetaSemanticaColumnaDetalle(pregunta.semantica)}
+                        </span>
+                        <SESButton size="sm" variant="secondary" onClick={() => abrirEdicion(pregunta)}>Cambiar</SESButton>
+                      </>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {resueltas.length > 0 && (
+              <div className="overflow-hidden rounded-lg border border-slate-200">
+                <div className="bg-slate-50 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Columnas confirmadas</div>
+                {resueltas.map((pregunta) => (
                 <div key={pregunta.ordenColumna} className="flex items-center justify-between gap-4 border-t border-slate-100 px-4 py-2.5 text-sm">
                   <span className="font-medium text-slate-900">{pregunta.encabezado}</span>
                   {ordenColumnaEnEdicion === pregunta.ordenColumna ? (
@@ -152,8 +197,9 @@ export default function SESColumnasDetalleRevision({
                   )}
                   {editorTributo(pregunta)}
                 </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </SESSection>

@@ -1,3 +1,5 @@
+import { normalizarDecimalDocumental } from '../utils/decimalCompras.js'
+
 const CAMPOS_ESTRUCTURALES = [
   ['netoGravado', 'NETO_GRAVADO'],
   ['netoNoGravado', 'NETO_NO_GRAVADO'],
@@ -32,6 +34,22 @@ const sumarIva = (ivaExtraido) => {
   if (!encontrado) return null
   const absoluto = suma < 0n ? -suma : suma
   return `${suma < 0n ? '-' : ''}${absoluto / 1000000n}.${String(absoluto % 1000000n).padStart(6, '0')}`
+}
+
+const evidenciasEstructurales = (datos, semantica) => (
+  (Array.isArray(datos?.conceptosPieObservados) ? datos.conceptosPieObservados : [])
+    .filter((concepto) => concepto?.semantica === semantica)
+)
+
+const importeEstructuralObservado = (evidencias) => {
+  if (evidencias.length === 0) return null
+  const importes = evidencias.map((evidencia) => (
+    normalizarDecimalDocumental(evidencia?.valorDecimal)
+      ?? normalizarDecimalDocumental(evidencia?.valorObservado)
+  ))
+  if (importes.some((importe) => importe == null)) return null
+  const comparables = new Set(importes.map(decimalComparable))
+  return comparables.size === 1 ? importes[0] : null
 }
 
 const firmaTributo = (tributo) => [
@@ -77,9 +95,17 @@ export const construirConceptosPieFactura = (datos) => {
   for (const [campo, semantica] of CAMPOS_ESTRUCTURALES) {
     let importe = totales[campo]
     if (campo === 'iva' && importe == null) importe = sumarIva(datos?.ivaExtraido)
-    if (importe == null) continue
+    const evidencias = importe == null ? evidenciasEstructurales(datos, semantica) : []
+    if (importe == null && evidencias.length > 0) {
+      importe = importeEstructuralObservado(evidencias)
+    }
+    if (importe == null && evidencias.length === 0) continue
     const claveConcepto = `ESTRUCTURAL:${semantica}`
-    conceptos.push({ claveConcepto, importe: String(importe), resolucion: resoluciones.get(claveConcepto) ?? null })
+    conceptos.push({
+      claveConcepto,
+      importe: importe == null ? null : String(importe),
+      resolucion: resoluciones.get(claveConcepto) ?? null,
+    })
   }
   const firmas = new Set()
   const agregar = (lista, prefijo, omitirDuplicados) => {
@@ -97,7 +123,7 @@ export const construirConceptosPieFactura = (datos) => {
   return consolidarIdentidadesEstructurales(conceptos)
 }
 
-const decimalRepresentable = (valor) => {
+export const importeDecimalPieRepresentable = (valor) => {
   const partes = /^-?(\d+)(?:\.(\d+))?$/.exec(String(valor ?? '').trim())
   if (!partes) return false
   const enteros = partes[1].replace(/^0+/, '').length || 1
@@ -110,7 +136,7 @@ export const pieFacturaListoParaRegistrar = (datos) => {
   const totalCanonico = conceptos.find(({ claveConcepto }) => (
     claveConcepto === CLAVE_TOTAL_COMPROBANTE
   ))
-  if (!totalCanonico || !decimalRepresentable(totalCanonico.importe)) return false
+  if (!totalCanonico || !importeDecimalPieRepresentable(totalCanonico.importe)) return false
 
   const resolucion = totalCanonico.resolucion
   if (resolucion?.tipoResolucion !== 'ESTRUCTURAL'

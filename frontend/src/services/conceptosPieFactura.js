@@ -1,3 +1,5 @@
+import { normalizarDecimalDocumental } from '../utils/decimalDocumentos.js'
+
 export const CONCEPTOS_ESTRUCTURALES_PIE = Object.freeze([
   'NETO_GRAVADO',
   'NETO_NO_GRAVADO',
@@ -43,6 +45,22 @@ const sumarImportesIva = (ivaExtraido) => {
   const signo = suma < 0n ? '-' : ''
   const absoluto = suma < 0n ? -suma : suma
   return `${signo}${absoluto / 1000000n}.${String(absoluto % 1000000n).padStart(6, '0')}`
+}
+
+const evidenciasEstructurales = (datos, semantica) => (
+  (Array.isArray(datos?.conceptosPieObservados) ? datos.conceptosPieObservados : [])
+    .filter((concepto) => concepto?.semantica === semantica)
+)
+
+const importeEstructuralObservado = (evidencias) => {
+  if (evidencias.length === 0) return null
+  const importes = evidencias.map((evidencia) => (
+    normalizarDecimalDocumental(evidencia?.valorDecimal)
+      ?? normalizarDecimalDocumental(evidencia?.valorObservado)
+  ))
+  if (importes.some((importe) => importe == null)) return null
+  const comparables = new Set(importes.map(decimalComparablePie))
+  return comparables.size === 1 ? importes[0] : null
 }
 
 const claveTributoObservado = (tributo) => [
@@ -97,14 +115,22 @@ export const construirConceptosPieFactura = (datos) => {
       importe = sumarImportesIva(datos?.ivaExtraido)
       origenDocumental = 'ivaExtraido[].importe'
     }
-    if (importe == null) continue
+    const evidencias = importe == null ? evidenciasEstructurales(datos, semanticaOcr) : []
+    if (importe == null && evidencias.length > 0) {
+      importe = importeEstructuralObservado(evidencias)
+      origenDocumental = 'conceptosPieObservados'
+    }
+    if (importe == null && evidencias.length === 0) continue
+    const evidenciaUnica = evidencias.length === 1 ? evidencias[0] : null
     const claveConcepto = `ESTRUCTURAL:${semanticaOcr}`
     conceptos.push({
       claveConcepto,
       codigoObservado: null,
-      descripcionObservada: etiqueta,
-      etiqueta,
-      importe: String(importe),
+      descripcionObservada: textoObservado(evidenciaUnica?.etiquetaObservada) ?? etiqueta,
+      etiqueta: textoObservado(evidenciaUnica?.etiquetaObservada) ?? etiqueta,
+      importe: importe == null ? null : String(importe),
+      valorObservado: evidenciaUnica?.valorObservado ?? null,
+      importePendiente: importe == null,
       origenDocumental,
       semanticaOcr,
       resolucion: resoluciones.get(claveConcepto) ?? null,
@@ -140,3 +166,11 @@ export const construirConceptosPieFactura = (datos) => {
 }
 
 export const importeMaterialPie = (valor) => !/^[-+]?0*(?:\.0*)?$/.test(String(valor ?? '').trim())
+
+export const importeDecimalPieRepresentable = (valor) => {
+  const partes = /^-?(\d+)(?:\.(\d+))?$/.exec(String(valor ?? '').trim())
+  if (!partes) return false
+  const enteros = partes[1].replace(/^0+/, '').length || 1
+  const decimalesSignificativos = (partes[2] ?? '').replace(/0+$/, '').length
+  return enteros <= 8 && decimalesSignificativos <= 6
+}

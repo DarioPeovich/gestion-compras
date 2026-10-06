@@ -42,6 +42,23 @@ const datosLincoln = () => ({
   resolucionesPieFactura: structuredClone(resoluciones),
 })
 
+const datosMaxiconsumo = () => ({
+  totalesExtraidos: {
+    iva: '11141.37', total: '65787.10', netoGravado: '53054.14', netoNoGravado: '0.00',
+    tributosTotalesExtraidos: [],
+  },
+  tributosGlobalesExtraidos: [],
+  ivaExtraido: [
+    { importe: '11141.37', alicuota: '21.00', baseImponible: '53054.14' },
+    { importe: '0.00', alicuota: '10.50', baseImponible: '0.00' },
+  ],
+  conceptosPieObservados: [
+    { orden: 1, semantica: 'IVA_TOTAL', valorDecimal: '11141.37', valorObservado: '11141.37', etiquetaObservada: 'I.V.A. Inscripto 21%' },
+    { orden: 2, semantica: 'IVA_TOTAL', valorDecimal: '0.00', valorObservado: '0.00', etiquetaObservada: 'I.V.A. Inscripto 10.5%' },
+    { orden: 3, semantica: 'IVA_TOTAL', valorDecimal: '0.00', valorObservado: '0.00', etiquetaObservada: 'I.V.A. No Inscr.' },
+  ],
+})
+
 test('Lincoln en memoria: Paso 7 y Sábana ven 133881.88 y 4016.46 tras corregir en Verificación', () => {
   const neto = actualizarConceptoPieObservado({
     datos: datosLincoln(), orden: 1, campo: 'valorObservado', valor: '133881.88',
@@ -122,4 +139,13 @@ test('Lincoln en memoria: Confirmar datos del documento reconcilia proyecciones 
   )
   assert.match(fuente, /reconciliado = reconciliarProyeccionesPie\(datos\)/)
   assert.match(fuente, /onActualizarDatos\(\(\) => actualizarVerificacionDocumental\(reconciliado, true\)\)/)
+})
+
+test('Maxiconsumo en memoria: confirmar varias apariciones IVA y ceros no fabrica una corrección', async () => {
+  const { reconciliarProyeccionesPie } = await import('../src/components/documentos/revisionDocumentoComprasState.js')
+  const datos = datosMaxiconsumo()
+  const original = structuredClone(datos)
+
+  assert.deepEqual(reconciliarProyeccionesPie(datos), original)
+  assert.deepEqual(datos, original)
 })

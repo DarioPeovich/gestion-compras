@@ -1,7 +1,7 @@
 # ROADMAP
 
 Última actualización:
-2026-10-04
+2026-10-05
 
 Versión del producto:
 Compras v1.1.0
@@ -138,7 +138,7 @@ Versión del módulo: Compras v1.1.0
 
 ✔ E2E final de Trafigura cerrado con Total SES `90205407.16`, Total Final Documental `90205407.17` y diferencia `0.01` preservada sin deformar líneas
 
-✔ Wizard V2 de Review OCR cerrado E2E hasta `NuevoComprobante` con Lincoln, Nanni y Trafigura: Verificación Documental como verdad documental, tributos documentales por línea, Precio de costo obligatorio con bonificación opcional, identidad estructural canónica del pie, gating coherente y precarga correcta sin reglas específicas por proveedor
+✔ Wizard V2 de Review OCR cerrado E2E hasta `NuevoComprobante` con Lincoln, Nanni, Trafigura y Maxiconsumo: Verificación Documental como verdad documental, Cantidad/Presentación/Precio independientes, tributos documentales por línea, identidad estructural canónica del pie, mensajes concretos de gating y precarga correcta sin reglas específicas por proveedor
 
 Pendientes de OCR/Review V2, no implementados:
 
@@ -146,8 +146,7 @@ Pendientes de OCR/Review V2, no implementados:
 - protección de la navegación interna (menú lateral, botón Atrás);
 - cambio manual real del tipo documental (Factura/NC/ND/Remito, letras A/B/C);
 - casos ambiguos de sincronización documental del pie y matching más flexible de etiquetas.
-- confirmación explícita y aprendizaje de interpretaciones nuevas inferidas, evitando que se presenten visualmente como decisiones humanas ya confirmadas;
-- UX de avance que permita intentar **Siguiente** y explique el dato exacto pendiente, en vez de depender únicamente de un botón deshabilitado;
+- aprendizaje reutilizable de interpretaciones por familia/formato; las propuestas OCR ya se distinguen de decisiones humanas confirmadas;
 - evaluar una mini guía contextual del Wizard después de reunir más validaciones E2E;
 - revisar la etiqueta y el alcance funcional de **Otra interpretación**.
 
@@ -155,7 +154,7 @@ Pendientes del próximo bloque y posteriores:
 
 - listado real de comprobantes;
 - autoselección del contenido al enfocar inputs numéricos, especialmente cuando contienen `0`;
-- UX de Unidades / Pack;
+- separar en una evolución futura la capacidad `puedePrecargarNuevoComprobante` de la validación final `listoParaRegistrarComprobante`; hoy `listoParaRegistrar` conserva su nombre histórico aunque gobierna la salida de Review;
 - falso warning de ITC/IDC cero en líneas `CONCEPTO`;
 - percepciones dinámicas;
 - mensaje `Procesando documento...`;

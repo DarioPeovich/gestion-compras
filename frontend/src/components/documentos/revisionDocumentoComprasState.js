@@ -1,6 +1,7 @@
 import {
   CONCEPTOS_ESTRUCTURALES_PIE,
   construirConceptosPieFactura,
+  importeDecimalPieRepresentable,
   importeMaterialPie,
   resolucionesPiePorClave,
 } from '../../services/conceptosPieFactura.js'
@@ -9,9 +10,11 @@ import {
   reconciliarProyeccionesPie,
   sincronizarCorreccionPie,
 } from '../../services/sincronizacionPieDocumental.js'
+import { normalizarDecimalDocumental } from '../../utils/decimalDocumentos.js'
 
 export { CONCEPTOS_ESTRUCTURALES_PIE, construirConceptosPieFactura }
 export { CorreccionPieNoProyectableError, reconciliarProyeccionesPie }
+export { normalizarDecimalDocumental }
 
 const ORIGENES_MAPPING_APRENDIDO = new Set([
   'CODIGO_PROVEEDOR',
@@ -62,6 +65,24 @@ export const resolverTotalesEstructuralesClaros = (datos) => {
 
 export const totalesComprobantePuedenAvanzar = (datos) => {
   const conceptos = construirConceptosPieFactura(datos)
+  const claveTotal = 'ESTRUCTURAL:TOTAL_COMPROBANTE'
+  const totalCanonico = conceptos.find((concepto) => concepto.claveConcepto === claveTotal)
+  if (!totalCanonico || !importeDecimalPieRepresentable(totalCanonico.importe)) return false
+
+  const resolucionTotal = totalCanonico.resolucion
+  if (resolucionTotal?.tipoResolucion !== 'ESTRUCTURAL'
+    || resolucionTotal.conceptoEstructural !== 'TOTAL_COMPROBANTE'
+    || resolucionTotal.tributoSesId !== null
+    || (Object.hasOwn(resolucionTotal, 'tributosRolesID')
+      && resolucionTotal.tributosRolesID !== null)) return false
+
+  const resolucionesTotal = (Array.isArray(datos?.resolucionesPieFactura)
+    ? datos.resolucionesPieFactura : []).filter(
+    (actual) => actual?.conceptoEstructural === 'TOTAL_COMPROBANTE',
+  )
+  if (resolucionesTotal.length !== 1
+    || resolucionesTotal[0].claveConcepto !== claveTotal) return false
+
   return conceptos.every((concepto) => {
     if (!importeMaterialPie(concepto.importe)) return true
     const resolucion = concepto.resolucion
@@ -83,26 +104,6 @@ export const actualizarProveedorExtraido = (datos, campo, valor) => ({
     [campo]: valor == null || valor === '' ? null : String(valor),
   },
 })
-
-export const normalizarDecimalDocumental = (valor) => {
-  if (valor == null || String(valor).trim() === '') return null
-  const texto = String(valor).trim().replace(/\s+/g, '')
-  const ultimoPunto = texto.lastIndexOf('.')
-  const ultimaComa = texto.lastIndexOf(',')
-  let normalizado = texto
-  if (ultimoPunto >= 0 && ultimaComa >= 0) {
-    const separadorDecimal = ultimoPunto > ultimaComa ? '.' : ','
-    const separadorMiles = separadorDecimal === '.' ? ',' : '.'
-    normalizado = texto.split(separadorMiles).join('').replace(separadorDecimal, '.')
-  } else if (ultimaComa >= 0) {
-    normalizado = texto.replace(',', '.')
-  }
-  if (!/^-?\d+(?:\.\d+)?$/.test(normalizado)) return null
-  const [enteroConSigno, fraccion] = normalizado.split('.')
-  const negativo = enteroConSigno.startsWith('-')
-  const entero = enteroConSigno.replace('-', '').replace(/^0+(?=\d)/, '') || '0'
-  return `${negativo ? '-' : ''}${entero}${fraccion == null ? '' : `.${fraccion}`}`
-}
 
 export const actualizarCuitDocumental = (datos, valor) => {
   const cuitObservado = valor == null || valor === '' ? null : String(valor)
@@ -133,6 +134,13 @@ export const actualizarValorEconomicoObservado = ({ datos, numeroLinea, ordenCol
             valorDecimal,
           }),
         ),
+        valoresColumnasDetalleObservados: (
+          linea.extraido.valoresColumnasDetalleObservados ?? []
+        ).map((observado) => observado.ordenColumna !== ordenColumna ? observado : ({
+          ...observado,
+          valorObservado,
+          valorDecimal,
+        })),
       },
     })),
   }
@@ -256,6 +264,12 @@ export const RESOLUCION_CANTIDAD_ORIGENES = Object.freeze({
   OPERADOR: 'OPERADOR',
 })
 
+export const RESOLUCION_PRESENTACION_ORIGENES = Object.freeze({
+  COLUMNA_DOCUMENTO: 'COLUMNA_DOCUMENTO',
+  MAESTRO_PROVEEDOR_ARTICULO: 'MAESTRO_PROVEEDOR_ARTICULO',
+  OPERADOR: 'OPERADOR',
+})
+
 export const cantidadSesValida = (valor) => {
   if (typeof valor !== 'string') return false
   const coincidencia = /^(\d+)(?:\.(\d{1,6}))?$/.exec(valor.trim())
@@ -274,6 +288,125 @@ export const obtenerPackCompraEfectivo = (linea) => {
     return cantidadSesValida(decision.packCompra) ? decision.packCompra : null
   }
   return packCompraMaestroValido(linea) ? linea.maestroArticuloProveedor.packCompra : null
+}
+
+const decimalPositivoCanonico6 = (valor, fallback = null) => {
+  if (!cantidadSesValida(String(valor ?? ''))) return fallback
+  const [entera, fraccion = ''] = String(valor).trim().split('.')
+  return `${entera.replace(/^0+/, '') || '0'}.${fraccion.padEnd(6, '0')}`
+}
+
+const packVentaCanonico = (estadoLinea) => {
+  const valor = estadoLinea?.maestroArticuloProveedor?.packCantidad
+  const texto = String(valor ?? '0').trim()
+  if (!/^\d+(?:\.\d{1,6})?$/.test(texto)) return null
+  return /[1-9]/.test(texto) ? decimalPositivoCanonico6(texto) : '1.000000'
+}
+
+export const ordenColumnaUnidadesPorPresentacion = (datos) => {
+  const columnas = (datos?.estructuraColumnasDetalle ?? []).filter(
+    (columna) => columna?.semantica === 'UNIDADES_POR_PRESENTACION',
+  )
+  return columnas.length === 1 ? columnas[0].ordenColumna : null
+}
+
+const valorDetallePorOrden = (lineaDocumento, ordenColumna) => {
+  if (!Number.isSafeInteger(ordenColumna)) return null
+  const observado = lineaDocumento?.extraido?.valoresColumnasDetalleObservados
+    ?.find((valor) => valor?.ordenColumna === ordenColumna)?.valorDecimal
+  return decimalPositivoCanonico6(observado)
+}
+
+export const obtenerResolucionPresentacionEfectiva = ({
+  lineaDocumento,
+  estadoLinea,
+  resolucionCantidadDocumento,
+}) => {
+  if (resolucionCantidadDocumento?.version !== 2
+    || resolucionCantidadDocumento.semanticaCantidad !== 'PRESENTACION') return null
+  const guardada = estadoLinea?.resolucionPresentacion
+  if (guardada?.estado === 'CONFIRMADA'
+    && decimalPositivoCanonico6(guardada.unidadesPorPresentacion) != null) {
+    return {
+      ...guardada,
+      unidadesPorPresentacion: decimalPositivoCanonico6(guardada.unidadesPorPresentacion),
+      packVenta: decimalPositivoCanonico6(guardada.packVenta, packVentaCanonico(estadoLinea)),
+    }
+  }
+  const orden = resolucionCantidadDocumento.ordenColumnaUnidadesPorPresentacion
+  const documental = valorDetallePorOrden(lineaDocumento, orden)
+  if (documental != null) {
+    return {
+      estado: 'CONFIRMADA',
+      unidadesPorPresentacion: documental,
+      packVenta: packVentaCanonico(estadoLinea),
+      origen: RESOLUCION_PRESENTACION_ORIGENES.COLUMNA_DOCUMENTO,
+    }
+  }
+  const maestro = packCompraMaestroValido(estadoLinea)
+    ? decimalPositivoCanonico6(estadoLinea.maestroArticuloProveedor.packCompra)
+    : null
+  if (maestro != null) {
+    return {
+      estado: 'PROPUESTA',
+      unidadesPorPresentacion: maestro,
+      packVenta: packVentaCanonico(estadoLinea),
+      origen: RESOLUCION_PRESENTACION_ORIGENES.MAESTRO_PROVEEDOR_ARTICULO,
+    }
+  }
+  return {
+    estado: 'AMBIGUA',
+    unidadesPorPresentacion: null,
+    packVenta: packVentaCanonico(estadoLinea),
+    origen: null,
+  }
+}
+
+export const confirmarPresentacionDesdeMaestro = (estado, numeroLinea) => {
+  const lineaDocumento = estado.datosDraft.lineas.find(
+    (linea) => linea.numeroLinea === numeroLinea,
+  )
+  const estadoLinea = estado.lineas[numeroLinea]
+  const propuesta = obtenerResolucionPresentacionEfectiva({
+    lineaDocumento,
+    estadoLinea,
+    resolucionCantidadDocumento: estado.resolucionCantidadDocumento,
+  })
+  if (propuesta?.estado !== 'PROPUESTA') return estado
+  return {
+    ...estado,
+    lineas: {
+      ...estado.lineas,
+      [numeroLinea]: {
+        ...estadoLinea,
+        resolucionPresentacion: { ...propuesta, estado: 'CONFIRMADA' },
+        resolucionCantidad: null,
+        evaluacionCantidadKey: null,
+      },
+    },
+  }
+}
+
+export const editarPresentacionOperador = (estado, numeroLinea, valor) => {
+  const estadoLinea = estado.lineas[numeroLinea]
+  if (estadoLinea == null) return estado
+  return {
+    ...estado,
+    lineas: {
+      ...estado.lineas,
+      [numeroLinea]: {
+        ...estadoLinea,
+        resolucionPresentacion: {
+          estado: cantidadSesValida(String(valor ?? '')) ? 'CONFIRMADA' : 'AMBIGUA',
+          unidadesPorPresentacion: String(valor ?? ''),
+          packVenta: packVentaCanonico(estadoLinea),
+          origen: RESOLUCION_PRESENTACION_ORIGENES.OPERADOR,
+        },
+        resolucionCantidad: null,
+        evaluacionCantidadKey: null,
+      },
+    },
+  }
 }
 
 // Paso 5: si el operador ya fijó Pack Compra explícitamente (mismo gate que ya usa
@@ -320,24 +453,46 @@ export const cargasMaestrasSeleccionadasPendientes = (estado) => (
   !datosMaestrosArticulosSeleccionadosListos(estado)
 )
 
-export const entradaEvaluacionCantidad = (linea, estadoLinea, semanticaCantidad) => ({
-  cantidadDocumental: linea.extraido.cantidad,
+export const entradaEvaluacionCantidad = (
+  linea,
+  estadoLinea,
   semanticaCantidad,
-  packVenta: estadoLinea.maestroArticuloProveedor.packCantidad,
-  packCompra: obtenerPackCompraEfectivo(estadoLinea),
-  // El operador aporta el dato operacional faltante, sin crear una relación maestra.
-  relacionProveedorDisponible: estadoLinea.maestroArticuloProveedor.relacionExiste === true
-    || (estadoLinea.actualizacionArticuloProveedor.usarPackCompra === true
-      && obtenerPackCompraEfectivo(estadoLinea) != null),
-})
+  resolucionCantidadDocumento = null,
+) => {
+  const resolucionPresentacion = obtenerResolucionPresentacionEfectiva({
+    lineaDocumento: linea,
+    estadoLinea,
+    resolucionCantidadDocumento,
+  })
+  return {
+    cantidadDocumental: linea.extraido.cantidad,
+    semanticaCantidad,
+    packVenta: estadoLinea.maestroArticuloProveedor.packCantidad,
+    packCompra: obtenerPackCompraEfectivo(estadoLinea),
+    unidadesPorPresentacion: resolucionPresentacion?.estado === 'CONFIRMADA'
+      ? resolucionPresentacion.unidadesPorPresentacion : null,
+    // El operador aporta el dato operacional faltante, sin crear una relación maestra.
+    relacionProveedorDisponible: estadoLinea.maestroArticuloProveedor.relacionExiste === true
+      || (estadoLinea.actualizacionArticuloProveedor.usarPackCompra === true
+        && obtenerPackCompraEfectivo(estadoLinea) != null),
+  }
+}
 
-export const claveEvaluacionCantidad = (linea, estadoLinea, semanticaCantidad) => {
-  const entrada = entradaEvaluacionCantidad(linea, estadoLinea, semanticaCantidad)
+export const claveEvaluacionCantidad = (
+  linea,
+  estadoLinea,
+  semanticaCantidad,
+  resolucionCantidadDocumento = null,
+) => {
+  const entrada = entradaEvaluacionCantidad(
+    linea, estadoLinea, semanticaCantidad, resolucionCantidadDocumento,
+  )
   return [
     entrada.semanticaCantidad,
     entrada.cantidadDocumental,
     entrada.packVenta,
     entrada.packCompra,
+    entrada.unidadesPorPresentacion,
     entrada.relacionProveedorDisponible,
   ].join(':')
 }
@@ -462,12 +617,21 @@ const resolucionCantidadConfirmable = (resolucion) => {
   return null
 }
 
-const semanticaCantidadValida = (valor) => ['UNIDADES', 'PACK'].includes(valor)
+const semanticaCantidadValida = (valor) => (
+  ['UNIDADES', 'PACK', 'PRESENTACION', 'OTRA'].includes(valor)
+)
 
 const crearResolucionCantidadInicial = (datos, proveedor) => {
   const persistida = datos.resolucionCantidadDocumento?.semanticaCantidad
   if (semanticaCantidadValida(persistida)) {
     return {
+      ...(datos.resolucionCantidadDocumento?.version === 2
+        ? {
+            version: 2,
+            ordenColumnaUnidadesPorPresentacion:
+              datos.resolucionCantidadDocumento.ordenColumnaUnidadesPorPresentacion ?? null,
+          }
+        : {}),
       semanticaCantidad: persistida,
       guardarComoDefaultProveedor: false,
       origen: RESOLUCION_CANTIDAD_ORIGENES.DOCUMENTO_PERSISTIDO,
@@ -512,14 +676,31 @@ const invalidarEconomiaDerivadaDeCantidad = (datos) => ({
 
 export const cambiarSemanticaCantidadDocumento = (estado, semanticaCantidad) => ({
   ...estado,
-  resolucionCantidadDocumento: {
-    semanticaCantidad,
-    guardarComoDefaultProveedor: false,
-    origen: RESOLUCION_CANTIDAD_ORIGENES.OPERADOR,
-  },
+  resolucionCantidadDocumento: semanticaCantidad === 'PACK'
+    ? {
+        semanticaCantidad,
+        guardarComoDefaultProveedor: false,
+        origen: RESOLUCION_CANTIDAD_ORIGENES.OPERADOR,
+      }
+    : {
+        version: 2,
+        semanticaCantidad,
+        ordenColumnaUnidadesPorPresentacion: semanticaCantidad === 'PRESENTACION'
+          ? ordenColumnaUnidadesPorPresentacion(estado.datosDraft)
+          : null,
+        origen: RESOLUCION_CANTIDAD_ORIGENES.OPERADOR,
+      },
   lineas: Object.fromEntries(Object.entries(estado.lineas).map(([numero, linea]) => [
     numero,
-    invalidarCantidadDerivada(linea),
+    linea.tipoLinea !== 'ARTICULO' ? linea : {
+      ...invalidarCantidadDerivada(linea),
+      ...(semanticaCantidad === 'PACK' ? {} : {
+        resolucionCantidad: null,
+        evaluacionCantidadKey: null,
+      }),
+      ...(semanticaCantidad === 'PRESENTACION'
+        ? {} : { resolucionPresentacion: null }),
+    },
   ])),
   datosDraft: invalidarEconomiaDerivadaDeCantidad(estado.datosDraft),
   propuestasEconomicas: [],
@@ -532,6 +713,8 @@ export const establecerRecordarSemanticaCantidadLocal = (estado, recordar) => ({
   ...estado,
   resolucionCantidadDocumento: estado.resolucionCantidadDocumento == null
     ? null
+    : estado.resolucionCantidadDocumento.version === 2
+      ? estado.resolucionCantidadDocumento
     : {
         ...estado.resolucionCantidadDocumento,
         guardarComoDefaultProveedor: recordar === true,
@@ -605,6 +788,7 @@ const ETIQUETAS_SEMANTICA_COLUMNA_DETALLE = Object.freeze({
   CANTIDAD: 'Cantidad',
   DESCRIPCION: 'Descripción',
   UNIDAD: 'Unidad',
+  UNIDADES_POR_PRESENTACION: 'Unidades por Presentación (Pack)',
   PRECIO_UNITARIO_LISTA: 'Precio unitario',
   DESCUENTO_PORCENTAJE: 'Bonificación / descuento %',
   DESCUENTO_IMPORTE: 'Bonificación / descuento',
@@ -622,7 +806,7 @@ export const etiquetaSemanticaColumnaDetalle = (semantica) => (
     : ETIQUETAS_SEMANTICA_COLUMNA_DETALLE[semantica] ?? 'Sin interpretar'
 )
 
-// Mismas 13 semánticas que ETIQUETAS_SEMANTICA_COLUMNA_DETALLE, en el mismo orden, para poblar
+// Mismas semánticas que ETIQUETAS_SEMANTICA_COLUMNA_DETALLE, en el mismo orden, para poblar
 // el selector de "Cambiar"/"Indicar qué representa" sin exponer el enum interno al operador.
 export const OPCIONES_SEMANTICA_COLUMNA_DETALLE = Object.freeze(
   [
@@ -643,8 +827,12 @@ const FUNDAMENTO_COLUMNA_NO_APLICA = 'El operador indicó no utilizar esta colum
 const decimalesObservadosColumna = (datos, ordenColumna) => (
   [...new Set((datos?.lineas ?? [])
     .filter((linea) => linea?.tipoLinea === 'ARTICULO')
-    .map((linea) => linea?.extraido?.valoresEconomicosObservados
-      ?.find((valor) => valor?.ordenColumna === ordenColumna)?.valorDecimal)
+    .map((linea) => {
+      const detalle = linea?.extraido?.valoresColumnasDetalleObservados
+        ?.find((valor) => valor?.ordenColumna === ordenColumna)?.valorDecimal
+      return detalle ?? linea?.extraido?.valoresEconomicosObservados
+        ?.find((valor) => valor?.ordenColumna === ordenColumna)?.valorDecimal
+    })
     .filter((valor) => typeof valor === 'string' && valor.length > 0))]
 )
 
@@ -661,20 +849,25 @@ const posibleAlicuotaIva = (datos, columna) => {
   return alicuotas.has(valores[0]) ? valores[0] : null
 }
 
-// Aplica las decisiones locales del operador (decisiones, indexadas por ordenColumna) sobre la
-// propuesta de columnasDetalleRevision, sin mutar datos.estructuraColumnasDetalle ni el estado
-// que llega de OCR: decisiones vive aparte, en el estado de React de la página. "Aceptar" y
-// "Cambiar" escriben la misma decisión (la primera con el valor propuesto por OCR sin tocarlo, la
-// segunda con el valor elegido); ambas cuentan como decidida === true.
+// Aplica las decisiones del operador (indexadas por ordenColumna) sobre la propuesta de OCR.
+// "Aceptar" y "Cambiar" escriben la misma decisión; la vista mantiene un índice local y el draft
+// conserva tanto la semántica efectiva como el marcador explícito para reconstruirla al reabrir.
 //
 // Una propuesta OCR visible NO es, por sí sola, una confirmación del operador: hasta que exista
 // una decisión, la columna NO se considera resuelta aunque OCR ya haya identificado su semántica
 // (aceptada/aprendida es lo que habilita avanzar, no la sola presencia de una propuesta).
 // aprendida queda siempre en false: no existe hoy ninguna fuente real de aprendizaje persistido;
 // el campo sólo prepara el modelo de presentación para cuando exista, sin simular datos.
-export const preguntasColumnasDetalle = (datos, decisiones = {}) => (
-  columnasDetalleRevision(datos).map((columna) => {
-    const decidida = Object.hasOwn(decisiones ?? {}, columna.ordenColumna)
+export const preguntasColumnasDetalle = (datos, decisiones = {}) => {
+  const decisionesPersistidas = Object.fromEntries(
+    (datos?.interpretacionColumnasDetalleConfirmada?.columnas ?? []).map((columna) => [
+      columna.ordenColumna,
+      { semantica: columna.semantica },
+    ]),
+  )
+  const decisionesEfectivas = { ...decisionesPersistidas, ...(decisiones ?? {}) }
+  return columnasDetalleRevision(datos).map((columna) => {
+    const decidida = Object.hasOwn(decisionesEfectivas, columna.ordenColumna)
     const ivaPosible = posibleAlicuotaIva(datos, columna)
     const columnaEconomica = datos?.estructuraColumnasEconomicas
       ?.find((actual) => actual.ordenColumna === columna.ordenColumna)
@@ -684,13 +877,16 @@ export const preguntasColumnasDetalle = (datos, decisiones = {}) => (
       ? 'NO_APLICA'
       : ivaPosible ? null : columna.semantica
     const semantica = decidida
-      ? decisiones[columna.ordenColumna]?.semantica ?? null
+      ? decisionesEfectivas[columna.ordenColumna]?.semantica ?? null
       : semanticaPropuesta
     const aprendida = false
-    const decisionTributaria = decisiones[columna.ordenColumna]?.tributo ?? null
+    const decisionTributaria = decisionesEfectivas[columna.ordenColumna]?.tributo ?? null
     const tributoResuelto = semantica !== 'TRIBUTO_LINEA'
       || (DESTINOS_TRIBUTARIOS.includes(decisionTributaria?.destino)
         && MAGNITUDES_TRIBUTO_LINEA.includes(decisionTributaria?.magnitud))
+    const requiereDecision = semanticaPropuesta == null
+      || ivaPosible != null
+      || ['UNIDADES_POR_PRESENTACION', 'TRIBUTO_LINEA'].includes(semanticaPropuesta)
     return {
       ordenColumna: columna.ordenColumna,
       encabezado: ivaPosible ? 'Valor sin título' : columna.encabezado,
@@ -698,7 +894,8 @@ export const preguntasColumnasDetalle = (datos, decisiones = {}) => (
       origen: decidida ? 'OPERADOR' : 'OCR',
       aceptada: decidida,
       aprendida,
-      resuelta: columnaDetalleResuelta(semantica) && tributoResuelto,
+      resuelta: decidida && columnaDetalleResuelta(semantica) && tributoResuelto,
+      requiereDecision,
       decisionTributaria,
       valoresObservados: decimalesObservadosColumna(datos, columna.ordenColumna),
       sugerencia: ivaPosible ? 'IVA_ALICUOTA' : null,
@@ -707,7 +904,7 @@ export const preguntasColumnasDetalle = (datos, decisiones = {}) => (
         : null,
     }
   })
-)
+}
 
 const CAMPO_LINEA_POR_SEMANTICA = Object.freeze({
   PRECIO_UNITARIO_LISTA: 'precioUnitarioLista',
@@ -727,8 +924,19 @@ export const reinterpretarColumnaDetalle = (datos, ordenColumna, semantica) => {
   const noAplica = semantica === 'NO_APLICA'
   const semanticaPersistida = noAplica ? null : semantica
   const campoNuevo = CAMPO_LINEA_POR_SEMANTICA[semanticaPersistida]
+  const columnasConfirmadas = new Map(
+    (datos.interpretacionColumnasDetalleConfirmada?.columnas ?? [])
+      .map((columna) => [columna.ordenColumna, columna]),
+  )
+  columnasConfirmadas.set(ordenColumna, { ordenColumna, semantica })
   return {
     ...datos,
+    interpretacionColumnasDetalleConfirmada: {
+      version: 1,
+      columnas: [...columnasConfirmadas.values()].sort(
+        (izquierda, derecha) => izquierda.ordenColumna - derecha.ordenColumna,
+      ),
+    },
     estructuraColumnasDetalle: (datos.estructuraColumnasDetalle ?? []).map((columna) => (
       columna.ordenColumna === ordenColumna
         ? { ...columna, semantica: semanticaPersistida }
@@ -747,7 +955,9 @@ export const reinterpretarColumnaDetalle = (datos, ordenColumna, semantica) => {
         : columna
     )),
     lineas: (datos.lineas ?? []).map((linea) => {
-      const valor = linea?.extraido?.valoresEconomicosObservados
+      const valorDetalle = linea?.extraido?.valoresColumnasDetalleObservados
+        ?.find((observado) => observado.ordenColumna === ordenColumna)?.valorDecimal
+      const valor = valorDetalle ?? linea?.extraido?.valoresEconomicosObservados
         ?.find((observado) => observado.ordenColumna === ordenColumna)?.valorDecimal ?? null
       return {
         ...linea,
@@ -765,7 +975,9 @@ export const reinterpretarColumnaDetalle = (datos, ordenColumna, semantica) => {
 // every() sobre un array vacío es true: nunca bloquea Siguiente, sin necesidad de un caso
 // especial.
 export const columnasDetallePuedenAvanzar = (datos, decisiones = {}) => (
-  preguntasColumnasDetalle(datos, decisiones).every((pregunta) => pregunta.resuelta)
+  preguntasColumnasDetalle(datos, decisiones).every(
+    (pregunta) => !pregunta.requiereDecision || pregunta.resuelta,
+  )
 )
 
 const reglaTributariaParaColumna = (reglas, encabezado) => Object.entries(reglas ?? {})
@@ -775,11 +987,17 @@ const reglaTributariaParaColumna = (reglas, encabezado) => Object.entries(reglas
 export const reconstruirDecisionesTributariasPaso2 = ({ datos, reglasEconomicas = {} }) => {
   const tributarias = columnasEconomicasRevision(datos)
     .filter((columna) => columna.semantica === 'TRIBUTO_LINEA')
-  const decisiones = {}
+  const decisiones = Object.fromEntries(
+    (datos?.interpretacionColumnasDetalleConfirmada?.columnas ?? []).map((columna) => [
+      columna.ordenColumna,
+      { semantica: columna.semantica },
+    ]),
+  )
   for (const columna of tributarias) {
     const encontrada = reglaTributariaParaColumna(reglasEconomicas, columna.encabezado)
     if (encontrada) {
       decisiones[columna.ordenColumna] = {
+        ...decisiones[columna.ordenColumna],
         semantica: 'TRIBUTO_LINEA',
         tributo: {
           destino: encontrada[0], magnitud: encontrada[1].magnitud,
@@ -830,7 +1048,8 @@ export const destinosTributariosRevision = ({ datos, propuestasEconomicas }) => 
 }
 
 const magnitudValorValida = (valor) => (
-  ['UNITARIO_DOCUMENTAL', 'UNITARIO_SES', 'TOTAL_LINEA'].includes(valor)
+  ['UNITARIO_DOCUMENTAL', 'UNITARIO_SES', 'UNITARIO_PRESENTACION', 'TOTAL_LINEA']
+    .includes(valor)
 )
 
 const clavesExactas = (valor, claves) => valor != null
@@ -961,7 +1180,7 @@ export const preseleccionarConfiguracionPrecioDesdeOcr = ({
     if (candidatasPrecio.length === 1) {
       resultado = {
         ...resultado,
-        precio: { encabezado: candidatasPrecio[0].encabezado, magnitudValor: 'UNITARIO_DOCUMENTAL' },
+        precio: { encabezado: candidatasPrecio[0].encabezado, magnitudValor: '' },
       }
     }
   }
@@ -1008,7 +1227,7 @@ export const completarPrecioConColumnaValidadaEnDetalle = ({ configuracionPrecio
   if (candidatas.length !== 1) return configuracionPrecio
   return {
     ...configuracionPrecio,
-    precio: { encabezado: candidatas[0].encabezado, magnitudValor: 'UNITARIO_DOCUMENTAL' },
+    precio: { encabezado: candidatas[0].encabezado, magnitudValor: '' },
   }
 }
 
@@ -1231,6 +1450,7 @@ const ETIQUETAS_MAGNITUD = {
   UNITARIO: 'Por unidad de facturación',
   UNITARIO_DOCUMENTAL: 'Por unidad de facturación',
   UNITARIO_SES: 'Por artículo',
+  UNITARIO_PRESENTACION: 'Por Presentación (Pack)',
   TOTAL_LINEA: 'Total de línea',
 }
 
@@ -1287,11 +1507,25 @@ export const construirContextoOperacionalEconomia = (estado) => ({
     .map((lineaDocumento) => {
       const linea = estado.lineas[lineaDocumento.numeroLinea]
       const resolucionCantidad = resolucionCantidadConfirmable(linea?.resolucionCantidad)
-      return {
+      const resolucionPresentacion = obtenerResolucionPresentacionEfectiva({
+        lineaDocumento,
+        estadoLinea: linea,
+        resolucionCantidadDocumento: estado.resolucionCantidadDocumento,
+      })
+      const base = {
         numeroLinea: lineaDocumento.numeroLinea,
         articuloId: Number(linea?.seleccionado?.articuloId),
         esCombustible: linea?.maestroArticuloProveedor?.esCombustible ?? null,
         cantidadSesConfirmada: decimalCanonico(resolucionCantidad?.cantidadSesConfirmada),
+      }
+      return estado.resolucionCantidadDocumento?.version !== 2 ? base : {
+        ...base,
+        unidadesPorPresentacion: resolucionPresentacion?.estado === 'CONFIRMADA'
+          ? resolucionPresentacion.unidadesPorPresentacion : null,
+        packVenta: resolucionPresentacion?.estado === 'CONFIRMADA'
+          ? resolucionPresentacion.packVenta : null,
+        origenPresentacion: resolucionPresentacion?.estado === 'CONFIRMADA'
+          ? resolucionPresentacion.origen : null,
       }
     })
     .filter((linea) => Number.isSafeInteger(linea.articuloId)
@@ -1376,6 +1610,16 @@ export const importeEconomicoVisible = (valor) => {
   return Number.isFinite(numero)
     ? numero.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
     : '—'
+}
+
+export const cantidadDocumentoVisible = (valor) => {
+  const texto = String(valor ?? '').trim()
+  const coincidencia = /^(-?)(\d+)(?:\.(\d{1,6}))?$/.exec(texto)
+  if (!coincidencia) return texto || '—'
+  const [, signo, parteEntera, parteDecimal = ''] = coincidencia
+  const enteros = parteEntera.replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+  const decimales = parteDecimal.replace(/0+$/, '')
+  return `${signo}${enteros}${decimales ? `,${decimales}` : ''}`
 }
 
 export const reiniciarActualizacionArticuloProveedor = (estadoLinea) => ({
@@ -1744,6 +1988,7 @@ export const crearEstadoRevision = ({
       },
       codigoProveedorDecisionExplicita: Object.hasOwn(linea.actualizacionArticuloProveedor ?? {}, 'actualizarCodigoProveedor'),
       packCompraDecisionExplicita: Object.hasOwn(linea.actualizacionArticuloProveedor ?? {}, 'actualizarPackCompra'),
+      resolucionPresentacion: linea.resolucionPresentacion ?? null,
       resolucionCantidad: linea.resolucionCantidad ?? null,
       evaluacionCantidadKey: null,
       evaluacionCantidadRequestId: null,
@@ -1765,6 +2010,7 @@ export const seleccionarAsociacion = (estadoLinea, articulo, origenSeleccion = n
   reemplazoMappingAceptado: false,
   maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor(),
   actualizacionArticuloProveedor: crearEstadoActualizacionArticuloProveedor(),
+  resolucionPresentacion: null,
   resolucionCantidad: estadoLinea.resolucionCantidad?.origen === 'OPERADOR'
     ? estadoLinea.resolucionCantidad
     : null,
@@ -1784,6 +2030,7 @@ const invalidarDependenciasArticuloAnterior = (estadoLinea, articulo, origenSele
     reemplazoMappingAceptado: false,
     maestroArticuloProveedor: crearEstadoMaestroArticuloProveedor(),
     actualizacionArticuloProveedor: crearEstadoActualizacionArticuloProveedor(),
+    resolucionPresentacion: null,
     resolucionCantidad: null,
     evaluacionCantidadKey: null,
     evaluacionCantidadRequestId: null,
@@ -2137,13 +2384,9 @@ export const construirPayloadConfirmacion = ({ documento, estado, duplicado }) =
     (propuesta) => [propuesta.numeroLinea, propuesta],
   ))
   const lineasArticulo = estado.datosDraft.lineas.filter((linea) => linea.tipoLinea === 'ARTICULO')
-  const requiereConfirmarEconomia = Object.keys(
+  const reglasEconomicasModificadas = Object.keys(
     estado.reglasEconomicasTransitorias ?? {},
-  ).length > 0 || lineasArticulo.some((linea) => linea.resolucionEconomica == null)
-  const confirmaEconomia = requiereConfirmarEconomia && lineasArticulo.length > 0
-    && lineasArticulo.every(
-    (linea) => confirmarResolucionEconomicaPropuesta(propuestasPorLinea.get(linea.numeroLinea)) != null,
-  )
+  ).length > 0
   const payload = {
     updatedAt: documento.updatedAt,
     datos: estado.datosDraft,
@@ -2164,6 +2407,16 @@ export const construirPayloadConfirmacion = ({ documento, estado, duplicado }) =
         ) {
           throw new RevisionDocumentoComprasStateError('Todos los artículos deben estar confirmados')
         }
+        const resolucionPresentacion = obtenerResolucionPresentacionEfectiva({
+          lineaDocumento: linea,
+          estadoLinea: confirmacion,
+          resolucionCantidadDocumento: estado.resolucionCantidadDocumento,
+        })
+        const resolucionEconomicaPropuesta = confirmarResolucionEconomicaPropuesta(
+          propuestasPorLinea.get(linea.numeroLinea),
+        )
+        const debeMaterializarEconomia = reglasEconomicasModificadas
+          || linea.resolucionEconomica == null
         return {
           numeroLinea: linea.numeroLinea,
           articuloId: confirmacion.seleccionado.articuloId,
@@ -2176,10 +2429,11 @@ export const construirPayloadConfirmacion = ({ documento, estado, duplicado }) =
             confirmacion.actualizacionArticuloProveedor,
           ),
           resolucionCantidad: resolucionCantidadConfirmable(confirmacion.resolucionCantidad),
-          ...(confirmaEconomia ? {
-            resolucionEconomica: confirmarResolucionEconomicaPropuesta(
-              propuestasPorLinea.get(linea.numeroLinea),
-            ),
+          ...(resolucionPresentacion?.estado === 'CONFIRMADA'
+            ? { resolucionPresentacion }
+            : {}),
+          ...(debeMaterializarEconomia && resolucionEconomicaPropuesta != null ? {
+            resolucionEconomica: resolucionEconomicaPropuesta,
           } : {}),
         }
       }),
@@ -2190,11 +2444,18 @@ export const construirPayloadConfirmacion = ({ documento, estado, duplicado }) =
     )
   }
   if (estado.resolucionCantidadDocumento != null) {
-    payload.resolucionCantidadDocumento = {
-      semanticaCantidad: estado.resolucionCantidadDocumento.semanticaCantidad,
-      guardarComoDefaultProveedor:
-        estado.resolucionCantidadDocumento.guardarComoDefaultProveedor === true,
-    }
+    payload.resolucionCantidadDocumento = estado.resolucionCantidadDocumento.version === 2
+      ? {
+          version: 2,
+          semanticaCantidad: estado.resolucionCantidadDocumento.semanticaCantidad,
+          ordenColumnaUnidadesPorPresentacion:
+            estado.resolucionCantidadDocumento.ordenColumnaUnidadesPorPresentacion ?? null,
+        }
+      : {
+          semanticaCantidad: estado.resolucionCantidadDocumento.semanticaCantidad,
+          guardarComoDefaultProveedor:
+            estado.resolucionCantidadDocumento.guardarComoDefaultProveedor === true,
+        }
   }
   return payload
 }
@@ -2288,16 +2549,36 @@ export const correspondenciasArticulosPuedenAvanzar = ({ datosDraft, lineas }) =
 )
 
 export const interpretacionCantidadPuedeAvanzar = (resolucionCantidadDocumento) => (
-  ['UNIDADES', 'PACK'].includes(resolucionCantidadDocumento?.semanticaCantidad)
+  resolucionCantidadDocumento?.version === 2
+    ? ['UNIDADES', 'PRESENTACION', 'OTRA'].includes(
+        resolucionCantidadDocumento.semanticaCantidad,
+      ) && [
+        RESOLUCION_CANTIDAD_ORIGENES.OPERADOR,
+        RESOLUCION_CANTIDAD_ORIGENES.DOCUMENTO_PERSISTIDO,
+      ].includes(resolucionCantidadDocumento.origen)
+    : ['UNIDADES', 'PACK'].includes(resolucionCantidadDocumento?.semanticaCantidad)
+      && resolucionCantidadDocumento?.origen !== RESOLUCION_CANTIDAD_ORIGENES.DEFAULT_PROVEEDOR
 )
 
-export const packsCompraPuedenAvanzar = ({ datosDraft, lineas }) => (
-  datosDraft.lineas
+export const packsCompraPuedenAvanzar = ({
+  datosDraft, lineas, resolucionCantidadDocumento,
+}) => {
+  if (resolucionCantidadDocumento?.version === 2) {
+    if (resolucionCantidadDocumento.semanticaCantidad !== 'PRESENTACION') return true
+    return datosDraft.lineas
+      .filter((linea) => linea.tipoLinea === 'ARTICULO')
+      .every((linea) => obtenerResolucionPresentacionEfectiva({
+        lineaDocumento: linea,
+        estadoLinea: lineas[linea.numeroLinea],
+        resolucionCantidadDocumento,
+      })?.estado === 'CONFIRMADA')
+  }
+  return datosDraft.lineas
     .filter((linea) => linea.tipoLinea === 'ARTICULO')
     .every((linea) => cantidadSesValida(String(
       obtenerPackCompraEfectivo(lineas[linea.numeroLinea]) ?? '',
     )))
-)
+}
 
 const cantidadDocumentalPositivaMenorQueUno = (valor) => {
   const coincidencia = /^0\.(\d+)$/.exec(String(valor ?? '').trim())
@@ -2364,6 +2645,124 @@ export const precioCostoPuedeAvanzar = (estado) => {
   })
 }
 
+const descripcionLineaPendiente = (linea) => (
+  linea?.extraido?.descripcion || `línea ${linea?.numeroLinea ?? ''}`.trim()
+)
+
+// Describe el primer pendiente que ya determina el gating de cada paso. Esta función no decide
+// si se puede avanzar ni agrega obligaciones: sólo traduce a un mensaje concreto las mismas
+// condiciones evaluadas por RevisionDocumentoComprasPage.
+export const mensajePendientePasoWizard = ({
+  paso,
+  estado,
+  duplicado,
+  columnasDetalleOverrides = {},
+}) => {
+  if (paso === 'ENCABEZADO') {
+    if (estado?.tipo?.confirmado !== true) return 'Confirmá el tipo de comprobante para continuar.'
+    if (estado?.proveedor?.confirmado !== true) return 'Confirmá el proveedor para continuar.'
+    if (duplicado?.estado === DUPLICADO_ESTADOS.DUPLICADO) {
+      return 'El comprobante está marcado como duplicado. Resolvé ese control para continuar.'
+    }
+    return 'Esperá a que finalice el control de duplicados para continuar.'
+  }
+
+  if (paso === 'COLUMNAS_DETALLE') {
+    const pendiente = preguntasColumnasDetalle(
+      estado?.datosDraft, columnasDetalleOverrides,
+    ).find((pregunta) => pregunta.requiereDecision && !pregunta.resuelta)
+    if (!pendiente) return 'Completá la interpretación pendiente de las columnas del detalle.'
+    if (pendiente.semantica === 'TRIBUTO_LINEA') {
+      return `Completá qué tributo representa y cómo está expresada la columna “${pendiente.encabezado}”.`
+    }
+    return `Confirmá la interpretación de la columna “${pendiente.encabezado}”.`
+  }
+
+  if (paso === 'CORRESPONDENCIA_ARTICULOS') {
+    const pendiente = estado?.datosDraft?.lineas?.find((linea) => (
+      linea.tipoLinea === 'ARTICULO'
+      && !correspondenciaArticuloResuelta(estado?.lineas?.[linea.numeroLinea])
+    ))
+    return pendiente
+      ? `Confirmá la correspondencia SES de “${descripcionLineaPendiente(pendiente)}”.`
+      : 'Confirmá todas las correspondencias de artículos para continuar.'
+  }
+
+  if (paso === 'PACK_COMPRA_ARTICULOS') {
+    if (!interpretacionCantidadPuedeAvanzar(estado?.resolucionCantidadDocumento)) {
+      return 'Confirmá qué representa la cantidad impresa en este comprobante.'
+    }
+    if (!packsCompraPuedenAvanzar(estado)) {
+      const pendiente = estado?.datosDraft?.lineas?.find((linea) => (
+        linea.tipoLinea === 'ARTICULO'
+        && obtenerResolucionPresentacionEfectiva({
+          lineaDocumento: linea,
+          estadoLinea: estado?.lineas?.[linea.numeroLinea],
+          resolucionCantidadDocumento: estado?.resolucionCantidadDocumento,
+        })?.estado !== 'CONFIRMADA'
+      ))
+      return pendiente
+        ? `Confirmá la Presentación (Pack) de “${descripcionLineaPendiente(pendiente)}”.`
+        : 'Confirmá las presentaciones de los artículos para continuar.'
+    }
+    const pendiente = estado?.datosDraft?.lineas?.find((linea) => (
+      linea.tipoLinea === 'ARTICULO'
+      && resolucionCantidadConfirmable(estado?.lineas?.[linea.numeroLinea]?.resolucionCantidad) == null
+    ))
+    return pendiente
+      ? `Confirmá la Cantidad SES de “${descripcionLineaPendiente(pendiente)}”.`
+      : 'Confirmá las cantidades SES para continuar.'
+  }
+
+  if (paso === 'CANTIDADES_NO_CONVENCIONALES') {
+    const pendiente = lineasCantidadNoConvencional(estado).find((linea) => {
+      const resolucion = estado?.lineas?.[linea.numeroLinea]?.resolucionCantidad
+      return resolucion?.estado !== 'CONFIRMADA'
+        || !cantidadSesValida(String(resolucion?.cantidadSesConfirmada ?? ''))
+    })
+    return pendiente
+      ? `Confirmá la Cantidad SES de “${descripcionLineaPendiente(pendiente)}”.`
+      : 'Confirmá las cantidades SES pendientes para continuar.'
+  }
+
+  if (paso === 'BONIFICACION') {
+    if (!reglaPrecioCompleta(estado?.reglasEconomicas?.PRECIO_COSTO)) {
+      return 'Completá la columna y la forma del Precio de costo.'
+    }
+    const ambigua = (estado?.propuestasEconomicas ?? []).find(
+      (propuesta) => propuesta?.estado !== 'PROPUESTA',
+    )
+    return ambigua
+      ? `Revisá el Precio de costo de la línea ${ambigua.numeroLinea}: ${mensajeAmbiguedadEconomica(ambigua.motivo)}`
+      : 'Calculá y confirmá el Precio de costo de todos los artículos.'
+  }
+
+  if (paso === 'TOTALES_COMPROBANTE') {
+    const conceptos = construirConceptosPieFactura(estado?.datosDraft)
+    const total = conceptos.find(
+      (concepto) => concepto.claveConcepto === 'ESTRUCTURAL:TOTAL_COMPROBANTE',
+    )
+    if (!total || !importeDecimalPieRepresentable(total.importe)) {
+      return 'Confirmá un Total Final documental válido para continuar.'
+    }
+    const pendiente = conceptos.find((concepto) => {
+      if (!importeMaterialPie(concepto.importe)) return false
+      const resolucion = concepto.resolucion
+      if (resolucion?.tipoResolucion === 'INFORMACION_ADICIONAL') return false
+      if (resolucion?.tipoResolucion === 'TRIBUTO_SES') {
+        return !(Number.isSafeInteger(resolucion.tributoSesId) && resolucion.tributoSesId > 0
+          && Number.isSafeInteger(resolucion.tributosRolesID) && resolucion.tributosRolesID > 0)
+      }
+      return resolucion?.tipoResolucion !== 'ESTRUCTURAL'
+    })
+    return pendiente
+      ? `Resolvé el concepto “${pendiente.etiqueta}” para continuar.`
+      : 'Confirmá un único Total Final documental para continuar.'
+  }
+
+  return 'Completá los datos pendientes de este paso para continuar.'
+}
+
 // Alias transitorio: el identificador interno del paso continúa siendo BONIFICACION, pero su
 // obligación funcional es resolver Precio de costo, exista o no una bonificación documental.
 export const bonificacionPuedeAvanzar = precioCostoPuedeAvanzar
@@ -2392,6 +2791,7 @@ export const resumenInterpretacionPuedeConfirmarse = (estado) => {
     resolucionCantidadConfirmable(estado.lineas[linea.numeroLinea]?.resolucionCantidad) != null
   ))
   return correspondenciasArticulosPuedenAvanzar(estado)
+    && interpretacionCantidadPuedeAvanzar(estado.resolucionCantidadDocumento)
     && packsCompraPuedenAvanzar(estado)
     && cantidadesCompletas
     && precioCostoPuedeAvanzar(estado)
@@ -2492,6 +2892,15 @@ export const extraerCorreccionesVerificacion = (datos) => {
       cantidad: linea.extraido?.cantidad ?? null,
       valoresEconomicosObservados: Array.isArray(linea.extraido?.valoresEconomicosObservados)
         ? linea.extraido.valoresEconomicosObservados.map((valor) => ({
+            ordenColumna: valor.ordenColumna,
+            valorObservado: valor.valorObservado ?? null,
+            valorDecimal: valor.valorDecimal ?? null,
+          }))
+        : [],
+      valoresColumnasDetalleObservados: Array.isArray(
+        linea.extraido?.valoresColumnasDetalleObservados,
+      )
+        ? linea.extraido.valoresColumnasDetalleObservados.map((valor) => ({
             ordenColumna: valor.ordenColumna,
             valorObservado: valor.valorObservado ?? null,
             valorDecimal: valor.valorDecimal ?? null,
