@@ -1,5 +1,6 @@
 import { decimalAString6, decimalDesde, estaDentroDeTolerancia } from '../utils/decimalCompras.js'
 import {
+  evaluarEconomiaConceptoDocumentoCompras,
   evaluarEconomiaDocumentoCompras,
   resolverCantidadDocumentalEconomica,
 } from './evaluadorEconomicoDocumentoComprasService.js'
@@ -55,15 +56,38 @@ const operadorValido = (token) => clavesExactas(token, ['tipo', 'valor'])
   && token.tipo === 'OPERADOR'
   && OPERADORES.has(token.valor)
 
+const parentesisValido = (token) => clavesExactas(token, ['tipo', 'valor'])
+  && token.tipo === 'PARENTESIS'
+  && ['(', ')'].includes(token.valor)
+
+const tokensPrecioValidos = (tokens) => {
+  if (!Array.isArray(tokens) || tokens.length === 0) return false
+  let esperaOperando = true
+  let profundidad = 0
+  for (const token of tokens) {
+    if (esperaOperando) {
+      if (operandoValido(token)) {
+        esperaOperando = false
+      } else if (parentesisValido(token) && token.valor === '(') {
+        profundidad += 1
+      } else {
+        return false
+      }
+    } else if (operadorValido(token)) {
+      esperaOperando = true
+    } else if (parentesisValido(token) && token.valor === ')' && profundidad > 0) {
+      profundidad -= 1
+    } else {
+      return false
+    }
+  }
+  return !esperaOperando && profundidad === 0
+}
+
 const precioValido = (regla) => clavesExactas(regla, ['tipo', 'tokens', 'version'])
   && regla.version === 1
   && regla.tipo === 'EXPRESION'
-  && Array.isArray(regla.tokens)
-  && regla.tokens.length > 0
-  && regla.tokens.length % 2 === 1
-  && regla.tokens.every((token, indice) => (
-    indice % 2 === 0 ? operandoValido(token) : operadorValido(token)
-  ))
+  && tokensPrecioValidos(regla.tokens)
 
 const tributoValido = (regla) => clavesExactas(
   regla, ['encabezado', 'magnitud', 'tipo', 'version'],
@@ -518,10 +542,24 @@ export const prepararResolucionesEconomicasConMaestros = ({
   datos,
   reglasEconomicas,
   maestrosPorId,
+  tiposIva = [],
 }) => datos.lineas
-  .filter((linea) => articuloIdResuelto(linea) != null
+  .filter((linea) => (
+    (articuloIdResuelto(linea) != null
     && linea.resolucionCantidad?.estado === 'CONFIRMADA')
+    || conceptoRequiereResolucionEconomicaV2(linea)
+  ))
   .map((linea) => {
+    if (linea.tipoLinea === 'CONCEPTO') {
+      return {
+        numeroLinea: linea.numeroLinea,
+        ...evaluarEconomiaConceptoDocumentoCompras({
+          linea,
+          estructuraColumnasEconomicas: datos.estructuraColumnasEconomicas,
+          tiposIva,
+        }),
+      }
+    }
     const articuloId = articuloIdResuelto(linea)
     const maestro = articuloId == null ? null : maestrosPorId.get(articuloId)
     const resultado = evaluarEconomiaDocumentoCompras({
@@ -539,6 +577,7 @@ export const prepararRevisionEconomica = async ({
   datos,
   proveedorId,
   reglasEconomicasTransitorias = {},
+  tiposIva = [],
 }) => {
   if (datos?.schemaVersion !== 'compras_documento_v2') {
     return {
@@ -580,6 +619,7 @@ export const prepararRevisionEconomica = async ({
     datos,
     reglasEconomicas: reglasEfectivas,
     maestrosPorId,
+    tiposIva,
   })
   const conciliacionEconomica = conciliarEconomiaDocumentoCompras({ datos, maestrosPorId })
   return {
@@ -601,6 +641,14 @@ const iguales = (a, b) => a === b
 
 const confirmarDestino = ({ propuesta, confirmacion, tipo }) => {
   if (propuesta?.estado !== 'PROPUESTA' || confirmacion?.estado !== 'CONFIRMADA') return null
+  if (tipo === 'iva') {
+    const inmutables = ['importeDocumental', 'alicuotaPropuesta', 'ivaTipoIdConfirmado']
+    if (inmutables.some((campo) => !iguales(confirmacion[campo], propuesta[campo]))) return null
+    if (confirmacion.motivo !== null
+      || confirmacion.alicuotaConfirmada !== propuesta.alicuotaPropuesta
+      || confirmacion.origen !== propuesta.origen) return null
+    return { ...confirmacion }
+  }
   const esAjuste = tipo === 'ajuste'
   const campoPropuesto = esAjuste ? 'valorPropuesto' : 'valorUnitarioSesPropuesto'
   const campoConfirmado = esAjuste ? 'valorConfirmado' : 'valorUnitarioSesConfirmado'
@@ -626,7 +674,11 @@ export const confirmarPropuestaEconomica = ({ propuesta, confirmacion }) => {
   if (Object.keys(confirmacion).sort().join(',') !== claves.join(',')) return null
   const resultado = {}
   for (const clave of claves) {
-    const tipo = clave === 'precioCosto' ? 'precio' : clave === 'ajustePrecisionNeto' ? 'ajuste' : 'tributo'
+    const tipo = clave === 'precioCosto'
+      ? 'precio'
+      : clave === 'ajustePrecisionNeto'
+        ? 'ajuste'
+        : clave === 'iva' ? 'iva' : 'tributo'
     const confirmado = confirmarDestino({ propuesta: esperada[clave], confirmacion: confirmacion[clave], tipo })
     if (confirmado == null) return null
     resultado[clave] = confirmado
@@ -644,6 +696,7 @@ export const materializarPropuestaEconomicaInequivoca = (propuesta) => {
   if (entradas.length === 0) return null
   const confirmacion = {}
   for (const [clave, destino] of entradas) {
+    if (clave === 'iva') return null
     const esAjuste = clave === 'ajustePrecisionNeto'
     const campoPropuesto = esAjuste ? 'valorPropuesto' : 'valorUnitarioSesPropuesto'
     const campoConfirmado = esAjuste ? 'valorConfirmado' : 'valorUnitarioSesConfirmado'
@@ -659,6 +712,20 @@ export const materializarPropuestaEconomicaInequivoca = (propuesta) => {
 
   return confirmarPropuestaEconomica({ propuesta, confirmacion })
 }
+
+export const conceptoTieneContratoLegacySuficiente = (linea) => {
+  if (linea?.tipoLinea !== 'CONCEPTO') return false
+  const cantidad = decimalOpcional(linea.extraido?.cantidad)
+  if (cantidad === null || !cantidad.greaterThan(0)) return false
+  const precio = decimalOpcional(linea.extraido?.precioUnitarioFinal)
+  if (precio !== null && precio.greaterThanOrEqualTo(0)) return true
+  const neto = decimalOpcional(linea.extraido?.netoLinea)
+  return neto !== null && neto.greaterThanOrEqualTo(0)
+}
+
+export const conceptoRequiereResolucionEconomicaV2 = (linea) => (
+  linea?.tipoLinea === 'CONCEPTO' && !conceptoTieneContratoLegacySuficiente(linea)
+)
 
 export const obtenerEsCombustibleMaestro = (articulo) => (
   typeof articulo?.extra?.es_combustible === 'boolean' ? articulo.extra.es_combustible : null

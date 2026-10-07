@@ -52,6 +52,11 @@ const evidenciasEstructurales = (datos, semantica) => (
     .filter((concepto) => concepto?.semantica === semantica)
 )
 
+const evidenciaTieneImporte = (evidencia) => (
+  normalizarDecimalDocumental(evidencia?.valorDecimal) != null
+  || textoObservado(evidencia?.valorObservado) != null
+)
+
 const importeEstructuralObservado = (evidencias) => {
   if (evidencias.length === 0) return null
   const importes = evidencias.map((evidencia) => (
@@ -115,7 +120,11 @@ export const construirConceptosPieFactura = (datos) => {
       importe = sumarImportesIva(datos?.ivaExtraido)
       origenDocumental = 'ivaExtraido[].importe'
     }
-    const evidencias = importe == null ? evidenciasEstructurales(datos, semanticaOcr) : []
+    // Una etiqueta sin importe permanece en conceptosPieObservados como evidencia, pero no crea
+    // una obligación económica. Los ceros documentales explícitos sí se conservan como concepto.
+    const evidencias = importe == null
+      ? evidenciasEstructurales(datos, semanticaOcr).filter(evidenciaTieneImporte)
+      : []
     if (importe == null && evidencias.length > 0) {
       importe = importeEstructuralObservado(evidencias)
       origenDocumental = 'conceptosPieObservados'

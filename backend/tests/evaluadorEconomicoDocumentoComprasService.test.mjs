@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
+  evaluarEconomiaConceptoDocumentoCompras,
   evaluarEconomiaDocumentoCompras,
   RESOLUCION_ECONOMICA_MOTIVOS as M,
 } from '../src/services/evaluadorEconomicoDocumentoComprasService.js'
@@ -60,6 +61,11 @@ const reglaPrecioConMagnitudes = (...tokens) => ({
     : { tipo: 'COLUMNA', ...token }),
 })
 
+const reglaPrecioConTokens = (tokens) => ({ version: 1, tipo: 'EXPRESION', tokens })
+const operando = (encabezado) => ({ tipo: 'COLUMNA', encabezado })
+const operador = (valor) => ({ tipo: 'OPERADOR', valor })
+const parentesis = (valor) => ({ tipo: 'PARENTESIS', valor })
+
 const evaluar = ({
   linea = crearLinea({ valores: [[1, '100']] }),
   estructura = [columna(1, 'PRECIO')],
@@ -70,6 +76,87 @@ const evaluar = ({
   estructuraColumnasEconomicas: estructura,
   reglasEconomicas: reglas,
   maestroArticulo: maestro,
+})
+
+const conceptoBaidist = ({ total = '2518.78', impuestoInterno = '0.00' } = {}) => ({
+  numeroLinea: 1,
+  tipoLinea: 'CONCEPTO',
+  extraido: {
+    descripcion: 'SERVICIOS LOGISTICOS',
+    cantidad: '1',
+    precioUnitarioFinal: null,
+    netoLinea: null,
+    tributosExtraidos: [{ importe: impuestoInterno }],
+    valoresEconomicosObservados: [
+      [1, '2081.64'], [2, '437.14'], [3, impuestoInterno], [4, total],
+    ].map(([ordenColumna, valorDecimal]) => ({
+      ordenColumna, valorObservado: valorDecimal, valorDecimal,
+    })),
+  },
+})
+
+const estructuraBaidist = [
+  columna(1, 'PRECIO', 'PRECIO_UNITARIO_LISTA'),
+  columna(2, 'IVA', 'IVA_IMPORTE'),
+  columna(3, 'IMP INT', 'TRIBUTO_LINEA'),
+  columna(4, 'TOTAL', 'IMPORTE_TOTAL_LINEA'),
+]
+
+const tiposIva = [
+  { ivaTiposID: 3, alicuota: '10.5' },
+  { ivaTiposID: 5, alicuota: '21' },
+]
+
+test('Baidist propone economía documental inequívoca para SERVICIOS LOGISTICOS', () => {
+  const resultado = evaluarEconomiaConceptoDocumentoCompras({
+    linea: conceptoBaidist(),
+    estructuraColumnasEconomicas: estructuraBaidist,
+    tiposIva,
+  })
+
+  assert.equal(resultado.estado, 'PROPUESTA')
+  assert.deepEqual(resultado.resolucionEconomica, {
+    precioCosto: {
+      estado: 'PROPUESTA', valorUnitarioDocumental: '2081.640000',
+      valorUnitarioSesPropuesto: '2081.640000', valorUnitarioSesConfirmado: null,
+      origen: 'EVIDENCIA_DOCUMENTAL', motivo: null,
+    },
+    ajustePrecisionNeto: {
+      estado: 'PROPUESTA', netoDocumental: '2081.640000',
+      valorPropuesto: '0.000000', valorConfirmado: null,
+      origen: 'EVALUADOR', motivo: null,
+    },
+    iva: {
+      estado: 'PROPUESTA', importeDocumental: '437.140000',
+      alicuotaPropuesta: '21.000000', alicuotaConfirmada: null,
+      ivaTipoIdConfirmado: 5, origen: 'EVIDENCIA_DOCUMENTAL', motivo: null,
+    },
+  })
+})
+
+test('CONCEPTO no acepta tributo material y un tributo cero no bloquea', () => {
+  const cero = evaluarEconomiaConceptoDocumentoCompras({
+    linea: conceptoBaidist(), estructuraColumnasEconomicas: estructuraBaidist, tiposIva,
+  })
+  assert.equal(cero.estado, 'PROPUESTA')
+
+  const material = evaluarEconomiaConceptoDocumentoCompras({
+    linea: conceptoBaidist({ impuestoInterno: '1.00' }),
+    estructuraColumnasEconomicas: estructuraBaidist,
+    tiposIva,
+  })
+  assert.equal(material.estado, 'AMBIGUA')
+  assert.equal(material.motivo, M.TRIBUTO_CONCEPTO_NO_SOPORTADO)
+})
+
+test('CONCEPTO con total que no cierra permanece ambiguo', () => {
+  const resultado = evaluarEconomiaConceptoDocumentoCompras({
+    linea: conceptoBaidist({ total: '2600.00' }),
+    estructuraColumnasEconomicas: estructuraBaidist,
+    tiposIva,
+  })
+  assert.equal(resultado.estado, 'AMBIGUA')
+  assert.equal(resultado.motivo, M.TOTAL_CONCEPTO_NO_CONCILIA)
 })
 
 test('Lincoln propone P.Unit - Bonif., Imp.Interno unitario y ajuste cero sin neto', async () => {
@@ -269,6 +356,51 @@ test('respeta precedencia estándar y asociatividad izquierda dentro de cada niv
       resultado.resolucionEconomica.precioCosto.valorUnitarioDocumental,
       caso.esperado,
     )
+  }
+})
+
+test('los paréntesis V1 cambian la precedencia y admiten agrupación anidada', () => {
+  const estructura = [columna(1, 'A'), columna(2, 'B'), columna(3, 'C')]
+  const linea = crearLinea({ valores: [[1, '2'], [2, '3'], [3, '4']] })
+  const sinAgrupar = evaluar({
+    linea,
+    estructura,
+    reglas: { PRECIO_COSTO: reglaPrecio('A', '+', 'B', '*', 'C') },
+  })
+  const agrupada = evaluar({
+    linea,
+    estructura,
+    reglas: { PRECIO_COSTO: reglaPrecioConTokens([
+      parentesis('('), operando('A'), operador('+'), operando('B'), parentesis(')'),
+      operador('*'), operando('C'),
+    ]) },
+  })
+  const anidada = evaluar({
+    linea,
+    estructura,
+    reglas: { PRECIO_COSTO: reglaPrecioConTokens([
+      parentesis('('), parentesis('('), operando('A'), operador('+'), operando('B'),
+      parentesis(')'), operador('*'), operando('C'), parentesis(')'),
+    ]) },
+  })
+  assert.equal(sinAgrupar.resolucionEconomica.precioCosto.valorUnitarioSesPropuesto, '14.000000')
+  assert.equal(agrupada.resolucionEconomica.precioCosto.valorUnitarioSesPropuesto, '20.000000')
+  assert.equal(anidada.resolucionEconomica.precioCosto.valorUnitarioSesPropuesto, '20.000000')
+})
+
+test('rechaza estructura inválida con paréntesis, operadores u operandos mal ubicados', () => {
+  const invalidas = [
+    [parentesis('('), operando('A')],
+    [operando('A'), parentesis(')')],
+    [parentesis('('), parentesis(')')],
+    [operando('A'), operador('+'), operador('*'), operando('B')],
+    [operando('A'), operando('B')],
+    [operando('A'), operador('+')],
+    [{ tipo: 'DESCONOCIDO', valor: 'A' }],
+  ]
+  for (const tokens of invalidas) {
+    const resultado = evaluar({ reglas: { PRECIO_COSTO: reglaPrecioConTokens(tokens) } })
+    assert.equal(resultado.resolucionEconomica.precioCosto.motivo, M.EXPRESION_INVALIDA)
   }
 })
 

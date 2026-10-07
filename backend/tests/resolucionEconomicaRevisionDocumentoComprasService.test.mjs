@@ -278,7 +278,7 @@ test('esCombustible sólo acepta el booleano inequívoco del maestro', () => {
   assert.equal(obtenerEsCombustibleMaestro({ extra: null }), null)
 })
 
-test('CONCEPTO no recibe propuesta de resolucionEconomica', async () => {
+test('CONCEPTO sin contrato legacy se evalúa con contrato propio y no hereda resolución de ARTICULO', async () => {
   const { datos } = await prepararLincoln()
   datos.lineas[0].tipoLinea = 'CONCEPTO'
   datos.lineas[0].resolucionArticulo = {
@@ -290,7 +290,12 @@ test('CONCEPTO no recibe propuesta de resolucionEconomica', async () => {
     reglasEconomicas: { PRECIO_COSTO: reglaPrecio },
     maestrosPorId: new Map(),
   })
-  assert.deepEqual(propuestas, [])
+  assert.deepEqual(propuestas, [{
+    numeroLinea: 1,
+    estado: 'AMBIGUA',
+    motivo: 'TRIBUTO_CONCEPTO_NO_SOPORTADO',
+    resolucionEconomica: null,
+  }])
   assert.equal('resolucionEconomica' in datos.lineas[0], false)
 })
 
@@ -470,6 +475,33 @@ test('valida de forma cerrada reglas transitorias de precio y tributos', () => {
   ]
   for (const reglas of invalidas) {
     assert.throws(() => validarReglasEconomicasTransitorias(reglas), /no son válidas/)
+  }
+})
+
+test('valida y conserva round-trip de paréntesis dentro de EXPRESION V1', () => {
+  const reglaAgrupada = {
+    version: 1,
+    tipo: 'EXPRESION',
+    tokens: [
+      { tipo: 'PARENTESIS', valor: '(' },
+      { tipo: 'COLUMNA', encabezado: 'A', magnitudValor: 'UNITARIO_DOCUMENTAL' },
+      { tipo: 'OPERADOR', valor: '+' },
+      { tipo: 'CONSTANTE', valor: '2.5' },
+      { tipo: 'PARENTESIS', valor: ')' },
+    ],
+  }
+  const reglas = { PRECIO_COSTO: reglaAgrupada }
+  assert.deepEqual(validarReglasEconomicasTransitorias(reglas), reglas)
+  assert.deepEqual(normalizarReglasEconomicasDocumentales(reglas), reglas)
+
+  for (const tokens of [
+    [{ tipo: 'PARENTESIS', valor: '(' }, { tipo: 'PARENTESIS', valor: ')' }],
+    [{ tipo: 'COLUMNA', encabezado: 'A' }, { tipo: 'PARENTESIS', valor: '(' }],
+    [{ tipo: 'PARENTESIS', valor: ')' }, { tipo: 'COLUMNA', encabezado: 'A' }],
+  ]) {
+    assert.throws(() => validarReglasEconomicasTransitorias({
+      PRECIO_COSTO: { version: 1, tipo: 'EXPRESION', tokens },
+    }), /no son válidas/)
   }
 })
 

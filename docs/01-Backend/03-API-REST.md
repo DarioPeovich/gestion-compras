@@ -228,7 +228,7 @@ Todos los endpoints de `/api/documentos-compras` requieren sesión, contexto emp
 | `GET /api/documentos-compras/:id/revision` | Reconstruye identidad, duplicado y matching vigente. |
 | `GET /api/documentos-compras/:id/lineas/:numeroLinea/candidatos` | Devuelve candidatos para una línea. |
 | `POST /api/documentos-compras/:id/confirmar-revision` | Confirma identidad y artículos y aprende los mapeos correspondientes. |
-| `PATCH /api/documentos-compras/:id/verificacion-documental` | Persiste la confirmación de la Verificación Documental y sus correcciones. Las correcciones de importes del pie y la confirmación alinean las proyecciones normalizadas con la evidencia confirmada cuando la correspondencia es inequívoca; ante ambigüedad responde `422` sin persistir. |
+| `PATCH /api/documentos-compras/:id/verificacion-documental` | Persiste la confirmación de la Verificación Documental y sus correcciones. Una corrección de importe del pie actualiza las proyecciones normalizadas cuando la correspondencia es inequívoca; si no lo es, responde `422` sin persistir. La confirmación sin edición reconcilia las proyecciones con la evidencia confirmada en modo best effort: alinea lo inequívoco, conserva la ambigüedad para el Wizard y no se rechaza. |
 
 `documento.listoParaRegistrar`, devuelto por `GET /revision` y por `confirmar-revision`, se calcula con una única regla: todas las líneas `ARTICULO` con resolución económica y el `TOTAL_COMPROBANTE` confirmado de forma inequívoca. La conciliación económica se devuelve como información de control y no participa de esa regla.
 

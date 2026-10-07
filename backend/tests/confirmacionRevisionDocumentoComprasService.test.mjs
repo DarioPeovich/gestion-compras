@@ -201,8 +201,11 @@ const crearDb = async ({
   return db
 }
 
-const confirmar = async (db, payload = null, id = DOCUMENTO_ID) => (
-  crearConfirmacionRevisionDocumentoComprasService({ ahora: () => FECHA_CONFIRMACION })
+const confirmar = async (db, payload = null, id = DOCUMENTO_ID, dependencias = {}) => (
+  crearConfirmacionRevisionDocumentoComprasService({
+    ahora: () => FECHA_CONFIRMACION,
+    ...dependencias,
+  })
     .confirmarRevision({
       db,
       id,
@@ -619,6 +622,116 @@ test('confirmación v2 no materializa propuestas económicas ambiguas ni habilit
   assert.equal(resultado.propuestasEconomicas.every((item) => item.estado === 'AMBIGUA'), true)
   assert.equal(resultado.datos.lineas.some((linea) => 'resolucionEconomica' in linea), false)
   assert.equal(resultado.documento.listoParaRegistrar, false)
+})
+
+test('confirmación v2 recalcula, persiste y protege la economía explícita de CONCEPTO', async () => {
+  const datos = convertirFacturaV2(await cargarFactura())
+  datos.estructuraColumnasEconomicas = [
+    {
+      ordenColumna: 4, encabezadoGrupoObservado: null, encabezadoObservado: 'PRECIO',
+      semantica: 'PRECIO_UNITARIO_LISTA', clasificacionSemantica: 'DIRECTA', fundamento: null,
+    },
+    {
+      ordenColumna: 6, encabezadoGrupoObservado: null, encabezadoObservado: 'IVA',
+      semantica: 'IVA_IMPORTE', clasificacionSemantica: 'DIRECTA', fundamento: null,
+    },
+    {
+      ordenColumna: 7, encabezadoGrupoObservado: null, encabezadoObservado: 'TOTAL',
+      semantica: 'IMPORTE_TOTAL_LINEA', clasificacionSemantica: 'DIRECTA', fundamento: null,
+    },
+  ]
+  datos.lineas[0].extraido.valoresEconomicosObservados.push(
+    { ordenColumna: 6, valorObservado: null, valorDecimal: null },
+    { ordenColumna: 7, valorObservado: null, valorDecimal: null },
+  )
+  datos.resolucionesPieFactura = resolverPieSinPendientes(datos)
+  const concepto = datos.lineas[1]
+  concepto.tipoLinea = 'CONCEPTO'
+  concepto.resolucionArticulo = {
+    estado: 'NO_APLICA', articuloId: null, codigoSes: null,
+    descripcionSes: null, esCombustible: null, origenMatch: null,
+  }
+  Object.assign(concepto.extraido, {
+    descripcion: 'SERVICIOS LOGISTICOS',
+    cantidad: '1',
+    precioUnitarioLista: '2081.64',
+    descuentoPorcentaje: null,
+    descuentoImporte: null,
+    precioUnitarioFinal: null,
+    netoLinea: null,
+    ivaAlicuota: null,
+    ivaImporte: '437.14',
+    importeTotalLinea: '2518.78',
+    tributosExtraidos: [],
+    valoresEconomicosObservados: [
+      { ordenColumna: 4, valorObservado: '2081.64', valorDecimal: '2081.64' },
+      { ordenColumna: 6, valorObservado: '437.14', valorDecimal: '437.14' },
+      { ordenColumna: 7, valorObservado: '2518.78', valorDecimal: '2518.78' },
+    ],
+  })
+  const resolucionConcepto = {
+    precioCosto: {
+      estado: 'CONFIRMADA', valorUnitarioDocumental: '2081.640000',
+      valorUnitarioSesPropuesto: '2081.640000', valorUnitarioSesConfirmado: '2081.640000',
+      origen: 'EVIDENCIA_DOCUMENTAL', motivo: null,
+    },
+    ajustePrecisionNeto: {
+      estado: 'CONFIRMADA', netoDocumental: '2081.640000',
+      valorPropuesto: '0.000000', valorConfirmado: '0.000000',
+      origen: 'EVALUADOR', motivo: null,
+    },
+    iva: {
+      estado: 'CONFIRMADA', importeDocumental: '437.140000',
+      alicuotaPropuesta: '21.000000', alicuotaConfirmada: '21.000000',
+      ivaTipoIdConfirmado: 5, origen: 'EVIDENCIA_DOCUMENTAL', motivo: null,
+    },
+  }
+  const payload = await crearPayload({
+    datos: structuredClone(datos),
+    reglasEconomicasTransitorias: {
+      PRECIO_COSTO: {
+        ...reglaPrecioUnitarioSes,
+        tokens: [{ tipo: 'COLUMNA', encabezado: 'PRECIO', magnitudValor: 'UNITARIO_SES' }],
+      },
+    },
+    conceptosEconomicosConfirmados: [{ numeroLinea: 2, resolucionEconomica: resolucionConcepto }],
+  })
+  payload.articulosConfirmados = payload.articulosConfirmados.filter(
+    ({ numeroLinea }) => numeroLinea === 1,
+  )
+  const dependencias = {
+    cargarTiposIva: async () => [{ ivaTiposID: 5, alicuota: '21.000000' }],
+  }
+  const crearDbConcepto = () => crearDb({
+    documento: { datos_json: datos, json_schema_version: 'compras_documento_v2' },
+    articulos: [{
+      hfsql_articulos_id: 101, descripcion: 'Combustible SES',
+      imp_interno_monto: '0.000000', imp_transf_comb: null,
+      imp_dioxido_carbono: null, extra: { es_combustible: false },
+    }],
+  })
+
+  const db = await crearDbConcepto()
+  const resultado = await confirmar(db, payload, DOCUMENTO_ID, dependencias)
+  assert.deepEqual(resultado.datos.lineas[1].resolucionEconomica, resolucionConcepto)
+  assert.deepEqual(
+    db.llamadas.documento[0].data.datos_json.lineas[1].resolucionEconomica,
+    resolucionConcepto,
+  )
+  assert.equal(resultado.documento.listoParaRegistrar, true)
+
+  for (const mutar of [
+    (resolucion) => { resolucion.precioCosto.valorUnitarioSesConfirmado = '2081.650000' },
+    (resolucion) => { resolucion.iva.ivaTipoIdConfirmado = 6 },
+  ]) {
+    const manipulado = structuredClone(payload)
+    mutar(manipulado.conceptosEconomicosConfirmados[0].resolucionEconomica)
+    await assert.rejects(
+      confirmar(await crearDbConcepto(), manipulado, DOCUMENTO_ID, dependencias),
+      (error) => error.status === 400
+        && error.message === 'La confirmación económica del concepto no coincide con la propuesta vigente',
+    )
+  }
 })
 
 test('confirmación v2 persiste y devuelve las resoluciones operativas del pie', async () => {

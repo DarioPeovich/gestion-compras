@@ -18,6 +18,11 @@ export const RESOLUCION_ECONOMICA_MOTIVOS = Object.freeze({
   CANTIDAD_SES_NO_CONFIRMADA: 'CANTIDAD_SES_NO_CONFIRMADA',
   TIPO_ARTICULO_NO_RESUELTO: 'TIPO_ARTICULO_NO_RESUELTO',
   VALOR_MAESTRO_NO_DISPONIBLE: 'VALOR_MAESTRO_NO_DISPONIBLE',
+  EVIDENCIA_CONCEPTO_INSUFICIENTE: 'EVIDENCIA_CONCEPTO_INSUFICIENTE',
+  EVIDENCIA_CONCEPTO_AMBIGUA: 'EVIDENCIA_CONCEPTO_AMBIGUA',
+  TRIBUTO_CONCEPTO_NO_SOPORTADO: 'TRIBUTO_CONCEPTO_NO_SOPORTADO',
+  IVA_CONCEPTO_NO_RESOLUBLE: 'IVA_CONCEPTO_NO_RESOLUBLE',
+  TOTAL_CONCEPTO_NO_CONCILIA: 'TOTAL_CONCEPTO_NO_CONCILIA',
 })
 
 const { PROPUESTA, AMBIGUA } = RESOLUCION_ECONOMICA_ESTADOS
@@ -46,6 +51,11 @@ const decimalNoNegativo = (valor) => {
   } catch {
     return null
   }
+}
+
+const escalaDecimal = (valor) => {
+  const coincidencia = /^[+-]?\d+(?:\.(\d+))?$/.exec(String(valor ?? '').trim())
+  return coincidencia == null ? null : (coincidencia[1]?.length ?? 0)
 }
 
 export const resolverCantidadDocumentalEconomica = ({ linea, semanticaCantidad }) => {
@@ -164,6 +174,10 @@ const tokenOperadorValido = (token) => clavesExactas(token, ['tipo', 'valor'])
   && token.tipo === 'OPERADOR'
   && OPERADORES.has(token.valor)
 
+const tokenParentesisValido = (token) => clavesExactas(token, ['tipo', 'valor'])
+  && token.tipo === 'PARENTESIS'
+  && ['(', ')'].includes(token.valor)
+
 const normalizarValorATotalLinea = ({
   valor, magnitud, cantidadDocumentalEconomica, cantidadSes, resolucionPresentacion,
 }) => {
@@ -217,17 +231,53 @@ const evaluarExpresionPrecio = ({
     || regla.version !== 1
     || regla.tipo !== 'EXPRESION'
     || !Array.isArray(regla.tokens)
-    || regla.tokens.length === 0
-    || regla.tokens.length % 2 === 0) {
+    || regla.tokens.length === 0) {
     return { motivo: M.EXPRESION_INVALIDA }
   }
 
-  const secuencia = []
-  for (let indice = 0; indice < regla.tokens.length; indice += 1) {
-    const token = regla.tokens[indice]
-    if (indice % 2 === 0) {
+  const salida = []
+  const operadores = []
+  const precedencia = { '+': 1, '-': 1, '*': 2, '/': 2 }
+  let esperaOperando = true
+  for (const token of regla.tokens) {
+    if (esperaOperando && (tokenColumnaValido(token)
+      || tokenColumnaEscalarValido(token) || tokenConstanteValido(token))) {
+      salida.push(token)
+      esperaOperando = false
+      continue
+    }
+    if (esperaOperando && tokenParentesisValido(token) && token.valor === '(') {
+      operadores.push(token.valor)
+      continue
+    }
+    if (!esperaOperando && tokenOperadorValido(token)) {
+      while (operadores.length > 0 && operadores.at(-1) !== '('
+        && precedencia[operadores.at(-1)] >= precedencia[token.valor]) {
+        salida.push(operadores.pop())
+      }
+      operadores.push(token.valor)
+      esperaOperando = true
+      continue
+    }
+    if (!esperaOperando && tokenParentesisValido(token) && token.valor === ')') {
+      while (operadores.length > 0 && operadores.at(-1) !== '(') salida.push(operadores.pop())
+      if (operadores.pop() !== '(') return { motivo: M.EXPRESION_INVALIDA }
+      continue
+    }
+    return { motivo: M.EXPRESION_INVALIDA }
+  }
+  if (esperaOperando) return { motivo: M.EXPRESION_INVALIDA }
+  while (operadores.length > 0) {
+    const operador = operadores.pop()
+    if (operador === '(') return { motivo: M.EXPRESION_INVALIDA }
+    salida.push(operador)
+  }
+
+  const pila = []
+  for (const elemento of salida) {
+    if (typeof elemento !== 'string') {
       const operando = evaluarOperando({
-        token,
+        token: elemento,
         estructuraColumnasEconomicas,
         linea,
         cantidadDocumentalEconomica,
@@ -235,33 +285,19 @@ const evaluarExpresionPrecio = ({
         resolucionPresentacion,
       })
       if (operando.motivo) return operando
-      secuencia.push(operando.valor)
-    } else {
-      if (!tokenOperadorValido(token)) return { motivo: M.EXPRESION_INVALIDA }
-      secuencia.push(token.valor)
+      pila.push(operando.valor)
+      continue
     }
+    if (pila.length < 2) return { motivo: M.EXPRESION_INVALIDA }
+    const derecha = pila.pop()
+    const izquierda = pila.pop()
+    if (elemento === '/' && derecha.isZero()) return { motivo: M.DIVISION_POR_CERO }
+    if (elemento === '+') pila.push(izquierda.plus(derecha))
+    else if (elemento === '-') pila.push(izquierda.minus(derecha))
+    else if (elemento === '*') pila.push(izquierda.times(derecha))
+    else pila.push(izquierda.dividedBy(derecha))
   }
-
-  const sumaYResta = [secuencia[0]]
-  for (let indice = 1; indice < secuencia.length; indice += 2) {
-    const operador = secuencia[indice]
-    const valor = secuencia[indice + 1]
-    if (operador === '*' || operador === '/') {
-      if (operador === '/' && valor.isZero()) return { motivo: M.DIVISION_POR_CERO }
-      const izquierda = sumaYResta.pop()
-      sumaYResta.push(operador === '*' ? izquierda.times(valor) : izquierda.dividedBy(valor))
-    } else {
-      sumaYResta.push(operador, valor)
-    }
-  }
-
-  let resultado = sumaYResta[0]
-  for (let indice = 1; indice < sumaYResta.length; indice += 2) {
-    resultado = sumaYResta[indice] === '+'
-      ? resultado.plus(sumaYResta[indice + 1])
-      : resultado.minus(sumaYResta[indice + 1])
-  }
-  return { valor: resultado }
+  return pila.length === 1 ? { valor: pila[0] } : { motivo: M.EXPRESION_INVALIDA }
 }
 
 const evaluarPrecioCosto = ({
@@ -404,6 +440,162 @@ const resolverEstadoGlobal = (resolucionEconomica) => {
   }
 }
 
+const buscarValorSemanticaConcepto = ({
+  semantica, estructuraColumnasEconomicas, linea, opcional = false,
+}) => {
+  const columnas = estructuraColumnasEconomicas.filter(
+    (columna) => columna?.semantica === semantica,
+  )
+  if (columnas.length === 0 && opcional) return { valor: null, literal: null }
+  if (columnas.length !== 1) return { motivo: M.EVIDENCIA_CONCEPTO_AMBIGUA }
+  const valores = linea?.extraido?.valoresEconomicosObservados?.filter(
+    (valor) => valor?.ordenColumna === columnas[0].ordenColumna,
+  ) ?? []
+  if (valores.length !== 1 || valores[0].valorDecimal == null) {
+    return opcional
+      ? { valor: null, literal: null }
+      : { motivo: M.EVIDENCIA_CONCEPTO_INSUFICIENTE }
+  }
+  const valor = decimalNoNegativo(valores[0].valorDecimal)
+  return valor === null
+    ? { motivo: M.EVIDENCIA_CONCEPTO_INSUFICIENTE }
+    : { valor, literal: String(valores[0].valorDecimal) }
+}
+
+const conceptoTieneTributoMaterial = ({ estructuraColumnasEconomicas, linea }) => {
+  const ordenesTributo = new Set(estructuraColumnasEconomicas
+    .filter((columna) => columna?.semantica === 'TRIBUTO_LINEA')
+    .map((columna) => columna.ordenColumna))
+  const valoresColumna = (linea?.extraido?.valoresEconomicosObservados ?? [])
+    .filter((valor) => ordenesTributo.has(valor?.ordenColumna))
+    .map((valor) => decimalNoNegativo(valor?.valorDecimal))
+    .filter((valor) => valor !== null)
+  const valoresProyectados = (linea?.extraido?.tributosExtraidos ?? [])
+    .map((tributo) => decimalNoNegativo(tributo?.importe))
+    .filter((valor) => valor !== null)
+  return [...valoresColumna, ...valoresProyectados].some((valor) => !valor.isZero())
+}
+
+const conceptoTieneDescuentoMaterial = ({ estructuraColumnasEconomicas, linea }) => {
+  const ordenes = new Set(estructuraColumnasEconomicas
+    .filter((columna) => ['DESCUENTO_IMPORTE', 'DESCUENTO_PORCENTAJE'].includes(
+      columna?.semantica,
+    ))
+    .map((columna) => columna.ordenColumna))
+  return (linea?.extraido?.valoresEconomicosObservados ?? [])
+    .filter((valor) => ordenes.has(valor?.ordenColumna))
+    .map((valor) => decimalNoNegativo(valor?.valorDecimal))
+    .filter((valor) => valor !== null)
+    .some((valor) => !valor.isZero())
+}
+
+const normalizarCatalogoIva = (tiposIva) => (Array.isArray(tiposIva) ? tiposIva : [])
+  .map((tipo) => {
+    const ivaTipoId = Number(tipo?.ivaTiposID)
+    const alicuota = decimalNoNegativo(tipo?.alicuota)
+    return Number.isSafeInteger(ivaTipoId) && ivaTipoId > 0 && alicuota !== null
+      ? { ivaTipoId, alicuota }
+      : null
+  })
+  .filter(Boolean)
+
+const resolverTipoIvaConcepto = ({
+  base, ivaImporte, ivaLiteral, alicuotaDocumental, tiposIva,
+}) => {
+  const catalogo = normalizarCatalogoIva(tiposIva)
+  if (catalogo.length === 0) return null
+  const escalaIva = escalaDecimal(ivaLiteral)
+  if (escalaIva === null) return null
+  const candidatos = catalogo.filter(({ alicuota }) => {
+    if (alicuotaDocumental !== null && !alicuota.equals(alicuotaDocumental)) return false
+    return base.times(alicuota).dividedBy(100).toDecimalPlaces(escalaIva).equals(ivaImporte)
+  })
+  return candidatos.length === 1 ? candidatos[0] : null
+}
+
+export const evaluarEconomiaConceptoDocumentoCompras = ({
+  linea,
+  estructuraColumnasEconomicas,
+  tiposIva = [],
+}) => {
+  if (linea?.tipoLinea !== 'CONCEPTO'
+    || !Array.isArray(estructuraColumnasEconomicas)
+    || !Array.isArray(linea?.extraido?.valoresEconomicosObservados)) {
+    return ambiguedadGlobal(M.EVIDENCIA_CONCEPTO_INSUFICIENTE)
+  }
+  const cantidad = decimalPositivo(linea.extraido.cantidad)
+  if (cantidad === null) return ambiguedadGlobal(M.CANTIDAD_DOCUMENTAL_INVALIDA)
+  if (conceptoTieneTributoMaterial({ estructuraColumnasEconomicas, linea })) {
+    return ambiguedadGlobal(M.TRIBUTO_CONCEPTO_NO_SOPORTADO)
+  }
+  if (conceptoTieneDescuentoMaterial({ estructuraColumnasEconomicas, linea })) {
+    return ambiguedadGlobal(M.EVIDENCIA_CONCEPTO_AMBIGUA)
+  }
+
+  const precio = buscarValorSemanticaConcepto({
+    semantica: 'PRECIO_UNITARIO_LISTA', estructuraColumnasEconomicas, linea,
+  })
+  const iva = buscarValorSemanticaConcepto({
+    semantica: 'IVA_IMPORTE', estructuraColumnasEconomicas, linea,
+  })
+  const total = buscarValorSemanticaConcepto({
+    semantica: 'IMPORTE_TOTAL_LINEA', estructuraColumnasEconomicas, linea,
+  })
+  const alicuota = buscarValorSemanticaConcepto({
+    semantica: 'IVA_ALICUOTA', estructuraColumnasEconomicas, linea, opcional: true,
+  })
+  const evidencia = [precio, iva, total, alicuota].find((valor) => valor.motivo)
+  if (evidencia) return ambiguedadGlobal(evidencia.motivo)
+
+  const netoDocumental = total.valor.minus(iva.valor)
+  if (netoDocumental.isNegative()) return ambiguedadGlobal(M.TOTAL_CONCEPTO_NO_CONCILIA)
+  const netoCalculado = cantidad.times(precio.valor)
+  const ajuste = netoDocumental.minus(netoCalculado)
+  if (ajuste.abs().greaterThan('0.010000')) {
+    return ambiguedadGlobal(M.TOTAL_CONCEPTO_NO_CONCILIA)
+  }
+  const tipoIva = resolverTipoIvaConcepto({
+    base: netoDocumental,
+    ivaImporte: iva.valor,
+    ivaLiteral: iva.literal,
+    alicuotaDocumental: alicuota.valor,
+    tiposIva,
+  })
+  if (tipoIva === null) return ambiguedadGlobal(M.IVA_CONCEPTO_NO_RESOLUBLE)
+
+  return {
+    estado: PROPUESTA,
+    motivo: null,
+    resolucionEconomica: {
+      precioCosto: {
+        estado: PROPUESTA,
+        valorUnitarioDocumental: decimalAString6(precio.valor),
+        valorUnitarioSesPropuesto: decimalAString6(precio.valor),
+        valorUnitarioSesConfirmado: null,
+        origen: 'EVIDENCIA_DOCUMENTAL',
+        motivo: null,
+      },
+      ajustePrecisionNeto: {
+        estado: PROPUESTA,
+        netoDocumental: decimalAString6(netoDocumental),
+        valorPropuesto: decimalAString6(ajuste),
+        valorConfirmado: null,
+        origen: 'EVALUADOR',
+        motivo: null,
+      },
+      iva: {
+        estado: PROPUESTA,
+        importeDocumental: decimalAString6(iva.valor),
+        alicuotaPropuesta: decimalAString6(tipoIva.alicuota),
+        alicuotaConfirmada: null,
+        ivaTipoIdConfirmado: tipoIva.ivaTipoId,
+        origen: 'EVIDENCIA_DOCUMENTAL',
+        motivo: null,
+      },
+    },
+  }
+}
+
 export const evaluarEconomiaDocumentoCompras = ({
   linea,
   estructuraColumnasEconomicas,
@@ -491,4 +683,7 @@ export const evaluarEconomiaDocumentoCompras = ({
   return resolverEstadoGlobal(resolucionEconomica)
 }
 
-export default Object.freeze({ evaluarEconomia: evaluarEconomiaDocumentoCompras })
+export default Object.freeze({
+  evaluarEconomia: evaluarEconomiaDocumentoCompras,
+  evaluarEconomiaConcepto: evaluarEconomiaConceptoDocumentoCompras,
+})

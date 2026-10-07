@@ -128,13 +128,33 @@ test('extraerCorreccionesVerificacion extrae encabezado y proveedor', async () =
   assert.equal(correcciones.proveedor.cuit, datos.proveedorExtraido.cuit)
 })
 
-test('extraerCorreccionesVerificacion incluye solo lineas ARTICULO con campos no económicos', async () => {
+test('Verificación muestra y transporta líneas ARTICULO y CONCEPTO con su evidencia', async () => {
   const datos = await cargarFactura()
+  datos.lineas[1] = {
+    ...datos.lineas[1],
+    tipoLinea: 'CONCEPTO',
+    extraido: {
+      ...datos.lineas[1].extraido,
+      descripcion: 'SERVICIO DOCUMENTAL',
+      valoresColumnasDetalleObservados: [{
+        ordenColumna: 2,
+        valorObservado: 'SERVICIO DOCUMENTAL',
+        valorDecimal: null,
+      }],
+    },
+    resolucionArticulo: {
+      estado: 'NO_APLICA',
+      articuloId: null,
+      codigoSes: null,
+      descripcionSes: null,
+      esCombustible: null,
+      origenMatch: null,
+    },
+  }
   const correcciones = extraerCorreccionesVerificacion(datos)
 
   assert.ok(Array.isArray(correcciones.lineas))
-  const articulosEnDatos = datos.lineas.filter((l) => l.tipoLinea === 'ARTICULO')
-  assert.equal(correcciones.lineas.length, articulosEnDatos.length)
+  assert.equal(correcciones.lineas.length, datos.lineas.length)
 
   const linea = correcciones.lineas[0]
   assert.ok(Object.hasOwn(linea, 'numeroLinea'))
@@ -144,6 +164,22 @@ test('extraerCorreccionesVerificacion incluye solo lineas ARTICULO con campos no
   assert.ok(Object.hasOwn(linea, 'cantidad'))
   assert.ok(!Object.hasOwn(linea, 'precioUnitarioLista'))
   assert.ok(!Object.hasOwn(linea, 'netoLinea'))
+
+  const concepto = correcciones.lineas.find((actual) => actual.numeroLinea === 2)
+  assert.equal(concepto.descripcion, 'SERVICIO DOCUMENTAL')
+  assert.deepEqual(concepto.valoresColumnasDetalleObservados, [{
+    ordenColumna: 2,
+    valorObservado: 'SERVICIO DOCUMENTAL',
+    valorDecimal: null,
+  }])
+  assert.equal(Object.hasOwn(concepto, 'tipoLinea'), false)
+
+  const componente = await readFile(
+    new URL('../src/components/documentos/SESVerificacionDocumental.jsx', import.meta.url),
+    'utf8',
+  )
+  assert.match(componente, /const lineas = datos\?\.lineas \?\? \[\]/)
+  assert.doesNotMatch(componente, /lineas \?\? \[\]\)\.filter\([^\n]+tipoLinea/)
 })
 
 test('extraerCorreccionesVerificacion refleja ediciones al datos', async () => {

@@ -14,6 +14,7 @@ const ETIQUETAS_ESTRUCTURALES = Object.fromEntries(OPCIONES_ESTRUCTURALES)
 const CLAVE_TOTAL_COMPROBANTE = 'ESTRUCTURAL:TOTAL_COMPROBANTE'
 
 const importeVisible = (valor) => {
+  if (valor == null || String(valor).trim() === '') return '—'
   const numero = Number(valor)
   return Number.isFinite(numero)
     ? numero.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 6 })

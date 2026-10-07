@@ -16,7 +16,7 @@ const DESTINOS_TRIBUTARIOS = [
   ['IMP_INTERNO', 'Impuesto Interno'], ['ICL', 'ICL'], ['IDC', 'IDC'],
 ]
 const ETIQUETAS_MAGNITUD = {
-  UNITARIO_DOCUMENTAL: 'Por unidad facturada',
+  UNITARIO_DOCUMENTAL: 'Por unidad impresa',
   UNITARIO_SES: 'Por cada unidad SES contenida en la presentación',
   TOTAL_LINEA: 'Por el total de la línea',
 }

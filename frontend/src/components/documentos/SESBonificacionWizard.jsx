@@ -4,17 +4,27 @@ import SESButton from '../ui/actions/SESButton.jsx'
 import SESField from '../ui/forms/SESField.jsx'
 import SESSelect from '../ui/forms/SESSelect.jsx'
 import SESSection from '../ui/layout/SESSection.jsx'
+import SESCalculadoraPrecioCosto from './SESCalculadoraPrecioCosto.jsx'
 import {
   columnasBonificacionRevision,
+  columnasCalculadoraPrecio,
   columnasEconomicasRevision,
   completarPrecioConColumnaValidadaEnDetalle,
+  conceptoTieneContratoLegacySuficiente,
+  construirReglaFormulaPrecio,
   construirReglaPrecioFuncional,
   crearConfiguracionPrecioFuncional,
+  descripcionReglaPrecio,
+  evaluacionPrecioCostoConfirmable,
   extraerOverridesEconomicos,
   importeEconomicoVisible,
+  mensajeAmbiguedadEconomica,
   preseleccionarConfiguracionPrecioDesdeOcr,
   TIPOS_DESCUENTO_PRECIO,
+  validarTokensFormulaPrecio,
 } from './revisionDocumentoComprasState.js'
+
+const MODOS_PRECIO = Object.freeze({ SIMPLE: 'SIMPLE', FORMULA: 'FORMULA' })
 
 const configuracionInicial = ({ datos, reglasEconomicas }) => {
   const regla = reglasEconomicas?.PRECIO_COSTO
@@ -61,6 +71,11 @@ const precioPropuesto = (propuesta) => (
     : null
 )
 
+const motivoPropuesta = (propuesta) => propuesta?.motivo
+  ?? Object.values(propuesta?.resolucionEconomica ?? {})
+    .find((resolucion) => resolucion?.estado === 'AMBIGUA')?.motivo
+  ?? null
+
 const formulaVisible = (configuracion) => {
   if (configuracion.tipoDescuento === TIPOS_DESCUENTO_PRECIO.NO) {
     if (configuracion.precio.magnitudValor === 'UNITARIO_SES') return 'Precio por unidad SES'
@@ -98,17 +113,30 @@ export default function SESBonificacionWizard({
   onEvaluacionCompleta,
   onResolucionPendiente,
   onCambiarTipoArticulo,
+  resolucionesConceptos = {},
+  onConfirmarConcepto,
 }) {
   const [configuracion, setConfiguracion] = useState(() => configuracionInicial({
     datos, reglasEconomicas,
   }))
+  const [modo, setModo] = useState(() => (
+    crearConfiguracionPrecioFuncional(reglasEconomicas?.PRECIO_COSTO).reconocida
+      ? MODOS_PRECIO.SIMPLE
+      : MODOS_PRECIO.FORMULA
+  ))
+  const [tokensFormula, setTokensFormula] = useState(
+    () => structuredClone(reglasEconomicas?.PRECIO_COSTO?.tokens ?? []),
+  )
   const [evaluando, setEvaluando] = useState(false)
   const [evaluacionRealizada, setEvaluacionRealizada] = useState(false)
+  const [evaluacionDesactualizada, setEvaluacionDesactualizada] = useState(false)
+  const [evaluacionFormulaPendiente, setEvaluacionFormulaPendiente] = useState(null)
   const [tipoDescuentoConfirmadoPorOperador, setTipoDescuentoConfirmadoPorOperador] = useState(false)
   const [error, setError] = useState('')
   const [tiposArticuloResueltos, setTiposArticuloResueltos] = useState(() => new Set())
   const [requiereRecalculoTipo, setRequiereRecalculoTipo] = useState(false)
   const columnas = columnasEconomicasRevision(datos)
+  const columnasFormula = columnasCalculadoraPrecio(datos)
   const hayBonificacionDocumental = columnasBonificacionRevision(datos).length > 0
   const muestraOpcionesBonificacion = hayBonificacionDocumental
     || [TIPOS_DESCUENTO_PRECIO.IMPORTE, TIPOS_DESCUENTO_PRECIO.PORCENTAJE]
@@ -116,26 +144,18 @@ export default function SESBonificacionWizard({
 
   const actualizarConfiguracion = (siguiente) => {
     setConfiguracion(siguiente)
+    setEvaluacionFormulaPendiente(null)
     setError('')
     setEvaluacionRealizada(false)
+    setEvaluacionDesactualizada(true)
     onResolucionPendiente?.(true)
   }
 
-  const evaluarConfiguracion = async (siguiente) => {
-    setConfiguracion(siguiente)
+  const evaluarReglaPrecio = async (reglaPrecio, { requiereConfirmacion = false } = {}) => {
     setError('')
     setEvaluacionRealizada(false)
+    setEvaluacionFormulaPendiente(null)
     onResolucionPendiente?.(true)
-    let reglaPrecio
-    try {
-      reglaPrecio = construirReglaPrecioFuncional({
-        configuracion: siguiente,
-        reglaOriginal: reglasEconomicas?.PRECIO_COSTO,
-      })
-    } catch (errorValidacion) {
-      setError(errorValidacion.message)
-      return
-    }
     const reglasEditadas = { ...reglasEconomicas, PRECIO_COSTO: reglaPrecio }
     const reglasEconomicasTransitorias = extraerOverridesEconomicos({
       reglasBase: reglasEconomicasBase,
@@ -145,14 +165,65 @@ export default function SESBonificacionWizard({
     try {
       const nuevasPropuestas = await onEvaluar(reglasEconomicasTransitorias)
       setEvaluacionRealizada(true)
+      setEvaluacionDesactualizada(false)
       setRequiereRecalculoTipo(false)
-      onEvaluacionCompleta({ reglasEconomicasTransitorias, propuestasEconomicas: nuevasPropuestas })
-      onResolucionPendiente?.(false)
+      const evaluacion = {
+        reglasEconomicasTransitorias,
+        propuestasEconomicas: nuevasPropuestas,
+      }
+      if (requiereConfirmacion) {
+        setEvaluacionFormulaPendiente(evaluacion)
+      } else {
+        onEvaluacionCompleta(evaluacion)
+        onResolucionPendiente?.(false)
+      }
     } catch (errorEvaluacion) {
       setError(errorEvaluacion.message || 'No se pudo calcular el precio de costo.')
     } finally {
       setEvaluando(false)
     }
+  }
+
+  const evaluarConfiguracion = async (siguiente) => {
+    setConfiguracion(siguiente)
+    try {
+      await evaluarReglaPrecio(construirReglaPrecioFuncional({
+        configuracion: siguiente,
+        reglaOriginal: reglasEconomicas?.PRECIO_COSTO,
+      }))
+    } catch (errorValidacion) {
+      setError(errorValidacion.message)
+    }
+  }
+
+  const evaluarFormula = async () => {
+    try {
+      await evaluarReglaPrecio(
+        construirReglaFormulaPrecio(tokensFormula),
+        { requiereConfirmacion: true },
+      )
+    } catch (errorValidacion) {
+      setError(errorValidacion.message)
+    }
+  }
+
+  const cambiarFormula = (tokens) => {
+    setTokensFormula(tokens)
+    setEvaluacionFormulaPendiente(null)
+    setError('')
+    setEvaluacionRealizada(false)
+    setEvaluacionDesactualizada(true)
+    onResolucionPendiente?.(true)
+  }
+
+  const cambiarModo = (siguiente) => {
+    if (siguiente === modo) return
+    setModo(siguiente)
+    setEvaluacionFormulaPendiente(null)
+    setError('')
+    setEvaluacionRealizada(false)
+    setEvaluacionDesactualizada(true)
+    onResolucionPendiente?.(true)
   }
 
   const cambiarPrecio = (campo, valor) => actualizarConfiguracion({
@@ -179,13 +250,28 @@ export default function SESBonificacionWizard({
     descuento: { ...configuracion.descuento, [campo]: valor },
   })
 
-  const resultados = propuestasEconomicas
+  const propuestasVigentes = evaluacionDesactualizada
+    ? []
+    : evaluacionFormulaPendiente?.propuestasEconomicas ?? propuestasEconomicas
+  const resultados = propuestasVigentes
     .map((propuesta) => ({
       propuesta,
       precio: precioPropuesto(propuesta),
       linea: datos.lineas.find((linea) => linea.numeroLinea === propuesta.numeroLinea),
     }))
-    .filter((resultado) => resultado.precio != null)
+    .filter(({ linea }) => linea?.tipoLinea === 'ARTICULO')
+  const conceptos = datos.lineas
+    .filter((linea) => linea.tipoLinea === 'CONCEPTO'
+      && !conceptoTieneContratoLegacySuficiente(linea))
+    .map((linea) => ({
+      linea,
+      propuesta: propuestasVigentes.find(
+        (actual) => actual.numeroLinea === linea.numeroLinea,
+      ) ?? null,
+      resolucionConfirmada: resolucionesConceptos[linea.numeroLinea]
+        ?? linea.resolucionEconomica
+        ?? null,
+    }))
   const hayRelacionPresentacion = datos.lineas.some((linea) => {
     const documental = Number(linea.extraido?.cantidad)
     const ses = Number(linea.resolucionCantidad?.cantidadSesConfirmada
@@ -193,7 +279,7 @@ export default function SESBonificacionWizard({
     return Number.isFinite(documental) && Number.isFinite(ses) && documental > 0
       && Math.abs(documental - ses) > 0.000001
   })
-  const tiposArticuloPendientes = propuestasEconomicas
+  const tiposArticuloPendientes = propuestasVigentes
     .filter((propuesta) => (
       propuesta.estado === 'AMBIGUA'
       && propuesta.motivo === 'TIPO_ARTICULO_NO_RESUELTO'
@@ -204,7 +290,7 @@ export default function SESBonificacionWizard({
     }))
     .filter(({ numeroLinea }) => typeof tiposFiscalesArticulos[numeroLinea] !== 'boolean')
     .filter(({ numeroLinea }) => !tiposArticuloResueltos.has(numeroLinea))
-  const requiereRecalculoWinDev = propuestasEconomicas.some((propuesta) => (
+  const requiereRecalculoWinDev = propuestasVigentes.some((propuesta) => (
     propuesta.estado === 'AMBIGUA'
     && propuesta.motivo === 'TIPO_ARTICULO_NO_RESUELTO'
     && typeof tiposFiscalesArticulos[propuesta.numeroLinea] === 'boolean'
@@ -225,6 +311,21 @@ export default function SESBonificacionWizard({
   const sinDescuentoDerivado = !hayBonificacionDocumental
     && configuracion.tipoDescuento === TIPOS_DESCUENTO_PRECIO.NO
     && !tipoDescuentoConfirmadoPorOperador
+  const formulaCompleta = validarTokensFormulaPrecio(tokensFormula)
+  const formulaPendienteConfirmable = evaluacionFormulaPendiente != null
+    && evaluacionPrecioCostoConfirmable({
+      datosDraft: datos,
+      propuestasEconomicas: evaluacionFormulaPendiente.propuestasEconomicas,
+    })
+  const confirmarFormula = () => {
+    if (!formulaPendienteConfirmable) return
+    onEvaluacionCompleta(evaluacionFormulaPendiente)
+    setEvaluacionFormulaPendiente(null)
+    onResolucionPendiente?.(false)
+  }
+  const reevaluarActual = () => (modo === MODOS_PRECIO.FORMULA
+    ? evaluarFormula()
+    : evaluarConfiguracion(configuracion))
 
   return (
     <SESSection
@@ -233,14 +334,33 @@ export default function SESBonificacionWizard({
       subtitle="Confirmá cómo se obtiene el precio de costo de cada artículo SES."
     >
       <div className="mx-auto max-w-4xl space-y-5">
-        {!configuracion.reconocida && (
+        <div className="flex flex-wrap gap-3 rounded-lg border border-slate-200 bg-slate-50 p-2">
+          <SESButton
+            variant={modo === MODOS_PRECIO.SIMPLE ? 'primary' : 'secondary'}
+            disabled={evaluando || cargandoDatosMaestro}
+            onClick={() => cambiarModo(MODOS_PRECIO.SIMPLE)}
+          >
+            Forma simple
+          </SESButton>
+          <SESButton
+            variant={modo === MODOS_PRECIO.FORMULA ? 'primary' : 'secondary'}
+            disabled={evaluando || cargandoDatosMaestro}
+            onClick={() => cambiarModo(MODOS_PRECIO.FORMULA)}
+          >
+            Construir fórmula
+          </SESButton>
+        </div>
+
+        {!configuracion.reconocida && modo === MODOS_PRECIO.SIMPLE && (
           <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
             La regla histórica tiene una fórmula válida que no coincide con las opciones guiadas.
-            Se conservará mientras no elijas una nueva configuración.
+            Sigue preservada en Construir fórmula y sólo se reemplazará si calculás una nueva
+            configuración simple.
           </div>
         )}
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        {modo === MODOS_PRECIO.SIMPLE ? <>
+          <div className="grid gap-4 sm:grid-cols-2">
           <SESField label="Columna de precio">
             <SESSelect
               value={configuracion.precio.encabezado}
@@ -266,13 +386,13 @@ export default function SESBonificacionWizard({
               <option value="UNITARIO_PRESENTACION">Precio por Presentación (Pack)</option>
               <option value="TOTAL_LINEA">Precio por el total de la línea</option>
               {configuracion.precio.magnitudValor === 'UNITARIO_DOCUMENTAL' && (
-                <option value="UNITARIO_DOCUMENTAL">Por unidad facturada (regla histórica)</option>
+                <option value="UNITARIO_DOCUMENTAL">Por unidad impresa (regla histórica)</option>
               )}
             </SESSelect>
           </SESField>
-        </div>
+          </div>
 
-        <div>
+          <div>
           <p className="font-semibold text-slate-800">
             ¿El artículo tiene descuento o bonificación?
           </p>
@@ -311,11 +431,11 @@ export default function SESBonificacionWizard({
               aprende como regla general del proveedor.
             </p>
           )}
-        </div>
+          </div>
 
-        {[TIPOS_DESCUENTO_PRECIO.IMPORTE, TIPOS_DESCUENTO_PRECIO.PORCENTAJE]
-          .includes(configuracion.tipoDescuento) && (
-          <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+          {[TIPOS_DESCUENTO_PRECIO.IMPORTE, TIPOS_DESCUENTO_PRECIO.PORCENTAJE]
+            .includes(configuracion.tipoDescuento) && (
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
             <SESField label="Columna de descuento o bonificación">
               <SESSelect
                 value={configuracion.descuento.encabezado}
@@ -333,7 +453,7 @@ export default function SESBonificacionWizard({
             {configuracion.tipoDescuento === TIPOS_DESCUENTO_PRECIO.IMPORTE && (
               <div className="mt-4">
                 <p className="font-semibold text-slate-800">
-                  ¿El monto es por unidad de facturación o corresponde al total de la línea?
+                  ¿El monto es por unidad impresa o corresponde al total de la línea?
                 </p>
                 <div className="mt-3 flex flex-wrap gap-3">
                   <SESButton
@@ -362,7 +482,15 @@ export default function SESBonificacionWizard({
                 </div>
               </div>
             )}
-          </div>
+            </div>
+          )}
+        </> : (
+          <SESCalculadoraPrecioCosto
+            columnas={columnasFormula}
+            tokens={tokensFormula}
+            disabled={evaluando || cargandoDatosMaestro}
+            onChange={cambiarFormula}
+          />
         )}
 
         {(evaluando || cargandoDatosMaestro) && (
@@ -411,7 +539,7 @@ export default function SESBonificacionWizard({
         {requiereRecalculoTipo && tiposArticuloPendientes.length === 0 && (
           <SESButton
             disabled={evaluando || cargandoDatosMaestro}
-            onClick={() => void evaluarConfiguracion(configuracion)}
+            onClick={() => void reevaluarActual()}
           >
             Recalcular con los tipos indicados
           </SESButton>
@@ -425,7 +553,7 @@ export default function SESBonificacionWizard({
             <SESButton
               className="mt-3"
               disabled={evaluando}
-              onClick={() => void evaluarConfiguracion(configuracion)}
+              onClick={() => void reevaluarActual()}
             >
               Recalcular con datos de WinDev
             </SESButton>
@@ -437,10 +565,18 @@ export default function SESBonificacionWizard({
           </p>
         )}
 
-        {configuracionCompleta && resultados.length === 0 && !evaluando && (
+        {modo === MODOS_PRECIO.FORMULA && tokensFormula.length > 0 && !formulaCompleta && (
+          <p className="text-sm text-amber-700">
+            Completá la fórmula antes de calcular. Revisá operadores y paréntesis.
+          </p>
+        )}
+
+        {((modo === MODOS_PRECIO.SIMPLE && configuracionCompleta)
+          || (modo === MODOS_PRECIO.FORMULA && formulaCompleta))
+          && resultados.length === 0 && !evaluando && (
           <SESButton
             disabled={cargandoDatosMaestro}
-            onClick={() => void evaluarConfiguracion(configuracion)}
+            onClick={() => void reevaluarActual()}
           >
             Calcular precio de costo
           </SESButton>
@@ -449,9 +585,13 @@ export default function SESBonificacionWizard({
         {resultados.length > 0 && (
           <div className="space-y-3">
             <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3">
-              <p className="text-xs font-semibold uppercase text-blue-700">Fórmula aplicada</p>
+              <p className="text-xs font-semibold uppercase text-blue-700">
+                {evaluacionFormulaPendiente ? 'Previsualización de fórmula' : 'Fórmula aplicada'}
+              </p>
               <p className="mt-1 text-sm font-medium text-slate-800">
-                {formulaVisible(configuracion)}
+                {modo === MODOS_PRECIO.FORMULA
+                  ? descripcionReglaPrecio(construirReglaFormulaPrecio(tokensFormula))
+                  : formulaVisible(configuracion)}
               </p>
             </div>
             <div className="overflow-hidden rounded-lg border border-slate-200">
@@ -463,12 +603,80 @@ export default function SESBonificacionWizard({
                   <p className="text-sm font-medium text-slate-900">
                     {linea?.extraido?.descripcion || `Línea ${propuesta.numeroLinea}`}
                   </p>
-                  <p className="mt-1 text-sm text-emerald-700">
-                    Precio de costo por artículo SES: $ {importeEconomicoVisible(precio)}
-                  </p>
+                  {precio != null ? (
+                    <p className="mt-1 text-sm text-emerald-700">
+                      Precio de Costo Unitario SES: $ {importeEconomicoVisible(precio)}
+                    </p>
+                  ) : (
+                    <p className="mt-1 text-sm text-amber-700">
+                      {mensajeAmbiguedadEconomica(motivoPropuesta(propuesta))}
+                    </p>
+                  )}
                 </div>
               ))}
             </div>
+          </div>
+        )}
+
+        {modo === MODOS_PRECIO.FORMULA && formulaPendienteConfirmable && (
+          <SESButton
+            disabled={evaluando || cargandoDatosMaestro}
+            onClick={confirmarFormula}
+          >
+            Confirmar fórmula
+          </SESButton>
+        )}
+
+        {conceptos.length > 0 && (
+          <div className="space-y-3 border-t border-slate-200 pt-5">
+            <div>
+              <h3 className="font-semibold text-slate-900">Conceptos</h3>
+              <p className="mt-1 text-sm text-slate-600">
+                SES reconstruye estos renglones directamente desde su evidencia documental.
+              </p>
+            </div>
+            {conceptos.map(({ linea, propuesta, resolucionConfirmada }) => {
+              const economia = propuesta?.resolucionEconomica
+              const confirmada = resolucionConfirmada?.precioCosto?.estado === 'CONFIRMADA'
+                && resolucionConfirmada?.iva?.estado === 'CONFIRMADA'
+              return (
+                <div key={linea.numeroLinea} className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+                  <p className="font-medium text-slate-900">
+                    {linea.extraido?.descripcion || `Línea ${linea.numeroLinea}`}
+                  </p>
+                  {propuesta?.estado === 'PROPUESTA' && economia != null ? (
+                    <>
+                      <div className="mt-3 grid gap-2 text-sm text-slate-700 sm:grid-cols-2">
+                        <p>Cantidad: {linea.extraido?.cantidad}</p>
+                        <p>Valor unitario: $ {importeEconomicoVisible(
+                          economia.precioCosto?.valorUnitarioSesPropuesto,
+                        )}</p>
+                        <p>IVA: {importeEconomicoVisible(economia.iva?.alicuotaPropuesta)}% — $ {importeEconomicoVisible(
+                          economia.iva?.importeDocumental,
+                        )}</p>
+                        <p>Total: $ {importeEconomicoVisible(linea.extraido?.importeTotalLinea)}</p>
+                      </div>
+                      {confirmada ? (
+                        <p className="mt-3 text-sm font-medium text-emerald-700">Concepto confirmado</p>
+                      ) : (
+                        <SESButton
+                          className="mt-3"
+                          size="sm"
+                          disabled={evaluando}
+                          onClick={() => onConfirmarConcepto?.(linea.numeroLinea)}
+                        >
+                          Confirmar concepto
+                        </SESButton>
+                      )}
+                    </>
+                  ) : (
+                    <p className="mt-2 text-sm text-amber-700">
+                      Pendiente: {mensajeAmbiguedadEconomica(propuesta?.motivo)}
+                    </p>
+                  )}
+                </div>
+              )
+            })}
           </div>
         )}
       </div>

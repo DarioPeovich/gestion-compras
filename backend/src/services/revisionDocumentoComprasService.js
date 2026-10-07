@@ -7,11 +7,13 @@ import {
 import { validarDocumentoCompras } from '../utils/documentoComprasValidator.js'
 import { normalizarDescripcionProveedor } from '../utils/normalizacionArticulosProveedor.js'
 import {
+  conceptoRequiereResolucionEconomicaV2,
   leerReglasEconomicasActivas,
   prepararRevisionEconomica,
   prepararResolucionesEconomicas,
   validarReglasEconomicasTransitorias,
 } from './resolucionEconomicaRevisionDocumentoComprasService.js'
+import { obtenerTiposIva } from './ivaTiposService.js'
 import { documentoComprasListoParaRegistrar } from './listoParaRegistrarDocumentoComprasService.js'
 
 const UUID_VALIDO = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
@@ -518,11 +520,17 @@ const proyectarMapeoExacto = (numeroLinea, resolucion) => ({
 
 export const crearRevisionDocumentoComprasService = ({
   preseleccionar = preseleccionarArticulos,
+  cargarTiposIva = obtenerTiposIva,
 } = {}) => ({
-  obtenerRevision: async ({ db, id }) => {
+  obtenerRevision: async ({ db, id, windevApiUrl }) => {
     const documento = await cargarDocumentoRevisable(db, id)
     const sugerencias = await crearSugerenciasRevision(db, documento.datos_json)
     const proveedorId = sugerencias.proveedor?.proveedor?.id ?? null
+    const requiereCatalogoIva = documento.datos_json.schemaVersion === 'compras_documento_v2'
+      && documento.datos_json.lineas.some(conceptoRequiereResolucionEconomicaV2)
+    const tiposIva = requiereCatalogoIva
+      ? await cargarTiposIva({ windevApiUrl })
+      : []
     const preparacionEconomica = proveedorId == null
       ? {
           reglasEconomicasProveedor: {}, reglasEconomicasDocumentales: {},
@@ -533,6 +541,7 @@ export const crearRevisionDocumentoComprasService = ({
           db,
           datos: documento.datos_json,
           proveedorId,
+          tiposIva,
         })
     return {
       documento: {
@@ -557,7 +566,7 @@ export const crearRevisionDocumentoComprasService = ({
     }
   },
 
-  evaluarEconomiaRevision: async ({ db, id, payload }) => {
+  evaluarEconomiaRevision: async ({ db, id, payload, windevApiUrl }) => {
     const {
       proveedorId, reglasEconomicasTransitorias, packsCompraOperacionales, contextoOperacional,
       interpretacionDetalle,
@@ -584,11 +593,15 @@ export const crearRevisionDocumentoComprasService = ({
       ),
       contextoOperacional,
     )
+    const tiposIva = datosEvaluacion.lineas.some(conceptoRequiereResolucionEconomicaV2)
+      ? await cargarTiposIva({ windevApiUrl })
+      : []
     const propuestasEconomicas = await prepararResolucionesEconomicas({
       db,
       datos: datosEvaluacion,
       proveedorId,
       reglasEconomicasTransitorias,
+      tiposIva,
     })
     return { propuestasEconomicas }
   },

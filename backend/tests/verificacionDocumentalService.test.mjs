@@ -201,6 +201,57 @@ test('correcciones ausentes solo actualizan verificacionDocumental', async () =>
   assert.deepEqual(guardado.proveedorExtraido, datos.proveedorExtraido)
 })
 
+test('persiste la corrección documental de una línea CONCEPTO sin reclasificarla', async () => {
+  const datos = await cargarFactura()
+  datos.lineas[1] = {
+    ...datos.lineas[1],
+    tipoLinea: 'CONCEPTO',
+    extraido: {
+      ...datos.lineas[1].extraido,
+      descripcion: 'SERVICIO DOCUMENTAL',
+    },
+    resolucionArticulo: {
+      estado: 'NO_APLICA',
+      articuloId: null,
+      codigoSes: null,
+      descripcionSes: null,
+      esCombustible: null,
+      origenMatch: null,
+    },
+  }
+  const escrituras = []
+  const db = crearDb({
+    documento: {
+      id: DOCUMENTO_ID,
+      estado: 'PENDIENTE',
+      datos_json: datos,
+      json_schema_version: 'compras_documento_v1',
+    },
+    escrituras,
+  })
+
+  await crearVerificacionDocumentalService().confirmarVerificacion({
+    db,
+    id: DOCUMENTO_ID,
+    confirmada: true,
+    correcciones: {
+      lineas: [{ numeroLinea: 2, descripcion: 'SERVICIO DOCUMENTAL CORREGIDO' }],
+    },
+  })
+
+  const concepto = escrituras[0].datos_json.lineas.find((linea) => linea.numeroLinea === 2)
+  assert.equal(concepto.extraido.descripcion, 'SERVICIO DOCUMENTAL CORREGIDO')
+  assert.equal(concepto.tipoLinea, 'CONCEPTO')
+  assert.deepEqual(concepto.resolucionArticulo, {
+    estado: 'NO_APLICA',
+    articuloId: null,
+    codigoSes: null,
+    descripcionSes: null,
+    esCombustible: null,
+    origenMatch: null,
+  })
+})
+
 test('aplica correcciones de encabezado', async () => {
   const datos = await cargarFactura()
   const escrituras = []

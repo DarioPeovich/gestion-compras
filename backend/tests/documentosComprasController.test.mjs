@@ -241,7 +241,7 @@ test('controller extraer usa auth y contexto empresarial y devuelve contrato 200
   })
 })
 
-test('controllers de revisión y candidatos delegan sólo Prisma, ruta y proveedor draft', async () => {
+test('controllers de revisión y candidatos delegan contexto requerido y proveedor draft', async () => {
   const llamadas = []
   const controller = crearDocumentosComprasController({
     revisionService: {
@@ -276,7 +276,9 @@ test('controllers de revisión y candidatos delegan sólo Prisma, ruta y proveed
   await controller.obtenerCandidatos(req, candidatos, assert.fail)
   assert.deepEqual(candidatos.body, { ok: true, candidatos: [{ articuloId: 1 }] })
   assert.deepEqual(llamadas, [
-    ['revision', { db: req.prismaEmpresa, id: DOCUMENTO_ID }],
+    ['revision', {
+      db: req.prismaEmpresa, id: DOCUMENTO_ID, windevApiUrl: WINDEV_API_URL,
+    }],
     ['candidatos', {
       db: req.prismaEmpresa,
       id: DOCUMENTO_ID,
@@ -350,7 +352,7 @@ test('controller confirmar revisión delega body, usuario y Prisma empresarial',
   assert.deepEqual(res.body, { ok: true, ...resultado })
 })
 
-test('controller evaluación económica transitoria delega sólo documento, Prisma y reglas', async () => {
+test('controller evaluación económica transitoria delega documento, Prisma, reglas y catálogo empresarial', async () => {
   let args
   const resultado = { propuestasEconomicas: [{ numeroLinea: 1, estado: 'PROPUESTA' }] }
   const controller = crearDocumentosComprasController({
@@ -362,6 +364,7 @@ test('controller evaluación económica transitoria delega sólo documento, Pris
     prismaEmpresa: { tenant: 'A' },
     params: { id: DOCUMENTO_ID },
     body: { reglasEconomicas: { PRECIO_COSTO: { version: 1 } } },
+    contextoEmpresa: { windevApiUrl: WINDEV_API_URL },
   }
   const res = crearResponseJson()
   await controller.evaluarEconomiaRevision(req, res, assert.fail)
@@ -369,6 +372,7 @@ test('controller evaluación económica transitoria delega sólo documento, Pris
     db: req.prismaEmpresa,
     id: DOCUMENTO_ID,
     payload: req.body,
+    windevApiUrl: WINDEV_API_URL,
   })
   assert.deepEqual(res.body, { ok: true, ...resultado })
 })

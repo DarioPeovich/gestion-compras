@@ -71,6 +71,31 @@ test('falta la resolución económica de una línea ⇒ no está listo', () => {
   assert.equal(documentoComprasListoParaRegistrar({ jsonSchemaVersion: 'compras_documento_v2', datos }), false)
 })
 
+test('CONCEPTO V2 sin contrato legacy exige resolución económica confirmada antes de ingresar', () => {
+  const datos = datosConDiferencia()
+  datos.lineas.push({
+    numeroLinea: 7,
+    tipoLinea: 'CONCEPTO',
+    extraido: {
+      descripcion: 'SERVICIOS LOGISTICOS', cantidad: '1',
+      precioUnitarioFinal: null, netoLinea: null,
+    },
+    resolucionArticulo: { estado: 'NO_APLICA', articuloId: null },
+  })
+  assert.equal(documentoComprasListoParaRegistrar({
+    jsonSchemaVersion: 'compras_documento_v2', datos,
+  }), false)
+
+  datos.lineas[1].resolucionEconomica = {
+    precioCosto: { estado: 'CONFIRMADA', valorUnitarioSesConfirmado: '2081.640000' },
+    ajustePrecisionNeto: { estado: 'CONFIRMADA', valorConfirmado: '0.000000' },
+    iva: { estado: 'CONFIRMADA', alicuotaConfirmada: '21.000000', ivaTipoIdConfirmado: 5 },
+  }
+  assert.equal(documentoComprasListoParaRegistrar({
+    jsonSchemaVersion: 'compras_documento_v2', datos,
+  }), true)
+})
+
 test('Total Final Documental sin resolver o no inequívoco ⇒ no está listo', () => {
   const sinResolver = { ...datosConDiferencia(), resolucionesPieFactura: [] }
   assert.equal(documentoComprasListoParaRegistrar({

@@ -255,7 +255,7 @@ tolerancia IVA = tolerancia neto × alícuota/100 + 0,005
 
 Soporta `UNITARIO_SES`, `UNITARIO_DOCUMENTAL` cuando la cantidad documental es inequívoca y `TOTAL_LINEA` sin multiplicar por cantidad. La tolerancia de Total compone neto, IVA y tributos; los totales impresos conservan `0,01`. Patrones no reconocidos usan el fallback estricto `0,01 × cantidad de líneas`; no existe propagación genérica de AST.
 
-Una línea `CONCEPTO` puede no traer precio unitario explícito. Si posee cantidad positiva y `netoLinea` documental, el adaptador deriva un precio representativo a seis decimales y conserva el residual mediante `ajuste_precision_neto`; no convierte artificialmente la cantidad a `1`. El concepto continúa sin stock, actualización de costo ni operación de artículo real.
+Una línea `CONCEPTO` con resolución económica V2 confirmada en Review se adapta con esa resolución: `precioCosto.valorUnitarioSesConfirmado` (valor por unidad operativa del renglón), `ajustePrecisionNeto.valorConfirmado` y el IVA confirmado (`alicuotaConfirmada` e `ivaTipoIdConfirmado`, validados contra el catálogo IVA empresarial). Si la resolución existe pero está incompleta, la precarga falla explícitamente y no hay fallback. Sólo cuando no existe resolución se conserva el camino legacy: una línea `CONCEPTO` puede no traer precio unitario explícito y, si posee cantidad positiva y `netoLinea` documental, el adaptador deriva un precio representativo a seis decimales y conserva el residual mediante `ajuste_precision_neto`; no convierte artificialmente la cantidad a `1`. El concepto continúa como artículo especial `-99`, sin stock, actualización de costo ni operación de artículo real.
 
 ## 13. Contrato técnico de interpretación económica OCR v2
 

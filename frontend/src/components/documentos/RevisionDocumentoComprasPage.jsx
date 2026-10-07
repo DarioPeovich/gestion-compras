@@ -49,6 +49,7 @@ import {
   compararCodigoProveedor,
   CONFIRMACION_REVISION_ESTADOS,
   confirmarAsociacion,
+  confirmarConceptoEconomico,
   completarCargaMaestroArticuloProveedor,
   continuarRevisionDocumentoCompras,
   construirDependenciasEconomicasLineas,
@@ -1506,6 +1507,20 @@ export default function RevisionDocumentoComprasPage() {
                 numeroLinea,
                 esCombustible,
               ))
+              setEconomiaModificada(true)
+              setDirty(true)
+            }}
+            resolucionesConceptos={Object.fromEntries(
+              Object.entries(estado.lineas)
+                .filter(([, linea]) => linea.tipoLinea === 'CONCEPTO'
+                  && linea.resolucionEconomicaConcepto != null)
+                .map(([numeroLinea, linea]) => [
+                  numeroLinea,
+                  linea.resolucionEconomicaConcepto,
+                ]),
+            )}
+            onConfirmarConcepto={(numeroLinea) => {
+              setEstado((actual) => confirmarConceptoEconomico(actual, numeroLinea))
               setEconomiaModificada(true)
               setDirty(true)
             }}

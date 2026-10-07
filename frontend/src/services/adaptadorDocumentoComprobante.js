@@ -124,6 +124,19 @@ const economiaConcepto = (linea) => {
   }
 }
 
+const economiaConceptoV2 = (linea) => ({
+  precio: numeroDecimal(
+    destinoEconomicoConfirmado(linea, 'precioCosto', 'valorUnitarioSesConfirmado'),
+    `lineas[${linea.numeroLinea}].resolucionEconomica.precioCosto.valorUnitarioSesConfirmado`,
+    { minimo: 0 },
+  ),
+  ajustePrecisionNeto: destinoEconomicoConfirmado(
+    linea,
+    'ajustePrecisionNeto',
+    'valorConfirmado',
+  ),
+})
+
 const redondear3 = (valor) => Math.round(valor * 1000) / 1000
 
 export const calcularImportesItemPrecarga = (item) => {
@@ -168,6 +181,32 @@ const resolverTipo = (datos, tiposComprobante) => {
 }
 
 const resolverIva = (linea, ficha, tiposIva) => {
+  if (linea.tipoLinea === 'CONCEPTO' && linea.resolucionEconomica != null) {
+    const resolucion = linea.resolucionEconomica.iva
+    if (resolucion?.estado !== 'CONFIRMADA'
+      || !Number.isSafeInteger(resolucion.ivaTipoIdConfirmado)
+      || typeof resolucion.alicuotaConfirmada !== 'string') {
+      error(
+        'RESOLUCION_ECONOMICA_NO_CONFIRMADA',
+        `La línea ${linea.numeroLinea} requiere IVA confirmado en Review`,
+        { numeroLinea: linea.numeroLinea, campo: 'iva' },
+      )
+    }
+    const coincidencias = tiposIva.filter(
+      (tipo) => Number(tipo.ivaTiposID) === resolucion.ivaTipoIdConfirmado
+        && Math.abs(Number(tipo.alicuota) - Number(resolucion.alicuotaConfirmada))
+          <= TOLERANCIA_ALICUOTA,
+    )
+    if (coincidencias.length !== 1) {
+      error('IVA_NO_RESOLUBLE', 'El IVA confirmado del concepto no coincide con el catálogo SES', {
+        numeroLinea: linea.numeroLinea,
+      })
+    }
+    return {
+      iva_tipo_id: String(coincidencias[0].ivaTiposID),
+      alicuota_iva: Number(coincidencias[0].alicuota),
+    }
+  }
   const observada = linea.extraido.ivaAlicuota
   if (observada != null && observada !== '') {
     const alicuota = numeroDecimal(observada, `lineas[${linea.numeroLinea}].ivaAlicuota`, { minimo: 0 })
@@ -585,11 +624,16 @@ export const crearPrecargaComprobanteDesdeDocumento = ({
     const cantidad = linea.tipoLinea === 'ARTICULO'
       ? cantidadSesConfirmada(linea)
       : numeroDecimal(linea.extraido.cantidad, `lineas[${linea.numeroLinea}].cantidad`, { minimo: Number.MIN_VALUE })
-    const economiaV2 = datos.schemaVersion === 'compras_documento_v2'
+    const economiaArticuloResuelta = datos.schemaVersion === 'compras_documento_v2'
       && linea.tipoLinea === 'ARTICULO'
       ? economiaArticuloV2(linea)
       : null
-    const economia = economiaV2 ?? (linea.tipoLinea === 'CONCEPTO'
+    const economiaConceptoResuelta = datos.schemaVersion === 'compras_documento_v2'
+      && linea.tipoLinea === 'CONCEPTO'
+      && linea.resolucionEconomica != null
+      ? economiaConceptoV2(linea)
+      : null
+    const economia = economiaArticuloResuelta ?? economiaConceptoResuelta ?? (linea.tipoLinea === 'CONCEPTO'
       ? economiaConcepto(linea)
       : {
           precio: numeroDecimal(
@@ -631,7 +675,9 @@ export const crearPrecargaComprobanteDesdeDocumento = ({
         : ficha.es_combustible === true
     )
     const iva = resolverIva(linea, ficha, tiposIva)
-    const tributos = economiaV2 == null
+    const tributos = economiaConceptoResuelta != null
+      ? { icl_unit: 0, idc_unit: 0, imp_interno_monto: 0 }
+      : economiaArticuloResuelta == null
       ? tributosUnitarios({ linea, cantidad, esCombustible, advertencias })
       : esCombustible
         ? {

@@ -138,7 +138,7 @@ Versión del módulo: Compras v1.1.0
 
 ✔ E2E final de Trafigura cerrado con Total SES `90205407.16`, Total Final Documental `90205407.17` y diferencia `0.01` preservada sin deformar líneas
 
-✔ Wizard V2 de Review OCR cerrado E2E hasta `NuevoComprobante` con Lincoln, Nanni, Trafigura y Maxiconsumo: Verificación Documental como verdad documental, Cantidad/Presentación/Precio independientes, tributos documentales por línea, identidad estructural canónica del pie, mensajes concretos de gating y precarga correcta sin reglas específicas por proveedor
+✔ Wizard V2 de Review OCR cerrado E2E hasta `NuevoComprobante` con Lincoln, Nanni, Trafigura/Puma, Maxiconsumo, Bastari y Baidist: Verificación Documental como verdad documental, Cantidad/Presentación/Precio independientes, constructor general de Precio de costo (`EXPRESION` v1 con paréntesis, Calcular ≠ Confirmar), resolución económica V2 de líneas `CONCEPTO`, tributos documentales por línea, identidad estructural canónica del pie, mensajes concretos de gating y precarga correcta sin reglas específicas por proveedor
 
 Pendientes de OCR/Review V2, no implementados:
 

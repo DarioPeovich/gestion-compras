@@ -764,6 +764,26 @@ export const columnasEconomicasRevision = (datos) => (
     : []
 )
 
+export const columnasCalculadoraPrecio = (datos) => {
+  const columnas = columnasEconomicasRevision(datos)
+  const cantidadesPorEncabezado = new Map()
+  for (const columna of columnas) {
+    cantidadesPorEncabezado.set(
+      columna.encabezado,
+      (cantidadesPorEncabezado.get(columna.encabezado) ?? 0) + 1,
+    )
+  }
+  const ordenesConValor = new Set(
+    (datos?.lineas ?? [])
+      .filter((linea) => linea?.tipoLinea === 'ARTICULO')
+      .flatMap((linea) => linea?.extraido?.valoresEconomicosObservados ?? [])
+      .filter((valor) => valor?.valorDecimal != null && String(valor.valorDecimal).trim() !== '')
+      .map((valor) => valor.ordenColumna),
+  )
+  return columnas.filter((columna) => cantidadesPorEncabezado.get(columna.encabezado) === 1
+    && ordenesConValor.has(columna.ordenColumna))
+}
+
 // Paso 2 del Wizard: TODAS las columnas del detalle (económicas y no económicas), ordenadas por
 // ordenColumna. Documentos históricos sin estructuraColumnasDetalle devuelven [] — Paso 2 debe
 // mostrar un mensaje, no reconstruir nada desde estructuraColumnasEconomicas ni campos planos.
@@ -1072,14 +1092,56 @@ const operandoPrecioCompleto = (token) => columnaMonetariaCompleta(token)
     && typeof token.valor === 'string'
     && /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(token.valor.trim()))
 
+const parentesisPrecioCompleto = (token) => clavesExactas(token, ['tipo', 'valor'])
+  && token.tipo === 'PARENTESIS'
+  && ['(', ')'].includes(token.valor)
+
+export const validarTokensFormulaPrecio = (tokens) => {
+  if (!Array.isArray(tokens) || tokens.length === 0) return false
+  let esperaOperando = true
+  let profundidad = 0
+  for (const token of tokens) {
+    if (esperaOperando) {
+      if (operandoPrecioCompleto(token)) {
+        esperaOperando = false
+      } else if (parentesisPrecioCompleto(token) && token.valor === '(') {
+        profundidad += 1
+      } else {
+        return false
+      }
+    } else if (token?.tipo === 'OPERADOR' && ['+', '-', '*', '/'].includes(token.valor)) {
+      esperaOperando = true
+    } else if (parentesisPrecioCompleto(token) && token.valor === ')' && profundidad > 0) {
+      profundidad -= 1
+    } else {
+      return false
+    }
+  }
+  return !esperaOperando && profundidad === 0
+}
+
 const reglaPrecioCompleta = (regla) => regla?.version === 1
   && regla.tipo === 'EXPRESION'
-  && Array.isArray(regla.tokens)
-  && regla.tokens.length > 0
-  && regla.tokens.length % 2 === 1
-  && regla.tokens.every((token, indice) => indice % 2 === 0
-    ? operandoPrecioCompleto(token)
-    : token?.tipo === 'OPERADOR' && ['+', '-', '*', '/'].includes(token.valor))
+  && validarTokensFormulaPrecio(regla.tokens)
+
+export const normalizarConstanteFormulaPrecio = (valor) => {
+  const normalizado = normalizarDecimalDocumental(valor)
+  if (normalizado == null) throw new Error('Ingresá un número válido.')
+  return normalizado
+}
+
+export const agregarTokenFormulaPrecio = (tokens, token) => [
+  ...structuredClone(tokens), structuredClone(token),
+]
+
+export const borrarUltimoTokenFormulaPrecio = (tokens) => structuredClone(tokens.slice(0, -1))
+
+export const construirReglaFormulaPrecio = (tokens) => {
+  if (!validarTokensFormulaPrecio(tokens)) {
+    throw new Error('La fórmula está incompleta o contiene elementos en un orden inválido.')
+  }
+  return { version: 1, tipo: 'EXPRESION', tokens: structuredClone(tokens) }
+}
 
 export const TIPOS_DESCUENTO_PRECIO = Object.freeze({
   NO: 'NO',
@@ -1384,6 +1446,13 @@ export const interpretacionEconomicaResuelta = ({ reglasEconomicas, propuestasEc
 )
 
 const confirmarDestinoEconomico = (destino, clave) => {
+  if (clave === 'iva') {
+    return {
+      ...structuredClone(destino),
+      estado: 'CONFIRMADA',
+      alicuotaConfirmada: destino.alicuotaPropuesta,
+    }
+  }
   const esAjuste = clave === 'ajustePrecisionNeto'
   return {
     ...structuredClone(destino),
@@ -1428,6 +1497,14 @@ export const aplicarEvaluacionEconomicaRevision = (estado, {
   }),
   propuestasEconomicas: structuredClone(propuestasEconomicas),
   conciliacionEconomica: null,
+  lineas: Object.fromEntries(Object.entries(estado.lineas ?? {}).map(([numeroLinea, linea]) => {
+    if (linea.tipoLinea !== 'CONCEPTO' || linea.resolucionEconomicaConcepto == null) {
+      return [numeroLinea, linea]
+    }
+    const actualizada = { ...linea }
+    delete actualizada.resolucionEconomicaConcepto
+    return [numeroLinea, actualizada]
+  })),
   datosDraft: {
     ...estado.datosDraft,
     lineas: estado.datosDraft.lineas.map((linea) => {
@@ -1447,8 +1524,8 @@ const ETIQUETAS_DESTINO = {
 }
 
 const ETIQUETAS_MAGNITUD = {
-  UNITARIO: 'Por unidad de facturación',
-  UNITARIO_DOCUMENTAL: 'Por unidad de facturación',
+  UNITARIO: 'Por unidad impresa',
+  UNITARIO_DOCUMENTAL: 'Por unidad impresa',
   UNITARIO_SES: 'Por artículo',
   UNITARIO_PRESENTACION: 'Por Presentación (Pack)',
   TOTAL_LINEA: 'Total de línea',
@@ -1461,6 +1538,7 @@ export const descripcionReglaPrecio = (regla) => reglaPrecioCompleta(regla)
       }
       if (token.tipo === 'COLUMNA_ESCALAR') return token.encabezado
       if (token.tipo === 'CONSTANTE') return token.valor
+      if (token.tipo === 'PARENTESIS') return token.valor
       return SIMBOLOS_OPERADOR[token.valor]
     }).join(' ')
   : 'Sin definir'
@@ -1603,6 +1681,11 @@ export const mensajeAmbiguedadEconomica = (motivo) => ({
   CANTIDAD_SES_NO_CONFIRMADA: 'Primero debe confirmarse la cantidad SES.',
   TIPO_ARTICULO_NO_RESUELTO: 'No se pudo determinar el tipo fiscal del artículo.',
   VALOR_MAESTRO_NO_DISPONIBLE: 'Falta información fiscal del artículo en SES.',
+  EVIDENCIA_CONCEPTO_INSUFICIENTE: 'Falta evidencia documental para reconstruir el concepto.',
+  EVIDENCIA_CONCEPTO_AMBIGUA: 'La evidencia documental del concepto admite más de una interpretación.',
+  TRIBUTO_CONCEPTO_NO_SOPORTADO: 'El concepto contiene un tributo de línea que este contrato no representa.',
+  IVA_CONCEPTO_NO_RESOLUBLE: 'El IVA del concepto no coincide inequívocamente con el catálogo SES.',
+  TOTAL_CONCEPTO_NO_CONCILIA: 'El precio, el IVA y el total del concepto no concilian.',
 }[motivo] ?? 'La interpretación de esta línea requiere revisión.')
 
 export const importeEconomicoVisible = (valor) => {
@@ -1990,6 +2073,9 @@ export const crearEstadoRevision = ({
       packCompraDecisionExplicita: Object.hasOwn(linea.actualizacionArticuloProveedor ?? {}, 'actualizarPackCompra'),
       resolucionPresentacion: linea.resolucionPresentacion ?? null,
       resolucionCantidad: linea.resolucionCantidad ?? null,
+      resolucionEconomicaConcepto: linea.tipoLinea === 'CONCEPTO'
+        ? linea.resolucionEconomica ?? null
+        : null,
       evaluacionCantidadKey: null,
       evaluacionCantidadRequestId: null,
       evaluandoCantidad: false,
@@ -2438,6 +2524,23 @@ export const construirPayloadConfirmacion = ({ documento, estado, duplicado }) =
         }
       }),
   }
+  if (estado.datosDraft.schemaVersion === 'compras_documento_v2') {
+    payload.conceptosEconomicosConfirmados = estado.datosDraft.lineas
+      .filter((linea) => linea.tipoLinea === 'CONCEPTO'
+        && !conceptoTieneContratoLegacySuficiente(linea))
+      .map((linea) => {
+        const resolucionEconomica = resolucionEconomicaConceptoEfectiva(estado, linea)
+        if (!resolucionConceptoConfirmada(resolucionEconomica)) {
+          throw new RevisionDocumentoComprasStateError(
+            `El concepto “${descripcionLineaPendiente(linea)}” requiere confirmación económica`,
+          )
+        }
+        return {
+          numeroLinea: linea.numeroLinea,
+          resolucionEconomica: structuredClone(resolucionEconomica),
+        }
+      })
+  }
   if (Object.keys(estado.reglasEconomicasTransitorias ?? {}).length > 0) {
     payload.reglasEconomicasTransitorias = structuredClone(
       estado.reglasEconomicasTransitorias,
@@ -2529,6 +2632,7 @@ export const calcularProgresoRevision = (
       && proveedor.confirmado
       && confirmados === articulos.length
       && cantidadesConfirmables === articulos.length
+      && conceptosEconomicosPuedenAvanzar({ datosDraft, lineas })
       && duplicado.estado === DUPLICADO_ESTADOS.SIN_DUPLICADO,
   }
 }
@@ -2630,12 +2734,13 @@ const valorEconomicoPropuestoValido = (valor) => (
   /^(?:0|[1-9]\d*)\.\d{6}$/.test(String(valor ?? ''))
 )
 
-export const precioCostoPuedeAvanzar = (estado) => {
-  if (!reglaPrecioCompleta(estado?.reglasEconomicas?.PRECIO_COSTO)) return false
-  const propuestas = new Map((estado.propuestasEconomicas ?? []).map(
+export const evaluacionPrecioCostoConfirmable = ({ datosDraft, propuestasEconomicas }) => {
+  const propuestas = new Map((propuestasEconomicas ?? []).map(
     (propuesta) => [propuesta.numeroLinea, propuesta],
   ))
-  const articulos = estado.datosDraft.lineas.filter((linea) => linea.tipoLinea === 'ARTICULO')
+  const articulos = (datosDraft?.lineas ?? []).filter(
+    (linea) => linea.tipoLinea === 'ARTICULO',
+  )
   return articulos.length > 0 && articulos.every((linea) => {
     const propuesta = propuestas.get(linea.numeroLinea)
     const precio = propuesta?.resolucionEconomica?.precioCosto
@@ -2643,6 +2748,72 @@ export const precioCostoPuedeAvanzar = (estado) => {
       && precio?.estado === 'PROPUESTA'
       && valorEconomicoPropuestoValido(precio.valorUnitarioSesPropuesto)
   })
+}
+
+export const precioCostoPuedeAvanzar = (estado) => {
+  const tieneArticulos = (estado?.datosDraft?.lineas ?? [])
+    .some((linea) => linea.tipoLinea === 'ARTICULO')
+  if (tieneArticulos && !reglaPrecioCompleta(estado?.reglasEconomicas?.PRECIO_COSTO)) return false
+  return (!tieneArticulos || evaluacionPrecioCostoConfirmable(estado))
+    && conceptosEconomicosPuedenAvanzar(estado)
+}
+
+const decimalNoNegativoValido = (valor) => {
+  const numero = Number(valor)
+  return String(valor ?? '').trim() !== '' && Number.isFinite(numero) && numero >= 0
+}
+
+export const conceptoTieneContratoLegacySuficiente = (linea) => {
+  const cantidad = Number(linea?.extraido?.cantidad)
+  if (linea?.tipoLinea !== 'CONCEPTO' || !Number.isFinite(cantidad) || cantidad <= 0) return false
+  return decimalNoNegativoValido(linea.extraido?.precioUnitarioFinal)
+    || decimalNoNegativoValido(linea.extraido?.netoLinea)
+}
+
+const resolucionConceptoConfirmada = (resolucion) => (
+  resolucion?.precioCosto?.estado === 'CONFIRMADA'
+  && valorEconomicoPropuestoValido(resolucion.precioCosto.valorUnitarioSesConfirmado)
+  && resolucion.ajustePrecisionNeto?.estado === 'CONFIRMADA'
+  && typeof resolucion.ajustePrecisionNeto.valorConfirmado === 'string'
+  && resolucion.iva?.estado === 'CONFIRMADA'
+  && valorEconomicoPropuestoValido(resolucion.iva.alicuotaConfirmada)
+  && Number.isSafeInteger(resolucion.iva.ivaTipoIdConfirmado)
+  && resolucion.iva.ivaTipoIdConfirmado > 0
+)
+
+export const resolucionEconomicaConceptoEfectiva = (estado, linea) => (
+  estado?.lineas?.[linea.numeroLinea]?.resolucionEconomicaConcepto
+  ?? linea.resolucionEconomica
+  ?? null
+)
+
+export const conceptosEconomicosPuedenAvanzar = (estado) => (
+  estado?.datosDraft?.schemaVersion !== 'compras_documento_v2'
+  || (estado?.datosDraft?.lineas ?? [])
+    .filter((linea) => linea.tipoLinea === 'CONCEPTO')
+    .every((linea) => conceptoTieneContratoLegacySuficiente(linea)
+      || resolucionConceptoConfirmada(resolucionEconomicaConceptoEfectiva(estado, linea)))
+)
+
+export const confirmarConceptoEconomico = (estado, numeroLinea) => {
+  const linea = estado?.datosDraft?.lineas?.find(
+    (actual) => actual.numeroLinea === Number(numeroLinea) && actual.tipoLinea === 'CONCEPTO',
+  )
+  const propuesta = estado?.propuestasEconomicas?.find(
+    (actual) => actual.numeroLinea === Number(numeroLinea),
+  )
+  const resolucion = confirmarResolucionEconomicaPropuesta(propuesta)
+  if (linea == null || resolucion == null) return estado
+  return {
+    ...estado,
+    lineas: {
+      ...estado.lineas,
+      [numeroLinea]: {
+        ...estado.lineas[numeroLinea],
+        resolucionEconomicaConcepto: resolucion,
+      },
+    },
+  }
 }
 
 const descripcionLineaPendiente = (linea) => (
@@ -2726,6 +2897,19 @@ export const mensajePendientePasoWizard = ({
   }
 
   if (paso === 'BONIFICACION') {
+    const conceptoPendiente = estado?.datosDraft?.lineas?.find((linea) => (
+      linea.tipoLinea === 'CONCEPTO'
+      && !conceptoTieneContratoLegacySuficiente(linea)
+      && !resolucionConceptoConfirmada(resolucionEconomicaConceptoEfectiva(estado, linea))
+    ))
+    if (conceptoPendiente) {
+      const propuesta = estado?.propuestasEconomicas?.find(
+        (actual) => actual.numeroLinea === conceptoPendiente.numeroLinea,
+      )
+      return propuesta?.estado === 'PROPUESTA'
+        ? `Confirmá la economía del concepto “${descripcionLineaPendiente(conceptoPendiente)}”.`
+        : `Revisá el concepto “${descripcionLineaPendiente(conceptoPendiente)}”: ${mensajeAmbiguedadEconomica(propuesta?.motivo)}`
+    }
     if (!reglaPrecioCompleta(estado?.reglasEconomicas?.PRECIO_COSTO)) {
       return 'Completá la columna y la forma del Precio de costo.'
     }
@@ -2869,7 +3053,7 @@ export const actualizarVerificacionDocumental = (datosDraft, confirmada) => ({
 export const extraerCorreccionesVerificacion = (datos) => {
   const encabezado = datos?.encabezado ?? {}
   const proveedor = datos?.proveedorExtraido ?? {}
-  const lineasArticulo = (datos?.lineas ?? []).filter((l) => l.tipoLinea === 'ARTICULO')
+  const lineasDocumentales = datos?.lineas ?? []
 
   return {
     encabezado: {
@@ -2884,7 +3068,7 @@ export const extraerCorreccionesVerificacion = (datos) => {
       cuit: proveedor.cuit ?? null,
       cuitObservado: proveedor.cuitObservado ?? proveedor.cuit ?? null,
     },
-    lineas: lineasArticulo.map((linea) => ({
+    lineas: lineasDocumentales.map((linea) => ({
       numeroLinea: linea.numeroLinea,
       codigoProveedor: linea.extraido?.codigoProveedor ?? null,
       descripcion: linea.extraido?.descripcion ?? null,

@@ -174,6 +174,24 @@ const resolucionEconomicaCombustible = () => ({
   ajustePrecisionNeto: ajustePrecisionNetoValido(),
 })
 
+const resolucionEconomicaConcepto = () => ({
+  precioCosto: {
+    estado: 'CONFIRMADA', valorUnitarioDocumental: '2081.640000',
+    valorUnitarioSesPropuesto: '2081.640000', valorUnitarioSesConfirmado: '2081.640000',
+    origen: 'EVIDENCIA_DOCUMENTAL', motivo: null,
+  },
+  ajustePrecisionNeto: {
+    estado: 'CONFIRMADA', netoDocumental: '2081.640000',
+    valorPropuesto: '0.000000', valorConfirmado: '0.000000',
+    origen: 'EVALUADOR', motivo: null,
+  },
+  iva: {
+    estado: 'CONFIRMADA', importeDocumental: '437.140000',
+    alicuotaPropuesta: '21.000000', alicuotaConfirmada: '21.000000',
+    ivaTipoIdConfirmado: 5, origen: 'EVIDENCIA_DOCUMENTAL', motivo: null,
+  },
+})
+
 const validarDocumentoV2Operacional = (datos) => validarDocumentoCompras({
   datos,
   jsonSchemaVersion: COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION,
@@ -487,7 +505,7 @@ test('despacho versionado conserva v1 y separa contratos', async (t) => {
     }
   })
 
-  await t.test('resolución económica sólo admite líneas ARTICULO y estado CONFIRMADA', () => {
+  await t.test('shape económico de ARTICULO no se admite en CONCEPTO y exige CONFIRMADA', () => {
     for (const mutar of [
       (datos) => { datos.lineas[0].tipoLinea = 'CONCEPTO' },
       (datos) => { datos.lineas[0].resolucionEconomica.precioCosto.estado = 'PROPUESTA' },
@@ -501,6 +519,22 @@ test('despacho versionado conserva v1 y separa contratos', async (t) => {
         name: 'DocumentoComprasValidationError', code: 'INVALID_STRUCTURED_OUTPUT',
       })
     }
+  })
+
+  await t.test('acepta el contrato económico mínimo confirmado de CONCEPTO', () => {
+    const datos = crearV2()
+    datos.lineas[0].tipoLinea = 'CONCEPTO'
+    datos.lineas[0].resolucionArticulo = {
+      estado: 'NO_APLICA', articuloId: null, codigoSes: null,
+      descripcionSes: null, esCombustible: null, origenMatch: null,
+    }
+    datos.lineas[0].resolucionEconomica = resolucionEconomicaConcepto()
+    assert.equal(validarDocumentoV2Operacional(datos), datos)
+
+    datos.lineas[0].resolucionEconomica.iva.ivaTipoIdConfirmado = null
+    assert.throws(() => validarDocumentoV2Operacional(datos), {
+      name: 'DocumentoComprasValidationError', code: 'INVALID_STRUCTURED_OUTPUT',
+    })
   })
 
   await t.test('rechaza decimales económicos no canónicos y admite ajuste negativo', () => {

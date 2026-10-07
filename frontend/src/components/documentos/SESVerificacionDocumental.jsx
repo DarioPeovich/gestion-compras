@@ -122,7 +122,7 @@ export default function SESVerificacionDocumental({
 }) {
   const encabezado = datos?.encabezado ?? {}
   const proveedor = datos?.proveedorExtraido ?? {}
-  const lineas = (datos?.lineas ?? []).filter((l) => l.tipoLinea === 'ARTICULO')
+  const lineas = datos?.lineas ?? []
   const confirmada = verificacionDocumentalConfirmada(datos)
 
   const columnas = Array.isArray(datos?.estructuraColumnasDetalle) && datos.estructuraColumnasDetalle.length > 0

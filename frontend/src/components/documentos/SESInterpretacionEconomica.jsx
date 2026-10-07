@@ -293,7 +293,7 @@ export default function SESInterpretacionEconomica({
                   onChange={(event) => cambiarPrecio('precio', 'magnitudValor', event.target.value)}
                 >
                   <option value="">Seleccioná una magnitud…</option>
-                  <option value="UNITARIO_DOCUMENTAL">Por unidad de facturación</option>
+                  <option value="UNITARIO_DOCUMENTAL">Por unidad impresa</option>
                   <option value="UNITARIO_SES">Por artículo</option>
                   <option value="TOTAL_LINEA">Total de línea</option>
                 </SESSelect>
@@ -335,7 +335,7 @@ export default function SESInterpretacionEconomica({
                       )}
                     >
                       <option value="">Seleccioná una magnitud…</option>
-                      <option value="UNITARIO_DOCUMENTAL">Por unidad de facturación</option>
+                      <option value="UNITARIO_DOCUMENTAL">Por unidad impresa</option>
                       <option value="UNITARIO_SES">Por artículo</option>
                       <option value="TOTAL_LINEA">Total de línea</option>
                     </SESSelect>
@@ -369,7 +369,7 @@ export default function SESInterpretacionEconomica({
                       onChange={(event) => cambiarTributo(destino, 'magnitud', event.target.value)}
                     >
                       <option value="">Seleccioná una magnitud…</option>
-                      <option value="UNITARIO_DOCUMENTAL">Por unidad de facturación</option>
+                      <option value="UNITARIO_DOCUMENTAL">Por unidad impresa</option>
                       <option value="UNITARIO_SES">Por artículo</option>
                       <option value="TOTAL_LINEA">Total de línea</option>
                     </SESSelect>

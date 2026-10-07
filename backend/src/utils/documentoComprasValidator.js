@@ -248,8 +248,18 @@ const CLAVES_AJUSTE_PRECISION_NETO = [
   'valorConfirmado',
   'valorPropuesto',
 ]
+const CLAVES_IVA_CONCEPTO = [
+  'alicuotaConfirmada',
+  'alicuotaPropuesta',
+  'estado',
+  'importeDocumental',
+  'ivaTipoIdConfirmado',
+  'motivo',
+  'origen',
+]
 const CLAVES_ECONOMIA_NO_COMBUSTIBLE = ['ajustePrecisionNeto', 'impInterno', 'precioCosto']
 const CLAVES_ECONOMIA_COMBUSTIBLE = ['ajustePrecisionNeto', 'icl', 'idc', 'precioCosto']
+const CLAVES_ECONOMIA_CONCEPTO = ['ajustePrecisionNeto', 'iva', 'precioCosto']
 const DECIMAL_CANONICO_NO_NEGATIVO = /^(?:0|[1-9]\d{0,7})\.\d{6}$/
 const DECIMAL_CANONICO_CON_SIGNO = /^-?(?:0|[1-9]\d{0,7})\.\d{6}$/
 
@@ -274,6 +284,20 @@ const validarPrecioCosto = (resolucion) => {
     || (resolucion.origen === 'REGLA_PROVEEDOR'
       && (resolucion.valorUnitarioSesPropuesto === null
         || resolucion.valorUnitarioSesPropuesto !== resolucion.valorUnitarioSesConfirmado))
+  ) throw new DocumentoComprasValidationError()
+}
+
+const validarPrecioCostoConcepto = (resolucion) => {
+  if (
+    !clavesExactas(resolucion, CLAVES_PRECIO_COSTO)
+    || resolucion.estado !== 'CONFIRMADA'
+    || resolucion.motivo !== null
+    || resolucion.origen !== 'EVIDENCIA_DOCUMENTAL'
+    || !decimalCanonicoNoNegativo(resolucion.valorUnitarioDocumental)
+    || !decimalCanonicoNoNegativo(resolucion.valorUnitarioSesPropuesto)
+    || !decimalCanonicoNoNegativo(resolucion.valorUnitarioSesConfirmado)
+    || resolucion.valorUnitarioDocumental !== resolucion.valorUnitarioSesPropuesto
+    || resolucion.valorUnitarioSesPropuesto !== resolucion.valorUnitarioSesConfirmado
   ) throw new DocumentoComprasValidationError()
 }
 
@@ -321,8 +345,31 @@ const validarAjustePrecisionNeto = (resolucion) => {
   ) throw new DocumentoComprasValidationError()
 }
 
+const validarIvaConcepto = (resolucion) => {
+  if (
+    !clavesExactas(resolucion, CLAVES_IVA_CONCEPTO)
+    || resolucion.estado !== 'CONFIRMADA'
+    || resolucion.motivo !== null
+    || resolucion.origen !== 'EVIDENCIA_DOCUMENTAL'
+    || !decimalCanonicoNoNegativo(resolucion.importeDocumental)
+    || !decimalCanonicoNoNegativo(resolucion.alicuotaPropuesta)
+    || resolucion.alicuotaConfirmada !== resolucion.alicuotaPropuesta
+    || !Number.isSafeInteger(resolucion.ivaTipoIdConfirmado)
+    || resolucion.ivaTipoIdConfirmado <= 0
+  ) throw new DocumentoComprasValidationError()
+}
+
 const validarResolucionEconomicaLinea = (linea) => {
   const resolucion = linea.resolucionEconomica
+  if (linea.tipoLinea === 'CONCEPTO') {
+    if (!clavesExactas(resolucion, CLAVES_ECONOMIA_CONCEPTO)) {
+      throw new DocumentoComprasValidationError()
+    }
+    validarPrecioCostoConcepto(resolucion.precioCosto)
+    validarAjustePrecisionNeto(resolucion.ajustePrecisionNeto)
+    validarIvaConcepto(resolucion.iva)
+    return
+  }
   const esNoCombustible = clavesExactas(resolucion, CLAVES_ECONOMIA_NO_COMBUSTIBLE)
   const esCombustible = clavesExactas(resolucion, CLAVES_ECONOMIA_COMBUSTIBLE)
   if (!esNoCombustible && !esCombustible) throw new DocumentoComprasValidationError()
@@ -433,7 +480,7 @@ const separarExtensionesOperacionales = (datos, jsonSchemaVersion) => {
     if (tieneResolucionEconomica) {
       if (
         jsonSchemaVersion !== COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION
-        || linea.tipoLinea !== 'ARTICULO'
+        || !['ARTICULO', 'CONCEPTO'].includes(linea.tipoLinea)
       ) throw new DocumentoComprasValidationError()
       validarResolucionEconomicaLinea(linea)
       delete copia.resolucionEconomica

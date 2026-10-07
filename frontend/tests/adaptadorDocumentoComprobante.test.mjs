@@ -678,6 +678,63 @@ test('concepto sin precio conserva neto con ajuste cuando la división no es exa
   )
 })
 
+const resolucionConceptoV2 = () => ({
+  precioCosto: {
+    estado: 'CONFIRMADA', valorUnitarioDocumental: '2081.640000',
+    valorUnitarioSesPropuesto: '2081.640000', valorUnitarioSesConfirmado: '2081.640000',
+    origen: 'EVIDENCIA_DOCUMENTAL', motivo: null,
+  },
+  ajustePrecisionNeto: {
+    estado: 'CONFIRMADA', netoDocumental: '2081.640000',
+    valorPropuesto: '0.000000', valorConfirmado: '0.000000',
+    origen: 'EVALUADOR', motivo: null,
+  },
+  iva: {
+    estado: 'CONFIRMADA', importeDocumental: '437.140000',
+    alicuotaPropuesta: '21.000000', alicuotaConfirmada: '21.000000',
+    ivaTipoIdConfirmado: 5, origen: 'EVIDENCIA_DOCUMENTAL', motivo: null,
+  },
+})
+
+const datosConceptoBaidistV2 = () => {
+  const linea = lineaConcepto(1, {
+    cantidad: '1', precioUnitarioLista: '2081.64', precioUnitarioFinal: null,
+    netoLinea: null, ivaAlicuota: null, ivaImporte: '437.14', importeTotalLinea: '2518.78',
+  })
+  linea.resolucionEconomica = resolucionConceptoV2()
+  const datos = datosBase([linea])
+  datos.schemaVersion = 'compras_documento_v2'
+  datos.estructuraColumnasEconomicas = []
+  datos.ivaExtraido = [{ alicuota: '21.00', baseImponible: '2081.64', importe: '437.14' }]
+  datos.totalesExtraidos = {
+    netoGravado: '2081.64', netoNoGravado: null, exento: null,
+    iva: '437.14', tributosTotalesExtraidos: [], total: '2518.78',
+  }
+  return resolverEstructuralesV2(datos)
+}
+
+test('concepto V2 consume precio, ajuste e IVA confirmados sin exigir precioUnitarioFinal', () => {
+  const resultado = crear({ datos: datosConceptoBaidistV2(), articulos: {} })
+  const item = resultado.formulario.items[0]
+  assert.equal(item.hfsql_articulos_id, -99)
+  assert.equal(item.cantidad, 1)
+  assert.equal(item.precio_costo, 2081.64)
+  assert.equal(item.ajuste_precision_neto, '0.000000')
+  assert.equal(item.iva_tipo_id, '5')
+  assert.equal(item.alicuota_iva, 21)
+  assert.equal(item.actualizar_costo, false)
+})
+
+test('concepto con resolución V2 incompleta falla sin activar fallback legacy', () => {
+  const datos = datosConceptoBaidistV2()
+  datos.lineas[0].extraido.precioUnitarioFinal = '999.00'
+  delete datos.lineas[0].resolucionEconomica.iva
+  assert.throws(
+    () => crear({ datos, articulos: {} }),
+    (error) => error.codigo === 'RESOLUCION_ECONOMICA_NO_CONFIRMADA',
+  )
+})
+
 test('concepto sin precio ni neto utilizable mantiene error documental', () => {
   assert.throws(
     () => crear({

@@ -13,6 +13,7 @@ import {
   CalculoComprobanteComprasError,
   calcularComprobanteCompras,
 } from '../services/calculoComprobanteComprasService.js'
+import { documentoComprasListoParaRegistrar } from '../services/listoParaRegistrarDocumentoComprasService.js'
 import {
   CLASIFICACION_DIFERENCIA_TOTAL,
   clasificarDiferenciaTotal,
@@ -23,7 +24,6 @@ import {
   DocumentosComprasError,
   validarDocumentoId,
 } from '../services/documentosComprasService.js'
-import { pieFacturaListoParaRegistrar } from '../services/resolucionPieFacturaDocumentoComprasService.js'
 
 // IDs en tributosSubTabla.fic de HFSQL
 const TRIBUTO_IVA         = 1
@@ -92,10 +92,10 @@ const revisionDocumentoConfirmada = (datos) => {
       && Number(resolucion.articuloId) > 0
   })
   if (!lineasConfirmadas) return false
-  return datos.schemaVersion !== 'compras_documento_v2'
-    || (datos.lineas.every((linea) => linea.tipoLinea !== 'ARTICULO'
-      || linea.resolucionEconomica != null)
-      && pieFacturaListoParaRegistrar(datos))
+  return documentoComprasListoParaRegistrar({
+    jsonSchemaVersion: datos.schemaVersion,
+    datos,
+  })
 }
 
 const prepararControlDiferenciaTotal = ({

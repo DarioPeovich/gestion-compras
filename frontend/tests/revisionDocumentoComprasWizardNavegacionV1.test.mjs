@@ -13,6 +13,8 @@ import {
   cantidadesConvencionalesPuedenAvanzar,
   cantidadesNoConvencionalesPuedenAvanzar,
   columnasDetalleRevision,
+  conceptosEconomicosPuedenAvanzar,
+  confirmarConceptoEconomico,
   correspondenciaArticuloResuelta,
   correspondenciasArticulosPuedenAvanzar,
   DUPLICADO_ESTADOS,
@@ -45,6 +47,10 @@ const leerCorrespondenciaArticulos = () => readFile(new URL(
 
 const leerResumenInterpretacion = () => readFile(new URL(
   '../src/components/documentos/SESResumenInterpretacionWizard.jsx', import.meta.url,
+), 'utf8')
+
+const leerBonificacion = () => readFile(new URL(
+  '../src/components/documentos/SESBonificacionWizard.jsx', import.meta.url,
 ), 'utf8')
 
 const encabezadoResuelto = () => ({
@@ -250,7 +256,7 @@ test('6d. Precio de costo aparece con o sin bonificación y exige un cálculo ec
 
 test('6j. Paso 3.3 espera cantidades convencionales y deriva las no convencionales a 3.4', () => {
   const estado = {
-    datosDraft: { lineas: [
+    datosDraft: { schemaVersion: 'compras_documento_v2', lineas: [
       { numeroLinea: 1, tipoLinea: 'ARTICULO', extraido: { cantidad: '2' } },
       { numeroLinea: 2, tipoLinea: 'ARTICULO', extraido: { cantidad: '0.018' } },
     ] },
@@ -350,7 +356,8 @@ test('6i. Precio de costo muestra la misma evaluación que gobierna Siguiente', 
   const componente = await readFile(new URL(
     '../src/components/documentos/SESBonificacionWizard.jsx', import.meta.url,
   ), 'utf8')
-  assert.match(componente, /const resultados = propuestasEconomicas/)
+  assert.match(componente, /evaluacionFormulaPendiente\?\.propuestasEconomicas \?\? propuestasEconomicas/)
+  assert.match(componente, /const resultados = propuestasVigentes/)
   assert.doesNotMatch(componente, /useState\(propuestasEconomicas\)/)
   assert.doesNotMatch(componente, /setPropuestas\(/)
   assert.match(componente, /TIPO_ARTICULO_NO_RESUELTO/)
@@ -406,6 +413,94 @@ test('6h. Paso 4 precarga como resueltos los totales estructurales claros', () =
   assert.equal(resuelto.resolucionesPieFactura.length, 2)
   assert.equal(totalesComprobantePuedenAvanzar(resuelto), true)
   assert.deepEqual(datos.resolucionesPieFactura, [])
+})
+
+test('6h. etiquetas sin importe no se convierten en cero ni crean pendientes económicos', async () => {
+  const datos = {
+    conceptosPieObservados: [
+      {
+        orden: 1,
+        semantica: 'EXENTO',
+        etiquetaObservada: 'Exento',
+        valorObservado: null,
+        valorDecimal: null,
+      },
+      {
+        orden: 2,
+        semantica: 'NETO_NO_GRAVADO',
+        etiquetaObservada: 'No gravado',
+        valorObservado: '',
+        valorDecimal: null,
+      },
+    ],
+    totalesExtraidos: { exento: null, netoNoGravado: null, total: '100.00' },
+    ivaExtraido: [],
+    tributosGlobalesExtraidos: [],
+    resolucionesPieFactura: [{
+      claveConcepto: 'ESTRUCTURAL:TOTAL_COMPROBANTE',
+      tipoResolucion: 'ESTRUCTURAL',
+      conceptoEstructural: 'TOTAL_COMPROBANTE',
+      tributoSesId: null,
+      tributosRolesID: null,
+    }],
+  }
+
+  const conceptos = construirConceptosPieFactura(datos)
+  assert.equal(conceptos.some(({ claveConcepto }) => claveConcepto === 'ESTRUCTURAL:EXENTO'), false)
+  assert.equal(conceptos.some(
+    ({ claveConcepto }) => claveConcepto === 'ESTRUCTURAL:NETO_NO_GRAVADO',
+  ), false)
+  assert.equal(datos.conceptosPieObservados.length, 2)
+  assert.equal(totalesComprobantePuedenAvanzar(datos), true)
+  assert.equal(pieFacturaListoParaRegistrar(datos), true)
+
+  const componente = await readFile(new URL(
+    '../src/components/documentos/SESInterpretacionPieFactura.jsx', import.meta.url,
+  ), 'utf8')
+  assert.match(componente, /if \(valor == null \|\| String\(valor\)\.trim\(\) === ''\) return '—'/)
+})
+
+test('6h. cero explícito y un importe positivo conservan su significado documental', () => {
+  const datos = {
+    conceptosPieObservados: [
+      {
+        orden: 1,
+        semantica: 'EXENTO',
+        etiquetaObservada: 'Exento',
+        valorObservado: '0,00',
+        valorDecimal: 0,
+      },
+      {
+        orden: 2,
+        semantica: 'NETO_NO_GRAVADO',
+        etiquetaObservada: 'No gravado',
+        valorObservado: '0,00',
+        valorDecimal: 0,
+      },
+      {
+        orden: 3,
+        semantica: 'NETO_GRAVADO',
+        etiquetaObservada: 'Neto gravado',
+        valorObservado: '125,50',
+        valorDecimal: '125.50',
+      },
+    ],
+    totalesExtraidos: { exento: null, netoNoGravado: null, total: '225.50' },
+    ivaExtraido: [],
+    tributosGlobalesExtraidos: [],
+    resolucionesPieFactura: [],
+  }
+
+  const conceptos = construirConceptosPieFactura(datos)
+  assert.equal(conceptos.find(
+    ({ claveConcepto }) => claveConcepto === 'ESTRUCTURAL:EXENTO',
+  )?.importe, '0')
+  assert.equal(conceptos.find(
+    ({ claveConcepto }) => claveConcepto === 'ESTRUCTURAL:NETO_NO_GRAVADO',
+  )?.importe, '0')
+  assert.equal(conceptos.find(
+    ({ claveConcepto }) => claveConcepto === 'ESTRUCTURAL:NETO_GRAVADO',
+  )?.importe, '125.50')
 })
 
 test('6h. Total observado seguro sigue visible y habilita el mismo contrato front/back', () => {
@@ -656,6 +751,52 @@ test('6c. Siguiente explica el primer pendiente real sin agregar gates ni bloque
   assert.match(pagina, /if \(!pasoWizardPuedeAvanzar\) \{\s*showToast\(\{ type: 'warning', message: mensajePasoPendiente \}\)/)
   assert.match(pagina, /disabled=\{\s*pasoWizard === pasosWizard\.length - 1\s*\|\| esperandoFichasMaestras\s*\}/)
   assert.match(pagina, /<p role="status"/)
+})
+
+test('Paso económico confirma conceptos por numeroLinea y muestra el pendiente contextual', async () => {
+  const destino = (precio) => ({
+    precioCosto: {
+      estado: 'PROPUESTA', valorUnitarioDocumental: precio,
+      valorUnitarioSesPropuesto: precio, valorUnitarioSesConfirmado: null,
+      origen: 'EVIDENCIA_DOCUMENTAL', motivo: null,
+    },
+    ajustePrecisionNeto: {
+      estado: 'PROPUESTA', netoDocumental: precio,
+      valorPropuesto: '0.000000', valorConfirmado: null,
+      origen: 'EVALUADOR', motivo: null,
+    },
+    iva: {
+      estado: 'PROPUESTA', importeDocumental: '21.000000',
+      alicuotaPropuesta: '21.000000', alicuotaConfirmada: null,
+      ivaTipoIdConfirmado: 5, origen: 'EVIDENCIA_DOCUMENTAL', motivo: null,
+    },
+  })
+  const estado = {
+    datosDraft: { schemaVersion: 'compras_documento_v2', lineas: [
+      { numeroLinea: 7, tipoLinea: 'CONCEPTO', extraido: { descripcion: 'Flete', cantidad: '1', precioUnitarioFinal: null, netoLinea: null } },
+      { numeroLinea: 1, tipoLinea: 'CONCEPTO', extraido: { descripcion: 'Seguro', cantidad: '1', precioUnitarioFinal: null, netoLinea: null } },
+    ] },
+    lineas: { 7: { tipoLinea: 'CONCEPTO' }, 1: { tipoLinea: 'CONCEPTO' } },
+    propuestasEconomicas: [
+      { numeroLinea: 1, estado: 'PROPUESTA', motivo: null, resolucionEconomica: destino('200.000000') },
+      { numeroLinea: 7, estado: 'PROPUESTA', motivo: null, resolucionEconomica: destino('100.000000') },
+    ],
+  }
+
+  assert.equal(conceptosEconomicosPuedenAvanzar(estado), false)
+  assert.equal(
+    mensajePendientePasoWizard({ paso: 'BONIFICACION', estado }),
+    'Confirmá la economía del concepto “Flete”.',
+  )
+  const uno = confirmarConceptoEconomico(estado, 7)
+  assert.equal(uno.lineas[7].resolucionEconomicaConcepto.precioCosto.valorUnitarioSesConfirmado, '100.000000')
+  assert.equal(conceptosEconomicosPuedenAvanzar(uno), false)
+  const ambos = confirmarConceptoEconomico(uno, 1)
+  assert.equal(conceptosEconomicosPuedenAvanzar(ambos), true)
+
+  const componente = await leerBonificacion()
+  assert.match(componente, />\s*Conceptos\s*</)
+  assert.match(componente, />\s*Confirmar concepto\s*</)
 })
 
 test('7a. wiring: Paso 1 sigue reutilizando el mismo SESIdentificacionDocumento, sin duplicarlo', async () => {

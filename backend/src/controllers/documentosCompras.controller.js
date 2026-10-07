@@ -145,6 +145,7 @@ export const crearDocumentosComprasController = ({
       const resultado = await revisionService.obtenerRevision({
         db: req.prismaEmpresa,
         id: req.params.id,
+        windevApiUrl: req.contextoEmpresa.windevApiUrl,
       })
       res.json({ ok: true, ...resultado })
     } catch (error) {
@@ -207,6 +208,7 @@ export const crearDocumentosComprasController = ({
         db: req.prismaEmpresa,
         id: req.params.id,
         payload: req.body,
+        windevApiUrl: req.contextoEmpresa.windevApiUrl,
       })
       res.json({ ok: true, ...resultado })
     } catch (error) {

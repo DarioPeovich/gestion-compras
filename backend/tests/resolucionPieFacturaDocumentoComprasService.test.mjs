@@ -136,6 +136,79 @@ test('cero no bloquea y Decimal(14,6) debe ser exactamente representable', () =>
   assert.equal(pieFacturaListoParaRegistrar(entrada), true)
 })
 
+test('una etiqueta estructural sin importe conserva evidencia pero no crea concepto económico', () => {
+  const entrada = datos()
+  resolverEstructurales(entrada)
+  entrada.resolucionesPieFactura.push({
+    claveConcepto: 'tributosGlobalesExtraidos:0',
+    tipoResolucion: 'INFORMACION_ADICIONAL',
+    conceptoEstructural: null,
+    tributoSesId: null,
+    tributosRolesID: null,
+  })
+  entrada.conceptosPieObservados = [
+    {
+      orden: 1,
+      semantica: 'EXENTO',
+      etiquetaObservada: 'Exento',
+      valorObservado: null,
+      valorDecimal: null,
+    },
+    {
+      orden: 2,
+      semantica: 'NETO_NO_GRAVADO',
+      etiquetaObservada: 'No gravado',
+      valorObservado: '',
+      valorDecimal: null,
+    },
+  ]
+
+  const conceptos = construirConceptosPieFactura(entrada)
+  assert.equal(conceptos.some(({ claveConcepto }) => claveConcepto === 'ESTRUCTURAL:EXENTO'), false)
+  assert.equal(conceptos.some(({ claveConcepto }) => claveConcepto === 'ESTRUCTURAL:NETO_NO_GRAVADO'), false)
+  assert.equal(entrada.conceptosPieObservados.length, 2)
+  assert.equal(pieFacturaListoParaRegistrar(entrada), true)
+})
+
+test('cero explícito y un importe material estructural continúan siendo hechos documentales', () => {
+  const entrada = datos()
+  entrada.totalesExtraidos.netoGravado = null
+  entrada.conceptosPieObservados = [
+    {
+      orden: 1,
+      semantica: 'EXENTO',
+      etiquetaObservada: 'Exento',
+      valorObservado: '0,00',
+      valorDecimal: 0,
+    },
+    {
+      orden: 2,
+      semantica: 'NETO_NO_GRAVADO',
+      etiquetaObservada: 'No gravado',
+      valorObservado: '0,00',
+      valorDecimal: 0,
+    },
+    {
+      orden: 3,
+      semantica: 'NETO_GRAVADO',
+      etiquetaObservada: 'Neto gravado',
+      valorObservado: '125,50',
+      valorDecimal: '125.50',
+    },
+  ]
+
+  const conceptos = construirConceptosPieFactura(entrada)
+  assert.equal(conceptos.find(
+    ({ claveConcepto }) => claveConcepto === 'ESTRUCTURAL:EXENTO',
+  )?.importe, '0')
+  assert.equal(conceptos.find(
+    ({ claveConcepto }) => claveConcepto === 'ESTRUCTURAL:NETO_NO_GRAVADO',
+  )?.importe, '0')
+  assert.equal(conceptos.find(
+    ({ claveConcepto }) => claveConcepto === 'ESTRUCTURAL:NETO_GRAVADO',
+  )?.importe, '125.50')
+})
+
 test('recupera el total canónico desde evidencia estructural segura sin relajar su resolución', () => {
   const entrada = {
     conceptosPieObservados: [{

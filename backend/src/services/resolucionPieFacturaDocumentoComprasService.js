@@ -41,6 +41,11 @@ const evidenciasEstructurales = (datos, semantica) => (
     .filter((concepto) => concepto?.semantica === semantica)
 )
 
+const evidenciaTieneImporte = (evidencia) => (
+  normalizarDecimalDocumental(evidencia?.valorDecimal) != null
+  || texto(evidencia?.valorObservado) != null
+)
+
 const importeEstructuralObservado = (evidencias) => {
   if (evidencias.length === 0) return null
   const importes = evidencias.map((evidencia) => (
@@ -95,7 +100,12 @@ export const construirConceptosPieFactura = (datos) => {
   for (const [campo, semantica] of CAMPOS_ESTRUCTURALES) {
     let importe = totales[campo]
     if (campo === 'iva' && importe == null) importe = sumarIva(datos?.ivaExtraido)
-    const evidencias = importe == null ? evidenciasEstructurales(datos, semantica) : []
+    // La etiqueta observada conserva evidencia, pero por sí sola no constituye un hecho
+    // económico. Sólo las apariciones que contienen algún importe visible participan de la
+    // representación operativa; un cero explícito sí pasa este filtro.
+    const evidencias = importe == null
+      ? evidenciasEstructurales(datos, semantica).filter(evidenciaTieneImporte)
+      : []
     if (importe == null && evidencias.length > 0) {
       importe = importeEstructuralObservado(evidencias)
     }

@@ -1119,7 +1119,7 @@ test('Interpretación económica abre casos sin precio o ambiguos y compacta reg
   }), true)
   assert.equal(
     descripcionReglaPrecio(reglaPrecioLincoln),
-    'P.Unit (Por unidad de facturación) − Bonif. (Total de línea)',
+    'P.Unit (Por unidad impresa) − Bonif. (Total de línea)',
   )
   assert.equal(descripcionReglaTributo('IMP_INTERNO', {
     version: 1, tipo: 'COLUMNA', encabezado: 'Imp.Int.', magnitud: 'TOTAL_LINEA',
@@ -1194,7 +1194,7 @@ test('UI económica ofrece exactamente las tres magnitudes con etiquetas fijas',
   assert.equal(opciones.length, 9)
   for (let indice = 0; indice < opciones.length; indice += 3) {
     assert.deepEqual(opciones.slice(indice, indice + 3).map((opcion) => opcion.slice(1)), [
-      ['UNITARIO_DOCUMENTAL', 'Por unidad de facturación'],
+      ['UNITARIO_DOCUMENTAL', 'Por unidad impresa'],
       ['UNITARIO_SES', 'Por artículo'],
       ['TOTAL_LINEA', 'Total de línea'],
     ])

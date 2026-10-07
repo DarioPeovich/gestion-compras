@@ -7,6 +7,7 @@ import { decimalAString6, decimalDesde } from '../utils/decimalCompras.js'
 import {
   conciliarEconomiaDocumentoCompras,
   componerReglasEconomicas,
+  conceptoRequiereResolucionEconomicaV2,
   confirmarPropuestaEconomica,
   leerCapasEconomicasDocumentales,
   leerReglasEconomicasActivas,
@@ -15,6 +16,7 @@ import {
   prepararResolucionesEconomicasConMaestros,
   validarReglasEconomicasTransitorias,
 } from './resolucionEconomicaRevisionDocumentoComprasService.js'
+import { obtenerTiposIva } from './ivaTiposService.js'
 import { documentoComprasListoParaRegistrar } from './listoParaRegistrarDocumentoComprasService.js'
 import { fetchWinDev } from './windevHttp.js'
 
@@ -116,12 +118,15 @@ const validarPayload = (payload) => {
     && Object.hasOwn(payload, 'resolucionCantidadDocumento')
   const tieneReglasEconomicas = objetoPlano(payload)
     && Object.hasOwn(payload, 'reglasEconomicasTransitorias')
+  const tieneConceptosEconomicos = objetoPlano(payload)
+    && Object.hasOwn(payload, 'conceptosEconomicosConfirmados')
   if (!validarClavesExactas(
     payload,
     [
       ...CLAVES_PAYLOAD,
       ...(tieneResolucionCantidad ? ['resolucionCantidadDocumento'] : []),
       ...(tieneReglasEconomicas ? ['reglasEconomicasTransitorias'] : []),
+      ...(tieneConceptosEconomicos ? ['conceptosEconomicosConfirmados'] : []),
     ].sort(),
   )) errorPayload()
   const fechaVersion = new Date(payload.updatedAt)
@@ -136,6 +141,9 @@ const validarPayload = (payload) => {
   if (!validarClavesExactas(payload.proveedorConfirmado, ['proveedorId'])) errorPayload()
   if (!enteroPositivo(payload.proveedorConfirmado.proveedorId)) errorPayload()
   if (!Array.isArray(payload.articulosConfirmados)) errorPayload()
+  if (tieneConceptosEconomicos && !Array.isArray(payload.conceptosEconomicosConfirmados)) {
+    errorPayload()
+  }
   let resolucionCantidadDocumento = null
   if (tieneResolucionCantidad) {
     const resolucion = payload.resolucionCantidadDocumento
@@ -212,6 +220,21 @@ const validarPayload = (payload) => {
     && articulosConfirmados.some((linea) => linea.resolucionPresentacion == null)) {
     errorPayload('Todas las líneas deben resolver su Presentación (Pack)')
   }
+  const lineasConcepto = new Set()
+  const conceptosEconomicosConfirmados = (payload.conceptosEconomicosConfirmados ?? [])
+    .map((confirmacion) => {
+      if (!validarClavesExactas(confirmacion, ['numeroLinea', 'resolucionEconomica'])
+        || !enteroPositivo(confirmacion.numeroLinea)
+        || !objetoPlano(confirmacion.resolucionEconomica)
+        || lineasConcepto.has(confirmacion.numeroLinea)) {
+        errorPayload('La confirmación económica de conceptos no es válida')
+      }
+      lineasConcepto.add(confirmacion.numeroLinea)
+      return {
+        numeroLinea: confirmacion.numeroLinea,
+        resolucionEconomica: structuredClone(confirmacion.resolucionEconomica),
+      }
+    })
   let reglasEconomicasTransitorias = {}
   if (tieneReglasEconomicas) {
     try {
@@ -225,6 +248,7 @@ const validarPayload = (payload) => {
   return {
     ...payload,
     articulosConfirmados,
+    conceptosEconomicosConfirmados,
     fechaVersion,
     resolucionCantidadDocumento,
     reglasEconomicasTransitorias,
@@ -458,6 +482,7 @@ const revalidarDuplicado = async ({ tx, datos, proveedorId, tipoId }) => {
 export const crearConfirmacionRevisionDocumentoComprasService = ({
   ahora = () => new Date(),
   fetchImpl = fetchWinDev,
+  cargarTiposIva = obtenerTiposIva,
 } = {}) => ({
   confirmarRevision: async ({ db, id, usuarioId, payload, windevApiUrl }) => {
     const documentoId = validarIdDocumento(id)
@@ -471,6 +496,10 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
       idsArticulo,
       fetchImpl,
     })
+    const tiposIva = entrada.datos?.schemaVersion === 'compras_documento_v2'
+      && entrada.datos.lineas.some(conceptoRequiereResolucionEconomicaV2)
+      ? await cargarTiposIva({ windevApiUrl, fetchImpl })
+      : []
 
     return db.$transaction(async (tx) => {
       const documento = await tx.compras_documentos.findUnique({
@@ -550,6 +579,9 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
       })
 
       const confirmaciones = new Map(entrada.articulosConfirmados.map((item) => [item.numeroLinea, item]))
+      const confirmacionesConcepto = new Map(entrada.conceptosEconomicosConfirmados.map(
+        (item) => [item.numeroLinea, item],
+      ))
       const articulosEsperados = entrada.datos.lineas.filter((linea) => linea.tipoLinea === 'ARTICULO')
       if (confirmaciones.size !== articulosEsperados.length) {
         errorPayload('Todos los artículos deben estar confirmados')
@@ -563,6 +595,12 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
           && !normalizarCodigoProveedor(linea.extraido.codigoProveedor)
         ) {
           errorPayload('La línea debe tener un código de proveedor documental para guardarlo')
+        }
+      }
+      for (const numeroLinea of confirmacionesConcepto.keys()) {
+        const linea = entrada.datos.lineas.find((item) => item.numeroLinea === numeroLinea)
+        if (!linea || linea.tipoLinea !== 'CONCEPTO') {
+          errorPayload('La línea económica confirmada no es un concepto válido')
         }
       }
 
@@ -597,6 +635,7 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
         if (linea.tipoLinea === 'CONCEPTO') {
           const lineaConcepto = { ...linea }
           delete lineaConcepto.actualizacionArticuloProveedor
+          delete lineaConcepto.resolucionEconomica
           lineasFinales.push({ ...lineaConcepto, resolucionArticulo: { ...RESOLUCION_NO_APLICA } })
           continue
         }
@@ -701,6 +740,7 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
           datos: datosFinales,
           reglasEconomicas,
           maestrosPorId: articulosPorId,
+          tiposIva,
         })
         const propuestasPorLinea = new Map(propuestasEconomicas.map((item) => [item.numeroLinea, item]))
         for (const linea of datosFinales.lineas) {
@@ -721,6 +761,21 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
           if (linea.resolucionEconomica != null) continue
           const resolucionEconomica = materializarPropuestaEconomicaInequivoca(propuesta)
           if (resolucionEconomica != null) linea.resolucionEconomica = resolucionEconomica
+        }
+        for (const linea of datosFinales.lineas) {
+          if (!conceptoRequiereResolucionEconomicaV2(linea)) continue
+          const confirmacion = confirmacionesConcepto.get(linea.numeroLinea)
+          if (confirmacion == null) {
+            errorPayload(`El concepto “${linea.extraido?.descripcion || `línea ${linea.numeroLinea}`}” requiere confirmación económica`)
+          }
+          const resolucionEconomica = confirmarPropuestaEconomica({
+            propuesta: propuestasPorLinea.get(linea.numeroLinea),
+            confirmacion: confirmacion.resolucionEconomica,
+          })
+          if (resolucionEconomica == null) {
+            errorPayload('La confirmación económica del concepto no coincide con la propuesta vigente')
+          }
+          linea.resolucionEconomica = resolucionEconomica
         }
       }
       validarJson(
