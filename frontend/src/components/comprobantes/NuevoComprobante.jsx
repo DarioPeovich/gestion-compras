@@ -17,6 +17,7 @@ import useSESToast from "../ui/feedback/useSESToast";
 import apiClient from "../../services/apiClient.js";
 import { prepararPeriodoFiscal } from "../../utils/periodoFiscal.js";
 import { prepararDatosInicialesNuevoComprobante } from "./nuevoComprobantePrecarga.js";
+import { evaluarActualizacionCosto } from "../../utils/actualizacionCostoComprobante.js";
 import { obtenerTiposIva } from "../../services/precargaDocumentoComprobanteService.js";
 import {
   AJUSTE_PRECISION_NETO_CERO,
@@ -199,42 +200,6 @@ const resolverCodigoArticulo = (item) => {
 
 // ─── Cálculo de línea ─────────────────────────────────────────────────────────
 const calcularImportesLinea = calcularImportesLineaVisual;
-
-const evaluarActualizacionCosto = (items, indiceSeleccionado) => {
-  const linea = items[indiceSeleccionado];
-  const articuloId = Number(linea?.hfsql_articulos_id);
-  const precioSeleccionado = toNum(linea?.precio_costo);
-
-  if (!linea || articuloId === -99) {
-    return { elegible: false, motivo: "La línea seleccionada no corresponde a un artículo." };
-  }
-
-  if (precioSeleccionado <= 0) {
-    return {
-      elegible: false,
-      motivo: "No se puede actualizar el costo desde una línea con precio igual o menor que cero.",
-    };
-  }
-
-  const preciosPositivos = items
-    .filter((item) => Number(item.hfsql_articulos_id) === articuloId)
-    .map((item) => toNum(item.precio_costo))
-    .filter((precio) => precio > 0);
-  const mayorPrecioPositivo = Math.max(...preciosPositivos);
-  const todosIguales = preciosPositivos.every(
-    (precio) => precio === preciosPositivos[0]
-  );
-
-  if (!todosIguales && !(precioSeleccionado > mayorPrecioPositivo * 0.1)) {
-    return {
-      elegible: false,
-      motivo:
-        "El precio seleccionado no supera el 10 % del mayor precio informado para este artículo.",
-    };
-  }
-
-  return { elegible: true, motivo: null };
-};
 
 // ─── IVA agrupado desde items ─────────────────────────────────────────────────
 const calcularIvaAgrupado = calcularIvaAgrupadoVisual;

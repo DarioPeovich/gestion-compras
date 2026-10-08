@@ -174,7 +174,7 @@ test('crea una precarga funcional sin mutar identidad, precio ni decisiones oper
   assert.equal(item.precio_costo, 100)
   assert.equal(item.precio_costo_original, 706)
   assert.equal(item.ajuste_precision_neto, '0.000000')
-  assert.equal(item.actualizar_costo, false)
+  assert.equal(item.actualizar_costo, true)
   assert.equal(item.actualizarCodigoProveedor, false)
   assert.equal(item.iva_tipo_id, '5')
   assert.equal(item.importe_iva, 210)
@@ -960,12 +960,14 @@ test('fecha y período ausentes todavía requieren intervención del operador', 
   assert.ok(resultado.advertencias.some((w) => w.codigo === 'PERIODO_FISCAL_REQUIERE_OPERADOR'))
 })
 
-test('artículos repetidos permanecen separados con uid distinto y costo sin actualizar', () => {
+test('artículos repetidos permanecen separados con uid distinto y sólo una línea actualiza el costo', () => {
   const datos = datosBase([lineaArticulo(1, 6), lineaArticulo(2, 6)])
   const items = crear({ datos }).formulario.items
   assert.equal(items.length, 2)
   assert.notEqual(items[0]._uid, items[1]._uid)
-  assert.ok(items.every((item) => item.hfsql_articulos_id === 6 && !item.actualizar_costo))
+  assert.ok(items.every((item) => item.hfsql_articulos_id === 6))
+  assert.deepEqual(items.map((item) => item.actualizar_costo), [true, false])
+  assert.deepEqual(items.map((item) => item.importe_linea), [1000, 1000])
 })
 
 test('caso sintético Trafigura produce tres combustibles y un concepto', () => {
@@ -988,7 +990,7 @@ test('caso sintético Trafigura produce tres combustibles y un concepto', () => 
   assert.deepEqual(items.map((item) => item.precio_costo), [900, 850, 800, 5000])
   assert.deepEqual(items.slice(0, 3).map((item) => item.precio_costo_original), [706, 703, 701])
   assert.deepEqual(items.slice(0, 3).map((item) => [item.icl_unit, item.idc_unit]), [[12, 3], [10, 2], [8, 2]])
-  assert.ok(items.every((item) => item.actualizar_costo === false))
+  assert.deepEqual(items.map((item) => item.actualizar_costo), [true, true, true, false])
   assert.equal(resultado.formulario.totalManual, 190575)
   assert.equal(Object.hasOwn(resultado.formulario, 'actualizarStock'), true)
   assert.equal(resultado.formulario.actualizarStock, false)
@@ -1263,4 +1265,62 @@ test('Lincoln: IVA INSCRIPTO sin tasa impresa con 11 artículos SES 21% conserva
     base_imponible: 133801.88, importe_iva: 28115.2, _importeEditado: true,
   }])
   assert.equal(datos.ivaExtraido[0].alicuota, null)
+})
+
+const actualizaciones = (items) => items.map((item) => item.actualizar_costo)
+
+test('artículos repetidos con el mismo precio marcan sólo la primera línea y todas participan en importes', () => {
+  const datos = datosBase([
+    lineaArticulo(1, 6),
+    lineaArticulo(2, 6, { extraido: { cantidad: '4.000', netoLinea: '400.00' } }),
+  ])
+  const items = crear({ datos }).formulario.items
+  assert.deepEqual(actualizaciones(items), [true, false])
+  assert.deepEqual(items.map((item) => item.cantidad), [10, 4])
+  assert.deepEqual(items.map((item) => item.precio_costo), [100, 100])
+  assert.deepEqual(items.map((item) => item.importe_linea), [1000, 400])
+})
+
+test('línea gratuita o de costo cero no se marca y no impide marcar la línea con costo', () => {
+  const gratuita = lineaArticulo(1, 6, { extraido: { precioUnitarioFinal: '0.000000', netoLinea: '0.00' } })
+  const pagada = lineaArticulo(2, 6)
+  const items = crear({ datos: datosBase([gratuita, pagada]) }).formulario.items
+  assert.deepEqual(actualizaciones(items), [false, true])
+  assert.deepEqual(items.map((item) => item.cantidad), [10, 10])
+  assert.deepEqual(items.map((item) => item.importe_linea), [0, 1000])
+})
+
+test('un artículo con un único costo cero queda sin marcar', () => {
+  const gratuita = lineaArticulo(1, 6, { extraido: { precioUnitarioFinal: '0.000000', netoLinea: '0.00' } })
+  const items = crear({ datos: datosBase([gratuita]) }).formulario.items
+  assert.deepEqual(actualizaciones(items), [false])
+})
+
+test('un costo promocional inferior al 10 % del mayor queda excluido y se marca la línea normal', () => {
+  const promocional = lineaArticulo(1, 6, { extraido: { precioUnitarioFinal: '5.000000', netoLinea: '50.00' } })
+  const normal = lineaArticulo(2, 6)
+  const items = crear({ datos: datosBase([promocional, normal]) }).formulario.items
+  assert.deepEqual(actualizaciones(items), [false, true])
+  assert.deepEqual(items.map((item) => item.precio_costo), [5, 100])
+})
+
+test('precios distintos y plausibles para un mismo artículo no se resuelven automáticamente', () => {
+  const caro = lineaArticulo(1, 6)
+  const barato = lineaArticulo(2, 6, { extraido: { precioUnitarioFinal: '80.000000', netoLinea: '800.00' } })
+  const items = crear({ datos: datosBase([caro, barato]) }).formulario.items
+  assert.deepEqual(actualizaciones(items), [false, false])
+})
+
+test('el concepto nunca marca costo y los artículos distintos se evalúan por separado', () => {
+  const datos = datosBase([lineaArticulo(1, 6), lineaConcepto(2), lineaArticulo(3, 3)])
+  const items = crear({ datos, articulos: { 3: ficha(3), 6: ficha(6) } }).formulario.items
+  assert.deepEqual(items.map((item) => item.hfsql_articulos_id), [6, -99, 3])
+  assert.deepEqual(actualizaciones(items), [true, false, true])
+})
+
+test('la marca inicial no modifica el precio de costo confirmado por Review', () => {
+  const items = crear({ datos: datosBase([lineaArticulo(1, 6)]) }).formulario.items
+  assert.equal(items[0].precio_costo, 100)
+  assert.equal(items[0].ajuste_precision_neto, '0.000000')
+  assert.equal(items[0].actualizar_costo, true)
 })

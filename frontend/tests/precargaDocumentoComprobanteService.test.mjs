@@ -211,7 +211,7 @@ test('orquesta Trafigura sintética mediante lecturas únicas y devuelve DTO dir
   assert.equal(resultado.formulario.actualizarStock, false)
   assert.equal(resultado.formulario.sucursalId, '')
   assert.equal(resultado.formulario.depositoId, '')
-  assert.ok(resultado.formulario.items.every((x) => x.actualizar_costo === false))
+  assert.deepEqual(resultado.formulario.items.map((x) => x.actualizar_costo), [true, true, true, false])
 })
 
 test('preserva ajuste decimal exacto desde adaptador hasta datosIniciales', async () => {

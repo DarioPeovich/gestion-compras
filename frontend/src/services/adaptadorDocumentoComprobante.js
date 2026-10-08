@@ -3,6 +3,7 @@ import {
   decimalAString6,
   decimalDesde,
 } from '../utils/decimalDocumentos.js'
+import { inicializarActualizacionCosto } from '../utils/actualizacionCostoComprobante.js'
 import { prepararPeriodoFiscal } from '../utils/periodoFiscal.js'
 import {
   construirConceptosPieFactura,
@@ -805,7 +806,7 @@ export const crearPrecargaComprobanteDesdeDocumento = ({
       fechaVto: datos.encabezado.fechaVencimiento ?? '',
       periodoFiscal: resolverPeriodo(datos, ahora, advertencias),
       modoIngreso: 'detallado',
-      items,
+      items: inicializarActualizacionCosto(items),
       ivaFilas: ivaFiscal,
       pieOtros,
       pieFiscalOrigen: {
