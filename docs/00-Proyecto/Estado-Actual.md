@@ -2,7 +2,7 @@
 
 Versión vigente: **Compras v1.1.0**
 
-Última actualización: **04/10/2026**
+Última actualización: **07/10/2026**
 
 ## Punto de corte y etapa vigente
 
@@ -443,6 +443,16 @@ Se cerró el E2E de **Trafigura Argentina S.A.**, Factura A `01111-00197635`, co
 Las bandas del control se validaron además con WINEROD: comprobante ID `7`, `176143.490000` contra `176143.520000`, diferencia automática `0.030000` sin aceptación; ID `8`, `176143.490000` contra `176243.490000`, diferencia `100.000000` aceptada por el usuario autenticado y cuenta corriente documental; y `0001-00000786`, `176143.490` contra `180000.000`, diferencia `3856.510`, bloqueada sin override, POST ni registro. En la primera prueba, `Actualizar stock = false` y `Act. Precio = true`: la operación WinDev quedó `APLICADA` por costo mientras `fecha_actualizacion_stock = NULL`; `operacion_id` o `APLICADA` no implican por sí solos actualización de stock.
 
 También se completó el primer E2E OCR v2 de **WINEROD SRL**, Factura A `0014-00094172`, documento `4579e987-bce4-4cd4-98ae-80695e8168ca`. PostgreSQL conservó neto fiscal `213573.10`, IVA `44850.35`, Impuesto Interno fiscal `12227.30`, percepción IVA `6407.19` y Total/saldo/cuenta corriente `277057.90`. Las líneas operativas reconstruyeron Impuesto Interno `12225.60`; la diferencia no se repartió artificialmente. La suite reproduce la separación y la conciliación derivada de WINEROD.
+
+### Interpretación económica contextual con IA
+
+Estado: **INVESTIGADA Y PROPUESTA / NO IMPLEMENTADA**. No existe endpoint, servicio, contrato persistido ni pantalla productiva; sólo experimentos aislados en `backend/scripts/experimentos/` (Trafigura, Baidist, Maxiconsumo, GlobalTerra y una prueba de compatibilidad con Review V2).
+
+El enfoque propuesto es: el OCR extrae evidencia, el operador confirma su fidelidad en Verificación Documental, una IA contextual propone la interpretación económica, SES la verifica de forma determinística (Decimal, evaluador y conciliación) y el operador confirma o resuelve sólo lo ambiguo. Una propuesta matemáticamente consistente no equivale a una decisión confirmada.
+
+Limitación comprobada del Review V2 vigente: una línea `CONCEPTO` de descuento (cantidad ausente, neto negativo) no puede resolverse ni confirmarse económicamente (GlobalTerra `0026-00114437`: 8 artículos y 8 descuentos). Los contratos de propuesta y confirmación son uno a uno por `numeroLinea`. La decisión sobre cómo representar el descuento sigue abierta. Orientación vigente: no iniciar Review V3 y priorizar la integración con el Review V2 existente; ninguna propuesta IA se considera confirmación del operador. Próxima actividad: auditar el contrato de registro hacia WinDev (`precioCosto`, `ajustePrecisionNeto`, líneas `CONCEPTO`, costos) antes de modificar Review V2.
+
+Resultados, evidencia, problemas y punto de continuidad: [Investigación de IA contextual en Review V2](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md).
 
 ### Alta Inteligente de Artículos
 

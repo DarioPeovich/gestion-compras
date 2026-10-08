@@ -1,0 +1,211 @@
+# 08 - Investigación: interpretación económica contextual con IA en Review V2
+
+**Estado:** 🔬 INVESTIGADA Y PROPUESTA — **NO IMPLEMENTADA productivamente**\
+**Versión:** 0.1\
+**Última actualización:** 07/10/2026\
+**Alcance:** circuito `OCR → Verificación Documental → Review V2 → NuevoComprobante`
+
+> Este documento conserva los resultados, las decisiones, los problemas descubiertos y el punto exacto de continuidad de la investigación. No describe una funcionalidad vigente. El comportamiento implementado está en [NuevoComprobante — flujo funcional](../Frontend/NuevoComprobante-Flujo-Funcional.md) y en [Compras — Especificación funcional](04-Compras-Especificacion-Funcional.md).
+
+Convención: los **hechos** se respaldan con scripts, JSON de resultados o código del repositorio. Las **recomendaciones** se identifican como tales. Lo que no tiene archivo de respaldo se declara en la sección 9.
+
+## 1. Estado y límites
+
+- Existen siete scripts experimentales relevantes y ocho JSON de resultado en `backend/scripts/experimentos/` (sección 9). Son aislados: no escriben en la base, no modifican código productivo y no registran comprobantes.
+- **No existe** endpoint, servicio, contrato persistido, flag ni pantalla de interpretación económica por IA en `backend/src` ni en `frontend/src`.
+- Los resultados corresponden a pocos documentos (uno por proveedor, salvo el primer GlobalTerra descartado). No constituyen una validación estadística ni una integración validada.
+- Cuatro pruebas con IA (Trafigura, Baidist, Maxiconsumo y GlobalTerra) **no garantizan la generalización a todos los proveedores**: son evidencia de viabilidad sobre documentos concretos.
+- Ninguna propuesta IA fue marcada como confirmada: los experimentos terminan en verificación determinística y, cuando corresponde, en decisión pendiente del operador.
+
+## 2. Problema que motivó la investigación
+
+El enfoque anterior intentaba resolver la diversidad documental con interpretaciones determinísticas de columnas, magnitudes y fórmulas (reglas `PRECIO_COSTO` por `EXPRESION`, magnitudes `UNITARIO_*` / `TOTAL_LINEA`, roles tributarios, Cantidad/Presentación). Aunque muchas reglas son generales, cada formato nuevo puede introducir una estructura económica distinta, lo que produce crecimiento continuo de complejidad y de decisiones manuales.
+
+## 3. Enfoque propuesto
+
+```text
+1. OCR extrae evidencia documental.
+2. El operador confirma la fidelidad de la extracción (Verificación Documental).
+3. IA contextual propone una interpretación económica.
+4. SES verifica la propuesta de forma determinística (reglas empresariales, Decimal, conciliación).
+5. El operador confirma o resuelve únicamente lo que permanece ambiguo.
+6. El circuito continúa hacia NuevoComprobante.
+```
+
+Estado: pasos 1, 2, 5 (parcialmente, sobre decisiones manuales actuales) y 6 existen hoy. **Los pasos 3 y 4 sólo existen como experimentos aislados.**
+
+### Propuesta, verificación y confirmación son capas distintas
+
+| Capa | Quién | Qué significa | ¿Es decisión confirmada? |
+| --- | --- | --- | --- |
+| Propuesta | IA | Interpretación económica con evidencia declarada | No |
+| Verificación | SES (Decimal, evaluador) | `VERIFICADA`, `VERIFICADA_CON_REDONDEO`, `AMBIGUA` o `INCONSISTENTE` | No |
+| Confirmación | Operador | Acción explícita que materializa la decisión | Sí |
+
+Una propuesta matemáticamente consistente **no** equivale a una decisión confirmada. Además, la verificación matemática y la interpretación documental son ejes separados: un importe puede cerrar exacto y la equivalencia de cantidad seguir indeterminada (ver GlobalTerra).
+
+## 4. Metodología común
+
+- Pruebas **ciegas**: se excluyen del snapshot las resoluciones, semánticas confirmadas, reglas históricas y resultados esperados (cada resultado registra `auditoriaPruebaCiega` / `camposExcluidos`).
+- Una sola inferencia por experimento, `store:false`, salida estructurada con esquema estricto, verificación con `decimal.js`.
+- Modelo `gpt-6-astra` en los experimentos contextuales. Los parámetros efectivos (modelo, razonamiento, tokens, duración) están en cada JSON. **No se estimó costo**: la tarifa de `gpt-6-astra` no está confirmada.
+- Los documentos son de la empresa de pruebas `SES TEST E2E`. El OCR de origen es `OPENAI_DOBLE_LECTURA` con `gpt-5.6-sol` (según los JSON de Trafigura, Baidist y Maxiconsumo).
+
+## 5. Experimentos
+
+### 5.1 Trafigura — inferencia económica integral
+
+- **Documento:** Trafigura Argentina S.A., Factura A `01111-00201792`, 02/10/2026.
+- **Problema:** si la IA puede enumerar y proponer todas las decisiones económicas de la factura de combustible.
+- **Contexto:** documento OCR sin semánticas ni resoluciones, sin reglas históricas ni IDs internos.
+- **Fuente:** `interpretarFacturaIntegralPersistida.js`; `resultado-trafigura-01111-00201792-2026-10-07T19-50-23-585Z.json` y `...T20-06-16-402Z.json`.
+- **Intentos:** el primero **falló** por transporte (`Request timed out` esperando headers, a los 303,9 s, `reasoning xhigh`, sin respuesta). El segundo, tras ajustar `undici` (headers 900 s), completó.
+- **Configuración del intento completado:** `gpt-6-astra`, razonamiento `xhigh`, `max_output_tokens` 60000; 663,8 s; 6170 tokens de entrada, 28420 de salida (8534 de razonamiento).
+- **Resultado:** 9 decisiones económicas; 5 propuestas inequívocas de la IA; 4 verificadas determinísticamente; 1 ambigua; 0 incorrectas; 0 inconsistentes. Automatización potencial medida: 4/9 (44,44 %).
+- **Validaciones:** relaciones por línea 11 `EXACTO`, 20 `ACEPTABLE_POR_REDONDEO`, 7 `NO_COINCIDE`; relaciones globales 7 `EXACTO`, 1 `ACEPTABLE_POR_REDONDEO`, 1 `NO_VERIFICABLE`.
+- **Limitaciones:** latencia de 11 minutos, inviable en un flujo interactivo; cuatro decisiones plausibles pero no verificables y una ambigüedad reconocida (`D09`).
+- **Conclusión y alcance real:** mostró que una parte de las decisiones (4 de 9) se puede verificar sin operador, pero con una latencia que descarta este formato en el flujo interactivo. Es un antecedente de los experimentos acotados que siguieron.
+
+### 5.2 Trafigura — magnitud de ITC/IDC
+
+- **Documento:** el mismo, `01111-00201792`.
+- **Problema:** determinar qué magnitud representan las columnas ITC e IDC usando líneas y pie.
+- **Contexto:** documento, columnas, líneas y pie, sin semánticas ni bloques `resolucion*`.
+- **Fuente:** `resolverMagnitudTributosTrafigura.js`; `resultado-trafigura-magnitud-itc-idc-2026-10-07T20-42-25-929Z.json`.
+- **Configuración:** `gpt-6-astra`, razonamiento `high`; 52,75 s; 2456 tokens de entrada, 2246 de salida (1552 de razonamiento).
+- **Resultado:** `RESUELTO`. ITC e IDC son importes `TOTAL_LINEA` (monto por línea), con valor unitario derivable dividiendo por cantidad; confianza `ALTA`; sin operador.
+- **Validaciones:** el importe de cada línea coincide con cantidad × tarifa del pie dentro de la tolerancia (`ACEPTABLE_POR_REDONDEO`); la hipótesis `UNITARIO` fue contradicha (el total resultante superaría el total de la factura); la suma de componentes contra «Importe total de otras percepciones» del pie (`13864050.11`) dio `EXACTO`. Decisión registrada: `ambasMagnitudesDemostradas: true`, `resolubleSinOperador: true`.
+- **Limitaciones:** IDC cierra con 0,01 de redondeo agrupado; la prueba cubre un documento de un proveedor.
+- **Conclusión y alcance real:** demostró, en un documento, que ITC e IDC son totales de línea y que su valor unitario se obtiene dividiendo por la cantidad, con verificación independiente contra las tarifas y el pie. No demuestra otros proveedores de combustible.
+
+### 5.3 Baidist — fórmula de Precio de costo
+
+- **Documento:** Baidist (BAI - EXPORT SA), Factura A `0013-00044198`, 25/06/2026.
+- **Problema:** proponer la fórmula `PRECIO_COSTO` en el lenguaje de `EXPRESION` v1.
+- **Fuentes:** `inferirPrecioCostoBaidistPersistido.js` con `resultado-baidist-0013-00044198-2026-10-06T12-22-17-199Z.json` (corrida preliminar); `resolverPrecioCostoBaidistContextual.js` con `resultado-baidist-precio-costo-contextual-2026-10-07T21-12-11-416Z.json` (corrida contextual).
+- **Corrida preliminar (06/10):** modelo respondido `gpt-5.6-sol`, razonamiento `high`, 44,3 s. Propuso `PRECIO - IMP INT` (ambos `UNITARIO_DOCUMENTAL`). Conclusión registrada: `INFERENCIA_PARCIAL`, porque las semánticas y cantidades SES no estaban confirmadas y se usó una copia temporal en memoria.
+- **Corrida contextual (07/10):** `gpt-6-astra`, razonamiento `high`; 41,27 s; 3456 tokens de entrada, 1945 de salida (1488 de razonamiento). Contexto: columnas con la semántica disponible antes de Precio de costo, cantidades, lenguaje de fórmulas SES.
+- **Resultado:** `AMBIGUO`, confianza `BAJA`, `requiereOperador: true`, sin expresión. Ofreció dos alternativas: `PRECIO - IMP INT` y `PRECIO`.
+- **Validaciones:** IVA ≈ 0,21 × (PRECIO − IMP INT) en las cinco líneas; TOTAL ≈ cantidad × (PRECIO + IVA) con diferencia máxima de 0,07 por línea. Clasificación `AMBIGUA`; el evaluador SES **no se ejecutó** porque la IA no devolvió expresión.
+- **Limitación de negocio (hecho registrado):** el documento demuestra las relaciones matemáticas pero no define si el Precio de costo SES conserva o excluye el impuesto interno. La IA no puede inventar esa política; es una decisión empresarial. El E2E manual posterior de Baidist (ver CHANGELOG) usó `PRECIO - IMP INT` por unidad impresa, decidido por el operador.
+- **Conclusión y alcance real:** demostró que la IA descubre la relación entre precio e impuesto interno (el IVA se calcula sobre PRECIO − IMP INT) y que declara ambigüedad en lugar de elegir cuando falta la política SES. La política de Precio Costo sobre el impuesto interno sigue **pendiente de definición empresarial**.
+
+### 5.4 Maxiconsumo — Cantidad SES y Precio Unitario SES
+
+- **Documento:** Maxiconsumo S.A., Factura A `3152-614915`, 10/09/2026.
+- **Problema:** determinar Cantidad SES y Precio Unitario SES de tres líneas con UxB.
+- **Contexto:** momento simulado posterior a la asociación de artículos SES y a las semánticas de columnas, previo a la resolución de cantidad y precio. Se incluyó el artículo SES asociado (descripción y código de barras) y la ausencia de relación proveedor-artículo en el maestro.
+- **Fuente:** `resolverCantidadPrecioMaxiconsumoContextual.js`; `resultado-maxiconsumo-cantidad-precio-contextual-2026-10-07T21-27-47-715Z.json`.
+- **Configuración:** `gpt-6-astra`, razonamiento `high`, `max_output_tokens` 8000; 23,77 s; 2253 tokens de entrada, 966 de salida (516 de razonamiento).
+- **Resultado:** `RESUELTO`, confianza `ALTA`: Cantidad SES `10/24/10`, Precio Unitario SES `2727.19 / 454.46 / 1487.52`.
+- **Validaciones:** las tres líneas `VERIFICADAS` y exactas: cantidad = cantidad × UxB, precio contra la columna impresa, importe dividido por Cantidad SES, reconstrucción del importe; la alternativa «cantidad impresa sola» quedó contradicha. Coincide con el cierre manual E2E de este documento.
+- **Limitaciones:** el contexto ya incluía la asociación con artículos SES, por lo que la prueba no evalúa la correspondencia; tres líneas de un documento.
+- **Conclusión y alcance real:** demostró, en tres líneas, que la IA reconoció que el precio impreso ya era unitario SES y no lo dividió de nuevo por UxB, y que la verificación independiente lo confirmó. El contexto ya traía los artículos asociados; no demuestra la asociación ni otros formatos de cantidad.
+
+### 5.5 GlobalTerra — líneas económicas y descuentos (Experimento 5)
+
+- **Documento:** GLOBAL TERRA S.A., Factura A `0026-00114437`, 02/10/2026, neto `64600.42`, IVA `13566.07`, total `78166.49`; 8 artículos y 8 renglones de descuento.
+- **Problema:** reconstruir líneas económicas SES a partir de 16 renglones, con una columna compuesta `Cantidad/Precio Unit.` (por ejemplo `6.000/1229.3900`) y descuentos en renglones posteriores.
+- **Contexto:** celdas impresas literales y definiciones neutras de Cantidad SES, Precio Unitario SES e importe neto. No se indicó que hubiera ocho líneas ni cómo se asocian los descuentos.
+- **Fuente:** `interpretarGlobalTerraContextual.js`; `resultado-globalterra-contextual-2026-10-07T23-14-19-722Z.json` (incluye snapshot, respuesta y huellas SHA-256).
+- **Configuración:** `gpt-6-astra`, `high`, `store:false`, `maxRetries:0`, una llamada; 62,45 s; 4125 tokens de entrada, 3036 de salida (1408 de razonamiento).
+- **Resultado:** estado `PARCIAL` con ocho líneas que agrupan cada artículo con el descuento que le sigue.
+- **Validaciones (Decimal):** sin renglones perdidos ni duplicados; 8/8 descuentos asociados al artículo precedente según la referencia posicional del evaluador (la IA no la recibió); Σ líneas `64600.42`, diferencia `0.00`; neto + IVA = total; IVA impreso `13566.07` contra `13566.0882` calculado (−0,02).
+- **Clasificación del evaluador:** 2 `VERIFICADA` (renglones 9-10 y 15-16) y 6 `AMBIGUA`. La IA fijó Cantidad SES sólo donde la descripción traía «x1 un» y dejó las otras seis como `NO_DETERMINABLE`; es una abstención correcta, no un error.
+- **Limitaciones:** la asociación descuento-artículo está demostrada por orden y cierre numérico, no por una relación explícita del documento; el documento original elegido primero (`0052-00010717`) se descartó antes de inferir por inconsistencias en sus líneas persistidas (sección 9); latencia mayor que los experimentos contextuales anteriores.
+- **Cantidades pendientes y maestro SES:** seis cantidades SES quedaron indeterminadas. Incluso las dos propuestas (6 y 36 unidades, apoyadas en «x1 un» de la descripción) deben validar su equivalencia con el maestro SES al integrarse. Las pendientes pueden resolverse después con la información de los artículos SES asociados.
+- **Conclusión y alcance real:** demostró, en un documento, que una IA puede reconstruir ocho líneas económicas desde 16 renglones, asociar los descuentos con su artículo y conciliar exactamente el neto, con verificación Decimal independiente. No demostró la Cantidad SES, que requiere al operador o al maestro, ni que el método generalice.
+
+### 5.6 Compatibilidad con Review V2 (Experimento 6)
+
+- **Problema:** si la propuesta de GlobalTerra puede traducirse a los contratos actuales de Review V2 sin alterar el OCR ni reconstruir el Wizard.
+- **Fuente:** `probarCompatibilidadIaReviewV2.js`; `resultado-compatibilidad-ia-reviewv2-2026-10-08T02-34-36-940Z.json`. Sin llamadas a OpenAI; lectura de la base con `findUnique`; `datos_json` con el mismo hash antes y después. Ejecuta funciones reales sobre copias en memoria; los datos aún inexistentes (artículo SES, alícuota del maestro, cantidad 1:1 en las variantes de conciliación) están marcados como hipotéticos en el script.
+- **Clasificación real:** los 8 artículos son `ARTICULO` (`resolucionArticulo: PENDIENTE`) y los 8 descuentos son `CONCEPTO` (`NO_APLICA`, cantidad nula, `netoLinea` negativo).
+
+| # | Comprobación | Resultado |
+| --- | --- | --- |
+| P1 | Los descuentos no exigen matching de artículos | Compatible sin cambios |
+| P2 | Los 8 descuentos pueden confirmarse como `CONCEPTO` | **Incompatible** (sección 6, problema 1) |
+| P3 | La propuesta como capa lateral de `datos_json` | Adaptación pequeña: el validador rechaza la clave nueva |
+| P4 | Se conservan los 16 renglones y la trazabilidad por `renglonesOrigen` | Compatible sin cambios |
+| P5 | Una línea económica con varios `numeroLinea` en propuestas o confirmaciones | Incompatible |
+| P6 | Cantidad SES de la IA en `resolucionCantidad` | Compatible sin cambios |
+| P7 | Precio neto de la IA con una regla `PRECIO_COSTO` existente | Incompatible: la regla da el bruto (1229.39 y 636.56 contra 1051.13 y 553.81) |
+| P8 | Neutralizar el descuento con una constante en la regla | Incompatible: sirve para una línea y falla en otra (606.85 contra 553.81) |
+| P9 | Las 6 cantidades pendientes no invalidan las demás | Compatible sin cambios |
+| P10 | Conciliar con artículos al precio bruto y descuentos como `CONCEPTO` | Compatible sin cambios (`CONCILIADA`) |
+| P11 | Conciliar con el precio neto de la IA manteniendo los `CONCEPTO` | Incompatible (`NO_CONCILIADA`, descuento contado dos veces) |
+| P12 | Inyectar el neto por `interpretacionDetalle.lineas[].netoLinea` | El precio costo no cambia; el descuento aparece en `ajustePrecisionNeto` |
+| P13 | Descuento en `ajustePrecisionNeto` con los `CONCEPTO` presentes | Incompatible (`NO_CONCILIADA`) |
+
+**Conclusión y alcance real:** la propuesta IA puede conservarse como una capa separada con referencias `renglonesOrigen`, sin modificar los renglones OCR (P3, P4), y las cantidades pendientes no invalidan las demás (P9). Pero Review V2 no puede completar hoy la confirmación económica de los descuentos (P2) ni expresar el precio neto con sus reglas actuales (P7, P8). Mantener el descuento como `CONCEPTO` y absorberlo además en el precio neto del artículo produce doble descuento (P11, P13). El experimento no corrigió ningún contrato productivo.
+
+## 6. Problemas descubiertos (hechos del repositorio)
+
+1. **Un `CONCEPTO` de descuento no puede confirmarse hoy.** `conceptoTieneContratoLegacySuficiente` (`resolucionEconomicaRevisionDocumentoComprasService.js`, y su copia en `revisionDocumentoComprasState.js`) exige cantidad mayor que 0 y neto mayor o igual a 0. `evaluarEconomiaConceptoDocumentoCompras` devuelve `AMBIGUA / CANTIDAD_DOCUMENTAL_INVALIDA`, `confirmarPropuestaEconomica` devuelve `null` y la confirmación (`confirmacionRevisionDocumentoComprasService.js`) rechaza el concepto. Esto ocurre con o sin IA: un documento con descuentos como renglones propios no puede confirmarse en Review V2.
+2. **Contratos indexados por `numeroLinea`, uno a uno.** `propuestasEconomicas`, `articulosConfirmados` y `conceptosEconomicosConfirmados` usan claves exactas y un ítem por línea. `validarEstructuraLineas` exige que las líneas confirmadas coincidan con las persistidas. Una línea económica que une varios renglones no tiene dónde viajar.
+3. **Las reglas de precio sólo ven la misma línea.** `buscarValorColumna` (evaluador económico) lee columnas de la línea evaluada y la regla `PRECIO_COSTO` es única por documento o proveedor. Un descuento en el renglón vecino no se puede referenciar.
+4. **Dos representaciones del descuento, excluyentes.** (A) en la línea `CONCEPTO`: concilia, pero no se puede confirmar. (B) absorbido en el artículo, por precio neto o `ajustePrecisionNeto`: obliga a que los `CONCEPTO` dejen de contar en la conciliación y en la confirmación.
+5. **Validador de `datos_json` con lista cerrada de extensiones.** `separarExtensionesOperacionales` (`documentoComprasValidator.js`) rechaza una clave nueva como `propuestaEconomicaIA`.
+6. **La columna compuesta no está interpretada.** `Cantidad/Precio Unit.` queda con `valorDecimal` nulo; `reinterpretarColumnaDetalle` copia sólo el valor ya normalizado de la celda.
+7. **Política empresarial no documentada.** Si el Precio de costo SES incluye el impuesto interno (Baidist) no puede deducirse del comprobante.
+8. **Cantidad SES indeterminada sin evidencia explícita.** GlobalTerra: 6 de 8 líneas.
+9. **Latencia.** 23,77 s a 62,45 s en los experimentos con `high`; 663,8 s con `xhigh` (Trafigura integral).
+
+## 7. Decisiones de orientación y criterio propuesto
+
+**Decisiones de orientación** (registradas como dirección de trabajo, no como implementación):
+
+- No iniciar Review V3 por el momento.
+- Priorizar la integración de IA contextual con el Review V2 existente.
+- Conservar los datos documentales originales como evidencia.
+- Mantener la verificación matemática y las reglas empresariales de forma determinística.
+- No generar reglas específicas por proveedor como solución principal.
+- No considerar una propuesta IA como confirmación del operador.
+- Mantener `NuevoComprobante` como destino final del circuito.
+
+**Criterio funcional propuesto, pendiente de validación técnica.** Un descuento comercial asociado inequívocamente a un artículo debería afectar su Precio Costo Unitario SES, sin contabilizar el descuento dos veces. La evidencia documental (los renglones OCR) y la representación económica (las líneas SES) deben conservarse por separado. **No es una implementación aprobada ni el comportamiento actual del sistema.**
+
+## 8. Pendientes y punto de continuidad
+
+**Pendientes técnicos y funcionales:**
+
+1. Auditar el contrato de registro hacia WinDev: `precioCosto`, `ajustePrecisionNeto`, líneas `CONCEPTO` y actualización de costos.
+2. Definir la representación económica de los descuentos asociados a artículos (alternativas A y B de la sección 6).
+3. Diseñar el contrato intermedio entre renglones documentales y líneas económicas SES.
+4. Determinar el cambio mínimo que permita integrar propuestas IA en Review V2.
+5. Validar el circuito completo con documentos de estructuras diferentes.
+6. Evaluar latencia, costos y experiencia del operador.
+7. Decidir el modo de activación (por entorno o por empresa) y la política de datos enviados a OpenAI para esta etapa.
+
+**Punto de continuidad obligatorio:** la próxima actividad es **auditar el contrato de registro de descuentos y Precio Costo hacia WinDev**, antes de decidir modificaciones productivas en Review V2. Esa auditoría no se realizó en esta consolidación y la integración IA no está terminada.
+
+**Recomendaciones del diagnóstico de integración** (no son decisiones; dependen de la auditoría anterior):
+
+- Punto de ejecución: dentro del paso `COLUMNAS_DETALLE`, a pedido del operador y después de Verificación Documental.
+- Reutilizable (hecho): configuración y cliente OpenAI de `extractorDocumentoCompras.js`; `evaluarEconomiaDocumentoCompras`, `conciliarEconomiaDocumentoCompras` y `confirmarPropuestaEconomica`; el patrón evaluar → pendiente → confirmar de `SESBonificacionWizard`; `interpretacionDetalle`.
+- Primer cambio productivo indispensable según el Experimento 6: que un `CONCEPTO` de descuento (neto negativo, sin cantidad) pueda resolverse y confirmarse. Es localizado si se adopta la representación A; su alcance depende de la decisión de la sección 6.
+- Primer incremento posible: «propuesta sólo lectura», con la verificación determinística extraída del experimento a un servicio, un endpoint que no persiste y un botón en `SESColumnasDetalleRevision`, detrás de un flag. No altera `datos_json`.
+- Criterio de éxito sugerido: GlobalTerra y al menos dos comprobantes de estructura distinta, con cobertura de renglones del 100 %, suma de líneas igual al neto del pie, cero falsos `VERIFICADA`, cantidades no demostradas siempre `AMBIGUA` y comportamiento idéntico al actual con la IA desactivada.
+
+## 9. Evidencia disponible y faltante
+
+Archivos en `backend/scripts/experimentos/` (los JSON se citan por nombre en la sección 5):
+
+| Investigación | Script | Resultado |
+| --- | --- | --- |
+| Trafigura integral | `interpretarFacturaIntegralPersistida.js` | Dos JSON `resultado-trafigura-01111-00201792-*` (uno fallido) |
+| Trafigura ITC/IDC | `resolverMagnitudTributosTrafigura.js` | `resultado-trafigura-magnitud-itc-idc-*` |
+| Baidist preliminar | `inferirPrecioCostoBaidistPersistido.js` | `resultado-baidist-0013-00044198-*` |
+| Baidist contextual | `resolverPrecioCostoBaidistContextual.js` | `resultado-baidist-precio-costo-contextual-*` |
+| Maxiconsumo | `resolverCantidadPrecioMaxiconsumoContextual.js` | `resultado-maxiconsumo-cantidad-precio-contextual-*` |
+| GlobalTerra (Exp. 5) | `interpretarGlobalTerraContextual.js` | `resultado-globalterra-contextual-*` |
+| Compatibilidad (Exp. 6) | `probarCompatibilidadIaReviewV2.js` | `resultado-compatibilidad-ia-reviewv2-*` |
+
+Faltantes y salvedades, sin reconstruir valores:
+
+- `inferirEconomiaFactura.js` y `validar_doc_lincoln.mjs` / `validar_doc_rojo.mjs` existen en la carpeta, pero no se identificó un JSON de resultado asociado y no forman parte de esta síntesis.
+- **No hay archivo de resultado** del primer documento GlobalTerra (`0052-00010717`) ni del diagnóstico de integración: sus conclusiones constan sólo en la conversación y se resumen en las secciones 5.5 y 8. El primer documento se descartó antes de inferir porque sus líneas persistidas no cerraban (Σ importes `55271.70` contra neto `55369.40`).
+- La numeración «Experimento 5» (GlobalTerra) y «Experimento 6» (compatibilidad) proviene de las consignas; los scripts de Trafigura, Baidist y Maxiconsumo no llevan numeración propia.
+- Los scripts y JSON están sin versionar en git al momento de esta redacción; `backend/scripts/experimentos/node_modules` está ignorado.
+- El costo en dinero no se estimó.

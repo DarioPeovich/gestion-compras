@@ -1,7 +1,7 @@
 # NuevoComprobante — flujo funcional y contrato OCR/Review
 
 **Estado:** vigente  
-**Actualización:** 05/10/2026
+**Actualización:** 07/10/2026
 **Alcance:** ingreso manual y precarga desde Documentos de Compras hasta la registración
 
 ## 1. Propósito
@@ -393,7 +393,7 @@ Maxiconsumo, Factura A `3152-614915`, documento `2f9fb4f3-bce6-495a-8e3b-cdc73b8
 - La tolerancia derivada de Review cubre patrones V1 conocidos; no es un propagador genérico de expresiones.
 - Retenciones no están soportadas para registración.
 - No existe reserva previa del documento por operador; el cierre condicionado protege la escritura final.
-- La inferencia económica integral mediante IA sigue siendo futura: IA podrá proponer una estructura, el evaluador determinista deberá verificarla y el operador aceptarla o corregirla.
+- La inferencia económica integral mediante IA sigue siendo futura: IA podrá proponer una estructura, el evaluador determinista deberá verificarla y el operador aceptarla o corregirla. Resultados de la investigación: [Investigación de IA contextual en Review V2](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md).
 - El cambio de modo detallado/simplificado todavía usa `window.confirm`.
 
 ## 18. Referencias de implementación

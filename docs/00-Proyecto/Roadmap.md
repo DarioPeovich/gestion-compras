@@ -1,7 +1,7 @@
 # ROADMAP
 
 Última actualización:
-2026-10-05
+2026-10-07
 
 Versión del producto:
 Compras v1.1.0
@@ -377,6 +377,14 @@ sesión de 1..N fotografías del producto
 ```
 
 No hay tablas, endpoint, payload final, FORM, integración OpenAI ni scanner implementados. La captura móvil podrá compartir capacidades con Documentos de Compras y Consulta/Auditoría en Góndola, pero los tres procesos conservan objetivos y flujos diferentes. Para lectura EAN/UPC, `@zxing/browser` queda únicamente como candidato técnico inicial sujeto a pruebas físicas.
+
+## Funcionalidad futura: Interpretación económica contextual con IA
+
+Estado: **INVESTIGADA / NO IMPLEMENTADA**.
+
+Dirección propuesta para el circuito `OCR → Verificación Documental → Review V2 → NuevoComprobante`: la IA propondría la interpretación económica, SES la verificaría de forma determinística y el operador confirmaría sólo lo que permanezca ambiguo. No hay implementación productiva ni prioridad asignada; el siguiente paso es auditar el contrato de registro de descuentos y Precio Costo hacia WinDev y, con su resultado, decidir la representación de los descuentos y el cambio mínimo en el Review V2 existente (sin Review V3).
+
+Detalle, evidencia y continuidad: [Investigación de IA contextual en Review V2](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md).
 
 ---
 
