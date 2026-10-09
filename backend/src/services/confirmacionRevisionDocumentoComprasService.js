@@ -5,6 +5,10 @@ import {
 } from '../utils/normalizacionArticulosProveedor.js'
 import { decimalAString6, decimalDesde } from '../utils/decimalCompras.js'
 import {
+  evaluarInterpretacionDescuentos,
+  reglaReferenciaDescuentoAsociado,
+} from '../utils/descuentosComercialesAbsorbidos.js'
+import {
   conciliarEconomiaDocumentoCompras,
   componerReglasEconomicas,
   conceptoRequiereResolucionEconomicaV2,
@@ -497,7 +501,10 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
       fetchImpl,
     })
     const tiposIva = entrada.datos?.schemaVersion === 'compras_documento_v2'
-      && entrada.datos.lineas.some(conceptoRequiereResolucionEconomicaV2)
+      && entrada.datos.lineas.some((linea) => conceptoRequiereResolucionEconomicaV2(
+        linea,
+        evaluarInterpretacionDescuentos(entrada.datos).absorbidos,
+      ))
       ? await cargarTiposIva({ windevApiUrl, fetchImpl })
       : []
 
@@ -720,10 +727,26 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
           : { semanticaCantidad: entrada.resolucionCantidadDocumento.semanticaCantidad }
       }
       delete datosFinales.interpretacionEconomicaConfirmada
+      // Una agrupación de descuentos inválida u obsoleta no se persiste ni se ignora en silencio:
+      // el operador debe reconfirmarla o desasociar el renglón.
+      const descuentosAgrupados = evaluarInterpretacionDescuentos(datosFinales)
+      if (descuentosAgrupados.invalidos.length > 0) {
+        errorPayload('Las asociaciones de descuentos comerciales ya no son válidas')
+      }
       const reglasDocumentalesV2 = componerReglasEconomicas(
         capasEconomicasDocumentales.reglasDocumento,
         entrada.reglasEconomicasTransitorias,
       )
+      // Una regla que referencia la columna sintética de descuento asociado no puede persistirse sin
+      // una agrupación vigente que la materialice (por ejemplo, una regla documental heredada).
+      const reglasAPersistir = [
+        ...Object.values(reglasDocumentalesV2),
+        ...Object.values(capasEconomicasDocumentales.snapshotHistorico?.reglas ?? {}),
+      ]
+      if (descuentosAgrupados.absorbidos.size === 0
+        && reglasAPersistir.some(reglaReferenciaDescuentoAsociado)) {
+        errorPayload('La regla de Precio de costo referencia un descuento asociado inexistente')
+      }
       if (Object.keys(reglasDocumentalesV2).length > 0
         || capasEconomicasDocumentales.snapshotHistorico != null) {
         datosFinales.interpretacionEconomicaConfirmada = {
@@ -763,7 +786,7 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
           if (resolucionEconomica != null) linea.resolucionEconomica = resolucionEconomica
         }
         for (const linea of datosFinales.lineas) {
-          if (!conceptoRequiereResolucionEconomicaV2(linea)) continue
+          if (!conceptoRequiereResolucionEconomicaV2(linea, descuentosAgrupados.absorbidos)) continue
           const confirmacion = confirmacionesConcepto.get(linea.numeroLinea)
           if (confirmacion == null) {
             errorPayload(`El concepto “${linea.extraido?.descripcion || `línea ${linea.numeroLinea}`}” requiere confirmación económica`)

@@ -42,6 +42,8 @@ El documento sale de Review cuando todas las líneas `ARTICULO` tienen resoluci�
 
 Al confirmar la Sábana, Review materializa automáticamente las propuestas económicas completas e inequívocas que todavía no poseen `resolucionEconomica`. La resolución conserva la procedencia calculada (`REGLA_PROVEEDOR`, documento, maestro o evaluador, según corresponda) y no se rotula como decisión del operador. Las propuestas ambiguas o incompletas permanecen pendientes y no habilitan la adaptación a `NuevoComprobante`.
 
+**Descuentos comerciales asociados (IA contextual).** En un documento V2 verificado con renglones `CONCEPTO` negativos, el paso de Precio de costo permite, sólo por acción explícita del operador y para empresas habilitadas, analizar con IA qué renglones negativos pertenecen a cada artículo. La IA únicamente propone; SES verifica determinísticamente cobertura, roles, huellas, importes, alícuotas, regla y costos, y sólo una respuesta RESUELTA, sin requerimiento global de operador y completamente verificable puede aplicarse. **Aplicar propuesta** incorpora de forma atómica la relación (`interpretacionDescuentosConfirmada`), la regla `PRECIO_COSTO` canónica `NETO_LINEA [TOTAL_LINEA] − Descuento comercial asociado [TOTAL_LINEA]` y los costos calculados por el evaluador SES. La columna «Descuento comercial asociado» y el neto descontado existen sólo en una vista derivada en memoria y nunca se persisten; al reabrir la revisión se reconstruyen. Los renglones absorbidos permanecen en `datos.lineas` como evidencia, pero no son obligaciones económicas independientes ni ítems del comprobante: el adaptador a `NuevoComprobante` los omite y usa `valorUnitarioSesConfirmado` de cada artículo. Las advertencias de la IA se muestran en la interpretación confirmada sólo durante la sesión de revisión y no se persisten. **Descartar interpretación** elimina la relación y evita reglas sintéticas huérfanas. No hay lógica específica por proveedor. Contrato y operación: [Compras — Especificación funcional](../01-Backend/04-Compras-Especificacion-Funcional.md) y [Operación, despliegue y pruebas](../01-Backend/06-Operacion-Despliegue-Pruebas.md).
+
 El adaptador entrega una precarga genérica con:
 
 - categoría y tipo SES resuelto;
@@ -393,7 +395,7 @@ Maxiconsumo, Factura A `3152-614915`, documento `2f9fb4f3-bce6-495a-8e3b-cdc73b8
 - La tolerancia derivada de Review cubre patrones V1 conocidos; no es un propagador genérico de expresiones.
 - Retenciones no están soportadas para registración.
 - No existe reserva previa del documento por operador; el cierre condicionado protege la escritura final.
-- La inferencia económica integral mediante IA sigue siendo futura: IA podrá proponer una estructura, el evaluador determinista deberá verificarla y el operador aceptarla o corregirla. Resultados de la investigación: [Investigación de IA contextual en Review V2](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md).
+- La IA contextual implementada se limita a asociar descuentos comerciales con artículos; la interpretación económica integral (cantidades, presentaciones, tributos y otras decisiones) sigue sin automatizarse con IA. Las advertencias de la IA no se persisten; la guarda de concurrencia es por proceso y no distribuida; el E2E de la IA llegó hasta confirmación y reapertura, sin registrar el comprobante. Antecedentes: [Investigación de IA contextual en Review V2](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md).
 - El cambio de modo detallado/simplificado todavía usa `window.confirm`.
 
 ## 18. Referencias de implementación

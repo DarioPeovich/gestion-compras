@@ -63,6 +63,7 @@ test('rutas documentales montan la cadena empresarial y no exponen filesystem', 
   assert.match(routes, /router\.get\('\/:id\/reglas-economicas-proveedor\/:proveedorId', obtenerReglasEconomicasProveedor\)/)
   assert.match(routes, /router\.post\('\/:id\/confirmar-revision', confirmarRevision\)/)
   assert.match(routes, /router\.post\('\/:id\/evaluar-economia-revision', evaluarEconomiaRevision\)/)
+  assert.match(routes, /router\.post\('\/:id\/sugerir-interpretacion-economica', sugerirInterpretacionEconomica\)/)
   assert.match(routes, /router\.get\('\/:id\/lineas\/:numeroLinea\/candidatos', obtenerCandidatos\)/)
   assert.match(routes, /router\.delete\('\/:id', eliminar\)/)
   assert.match(index, /app\.use\('\/api\/documentos-compras', documentosComprasRouter\)/)

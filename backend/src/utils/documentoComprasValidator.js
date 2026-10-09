@@ -9,6 +9,7 @@ import {
   validarComprasDocumentoV1,
 } from './comprasDocumentoV1Validator.js'
 import { validarComprasDocumentoV2 } from './comprasDocumentoV2Validator.js'
+import { interpretacionDescuentosEstructuraValida } from './descuentosComercialesAbsorbidos.js'
 
 const VALIDADORES = new Map([
   [COMPRAS_DOCUMENTO_SCHEMA_VERSION, validarComprasDocumentoV1],
@@ -447,6 +448,13 @@ const separarExtensionesOperacionales = (datos, jsonSchemaVersion) => {
       datos.interpretacionColumnasDetalleConfirmada,
     )
     delete copiaDatos.interpretacionColumnasDetalleConfirmada
+  }
+  if (Object.hasOwn(datos, 'interpretacionDescuentosConfirmada')) {
+    if (jsonSchemaVersion !== COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION
+      || !interpretacionDescuentosEstructuraValida(datos.interpretacionDescuentosConfirmada)) {
+      throw new DocumentoComprasValidationError()
+    }
+    delete copiaDatos.interpretacionDescuentosConfirmada
   }
   if (Object.hasOwn(datos, 'verificacionDocumental')) {
     const vd = datos.verificacionDocumental

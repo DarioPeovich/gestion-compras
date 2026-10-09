@@ -145,6 +145,7 @@ export const crearDocumentosComprasController = ({
       const resultado = await revisionService.obtenerRevision({
         db: req.prismaEmpresa,
         id: req.params.id,
+        empresaId: req.contextoEmpresa.empresaId,
         windevApiUrl: req.contextoEmpresa.windevApiUrl,
       })
       res.json({ ok: true, ...resultado })
@@ -216,6 +217,22 @@ export const crearDocumentosComprasController = ({
     }
   },
 
+  sugerirInterpretacionEconomica: async (req, res, next) => {
+    try {
+      const resultado = await revisionService.sugerirInterpretacionEconomica({
+        db: req.prismaEmpresa,
+        id: req.params.id,
+        empresaId: req.contextoEmpresa.empresaId,
+        usuarioId: req.auth.usuarioId,
+        payload: req.body,
+        windevApiUrl: req.contextoEmpresa.windevApiUrl,
+      })
+      res.json({ ok: true, ...resultado })
+    } catch (error) {
+      next(error)
+    }
+  },
+
   confirmarRevision: async (req, res, next) => {
     try {
       const resultado = await confirmacionService.confirmarRevision({
@@ -261,5 +278,6 @@ export const obtenerReglasEconomicasProveedor = controller.obtenerReglasEconomic
 export const obtenerMapeosExactosProveedor = controller.obtenerMapeosExactosProveedor
 export const evaluarCantidad = controller.evaluarCantidad
 export const evaluarEconomiaRevision = controller.evaluarEconomiaRevision
+export const sugerirInterpretacionEconomica = controller.sugerirInterpretacionEconomica
 export const confirmarRevision = controller.confirmarRevision
 export const verificarDocumentacion = controller.verificarDocumentacion

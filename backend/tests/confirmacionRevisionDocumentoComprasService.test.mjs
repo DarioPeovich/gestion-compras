@@ -9,6 +9,11 @@ import {
 import {
   construirConceptosPieFactura,
 } from '../src/services/resolucionPieFacturaDocumentoComprasService.js'
+import {
+  aplicarVistaDerivadaDescuentos,
+  crearGrupoDescuentos,
+  reglaPrecioCostoCanonicaDescuentos,
+} from '../src/utils/descuentosComercialesAbsorbidos.js'
 
 const DOCUMENTO_ID = '33333333-3333-4333-8333-333333333333'
 const USUARIO_ID = '22222222-2222-4222-8222-222222222222'
@@ -1212,5 +1217,188 @@ test('conserva resolucionEconomica cuando resolucionCantidad tiene mismos valore
     reapertura.datos.lineas.map((linea) => linea.resolucionEconomica),
     segunda.datos.lineas.map((linea) => linea.resolucionEconomica),
     'resolucionEconomica debe conservarse cuando resolucionCantidad tiene mismos valores con distinto orden',
+  )
+})
+
+test('confirmación v2 con descuento asociado: persiste la relación, recalcula el costo y rechaza alteraciones', async () => {
+  const datos = convertirFacturaV2(await cargarFactura())
+  datos.estructuraColumnasEconomicas = [
+    {
+      ordenColumna: 4, encabezadoGrupoObservado: null, encabezadoObservado: 'PRECIO',
+      semantica: 'PRECIO_UNITARIO_LISTA', clasificacionSemantica: 'DIRECTA', fundamento: null,
+    },
+    {
+      ordenColumna: 5, encabezadoGrupoObservado: null, encabezadoObservado: 'Precio Neto',
+      semantica: 'NETO_LINEA', clasificacionSemantica: 'DIRECTA', fundamento: null,
+    },
+  ]
+  datos.lineas[0].extraido.valoresEconomicosObservados.push(
+    { ordenColumna: 5, valorObservado: '80750.00', valorDecimal: '80750.00' },
+  )
+  datos.lineas[0].extraido.netoLinea = '80750.00'
+  datos.lineas[0].extraido.ivaAlicuota = '21.00'
+  const descuento = datos.lineas[1]
+  descuento.tipoLinea = 'CONCEPTO'
+  descuento.resolucionArticulo = {
+    estado: 'NO_APLICA', articuloId: null, codigoSes: null,
+    descripcionSes: null, esCombustible: null, origenMatch: null,
+  }
+  Object.assign(descuento.extraido, {
+    descripcion: 'DESCUENTO COMERCIAL',
+    cantidad: null,
+    precioUnitarioLista: null,
+    descuentoPorcentaje: null,
+    descuentoImporte: null,
+    precioUnitarioFinal: null,
+    netoLinea: '-1000.00',
+    ivaAlicuota: '21.00',
+    ivaImporte: null,
+    importeTotalLinea: null,
+    tributosExtraidos: [],
+    valoresEconomicosObservados: [
+      { ordenColumna: 4, valorObservado: null, valorDecimal: null },
+      { ordenColumna: 5, valorObservado: '-1000.00', valorDecimal: '-1000.00' },
+    ],
+  })
+  datos.resolucionesPieFactura = resolverPieSinPendientes(datos)
+
+  const interpretacion = {
+    version: 1,
+    grupos: [crearGrupoDescuentos(datos, 1, [2], 'IA')],
+  }
+  const { regla } = reglaPrecioCostoCanonicaDescuentos(
+    aplicarVistaDerivadaDescuentos(datos, interpretacion),
+  )
+  assert.notEqual(regla, null)
+  const crearDbDescuento = () => crearDb({
+    documento: { datos_json: datos, json_schema_version: 'compras_documento_v2' },
+    articulos: [{
+      hfsql_articulos_id: 101, descripcion: 'Artículo SES',
+      imp_interno_monto: '0.000000', imp_transf_comb: null,
+      imp_dioxido_carbono: null, extra: { es_combustible: false },
+    }],
+  })
+  const crearPayloadDescuento = async (cambiosDatos = {}) => {
+    const payload = await crearPayload({
+      datos: { ...structuredClone(datos), interpretacionDescuentosConfirmada: interpretacion, ...cambiosDatos },
+      reglasEconomicasTransitorias: { PRECIO_COSTO: regla },
+    })
+    payload.articulosConfirmados = payload.articulosConfirmados.filter(
+      ({ numeroLinea }) => numeroLinea === 1,
+    )
+    return payload
+  }
+
+  // 1. Con relación vigente el costo lo calcula SES, el concepto absorbido no se exige y todo persiste.
+  const db = await crearDbDescuento()
+  const resultado = await confirmar(db, await crearPayloadDescuento())
+  assert.equal(resultado.documento.listoParaRegistrar, true)
+  const articulo = resultado.datos.lineas[0].resolucionEconomica
+  assert.equal(articulo.precioCosto.valorUnitarioSesConfirmado, '79750.000000') // Cantidad SES 1 en el payload
+  assert.equal(articulo.precioCosto.origen, 'REGLA_PROVEEDOR')
+  assert.equal(articulo.ajustePrecisionNeto.netoDocumental, '79750.000000')
+  assert.equal(articulo.ajustePrecisionNeto.valorConfirmado, '0.000000')
+  assert.equal('resolucionEconomica' in resultado.datos.lineas[1], false)
+  const persistido = db.llamadas.documento[0].data.datos_json
+  assert.deepEqual(persistido.interpretacionDescuentosConfirmada, interpretacion)
+  assert.deepEqual(persistido.interpretacionEconomicaConfirmada.reglas.PRECIO_COSTO, regla)
+  // La vista derivada nunca se persiste: columnas, celdas y netos originales quedan intactos.
+  assert.deepEqual(persistido.estructuraColumnasEconomicas, datos.estructuraColumnasEconomicas)
+  assert.deepEqual(persistido.lineas.map((linea) => linea.extraido.netoLinea), ['80750.00', '-1000.00'])
+  assert.deepEqual(
+    persistido.lineas.map((linea) => linea.extraido.valoresEconomicosObservados),
+    datos.lineas.map((linea) => linea.extraido.valoresEconomicosObservados),
+  )
+  assert.equal(persistido.lineas.length, 2)
+
+  // 2. Una confirmación que altera lo propuesto por SES se rechaza.
+  const alterado = await crearPayloadDescuento()
+  alterado.articulosConfirmados[0].resolucionEconomica = structuredClone(articulo)
+  alterado.articulosConfirmados[0].resolucionEconomica.precioCosto.valorUnitarioSesPropuesto = '700.000000'
+  await assert.rejects(
+    confirmar(await crearDbDescuento(), alterado),
+    (error) => error.status === 400
+      && error.message === 'La confirmación económica no coincide con la propuesta vigente',
+  )
+
+  // 3. Una relación obsoleta se rechaza en lugar de ignorarse.
+  const obsoleta = structuredClone(interpretacion)
+  obsoleta.grupos[0].huella = 'otra'
+  await assert.rejects(
+    confirmar(await crearDbDescuento(), await crearPayloadDescuento({
+      interpretacionDescuentosConfirmada: obsoleta,
+    }), DOCUMENTO_ID, {
+      cargarTiposIva: async () => [{ ivaTiposID: 5, alicuota: '21.000000' }],
+    }),
+    (error) => error.status === 400
+      && error.message === 'Las asociaciones de descuentos comerciales ya no son válidas',
+  )
+
+  // 4. Sin relación el concepto sigue siendo una obligación y la regla queda ambigua.
+  const sinRelacion = await crearPayloadDescuento()
+  delete sinRelacion.datos.interpretacionDescuentosConfirmada
+  await assert.rejects(
+    confirmar(await crearDbDescuento(), sinRelacion, DOCUMENTO_ID, {
+      cargarTiposIva: async () => [{ ivaTiposID: 5, alicuota: '21.000000' }],
+    }),
+    (error) => error.status === 400,
+  )
+})
+
+test('una regla documental heredada que referencia el descuento asociado no se persiste sin relación vigente', async () => {
+  const reglaSintetica = {
+    version: 1,
+    tipo: 'EXPRESION',
+    tokens: [
+      { tipo: 'COLUMNA', encabezado: 'P.UNIT', magnitudValor: 'UNITARIO_SES' },
+      { tipo: 'OPERADOR', valor: '-' },
+      { tipo: 'COLUMNA', encabezado: 'Descuento comercial asociado', magnitudValor: 'TOTAL_LINEA' },
+    ],
+  }
+  const datos = convertirFacturaV2(await cargarFactura())
+  datos.resolucionesPieFactura = resolverPieSinPendientes(datos)
+  datos.interpretacionEconomicaConfirmada = { version: 2, reglas: { PRECIO_COSTO: reglaSintetica } }
+  const articulos = [
+    {
+      hfsql_articulos_id: 101, descripcion: 'Artículo SES',
+      imp_interno_monto: '0.000000', imp_transf_comb: null, imp_dioxido_carbono: null,
+      extra: { es_combustible: false },
+    },
+    {
+      hfsql_articulos_id: 202, descripcion: 'Artículo SES 2',
+      imp_interno_monto: '2.000000', imp_transf_comb: null, imp_dioxido_carbono: null,
+      extra: { es_combustible: false },
+    },
+  ]
+  const crearDbRegla = () => crearDb({
+    documento: { datos_json: datos, json_schema_version: 'compras_documento_v2' },
+    articulos,
+    reglasEconomicas: [],
+  })
+  const datosPayload = () => {
+    const copia = structuredClone(datos)
+    delete copia.interpretacionEconomicaConfirmada
+    return copia
+  }
+
+  // Sin override explícito, la regla heredada de la capa documental volvería a persistirse.
+  await assert.rejects(
+    confirmar(await crearDbRegla(), await crearPayload({ datos: datosPayload() })),
+    (error) => error.status === 400
+      && error.message === 'La regla de Precio de costo referencia un descuento asociado inexistente',
+  )
+
+  // Un override explícito de Precio de costo reemplaza a la regla heredada y es lo único que se persiste.
+  const db = await crearDbRegla()
+  const resultado = await confirmar(db, await crearPayload({
+    datos: datosPayload(),
+    reglasEconomicasTransitorias: { PRECIO_COSTO: reglaPrecioUnitarioSes },
+  }))
+  assert.deepEqual(resultado.datos.interpretacionEconomicaConfirmada.reglas, {
+    PRECIO_COSTO: reglaPrecioUnitarioSes,
+  })
+  assert.doesNotMatch(
+    JSON.stringify(db.llamadas.documento[0].data.datos_json),
+    /Descuento comercial asociado/,
   )
 })

@@ -7,6 +7,10 @@ import {
 import { validarDocumentoCompras } from '../utils/documentoComprasValidator.js'
 import { normalizarDescripcionProveedor } from '../utils/normalizacionArticulosProveedor.js'
 import {
+  evaluarInterpretacionDescuentos,
+  interpretacionDescuentosEstructuraValida,
+} from '../utils/descuentosComercialesAbsorbidos.js'
+import {
   conceptoRequiereResolucionEconomicaV2,
   leerReglasEconomicasActivas,
   prepararRevisionEconomica,
@@ -14,6 +18,22 @@ import {
   validarReglasEconomicasTransitorias,
 } from './resolucionEconomicaRevisionDocumentoComprasService.js'
 import { obtenerTiposIva } from './ivaTiposService.js'
+import {
+  aDecimalSeguro,
+  CODIGO_ERROR_TIEMPO_AGOTADO,
+  InterpretacionContextualError,
+  crearServicioInterpretacionContextual,
+  documentoTieneEvidenciaDeColumnas,
+  renglonesNegativos,
+  verificarPropuestaContextual,
+} from './interpretacionEconomicaContextualService.js'
+import {
+  IAContextualPublicaError,
+  diagnosticoSeguroProveedor,
+  empresaHabilitadaParaIAContextual,
+  guardaIAContextualProceso,
+  registradorIAConsola,
+} from './iaContextualOperacion.js'
 import { documentoComprasListoParaRegistrar } from './listoParaRegistrarDocumentoComprasService.js'
 
 const UUID_VALIDO = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
@@ -168,10 +188,18 @@ const proveedorIdPersistido = (datos) => {
     : null
 }
 
+const validarInterpretacionDescuentosTransitoria = (interpretacion) => {
+  if (interpretacion === undefined || interpretacion === null) return null
+  if (!interpretacionDescuentosEstructuraValida(interpretacion)) {
+    throw new RevisionDocumentoComprasError('La evaluación económica transitoria no es válida', 400)
+  }
+  return structuredClone(interpretacion)
+}
+
 const validarPayloadEconomiaTransitoria = (payload) => {
   const clavesPermitidas = new Set([
     'proveedorId', 'reglasEconomicas', 'packsCompraOperacionales', 'contextoOperacional',
-    'interpretacionDetalle',
+    'interpretacionDetalle', 'interpretacionDescuentos',
   ])
   if (payload == null || typeof payload !== 'object' || Array.isArray(payload)
     || !Object.hasOwn(payload, 'proveedorId')
@@ -258,6 +286,7 @@ const validarPayloadEconomiaTransitoria = (payload) => {
     packsCompraOperacionales,
     contextoOperacional,
     interpretacionDetalle: validarInterpretacionDetalle(payload.interpretacionDetalle),
+    interpretacionDescuentos: validarInterpretacionDescuentosTransitoria(payload.interpretacionDescuentos),
   }
 }
 
@@ -518,16 +547,143 @@ const proyectarMapeoExacto = (numeroLinea, resolucion) => ({
   origenMatch: resolucion.origenMatch,
 })
 
+// Parte común de la evaluación económica transitoria y de la sugerencia contextual: valida el
+// payload, carga el documento V2 revisable, comprueba el proveedor y aplica sobre una copia las
+// interpretaciones transitorias del operador. No escribe en la base.
+const prepararEvaluacionTransitoria = async ({ db, id, payload, mensajeNoV2 }) => {
+  const entrada = validarPayloadEconomiaTransitoria(payload)
+  const documento = await cargarDocumentoRevisable(db, id)
+  if (documento.datos_json.schemaVersion !== 'compras_documento_v2') {
+    throw new RevisionDocumentoComprasError(mensajeNoV2, 409)
+  }
+  const proveedorActivo = await db.compras_proveedores.findFirst({
+    where: { id: entrada.proveedorId, activo: true },
+    select: { id: true },
+  })
+  if (!proveedorActivo) {
+    throw new RevisionDocumentoComprasError('Proveedor no encontrado o inactivo', 404)
+  }
+  const datosBase = aplicarContextoOperacionalEconomia(
+    aplicarPacksCompraOperacionales(
+      aplicarInterpretacionDetalle(documento.datos_json, entrada.interpretacionDetalle),
+      entrada.packsCompraOperacionales,
+    ),
+    entrada.contextoOperacional,
+  )
+  return { ...entrada, documento, datosBase }
+}
+
+const calcularPropuestasEconomicas = async ({
+  db, datosEvaluacion, proveedorId, reglasEconomicasTransitorias, cargarTiposIva, windevApiUrl,
+}) => {
+  const descuentosAgrupados = evaluarInterpretacionDescuentos(datosEvaluacion)
+  if (descuentosAgrupados.invalidos.length > 0) {
+    throw new RevisionDocumentoComprasError(
+      'Las asociaciones de descuentos comerciales ya no son válidas',
+      400,
+    )
+  }
+  const tiposIva = datosEvaluacion.lineas.some((linea) => conceptoRequiereResolucionEconomicaV2(
+    linea,
+    descuentosAgrupados.absorbidos,
+  ))
+    ? await cargarTiposIva({ windevApiUrl })
+    : []
+  return prepararResolucionesEconomicas({
+    db,
+    datos: datosEvaluacion,
+    proveedorId,
+    reglasEconomicasTransitorias,
+    tiposIva,
+  })
+}
+
+const respuestaSinSugerencia = (estado, codigo, mensaje) => ({
+  estado,
+  aplicable: false,
+  interpretacionIA: null,
+  verificacion: { grupos: [], cobertura: null, descuentosSinAsociar: [] },
+  interpretacionDescuentos: null,
+  reglaPrecioCosto: null,
+  propuestasEconomicas: [],
+  bloqueos: [{ codigo, mensaje, renglones: [] }],
+  advertencias: [],
+})
+
+
+// Una única llamada observable (sin reintentos) protegida por la guarda de concurrencia, que es
+// por proceso y no distribuida. Traduce los errores internos al contrato público cerrado y deja un
+// log acotado (sin message/stack/cause/body/prompt/evidencia/respuesta/credenciales). Cualquier
+// proxy delante de Node debe tolerar más que el timeout de transporte (300 s + margen de 60 s).
+const consultarIAConGuarda = async ({
+  interpretacionContextual, guardaIA, registrarIA, datos, empresaId, usuarioId, documentoId,
+}) => {
+  const contexto = { empresaId, usuarioId, documentoId: String(documentoId) }
+  const inicio = Date.now()
+  const registrar = (evento) => {
+    try { registrarIA({ ...contexto, ...evento }) } catch { /* el log nunca altera el resultado */ }
+  }
+  try {
+    const resultado = await guardaIA.ejecutar(
+      { empresaId, usuarioId, documentoId: contexto.documentoId },
+      () => interpretacionContextual.consultarIA({ datos }),
+    )
+    registrar({
+      resultado: 'ok',
+      duracionMs: resultado.metadatos?.duracionMs ?? Date.now() - inicio,
+      modelo: resultado.metadatos?.modelo,
+      usage: resultado.metadatos?.usage,
+      requestId: resultado.requestIdProveedor,
+    })
+    // El request ID del proveedor es sólo de log: no integra la respuesta funcional.
+    return { respuesta: resultado.respuesta, metadatos: resultado.metadatos }
+  } catch (error) {
+    if (error instanceof IAContextualPublicaError) {
+      registrar({ resultado: 'rechazado', codigoPublico: error.code, duracionMs: Date.now() - inicio })
+      throw error
+    }
+    if (error instanceof InterpretacionContextualError) {
+      const publico = new IAContextualPublicaError(
+        error.code === CODIGO_ERROR_TIEMPO_AGOTADO ? 'IA_TIEMPO_AGOTADO' : 'IA_NO_DISPONIBLE',
+      )
+      registrar({
+        resultado: 'error',
+        codigoInterno: error.code,
+        codigoPublico: publico.code,
+        duracionMs: Date.now() - inicio,
+        ...(error.diagnostico ?? {}),
+      })
+      throw publico
+    }
+    // Excepción inesperada: código interno fijo y diagnóstico acotado; jamás message ni stack.
+    registrar({
+      resultado: 'error',
+      codigoInterno: 'IA_ERROR_INESPERADO',
+      codigoPublico: 'IA_NO_DISPONIBLE',
+      duracionMs: Date.now() - inicio,
+      ...diagnosticoSeguroProveedor(error),
+    })
+    throw new IAContextualPublicaError('IA_NO_DISPONIBLE')
+  }
+}
+
 export const crearRevisionDocumentoComprasService = ({
   preseleccionar = preseleccionarArticulos,
   cargarTiposIva = obtenerTiposIva,
+  interpretacionContextual = crearServicioInterpretacionContextual(),
+  empresaHabilitadaIA = empresaHabilitadaParaIAContextual,
+  guardaIA = guardaIAContextualProceso,
+  registrarIA = registradorIAConsola,
 } = {}) => ({
-  obtenerRevision: async ({ db, id, windevApiUrl }) => {
+  obtenerRevision: async ({ db, id, windevApiUrl, empresaId = null }) => {
     const documento = await cargarDocumentoRevisable(db, id)
     const sugerencias = await crearSugerenciasRevision(db, documento.datos_json)
     const proveedorId = sugerencias.proveedor?.proveedor?.id ?? null
     const requiereCatalogoIva = documento.datos_json.schemaVersion === 'compras_documento_v2'
-      && documento.datos_json.lineas.some(conceptoRequiereResolucionEconomicaV2)
+      && documento.datos_json.lineas.some((linea) => conceptoRequiereResolucionEconomicaV2(
+        linea,
+        evaluarInterpretacionDescuentos(documento.datos_json).absorbidos,
+      ))
     const tiposIva = requiereCatalogoIva
       ? await cargarTiposIva({ windevApiUrl })
       : []
@@ -563,47 +719,166 @@ export const crearRevisionDocumentoComprasService = ({
       reglasEconomicasHistoricas: preparacionEconomica.reglasEconomicasHistoricas,
       reglasEconomicas: preparacionEconomica.reglasEconomicas,
       conciliacionEconomica: preparacionEconomica.conciliacionEconomica,
+      // Capacidad operativa: sólo habilita ofrecer un análisis NUEVO; la interpretación ya
+      // confirmada sigue visible y descartable aunque esté deshabilitada.
+      capacidades: { interpretacionContextualIA: empresaHabilitadaIA(empresaId) === true },
     }
   },
 
   evaluarEconomiaRevision: async ({ db, id, payload, windevApiUrl }) => {
-    const {
-      proveedorId, reglasEconomicasTransitorias, packsCompraOperacionales, contextoOperacional,
-      interpretacionDetalle,
-    } =
-      validarPayloadEconomiaTransitoria(payload)
-    const documento = await cargarDocumentoRevisable(db, id)
-    if (documento.datos_json.schemaVersion !== 'compras_documento_v2') {
+    const entrada = await prepararEvaluacionTransitoria({
+      db,
+      id,
+      payload,
+      mensajeNoV2: 'La evaluación económica sólo está disponible para documentos OCR v2',
+    })
+    const datosEvaluacion = entrada.interpretacionDescuentos == null
+      ? entrada.datosBase
+      : { ...entrada.datosBase, interpretacionDescuentosConfirmada: entrada.interpretacionDescuentos }
+    const propuestasEconomicas = await calcularPropuestasEconomicas({
+      db,
+      datosEvaluacion,
+      proveedorId: entrada.proveedorId,
+      reglasEconomicasTransitorias: entrada.reglasEconomicasTransitorias,
+      cargarTiposIva,
+      windevApiUrl,
+    })
+    return { propuestasEconomicas }
+  },
+
+  // Sugerencia contextual de IA (sólo lectura): la IA propone qué renglones componen una misma
+  // línea económica; SES verifica asociaciones, regla e importes y calcula los costos con su
+  // evaluador. No persiste ni confirma nada: el operador decide si acepta la sugerencia.
+  sugerirInterpretacionEconomica: async ({
+    db, id, payload, windevApiUrl, empresaId = null, usuarioId = null,
+  }) => {
+    // Verificación autoritativa ANTES de cualquier otra tarea y de toda llamada al proveedor de IA.
+    if (empresaHabilitadaIA(empresaId) !== true) throw new IAContextualPublicaError('IA_NO_HABILITADA')
+    const entrada = await prepararEvaluacionTransitoria({
+      db,
+      id,
+      payload,
+      mensajeNoV2: 'La interpretación económica contextual sólo está disponible para documentos OCR v2',
+    })
+    const { datosBase: datos, documento } = entrada
+    if (documento.datos_json.verificacionDocumental?.confirmada !== true) {
       throw new RevisionDocumentoComprasError(
-        'La evaluación económica sólo está disponible para documentos OCR v2',
+        'La Verificación Documental debe estar confirmada antes de interpretar el documento',
         409,
       )
     }
-    const proveedorActivo = await db.compras_proveedores.findFirst({
-      where: { id: proveedorId, activo: true },
-      select: { id: true },
-    })
-    if (!proveedorActivo) {
-      throw new RevisionDocumentoComprasError('Proveedor no encontrado o inactivo', 404)
+    if (!documentoTieneEvidenciaDeColumnas(datos)) {
+      return respuestaSinSugerencia(
+        'NO_APLICABLE', 'DOCUMENTO_SIN_COLUMNAS_DETALLE',
+        'El documento no conserva las celdas del detalle necesarias para interpretarlo',
+      )
     }
-    const datosEvaluacion = aplicarContextoOperacionalEconomia(
-      aplicarPacksCompraOperacionales(
-        aplicarInterpretacionDetalle(documento.datos_json, interpretacionDetalle),
-        packsCompraOperacionales,
-      ),
-      contextoOperacional,
-    )
-    const tiposIva = datosEvaluacion.lineas.some(conceptoRequiereResolucionEconomicaV2)
-      ? await cargarTiposIva({ windevApiUrl })
-      : []
-    const propuestasEconomicas = await prepararResolucionesEconomicas({
-      db,
-      datos: datosEvaluacion,
-      proveedorId,
-      reglasEconomicasTransitorias,
-      tiposIva,
+    if (renglonesNegativos(datos).length === 0) {
+      return respuestaSinSugerencia(
+        'NO_APLICABLE', 'SIN_RENGLONES_NEGATIVOS',
+        'El documento no tiene renglones negativos para asociar a un artículo',
+      )
+    }
+
+    const { respuesta, metadatos } = await consultarIAConGuarda({
+      interpretacionContextual, guardaIA, registrarIA, datos, empresaId, usuarioId, documentoId: id,
     })
-    return { propuestasEconomicas }
+    const verificacion = verificarPropuestaContextual({ datos, respuesta })
+    const resultado = {
+      estado: verificacion.estado,
+      aplicable: false,
+      interpretacionIA: { respuesta, ...metadatos },
+      verificacion: {
+        grupos: verificacion.grupos,
+        cobertura: verificacion.cobertura,
+        descuentosSinAsociar: verificacion.descuentosSinAsociar,
+      },
+      interpretacionDescuentos: null,
+      reglaPrecioCosto: null,
+      propuestasEconomicas: [],
+      bloqueos: [...verificacion.bloqueos],
+      advertencias: [...verificacion.advertencias],
+    }
+    if (verificacion.estado !== 'APLICABLE') return resultado
+
+    // SES calcula los costos con su evaluador usando la interpretación y la regla canónica.
+    const datosEvaluacion = {
+      ...datos,
+      interpretacionDescuentosConfirmada: verificacion.interpretacionDescuentos,
+    }
+    const propuestas = await calcularPropuestasEconomicas({
+      db,
+      datosEvaluacion,
+      proveedorId: entrada.proveedorId,
+      reglasEconomicasTransitorias: {
+        ...entrada.reglasEconomicasTransitorias,
+        PRECIO_COSTO: verificacion.reglaPrecioCosto,
+      },
+      cargarTiposIva,
+      windevApiUrl,
+    })
+    const propuestasPorLinea = new Map(propuestas.map((propuesta) => [propuesta.numeroLinea, propuesta]))
+    const lineasPorNumero = new Map(datos.lineas.map((linea) => [linea.numeroLinea, linea]))
+    for (const grupo of verificacion.grupos.filter((g) => g.valido)) {
+      const propuesta = propuestasPorLinea.get(grupo.articuloNumeroLinea)
+      const ia = respuesta.lineasEconomicas.find((linea) => linea.idPropuesto === grupo.idPropuesto)
+      if (propuesta?.estado !== 'PROPUESTA') {
+        resultado.bloqueos.push({
+          codigo: 'PROPUESTA_SES_NO_DISPONIBLE',
+          mensaje: `SES no pudo calcular el costo del artículo asociado a ${grupo.idPropuesto}`,
+          renglones: [grupo.articuloNumeroLinea],
+        })
+        continue
+      }
+      // Contraste informativo: SES es la autoridad; la IA sólo se compara cuando usó la misma cantidad.
+      // Todo decimal de la IA se interpreta con parseo seguro: nunca puede provocar un error.
+      const cantidadSes = lineasPorNumero.get(grupo.articuloNumeroLinea)?.resolucionCantidad?.cantidadSesConfirmada
+      const precioSes = propuesta.resolucionEconomica.precioCosto.valorUnitarioSesPropuesto
+      const importeSes = propuesta.resolucionEconomica.ajustePrecisionNeto.netoDocumental
+      const cantidadSesDecimal = aDecimalSeguro(cantidadSes)
+      const cantidadIA = aDecimalSeguro(ia?.cantidadSES)
+      const precioIA = aDecimalSeguro(ia?.precioUnitarioNeto)
+      const importeSesDecimal = aDecimalSeguro(importeSes)
+      grupo.comparacionIA = {
+        importeNetoIA: ia?.importeNeto ?? null,
+        importeNetoSES: importeSes,
+        precioUnitarioNetoIA: ia?.precioUnitarioNeto ?? null,
+        precioUnitarioNetoSES: precioSes,
+        comparable: false,
+        coincide: null,
+      }
+      if (cantidadIA !== null && cantidadSesDecimal !== null && !cantidadIA.equals(cantidadSesDecimal)) {
+        // SES sigue siendo la autoridad sobre la cantidad: la diferencia sólo se informa.
+        resultado.advertencias.push({
+          codigo: 'CANTIDAD_IA_SES_DIFERENTE',
+          mensaje: `La Cantidad SES propuesta por la IA para ${grupo.idPropuesto} difiere de la confirmada en SES`,
+          renglones: [grupo.articuloNumeroLinea],
+        })
+      } else if (precioIA !== null && cantidadIA !== null && cantidadSesDecimal !== null
+        && importeSesDecimal !== null) {
+        const diferencia = precioIA.times(cantidadSesDecimal).minus(importeSesDecimal).abs()
+        grupo.comparacionIA.comparable = true
+        grupo.comparacionIA.coincide = diferencia.lte(0.01)
+        if (!grupo.comparacionIA.coincide) {
+          resultado.bloqueos.push({
+            codigo: 'DIFERENCIA_PRECIO_IA_SES',
+            mensaje: `El precio unitario de la IA para ${grupo.idPropuesto} no coincide con el calculado por SES`,
+            renglones: [grupo.articuloNumeroLinea],
+          })
+        }
+      }
+    }
+    if (resultado.bloqueos.length > 0) {
+      resultado.estado = 'PARCIAL'
+      return resultado
+    }
+    return {
+      ...resultado,
+      aplicable: true,
+      interpretacionDescuentos: verificacion.interpretacionDescuentos,
+      reglaPrecioCosto: verificacion.reglaPrecioCosto,
+      propuestasEconomicas: propuestas,
+    }
   },
 
   obtenerReglasEconomicasProveedor: async ({ db, id, proveedorId: valorProveedor }) => {

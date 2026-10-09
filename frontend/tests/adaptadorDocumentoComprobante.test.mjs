@@ -8,6 +8,7 @@ import {
 } from '../src/services/adaptadorDocumentoComprobante.js'
 import { diagnosticarPrecargaTributaria } from './helpers/diagnosticoPrecargaTributaria.mjs'
 import { decimalDesde } from '../src/utils/decimalDocumentos.js'
+import { crearGrupoDescuentos } from '../src/utils/descuentosComercialesAbsorbidos.js'
 
 const tipo = { id: 10, descripcion: 'Factura Compra A', descrip_abrev: 'FacCmp_A' }
 const tiposIva = [{ ivaTiposID: 5, alicuota: 21, descripcion: 'IVA 21%' }]
@@ -1323,4 +1324,110 @@ test('la marca inicial no modifica el precio de costo confirmado por Review', ()
   assert.equal(items[0].precio_costo, 100)
   assert.equal(items[0].ajuste_precision_neto, '0.000000')
   assert.equal(items[0].actualizar_costo, true)
+})
+
+// ── Descuentos comerciales asociados a un artículo (agrupaciones confirmadas) ─────────────
+const PARES_DESCUENTO = [
+  { cantidad: '6.000', bruto: '7376.34', descuento: '-1069.56', unitario: '1051.130000' },
+  { cantidad: '6.000', bruto: '7376.34', descuento: '-1069.56', unitario: '1051.130000' },
+  { cantidad: '6.000', bruto: '7376.28', descuento: '-1069.56', unitario: '1051.120000' },
+  { cantidad: '6.000', bruto: '7376.34', descuento: '-1069.56', unitario: '1051.130000' },
+  { cantidad: '6.000', bruto: '7376.34', descuento: '-1069.56', unitario: '1051.130000' },
+  { cantidad: '6.000', bruto: '7376.28', descuento: '-1069.56', unitario: '1051.120000' },
+  { cantidad: '10.000', bruto: '7709.30', descuento: '-886.60', unitario: '682.270000' },
+  { cantidad: '36.000', bruto: '22916.16', descuento: '-2979.00', unitario: '553.810000' },
+]
+
+const datosConDescuentosAsociados = (pares = PARES_DESCUENTO) => {
+  const lineas = pares.flatMap((par, indice) => {
+    const articulo = lineaArticulo(indice * 2 + 1, indice + 1, { extraido: {
+      cantidad: par.cantidad, precioUnitarioFinal: null, netoLinea: par.bruto,
+      ivaAlicuota: '21.00', ivaImporte: null,
+    } })
+    articulo.resolucionEconomica = resolucionEconomicaConfirmada({ precio: par.unitario })
+    const concepto = lineaConcepto(indice * 2 + 2, {
+      cantidad: null, precioUnitarioFinal: null, netoLinea: par.descuento,
+      ivaAlicuota: '21.00', ivaImporte: null,
+    })
+    return [articulo, concepto]
+  })
+  const datos = datosBase(lineas)
+  datos.schemaVersion = 'compras_documento_v2'
+  datos.estructuraColumnasEconomicas = []
+  datos.ivaExtraido = [{ alicuota: '21.00', baseImponible: '64600.42', importe: '13566.07' }]
+  datos.totalesExtraidos = {
+    netoGravado: '64600.42', netoNoGravado: null, exento: null,
+    iva: '13566.07', tributosTotalesExtraidos: [], total: '78166.49',
+  }
+  resolverEstructuralesV2(datos)
+  datos.interpretacionDescuentosConfirmada = {
+    version: 1,
+    grupos: pares.map((_, indice) => crearGrupoDescuentos(datos, indice * 2 + 1, [indice * 2 + 2], 'IA')),
+  }
+  return datos
+}
+const fichasNoCombustibles = (cantidad = 8) => Object.fromEntries(
+  Array.from({ length: cantidad }, (_, indice) => [indice + 1, ficha(indice + 1, { es_combustible: false })]),
+)
+
+test('16 renglones con 8 descuentos asociados producen 8 ítems sin CONCEPTO', () => {
+  const datos = datosConDescuentosAsociados()
+  const copia = structuredClone(datos)
+  const precarga = crear({ datos, articulos: fichasNoCombustibles() })
+  const items = precarga.formulario.items
+
+  assert.equal(datos.lineas.length, 16)
+  assert.deepEqual(datos, copia)
+  assert.equal(items.length, 8)
+  assert.ok(items.every((item) => item.hfsql_articulos_id !== -99))
+  assert.deepEqual(items.map((item) => item.hfsql_articulos_id), [1, 2, 3, 4, 5, 6, 7, 8])
+  assert.deepEqual(precarga.metadataDocumental.renglonesAbsorbidos, [2, 4, 6, 8, 10, 12, 14, 16])
+  assert.equal(Object.keys(precarga.metadataDocumental.unidadesPorLinea).length, 16)
+  // El precio de costo proviene de la resolución económica confirmada (evaluador SES).
+  assert.deepEqual(
+    items.map((item) => item.precio_costo),
+    PARES_DESCUENTO.map((par) => Number(par.unitario)),
+  )
+  assert.ok(items.every((item) => item.ajuste_precision_neto === '0.000000'))
+  const suma = items.reduce((total, item) => total.plus(item.importe_linea), decimalDesde(0))
+  assert.equal(suma.toFixed(2), '64600.42')
+  assert.equal(items[0].importe_linea, 6306.78)
+  assert.equal(items[0].actualizar_costo, true)
+})
+
+test('una asociación obsoleta no excluye el descuento y exige resolver el concepto', () => {
+  const datos = datosConDescuentosAsociados()
+  datos.lineas[1].extraido.netoLinea = '-1000.00'
+  assert.throws(() => crear({ datos, articulos: fichasNoCombustibles() }))
+})
+
+test('un costo cero por bonificación total conserva el ítem y no marca actualizar costo', () => {
+  const datos = datosConDescuentosAsociados([
+    { cantidad: '6.000', bruto: '7376.34', descuento: '-7376.34', unitario: '0.000000' },
+  ])
+  datos.ivaExtraido = [{ alicuota: '21.00', baseImponible: '0.00', importe: '0.00' }]
+  datos.totalesExtraidos = {
+    netoGravado: '0.00', netoNoGravado: null, exento: null,
+    iva: '0.00', tributosTotalesExtraidos: [], total: '0.00',
+  }
+  resolverEstructuralesV2(datos)
+  const items = crear({ datos, articulos: fichasNoCombustibles(1) }).formulario.items
+  assert.equal(items.length, 1)
+  assert.equal(items[0].cantidad, 6)
+  assert.equal(items[0].precio_costo, 0)
+  assert.equal(items[0].importe_linea, 0)
+  assert.equal(items[0].actualizar_costo, false)
+})
+
+test('sin relación confirmada el documento se adapta exactamente como antes', () => {
+  const datos = datosConDescuentosAsociados()
+  delete datos.interpretacionDescuentosConfirmada
+  for (const linea of datos.lineas.filter((l) => l.tipoLinea === 'CONCEPTO')) {
+    linea.extraido.cantidad = '1.000'
+    linea.extraido.precioUnitarioFinal = '0.000000'
+    linea.extraido.netoLinea = '0.00'
+  }
+  const precarga = crear({ datos, articulos: fichasNoCombustibles() })
+  assert.equal(precarga.formulario.items.length, 16)
+  assert.deepEqual(precarga.metadataDocumental.renglonesAbsorbidos, [])
 })

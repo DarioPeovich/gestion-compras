@@ -4,6 +4,7 @@ import {
   decimalDesde,
 } from '../utils/decimalDocumentos.js'
 import { inicializarActualizacionCosto } from '../utils/actualizacionCostoComprobante.js'
+import { evaluarInterpretacionDescuentos } from '../utils/descuentosComercialesAbsorbidos.js'
 import { prepararPeriodoFiscal } from '../utils/periodoFiscal.js'
 import {
   construirConceptosPieFactura,
@@ -621,7 +622,10 @@ export const crearPrecargaComprobanteDesdeDocumento = ({
   const tipo = resolverTipo(datos, tiposComprobante)
   const advertencias = []
   const uids = new Set()
-  const items = datos.lineas.map((linea) => {
+  // Los descuentos comerciales asociados a un artículo ya están incorporados en su Precio de costo
+  // confirmado: permanecen en datos.lineas como evidencia, pero no son ítems del comprobante.
+  const renglonesAbsorbidos = evaluarInterpretacionDescuentos(datos).absorbidos
+  const items = datos.lineas.filter((linea) => !renglonesAbsorbidos.has(linea.numeroLinea)).map((linea) => {
     const cantidad = linea.tipoLinea === 'ARTICULO'
       ? cantidadSesConfirmada(linea)
       : numeroDecimal(linea.extraido.cantidad, `lineas[${linea.numeroLinea}].cantidad`, { minimo: Number.MIN_VALUE })
@@ -831,6 +835,7 @@ export const crearPrecargaComprobanteDesdeDocumento = ({
       schemaVersion: datos.schemaVersion,
       resolucionesPieFactura: structuredClone(datos.resolucionesPieFactura ?? []),
       tributosPieResueltos: structuredClone(pieFactura?.tributosResueltos ?? []),
+      renglonesAbsorbidos: [...renglonesAbsorbidos].sort((a, b) => a - b),
       unidadesPorLinea: Object.fromEntries(datos.lineas.map((linea) => [
         linea.numeroLinea,
         linea.extraido.unidad,

@@ -1,3 +1,4 @@
+import { evaluarInterpretacionDescuentos } from '../utils/descuentosComercialesAbsorbidos.js'
 import { pieFacturaListoParaRegistrar } from './resolucionPieFacturaDocumentoComprasService.js'
 import {
   conceptoRequiereResolucionEconomicaV2,
@@ -23,7 +24,9 @@ export const documentoComprasListoParaRegistrar = ({ jsonSchemaVersion, datos })
   || (Array.isArray(datos?.lineas)
     && datos.lineas.every((linea) => linea.tipoLinea !== 'ARTICULO'
       || linea.resolucionEconomica != null)
-    && datos.lineas.every((linea) => !conceptoRequiereResolucionEconomicaV2(linea)
-      || resolucionConceptoConfirmada(linea))
+    && datos.lineas.every((linea) => !conceptoRequiereResolucionEconomicaV2(
+      linea,
+      evaluarInterpretacionDescuentos(datos).absorbidos,
+    ) || resolucionConceptoConfirmada(linea))
     && pieFacturaListoParaRegistrar(datos))
 )

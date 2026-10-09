@@ -277,7 +277,7 @@ test('controllers de revisión y candidatos delegan contexto requerido y proveed
   assert.deepEqual(candidatos.body, { ok: true, candidatos: [{ articuloId: 1 }] })
   assert.deepEqual(llamadas, [
     ['revision', {
-      db: req.prismaEmpresa, id: DOCUMENTO_ID, windevApiUrl: WINDEV_API_URL,
+      db: req.prismaEmpresa, id: DOCUMENTO_ID, empresaId: EMPRESA_ID, windevApiUrl: WINDEV_API_URL,
     }],
     ['candidatos', {
       db: req.prismaEmpresa,
@@ -375,6 +375,42 @@ test('controller evaluación económica transitoria delega documento, Prisma, re
     windevApiUrl: WINDEV_API_URL,
   })
   assert.deepEqual(res.body, { ok: true, ...resultado })
+})
+
+test('controller sugerencia contextual delega documento, Prisma y catálogo empresarial sin escribir', async () => {
+  let args
+  const resultado = { estado: 'APLICABLE', aplicable: true, propuestasEconomicas: [] }
+  const controller = crearDocumentosComprasController({
+    revisionService: {
+      sugerirInterpretacionEconomica: async (value) => { args = value; return resultado },
+    },
+  })
+  const req = {
+    prismaEmpresa: { tenant: 'A' },
+    params: { id: DOCUMENTO_ID },
+    body: { proveedorId: 7, reglasEconomicas: {} },
+    contextoEmpresa: { windevApiUrl: WINDEV_API_URL, empresaId: 'e-1' },
+    auth: { usuarioId: 'u-1' },
+  }
+  const res = crearResponseJson()
+  await controller.sugerirInterpretacionEconomica(req, res, assert.fail)
+  assert.deepEqual(args, {
+    db: req.prismaEmpresa,
+    id: DOCUMENTO_ID,
+    empresaId: 'e-1',
+    usuarioId: 'u-1',
+    payload: req.body,
+    windevApiUrl: WINDEV_API_URL,
+  })
+  assert.deepEqual(res.body, { ok: true, ...resultado })
+
+  const error = new Error('falló')
+  const fallida = crearDocumentosComprasController({
+    revisionService: { sugerirInterpretacionEconomica: async () => { throw error } },
+  })
+  let recibido = null
+  await fallida.sugerirInterpretacionEconomica(req, crearResponseJson(), (e) => { recibido = e })
+  assert.equal(recibido, error)
 })
 
 test('controller defaults económicos delega documento, proveedor y Prisma empresarial', async () => {

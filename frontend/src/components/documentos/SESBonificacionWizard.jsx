@@ -17,6 +17,7 @@ import {
   descripcionReglaPrecio,
   evaluacionPrecioCostoConfirmable,
   extraerOverridesEconomicos,
+  describirFormulaPrecio,
   importeEconomicoVisible,
   mensajeAmbiguedadEconomica,
   preseleccionarConfiguracionPrecioDesdeOcr,
@@ -76,31 +77,7 @@ const motivoPropuesta = (propuesta) => propuesta?.motivo
     .find((resolucion) => resolucion?.estado === 'AMBIGUA')?.motivo
   ?? null
 
-const formulaVisible = (configuracion) => {
-  if (configuracion.tipoDescuento === TIPOS_DESCUENTO_PRECIO.NO) {
-    if (configuracion.precio.magnitudValor === 'UNITARIO_SES') return 'Precio por unidad SES'
-    if (configuracion.precio.magnitudValor === 'UNITARIO_PRESENTACION') {
-      return 'Precio por Presentación (Pack) convertido a Precio Unitario SES'
-    }
-    if (configuracion.precio.magnitudValor === 'TOTAL_LINEA') {
-      return 'Precio total de la línea ÷ unidades SES'
-    }
-    return '(Precio unitario × cantidad facturada) ÷ unidades SES'
-  }
-  if (configuracion.tipoDescuento === TIPOS_DESCUENTO_PRECIO.PORCENTAJE) {
-    return '(Precio unitario × cantidad facturada) − bonificación porcentual; resultado ÷ unidades SES'
-  }
-  if (configuracion.descuento.magnitudValor === 'UNITARIO_DOCUMENTAL') {
-    return '((Precio unitario − bonificación por unidad) × cantidad facturada) ÷ unidades SES'
-  }
-  if (configuracion.descuento.magnitudValor === 'UNITARIO_SES') {
-    return 'Precio por artículo SES − bonificación por artículo SES'
-  }
-  if (configuracion.descuento.magnitudValor === 'TOTAL_LINEA') {
-    return '((Precio unitario × cantidad facturada) − bonificación total de la línea) ÷ unidades SES'
-  }
-  return ''
-}
+const formulaVisible = describirFormulaPrecio
 
 export default function SESBonificacionWizard({
   datos,
@@ -115,6 +92,7 @@ export default function SESBonificacionWizard({
   onCambiarTipoArticulo,
   resolucionesConceptos = {},
   onConfirmarConcepto,
+  renglonesAbsorbidos = null,
 }) {
   const [configuracion, setConfiguracion] = useState(() => configuracionInicial({
     datos, reglasEconomicas,
@@ -262,6 +240,7 @@ export default function SESBonificacionWizard({
     .filter(({ linea }) => linea?.tipoLinea === 'ARTICULO')
   const conceptos = datos.lineas
     .filter((linea) => linea.tipoLinea === 'CONCEPTO'
+      && !renglonesAbsorbidos?.has(linea.numeroLinea)
       && !conceptoTieneContratoLegacySuficiente(linea))
     .map((linea) => ({
       linea,

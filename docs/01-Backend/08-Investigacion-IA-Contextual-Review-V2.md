@@ -1,18 +1,18 @@
 # 08 - Investigación: interpretación económica contextual con IA en Review V2
 
-**Estado:** 🔬 INVESTIGADA Y PROPUESTA — **NO IMPLEMENTADA productivamente**\
-**Versión:** 0.1\
-**Última actualización:** 07/10/2026\
+**Estado:** 🔬 Investigación histórica (07/10/2026). **La asociación de descuentos comerciales con IA contextual fue implementada y probada E2E el 09/10/2026** (sección 10). Lo demás de la investigación (cantidades, presentaciones, tributos y otras decisiones económicas) sigue siendo investigación, no funcionalidad vigente.\
+**Versión:** 0.2\
+**Última actualización:** 09/10/2026\
 **Alcance:** circuito `OCR → Verificación Documental → Review V2 → NuevoComprobante`
 
-> Este documento conserva los resultados, las decisiones, los problemas descubiertos y el punto exacto de continuidad de la investigación. No describe una funcionalidad vigente. El comportamiento implementado está en [NuevoComprobante — flujo funcional](../Frontend/NuevoComprobante-Flujo-Funcional.md) y en [Compras — Especificación funcional](04-Compras-Especificacion-Funcional.md).
+> Este documento conserva los resultados, las decisiones, los problemas descubiertos y el punto de continuidad de la investigación, tal como estaban **antes** de la implementación. Las secciones 1 a 9 describen el estado al 07/10/2026 y están marcadas como históricas donde ya no rigen; la sección 10 explica cómo se resolvió lo implementado. El comportamiento vigente está en [Compras — Especificación funcional](04-Compras-Especificacion-Funcional.md), [NuevoComprobante — flujo funcional](../Frontend/NuevoComprobante-Flujo-Funcional.md), [API REST](03-API-REST.md) y [Operación, despliegue y pruebas](06-Operacion-Despliegue-Pruebas.md).
 
 Convención: los **hechos** se respaldan con scripts, JSON de resultados o código del repositorio. Las **recomendaciones** se identifican como tales. Lo que no tiene archivo de respaldo se declara en la sección 9.
 
-## 1. Estado y límites
+## 1. Estado y límites (histórico al 07/10/2026)
 
-- Existen siete scripts experimentales relevantes y ocho JSON de resultado en `backend/scripts/experimentos/` (sección 9). Son aislados: no escriben en la base, no modifican código productivo y no registran comprobantes.
-- **No existe** endpoint, servicio, contrato persistido, flag ni pantalla de interpretación económica por IA en `backend/src` ni en `frontend/src`.
+- Existen siete scripts experimentales relevantes y ocho JSON de resultado en `backend/scripts/experimentos/` (sección 9). Son aislados: no escriben en la base, no modifican código productivo y no registran comprobantes. **Permanecen locales y no se versionan porque contienen evidencia comercial; esta documentación no copia sus JSON ni sus respuestas.**
+- *(Histórico: al 07/10/2026 no existía endpoint, servicio, contrato persistido, flag ni pantalla de interpretación económica por IA. Desde el 09/10/2026 existen para la asociación de descuentos; ver sección 10.)*
 - Los resultados corresponden a pocos documentos (uno por proveedor, salvo el primer GlobalTerra descartado). No constituyen una validación estadística ni una integración validada.
 - Cuatro pruebas con IA (Trafigura, Baidist, Maxiconsumo y GlobalTerra) **no garantizan la generalización a todos los proveedores**: son evidencia de viabilidad sobre documentos concretos.
 - Ninguna propuesta IA fue marcada como confirmada: los experimentos terminan en verificación determinística y, cuando corresponde, en decisión pendiente del operador.
@@ -21,7 +21,7 @@ Convención: los **hechos** se respaldan con scripts, JSON de resultados o códi
 
 El enfoque anterior intentaba resolver la diversidad documental con interpretaciones determinísticas de columnas, magnitudes y fórmulas (reglas `PRECIO_COSTO` por `EXPRESION`, magnitudes `UNITARIO_*` / `TOTAL_LINEA`, roles tributarios, Cantidad/Presentación). Aunque muchas reglas son generales, cada formato nuevo puede introducir una estructura económica distinta, lo que produce crecimiento continuo de complejidad y de decisiones manuales.
 
-## 3. Enfoque propuesto
+## 3. Enfoque propuesto (adoptado para los descuentos comerciales)
 
 ```text
 1. OCR extrae evidencia documental.
@@ -32,7 +32,7 @@ El enfoque anterior intentaba resolver la diversidad documental con interpretaci
 6. El circuito continúa hacia NuevoComprobante.
 ```
 
-Estado: pasos 1, 2, 5 (parcialmente, sobre decisiones manuales actuales) y 6 existen hoy. **Los pasos 3 y 4 sólo existen como experimentos aislados.**
+Estado histórico (07/10/2026): pasos 1, 2, 5 (parcialmente, sobre decisiones manuales actuales) y 6 existían; los pasos 3 y 4 sólo existían como experimentos aislados. **Desde el 09/10/2026 los pasos 3 y 4 están implementados para un único alcance: la asociación de renglones negativos de descuentos comerciales con artículos** (sección 10). No se implementó una interpretación económica integral.
 
 ### Propuesta, verificación y confirmación son capas distintas
 
@@ -140,7 +140,9 @@ Una propuesta matemáticamente consistente **no** equivale a una decisión confi
 
 **Conclusión y alcance real:** la propuesta IA puede conservarse como una capa separada con referencias `renglonesOrigen`, sin modificar los renglones OCR (P3, P4), y las cantidades pendientes no invalidan las demás (P9). Pero Review V2 no puede completar hoy la confirmación económica de los descuentos (P2) ni expresar el precio neto con sus reglas actuales (P7, P8). Mantener el descuento como `CONCEPTO` y absorberlo además en el precio neto del artículo produce doble descuento (P11, P13). El experimento no corrigió ningún contrato productivo.
 
-## 6. Problemas descubiertos (hechos del repositorio)
+## 6. Problemas descubiertos (hechos del repositorio al 07/10/2026 — históricos)
+
+> La sección 10 indica cuáles de estos problemas se resolvieron con la implementación del 09/10/2026 y cuáles siguen abiertos. Las descripciones siguientes corresponden al código anterior a esa implementación.
 
 1. **Un `CONCEPTO` de descuento no puede confirmarse hoy.** `conceptoTieneContratoLegacySuficiente` (`resolucionEconomicaRevisionDocumentoComprasService.js`, y su copia en `revisionDocumentoComprasState.js`) exige cantidad mayor que 0 y neto mayor o igual a 0. `evaluarEconomiaConceptoDocumentoCompras` devuelve `AMBIGUA / CANTIDAD_DOCUMENTAL_INVALIDA`, `confirmarPropuestaEconomica` devuelve `null` y la confirmación (`confirmacionRevisionDocumentoComprasService.js`) rechaza el concepto. Esto ocurre con o sin IA: un documento con descuentos como renglones propios no puede confirmarse en Review V2.
 2. **Contratos indexados por `numeroLinea`, uno a uno.** `propuestasEconomicas`, `articulosConfirmados` y `conceptosEconomicosConfirmados` usan claves exactas y un ítem por línea. `validarEstructuraLineas` exige que las líneas confirmadas coincidan con las persistidas. Una línea económica que une varios renglones no tiene dónde viajar.
@@ -152,9 +154,9 @@ Una propuesta matemáticamente consistente **no** equivale a una decisión confi
 8. **Cantidad SES indeterminada sin evidencia explícita.** GlobalTerra: 6 de 8 líneas.
 9. **Latencia.** 23,77 s a 62,45 s en los experimentos con `high`; 663,8 s con `xhigh` (Trafigura integral).
 
-## 7. Decisiones de orientación y criterio propuesto
+## 7. Decisiones de orientación y criterio propuesto (histórico; ver sección 10)
 
-**Decisiones de orientación** (registradas como dirección de trabajo, no como implementación):
+**Decisiones de orientación** (registradas el 07/10/2026 como dirección de trabajo; se mantuvieron en la implementación):
 
 - No iniciar Review V3 por el momento.
 - Priorizar la integración de IA contextual con el Review V2 existente.
@@ -164,9 +166,9 @@ Una propuesta matemáticamente consistente **no** equivale a una decisión confi
 - No considerar una propuesta IA como confirmación del operador.
 - Mantener `NuevoComprobante` como destino final del circuito.
 
-**Criterio funcional propuesto, pendiente de validación técnica.** Un descuento comercial asociado inequívocamente a un artículo debería afectar su Precio Costo Unitario SES, sin contabilizar el descuento dos veces. La evidencia documental (los renglones OCR) y la representación económica (las líneas SES) deben conservarse por separado. **No es una implementación aprobada ni el comportamiento actual del sistema.**
+**Criterio funcional propuesto el 07/10/2026.** Un descuento comercial asociado inequívocamente a un artículo debería afectar su Precio Costo Unitario SES, sin contabilizar el descuento dos veces. La evidencia documental (los renglones OCR) y la representación económica (las líneas SES) deben conservarse por separado. *Este criterio se adoptó e implementó para la asociación de descuentos (sección 10).*
 
-## 8. Pendientes y punto de continuidad
+## 8. Pendientes y punto de continuidad (histórico al 07/10/2026; estado actual en la sección 10)
 
 **Pendientes técnicos y funcionales:**
 
@@ -178,7 +180,7 @@ Una propuesta matemáticamente consistente **no** equivale a una decisión confi
 6. Evaluar latencia, costos y experiencia del operador.
 7. Decidir el modo de activación (por entorno o por empresa) y la política de datos enviados a OpenAI para esta etapa.
 
-**Punto de continuidad obligatorio:** la próxima actividad es **auditar el contrato de registro de descuentos y Precio Costo hacia WinDev**, antes de decidir modificaciones productivas en Review V2. Esa auditoría no se realizó en esta consolidación y la integración IA no está terminada.
+**Punto de continuidad (histórico, 07/10/2026):** la próxima actividad era **auditar el contrato de registro de descuentos y Precio Costo hacia WinDev**, antes de decidir modificaciones productivas en Review V2. Esa auditoría no se había realizado en esa consolidación y la integración IA no estaba terminada. La integración de la asociación de descuentos se completó después (sección 10); el registro real del comprobante con el contrato nuevo sigue sin probarse E2E.
 
 **Recomendaciones del diagnóstico de integración** (no son decisiones; dependen de la auditoría anterior):
 
@@ -207,5 +209,31 @@ Faltantes y salvedades, sin reconstruir valores:
 - `inferirEconomiaFactura.js` y `validar_doc_lincoln.mjs` / `validar_doc_rojo.mjs` existen en la carpeta, pero no se identificó un JSON de resultado asociado y no forman parte de esta síntesis.
 - **No hay archivo de resultado** del primer documento GlobalTerra (`0052-00010717`) ni del diagnóstico de integración: sus conclusiones constan sólo en la conversación y se resumen en las secciones 5.5 y 8. El primer documento se descartó antes de inferir porque sus líneas persistidas no cerraban (Σ importes `55271.70` contra neto `55369.40`).
 - La numeración «Experimento 5» (GlobalTerra) y «Experimento 6» (compatibilidad) proviene de las consignas; los scripts de Trafigura, Baidist y Maxiconsumo no llevan numeración propia.
-- Los scripts y JSON están sin versionar en git al momento de esta redacción; `backend/scripts/experimentos/node_modules` está ignorado.
+- Los scripts y JSON permanecen locales y **no se versionan**: contienen evidencia comercial (comprobantes reales y respuestas del modelo). Esta documentación no copia sus JSON ni sus respuestas; sólo cita sus nombres y los parámetros agregados. `backend/scripts/experimentos/node_modules` está ignorado.
 - El costo en dinero no se estimó.
+
+## 10. Implementación y resultado (09/10/2026)
+
+**Qué se implementó.** Sólo la asociación de renglones negativos de descuentos comerciales con artículos en Review V2. No es una interpretación económica integral y no reemplaza decisiones de cantidad, artículo, presentación ni política empresarial. La IA propone; SES verifica determinísticamente cobertura, roles, huellas, importes, alícuotas, regla y costos; el operador aplica o descarta; sólo una respuesta RESUELTA, sin requerimiento global de operador y completamente verificable puede aplicarse. No hay lógica por proveedor ni Review V3. Detalle funcional, API y operación: [Compras — Especificación funcional](04-Compras-Especificacion-Funcional.md), [API REST](03-API-REST.md) y [Operación, despliegue y pruebas](06-Operacion-Despliegue-Pruebas.md).
+
+**Cómo se resolvieron los problemas de la sección 6.**
+
+| # | Problema (07/10/2026) | Estado actual |
+| --- | --- | --- |
+| 1 | Un `CONCEPTO` de descuento no podía confirmarse | **Resuelto para los descuentos asociados:** los renglones absorbidos dejan de ser obligaciones económicas independientes e ítems del comprobante. **Sigue abierto** para un `CONCEPTO` negativo que no se asocia a un artículo. |
+| 2 | Contratos uno a uno por `numeroLinea` | **Resuelto sin cambiar esos contratos:** la relación artículo → renglones absorbidos viaja en una capa propia, `interpretacionDescuentosConfirmada`; las propuestas y confirmaciones siguen por `numeroLinea` de artículo. |
+| 3 | Las reglas de precio sólo veían la misma línea | **Resuelto con una vista derivada en memoria** que agrega la columna «Descuento comercial asociado» y el neto descontado a la línea del artículo; la regla canónica es `NETO_LINEA [TOTAL_LINEA] − Descuento comercial asociado [TOTAL_LINEA]`. La vista no se persiste. |
+| 4 | Dos representaciones excluyentes del descuento | **Decidido:** el descuento se absorbe en el Precio de costo del artículo (representación B), conservando los renglones como evidencia documental, sin contarlo dos veces. |
+| 5 | Validador con lista cerrada de extensiones | **Resuelto para `interpretacionDescuentosConfirmada`**, validada estructuralmente; no se agregó una capa para respuestas crudas de la IA, que no se persisten. |
+| 6 | Columna compuesta no interpretada | **Fuera del alcance de esta implementación.** |
+| 7 | Política de Precio de costo sobre impuesto interno | **Sigue pendiente** de definición empresarial; la IA no la decide. |
+| 8 | Cantidad SES indeterminada | **Sigue siendo decisión del operador y del maestro:** la IA no decide Cantidad SES ni equivalencias de unidad; las advertencias de unidad se muestran durante la sesión de revisión. |
+| 9 | Latencia | La inferencia real medida en el E2E fue de 45,621 s con razonamiento `high`. |
+
+**Estado de los pendientes de la sección 8.** La representación del descuento (2) y el contrato intermedio (3) están resueltos como se describe arriba, y el cambio mínimo en Review V2 (4) está implementado. La activación (7) es por empresa mediante una lista de UUID que falla cerrada; la política formal de datos enviados al proveedor sigue pendiente de definición empresarial (la llamada usa `store: false`). Siguen abiertos: validar con comprobantes de estructuras distintas (5), evaluar costos y experiencia del operador con más casos (6; el costo en dinero no se estimó), y la prueba E2E que llegue hasta el registro del comprobante (1, en su parte de registro real hacia WinDev).
+
+**Evidencia E2E.** Empresa SES TEST E2E, GlobalTerra `0026-00114437`: una única inferencia real de 45,621 s (4.343 tokens de entrada, 3.040 de salida y 896 de razonamiento); 8 asociaciones verificadas por SES y aplicadas; confirmación y reapertura correctas; documento `PENDIENTE` y listo para registrar. No se registró el comprobante, no se hizo prueba concurrente real y no se persistieron respuesta de IA, advertencias, columna sintética ni netos derivados.
+
+**Límites vigentes.** Guarda de concurrencia por proceso y no distribuida; sin cancelación del trabajo backend por desconexión del cliente; advertencias de IA no persistidas, por diseño; concurrencia real cubierta por tests y no por E2E; E2E sin registro del comprobante; y tres fallos de PostgreSQL multiempresa preexistentes y ajenos.
+
+**Los experimentos de las secciones 5 y 9 no son la implementación.** Siguen siendo evidencia local de viabilidad sobre documentos concretos y no constituyen una validación estadística.

@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp, FileSearch, FileText, Pencil } from 'lucide-rea
 import { useNavigate, useParams } from 'react-router-dom'
 
 import SESButton from '../ui/actions/SESButton.jsx'
+import { aplicarVistaDerivadaDescuentos } from '../../utils/descuentosComercialesAbsorbidos.js'
 import SESBadge from '../ui/feedback/SESBadge.jsx'
 import SESConfirmDialog from '../ui/feedback/SESConfirmDialog.jsx'
 import useSESToast from '../ui/feedback/useSESToast.js'
@@ -11,6 +12,8 @@ import PdfPreviewDialog from './PdfPreviewDialog.jsx'
 import SESColumnasDetalleRevision from './SESColumnasDetalleRevision.jsx'
 import SESVerificacionDocumental from './SESVerificacionDocumental.jsx'
 import SESBonificacionWizard from './SESBonificacionWizard.jsx'
+import SESSugerenciaDescuentosIA from './SESSugerenciaDescuentosIA.jsx'
+import { useSugerenciaContextual } from './useSugerenciaContextual.js'
 import SESResumenInterpretacionWizard from './SESResumenInterpretacionWizard.jsx'
 import SESCorrespondenciaArticulosRevision from './SESCorrespondenciaArticulosRevision.jsx'
 import SESIdentificacionDocumento from './SESIdentificacionDocumento.jsx'
@@ -91,6 +94,10 @@ import {
   packsCompraPuedenAvanzar,
   totalesComprobantePuedenAvanzar,
   pasosWizardRevision,
+  construirInterpretacionDescuentosEconomia,
+  renglonesAbsorbidosRevision,
+  hayDescuentosParaAnalizar,
+  puedeAnalizarDescuentosConIA,
   pasoWizardInicial,
   retrocederPasoWizard,
   resumenInterpretacionPuedeConfirmarse,
@@ -195,6 +202,7 @@ export default function RevisionDocumentoComprasPage() {
   const [cargando, setCargando] = useState(true)
   const [errorCarga, setErrorCarga] = useState('')
   const [dirty, setDirty] = useState(false)
+  const [iaDescuentosHabilitada, setIaDescuentosHabilitada] = useState(false)
   const [selectorProveedorAbierto, setSelectorProveedorAbierto] = useState(false)
   const [avisoProveedor, setAvisoProveedor] = useState('')
   const [detalleLineas, setDetalleLineas] = useState({})
@@ -246,6 +254,7 @@ export default function RevisionDocumentoComprasPage() {
       setDocumento(resultado.documento)
       const estadoRevision = crearEstadoRevision(resultado)
       setEstado(estadoRevision)
+      setIaDescuentosHabilitada(resultado.capacidades?.interpretacionContextualIA === true)
       setColumnasDetalleOverrides(reconstruirDecisionesTributariasPaso2({
         datos: estadoRevision.datosDraft,
         reglasEconomicas: estadoRevision.reglasEconomicas,
@@ -926,6 +935,7 @@ export default function RevisionDocumentoComprasPage() {
       construirPacksCompraOperacionales(estado),
       contexto,
       construirInterpretacionDetalleEconomia(estado),
+      construirInterpretacionDescuentosEconomia(estado),
     ).then((propuestasEconomicas) => {
       if (!vigente || evaluacionEconomicaAutomaticaRef.current !== key) return
       setEstado((actual) => aplicarEvaluacionEconomicaRevision(actual, {
@@ -939,6 +949,16 @@ export default function RevisionDocumentoComprasPage() {
     })
     return () => { vigente = false }
   }, [datosMaestrosArticulosListos, documentoId, estado, showToast])
+  // Asistencia contextual de IA: la solicitud sólo ocurre al pulsar «Analizar descuentos con IA».
+  const asistenciaDescuentos = useSugerenciaContextual({
+    documentoId,
+    estado,
+    setEstado,
+    alCambiarEconomia: () => {
+      setEconomiaModificada(true)
+      setDirty(true)
+    },
+  })
   const puedeConfirmarCambios = (catalogosTributariosListos && cambiosRevisionConfirmables)
     || (resumenPuedeConfirmarse && !puedeContinuarIngreso)
   const guardandoCambiosRevision = revisionPersistida
@@ -1466,8 +1486,28 @@ export default function RevisionDocumentoComprasPage() {
       {pasoWizardActual === 'BONIFICACION' && (
         <>
           {seccionEncabezadoSuperior}
+          {((iaDescuentosHabilitada && hayDescuentosParaAnalizar(estado))
+            || estado.datosDraft.interpretacionDescuentosConfirmada != null
+            || estado.sugerenciaContextual != null) && (
+            <SESSugerenciaDescuentosIA
+              datos={estado.datosDraft}
+              sugerencia={asistenciaDescuentos.sugerencia}
+              interfaz={asistenciaDescuentos.interfaz}
+              errorAplicar={asistenciaDescuentos.errorAplicar}
+              advertenciasAplicadas={asistenciaDescuentos.advertenciasAplicadas}
+              puedeAnalizar={puedeAnalizarDescuentosConIA(estado)}
+              iaHabilitada={iaDescuentosHabilitada}
+              onAnalizar={asistenciaDescuentos.analizar}
+              onAplicar={asistenciaDescuentos.aplicar}
+              onDescartar={asistenciaDescuentos.descartar}
+              onCerrarDiagnostico={asistenciaDescuentos.cerrarDiagnostico}
+              onDescartarConfirmada={asistenciaDescuentos.descartarConfirmada}
+            />
+          )}
           <SESBonificacionWizard
-            datos={estado.datosDraft}
+            key={estado.datosDraft.interpretacionDescuentosConfirmada == null ? 'precio-base' : 'precio-con-descuentos'}
+            datos={aplicarVistaDerivadaDescuentos(estado.datosDraft).datos}
+            renglonesAbsorbidos={renglonesAbsorbidosRevision(estado.datosDraft)}
             reglasEconomicas={estado.reglasEconomicas}
             reglasEconomicasBase={reglasEconomicasBaseRevision(estado)}
             propuestasEconomicas={estado.propuestasEconomicas}
@@ -1487,6 +1527,7 @@ export default function RevisionDocumentoComprasPage() {
               construirPacksCompraOperacionales(estado),
               construirContextoOperacionalEconomia(estado),
               construirInterpretacionDetalleEconomia(estado),
+              construirInterpretacionDescuentosEconomia(estado),
             )}
             onEvaluacionCompleta={(evaluacion) => {
               setEstado((actual) => aplicarEvaluacionEconomicaRevision(actual, evaluacion))
@@ -1620,6 +1661,7 @@ export default function RevisionDocumentoComprasPage() {
             construirPacksCompraOperacionales(estado),
             construirContextoOperacionalEconomia(estado),
             construirInterpretacionDetalleEconomia(estado),
+            construirInterpretacionDescuentosEconomia(estado),
           )}
           onEvaluacionCompleta={(evaluacion) => {
             setEstado((actual) => aplicarEvaluacionEconomicaRevision(actual, evaluacion))

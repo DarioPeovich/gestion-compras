@@ -891,3 +891,21 @@ test('interpretación de columnas inválida en la evaluación transitoria respon
     }), (error) => error.status === 400)
   }
 })
+
+test('obtenerRevision informa la capacidad de IA contextual según la habilitación de la empresa', async () => {
+  const datos = convertirFacturaV2(await cargarFactura())
+  const db = () => crearDb({ datos, documento: { json_schema_version: 'compras_documento_v2' } })
+  const habilitada = await crearRevisionDocumentoComprasService({ empresaHabilitadaIA: () => true })
+    .obtenerRevision({ db: await db(), id: DOCUMENTO_ID, empresaId: 'e' })
+  assert.deepEqual(habilitada.capacidades, { interpretacionContextualIA: true })
+  const deshabilitada = await crearRevisionDocumentoComprasService({ empresaHabilitadaIA: () => false })
+    .obtenerRevision({ db: await db(), id: DOCUMENTO_ID, empresaId: 'e' })
+  assert.deepEqual(deshabilitada.capacidades, { interpretacionContextualIA: false })
+  // Sin empresa identificada o con una respuesta no booleana, la capacidad es falsa.
+  const sinEmpresa = await crearRevisionDocumentoComprasService()
+    .obtenerRevision({ db: await db(), id: DOCUMENTO_ID })
+  assert.deepEqual(sinEmpresa.capacidades, { interpretacionContextualIA: false })
+  const ambigua = await crearRevisionDocumentoComprasService({ empresaHabilitadaIA: () => 'si' })
+    .obtenerRevision({ db: await db(), id: DOCUMENTO_ID, empresaId: 'e' })
+  assert.equal(ambigua.capacidades.interpretacionContextualIA, false)
+})

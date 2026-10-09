@@ -1,4 +1,5 @@
 import { decimalAString6, decimalDesde, estaDentroDeTolerancia } from '../utils/decimalCompras.js'
+import { aplicarVistaDerivadaDescuentos } from '../utils/descuentosComercialesAbsorbidos.js'
 import {
   evaluarEconomiaConceptoDocumentoCompras,
   evaluarEconomiaDocumentoCompras,
@@ -421,8 +422,10 @@ const conciliarConcepto = (linea) => {
 
 export const conciliarEconomiaDocumentoCompras = ({ datos, maestrosPorId }) => {
   if (datos?.schemaVersion !== 'compras_documento_v2') return null
-  const lineas = datos.lineas.filter(
-    (linea) => linea.tipoLinea === 'ARTICULO' || linea.tipoLinea === 'CONCEPTO',
+  const { datos: vista, evaluacion: { absorbidos } } = aplicarVistaDerivadaDescuentos(datos)
+  const lineas = vista.lineas.filter(
+    (linea) => (linea.tipoLinea === 'ARTICULO' || linea.tipoLinea === 'CONCEPTO')
+      && !absorbidos.has(linea.numeroLinea),
   )
   const evaluadas = lineas.map((linea) => (
     linea.tipoLinea === 'CONCEPTO'
@@ -543,34 +546,38 @@ export const prepararResolucionesEconomicasConMaestros = ({
   reglasEconomicas,
   maestrosPorId,
   tiposIva = [],
-}) => datos.lineas
-  .filter((linea) => (
-    (articuloIdResuelto(linea) != null
-    && linea.resolucionCantidad?.estado === 'CONFIRMADA')
-    || conceptoRequiereResolucionEconomicaV2(linea)
-  ))
-  .map((linea) => {
-    if (linea.tipoLinea === 'CONCEPTO') {
-      return {
-        numeroLinea: linea.numeroLinea,
-        ...evaluarEconomiaConceptoDocumentoCompras({
-          linea,
-          estructuraColumnasEconomicas: datos.estructuraColumnasEconomicas,
-          tiposIva,
-        }),
+}) => {
+  // La vista derivada existe sólo en memoria: el evaluador trabaja con reglas y columnas.
+  const { datos: vista, evaluacion: { absorbidos } } = aplicarVistaDerivadaDescuentos(datos)
+  return vista.lineas
+    .filter((linea) => (
+      (articuloIdResuelto(linea) != null
+      && linea.resolucionCantidad?.estado === 'CONFIRMADA')
+      || conceptoRequiereResolucionEconomicaV2(linea, absorbidos)
+    ))
+    .map((linea) => {
+      if (linea.tipoLinea === 'CONCEPTO') {
+        return {
+          numeroLinea: linea.numeroLinea,
+          ...evaluarEconomiaConceptoDocumentoCompras({
+            linea,
+            estructuraColumnasEconomicas: vista.estructuraColumnasEconomicas,
+            tiposIva,
+          }),
+        }
       }
-    }
-    const articuloId = articuloIdResuelto(linea)
-    const maestro = articuloId == null ? null : maestrosPorId.get(articuloId)
-    const resultado = evaluarEconomiaDocumentoCompras({
-      linea,
-      estructuraColumnasEconomicas: datos.estructuraColumnasEconomicas,
-      reglasEconomicas,
-      maestroArticulo: proyectarMaestro(maestro, linea),
-      semanticaCantidad: datos.resolucionCantidadDocumento?.semanticaCantidad,
+      const articuloId = articuloIdResuelto(linea)
+      const maestro = articuloId == null ? null : maestrosPorId.get(articuloId)
+      const resultado = evaluarEconomiaDocumentoCompras({
+        linea,
+        estructuraColumnasEconomicas: vista.estructuraColumnasEconomicas,
+        reglasEconomicas,
+        maestroArticulo: proyectarMaestro(maestro, linea),
+        semanticaCantidad: vista.resolucionCantidadDocumento?.semanticaCantidad,
+      })
+      return { numeroLinea: linea.numeroLinea, ...resultado }
     })
-    return { numeroLinea: linea.numeroLinea, ...resultado }
-  })
+}
 
 export const prepararRevisionEconomica = async ({
   db,
@@ -723,8 +730,12 @@ export const conceptoTieneContratoLegacySuficiente = (linea) => {
   return neto !== null && neto.greaterThanOrEqualTo(0)
 }
 
-export const conceptoRequiereResolucionEconomicaV2 = (linea) => (
-  linea?.tipoLinea === 'CONCEPTO' && !conceptoTieneContratoLegacySuficiente(linea)
+// `absorbidos` (Set de numeroLinea) excluye los descuentos comerciales asociados a un artículo
+// mediante una agrupación confirmada y válida: ya no son obligaciones económicas independientes.
+export const conceptoRequiereResolucionEconomicaV2 = (linea, absorbidos = null) => (
+  linea?.tipoLinea === 'CONCEPTO'
+  && !(absorbidos instanceof Set && absorbidos.has(linea.numeroLinea))
+  && !conceptoTieneContratoLegacySuficiente(linea)
 )
 
 export const obtenerEsCombustibleMaestro = (articulo) => (

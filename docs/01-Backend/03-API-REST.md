@@ -225,12 +225,33 @@ Todos los endpoints de `/api/documentos-compras` requieren sesión, contexto emp
 | `GET /api/documentos-compras/:id/pdf` | Entrega el PDF inline. |
 | `DELETE /api/documentos-compras/:id` | Elimina exclusivamente un documento todavía pendiente. |
 | `POST /api/documentos-compras/:id/extraer` | Ejecuta la extracción estructurada y persiste su resultado versionado. |
-| `GET /api/documentos-compras/:id/revision` | Reconstruye identidad, duplicado y matching vigente. |
+| `GET /api/documentos-compras/:id/revision` | Reconstruye identidad, duplicado y matching vigente. Incluye `capacidades.interpretacionContextualIA` (booleano). |
+| `POST /api/documentos-compras/:id/sugerir-interpretacion-economica` | Consulta a la IA contextual una propuesta de asociación de descuentos comerciales con artículos y la verifica con SES. Sólo lectura: no persiste ni confirma nada. |
 | `GET /api/documentos-compras/:id/lineas/:numeroLinea/candidatos` | Devuelve candidatos para una línea. |
 | `POST /api/documentos-compras/:id/confirmar-revision` | Confirma identidad y artículos y aprende los mapeos correspondientes. |
 | `PATCH /api/documentos-compras/:id/verificacion-documental` | Persiste la confirmación de la Verificación Documental y sus correcciones. Una corrección de importe del pie actualiza las proyecciones normalizadas cuando la correspondencia es inequívoca; si no lo es, responde `422` sin persistir. La confirmación sin edición reconcilia las proyecciones con la evidencia confirmada en modo best effort: alinea lo inequívoco, conserva la ambigüedad para el Wizard y no se rechaza. |
 
 `documento.listoParaRegistrar`, devuelto por `GET /revision` y por `confirmar-revision`, se calcula con una única regla: todas las líneas `ARTICULO` con resolución económica y el `TOTAL_COMPROBANTE` confirmado de forma inequívoca. La conciliación económica se devuelve como información de control y no participa de esa regla.
+
+## IA contextual para descuentos comerciales
+
+`capacidades.interpretacionContextualIA` en `GET /revision` indica, de forma autoritativa y sólo por el UUID de la empresa, si se puede ofrecer un análisis **nuevo**. Cualquier valor ausente o no booleano debe tratarse como `false`. Una interpretación ya confirmada sigue siendo visible y descartable aunque la capacidad sea `false`.
+
+`POST /api/documentos-compras/:id/sugerir-interpretacion-economica` usa la misma cadena de autenticación, contexto empresarial y Prisma que el resto de `/api/documentos-compras`; no agrega roles ni permisos. El cuerpo transitorio contiene `proveedorId`, `reglasEconomicas` y, opcionalmente, `packsCompraOperacionales`, `contextoOperacional` e `interpretacionDetalle`; el frontend no envía ninguna otra entrada. Excepción técnica: el validador de payload es compartido con `evaluar-economia` y también admite y valida `interpretacionDescuentos`, pero este endpoint **no la incorpora a los datos de trabajo, no la usa para construir la evidencia y no afecta la sugerencia**: para este endpoint es un campo sin efecto y no forma parte de su contrato funcional. Cualquier otra clave fuera del conjunto que admite el validador se rechaza. Precondiciones: documento OCR v2 `PENDIENTE`, Verificación Documental confirmada (`409` si no), columnas del detalle conservadas y al menos un renglón `CONCEPTO` negativo; si faltan las dos últimas, responde `200` con `estado: NO_APLICABLE` sin consultar a la IA. La empresa se verifica **antes** de leer el documento o llamar al proveedor de IA.
+
+La respuesta separa `interpretacionIA` (respuesta y metadatos de la IA), `verificacion` (grupos, cobertura y descuentos sin asociar), `interpretacionDescuentos`, `reglaPrecioCosto`, `propuestasEconomicas` calculadas por el evaluador SES, `bloqueos` y `advertencias`. `estado` es `APLICABLE`, `PARCIAL` o `NO_APLICABLE`; sólo `APLICABLE` con `aplicable: true` puede aplicarse, y lo exige una respuesta RESUELTA, sin requerimiento global de operador y completamente verificable. El costo nunca proviene de la IA.
+
+Errores públicos cerrados (estado HTTP y `code` estables; el mensaje es el del contrato y nunca incluye proveedor, credencial, prompt, evidencia ni respuesta):
+
+| `code` | HTTP | Significado |
+|---|---|---|
+| `IA_NO_HABILITADA` | 403 | La empresa no está en la lista de habilitadas. |
+| `IA_ANALISIS_EN_CURSO` | 409 | Ya hay un análisis en curso para la misma empresa y documento. |
+| `IA_CAPACIDAD_AGOTADA` | 429 | El usuario ya tiene otro análisis en curso o se alcanzó el máximo simultáneo del proceso. |
+| `IA_TIEMPO_AGOTADO` | 504 | El proveedor excedió el tiempo máximo. |
+| `IA_NO_DISPONIBLE` | 503 | Cualquier otra falla del proveedor o de su procesamiento. |
+
+El manejador de errores sólo expone `code` y mensaje en 5xx para estos cinco códigos; el resto de los 5xx continúa como «Error interno del servidor». Variables, concurrencia, timeouts y logging: [Operación, despliegue y pruebas](06-Operacion-Despliegue-Pruebas.md).
 
 La extracción usa OpenAI Responses API y Structured Outputs en backend. `OPENAI_API_KEY`, `OPENAI_DOCUMENT_MODEL` y `OPENAI_DOCUMENT_TIMEOUT_MS` son configuración del proceso servidor y nunca forman parte del contrato frontend.
 

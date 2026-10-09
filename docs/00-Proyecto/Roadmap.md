@@ -339,7 +339,7 @@ Pendientes evolutivos de esta infraestructura:
 3. Idempotencia local general ante pérdida de respuesta fuera de la protección documental ya existente.
 4. Revisión de performance del matching fuzzy cuando crezcan los catálogos.
 5. Auditoría read-only más detallada en HFSQL si una conciliación operativa lo requiere.
-6. Inferencia económica integral asistida por IA, manteniendo evaluación determinista y confirmación del operador.
+6. Ampliación de la IA contextual más allá de la asociación de descuentos comerciales (cantidades, presentaciones, tributos y otras decisiones económicas), manteniendo evaluación determinista y confirmación del operador. La asociación de descuentos ya está implementada (ver más abajo).
 
 Reglas de matching vigentes:
 
@@ -378,13 +378,20 @@ sesión de 1..N fotografías del producto
 
 No hay tablas, endpoint, payload final, FORM, integración OpenAI ni scanner implementados. La captura móvil podrá compartir capacidades con Documentos de Compras y Consulta/Auditoría en Góndola, pero los tres procesos conservan objetivos y flujos diferentes. Para lectura EAN/UPC, `@zxing/browser` queda únicamente como candidato técnico inicial sujeto a pruebas físicas.
 
-## Funcionalidad futura: Interpretación económica contextual con IA
+## IA contextual para descuentos comerciales en Review V2
 
-Estado: **INVESTIGADA / NO IMPLEMENTADA**.
+Estado: **IMPLEMENTADA Y PROBADA E2E (09/10/2026) en un alcance acotado**: asociar renglones negativos de descuentos comerciales con artículos dentro del Review V2 existente (sin Review V3). La IA propone, SES verifica de forma determinística y el operador aplica o descarta. No es una interpretación económica integral. Resumen y límites: [Estado actual](Estado-Actual.md#interpretación-económica-contextual-con-ia); operación y variables: [Operación, despliegue y pruebas](../01-Backend/06-Operacion-Despliegue-Pruebas.md).
 
-Dirección propuesta para el circuito `OCR → Verificación Documental → Review V2 → NuevoComprobante`: la IA propondría la interpretación económica, SES la verificaría de forma determinística y el operador confirmaría sólo lo que permanezca ambiguo. No hay implementación productiva ni prioridad asignada; el siguiente paso es auditar el contrato de registro de descuentos y Precio Costo hacia WinDev y, con su resultado, decidir la representación de los descuentos y el cambio mínimo en el Review V2 existente (sin Review V3).
+Pendientes reales:
 
-Detalle, evidencia y continuidad: [Investigación de IA contextual en Review V2](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md).
+- Prueba E2E que llegue hasta el registro del comprobante con el contrato nuevo (la prueba llegó a confirmación y reapertura).
+- Prueba de concurrencia real (hoy sólo cubierta por tests).
+- Guarda de concurrencia distribuida si se despliega más de un proceso Node.
+- Cancelación del trabajo backend cuando el cliente se desconecta.
+- Validar el circuito con comprobantes de estructuras distintas y definir la política de habilitación por empresa en el largo plazo.
+- Ampliar la IA contextual a otras decisiones económicas (ver Pendientes evolutivos).
+
+Antecedentes y evidencia de la investigación: [Investigación de IA contextual en Review V2](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md).
 
 ---
 

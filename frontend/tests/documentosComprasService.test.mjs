@@ -20,6 +20,7 @@ import {
   obtenerRevision,
   subirDocumento,
   subirPdf,
+  sugerirInterpretacionEconomica,
   verificarDuplicadoDocumento,
 } from '../src/services/documentosComprasService.js'
 
@@ -165,7 +166,9 @@ test('obtenerRevision carga documento, datos y sugerencias sin transformarlos', 
     assert.equal(options.credentials, 'include')
     return respuestaJson({ ok: true, ...revision })
   }, async () => {
-    assert.deepEqual(await obtenerRevision(DOCUMENTO.id), revision)
+    assert.deepEqual(await obtenerRevision(DOCUMENTO.id), {
+      ...revision, capacidades: { interpretacionContextualIA: false },
+    })
   })
 })
 
@@ -184,6 +187,7 @@ test('obtenerRevision usa colecciones económicas vacías sólo cuando el backen
       reglasEconomicasDocumentales: {},
       reglasEconomicasHistoricas: {},
       reglasEconomicas: {},
+      capacidades: { interpretacionContextualIA: false },
     }),
   )
 })
@@ -269,6 +273,246 @@ test('evaluarEconomiaRevision envía reglas transitorias y devuelve el preview d
       propuestasEconomicas,
     )
   })
+})
+
+test('evaluarEconomiaRevision envía la interpretación de descuentos sólo cuando existe', async () => {
+  const interpretacionDescuentos = {
+    version: 1,
+    grupos: [{
+      articuloNumeroLinea: 1,
+      origen: 'IA',
+      huella: '1:7376.34@21.00|2:-1069.56@21.00',
+      renglonesAbsorbidos: [{ numeroLinea: 2, rol: 'DESCUENTO_COMERCIAL' }],
+    }],
+  }
+  const reglas = { PRECIO_COSTO: { version: 1, tipo: 'EXPRESION', tokens: [] } }
+  const cuerpos = []
+  await conFetch(async (url, options) => {
+    cuerpos.push(JSON.parse(options.body))
+    return respuestaJson({ ok: true, propuestasEconomicas: [] })
+  }, async () => {
+    await evaluarEconomiaRevision(DOCUMENTO.id, 21, reglas, [], null, null, interpretacionDescuentos)
+    await evaluarEconomiaRevision(DOCUMENTO.id, 21, reglas, [], null, null, null)
+  })
+  assert.deepEqual(cuerpos[0].interpretacionDescuentos, interpretacionDescuentos)
+  assert.equal(Object.hasOwn(cuerpos[1], 'interpretacionDescuentos'), false)
+})
+
+const sugerenciaAplicableApi = () => ({
+  ok: true,
+  estado: 'APLICABLE',
+  aplicable: true,
+  interpretacionIA: { respuesta: { estado: 'RESUELTO' }, modelo: 'gpt-6-astra' },
+  verificacion: { grupos: [], cobertura: null, descuentosSinAsociar: [] },
+  interpretacionDescuentos: {
+    version: 1,
+    grupos: [{
+      articuloNumeroLinea: 1,
+      origen: 'IA',
+      huella: '1:7376.34@21.00|2:-1069.56@21.00',
+      renglonesAbsorbidos: [{ numeroLinea: 2, rol: 'DESCUENTO_COMERCIAL' }],
+    }],
+  },
+  reglaPrecioCosto: { version: 1, tipo: 'EXPRESION', tokens: [] },
+  propuestasEconomicas: [{ numeroLinea: 1, estado: 'PROPUESTA', motivo: null, resolucionEconomica: {} }],
+  bloqueos: [],
+  advertencias: [],
+})
+
+test('sugerirInterpretacionEconomica envía el contexto transitorio vigente y valida el contrato', async () => {
+  const reglas = { PRECIO_COSTO: { version: 1, tipo: 'EXPRESION', tokens: [] } }
+  const packs = [{ numeroLinea: 1, packCompra: '24.000000' }]
+  const contexto = { semanticaCantidad: 'UNIDADES', articulos: [] }
+  const detalle = { columnas: [], lineas: [] }
+  const pedidos = []
+  await conFetch(async (url, options) => {
+    pedidos.push({ url, metodo: options.method, cuerpo: JSON.parse(options.body) })
+    return respuestaJson(sugerenciaAplicableApi())
+  }, async () => {
+    const sugerencia = await sugerirInterpretacionEconomica(DOCUMENTO.id, 21, reglas, packs, contexto, detalle)
+    assert.equal(sugerencia.estado, 'APLICABLE')
+    assert.equal(sugerencia.aplicable, true)
+    assert.equal(Object.hasOwn(sugerencia, 'ok'), false)
+    assert.equal(sugerencia.interpretacionDescuentos.grupos[0].origen, 'IA')
+    await sugerirInterpretacionEconomica(DOCUMENTO.id, 21, {}, [], null, null)
+  })
+  assert.equal(pedidos.length, 2)
+  assert.equal(
+    pedidos[0].url,
+    `http://localhost:3000/api/documentos-compras/${DOCUMENTO.id}/sugerir-interpretacion-economica`,
+  )
+  assert.equal(pedidos[0].metodo, 'POST')
+  assert.deepEqual(pedidos[0].cuerpo, {
+    proveedorId: 21,
+    reglasEconomicas: reglas,
+    packsCompraOperacionales: packs,
+    contextoOperacional: contexto,
+    interpretacionDetalle: detalle,
+  })
+  // No fabrica información: sin contexto ni detalle no los envía.
+  assert.deepEqual(pedidos[1].cuerpo, {
+    proveedorId: 21, reglasEconomicas: {}, packsCompraOperacionales: [],
+  })
+})
+
+test('sugerirInterpretacionEconomica rechaza respuestas fuera de contrato sin registrarlas', async () => {
+  const invalidas = {
+    'estado desconocido': { ...sugerenciaAplicableApi(), estado: 'OTRO' },
+    'aplicable sin interpretación': { ...sugerenciaAplicableApi(), interpretacionDescuentos: null },
+    'aplicable con bloqueos': {
+      ...sugerenciaAplicableApi(), bloqueos: [{ codigo: 'X', mensaje: 'x', renglones: [] }],
+    },
+    'aplicable sin regla': { ...sugerenciaAplicableApi(), reglaPrecioCosto: null },
+    'aplicable sin propuestas': { ...sugerenciaAplicableApi(), propuestasEconomicas: [] },
+    'estado APLICABLE con aplicable false': { ...sugerenciaAplicableApi(), aplicable: false },
+    'no aplicable con interpretación': {
+      ...sugerenciaAplicableApi(), estado: 'PARCIAL', aplicable: false,
+    },
+    'bloqueos mal formados': { ...sugerenciaAplicableApi(), bloqueos: ['x'] },
+    'sin verificación': { ...sugerenciaAplicableApi(), verificacion: null },
+    'propuesta mal formada': {
+      ...sugerenciaAplicableApi(), propuestasEconomicas: [{ numeroLinea: 'uno', estado: 'PROPUESTA' }],
+    },
+    'interpretación con estructura inválida': {
+      ...sugerenciaAplicableApi(),
+      interpretacionDescuentos: { version: 1, grupos: [{ articuloNumeroLinea: 1 }] },
+    },
+  }
+  for (const [nombre, cuerpo] of Object.entries(invalidas)) {
+    await conFetch(async () => respuestaJson(cuerpo), async () => {
+      await assert.rejects(
+        sugerirInterpretacionEconomica(DOCUMENTO.id, 21, {}),
+        (error) => error instanceof DocumentosComprasServiceError
+          && error.message === 'La respuesta del análisis de descuentos no es válida.',
+        nombre,
+      )
+    })
+  }
+})
+
+test('sugerirInterpretacionEconomica acepta diagnósticos no aplicables y un error HTTP no se reintenta', async () => {
+  const parcial = {
+    ...sugerenciaAplicableApi(),
+    estado: 'PARCIAL',
+    aplicable: false,
+    interpretacionDescuentos: null,
+    reglaPrecioCosto: null,
+    propuestasEconomicas: [],
+    bloqueos: [{ codigo: 'COBERTURA_INCOMPLETA', mensaje: 'Hay renglones sin asignar', renglones: [3] }],
+  }
+  await conFetch(async () => respuestaJson(parcial), async () => {
+    const sugerencia = await sugerirInterpretacionEconomica(DOCUMENTO.id, 21, {})
+    assert.equal(sugerencia.estado, 'PARCIAL')
+    assert.equal(sugerencia.bloqueos[0].codigo, 'COBERTURA_INCOMPLETA')
+  })
+
+  let llamadas = 0
+  await conFetch(async () => {
+    llamadas += 1
+    return respuestaJson({ ok: false, error: 'Error interno del servidor' }, 503)
+  }, async () => {
+    await assert.rejects(
+      sugerirInterpretacionEconomica(DOCUMENTO.id, 21, {}),
+      (error) => error instanceof DocumentosComprasServiceError && error.status === 503,
+    )
+  })
+  assert.equal(llamadas, 1)
+})
+
+const diagnosticoApi = (estado, cambios = {}) => ({
+  ...sugerenciaAplicableApi(),
+  estado,
+  aplicable: false,
+  interpretacionDescuentos: null,
+  reglaPrecioCosto: null,
+  propuestasEconomicas: [],
+  bloqueos: [{ codigo: 'COBERTURA_INCOMPLETA', mensaje: 'Hay renglones sin asignar', renglones: [3] }],
+  verificacion: {
+    grupos: [{
+      idPropuesto: 'L1',
+      articuloNumeroLinea: 1,
+      renglonesAbsorbidos: [2],
+      valido: false,
+      motivos: ['ALICUOTA_INCOMPATIBLE'],
+      advertencias: [],
+    }],
+    cobertura: { renglonesOriginales: 4 },
+    descuentosSinAsociar: [2],
+  },
+  ...cambios,
+})
+const conGrupo = (cambios) => {
+  const diagnostico = diagnosticoApi('PARCIAL')
+  diagnostico.verificacion.grupos = [{ ...diagnostico.verificacion.grupos[0], ...cambios }]
+  return diagnostico
+}
+
+test('los diagnósticos PARCIAL y NO_APLICABLE bien formados se aceptan, incluso sin artículo identificado', async () => {
+  for (const estado of ['PARCIAL', 'NO_APLICABLE']) {
+    for (const diagnostico of [
+      diagnosticoApi(estado),
+      conGrupo({ articuloNumeroLinea: null, renglonesAbsorbidos: [] }),
+      conGrupo({ netoDerivado: null }),
+      conGrupo({ valido: true, netoDerivado: '6306.780000' }),
+      { ...diagnosticoApi(estado), verificacion: { grupos: [], cobertura: null, descuentosSinAsociar: [] } },
+    ]) {
+      await conFetch(async () => respuestaJson({ ...diagnostico, estado }), async () => {
+        const sugerencia = await sugerirInterpretacionEconomica(DOCUMENTO.id, 21, {})
+        assert.equal(sugerencia.estado, estado)
+      })
+    }
+  }
+})
+
+test('un diagnóstico mal formado produce un error seguro y nunca llega al panel', async () => {
+  const mal = {
+    'grupo null': (d) => { d.verificacion.grupos = [null] },
+    'grupo no objeto': (d) => { d.verificacion.grupos = ['grupo'] },
+    'grupos no-array': (d) => { d.verificacion.grupos = {} },
+    'renglonesAbsorbidos no-array': (d) => { d.verificacion.grupos[0].renglonesAbsorbidos = '2' },
+    'renglonesAbsorbidos ausente': (d) => { delete d.verificacion.grupos[0].renglonesAbsorbidos },
+    'renglón no entero': (d) => { d.verificacion.grupos[0].renglonesAbsorbidos = [1.5] },
+    'renglón en texto': (d) => { d.verificacion.grupos[0].renglonesAbsorbidos = ['2'] },
+    'renglón no positivo': (d) => { d.verificacion.grupos[0].renglonesAbsorbidos = [0] },
+    'renglones duplicados': (d) => { d.verificacion.grupos[0].renglonesAbsorbidos = [2, 2] },
+    'valido no booleano': (d) => { d.verificacion.grupos[0].valido = 'false' },
+    'valido ausente': (d) => { delete d.verificacion.grupos[0].valido },
+    'motivos no-array': (d) => { d.verificacion.grupos[0].motivos = 'ALICUOTA_INCOMPATIBLE' },
+    'motivos con elementos no texto': (d) => { d.verificacion.grupos[0].motivos = [1] },
+    'artículo no entero': (d) => { d.verificacion.grupos[0].articuloNumeroLinea = 1.5 },
+    'artículo en texto': (d) => { d.verificacion.grupos[0].articuloNumeroLinea = '1' },
+    'artículo cero': (d) => { d.verificacion.grupos[0].articuloNumeroLinea = 0 },
+    'netoDerivado no decimal': (d) => { d.verificacion.grupos[0].netoDerivado = 'abc' },
+    'netoDerivado numérico': (d) => { d.verificacion.grupos[0].netoDerivado = 6306.78 },
+    'advertencias del grupo no texto': (d) => { d.verificacion.grupos[0].advertencias = [1] },
+    'descuentosSinAsociar no-array': (d) => { d.verificacion.descuentosSinAsociar = 2 },
+    'descuentosSinAsociar ausente': (d) => { delete d.verificacion.descuentosSinAsociar },
+    'descuentosSinAsociar en texto': (d) => { d.verificacion.descuentosSinAsociar = ['2'] },
+    'descuentosSinAsociar no positivos': (d) => { d.verificacion.descuentosSinAsociar = [0, -1] },
+    'descuentosSinAsociar duplicados': (d) => { d.verificacion.descuentosSinAsociar = [2, 2] },
+    'cobertura array': (d) => { d.verificacion.cobertura = [] },
+    'cobertura texto': (d) => { d.verificacion.cobertura = 'completa' },
+    'renglones de un bloqueo no enteros': (d) => { d.bloqueos[0].renglones = ['3'] },
+    'renglones de un bloqueo decimales': (d) => { d.bloqueos[0].renglones = [1.5] },
+    'renglones de una advertencia no enteros': (d) => {
+      d.advertencias = [{ codigo: 'X', mensaje: 'x', renglones: ['a'] }]
+    },
+    'verificación nula': (d) => { d.verificacion = null },
+  }
+  for (const estado of ['PARCIAL', 'NO_APLICABLE']) {
+    for (const [nombre, deformar] of Object.entries(mal)) {
+      const diagnostico = diagnosticoApi(estado)
+      deformar(diagnostico)
+      await conFetch(async () => respuestaJson(diagnostico), async () => {
+        await assert.rejects(
+          sugerirInterpretacionEconomica(DOCUMENTO.id, 21, {}),
+          (error) => error instanceof DocumentosComprasServiceError
+            && error.message === 'La respuesta del análisis de descuentos no es válida.',
+          `${estado}: ${nombre}`,
+        )
+      })
+    }
+  }
 })
 
 test('evaluarEconomiaRevision rechaza un preview con contrato inválido', async () => {
@@ -630,4 +874,49 @@ test('un 401 documental conserva la invalidación global de sesión', async () =
   } finally {
     desuscribir()
   }
+})
+
+test('obtenerRevision expone la capacidad de IA sólo cuando el backend la informa en true', async () => {
+  const base = {
+    documento: DOCUMENTO,
+    datos: { schemaVersion: 'compras_documento_v2', lineas: [] },
+    sugerencias: { tipo: null, proveedor: null, lineas: [] },
+  }
+  for (const [capacidades, esperado] of [
+    [{ interpretacionContextualIA: true }, true],
+    [{ interpretacionContextualIA: false }, false],
+    [{ interpretacionContextualIA: 'true' }, false],
+    [{}, false],
+    [null, false],
+    [undefined, false],
+  ]) {
+    await conFetch(
+      async () => respuestaJson({ ok: true, ...base, ...(capacidades === undefined ? {} : { capacidades }) }),
+      async () => {
+        const revision = await obtenerRevision(DOCUMENTO.id)
+        assert.deepEqual(revision.capacidades, { interpretacionContextualIA: esperado })
+      },
+    )
+  }
+})
+
+test('DocumentosComprasServiceError conserva el code público del backend y no inventa uno', async () => {
+  assert.equal(new DocumentosComprasServiceError('x', 409).code, null)
+  assert.equal(new DocumentosComprasServiceError('x', 409, 'IA_ANALISIS_EN_CURSO').code, 'IA_ANALISIS_EN_CURSO')
+  await conFetch(
+    async () => respuestaJson({ ok: false, error: 'ocupado', code: 'IA_CAPACIDAD_AGOTADA' }, 429),
+    async () => {
+      await assert.rejects(
+        obtenerRevision(DOCUMENTO.id),
+        (error) => error instanceof DocumentosComprasServiceError
+          && error.status === 429 && error.code === 'IA_CAPACIDAD_AGOTADA' && error.message === 'ocupado',
+      )
+    },
+  )
+  await conFetch(
+    async () => respuestaJson({ ok: false, error: 'Error interno del servidor', code: 7 }, 500),
+    async () => {
+      await assert.rejects(obtenerRevision(DOCUMENTO.id), (error) => error.code === null)
+    },
+  )
 })

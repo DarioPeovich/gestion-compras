@@ -1,10 +1,12 @@
+import { interpretacionDescuentosEstructuraValida } from '../utils/descuentosComercialesAbsorbidos.js'
 import { apiClient } from './apiClient.js'
 
 export class DocumentosComprasServiceError extends Error {
-  constructor(message, status = null) {
+  constructor(message, status = null, code = null) {
     super(message)
     this.name = 'DocumentosComprasServiceError'
     this.status = status
+    this.code = code
   }
 }
 
@@ -26,6 +28,7 @@ const leerJson = async (response, mensajePredeterminado) => {
         ? data.error
         : mensajePredeterminado,
       response.status,
+      typeof data?.code === 'string' && data.code.trim() ? data.code : null,
     )
   }
 
@@ -85,6 +88,8 @@ export const obtenerRevision = async (documentoId) => {
     reglasEconomicasDocumentales: data.reglasEconomicasDocumentales ?? {},
     reglasEconomicasHistoricas: data.reglasEconomicasHistoricas ?? {},
     reglasEconomicas: data.reglasEconomicas ?? {},
+    // Sólo habilita ofrecer un análisis NUEVO con IA; cualquier otro valor equivale a deshabilitado.
+    capacidades: { interpretacionContextualIA: data.capacidades?.interpretacionContextualIA === true },
     ...(Object.hasOwn(data, 'conciliacionEconomica')
       ? { conciliacionEconomica: data.conciliacionEconomica }
       : {}),
@@ -98,6 +103,7 @@ export const evaluarEconomiaRevision = async (
   packsCompraOperacionales = [],
   contextoOperacional = null,
   interpretacionDetalle = null,
+  interpretacionDescuentos = null,
 ) => {
   const response = await apiClient(
     `/documentos-compras/${documentoId}/evaluar-economia-revision`,
@@ -110,6 +116,7 @@ export const evaluarEconomiaRevision = async (
         packsCompraOperacionales,
         ...(contextoOperacional == null ? {} : { contextoOperacional }),
         ...(interpretacionDetalle == null ? {} : { interpretacionDetalle }),
+        ...(interpretacionDescuentos == null ? {} : { interpretacionDescuentos }),
       }),
     },
   )
@@ -122,6 +129,98 @@ export const evaluarEconomiaRevision = async (
     )
   }
   return data.propuestasEconomicas
+}
+
+const ESTADOS_SUGERENCIA = new Set(['APLICABLE', 'PARCIAL', 'NO_APLICABLE'])
+const esObjeto = (valor) => valor != null && typeof valor === 'object' && !Array.isArray(valor)
+const esEnteroPositivo = (valor) => Number.isSafeInteger(valor) && valor > 0
+const sinDuplicados = (lista) => new Set(lista).size === lista.length
+const esListaEnterosPositivos = (lista) => Array.isArray(lista)
+  && lista.every(esEnteroPositivo) && sinDuplicados(lista)
+const esDecimalTexto = (valor) => typeof valor === 'string' && /^-?\d+(?:\.\d+)?$/.test(valor)
+const esDiagnostico = (item) => esObjeto(item)
+  && typeof item.codigo === 'string' && typeof item.mensaje === 'string'
+  && Array.isArray(item.renglones) && item.renglones.every(Number.isSafeInteger)
+
+// Grupo de verificación: debe ser seguro para la proyección de la vista (sugerenciaContextualVista).
+const esGrupoVerificacion = (grupo) => esObjeto(grupo)
+  && (grupo.articuloNumeroLinea === null || esEnteroPositivo(grupo.articuloNumeroLinea))
+  && esListaEnterosPositivos(grupo.renglonesAbsorbidos)
+  && typeof grupo.valido === 'boolean'
+  && Array.isArray(grupo.motivos) && grupo.motivos.every((motivo) => typeof motivo === 'string')
+  && (grupo.netoDerivado === undefined || grupo.netoDerivado === null || esDecimalTexto(grupo.netoDerivado))
+  && (grupo.advertencias === undefined
+    || (Array.isArray(grupo.advertencias) && grupo.advertencias.every((a) => typeof a === 'string')))
+
+const esVerificacionValida = (verificacion) => esObjeto(verificacion)
+  && Array.isArray(verificacion.grupos) && verificacion.grupos.every(esGrupoVerificacion)
+  && esListaEnterosPositivos(verificacion.descuentosSinAsociar)
+  && (verificacion.cobertura === null || verificacion.cobertura === undefined
+    || esObjeto(verificacion.cobertura))
+
+// Valida el contrato público de la sugerencia contextual. Una respuesta que no lo cumple no puede
+// registrarse como sugerencia: el llamador recibe un error seguro de frontend.
+export const validarRespuestaSugerenciaContextual = (data) => {
+  const base = esObjeto(data)
+    && ESTADOS_SUGERENCIA.has(data.estado)
+    && typeof data.aplicable === 'boolean'
+    && Array.isArray(data.bloqueos) && data.bloqueos.every(esDiagnostico)
+    && Array.isArray(data.advertencias) && data.advertencias.every(esDiagnostico)
+    && Array.isArray(data.propuestasEconomicas)
+    && data.propuestasEconomicas.every((propuesta) => esObjeto(propuesta)
+      && Number.isSafeInteger(propuesta.numeroLinea)
+      && ['PROPUESTA', 'AMBIGUA'].includes(propuesta.estado))
+    && esVerificacionValida(data.verificacion)
+    && (data.interpretacionIA === null || esObjeto(data.interpretacionIA))
+  if (!base) return false
+  if (data.aplicable) {
+    return data.estado === 'APLICABLE'
+      && interpretacionDescuentosEstructuraValida(data.interpretacionDescuentos)
+      && data.interpretacionDescuentos.grupos.length > 0
+      && esObjeto(data.reglaPrecioCosto)
+      && data.bloqueos.length === 0
+      && data.propuestasEconomicas.length > 0
+  }
+  return data.estado !== 'APLICABLE'
+    && data.interpretacionDescuentos === null
+    && data.reglaPrecioCosto === null
+    && data.propuestasEconomicas.length === 0
+}
+
+// Pide a SES la sugerencia de interpretación de descuentos (el backend consulta a la IA y verifica).
+// Usa el mismo contexto transitorio que la evaluación económica y no completa nada que falte.
+export const sugerirInterpretacionEconomica = async (
+  documentoId,
+  proveedorId,
+  reglasEconomicas,
+  packsCompraOperacionales = [],
+  contextoOperacional = null,
+  interpretacionDetalle = null,
+) => {
+  const response = await apiClient(
+    `/documentos-compras/${documentoId}/sugerir-interpretacion-economica`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        proveedorId,
+        reglasEconomicas,
+        packsCompraOperacionales,
+        ...(contextoOperacional == null ? {} : { contextoOperacional }),
+        ...(interpretacionDetalle == null ? {} : { interpretacionDetalle }),
+      }),
+    },
+  )
+  const data = await leerJson(response, 'No se pudo analizar la interpretación económica.')
+  if (!validarRespuestaSugerenciaContextual(data)) {
+    throw new DocumentosComprasServiceError(
+      'La respuesta del análisis de descuentos no es válida.',
+      response.status,
+    )
+  }
+  const sugerencia = { ...data }
+  delete sugerencia.ok
+  return sugerencia
 }
 
 export const obtenerReglasEconomicasProveedor = async (documentoId, proveedorId) => {

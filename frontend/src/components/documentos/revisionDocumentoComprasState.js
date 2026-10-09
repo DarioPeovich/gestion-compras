@@ -10,7 +10,14 @@ import {
   reconciliarProyeccionesPie,
   sincronizarCorreccionPie,
 } from '../../services/sincronizacionPieDocumental.js'
-import { normalizarDecimalDocumental } from '../../utils/decimalDocumentos.js'
+import { decimalDesde, normalizarDecimalDocumental } from '../../utils/decimalDocumentos.js'
+import {
+  aplicarVistaDerivadaDescuentos,
+  evaluarInterpretacionDescuentos,
+  interpretacionDescuentosEstructuraValida,
+  reglaPrecioCostoCanonicaDescuentos,
+  reglaReferenciaDescuentoAsociado,
+} from '../../utils/descuentosComercialesAbsorbidos.js'
 
 export { CONCEPTOS_ESTRUCTURALES_PIE, construirConceptosPieFactura }
 export { CorreccionPieNoProyectableError, reconciliarProyeccionesPie }
@@ -1149,6 +1156,38 @@ export const TIPOS_DESCUENTO_PRECIO = Object.freeze({
   PORCENTAJE: 'PORCENTAJE',
 })
 
+// Cada operando monetario se normaliza primero a total de línea; luego se aplica la operación y el
+// resultado se divide por las unidades SES. Ver el evaluador económico (no se modifica aquí).
+const TEXTO_PRECIO_POR_MAGNITUD = Object.freeze({
+  UNITARIO_DOCUMENTAL: 'Precio unitario × cantidad facturada',
+  UNITARIO_SES: 'Precio por unidad SES × unidades SES',
+  UNITARIO_PRESENTACION: 'Precio por Presentación (Pack) convertido a total de línea',
+  TOTAL_LINEA: 'Precio total de la línea',
+})
+const TEXTO_DESCUENTO_POR_MAGNITUD = Object.freeze({
+  UNITARIO_DOCUMENTAL: 'bonificación por unidad × cantidad facturada',
+  UNITARIO_SES: 'bonificación por unidad SES × unidades SES',
+  TOTAL_LINEA: 'descuento total de la línea',
+})
+
+// Descripción visible de la regla simple de Precio de costo. Depende de la magnitud del precio Y de
+// la del descuento; describe siempre la normalización a total de línea, la operación y la división
+// final por unidades SES (no modifica tokens ni evaluador).
+export const describirFormulaPrecio = (configuracion) => {
+  const textoPrecio = TEXTO_PRECIO_POR_MAGNITUD[configuracion?.precio?.magnitudValor]
+  if (textoPrecio === undefined) return ''
+  const precioAgrupado = textoPrecio.includes('×') ? `(${textoPrecio})` : textoPrecio
+  if (configuracion.tipoDescuento === TIPOS_DESCUENTO_PRECIO.NO) {
+    return `${precioAgrupado} ÷ unidades SES`
+  }
+  if (configuracion.tipoDescuento === TIPOS_DESCUENTO_PRECIO.PORCENTAJE) {
+    return `(${precioAgrupado} − ${precioAgrupado} × porcentaje de descuento ÷ 100) ÷ unidades SES`
+  }
+  const textoDescuento = TEXTO_DESCUENTO_POR_MAGNITUD[configuracion.descuento?.magnitudValor]
+  if (textoDescuento === undefined) return ''
+  return `(${textoPrecio} − ${textoDescuento}) ÷ unidades SES`
+}
+
 const columnaMonetariaCanonica = (token) => ({
   tipo: 'COLUMNA',
   encabezado: token?.encabezado ?? '',
@@ -1515,6 +1554,378 @@ export const aplicarEvaluacionEconomicaRevision = (estado, {
     }),
   },
 })
+
+// ── Descuentos comerciales asociados a un artículo (agrupación de renglones) ─────────────────
+// La relación confirmada vive en datosDraft.interpretacionDescuentosConfirmada. La vista derivada
+// (columna sintética y neto descontado) existe sólo en memoria: nunca se guarda en el borrador.
+
+export const renglonesAbsorbidosRevision = (datos) => evaluarInterpretacionDescuentos(datos).absorbidos
+
+const sinPropiedad = (objeto, clave) => {
+  const copia = { ...objeto }
+  delete copia[clave]
+  return copia
+}
+
+const iguales = (izquierda, derecha) => {
+  if (izquierda === derecha) return true
+  if (izquierda == null || derecha == null
+    || typeof izquierda !== 'object' || typeof derecha !== 'object') return false
+  if (Array.isArray(izquierda) !== Array.isArray(derecha)) return false
+  const clavesIzquierda = Object.keys(izquierda)
+  const clavesDerecha = Object.keys(derecha)
+  return clavesIzquierda.length === clavesDerecha.length
+    && clavesIzquierda.every((clave) => Object.hasOwn(derecha, clave)
+      && iguales(izquierda[clave], derecha[clave]))
+}
+
+// La relación confirmada se envía tal cual al backend, que aplica su validación autoritativa. Si
+// algún grupo es inválido u obsoleto la confirmación final se bloquea (no se filtra ni se
+// persiste un subconjunto): el operador debe descartar o reconfirmar la interpretación.
+export const construirInterpretacionDescuentosEconomia = (estado) => (
+  estado?.datosDraft?.interpretacionDescuentosConfirmada ?? null
+)
+
+export const interpretacionDescuentosConfirmadaNoVigente = (datos) => {
+  const interpretacion = datos?.interpretacionDescuentosConfirmada
+  if (interpretacion === undefined || interpretacion === null) return false
+  return !interpretacionDescuentosEstructuraValida(interpretacion)
+    || evaluarInterpretacionDescuentos(datos).invalidos.length > 0
+}
+
+export const MENSAJE_INTERPRETACION_DESCUENTOS_NO_VIGENTE = 'Las asociaciones de descuentos '
+  + 'comerciales confirmadas ya no son válidas o están obsoletas. Descartá la interpretación '
+  + 'o volvé a confirmarla antes de continuar.'
+
+// La sugerencia es transitoria: se registra y se descarta fuera de datosDraft, de las reglas y de
+// las propuestas económicas. No equivale a una confirmación.
+export const registrarSugerenciaContextual = (estado, sugerencia) => ({
+  ...estado,
+  sugerenciaContextual: structuredClone(sugerencia),
+})
+
+export const descartarSugerenciaContextual = (estado) => sinPropiedad(estado, 'sugerenciaContextual')
+
+// Aceptación atómica de la sugerencia previamente registrada en estado.sugerenciaContextual:
+// relación, regla PRECIO_COSTO y propuestas calculadas por SES se aplican juntas o no se aplica
+// nada (lanza sin modificar el estado). Si se recibe una sugerencia externa debe ser idéntica a la
+// registrada. Las propuestas deben provenir de la evaluación del backend con esa misma relación;
+// el costo nunca proviene de la IA.
+export const aceptarSugerenciaContextual = (estado, sugerenciaExterna = undefined, { documentoId } = {}) => {
+  const rechazar = (mensaje) => {
+    throw new RevisionDocumentoComprasStateError(mensaje)
+  }
+  const registrada = estado?.sugerenciaContextual
+  if (registrada == null || typeof registrada !== 'object') {
+    rechazar('No hay una sugerencia registrada para aceptar')
+  }
+  if (sugerenciaExterna !== undefined && !iguales(sugerenciaExterna, registrada)) {
+    rechazar('La sugerencia aceptada no coincide con la sugerencia registrada')
+  }
+  const { interpretacionDescuentos, reglaPrecioCosto, propuestasEconomicas } = registrada
+  const datos = estado.datosDraft
+  if (datos?.schemaVersion !== 'compras_documento_v2') {
+    rechazar('La sugerencia sólo se aplica a documentos OCR v2')
+  }
+  if (!interpretacionDescuentosEstructuraValida(interpretacionDescuentos)
+    || interpretacionDescuentos.grupos.length === 0) {
+    rechazar('La interpretación sugerida no es válida')
+  }
+  const evaluacion = evaluarInterpretacionDescuentos(datos, interpretacionDescuentos)
+  if (evaluacion.invalidos.length > 0 || evaluacion.grupos.length === 0) {
+    rechazar('Las asociaciones sugeridas no son válidas o están obsoletas')
+  }
+  const canonica = reglaPrecioCostoCanonicaDescuentos(
+    aplicarVistaDerivadaDescuentos(datos, interpretacionDescuentos),
+  )
+  if (!canonica.aplicable || !iguales(canonica.regla, reglaPrecioCosto)) {
+    rechazar('La regla de Precio de costo no es la regla canónica de la interpretación')
+  }
+  if (!Array.isArray(propuestasEconomicas)
+    || propuestasEconomicas.some((propuesta) => !Number.isSafeInteger(propuesta?.numeroLinea)
+      || !['PROPUESTA', 'AMBIGUA'].includes(propuesta?.estado)
+      || evaluacion.absorbidos.has(propuesta.numeroLinea))) {
+    rechazar('Las propuestas económicas no corresponden a la interpretación sugerida')
+  }
+  const numerosPropuestas = propuestasEconomicas.map((propuesta) => propuesta.numeroLinea)
+  if (new Set(numerosPropuestas).size !== numerosPropuestas.length) {
+    rechazar('Hay propuestas económicas duplicadas para un mismo artículo')
+  }
+  if (interpretacionDescuentos.grupos.some(
+    (grupo) => !propuestaSesUtilizable(propuestasEconomicas, grupo.articuloNumeroLinea),
+  )) {
+    rechazar('Falta la propuesta de SES de algún artículo asociado')
+  }
+
+  const siguiente = aplicarEvaluacionEconomicaRevision({
+    ...sinPropiedad(sinPropiedad(estado, 'sugerenciaContextual'), 'advertenciasAplicadas'),
+    datosDraft: {
+      ...datos,
+      interpretacionDescuentosConfirmada: structuredClone(interpretacionDescuentos),
+    },
+  }, {
+    reglasEconomicasTransitorias: {
+      ...(estado.reglasEconomicasTransitorias ?? {}),
+      PRECIO_COSTO: structuredClone(reglaPrecioCosto),
+    },
+    propuestasEconomicas: structuredClone(propuestasEconomicas),
+  })
+  // Las advertencias observadas durante el análisis se conservan sólo como estado transitorio de la
+  // pantalla (fuera de datosDraft, reglas, payload y persistencia), atadas a la clave de insumos
+  // del estado ya aplicado; no se guarda la respuesta cruda de la IA.
+  const advertencias = advertenciasTransitorias(registrada.advertencias)
+  return documentoId === undefined || advertencias.length === 0
+    ? siguiente
+    : {
+        ...siguiente,
+        advertenciasAplicadas: {
+          claveInsumos: construirClaveInsumosSugerencia(siguiente, documentoId),
+          advertencias,
+        },
+      }
+}
+
+const sinReglasDeDescuentoAsociado = (reglas) => Object.fromEntries(
+  Object.entries(reglasEconomicasObjeto(reglas))
+    .filter(([, regla]) => !reglaReferenciaDescuentoAsociado(regla)),
+)
+
+const reglasDeDescuentoAsociado = (reglas) => Object.values(reglasEconomicasObjeto(reglas))
+  .some(reglaReferenciaDescuentoAsociado)
+
+// Descarta la interpretación ya confirmada. Quita la relación y toda regla que referencie la
+// columna sintética en cualquier capa (transitoria, documental persistida, histórica), porque sin la
+// relación esa columna no existe. Como la capa documental vuelve a leerse de la base al confirmar,
+// si había una regla subyacente (proveedor o histórica) se materializa de forma explícita como
+// override transitorio para reemplazar a la documental; si no hay reemplazo, el paso de Precio de
+// costo queda sin regla y bloqueado hasta que el operador elija o confirme una nueva. Invalida
+// las propuestas y resoluciones económicas derivadas.
+export const descartarInterpretacionDescuentosConfirmada = (estado) => {
+  const reglasProveedor = sinReglasDeDescuentoAsociado(estado.reglasEconomicasProveedor)
+  const reglasHistoricas = sinReglasDeDescuentoAsociado(estado.reglasEconomicasHistoricas)
+  const reglasDocumentales = sinReglasDeDescuentoAsociado(estado.reglasEconomicasDocumentales)
+  const transitorias = sinReglasDeDescuentoAsociado(estado.reglasEconomicasTransitorias)
+
+  const documentalSintetica = reglaReferenciaDescuentoAsociado(
+    estado.reglasEconomicasDocumentales?.PRECIO_COSTO,
+  ) || reglaReferenciaDescuentoAsociado(estado.reglasEconomicasHistoricas?.PRECIO_COSTO)
+  const subyacente = componerReglasEconomicasRevision({ reglasProveedor, reglasHistoricas }).PRECIO_COSTO
+  if (documentalSintetica && subyacente !== undefined && !Object.hasOwn(transitorias, 'PRECIO_COSTO')) {
+    transitorias.PRECIO_COSTO = structuredClone(subyacente)
+  }
+
+  const interpretacionPersistida = estado.datosDraft?.interpretacionEconomicaConfirmada
+  const datosSinRelacion = sinPropiedad(estado.datosDraft, 'interpretacionDescuentosConfirmada')
+  const datosDraft = interpretacionPersistida == null ? datosSinRelacion : {
+    ...datosSinRelacion,
+    interpretacionEconomicaConfirmada: {
+      ...interpretacionPersistida,
+      reglas: sinReglasDeDescuentoAsociado(interpretacionPersistida.reglas),
+      ...(interpretacionPersistida.snapshotHistorico == null ? {} : {
+        snapshotHistorico: {
+          ...interpretacionPersistida.snapshotHistorico,
+          reglas: sinReglasDeDescuentoAsociado(interpretacionPersistida.snapshotHistorico.reglas),
+        },
+      }),
+    },
+  }
+
+  return aplicarEvaluacionEconomicaRevision({
+    ...sinPropiedad(estado, 'advertenciasAplicadas'),
+    datosDraft,
+    reglasEconomicasProveedor: reglasProveedor,
+    reglasEconomicasHistoricas: reglasHistoricas,
+    reglasEconomicasDocumentales: reglasDocumentales,
+  }, {
+    reglasEconomicasTransitorias: transitorias,
+    propuestasEconomicas: [],
+  })
+}
+
+// ── Asistencia contextual de IA: disponibilidad, vigencia de insumos y registro transitorio ─────
+
+// Renglones CONCEPTO con importe negativo (candidatos a descuento comercial). Depende sólo del
+// contrato documental: nunca del proveedor.
+export const renglonesNegativosRevision = (datos) => (datos?.lineas ?? []).filter((linea) => {
+  const neto = Number(linea?.extraido?.netoLinea)
+  return linea?.tipoLinea === 'CONCEPTO' && Number.isFinite(neto) && neto < 0
+})
+
+// El análisis se ofrece cuando el documento V2 verificado tiene renglones negativos por asociar.
+export const hayDescuentosParaAnalizar = (estado) => {
+  const datos = estado?.datosDraft
+  return datos?.schemaVersion === 'compras_documento_v2'
+    && datos?.verificacionDocumental?.confirmada === true
+    && renglonesNegativosRevision(datos).length > 0
+}
+
+// Se habilita sólo si SES tiene lo necesario para calcular los costos: proveedor y artículos con
+// Cantidad SES confirmada. No completa ni inventa información faltante.
+export const puedeAnalizarDescuentosConIA = (estado) => {
+  if (!hayDescuentosParaAnalizar(estado)) return false
+  if (!Number.isSafeInteger(Number(estado?.proveedor?.seleccionado?.id))) return false
+  const articulos = estado.datosDraft.lineas.filter((linea) => linea.tipoLinea === 'ARTICULO')
+  return articulos.length > 0
+    && construirContextoOperacionalEconomia(estado).articulos.length === articulos.length
+}
+
+// Clave canónica de los insumos con los que se solicita la sugerencia: todo lo que interviene en la
+// evidencia que recibe la IA, en la verificación y en el cálculo de SES. Si cualquiera cambia (incluida
+// la reapertura de la Verificación Documental) la solicitud en vuelo se ignora y la sugerencia
+// pendiente deja de mostrarse y de poder aplicarse. No incluye la propia sugerencia.
+export const construirClaveInsumosSugerencia = (estado, documentoId) => {
+  const datos = estado?.datosDraft ?? {}
+  return JSON.stringify({
+    documentoId: documentoId ?? null,
+    schemaVersion: datos.schemaVersion ?? null,
+    verificacionDocumental: datos.verificacionDocumental ?? null,
+    tipoDocumento: datos.tipoDocumento ?? null,
+    encabezado: datos.encabezado ?? null,
+    proveedorId: estado?.proveedor?.seleccionado?.id ?? null,
+    articulosSeleccionados: (datos.lineas ?? [])
+      .filter((linea) => linea.tipoLinea === 'ARTICULO')
+      .map((linea) => [linea.numeroLinea, estado?.lineas?.[linea.numeroLinea]?.seleccionado?.articuloId ?? null]),
+    lineas: (datos.lineas ?? []).map((linea) => ({
+      numeroLinea: linea.numeroLinea, tipoLinea: linea.tipoLinea, extraido: linea.extraido,
+    })),
+    columnasDetalle: datos.estructuraColumnasDetalle ?? null,
+    columnasEconomicas: datos.estructuraColumnasEconomicas ?? null,
+    totales: datos.totalesExtraidos ?? null,
+    conceptosPie: datos.conceptosPieObservados ?? null,
+    relacionConfirmada: datos.interpretacionDescuentosConfirmada ?? null,
+    contexto: estado ? construirContextoOperacionalEconomia(estado) : null,
+    packs: estado ? construirPacksCompraOperacionales(estado) : null,
+    detalle: estado ? construirInterpretacionDetalleEconomia(estado) : null,
+    reglas: estado?.reglasEconomicasTransitorias ?? {},
+  })
+}
+
+const decimalSeguroSugerencia = (valor) => {
+  try {
+    return typeof valor === 'string' || typeof valor === 'number' ? decimalDesde(valor) : null
+  } catch {
+    return null
+  }
+}
+
+// ¿Existe exactamente una propuesta SES para el artículo, en estado PROPUESTA y con un Precio de
+// costo PROPUESTO y utilizable? El costo siempre lo calculó el evaluador SES.
+export const propuestaSesUtilizable = (propuestas, articuloNumeroLinea) => {
+  const candidatas = (Array.isArray(propuestas) ? propuestas : [])
+    .filter((propuesta) => propuesta?.numeroLinea === articuloNumeroLinea)
+  if (candidatas.length !== 1) return false
+  const [propuesta] = candidatas
+  const precio = propuesta.resolucionEconomica?.precioCosto
+  if (propuesta.estado !== 'PROPUESTA' || precio?.estado !== 'PROPUESTA') return false
+  const valor = decimalSeguroSugerencia(precio.valorUnitarioSesPropuesto)
+  return typeof precio.valorUnitarioSesPropuesto === 'string' && valor !== null && !valor.isNegative()
+}
+
+const numerosOrdenados = (lista) => [...lista].sort((a, b) => a - b)
+
+// Garantiza que lo que se muestra de una sugerencia aplicable es exactamente lo que se aplicaría:
+// correspondencia exacta entre los grupos visibles (verificación) y la interpretación, netos
+// coincidentes con la evaluación determinística local y una propuesta SES utilizable por artículo.
+export const verificarCoherenciaSugerenciaAplicable = ({ datos, sugerencia }) => {
+  const falla = (motivo) => ({ coherente: false, motivo })
+  if (sugerencia?.estado !== 'APLICABLE' || sugerencia?.aplicable !== true) return falla('NO_APLICABLE')
+  const interpretacion = sugerencia.interpretacionDescuentos
+  if (!interpretacionDescuentosEstructuraValida(interpretacion) || interpretacion.grupos.length === 0) {
+    return falla('INTERPRETACION_INVALIDA')
+  }
+  const evaluacion = evaluarInterpretacionDescuentos(datos, interpretacion)
+  if (evaluacion.invalidos.length > 0 || evaluacion.grupos.length !== interpretacion.grupos.length) {
+    return falla('INTERPRETACION_NO_VERIFICABLE')
+  }
+  const visibles = sugerencia.verificacion?.grupos
+  if (!Array.isArray(visibles) || visibles.length === 0) return falla('SIN_GRUPOS_VISIBLES')
+  if (visibles.length !== interpretacion.grupos.length) return falla('GRUPOS_VISIBLES_DISTINTOS')
+  const articulosVisibles = visibles.map((visible) => visible?.articuloNumeroLinea)
+  if (new Set(articulosVisibles).size !== articulosVisibles.length) return falla('GRUPOS_VISIBLES_DUPLICADOS')
+
+  for (const [indice, grupo] of interpretacion.grupos.entries()) {
+    const visible = visibles.find((actual) => actual?.articuloNumeroLinea === grupo.articuloNumeroLinea)
+    if (!visible) return falla('ARTICULO_NO_COINCIDE')
+    if (visible.valido !== true) return falla('GRUPO_VISIBLE_NO_VALIDADO')
+    const esperados = numerosOrdenados(grupo.renglonesAbsorbidos.map((renglon) => renglon.numeroLinea))
+    const mostrados = Array.isArray(visible.renglonesAbsorbidos)
+      && visible.renglonesAbsorbidos.every(Number.isSafeInteger)
+      ? numerosOrdenados(visible.renglonesAbsorbidos)
+      : null
+    if (mostrados === null || mostrados.length !== esperados.length
+      || mostrados.some((numero, posicion) => numero !== esperados[posicion])) {
+      return falla('DESCUENTOS_NO_COINCIDEN')
+    }
+    const netoLocal = decimalSeguroSugerencia(evaluacion.grupos[indice].netoDerivado)
+    const netoVisible = decimalSeguroSugerencia(visible.netoDerivado)
+    if (netoLocal === null || netoVisible === null || !netoLocal.equals(netoVisible)) {
+      return falla('NETO_NO_COINCIDE')
+    }
+  }
+
+  const propuestas = sugerencia.propuestasEconomicas
+  if (!Array.isArray(propuestas)) return falla('PROPUESTAS_AUSENTES')
+  const numeros = propuestas.map((propuesta) => propuesta?.numeroLinea)
+  if (new Set(numeros).size !== numeros.length) return falla('PROPUESTAS_DUPLICADAS')
+  if (interpretacion.grupos.some((grupo) => !propuestaSesUtilizable(propuestas, grupo.articuloNumeroLinea))) {
+    return falla('PROPUESTA_SES_NO_UTILIZABLE')
+  }
+  return { coherente: true, motivo: null }
+}
+
+// Copia mínima (código, mensaje y renglones) de las advertencias de una sugerencia aplicada.
+const advertenciasTransitorias = (advertencias) => (Array.isArray(advertencias) ? advertencias : [])
+  .filter((item) => typeof item?.codigo === 'string' && typeof item?.mensaje === 'string')
+  .map((item) => ({
+    codigo: item.codigo,
+    mensaje: item.mensaje,
+    renglones: (Array.isArray(item.renglones) ? item.renglones : []).filter(Number.isSafeInteger),
+  }))
+
+// Advertencias a mostrar en la interpretación confirmada: sólo mientras sigan vigentes los insumos
+// con que se aplicó y la interpretación confirmada exista.
+export const advertenciasAplicadasVigentes = (estado, documentoId) => {
+  const guardadas = estado?.advertenciasAplicadas
+  if (guardadas == null || estado?.datosDraft?.interpretacionDescuentosConfirmada == null) return []
+  return guardadas.claveInsumos === construirClaveInsumosSugerencia(estado, documentoId)
+    ? guardadas.advertencias
+    : []
+}
+
+export const sugerenciaContextualVigente = (estado, documentoId) => (
+  estado?.sugerenciaContextual != null
+  && estado.sugerenciaContextual.claveInsumos === construirClaveInsumosSugerencia(estado, documentoId)
+)
+
+// Descarta la sugerencia pendiente si sus insumos cambiaron (no toca nada más).
+export const invalidarSugerenciaContextualObsoleta = (estado, documentoId) => (
+  estado?.sugerenciaContextual == null || sugerenciaContextualVigente(estado, documentoId)
+    ? estado
+    : descartarSugerenciaContextual(estado)
+)
+
+// Registra la sugerencia sólo si los insumos vigentes son los mismos con los que se solicitó y la
+// respuesta es aplicable. El snapshot queda fuera de datosDraft, reglas y propuestas.
+export const registrarSugerenciaContextualVigente = (estado, respuesta, claveInsumos, documentoId) => (
+  respuesta?.estado === 'APLICABLE' && respuesta?.aplicable === true
+    && construirClaveInsumosSugerencia(estado, documentoId) === claveInsumos
+    && verificarCoherenciaSugerenciaAplicable({ datos: estado.datosDraft, sugerencia: respuesta }).coherente
+    ? registrarSugerenciaContextual(estado, { ...respuesta, claveInsumos })
+    : estado
+)
+
+export const MENSAJE_REGLA_DESCUENTO_SIN_INTERPRETACION = 'La regla de Precio de costo referencia '
+  + 'un descuento asociado que no está confirmado. Elegí o confirmá una nueva regla antes de continuar.'
+
+// Una regla que referencia la columna sintética sólo es válida mientras exista una relación vigente.
+export const reglaDescuentoAsociadoSinInterpretacion = (estado) => {
+  const hayRelacion = renglonesAbsorbidosRevision(estado?.datosDraft).size > 0
+  return !hayRelacion && (
+    reglasDeDescuentoAsociado(estado?.reglasEconomicas)
+    || reglasDeDescuentoAsociado(estado?.reglasEconomicasTransitorias)
+    || reglasDeDescuentoAsociado(estado?.reglasEconomicasDocumentales)
+  )
+}
 
 const SIMBOLOS_OPERADOR = { '+': '+', '-': '−', '*': '×', '/': '÷' }
 const ETIQUETAS_DESTINO = {
@@ -2456,6 +2867,12 @@ export class RevisionDocumentoComprasStateError extends Error {
 }
 
 export const construirPayloadConfirmacion = ({ documento, estado, duplicado }) => {
+  if (interpretacionDescuentosConfirmadaNoVigente(estado.datosDraft)) {
+    throw new RevisionDocumentoComprasStateError(MENSAJE_INTERPRETACION_DESCUENTOS_NO_VIGENTE)
+  }
+  if (reglaDescuentoAsociadoSinInterpretacion(estado)) {
+    throw new RevisionDocumentoComprasStateError(MENSAJE_REGLA_DESCUENTO_SIN_INTERPRETACION)
+  }
   const progreso = calcularProgresoRevision(estado, duplicado)
   if (!progreso.completa) {
     throw new RevisionDocumentoComprasStateError('La revisión todavía no está completa')
@@ -2525,8 +2942,10 @@ export const construirPayloadConfirmacion = ({ documento, estado, duplicado }) =
       }),
   }
   if (estado.datosDraft.schemaVersion === 'compras_documento_v2') {
+    const absorbidosPayload = renglonesAbsorbidosRevision(estado.datosDraft)
     payload.conceptosEconomicosConfirmados = estado.datosDraft.lineas
       .filter((linea) => linea.tipoLinea === 'CONCEPTO'
+        && !absorbidosPayload.has(linea.numeroLinea)
         && !conceptoTieneContratoLegacySuficiente(linea))
       .map((linea) => {
         const resolucionEconomica = resolucionEconomicaConceptoEfectiva(estado, linea)
@@ -2791,7 +3210,8 @@ export const conceptosEconomicosPuedenAvanzar = (estado) => (
   estado?.datosDraft?.schemaVersion !== 'compras_documento_v2'
   || (estado?.datosDraft?.lineas ?? [])
     .filter((linea) => linea.tipoLinea === 'CONCEPTO')
-    .every((linea) => conceptoTieneContratoLegacySuficiente(linea)
+    .every((linea) => renglonesAbsorbidosRevision(estado.datosDraft).has(linea.numeroLinea)
+      || conceptoTieneContratoLegacySuficiente(linea)
       || resolucionConceptoConfirmada(resolucionEconomicaConceptoEfectiva(estado, linea)))
 )
 
@@ -2897,8 +3317,10 @@ export const mensajePendientePasoWizard = ({
   }
 
   if (paso === 'BONIFICACION') {
+    const absorbidos = renglonesAbsorbidosRevision(estado?.datosDraft)
     const conceptoPendiente = estado?.datosDraft?.lineas?.find((linea) => (
       linea.tipoLinea === 'CONCEPTO'
+      && !absorbidos.has(linea.numeroLinea)
       && !conceptoTieneContratoLegacySuficiente(linea)
       && !resolucionConceptoConfirmada(resolucionEconomicaConceptoEfectiva(estado, linea))
     ))
