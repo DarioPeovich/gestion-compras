@@ -8,6 +8,8 @@ import {
   evaluarCantidad,
   evaluarEconomiaRevision,
   sugerirInterpretacionEconomica,
+  sugerirInterpretacionIntegral,
+  verificarInterpretacionIntegral,
   eliminar,
   extraer,
   listar,
@@ -38,6 +40,8 @@ router.get('/:id/reglas-economicas-proveedor/:proveedorId', obtenerReglasEconomi
 router.get('/:id/mapeos-exactos-proveedor/:proveedorId', obtenerMapeosExactosProveedor)
 router.post('/:id/evaluar-economia-revision', evaluarEconomiaRevision)
 router.post('/:id/sugerir-interpretacion-economica', sugerirInterpretacionEconomica)
+router.post('/:id/sugerir-interpretacion-integral', sugerirInterpretacionIntegral)
+router.post('/:id/verificar-interpretacion-integral', verificarInterpretacionIntegral)
 router.patch('/:id/verificacion-documental', verificarDocumentacion)
 router.post('/:id/confirmar-revision', confirmarRevision)
 router.get('/:id/lineas/:numeroLinea/candidatos', obtenerCandidatos)

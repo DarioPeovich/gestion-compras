@@ -121,6 +121,15 @@ export default function SESItemsFactura({
                   {items.map((item, idx) => {
                     const esManual = Number(item.hfsql_articulos_id) === -99;
                     const esCombustible = item.es_combustible === true;
+                    // Ingreso en contingencia: los campos que Review no confirmó llegan vacíos y se
+                    // señalan hasta que el operador los complete; los importes no se muestran como cero.
+                    const pendientes = Array.isArray(item._pendientesContingencia) ? item._pendientesContingencia : [];
+                    const pendiente = (campo) => pendientes.includes(campo);
+                    const clsCampo = (campo) => (pendiente(campo)
+                      ? `${gridInputCls()} ring-2 ring-amber-400 bg-amber-50`
+                      : gridInputCls());
+                    const placeholderCampo = (campo) => (pendiente(campo) ? "Completar" : undefined);
+                    const importeVisible = (valor) => (pendientes.length > 0 ? "—" : `$ ${fmt3(valor)}`);
                     const datosSecundarios = [
                       item.cod_barras ? `CB: ${item.cod_barras}` : null,
                       item.cod_proveedor ? `Cod. Prov: ${item.cod_proveedor}` : null,
@@ -160,7 +169,7 @@ export default function SESItemsFactura({
                         >
                           <div>
                             <div className="mb-1 text-xs text-gray-500">Cant.</div>
-                            <NumInput value={item.cantidad} onValueChange={(v) => updateItem(idx, "cantidad", v.floatValue ?? 0)} className={gridInputCls()} />
+                            <NumInput value={item.cantidad} placeholder={placeholderCampo("cantidad")} onValueChange={(v, info) => updateItem(idx, "cantidad", v.floatValue ?? 0, info)} className={clsCampo("cantidad")} />
                           </div>
                           <div>
                             <div className="mb-1 text-xs text-gray-500 text-right">Costo act.</div>
@@ -170,21 +179,22 @@ export default function SESItemsFactura({
                           </div>
                           <div>
                             <div className="mb-1 text-xs text-gray-500 text-right">Costo fact.</div>
-                            <NumInput value={item.precio_costo} onValueChange={(v) => updateItem(idx, "precio_costo", v.floatValue ?? 0)} className={gridInputCls()} />
+                            <NumInput value={item.precio_costo} placeholder={placeholderCampo("precio_costo")} onValueChange={(v, info) => updateItem(idx, "precio_costo", v.floatValue ?? 0, info)} className={clsCampo("precio_costo")} />
                           </div>
                           <div>
                             <div className="mb-1 text-xs text-gray-500">IVA %</div>
                             <select
                               value={String(item.iva_tipo_id || "")}
-                              onChange={(e) => updateItem(idx, "iva_tipo_id", e.target.value)}
-                              className="w-full min-w-0 border border-gray-300 rounded px-1 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500"
+                              onChange={(e) => updateItem(idx, "iva_tipo_id", e.target.value, { source: "event" })}
+                              className={`w-full min-w-0 border border-gray-300 rounded px-1 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 ${pendiente("iva_tipo_id") ? "ring-2 ring-amber-400 bg-amber-50" : ""}`}
                             >
+                              {pendiente("iva_tipo_id") && <option value="">Completar</option>}
                               {tiposIva.map((t) => <option key={t.ivaTiposID} value={String(t.ivaTiposID)}>{t.descripcion}</option>)}
                             </select>
                           </div>
                           <div>
                             <div className="mb-1 text-xs text-gray-500 text-right">IVA</div>
-                            <div className="py-1 text-sm text-right text-gray-700">$ {fmt3(item.importe_iva)}</div>
+                            <div className="py-1 text-sm text-right text-gray-700">{importeVisible(item.importe_iva)}</div>
                           </div>
                           {mostrarICL && (
                             <div>
@@ -192,8 +202,9 @@ export default function SESItemsFactura({
                               <NumInput
                                 value={esCombustible ? item.icl_unit : 0}
                                 disabled={!esCombustible}
-                                onValueChange={(v) => updateItem(idx, "icl_unit", v.floatValue ?? 0)}
-                                className={gridInputCls()}
+                                placeholder={placeholderCampo("icl_unit")}
+                                onValueChange={(v, info) => updateItem(idx, "icl_unit", v.floatValue ?? 0, info)}
+                                className={clsCampo("icl_unit")}
                               />
                             </div>
                           )}
@@ -203,8 +214,9 @@ export default function SESItemsFactura({
                               <NumInput
                                 value={esCombustible ? item.idc_unit : 0}
                                 disabled={!esCombustible}
-                                onValueChange={(v) => updateItem(idx, "idc_unit", v.floatValue ?? 0)}
-                                className={gridInputCls()}
+                                placeholder={placeholderCampo("idc_unit")}
+                                onValueChange={(v, info) => updateItem(idx, "idc_unit", v.floatValue ?? 0, info)}
+                                className={clsCampo("idc_unit")}
                               />
                             </div>
                           )}
@@ -218,10 +230,11 @@ export default function SESItemsFactura({
                               ) : (
                                 <NumInput
                                   value={item.imp_interno_monto}
-                                  onValueChange={(v) =>
-                                    updateItem(idx, "imp_interno_monto", v.floatValue ?? 0)
+                                  placeholder={placeholderCampo("imp_interno_monto")}
+                                  onValueChange={(v, info) =>
+                                    updateItem(idx, "imp_interno_monto", v.floatValue ?? 0, info)
                                   }
-                                  className={gridInputCls()}
+                                  className={clsCampo("imp_interno_monto")}
                                 />
                               )}
                             </div>
@@ -235,7 +248,7 @@ export default function SESItemsFactura({
                           </div>
                           <div>
                             <div className="mb-1 text-xs text-gray-500 text-right">Importe</div>
-                            <div className="py-1 text-sm text-right text-gray-700 font-medium">$ {fmt3(item.importe_linea)}</div>
+                            <div className="py-1 text-sm text-right text-gray-700 font-medium">{importeVisible(item.importe_linea)}</div>
                           </div>
                           <div aria-hidden="true" />
                           <div className="w-6 justify-self-end text-center">

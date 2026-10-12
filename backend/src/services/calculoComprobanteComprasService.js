@@ -16,6 +16,9 @@ const ROL_IMPUESTO = 1
 const ROL_PERCEPCION = 2
 const ROL_RETENCION = 3
 
+// Roles tributarios que este cálculo sabe registrar (los mismos que exige normalizarTributos).
+export const rolTributarioSoportadoPorCalculo = (rolId) => rolId === ROL_IMPUESTO || rolId === ROL_PERCEPCION
+
 export class CalculoComprobanteComprasError extends Error {
   constructor(message) {
     super(message)

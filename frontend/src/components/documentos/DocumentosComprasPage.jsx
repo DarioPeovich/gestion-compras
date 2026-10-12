@@ -311,7 +311,11 @@ export default function DocumentosComprasPage() {
                         Procesando documento...
                       </span>
                     )}
-                    {estadoExtraccion === ESTADO_EXTRACCION.LISTO && (
+                    {/* Una revisión en contingencia nunca se informa como lista para registrar. */}
+                    {estadoExtraccion === ESTADO_EXTRACCION.LISTO && documento.listoParaCompletarEnIngreso === true && (
+                      <span className="text-xs font-medium text-amber-700">Pendiente de completar en ingreso</span>
+                    )}
+                    {estadoExtraccion === ESTADO_EXTRACCION.LISTO && documento.listoParaCompletarEnIngreso !== true && (
                       <span className="text-xs font-medium text-emerald-700">Listo para registrar</span>
                     )}
                     {estadoExtraccion === ESTADO_EXTRACCION.ERROR && (
@@ -321,7 +325,15 @@ export default function DocumentosComprasPage() {
                 </td>
                 <td className="px-4 py-3">
                   <div className="flex justify-end gap-2">
-                    {listoParaRegistrar ? (
+                    {listoParaRegistrar && documento.listoParaCompletarEnIngreso === true ? (
+                      <SESButton
+                        size="sm"
+                        onClick={() => navigate(`/documentos-compras/${documento.id}/ingresar`)}
+                        disabled={cargandoPdf || eliminando}
+                      >
+                        Completar ingreso
+                      </SESButton>
+                    ) : listoParaRegistrar ? (
                       <SESButton
                         size="sm"
                         onClick={() => navigate(`/documentos-compras/${documento.id}/revisar`)}

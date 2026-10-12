@@ -101,7 +101,175 @@ export const totalesComprobantePuedenAvanzar = (datos) => {
     if (resolucion?.tipoResolucion !== 'ESTRUCTURAL') return false
     return concepto.claveConcepto !== 'ESTRUCTURAL:TOTAL_COMPROBANTE'
       || resolucion.conceptoEstructural === 'TOTAL_COMPROBANTE'
+  }) && pieObservadoPuedeAvanzar(datos)
+}
+
+// ── Conceptos impresos del pie (conceptosPieObservados) ─────────────────────────────────────
+// Cada aparición con importe material debe quedar vinculada a un concepto resuelto del pie de
+// Review o declararse información adicional. El vínculo es la decisión: la semántica OCR sólo
+// alimenta una propuesta, y sólo cuando es inequívoca. Mismo contrato que valida el backend
+// (backend/src/utils/decisionesInterpretacionRevision.js).
+export const VINCULO_PIE_INFORMACION_ADICIONAL = 'INFORMACION_ADICIONAL'
+
+const conceptoPieObservadoMaterial = (concepto) => (
+  typeof concepto?.valorDecimal === 'string' && /[1-9]/.test(concepto.valorDecimal)
+)
+const etiquetaPieObservada = (concepto) => (
+  typeof concepto?.etiquetaObservada === 'string' && concepto.etiquetaObservada.trim() !== ''
+    ? concepto.etiquetaObservada.trim()
+    : null
+)
+const etiquetaComparablePie = (valor) => (typeof valor === 'string' && valor.trim() !== ''
+  ? valor.trim().toUpperCase() : null)
+const idTributarioPositivo = (valor) => Number.isSafeInteger(valor) && valor > 0
+
+const clasificacionVinculoPie = (vinculo, conceptosPorClave) => {
+  if (vinculo === VINCULO_PIE_INFORMACION_ADICIONAL) {
+    return { clasificacion: 'INFORMACION_ADICIONAL', conceptoEstructural: null, claveConcepto: null }
+  }
+  const resolucion = conceptosPorClave.get(vinculo)?.resolucion
+  if (resolucion?.tipoResolucion === 'ESTRUCTURAL') {
+    return {
+      clasificacion: 'ESTRUCTURAL',
+      conceptoEstructural: resolucion.conceptoEstructural,
+      claveConcepto: vinculo,
+    }
+  }
+  if (resolucion?.tipoResolucion === 'TRIBUTO_SES'
+    && idTributarioPositivo(resolucion.tributoSesId)
+    && idTributarioPositivo(resolucion.tributosRolesID)) {
+    return { clasificacion: 'TRIBUTO', conceptoEstructural: null, claveConcepto: vinculo }
+  }
+  if (resolucion?.tipoResolucion === 'INFORMACION_ADICIONAL') {
+    return { clasificacion: 'INFORMACION_ADICIONAL', conceptoEstructural: null, claveConcepto: vinculo }
+  }
+  return null
+}
+
+// Propuesta inequívoca de vínculo: una única aparición material con la semántica estructural X y
+// un concepto ESTRUCTURAL:X; o, sin semántica, una única aparición y un único tributo de Review con
+// la misma etiqueta (el mismo criterio que sincroniza correcciones del pie). Dos apariciones con
+// la misma semántica o etiqueta no proponen nada: el operador decide cuál es cuál.
+const proponerVinculoPieObservado = ({ observado, materiales, conceptos, conceptosPorClave }) => {
+  if (typeof observado.semantica === 'string') {
+    const clave = `ESTRUCTURAL:${observado.semantica}`
+    const mismaSemantica = materiales.filter((actual) => actual.semantica === observado.semantica)
+    return mismaSemantica.length === 1 && conceptosPorClave.has(clave) ? clave : null
+  }
+  const etiqueta = etiquetaComparablePie(observado.etiquetaObservada)
+  if (etiqueta == null) return null
+  const mismaEtiqueta = materiales.filter((actual) => actual.semantica == null
+    && etiquetaComparablePie(actual.etiquetaObservada) === etiqueta)
+  const tributos = conceptos.filter((concepto) => !concepto.claveConcepto.startsWith('ESTRUCTURAL:')
+    && etiquetaComparablePie(concepto.codigoObservado ?? concepto.descripcionObservada) === etiqueta)
+  return mismaEtiqueta.length === 1 && tributos.length === 1 ? tributos[0].claveConcepto : null
+}
+
+export const preguntasPieObservado = (datos) => {
+  const observados = Array.isArray(datos?.conceptosPieObservados) ? datos.conceptosPieObservados : []
+  const materiales = observados.filter(conceptoPieObservadoMaterial)
+  if (materiales.length === 0) return []
+  const conceptos = construirConceptosPieFactura(datos)
+  const conceptosPorClave = new Map(conceptos.map((concepto) => [concepto.claveConcepto, concepto]))
+  const repeticiones = new Map()
+  for (const observado of observados) {
+    repeticiones.set(observado?.orden, (repeticiones.get(observado?.orden) ?? 0) + 1)
+  }
+  const decisiones = new Map(
+    (datos?.interpretacionPieObservadoConfirmada?.conceptos ?? []).map((decision) => [decision.orden, decision]),
+  )
+  return [...materiales].sort((a, b) => a.orden - b.orden).map((observado) => {
+    const etiquetaObservada = etiquetaPieObservada(observado)
+    const identificable = Number.isSafeInteger(observado.orden) && observado.orden > 0
+      && repeticiones.get(observado.orden) === 1
+    // Una decisión previa sólo sigue vigente si se tomó sobre la misma etiqueta y su concepto existe.
+    const previa = decisiones.get(observado.orden)
+    const vinculoPrevio = previa?.claveConcepto ?? (previa?.clasificacion === 'INFORMACION_ADICIONAL'
+      ? VINCULO_PIE_INFORMACION_ADICIONAL : null)
+    const decision = identificable && previa && previa.etiquetaObservada === etiquetaObservada
+      && (vinculoPrevio === VINCULO_PIE_INFORMACION_ADICIONAL || conceptosPorClave.has(vinculoPrevio))
+      ? vinculoPrevio
+      : null
+    const propuesta = identificable
+      ? proponerVinculoPieObservado({ observado, materiales, conceptos, conceptosPorClave })
+      : null
+    const vinculo = decision ?? propuesta
+    const clasificacion = vinculo == null ? null : clasificacionVinculoPie(vinculo, conceptosPorClave)
+    return {
+      orden: observado.orden,
+      etiquetaObservada,
+      valorObservado: observado.valorObservado ?? null,
+      valorDecimal: observado.valorDecimal,
+      semanticaOcr: observado.semantica ?? null,
+      propuesta,
+      decidida: decision != null,
+      vinculo,
+      clasificacion,
+      resuelta: identificable && etiquetaObservada != null && clasificacion != null,
+    }
   })
+}
+
+export const pieObservadoPuedeAvanzar = (datos) => preguntasPieObservado(datos)
+  .every((pregunta) => pregunta.resuelta)
+
+// Registra la decisión del operador sobre una aparición impresa (vínculo = claveConcepto de Review,
+// VINCULO_PIE_INFORMACION_ADICIONAL o null para volver a la propuesta). La clasificación definitiva
+// se deriva de la resolución vinculada al confirmar.
+export const decidirConceptoPieObservado = (estado, orden, vinculo) => {
+  const datos = estado.datosDraft
+  const observado = (datos.conceptosPieObservados ?? []).find((actual) => actual.orden === orden)
+  const conceptosPorClave = new Map(
+    construirConceptosPieFactura(datos).map((concepto) => [concepto.claveConcepto, concepto]),
+  )
+  const restantes = (datos.interpretacionPieObservadoConfirmada?.conceptos ?? [])
+    .filter((decision) => decision.orden !== orden)
+  const etiquetaObservada = etiquetaPieObservada(observado)
+  const conceptos = vinculo == null || observado == null || etiquetaObservada == null ? restantes : [
+    ...restantes,
+    {
+      orden,
+      etiquetaObservada,
+      ...(clasificacionVinculoPie(vinculo, conceptosPorClave) ?? {
+        clasificacion: null,
+        conceptoEstructural: null,
+        claveConcepto: vinculo === VINCULO_PIE_INFORMACION_ADICIONAL ? null : vinculo,
+      }),
+    },
+  ]
+  return {
+    ...estado,
+    datosDraft: {
+      ...datos,
+      interpretacionPieObservadoConfirmada: {
+        version: 1,
+        conceptos: conceptos.sort((a, b) => a.orden - b.orden),
+      },
+    },
+  }
+}
+
+// Contrato confirmado del pie observado: una entrada por aparición material, construida en una
+// sola operación desde el estado efectivo (decisiones vigentes y propuestas aceptadas).
+export const materializarPieObservadoConfirmado = (datos) => {
+  const preguntas = preguntasPieObservado(datos)
+  if (preguntas.length === 0) return null
+  const pendiente = preguntas.find((pregunta) => !pregunta.resuelta)
+  if (pendiente) {
+    throw new RevisionDocumentoComprasStateError(
+      `Indicá qué representa “${pendiente.etiquetaObservada ?? `concepto ${pendiente.orden}`}” en el pie del comprobante.`,
+    )
+  }
+  return {
+    version: 1,
+    conceptos: preguntas.map((pregunta) => ({
+      orden: pregunta.orden,
+      etiquetaObservada: pregunta.etiquetaObservada,
+      clasificacion: pregunta.clasificacion.clasificacion,
+      conceptoEstructural: pregunta.clasificacion.conceptoEstructural,
+      claveConcepto: pregunta.clasificacion.claveConcepto,
+    })),
+  }
 }
 
 export const actualizarProveedorExtraido = (datos, campo, valor) => ({
@@ -297,13 +465,13 @@ export const obtenerPackCompraEfectivo = (linea) => {
   return packCompraMaestroValido(linea) ? linea.maestroArticuloProveedor.packCompra : null
 }
 
-const decimalPositivoCanonico6 = (valor, fallback = null) => {
+export const decimalPositivoCanonico6 = (valor, fallback = null) => {
   if (!cantidadSesValida(String(valor ?? ''))) return fallback
   const [entera, fraccion = ''] = String(valor).trim().split('.')
   return `${entera.replace(/^0+/, '') || '0'}.${fraccion.padEnd(6, '0')}`
 }
 
-const packVentaCanonico = (estadoLinea) => {
+export const packVentaCanonico = (estadoLinea) => {
   const valor = estadoLinea?.maestroArticuloProveedor?.packCantidad
   const texto = String(valor ?? '0').trim()
   if (!/^\d+(?:\.\d{1,6})?$/.test(texto)) return null
@@ -551,7 +719,7 @@ const decimalComparable = (valor) => {
   return `${entera.replace(/^0+/, '') || '0'}.${fraccion.replace(/0+$/, '')}`
 }
 
-const actualizacionProveedorParaPayload = (decision) => {
+export const actualizacionProveedorParaPayload = (decision) => {
   const base = { actualizarCodigoProveedor: decision.actualizarCodigoProveedor === true }
   if (decision.usarPackCompra !== true || !cantidadSesValida(decision.packCompra)) return base
   const [entera, fraccion = ''] = decision.packCompra.trim().split('.')
@@ -610,7 +778,7 @@ export const editarCantidadSes = (estadoLinea, cantidadSesConfirmada) => ({
   errorCantidad: '',
 })
 
-const resolucionCantidadConfirmable = (resolucion) => {
+export const resolucionCantidadConfirmable = (resolucion) => {
   if (resolucion?.estado === 'PROPUESTA' && cantidadSesValida(resolucion.cantidadSesPropuesta)) {
     return {
       ...resolucion,
@@ -1006,6 +1174,37 @@ export const columnasDetallePuedenAvanzar = (datos, decisiones = {}) => (
     (pregunta) => !pregunta.requiereDecision || pregunta.resuelta,
   )
 )
+
+// Columnas que pueden identificarse fuera de su posición: orden válido y encabezado observado.
+// Una columna anónima nunca se materializa como decisión confirmada.
+export const columnasDetalleIdentificables = (datos) => (
+  Array.isArray(datos?.estructuraColumnasDetalle) ? datos.estructuraColumnasDetalle : []
+).filter((columna) => Number.isSafeInteger(columna?.ordenColumna) && columna.ordenColumna > 0
+  && typeof columna.encabezadoObservado === 'string' && columna.encabezadoObservado.trim() !== '')
+
+// Snapshot completo de lo que el operador aceptó en el Paso 2: TODAS las columnas identificables
+// con su semántica efectiva (propuesta aceptada sin cambios, corrección o NO_APLICA), no sólo las
+// modificadas. Parte del mismo estado efectivo que valida el gate del paso (decisiones del
+// operador y decisiones tributarias reconstruidas desde las reglas vigentes) y no muta el estado.
+export const materializarColumnasDetalleConfirmadas = (estado) => {
+  const datos = estado.datosDraft
+  if (!Array.isArray(datos?.estructuraColumnasDetalle)) return null
+  const identificables = new Set(columnasDetalleIdentificables(datos).map((columna) => columna.ordenColumna))
+  const decisiones = reconstruirDecisionesTributariasPaso2({
+    datos, reglasEconomicas: estado.reglasEconomicas ?? {},
+  })
+  const columnas = preguntasColumnasDetalle(datos, decisiones)
+    .filter((pregunta) => identificables.has(pregunta.ordenColumna))
+    .map((pregunta) => {
+      if ((pregunta.requiereDecision && !pregunta.resuelta) || !columnaDetalleResuelta(pregunta.semantica)) {
+        throw new RevisionDocumentoComprasStateError(
+          `Confirmá la interpretación de la columna “${pregunta.encabezado}”.`,
+        )
+      }
+      return { ordenColumna: pregunta.ordenColumna, semantica: pregunta.semantica }
+    })
+  return { version: 1, columnas }
+}
 
 const reglaTributariaParaColumna = (reglas, encabezado) => Object.entries(reglas ?? {})
   .find(([destino, regla]) => DESTINOS_TRIBUTARIOS.includes(destino)
@@ -2866,6 +3065,21 @@ export class RevisionDocumentoComprasStateError extends Error {
   }
 }
 
+// Documento V2 a confirmar con las decisiones de interpretación materializadas en una sola
+// operación: snapshot completo de columnas y contrato del pie observado. Copia: el borrador no
+// cambia. Una decisión pendiente lanza; nunca se completa desde la semántica OCR.
+const datosConDecisionesConfirmadas = (estado) => {
+  if (estado.datosDraft.schemaVersion !== 'compras_documento_v2') return estado.datosDraft
+  const datos = { ...estado.datosDraft }
+  const columnas = materializarColumnasDetalleConfirmadas(estado)
+  if (columnas == null) delete datos.interpretacionColumnasDetalleConfirmada
+  else datos.interpretacionColumnasDetalleConfirmada = columnas
+  const pieObservado = materializarPieObservadoConfirmado(datos)
+  if (pieObservado == null) delete datos.interpretacionPieObservadoConfirmada
+  else datos.interpretacionPieObservadoConfirmada = pieObservado
+  return datos
+}
+
 export const construirPayloadConfirmacion = ({ documento, estado, duplicado }) => {
   if (interpretacionDescuentosConfirmadaNoVigente(estado.datosDraft)) {
     throw new RevisionDocumentoComprasStateError(MENSAJE_INTERPRETACION_DESCUENTOS_NO_VIGENTE)
@@ -2892,7 +3106,7 @@ export const construirPayloadConfirmacion = ({ documento, estado, duplicado }) =
   ).length > 0
   const payload = {
     updatedAt: documento.updatedAt,
-    datos: estado.datosDraft,
+    datos: datosConDecisionesConfirmadas(estado),
     tipoConfirmado: {
       tipoId: tipo.id,
       codigoSes: tipo.descripAbrev,
@@ -3361,8 +3575,11 @@ export const mensajePendientePasoWizard = ({
       }
       return resolucion?.tipoResolucion !== 'ESTRUCTURAL'
     })
-    return pendiente
-      ? `Resolvé el concepto “${pendiente.etiqueta}” para continuar.`
+    if (pendiente) return `Resolvé el concepto “${pendiente.etiqueta}” para continuar.`
+    const aparicionPendiente = preguntasPieObservado(estado?.datosDraft)
+      .find((pregunta) => !pregunta.resuelta)
+    return aparicionPendiente
+      ? `Indicá qué representa “${aparicionPendiente.etiquetaObservada ?? `concepto ${aparicionPendiente.orden}`}” en el pie del comprobante.`
       : 'Confirmá un único Total Final documental para continuar.'
   }
 

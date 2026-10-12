@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 
 import {
+  crearRegistrarComprobante,
   getTiposComprobante,
   reconciliarPendientes,
   registrarComprobante,
@@ -502,6 +503,12 @@ test('backend conserva el pie fiscal y recalcula independientemente el detalle',
   assert.equal(iva.importe_iva, '4.200000')
 })
 
+// 4.4-C: el impuesto interno calculado se registra con el destino tributario configurado por la empresa.
+const registrarConDestinosEmpresaA = crearRegistrarComprobante({
+  cargarCatalogoTributario: async () => ({ tributos: new Set([4, 6, 8, 9]), roles: new Set([1, 2]) }),
+  leerDestinosTributarios: async () => new Map([['IMP_INTERNO', { tributoSesId: 4, tributosRolesID: 1 }]]),
+})
+
 test('WINEROD persiste pie fiscal, detalle operativo y cuenta corriente documental', async () => {
   const db = crearDb({ nombre: 'BD_A' })
   const body = bodyIntegrado({
@@ -526,7 +533,7 @@ test('WINEROD persiste pie fiscal, detalle operativo y cuenta corriente document
     }],
   })
   delete body.percepciones
-  const resultado = await ejecutarController(registrarComprobante, {
+  const resultado = await ejecutarController(registrarConDestinosEmpresaA, {
     db,
     body,
   })
@@ -549,7 +556,7 @@ test('WINEROD persiste pie fiscal, detalle operativo y cuenta corriente document
 
 test('factura simplificada sin artículos persiste exclusivamente el pie fiscal confirmado', async () => {
   const db = crearDb({ nombre: 'BD_A' })
-  const resultado = await ejecutarController(registrarComprobante, {
+  const resultado = await ejecutarController(registrarConDestinosEmpresaA, {
     db,
     body: bodyIntegrado({
       actualizar_stock: false,

@@ -41,13 +41,17 @@ const validarItem = (item, tiposIva, indice) => {
   if (!numeroFinito(item.hfsql_articulos_id)) {
     errorPrecarga('ITEM_INVALIDO', `El item ${indice + 1} no contiene una identidad SES válida`)
   }
-  if (!texto(item.descripcion).trim() || !numeroFinito(item.cantidad) || Number(item.cantidad) <= 0) {
+  // Un ingreso en contingencia puede traer campos pendientes en null: sólo esos y sólo en null.
+  const pendientes = new Set(Array.isArray(item._pendientesContingencia) ? item._pendientesContingencia : [])
+  const pendienteNulo = (campo) => pendientes.has(campo) && item[campo] === null
+  if (!texto(item.descripcion).trim()
+    || (!pendienteNulo('cantidad') && (!numeroFinito(item.cantidad) || Number(item.cantidad) <= 0))) {
     errorPrecarga('ITEM_INVALIDO', `El item ${indice + 1} contiene datos incompletos`)
   }
-  if (!numeroFinito(item.precio_costo) || !numeroFinito(item.precio_costo_original)) {
+  if ((!pendienteNulo('precio_costo') && !numeroFinito(item.precio_costo)) || !numeroFinito(item.precio_costo_original)) {
     errorPrecarga('ITEM_INVALIDO', `El item ${indice + 1} contiene precios inválidos`)
   }
-  if (!tiposIva.some((tipo) => String(tipo.ivaTiposID) === texto(item.iva_tipo_id))) {
+  if (!pendientes.has('iva_tipo_id') && !tiposIva.some((tipo) => String(tipo.ivaTiposID) === texto(item.iva_tipo_id))) {
     errorPrecarga('IVA_INVALIDO', `El IVA del item ${indice + 1} no existe en el catálogo SES`)
   }
   if (typeof item.actualizar_costo !== 'boolean') {

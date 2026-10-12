@@ -1,6 +1,6 @@
 # 06 - Operación, despliegue y pruebas
 
-**Alcance de esta versión:** este documento estaba vacío. Por ahora sólo documenta la operación de la **IA contextual para descuentos comerciales** de Review V2 (implementada y probada E2E el 09/10/2026). El resto de la operación, el despliegue y las pruebas del sistema no están documentados aquí.
+**Alcance de esta versión:** documenta las dos capacidades de IA de Review V2 y la configuración empresarial necesaria para registrar tributos especiales. El resto de la operación del sistema continúa fuera de este archivo.
 
 ## 1. IA contextual para descuentos comerciales
 
@@ -88,3 +88,21 @@ Empresa SES TEST E2E, comprobante GlobalTerra `0026-00114437`, backend y fronten
 - Concurrencia real cubierta por tests, no por E2E.
 - El E2E llegó a confirmación y reapertura, no al registro del comprobante.
 - Tres fallos de PostgreSQL multiempresa preexistentes y ajenos.
+
+## 2. Interpretación integral de Facturas
+
+La interpretación integral se habilita con `SES_IA_INTEGRAL_EMPRESAS_HABILITADAS`, con la misma semántica cerrada de UUID que la capacidad contextual. Comparte `OPENAI_API_KEY`, la guarda por proceso y `SES_IA_CONTEXTUAL_MAX_SIMULTANEAS`, pero no la configuración de inferencia.
+
+Configuración fija: `gpt-6-astra`, razonamiento `xhigh`, `max_output_tokens` 60000, timeout SDK 900000 ms, transporte 960000 ms, `store: false` y `maxRetries: 0`. Todo proxy delante de Node debe tolerar más de 960 segundos. La reverificación de un borrador corregido no llama a OpenAI.
+
+La respuesta se trata como propuesta. SES proyecta roles, columnas, descuentos, cantidad, reglas y pie sobre una copia, resuelve los IDs de la empresa y recalcula. Una respuesta parcial no modifica Review y la respuesta cruda no se persiste.
+
+Evidencia E2E del 11/10/2026: una única inferencia real sobre una Factura con ICL/IDC produjo bloqueos deterministas; las correcciones generales se validaron reutilizando la respuesta guardada, sin nuevas llamadas. El flujo llegó a aplicación, confirmación y precarga de `NuevoComprobante`; no se registró un comprobante real.
+
+## 3. Destinos tributarios por empresa
+
+Antes de registrar importes no cero de ICL, IDC o impuesto interno, cada base empresarial debe tener una fila vigente por destino en `compras_tributos_destino_empresa`. La identidad y el rol deben existir en `/apicompras/tributos` y `/apicompras/tributos-roles`. No se infiere semántica por ID, nombre ni código impreso.
+
+Despliegue por base empresarial: ejecutar `prisma migrate deploy`, regenerar el cliente Prisma, configurar los tres destinos con los IDs propios y comprobar que `GET /api/tributos` los informe como `CONFIGURADO`.
+
+En desarrollo, `compras_dev` y `compras_e2e` quedaron en 12/12 migraciones el 11/10/2026 y se configuraron con ICL `8/1`, IDC `9/1` e impuesto interno `4/1`, verificados contra sus catálogos. No se tocó producción.

@@ -12,7 +12,9 @@ import {
 } from '../utils/descuentosComercialesAbsorbidos.js'
 import {
   conceptoRequiereResolucionEconomicaV2,
+  componerReglasEconomicas,
   leerReglasEconomicasActivas,
+  leerReglasEconomicasDocumentales,
   prepararRevisionEconomica,
   prepararResolucionesEconomicas,
   validarReglasEconomicasTransitorias,
@@ -31,10 +33,34 @@ import {
   IAContextualPublicaError,
   diagnosticoSeguroProveedor,
   empresaHabilitadaParaIAContextual,
+  empresaHabilitadaParaIAIntegral,
   guardaIAContextualProceso,
   registradorIAConsola,
 } from './iaContextualOperacion.js'
-import { documentoComprasListoParaRegistrar } from './listoParaRegistrarDocumentoComprasService.js'
+import {
+  documentoComprasListoParaCompletarEnIngreso,
+  documentoComprasListoParaRegistrar,
+} from './listoParaRegistrarDocumentoComprasService.js'
+import { construirEvidenciaIntegral, crearServicioInterpretacionIntegral } from './interpretacionIntegralFacturaService.js'
+import {
+  ESTADOS_INTERPRETACION_INTEGRAL,
+  ReverificacionIntegralError,
+  aplicarCorreccionesPieIntegral,
+  construirBorradorIntegral,
+  construirHuellaInsumosIntegral,
+  decisionesPortablesIntegral,
+  documentoBaseInterpretacionIntegral,
+  evaluarProyeccionIntegral,
+  leerTributosLocalesIntegral,
+  proyeccionRequiereCatalogoIva,
+  proyectarRespuestaIntegral,
+  respuestaDesdeDecisionesIntegrales,
+  respuestaIntegralNoAplicable,
+  validarPayloadInterpretacionIntegral,
+  validarPayloadReverificacionIntegral,
+} from './verificacionInterpretacionIntegralService.js'
+import { cargarCatalogoTributarioEmpresa } from './catalogoTributarioEmpresaService.js'
+import { rolTributarioSoportadoPorCalculo } from './calculoComprobanteComprasService.js'
 
 const UUID_VALIDO = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const MAXIMO_CANDIDATOS = 5
@@ -667,13 +693,92 @@ const consultarIAConGuarda = async ({
   }
 }
 
+// ── Interpretación integral: pasos compartidos por la sugerencia (con IA) y la reverificación (sin IA) ──
+
+// Documento V2 pendiente, con Verificación Documental confirmada y proveedor activo; devuelve el
+// documento base que ve la IA y que SES proyecta.
+const prepararDocumentoIntegral = async ({ db, id, entrada, solicitudInvalida }) => {
+  const documento = await cargarDocumentoRevisable(db, id)
+  if (documento.datos_json.schemaVersion !== 'compras_documento_v2') {
+    throw new RevisionDocumentoComprasError(
+      'La interpretación integral sólo está disponible para documentos OCR v2', 409,
+    )
+  }
+  if (documento.datos_json.verificacionDocumental?.confirmada !== true) {
+    throw new RevisionDocumentoComprasError(
+      'La Verificación Documental debe estar confirmada antes de interpretar el documento', 409,
+    )
+  }
+  const proveedorActivo = await db.compras_proveedores.findFirst({
+    where: { id: entrada.proveedorId, activo: true },
+    select: { id: true },
+  })
+  if (!proveedorActivo) throw new RevisionDocumentoComprasError('Proveedor no encontrado o inactivo', 404)
+  let datos
+  try {
+    datos = documentoBaseInterpretacionIntegral(documento.datos_json, entrada.articulos)
+  } catch {
+    throw solicitudInvalida()
+  }
+  return { documento, datos }
+}
+
+const NO_APLICABLE_SIN_COLUMNAS = Object.freeze([{
+  codigo: 'DOCUMENTO_SIN_COLUMNAS_DETALLE',
+  mensaje: 'El documento no conserva las celdas del detalle necesarias para interpretarlo',
+  renglones: [],
+}])
+
+const cargarMaestrosIntegral = async (db, articulos) => {
+  const ids = [...new Set([...articulos.values()].map((articulo) => articulo.articuloId))]
+  const maestros = ids.length === 0 ? [] : await db.compras_articulos_cache.findMany({
+    where: { hfsql_articulos_id: { in: ids } },
+    select: {
+      hfsql_articulos_id: true,
+      imp_interno_monto: true,
+      imp_transf_comb: true,
+      imp_dioxido_carbono: true,
+      alicuota_iva: true,
+      extra: true,
+    },
+  })
+  return new Map(maestros.map((articulo) => [articulo.hfsql_articulos_id, articulo]))
+}
+
+// Evaluadores SES, conciliación y estado de un paso ya proyectado. Una propuesta PARCIAL
+// representable vuelve con su borrador corregible; APLICABLE y NO_APLICABLE no lo llevan.
+const evaluarPasoIntegral = async ({
+  db, paso, documento, proveedorId, maestrosPorId, metadatos, cargarTiposIva, windevApiUrl, borrador,
+}) => {
+  const tiposIva = proyeccionRequiereCatalogoIva(paso.proyeccion)
+    ? await cargarTiposIva({ windevApiUrl })
+    : []
+  // Reglas que la confirmación compondrá debajo de las propuestas (proveedor y capas documentales
+  // persistidas): si alguna gobierna un destino que la IA no contempló, la propuesta no es integral.
+  const reglasVigentes = componerReglasEconomicas(
+    await leerReglasEconomicasActivas({ db, proveedorId }),
+    leerReglasEconomicasDocumentales(documento.datos_json, proveedorId),
+  )
+  const resultado = evaluarProyeccionIntegral({
+    proyeccion: paso.proyeccion, maestrosPorId, tiposIva, metadatos, reglasVigentes,
+  })
+  if (resultado.estado !== ESTADOS_INTERPRETACION_INTEGRAL.PARCIAL || resultado.propuesta === null) return resultado
+  return {
+    ...resultado,
+    borrador: construirBorradorIntegral({ ...borrador, corregibles: paso.proyeccion.corregibles }),
+  }
+}
+
 export const crearRevisionDocumentoComprasService = ({
   preseleccionar = preseleccionarArticulos,
   cargarTiposIva = obtenerTiposIva,
   interpretacionContextual = crearServicioInterpretacionContextual(),
+  interpretacionIntegral = crearServicioInterpretacionIntegral(),
   empresaHabilitadaIA = empresaHabilitadaParaIAContextual,
+  empresaHabilitadaIAIntegral = empresaHabilitadaParaIAIntegral,
   guardaIA = guardaIAContextualProceso,
   registrarIA = registradorIAConsola,
+  cargarCatalogoTributario = cargarCatalogoTributarioEmpresa,
 } = {}) => ({
   obtenerRevision: async ({ db, id, windevApiUrl, empresaId = null }) => {
     const documento = await cargarDocumentoRevisable(db, id)
@@ -710,6 +815,12 @@ export const crearRevisionDocumentoComprasService = ({
           jsonSchemaVersion: documento.json_schema_version,
           datos: documento.datos_json,
         }),
+        // Predicado separado: el documento se cerró en CONTINGENCIA y se completa en el ingreso.
+        listoParaCompletarEnIngreso: documentoComprasListoParaCompletarEnIngreso({
+          jsonSchemaVersion: documento.json_schema_version,
+          datos: documento.datos_json,
+        }),
+        resultadoRevision: documento.datos_json?.resultadoRevision ?? null,
       },
       datos: documento.datos_json,
       sugerencias,
@@ -721,7 +832,11 @@ export const crearRevisionDocumentoComprasService = ({
       conciliacionEconomica: preparacionEconomica.conciliacionEconomica,
       // Capacidad operativa: sólo habilita ofrecer un análisis NUEVO; la interpretación ya
       // confirmada sigue visible y descartable aunque esté deshabilitada.
-      capacidades: { interpretacionContextualIA: empresaHabilitadaIA(empresaId) === true },
+      // Capacidades separadas: la interpretación integral tiene su propia habilitación por empresa.
+      capacidades: {
+        interpretacionContextualIA: empresaHabilitadaIA(empresaId) === true,
+        interpretacionIntegralIA: empresaHabilitadaIAIntegral(empresaId) === true,
+      },
     }
   },
 
@@ -879,6 +994,159 @@ export const crearRevisionDocumentoComprasService = ({
       reglaPrecioCosto: verificacion.reglaPrecioCosto,
       propuestasEconomicas: propuestas,
     }
+  },
+
+  // Interpretación INTEGRAL con IA (sólo lectura): la IA propone columnas, cantidad, renglones,
+  // reglas y pie con enums y referencias; SES proyecta la propuesta sobre una copia del documento,
+  // calcula con sus evaluadores y concilia. Devuelve una propuesta transitoria (APLICABLE_INTEGRAL,
+  // PARCIAL o NO_APLICABLE) sin persistir ni confirmar nada. Los datos locales (maestro de cada
+  // artículo asociado, mapping tributario de la empresa) nunca se envían a la IA. La inferencia usa
+  // la configuración integral (900 s de SDK, transporte de 960 s): un proxy delante de Node debe
+  // tolerar al menos ese tiempo.
+  sugerirInterpretacionIntegral: async ({
+    db, id, payload, windevApiUrl, empresaId = null, usuarioId = null,
+  }) => {
+    // Verificación autoritativa ANTES de cualquier otra tarea y de toda llamada al proveedor de IA.
+    if (empresaHabilitadaIAIntegral(empresaId) !== true) throw new IAContextualPublicaError('IA_NO_HABILITADA')
+    const solicitudInvalida = () => new RevisionDocumentoComprasError(
+      'La solicitud de interpretación integral no es válida', 400,
+    )
+    let entrada
+    try {
+      entrada = validarPayloadInterpretacionIntegral(payload)
+    } catch {
+      throw solicitudInvalida()
+    }
+    const { documento, datos } = await prepararDocumentoIntegral({ db, id, entrada, solicitudInvalida })
+    if (!documentoTieneEvidenciaDeColumnas(datos)) return respuestaIntegralNoAplicable(NO_APLICABLE_SIN_COLUMNAS)
+    const maestrosPorId = await cargarMaestrosIntegral(db, entrada.articulos)
+
+    const { respuesta, metadatos } = await consultarIAConGuarda({
+      interpretacionContextual: interpretacionIntegral, guardaIA, registrarIA, datos, empresaId, usuarioId, documentoId: id,
+    })
+    // El mapping tributario sólo se consulta para lo que la IA clasificó como TRIBUTO.
+    const paso = await proyectarRespuestaIntegral({
+      datos,
+      respuesta,
+      articulos: entrada.articulos,
+      leerTributosLocales: (tributosLogicos) => leerTributosLocalesIntegral({
+        db, proveedorId: entrada.proveedorId, tributosLogicos,
+      }),
+    })
+    if (paso.noAplicable) return respuestaIntegralNoAplicable(paso.noAplicable, metadatos)
+    return evaluarPasoIntegral({
+      db, paso, documento, proveedorId: entrada.proveedorId, maestrosPorId, metadatos, cargarTiposIva, windevApiUrl,
+      borrador: {
+        documentoId: documento.id,
+        huellaInsumos: construirHuellaInsumosIntegral({
+          documentoId: documento.id, actualizadoEn: documento.updated_at, evidencia: construirEvidenciaIntegral(datos),
+          proveedorId: entrada.proveedorId, articulos: entrada.articulos,
+        }),
+        decisiones: decisionesPortablesIntegral(respuesta),
+        respuesta,
+      },
+    })
+  },
+
+  // Reverificación de un borrador integral corregido por el operador. Determinística y de sólo
+  // lectura: no consulta a la IA, no usa la guarda de inferencias y no escribe. Repite la misma
+  // verificación con las decisiones de la IA más las correcciones del operador (sólo sobre lo que
+  // SES había bloqueado) y las selecciones de tributo/rol validadas contra el catálogo actual de la
+  // empresa. Ningún cálculo anterior se reutiliza.
+  verificarInterpretacionIntegral: async ({ db, id, payload, windevApiUrl, empresaId = null }) => {
+    if (empresaHabilitadaIAIntegral(empresaId) !== true) throw new IAContextualPublicaError('IA_NO_HABILITADA')
+    const entrada = validarPayloadReverificacionIntegral(payload)
+    const { documento, datos } = await prepararDocumentoIntegral({
+      db, id, entrada, solicitudInvalida: () => new ReverificacionIntegralError('La solicitud de reverificación no es válida'),
+    })
+    const huellaInsumos = construirHuellaInsumosIntegral({
+      documentoId: documento.id, actualizadoEn: documento.updated_at, evidencia: construirEvidenciaIntegral(datos),
+      proveedorId: entrada.proveedorId, articulos: entrada.articulos,
+    })
+    if (huellaInsumos !== entrada.huellaInsumos) {
+      throw new ReverificacionIntegralError(
+        'El documento, el proveedor o los artículos cambiaron desde el análisis. Volvé a analizar la factura.', 409,
+      )
+    }
+    if (!documentoTieneEvidenciaDeColumnas(datos)) return respuestaIntegralNoAplicable(NO_APLICABLE_SIN_COLUMNAS)
+    const original = respuestaDesdeDecisionesIntegrales(entrada.decisiones)
+    const leerMappings = (tributosLogicos) => leerTributosLocalesIntegral({
+      db, proveedorId: entrada.proveedorId, tributosLogicos,
+    })
+    const proyectar = (respuesta, leerTributosLocales = leerMappings) => proyectarRespuestaIntegral({
+      datos, respuesta, articulos: entrada.articulos, leerTributosLocales,
+    })
+    const { tributosLocales, pieConceptos, pieApariciones } = entrada.correcciones
+
+    // 1. Qué decisiones del pie son corregibles: las que SES bloqueó en las decisiones originales.
+    const pasoOriginal = await proyectar(original)
+    if (pasoOriginal.noAplicable) return respuestaIntegralNoAplicable(pasoOriginal.noAplicable)
+    const corregibles = pasoOriginal.proyeccion.corregibles
+    const conceptosCorregibles = new Set(corregibles.filter((item) => item.tipo === 'PIE_CONCEPTO').map((item) => item.claveConcepto))
+    const aparicionesCorregibles = new Set(corregibles.filter((item) => item.tipo === 'PIE_APARICION').map((item) => item.orden))
+    for (const correccion of pieConceptos) {
+      if (!conceptosCorregibles.has(correccion.claveConcepto)) {
+        throw new ReverificacionIntegralError(`El concepto ${correccion.claveConcepto} no tiene una decisión corregible`)
+      }
+    }
+    for (const correccion of pieApariciones) {
+      if (!aparicionesCorregibles.has(correccion.orden)) {
+        throw new ReverificacionIntegralError(`La aparición ${correccion.orden} no tiene una decisión corregible`)
+      }
+    }
+    const corregida = aplicarCorreccionesPieIntegral({ respuesta: original, pieConceptos, pieApariciones })
+
+    // 2. Qué tributos siguen sin correspondencia local con las decisiones corregidas.
+    const pasoCorregido = await proyectar(corregida)
+    if (pasoCorregido.noAplicable) return respuestaIntegralNoAplicable(pasoCorregido.noAplicable)
+    const tributosPendientes = new Set(pasoCorregido.proyeccion.corregibles
+      .filter((item) => item.tipo === 'TRIBUTO_LOCAL').map((item) => item.tributoLogico))
+    for (const seleccion of tributosLocales) {
+      if (!tributosPendientes.has(seleccion.tributoLogico)) {
+        throw new ReverificacionIntegralError(`El tributo ${seleccion.tributoLogico} no está pendiente de correspondencia local`)
+      }
+    }
+
+    // 3. Selecciones del operador contra el catálogo actual de la empresa autenticada.
+    const seleccionadas = new Map()
+    if (tributosLocales.length > 0) {
+      const catalogo = await cargarCatalogoTributario({ windevApiUrl })
+      for (const seleccion of tributosLocales) {
+        if (!catalogo.tributos.has(seleccion.tributoSesId)) {
+          throw new ReverificacionIntegralError('El tributo elegido no existe en el catálogo de tributos de la empresa')
+        }
+        if (!catalogo.roles.has(seleccion.tributosRolesID)) {
+          throw new ReverificacionIntegralError('El rol elegido no existe en el catálogo de roles tributarios de la empresa')
+        }
+        if (!rolTributarioSoportadoPorCalculo(seleccion.tributosRolesID)) {
+          throw new ReverificacionIntegralError('El rol elegido no puede registrarse en el comprobante')
+        }
+        seleccionadas.set(seleccion.tributoLogico, {
+          tributoSesId: seleccion.tributoSesId, tributosRolesID: seleccion.tributosRolesID,
+        })
+      }
+    }
+
+    // 4. Verificación completa con las decisiones corregidas y los tributos locales combinados.
+    const paso = await proyectar(corregida, async (tributosLogicos) => {
+      const locales = await leerMappings(tributosLogicos)
+      for (const [tributoLogico, seleccion] of seleccionadas) {
+        if (tributosLogicos.includes(tributoLogico)) locales.set(tributoLogico, seleccion)
+      }
+      return locales
+    })
+    if (paso.noAplicable) return respuestaIntegralNoAplicable(paso.noAplicable)
+    const maestrosPorId = await cargarMaestrosIntegral(db, entrada.articulos)
+    return evaluarPasoIntegral({
+      db, paso, documento, proveedorId: entrada.proveedorId, maestrosPorId, metadatos: null, cargarTiposIva, windevApiUrl,
+      borrador: {
+        documentoId: documento.id,
+        huellaInsumos,
+        decisiones: decisionesPortablesIntegral(original),
+        respuesta: corregida,
+        correccionesOperador: entrada.correcciones,
+      },
+    })
   },
 
   obtenerReglasEconomicasProveedor: async ({ db, id, proveedorId: valorProveedor }) => {

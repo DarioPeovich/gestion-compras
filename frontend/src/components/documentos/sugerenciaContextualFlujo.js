@@ -45,12 +45,17 @@ export const mensajeErrorAnalisis = (error) => {
   return MENSAJE_ERROR_GENERICO
 }
 
+// `esRegistrable` decide qué respuesta se registra como sugerencia aplicable; el resto se muestra
+// como diagnóstico. Por omisión, el criterio de la sugerencia contextual de descuentos.
+const esSugerenciaContextualAplicable = (respuesta) => respuesta?.estado === 'APLICABLE' && respuesta?.aplicable === true
+
 export const crearControladorSugerenciaContextual = ({
   solicitar,
   obtenerClaveVigente,
   validarRespuesta,
   alRegistrar,
   alCambio,
+  esRegistrable = esSugerenciaContextualAplicable,
 }) => {
   let solicitudActual = 0
   let enCurso = false
@@ -73,7 +78,7 @@ export const crearControladorSugerenciaContextual = ({
           notificar({ obsoleta: true })
           return RESULTADOS_SOLICITUD.OBSOLETA
         }
-        if (respuesta.estado === 'APLICABLE' && respuesta.aplicable === true) {
+        if (esRegistrable(respuesta)) {
           // Una respuesta incoherente (lo mostrado no es lo aplicable) se rechaza antes de registrarla.
           validarRespuesta?.(respuesta)
           alRegistrar(respuesta, claveInicial)

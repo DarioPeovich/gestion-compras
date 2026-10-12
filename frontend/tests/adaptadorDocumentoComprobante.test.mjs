@@ -145,8 +145,16 @@ const resolverEstructuralesV2 = (datos) => {
   return datos
 }
 
+// Configuración explícita de destinos tributarios de una empresa (validada por el backend). Los IDs
+// son de esta empresa de prueba; el adaptador no les atribuye semántica propia.
+const DESTINOS_EMPRESA_A = Object.freeze({
+  ICL: { estado: 'CONFIGURADO', tributoSesId: 8, tributosRolesID: 1 },
+  IDC: { estado: 'CONFIGURADO', tributoSesId: 9, tributosRolesID: 1 },
+  IMP_INTERNO: { estado: 'CONFIGURADO', tributoSesId: 4, tributosRolesID: 1 },
+})
 const crear = ({ datos = datosBase(), articulos = { 6: ficha(6) }, ...opciones } = {}) => (
   crearPrecargaComprobanteDesdeDocumento({
+    destinosTributarios: DESTINOS_EMPRESA_A,
     documento: { id: 'doc-1', estado: 'PENDIENTE' },
     datos,
     tiposComprobante: [tipo],

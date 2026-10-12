@@ -209,6 +209,8 @@ const crearDb = async ({
 const confirmar = async (db, payload = null, id = DOCUMENTO_ID, dependencias = {}) => (
   crearConfirmacionRevisionDocumentoComprasService({
     ahora: () => FECHA_CONFIRMACION,
+    // Catálogo tributario de la empresa con los IDs que usan estos fixtures.
+    cargarCatalogoTributario: async () => ({ tributos: new Set([5]), roles: new Set([1, 2]) }),
     ...dependencias,
   })
     .confirmarRevision({
@@ -1401,4 +1403,57 @@ test('una regla documental heredada que referencia el descuento asociado no se p
     JSON.stringify(db.llamadas.documento[0].data.datos_json),
     /Descuento comercial asociado/,
   )
+})
+
+// ═════════════ 4.3e — catálogo tributario al confirmar (camino manual) ═════════════
+const pieManual = (tributoSesId, tributosRolesID) => [
+  { claveConcepto: 'ESTRUCTURAL:NETO_GRAVADO', tipoResolucion: 'ESTRUCTURAL', conceptoEstructural: 'NETO_GRAVADO', tributoSesId: null, tributosRolesID: null },
+  { claveConcepto: 'tributosGlobalesExtraidos:0', tipoResolucion: 'TRIBUTO_SES', conceptoEstructural: null, tributoSesId, tributosRolesID },
+  { claveConcepto: 'tributosGlobalesExtraidos:1', tipoResolucion: 'INFORMACION_ADICIONAL', conceptoEstructural: null, tributoSesId: null, tributosRolesID: null },
+]
+const confirmarManual = async ({ tributoSesId = 5, tributosRolesID = 2, catalogo }) => {
+  const datos = convertirFacturaV2(await cargarFactura())
+  datos.resolucionesPieFactura = pieManual(tributoSesId, tributosRolesID)
+  const db = await crearDb({ documento: { datos_json: datos, json_schema_version: 'compras_documento_v2' } })
+  const consultas = []
+  const promesa = confirmar(db, await crearPayload({ datos: structuredClone(datos) }), DOCUMENTO_ID, {
+    cargarCatalogoTributario: async (args) => { consultas.push(args); return catalogo() },
+  })
+  return { db, consultas, promesa }
+}
+const sinEscrituras = (db) => Object.values(db.llamadas).every((lista) => lista.length === 0)
+
+test('4.3e manual: una resolución TRIBUTO_SES válida confirma consultando el catálogo una vez', async () => {
+  const { promesa, consultas, db } = await confirmarManual({ catalogo: () => ({ tributos: new Set([5]), roles: new Set([1, 2]) }) })
+  await promesa
+  assert.equal(consultas.length, 1)
+  assert.equal(db.llamadas.documento.length, 1)
+})
+
+test('4.3e manual: tributo o rol ajenos, rol no soportado o decisión incompleta se rechazan sin escribir', async () => {
+  const catalogo = () => ({ tributos: new Set([5, 9]), roles: new Set([1, 2, 3]) })
+  const casos = [
+    [{ tributoSesId: 7 }, /no existe en el catálogo de tributos/],
+    [{ tributosRolesID: 4 }, /rol que no existe en el catálogo/],
+    [{ tributosRolesID: 3 }, /no puede registrarse en el comprobante/],
+    [{ tributoSesId: null }, /\S/],
+  ]
+  for (const [cambio, motivo] of casos) {
+    const { promesa, db } = await confirmarManual({ ...cambio, catalogo })
+    await assert.rejects(promesa, (error) => error.status === 400 && motivo.test(error.message), JSON.stringify(cambio))
+    assert.ok(sinEscrituras(db), `${JSON.stringify(cambio)}: cero escrituras`)
+  }
+})
+
+test('4.3e manual: catálogo caído responde 503 sin escribir', async () => {
+  const { CatalogoTributarioNoDisponibleError } = await import('../src/services/catalogoTributarioEmpresaService.js')
+  const { promesa, db } = await confirmarManual({ catalogo: () => { throw new CatalogoTributarioNoDisponibleError() } })
+  await assert.rejects(promesa, (error) => error instanceof CatalogoTributarioNoDisponibleError && error.status === 503)
+  assert.ok(sinEscrituras(db))
+})
+
+test('4.3e: sin TRIBUTO_SES no se consulta el catálogo y la confirmación no cambia', async () => {
+  const db = await crearDb()
+  await confirmar(db, null, DOCUMENTO_ID, { cargarCatalogoTributario: async () => assert.fail('no debe consultar el catálogo') })
+  assert.equal(db.llamadas.documento.length, 1)
 })

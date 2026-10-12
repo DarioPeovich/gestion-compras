@@ -1,56 +1,43 @@
 import { fetchWinDev } from '../services/windevHttp.js'
-
-const construirUrlCatalogo = (windevApiUrl, recurso) => {
-  if (typeof windevApiUrl !== 'string' || windevApiUrl.trim() === '') {
-    throw new Error('windevApiUrl empresarial no está configurada')
-  }
-
-  let url
-  try {
-    url = new URL(windevApiUrl)
-  } catch {
-    throw new Error('windevApiUrl empresarial no tiene un formato válido')
-  }
-
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw new Error('windevApiUrl empresarial debe utilizar HTTP o HTTPS')
-  }
-
-  const rutaBase = url.pathname.replace(/\/+$/, '')
-  url.pathname = `${rutaBase}/apicompras/${recurso}`
-  return url.toString()
-}
-
-const rolValido = (rol) => rol != null
-  && typeof rol === 'object'
-  && !Array.isArray(rol)
-  && Number.isSafeInteger(rol.tributosRolesID)
-  && rol.tributosRolesID > 0
-  && typeof rol.nombre === 'string'
-  && rol.nombre.trim().length > 0
+import {
+  cargarCatalogoTributarioEmpresa,
+  construirUrlCatalogoTributario,
+  rolTributarioValido,
+} from '../services/catalogoTributarioEmpresaService.js'
+import { describirDestinosTributariosEmpresa } from '../services/destinosTributariosEmpresaService.js'
 
 // =============================================================================
 // GET /api/tributos
+// Catálogo de tributos de la empresa y el estado de sus destinos tributarios (ICL, IDC, IMP_INTERNO)
+// validados contra el catálogo actual. La semántica de cada destino la decide sólo esta
+// configuración empresarial; el cliente la consume, nunca la define.
 // =============================================================================
-export const getTributos = async (req, res, next) => {
+export const crearGetTributos = ({
+  cargarCatalogoTributario = cargarCatalogoTributarioEmpresa,
+} = {}) => async (req, res, next) => {
   try {
-    const response = await fetchWinDev(construirUrlCatalogo(
+    const response = await fetchWinDev(construirUrlCatalogoTributario(
       req.contextoEmpresa.windevApiUrl,
       'tributos',
     ))
     const data = await response.json()
-    res.json({ ok: true, data: data || [] })
+    const destinosTributarios = await describirDestinosTributariosEmpresa({
+      db: req.prismaEmpresa,
+      cargarCatalogo: () => cargarCatalogoTributario({ windevApiUrl: req.contextoEmpresa.windevApiUrl }),
+    })
+    res.json({ ok: true, data: data || [], destinosTributarios })
   } catch (error) {
     next(error)
   }
 }
+export const getTributos = crearGetTributos()
 
 // =============================================================================
 // GET /api/tributos-roles
 // =============================================================================
 export const getTributosRoles = async (req, res, next) => {
   try {
-    const response = await fetchWinDev(construirUrlCatalogo(
+    const response = await fetchWinDev(construirUrlCatalogoTributario(
       req.contextoEmpresa.windevApiUrl,
       'tributos-roles',
     ))
@@ -58,7 +45,7 @@ export const getTributosRoles = async (req, res, next) => {
       throw new Error(`WinDev rechazó el catálogo de roles tributarios (HTTP ${response.status})`)
     }
     const data = await response.json()
-    if (!Array.isArray(data) || !data.every(rolValido)) {
+    if (!Array.isArray(data) || !data.every(rolTributarioValido)) {
       throw new Error('WinDev devolvió un catálogo de roles tributarios inválido')
     }
     res.json({ ok: true, data })

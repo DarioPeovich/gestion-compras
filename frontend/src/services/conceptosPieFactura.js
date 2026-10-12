@@ -183,3 +183,10 @@ export const importeDecimalPieRepresentable = (valor) => {
   const decimalesSignificativos = (partes[2] ?? '').replace(/0+$/, '').length
   return enteros <= 8 && decimalesSignificativos <= 6
 }
+
+// Concepto del pie sin resolución cuyo importe es un decimal válido exactamente cero: no es material,
+// no crea obligación económica y no requiere decisión del operador. Un importe ausente o inválido no
+// se considera cero.
+export const conceptoPieSinEfectoEconomico = (concepto) => concepto?.resolucion == null
+  && importeDecimalPieRepresentable(concepto?.importe)
+  && !importeMaterialPie(concepto.importe)

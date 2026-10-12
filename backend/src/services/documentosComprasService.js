@@ -13,6 +13,7 @@ import { esCuitArgentinoValido } from '../utils/cuitArgentino.js'
 import { clasificarDocumentoSubido, validarPdfSubido } from '../utils/pdfValidation.js'
 import { validarDocumentoComprasOcrInicial } from '../utils/documentoComprasValidator.js'
 import { COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION } from '../schemas/comprasDocumentoV2.schema.js'
+import { estadoSalidaDocumentoCompras } from './listoParaRegistrarDocumentoComprasService.js'
 
 const UUID_VALIDO = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
@@ -44,6 +45,9 @@ const proyectarDocumento = (documento, { detalle = false } = {}) => ({
   pdfPageCount: documento.pdf_page_count,
   proveedorId: documento.proveedor_id,
   tieneJson: documento.json_schema_version != null,
+  // Estados derivados separados: listo para registrar (RESUELTO) y pendiente de completar en el
+  // ingreso (CONTINGENCIA). Se calculan sin exponer datos_json.
+  ...estadoSalidaDocumentoCompras({ jsonSchemaVersion: documento.json_schema_version, datos: documento.datos_json }),
   createdAt: documento.created_at,
   ...(detalle ? {
     updatedAt: documento.updated_at,
@@ -62,6 +66,7 @@ const SELECT_LISTADO = {
   pdf_page_count: true,
   proveedor_id: true,
   json_schema_version: true,
+  datos_json: true,
   created_at: true,
   creado_por_usuario_id: true,
 }

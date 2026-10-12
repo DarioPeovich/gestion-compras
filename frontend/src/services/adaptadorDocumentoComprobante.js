@@ -10,6 +10,14 @@ import {
   construirConceptosPieFactura,
   importeMaterialPie,
 } from './conceptosPieFactura.js'
+import {
+  ADVERTENCIA_CONTINGENCIA,
+  MODO_PRECARGA_CONTINGENCIA,
+  cantidadConfirmadaContingencia,
+  documentoEnContingencia,
+  pendienteRenglonContingencia,
+  resolverPieContingencia,
+} from './adaptadorDocumentoContingencia.js'
 
 const SCHEMA_VERSIONS_SOPORTADAS = new Set([
   'compras_documento_v1',
@@ -17,9 +25,27 @@ const SCHEMA_VERSIONS_SOPORTADAS = new Set([
 ])
 const MONEDA_SOPORTADA = 'ARS'
 const TOLERANCIA_ALICUOTA = 0.0001
-const TRIBUTO_SES_IMP_INTERNO = 4
-const TRIBUTO_SES_ICL = 8
-const TRIBUTO_SES_IDC = 9
+// Destinos tributarios de SES cuyos importes viajan en las líneas. Su identidad local (tributo y rol)
+// la decide sólo la configuración de la empresa validada por el backend (destinosTributarios de
+// GET /tributos); un ID local nunca significa un destino por sí mismo.
+const DESTINOS_TRIBUTARIOS_LINEA = Object.freeze([
+  ['IMP_INTERNO', (item) => item.es_combustible !== true && Number(item.importe_imp_interno) > 0],
+  ['ICL', (item) => item.es_combustible === true && Number(item.importe_icl) > 0],
+  ['IDC', (item) => item.es_combustible === true && Number(item.importe_idc) > 0],
+])
+
+const destinoTributarioConfigurado = (destinosTributarios, destino) => {
+  const entrada = destinosTributarios?.[destino]
+  return entrada?.estado === 'CONFIGURADO'
+    && Number.isSafeInteger(entrada.tributoSesId) && entrada.tributoSesId > 0
+    && Number.isSafeInteger(entrada.tributosRolesID) && entrada.tributosRolesID > 0
+    ? { tributoSesId: entrada.tributoSesId, tributosRolesID: entrada.tributosRolesID }
+    : null
+}
+
+const mismaIdentidadTributaria = (tributo, configuracion) => configuracion != null
+  && tributo.tributoSesId === configuracion.tributoSesId
+  && tributo.tributosRolesID === configuracion.tributosRolesID
 
 export class AdaptadorDocumentoComprobanteError extends Error {
   constructor(codigo, message, detalle = {}) {
@@ -339,7 +365,7 @@ const resolverPercepcionesGlobales = (datos) => {
   }
 }
 
-const resolverPieFacturaV2 = ({ datos, items, tributos, tributosRoles }) => {
+const resolverPieFacturaV2 = ({ datos, items, tributos, tributosRoles, destinosTributarios }) => {
   const catalogoPorId = new Map()
   for (const tributo of Array.isArray(tributos) ? tributos : []) {
     const id = tributo?.tributosSubTablaID
@@ -358,15 +384,17 @@ const resolverPieFacturaV2 = ({ datos, items, tributos, tributosRoles }) => {
     rolesPorId.set(id, rol)
   }
 
-  const tributosRepresentadosEnLineas = new Set()
-  if (items.some((item) => item.es_combustible !== true && Number(item.importe_imp_interno) > 0)) {
-    tributosRepresentadosEnLineas.add(TRIBUTO_SES_IMP_INTERNO)
-  }
-  if (items.some((item) => item.es_combustible === true && Number(item.importe_icl) > 0)) {
-    tributosRepresentadosEnLineas.add(TRIBUTO_SES_ICL)
-  }
-  if (items.some((item) => item.es_combustible === true && Number(item.importe_idc) > 0)) {
-    tributosRepresentadosEnLineas.add(TRIBUTO_SES_IDC)
+  // Un destino con importe en las líneas exige su identidad empresarial: sin ella no se puede saber
+  // qué concepto del pie es el mismo tributo, y nunca se inventa un cero ni un ID.
+  const destinosEnLineas = []
+  for (const [destino, presente] of DESTINOS_TRIBUTARIOS_LINEA) {
+    if (!items.some(presente)) continue
+    const configuracion = destinoTributarioConfigurado(destinosTributarios, destino)
+    if (!configuracion) {
+      error('DESTINO_TRIBUTARIO_NO_CONFIGURADO',
+        'Falta configurar el destino tributario de la empresa para un impuesto calculado en las líneas', { destino })
+    }
+    destinosEnLineas.push(configuracion)
   }
 
   const conceptosEstructurales = []
@@ -451,8 +479,9 @@ const resolverPieFacturaV2 = ({ datos, items, tributos, tributosRoles }) => {
       tributoNombreAbrev: catalogo.tributoNombreAbrev,
       tributoAfipId: catalogo.tributoAfipId,
       tributoTablaDescripcion: catalogo.tributoTablaDescripcion,
-      representadoEnLineas: tributosRepresentadosEnLineas.has(tributoSesId),
+      representadoEnLineas: false,
     }
+    tributo.representadoEnLineas = destinosEnLineas.some((configuracion) => mismaIdentidadTributaria(tributo, configuracion))
     tributosResueltos.push(tributo)
     if (!tributo.representadoEnLineas) tributosAdicionales.push(tributo)
   }
@@ -512,7 +541,36 @@ const tributosUnitarios = ({ linea, cantidad, esCombustible, advertencias }) => 
   }
 }
 
+// Camino CONTINGENCIA: exige sólo las decisiones seguras que Review confirmó (tipo, proveedor,
+// matching de cada artículo, conceptos NO_APLICA). La economía no se exige ni se interpreta.
+const validarDocumentoContingenciaParaPrecarga = (datos) => {
+  if (datos?.schemaVersion !== 'compras_documento_v2') {
+    error('SCHEMA_DOCUMENTAL_NO_SOPORTADO', 'La contingencia sólo se admite para documentos OCR v2')
+  }
+  if (datos.tipoDocumento?.estadoResolucion !== 'RESUELTO' || !datos.tipoDocumento.codigoSesResuelto) {
+    error('DOCUMENTO_NO_RESUELTO', 'El tipo documental no está resuelto')
+  }
+  if (datos.proveedorResuelto?.estado !== 'RESUELTO'
+    || !Number.isInteger(datos.proveedorResuelto.proveedorId) || datos.proveedorResuelto.proveedorId <= 0) {
+    error('DOCUMENTO_NO_RESUELTO', 'El proveedor documental no está resuelto')
+  }
+  if (!Array.isArray(datos.lineas) || datos.lineas.length === 0) error('DOCUMENTO_SIN_LINEAS', 'El documento no contiene líneas')
+  for (const linea of datos.lineas) {
+    if (linea.tipoLinea === 'ARTICULO' && (linea.resolucionArticulo?.estado !== 'RESUELTO'
+      || !Number.isInteger(linea.resolucionArticulo.articuloId) || linea.resolucionArticulo.articuloId <= 0)) {
+      error('DOCUMENTO_NO_RESUELTO', 'Una línea de artículo no está resuelta', { numeroLinea: linea.numeroLinea })
+    }
+    if (linea.tipoLinea === 'CONCEPTO' && linea.resolucionArticulo?.estado !== 'NO_APLICA') {
+      error('DOCUMENTO_NO_RESUELTO', 'Una línea concepto no está marcada como NO_APLICA', { numeroLinea: linea.numeroLinea })
+    }
+  }
+}
+
 export const validarDocumentoResueltoParaPrecarga = (datos) => {
+  if (documentoEnContingencia(datos)) {
+    validarDocumentoContingenciaParaPrecarga(datos)
+    return
+  }
   if (!SCHEMA_VERSIONS_SOPORTADAS.has(datos?.schemaVersion)) {
     error('SCHEMA_DOCUMENTAL_NO_SOPORTADO', 'La versión del documento no está soportada')
   }
@@ -597,6 +655,161 @@ const resolverCodigoArticulo = (ficha) => ficha.cod_ses ?? ficha.codigo_ses
   ?? ficha.codigoSES ?? ficha.codSES ?? ficha.cod_proveedor ?? ficha.codigo_proveedor
   ?? ficha.codigoProveedor ?? ficha.codProveedor ?? ficha.cod_barras ?? null
 
+// Valor confirmado en Review si existe y es válido; si no, null (pendiente). Nunca lanza.
+const confirmadoOpcional = (obtener) => {
+  try {
+    return obtener()
+  } catch (falla) {
+    if (falla instanceof AdaptadorDocumentoComprobanteError) return null
+    throw falla
+  }
+}
+
+const crearPrecargaContingencia = ({
+  documento, datos, tiposComprobante, tiposIva, proveedor, articulosPorId, tributos, tributosRoles, generarUid, ahora,
+}) => {
+  const tipo = resolverTipo(datos, tiposComprobante)
+  const advertencias = [{ codigo: 'REVISION_EN_CONTINGENCIA', mensaje: ADVERTENCIA_CONTINGENCIA }]
+  const uids = new Set()
+  const pendientesItems = []
+  const items = datos.lineas.filter((linea) => linea.tipoLinea === 'ARTICULO').map((linea) => {
+    const ficha = articulosPorId?.[linea.resolucionArticulo.articuloId]
+    if (!ficha || Number(ficha.articulos_id) !== linea.resolucionArticulo.articuloId) {
+      error('ARTICULO_SES_INCONSISTENTE', 'La ficha SES no coincide con el artículo resuelto', { numeroLinea: linea.numeroLinea })
+    }
+    const esCombustible = typeof linea.resolucionArticulo.esCombustible === 'boolean'
+      ? linea.resolucionArticulo.esCombustible
+      : ficha.es_combustible
+    if (typeof esCombustible !== 'boolean') {
+      error('ARTICULO_SES_INCOMPLETO', 'La ficha SES no informa si el artículo es combustible', { numeroLinea: linea.numeroLinea })
+    }
+    const pendientes = []
+    const cantidad = cantidadConfirmadaContingencia(linea)
+    if (cantidad === null) pendientes.push('cantidad')
+    // Sólo una economía confirmada legítimamente en Review; nunca el precio impreso.
+    const economia = confirmadoOpcional(() => economiaArticuloV2(linea))
+    if (economia === null) pendientes.push('precio_costo')
+    const tributosConfirmados = economia === null ? null : confirmadoOpcional(() => (esCombustible
+      ? {
+          icl_unit: Number(destinoEconomicoConfirmado(linea, 'icl', 'valorUnitarioSesConfirmado')),
+          idc_unit: Number(destinoEconomicoConfirmado(linea, 'idc', 'valorUnitarioSesConfirmado')),
+          imp_interno_monto: 0,
+        }
+      : {
+          icl_unit: 0,
+          idc_unit: 0,
+          imp_interno_monto: Number(destinoEconomicoConfirmado(linea, 'impInterno', 'valorUnitarioSesConfirmado')),
+        }))
+    const tributosLinea = tributosConfirmados ?? (esCombustible
+      ? { icl_unit: null, idc_unit: null, imp_interno_monto: 0 }
+      : { icl_unit: 0, idc_unit: 0, imp_interno_monto: null })
+    if (tributosConfirmados === null) pendientes.push(...(esCombustible ? ['icl_unit', 'idc_unit'] : ['imp_interno_monto']))
+    const iva = confirmadoOpcional(() => resolverIva(linea, ficha, tiposIva))
+    if (iva === null) pendientes.push('iva_tipo_id')
+    const uid = String(generarUid(linea))
+    if (!uid || uids.has(uid)) error('UID_LINEA_INVALIDO', 'El generador produjo un _uid vacío o repetido')
+    uids.add(uid)
+    const base = {
+      _uid: uid,
+      hfsql_articulos_id: ficha.articulos_id,
+      descripcion: ficha.descripcion,
+      cod_barras: ficha.cod_barras ?? null,
+      pack_cantidad: ficha.pack_cantidad,
+      pack_compra: ficha.pack_compra,
+      cod_proveedor: ficha.cod_proveedor ?? ficha.codigo_proveedor ?? ficha.codigoProveedor ?? ficha.codProveedor ?? null,
+      codigoProveedor: linea.extraido.codigoProveedor,
+      actualizarCodigoProveedor: linea.actualizacionArticuloProveedor?.actualizarCodigoProveedor === true,
+      cod_ses: ficha.cod_ses ?? ficha.codigo_ses ?? ficha.codigoSES ?? ficha.codSES ?? ficha.articulos_id,
+      articulo_codigo: resolverCodigoArticulo(ficha),
+      cantidad,
+      precio_costo_original: Number(ficha.precio_costo ?? 0),
+      precio_costo: economia?.precio ?? null,
+      ajuste_precision_neto: economia?.ajustePrecisionNeto ?? '0.000000',
+      // Nunca se activa automáticamente en contingencia.
+      actualizar_costo: false,
+      iva_tipo_id: iva?.iva_tipo_id ?? '',
+      alicuota_iva: iva?.alicuota_iva ?? null,
+      es_combustible: esCombustible,
+      ...tributosLinea,
+      _pendientesContingencia: pendientes,
+      _numeroLineaDocumento: linea.numeroLinea,
+    }
+    if (pendientes.length > 0) {
+      pendientesItems.push({ numeroLinea: linea.numeroLinea, uid, descripcion: ficha.descripcion, campos: [...pendientes] })
+    }
+    return pendientes.length > 0
+      ? { ...base, importe_linea: null, importe_iva: null, importe_icl: null, importe_idc: null, importe_imp_interno: null }
+      : { ...base, ...calcularImportesItemPrecarga(base) }
+  })
+  const pendientesRenglones = datos.lineas
+    .filter((linea) => linea.tipoLinea === 'CONCEPTO')
+    .map((linea) => pendienteRenglonContingencia(datos, linea))
+  const pie = resolverPieContingencia({ datos, tributos, tributosRoles, error })
+  const pendientesPie = [...pie.pendientes]
+  const ivaFilas = confirmadoOpcional(() => crearIvaFiscalV2({ datos, tiposIva, items }))
+  if (ivaFilas === null) {
+    pendientesPie.push({ claveConcepto: 'IVA', descripcion: 'IVA del comprobante', importe: datos.totalesExtraidos?.iva ?? null, motivo: 'IVA_NO_DETERMINABLE' })
+  }
+  return {
+    origen: 'DOCUMENTO_COMPRAS',
+    modo: MODO_PRECARGA_CONTINGENCIA,
+    documentoId: documento.id,
+    tipo,
+    proveedor: { proveedorId: proveedor.id, ficha: proveedor },
+    formulario: {
+      categoria: tipo.categoria,
+      tipoId: String(tipo.tipoId),
+      proveedorId: String(proveedor.id),
+      proveedorSeleccionado: proveedor,
+      puntoVenta: datos.encabezado.puntoVenta == null ? '' : String(datos.encabezado.puntoVenta),
+      nroComprobante: datos.encabezado.numero == null ? '' : String(datos.encabezado.numero),
+      fecha: datos.encabezado.fechaEmision ?? '',
+      fechaVto: datos.encabezado.fechaVencimiento ?? '',
+      periodoFiscal: resolverPeriodo(datos, ahora, advertencias),
+      modoIngreso: 'detallado',
+      items,
+      ivaFilas: ivaFilas ?? [],
+      pieOtros: pie.pieOtros,
+      pieFiscalOrigen: { iva: (ivaFilas ?? []).length > 0, ...pie.pieFiscalOrigen },
+      tributosAdicionales: pie.tributosAdicionales,
+      referenciasEstructurales: pie.conceptosEstructurales,
+      totalManual: numeroDecimal(pie.totalFinalDocumental, 'totalFinalDocumental', { minimo: 0 }),
+      motivo: datos.encabezado.motivo ?? '',
+      actualizarStock: false,
+      sucursalId: '',
+      depositoId: '',
+    },
+    metadataDocumental: {
+      modo: MODO_PRECARGA_CONTINGENCIA,
+      advertenciaContingencia: ADVERTENCIA_CONTINGENCIA,
+      resultadoRevision: structuredClone(datos.resultadoRevision),
+      pendientesContingencia: { items: pendientesItems, renglones: pendientesRenglones, pie: pendientesPie },
+      // Catálogo tributario de la empresa activa: el ingreso sólo puede elegir tributos y roles de aquí.
+      catalogoTributario: {
+        tributos: structuredClone(Array.isArray(tributos) ? tributos : []),
+        roles: structuredClone(Array.isArray(tributosRoles) ? tributosRoles : []),
+      },
+      decisionesReutilizadas: {
+        tipo: datos.tipoDocumento.codigoSesResuelto,
+        proveedorId: datos.proveedorResuelto.proveedorId,
+        articulos: items.length,
+        cantidadesConfirmadas: items.filter((item) => item.cantidad !== null).map((item) => item._numeroLineaDocumento),
+      },
+      moneda: datos.encabezado.moneda ?? MONEDA_SOPORTADA,
+      totales: structuredClone(datos.totalesExtraidos),
+      ivaExtraido: structuredClone(datos.ivaExtraido),
+      tributosGlobalesExtraidos: structuredClone(datos.tributosGlobalesExtraidos),
+      schemaVersion: datos.schemaVersion,
+      resolucionesPieFactura: structuredClone(datos.resolucionesPieFactura ?? []),
+      tributosPieResueltos: structuredClone(pie.tributosResueltos),
+      renglonesAbsorbidos: [],
+      unidadesPorLinea: Object.fromEntries(datos.lineas.map((linea) => [linea.numeroLinea, linea.extraido.unidad])),
+      advertenciasOrigen: structuredClone(datos.advertencias),
+    },
+    advertencias,
+  }
+}
+
 export const crearPrecargaComprobanteDesdeDocumento = ({
   documento,
   datos,
@@ -606,6 +819,7 @@ export const crearPrecargaComprobanteDesdeDocumento = ({
   articulosPorId,
   tributos = [],
   tributosRoles = [],
+  destinosTributarios = null,
   generarUid = (linea) => `documento-${documento.id}-linea-${linea.numeroLinea}`,
   ahora = new Date(),
 }) => {
@@ -617,6 +831,12 @@ export const crearPrecargaComprobanteDesdeDocumento = ({
   }
   if (!proveedor || Number(proveedor.id) !== datos.proveedorResuelto.proveedorId) {
     error('PROVEEDOR_SES_INCONSISTENTE', 'La ficha SES no coincide con el proveedor resuelto')
+  }
+  // Camino explícito para una Review cerrada en CONTINGENCIA; el contrato estricto sigue abajo.
+  if (documentoEnContingencia(datos)) {
+    return crearPrecargaContingencia({
+      documento, datos, tiposComprobante, tiposIva, proveedor, articulosPorId, tributos, tributosRoles, generarUid, ahora,
+    })
   }
 
   const tipo = resolverTipo(datos, tiposComprobante)
@@ -752,16 +972,18 @@ export const crearPrecargaComprobanteDesdeDocumento = ({
 
   const totales = datos.totalesExtraidos
   const pieFactura = datos.schemaVersion === 'compras_documento_v2'
-    ? resolverPieFacturaV2({ datos, items, tributos, tributosRoles })
+    ? resolverPieFacturaV2({ datos, items, tributos, tributosRoles, destinosTributarios })
     : null
   const ivaFiscal = datos.schemaVersion === 'compras_documento_v2'
     ? crearIvaFiscalV2({ datos, tiposIva, items })
     : []
-  const totalTributoFiscal = (tributoSesId) => pieFactura?.tributosResueltos
-    .filter((tributo) => tributo.tributoSesId === tributoSesId)
-    .reduce((total, tributo) => total + Number(tributo.importe), 0) ?? 0
-  const tieneTributoFiscal = (tributoSesId) => pieFactura?.tributosResueltos
-    .some((tributo) => tributo.tributoSesId === tributoSesId) === true
+  // Valor documental del pie por destino: los tributos resueltos con la identidad que la empresa
+  // configuró para ese destino (nunca una suma calculada de las líneas).
+  const tributosDelDestino = (destino) => (pieFactura?.tributosResueltos ?? []).filter((tributo) => (
+    mismaIdentidadTributaria(tributo, destinoTributarioConfigurado(destinosTributarios, destino))))
+  const totalTributoFiscal = (destino) => tributosDelDestino(destino)
+    .reduce((total, tributo) => total + Number(tributo.importe), 0)
+  const tieneTributoFiscal = (destino) => tributosDelDestino(destino).length > 0
   const totalManual = numeroDecimal(
     pieFactura?.totalFinalDocumental ?? totales.total,
     'totalesExtraidos.total',
@@ -769,9 +991,9 @@ export const crearPrecargaComprobanteDesdeDocumento = ({
   )
   const pieOtros = datos.schemaVersion === 'compras_documento_v2'
     ? {
-        icl: totalTributoFiscal(TRIBUTO_SES_ICL),
-        idc: totalTributoFiscal(TRIBUTO_SES_IDC),
-        imp_interno: totalTributoFiscal(TRIBUTO_SES_IMP_INTERNO),
+        icl: totalTributoFiscal('ICL'),
+        idc: totalTributoFiscal('IDC'),
+        imp_interno: totalTributoFiscal('IMP_INTERNO'),
         iibb: 0,
         munic: 0,
       }
@@ -815,9 +1037,9 @@ export const crearPrecargaComprobanteDesdeDocumento = ({
       pieOtros,
       pieFiscalOrigen: {
         iva: ivaFiscal.length > 0,
-        icl: tieneTributoFiscal(TRIBUTO_SES_ICL),
-        idc: tieneTributoFiscal(TRIBUTO_SES_IDC),
-        imp_interno: tieneTributoFiscal(TRIBUTO_SES_IMP_INTERNO),
+        icl: tieneTributoFiscal('ICL'),
+        idc: tieneTributoFiscal('IDC'),
+        imp_interno: tieneTributoFiscal('IMP_INTERNO'),
       },
       tributosAdicionales: pieFactura?.tributosAdicionales ?? [],
       referenciasEstructurales: pieFactura?.conceptosEstructurales ?? [],

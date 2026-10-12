@@ -9,14 +9,18 @@ export const MARGEN_TRANSPORTE_MS = 60_000
 // dispatcher de undici cuyo headersTimeout es mayor o igual que el timeout del SDK (el fetch global
 // de Node corta la espera de headers antes de lo que dura una inferencia larga). El llamador debe
 // invocar `cerrar()` al terminar para liberar las conexiones.
+// `transporteTimeoutMs` es opcional: sin él (interpretación contextual) se usa timeoutMs + margen,
+// como hasta ahora; la interpretación integral lo fija explícitamente. Nunca puede ser menor que el
+// timeout del SDK.
 export const crearClienteOpenAIContextual = ({
   apiKey,
   timeoutMs,
+  transporteTimeoutMs = timeoutMs + MARGEN_TRANSPORTE_MS,
   OpenAIClass = OpenAI,
   AgentClass = Agent,
   fetchImpl = undiciFetch,
 }) => {
-  const tiempoTransporte = timeoutMs + MARGEN_TRANSPORTE_MS
+  const tiempoTransporte = Math.max(transporteTimeoutMs, timeoutMs)
   const dispatcher = new AgentClass({
     headersTimeout: tiempoTransporte,
     bodyTimeout: tiempoTransporte,

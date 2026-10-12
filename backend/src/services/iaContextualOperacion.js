@@ -16,6 +16,8 @@ export const IA_ERRORES_PUBLICOS = Object.freeze({
 })
 
 export { empresaHabilitadaParaIAContextual }
+// Habilitación propia de la interpretación integral (allowlist separada, falla cerrada).
+export { empresaHabilitadaParaIAIntegral } from '../config/openaiIntegralConfig.js'
 
 export const esCodigoPublicoIA = (codigo) => typeof codigo === 'string'
   && Object.hasOwn(IA_ERRORES_PUBLICOS, codigo)

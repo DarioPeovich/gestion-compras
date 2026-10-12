@@ -10,7 +10,8 @@ import { decimalAString6, decimalDesde } from './decimalDocumentos.js'
 // del artículo. Esa copia nunca se persiste ni se valida como documento V2.
 
 export const ROL_DESCUENTO_COMERCIAL = 'DESCUENTO_COMERCIAL'
-export const ORIGENES_AGRUPACION = Object.freeze(['IA', 'OPERADOR'])
+// Quién propuso la agrupación: IA contextual, operador o un perfil de interpretación de Factura.
+export const ORIGENES_AGRUPACION = Object.freeze(['IA', 'OPERADOR', 'PERFIL'])
 export const ENCABEZADO_DESCUENTO_ASOCIADO = 'Descuento comercial asociado'
 export const SEMANTICA_DESCUENTO_ASOCIADO = 'DESCUENTO_IMPORTE'
 

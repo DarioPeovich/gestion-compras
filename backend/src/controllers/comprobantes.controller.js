@@ -13,7 +13,15 @@ import {
   CalculoComprobanteComprasError,
   calcularComprobanteCompras,
 } from '../services/calculoComprobanteComprasService.js'
-import { documentoComprasListoParaRegistrar } from '../services/listoParaRegistrarDocumentoComprasService.js'
+import {
+  documentoComprasListoParaCompletarEnIngreso,
+  documentoComprasListoParaRegistrar,
+  revisionConfirmadaConLineasResueltas,
+} from '../services/listoParaRegistrarDocumentoComprasService.js'
+import {
+  revisionEnContingencia,
+  totalDocumentalConfirmado as totalImpresoConfirmadoEnRevision,
+} from '../utils/resultadoRevision.js'
 import {
   CLASIFICACION_DIFERENCIA_TOTAL,
   clasificarDiferenciaTotal,
@@ -24,13 +32,19 @@ import {
   DocumentosComprasError,
   validarDocumentoId,
 } from '../services/documentosComprasService.js'
+import {
+  CatalogoTributarioNoDisponibleError,
+  cargarCatalogoTributarioEmpresa,
+} from '../services/catalogoTributarioEmpresaService.js'
+import {
+  DestinoTributarioEmpresaError,
+  destinosTributariosRequeridos,
+  leerDestinosTributariosEmpresa,
+  resolverDestinosTributariosRequeridos,
+} from '../services/destinosTributariosEmpresaService.js'
 
 // IDs en tributosSubTabla.fic de HFSQL
 const TRIBUTO_IVA         = 1
-const TRIBUTO_ICL         = 8   // Imp. Combustibles Líquidos (ex-ITC, Ley 27.430)
-const TRIBUTO_IDC         = 9   // Imp. Dióxido de Carbono
-const TRIBUTO_IMP_INTERNO = 4
-const ROL_TRIBUTARIO_IMPUESTO = 1
 const TIMEOUT_TRANSACCION_COMPROBANTE_MS = 40000
 const TIPOS_NOTA_INTERNA = new Set(['NDInt_Cmp', 'NCInt_Cmp'])
 const CODIGO_CONFLICTO_CIERRE_DOCUMENTO = 'DOCUMENTO_CIERRE_CONFLICTO'
@@ -76,27 +90,12 @@ class CierreDocumentoError extends Error {
   }
 }
 
-const revisionDocumentoConfirmada = (datos) => {
-  if (!datos || typeof datos !== 'object') return false
-  if (datos.tipoDocumento?.estadoResolucion !== 'RESUELTO') return false
-  if (datos.proveedorResuelto?.estado !== 'RESUELTO') return false
-  if (!Number.isInteger(Number(datos.proveedorResuelto?.proveedorId))
-    || Number(datos.proveedorResuelto.proveedorId) <= 0) return false
-  if (!Array.isArray(datos.lineas)) return false
-
-  const lineasConfirmadas = datos.lineas.every((linea) => {
-    const resolucion = linea?.resolucionArticulo
-    if (linea?.tipoLinea === 'CONCEPTO') return resolucion?.estado === 'NO_APLICA'
-    return resolucion?.estado === 'RESUELTO'
-      && Number.isInteger(Number(resolucion.articuloId))
-      && Number(resolucion.articuloId) > 0
-  })
-  if (!lineasConfirmadas) return false
-  return documentoComprasListoParaRegistrar({
-    jsonSchemaVersion: datos.schemaVersion,
-    datos,
-  })
-}
+// Un documento sólo se registra si su Review está confirmada: RESUELTO y listo para registrar, o
+// CONTINGENCIA confirmada por el operador y lista para completarse en este ingreso. En contingencia
+// la economía viene íntegramente del cuerpo de NuevoComprobante y se recalcula aquí.
+const revisionDocumentoConfirmada = (datos) => revisionConfirmadaConLineasResueltas(datos)
+  && (documentoComprasListoParaRegistrar({ jsonSchemaVersion: datos.schemaVersion, datos })
+    || documentoComprasListoParaCompletarEnIngreso({ jsonSchemaVersion: datos.schemaVersion, datos }))
 
 const prepararControlDiferenciaTotal = ({
   calculo,
@@ -131,6 +130,49 @@ const prepararControlDiferenciaTotal = ({
     diferenciaAceptadaAt: aceptada ? new Date() : null,
   }
 }
+// Ingreso que completa una revisión en CONTINGENCIA: los tributos del pie llegan sólo por el canal
+// genérico `tributos`, con el ID y el rol del catálogo local de la empresa elegidos o confirmados
+// por el operador. Los campos históricos IIBB/Municipal y las percepciones legadas no son fuente
+// tributaria aquí (darían un ID supuesto). La pertenencia de cada tributo y rol se verifica contra
+// el catálogo que el backend carga para la empresa autenticada; ningún ID se interpreta por su
+// número. Una duplicación con los impuestos de línea no tiene identidad explícita que permita
+// detectarla: la cubre el control de diferencia contra el total impreso.
+const validarTributosContingencia = ({ body, calculo }) => {
+  if (Object.hasOwn(body, 'percepciones') || !Array.isArray(body.tributos)) {
+    throw new CalculoComprobanteComprasError(
+      'En un ingreso en contingencia los tributos deben informarse con su tributo y rol del catálogo',
+    )
+  }
+  for (const campo of ['iibb', 'munic']) {
+    const valor = body.pie_otros?.[campo]
+    if (valor != null && valor !== '' && Number(valor) !== 0) {
+      throw new CalculoComprobanteComprasError(
+        `pie_otros.${campo} no se admite en un ingreso en contingencia: informá el tributo del catálogo`,
+      )
+    }
+  }
+  calculo.tributosCalculados.forEach((tributo, indice) => {
+    if (compararDecimal(tributo.importe, '0') <= 0) {
+      throw new CalculoComprobanteComprasError(`tributos[${indice}].importe debe ser mayor que cero`)
+    }
+  })
+}
+
+const validarPertenenciaCatalogoTributario = ({ tributos, catalogo }) => {
+  tributos.forEach((tributo, indice) => {
+    if (!catalogo.tributos.has(Number(tributo.tributo_id))) {
+      throw new CalculoComprobanteComprasError(
+        `tributos[${indice}].tributo_id no existe en el catálogo de tributos de la empresa`,
+      )
+    }
+    if (!catalogo.roles.has(Number(tributo.tributos_roles_id))) {
+      throw new CalculoComprobanteComprasError(
+        `tributos[${indice}].tributos_roles_id no existe en el catálogo de roles tributarios de la empresa`,
+      )
+    }
+  })
+}
+
 // Percepciones manuales (vienen en body.percepciones[])
 // TRIBUTO_IIBB  = 5  → tributo_id en el array
 // TRIBUTO_MUNIC = 7  → tributo_id en el array
@@ -298,7 +340,27 @@ const formatearComprobantePendiente = (comprobante) => ({
 // =============================================================================
 // POST /api/comprobantes/registrar
 // =============================================================================
-export const registrarComprobante = async (req, res, next) => {
+// ICL, IDC e impuesto interno calculados desde los ítems se registran con el tributo y el rol que la
+// empresa configuró para cada destino (compras_tributos_destino_empresa). Un ID local nunca decide el
+// destino. Un tributo informado aparte con la identidad de un destino con importe calculado se
+// contaría dos veces: se rechaza.
+const validarTributosSinDuplicarDestinos = ({ tributos, destinos }) => {
+  for (const tributo of tributos) {
+    for (const configuracion of destinos.values()) {
+      if (Number(tributo.tributo_id) === configuracion.tributoSesId
+        && Number(tributo.tributos_roles_id) === configuracion.tributosRolesID) {
+        throw new CalculoComprobanteComprasError(
+          'Un tributo informado coincide con un destino tributario ya calculado en los ítems',
+        )
+      }
+    }
+  }
+}
+
+export const crearRegistrarComprobante = ({
+  cargarCatalogoTributario = cargarCatalogoTributarioEmpresa,
+  leerDestinosTributarios = leerDestinosTributariosEmpresa,
+} = {}) => async (req, res, next) => {
   const db = req.prismaEmpresa
   const {
     comprobante_tipo_id,
@@ -440,6 +502,24 @@ export const registrarComprobante = async (req, res, next) => {
     const totalImpInt = calculo.importe_imp_interno
     const totalCalc = calculo.total
 
+    // ── Autoridad tributaria, antes de cualquier escritura y fuera de la transacción ──────────
+    // Destinos con importe calculado no cero: exigen configuración empresarial vigente. Un ingreso
+    // que completa una contingencia valida además sus tributos contra el catálogo actual.
+    const requeridos = destinosTributariosRequeridos({ ICL: totalICL, IDC: totalIDC, IMP_INTERNO: totalImpInt })
+    const destinosConfigurados = requeridos.length > 0 ? await leerDestinosTributarios({ db }) : new Map()
+    if (requeridos.some((destino) => !destinosConfigurados.has(destino))) {
+      resolverDestinosTributariosRequeridos({ destinos: destinosConfigurados, requeridos, catalogo: null })
+    }
+    // Un ingreso desde documento con tributos puede completar una contingencia: su catálogo se carga
+    // aquí porque la transacción no abre red.
+    const catalogoTributario = requeridos.length > 0 || (documentoId && calculo.tributosCalculados.length > 0)
+      ? await cargarCatalogoTributario({ windevApiUrl: req.contextoEmpresa?.windevApiUrl })
+      : null
+    const destinosTributarios = resolverDestinosTributariosRequeridos({
+      destinos: destinosConfigurados, requeridos, catalogo: catalogoTributario,
+    })
+    validarTributosSinDuplicarDestinos({ tributos: calculo.tributosCalculados, destinos: destinosTributarios })
+
     // ── Transacción principal ─────────────────────────────────────────────
     const resultado = await db.$transaction(async (tx) => {
       let documento = null
@@ -474,9 +554,42 @@ export const registrarComprobante = async (req, res, next) => {
       }
 
       const esDocumentoOcrV2 = documento?.datos_json?.schemaVersion === 'compras_documento_v2'
-      const totalDocumentalConfirmado = esDocumentoOcrV2
-        ? obtenerTotalComprobanteConfirmado(documento.datos_json)
-        : totalCalc
+      let calculoControl = calculo
+      // Ingreso que completa una revisión en contingencia: la economía viene íntegramente del
+      // cuerpo recibido, así que cada ítem debe traer una cantidad positiva y un precio válido (un
+      // dato desconocido nunca se registra como cero ni negativo).
+      if (esDocumentoOcrV2 && revisionEnContingencia(documento.datos_json)) {
+        if (itemsNormalizados.length === 0) {
+          throw new CalculoComprobanteComprasError('El ingreso debe contener al menos un ítem')
+        }
+        itemsNormalizados.forEach((item, indice) => {
+          if (compararDecimal(item.cantidad, '0') <= 0) {
+            throw new CalculoComprobanteComprasError(`items[${indice}].cantidad debe ser mayor que cero`)
+          }
+          if (compararDecimal(item.precio_costo, '0') < 0) {
+            throw new CalculoComprobanteComprasError(`items[${indice}].precio_costo no puede ser negativo`)
+          }
+        })
+        validarTributosContingencia({ body: req.body, calculo })
+        // Autoridad tributaria: el catálogo actual de la empresa autenticada, cargado antes de la
+        // transacción y sólo si hay tributos que verificar. Nunca el de la precarga.
+        if (calculo.tributosCalculados.length > 0) {
+          if (catalogoTributario == null) {
+            throw new CierreDocumentoError('El documento de compras cambió durante el registro. Volvé a intentarlo.')
+          }
+          validarPertenenciaCatalogoTributario({ tributos: calculo.tributosCalculados, catalogo: catalogoTributario })
+        }
+        // El control de diferencia compara el total impreso con el reconstruido desde los ítems
+        // completados (no desde el pie fiscal informado), para que un dato mal completado no pase.
+        calculoControl = calcularComprobanteCompras({ items, percepciones, tributos, pieOtros: pie_otros })
+      }
+      // En contingencia la referencia es el total impreso confirmado en Review (el resto del pie
+      // lo completa el operador en el ingreso); el control de diferencia se aplica igual.
+      const totalDocumentalConfirmado = !esDocumentoOcrV2
+        ? totalCalc
+        : revisionEnContingencia(documento.datos_json)
+          ? totalImpresoConfirmadoEnRevision(documento.datos_json)
+          : obtenerTotalComprobanteConfirmado(documento.datos_json)
       if (esDocumentoOcrV2 && (totalDocumentalConfirmado == null
         || compararDecimal(totalCalc, totalDocumentalConfirmado) !== 0)) {
         throw new CalculoComprobanteComprasError(
@@ -486,7 +599,7 @@ export const registrarComprobante = async (req, res, next) => {
       const controlDiferencia = esNotaInterna
         ? null
         : prepararControlDiferenciaTotal({
-            calculo,
+            calculo: calculoControl,
             totalDocumental: totalDocumentalConfirmado,
             aceptaDiferencia: acepta_diferencia_calculo,
             usuarioId: req.auth.usuarioId,
@@ -564,9 +677,13 @@ export const registrarComprobante = async (req, res, next) => {
 
       // 4. Tributos calculados por línea + tributos documentales/manuales
       const tributoRows = [
-        { tributo_id: TRIBUTO_ICL, tributos_roles_id: ROL_TRIBUTARIO_IMPUESTO, importe: totalICL },
-        { tributo_id: TRIBUTO_IDC, tributos_roles_id: ROL_TRIBUTARIO_IMPUESTO, importe: totalIDC },
-        { tributo_id: TRIBUTO_IMP_INTERNO, tributos_roles_id: ROL_TRIBUTARIO_IMPUESTO, importe: totalImpInt },
+        ...[['ICL', totalICL], ['IDC', totalIDC], ['IMP_INTERNO', totalImpInt]]
+          .filter(([destino]) => destinosTributarios.has(destino))
+          .map(([destino, importe]) => ({
+            tributo_id: destinosTributarios.get(destino).tributoSesId,
+            tributos_roles_id: destinosTributarios.get(destino).tributosRolesID,
+            importe,
+          })),
         ...calculo.tributosCalculados
           .filter(p => compararDecimal(p.importe, '0') > 0)
           .map(p => ({
@@ -780,6 +897,14 @@ export const registrarComprobante = async (req, res, next) => {
       })
     }
 
+    if (error instanceof CatalogoTributarioNoDisponibleError) {
+      return res.status(error.status).json({ ok: false, error: error.message })
+    }
+
+    if (error instanceof DestinoTributarioEmpresaError) {
+      return res.status(error.status).json({ ok: false, error: error.message, codigo: error.codigo })
+    }
+
     if (error instanceof CalculoComprobanteComprasError) {
       return res.status(error.status).json({
         ok: false,
@@ -821,3 +946,5 @@ export const registrarComprobante = async (req, res, next) => {
     next(error)
   }
 }
+
+export const registrarComprobante = crearRegistrarComprobante()

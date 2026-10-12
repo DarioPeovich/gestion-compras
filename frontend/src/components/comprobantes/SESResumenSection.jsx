@@ -19,6 +19,7 @@ export default function SESResumenSection({
   pieICL,
   pieOtros,
   tributosAdicionales,
+  tributosContingencia = null,
   referenciasEstructurales,
   setPieOtros,
   actualizarPieFiscal,
@@ -248,6 +249,15 @@ export default function SESResumenSection({
                       />
                     </td>
                   </tr>
+                  {tributosContingencia ? (
+                    <tr>
+                      <td colSpan={2} className="py-1 text-xs text-gray-500">
+                        Las percepciones y demás tributos del pie se informan abajo eligiendo el tributo
+                        y el rol del catálogo de esta empresa; los campos Perc. IIBB y Perc. Municipales
+                        no se usan en este ingreso.
+                      </td>
+                    </tr>
+                  ) : (<>
                   <tr>
                     <td className="py-1 pr-2 text-gray-500">Perc. IIBB</td>
                     <td className="py-1">
@@ -272,7 +282,74 @@ export default function SESResumenSection({
                       />
                     </td>
                   </tr>
-                  {tributosAdicionales.map((tributo) => (
+                  </>)}
+                  {tributosContingencia && tributosAdicionales.map((tributo) => (
+                    <tr key={tributo.claveConcepto}>
+                      <td className="py-1 pr-2" colSpan={2}>
+                        <div className="flex items-center gap-1">
+                          <select
+                            aria-label="Tributo"
+                            value={tributo.tributoSesId ?? ""}
+                            onChange={(e) => tributosContingencia.onCambiar(tributo.claveConcepto, "tributo", e.target.value)}
+                            className={`min-w-0 flex-1 border rounded px-1 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-blue-500 ${tributo.tributoSesId == null ? "border-amber-400 ring-1 ring-amber-300" : "border-gray-300"}`}
+                          >
+                            <option value="">— Tributo —</option>
+                            {tributosContingencia.catalogo.tributos.map((opcion) => (
+                              <option key={opcion.tributosSubTablaID} value={opcion.tributosSubTablaID}>
+                                {opcion.tributoNombreAbrev
+                                  ? `${opcion.tributoNombreAbrev} — ${opcion.tributoNombre}`
+                                  : opcion.tributoNombre}
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            aria-label="Rol del tributo"
+                            value={tributo.tributosRolesID ?? ""}
+                            onChange={(e) => tributosContingencia.onCambiar(tributo.claveConcepto, "rol", e.target.value)}
+                            className={`w-28 border rounded px-1 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-blue-500 ${tributo.tributosRolesID == null ? "border-amber-400 ring-1 ring-amber-300" : "border-gray-300"}`}
+                          >
+                            <option value="">— Rol —</option>
+                            {tributosContingencia.catalogo.roles.map((rol) => (
+                              <option key={rol.tributosRolesID} value={rol.tributosRolesID}>{rol.nombre}</option>
+                            ))}
+                          </select>
+                          <div className="w-28">
+                            <NumInput
+                              value={tributo.importe ?? ""}
+                              placeholder="Importe"
+                              onValueChange={(v, sourceInfo) => {
+                                if (sourceInfo?.source === "prop") return;
+                                tributosContingencia.onCambiar(tributo.claveConcepto, "importe", v.floatValue ?? null);
+                              }}
+                              className={gridInputCls()}
+                            />
+                          </div>
+                          <SESIconButton
+                            icon={Trash2}
+                            label="Quitar tributo"
+                            variant="danger"
+                            size="sm"
+                            onClick={() => tributosContingencia.onQuitar(tributo.claveConcepto)}
+                            className="h-6 w-6 rounded-md"
+                          />
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                  {tributosContingencia && (
+                    <tr>
+                      <td colSpan={2} className="py-1">
+                        <button
+                          type="button"
+                          onClick={tributosContingencia.onAgregar}
+                          className="text-xs text-blue-600 hover:text-blue-800"
+                        >
+                          ＋ Agregar tributo
+                        </button>
+                      </td>
+                    </tr>
+                  )}
+                  {!tributosContingencia && tributosAdicionales.map((tributo) => (
                     <tr key={tributo.claveConcepto}>
                       <td className="py-1 pr-2 text-gray-500">
                         {tributo.tributoNombreAbrev

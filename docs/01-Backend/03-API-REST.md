@@ -225,8 +225,10 @@ Todos los endpoints de `/api/documentos-compras` requieren sesión, contexto emp
 | `GET /api/documentos-compras/:id/pdf` | Entrega el PDF inline. |
 | `DELETE /api/documentos-compras/:id` | Elimina exclusivamente un documento todavía pendiente. |
 | `POST /api/documentos-compras/:id/extraer` | Ejecuta la extracción estructurada y persiste su resultado versionado. |
-| `GET /api/documentos-compras/:id/revision` | Reconstruye identidad, duplicado y matching vigente. Incluye `capacidades.interpretacionContextualIA` (booleano). |
+| `GET /api/documentos-compras/:id/revision` | Reconstruye identidad, duplicado y matching vigente. Incluye las capacidades booleanas `interpretacionContextualIA` e `interpretacionIntegralIA`. |
 | `POST /api/documentos-compras/:id/sugerir-interpretacion-economica` | Consulta a la IA contextual una propuesta de asociación de descuentos comerciales con artículos y la verifica con SES. Sólo lectura: no persiste ni confirma nada. |
+| `POST /api/documentos-compras/:id/sugerir-interpretacion-integral` | Solicita una interpretación integral de la Factura, la proyecta sobre una copia y la verifica con los evaluadores SES. Sólo lectura. |
+| `POST /api/documentos-compras/:id/verificar-interpretacion-integral` | Reverifica sin IA un borrador integral corregido por el operador. Sólo lectura. |
 | `GET /api/documentos-compras/:id/lineas/:numeroLinea/candidatos` | Devuelve candidatos para una línea. |
 | `POST /api/documentos-compras/:id/confirmar-revision` | Confirma identidad y artículos y aprende los mapeos correspondientes. |
 | `PATCH /api/documentos-compras/:id/verificacion-documental` | Persiste la confirmación de la Verificación Documental y sus correcciones. Una corrección de importe del pie actualiza las proyecciones normalizadas cuando la correspondencia es inequívoca; si no lo es, responde `422` sin persistir. La confirmación sin edición reconcilia las proyecciones con la evidencia confirmada en modo best effort: alinea lo inequívoco, conserva la ambigüedad para el Wizard y no se rechaza. |
@@ -253,6 +255,14 @@ Errores públicos cerrados (estado HTTP y `code` estables; el mensaje es el del 
 
 El manejador de errores sólo expone `code` y mensaje en 5xx para estos cinco códigos; el resto de los 5xx continúa como «Error interno del servidor». Variables, concurrencia, timeouts y logging: [Operación, despliegue y pruebas](06-Operacion-Despliegue-Pruebas.md).
 
+## IA contextual integral para Facturas
+
+La capacidad `interpretacionIntegralIA` usa una lista de empresas independiente. La IA propone la clasificación de renglones y columnas, cantidad, reglas económicas, asociaciones de descuentos y significado del pie. SES no acepta sus importes como autoridad: proyecta sobre una copia, resuelve identidades locales, recalcula y verifica. El documento original no cambia hasta que el operador aplica y confirma.
+
+La respuesta tiene estado `APLICABLE_INTEGRAL`, `PARCIAL` o `NO_APLICABLE`. Un resultado parcial puede mantenerse sólo como borrador transitorio en el navegador; el operador corrige decisiones estructuradas y usa `verificar-interpretacion-integral`, que no llama al proveedor. La respuesta cruda, razonamiento, usage y metadatos de IA no se persisten.
+
+Si la interpretación no alcanza para cerrar Review, el operador puede confirmar una salida `CONTINGENCIA`. Ésta conserva únicamente tipo, proveedor, matching y cantidades/presentaciones realmente confirmadas. `NuevoComprobante` recibe los campos económicos pendientes en `null`, avisa la contingencia y exige completarlos antes de registrar.
+
 La extracción usa OpenAI Responses API y Structured Outputs en backend. `OPENAI_API_KEY`, `OPENAI_DOCUMENT_MODEL` y `OPENAI_DOCUMENT_TIMEOUT_MS` son configuración del proceso servidor y nunca forman parte del contrato frontend.
 
 Los contratos documentales versionados conservan los tributos tal como fueron observados (`codigoObservado`, `descripcionObservada`, `importe` y evidencia disponible). La resolución tributaria de negocio no se inventa durante OCR. En v2, Review exige una única resolución confirmada de `TOTAL_COMPROBANTE`; `INFORMACION_ADICIONAL` representa evidencia conocida no registrable; el backend no exige clasificar las filas positivas no-total (el Wizard V2 sí lo exige) y, sin resolución, no se transportan como componentes fiscales. Para artículos se prioriza mapeo por código de proveedor, luego descripción normalizada y finalmente candidatos fuzzy de `compras_articulos_cache`; WinDev/HFSQL continúa siendo el maestro. Un CUIT extraído con dígito verificador argentino inválido permanece como evidencia documental, pero no se utiliza para resolver automáticamente el proveedor.
@@ -278,6 +288,8 @@ Cuando el cálculo produce un Total SES reconstruido independientemente, backend
 La comparación porcentual es exacta y no usa el porcentaje visual redondeado. El frontend puede enviar `acepta_diferencia_calculo: true` únicamente como intención de aceptar la banda intermedia. Backend siempre recalcula y clasifica; obtiene la identidad exclusivamente de `req.auth.usuarioId`, genera el timestamp y persiste ambos con el snapshot y la diferencia. La ausencia de aceptación en la banda intermedia se rechaza; una intención recibida en banda automática no crea auditoría y la banda bloqueada se rechaza aun si llega esa intención. El cliente no envía UUID ni fecha.
 
 Cuando no existe una reconstrucción independiente —por ejemplo, determinados documentos internos sin ítems donde ambos valores derivarían del mismo importe— el control no se fabrica artificialmente. La diferencia nunca se oculta alterando líneas, impuestos o totales.
+
+ICL, IDC e impuesto interno no se identifican por números fijos. Cada base empresarial configura en `compras_tributos_destino_empresa` el destino económico con su `tributo_ses_id` y `tributos_roles_id`; ambos se validan contra el catálogo WinDev vigente antes de escribir. Un importe no cero sin configuración completa y vigente responde `422` sin escrituras. `GET /api/tributos` expone el estado validado de `destinosTributarios` para la precarga.
 
 El frontend documental puede entregar `netoLinea`; backend persiste `ajuste_precision_neto = netoFiscalObjetivo - netoCalculado` sin distribuir residuales globales entre artículos. Una línea `CONCEPTO` con cantidad positiva y sin unitario explícito puede derivar un precio representativo a seis decimales desde `netoLinea`, conservando el residual en ese ajuste sin forzar cantidad `1`; no genera stock, costo ni operación de artículo real. `iva_tipo_id` se convierte al entero requerido antes de construir el `create` Prisma. El contrato v2 envía `tributos` con `tributo_id`, `tributos_roles_id` e `importe`; roles Impuesto y Percepción están soportados, Retención se rechaza. El contrato legado `percepciones` no puede coexistir con `tributos`.
 

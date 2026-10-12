@@ -167,7 +167,7 @@ test('obtenerRevision carga documento, datos y sugerencias sin transformarlos', 
     return respuestaJson({ ok: true, ...revision })
   }, async () => {
     assert.deepEqual(await obtenerRevision(DOCUMENTO.id), {
-      ...revision, capacidades: { interpretacionContextualIA: false },
+      ...revision, capacidades: { interpretacionContextualIA: false, interpretacionIntegralIA: false },
     })
   })
 })
@@ -187,7 +187,7 @@ test('obtenerRevision usa colecciones económicas vacías sólo cuando el backen
       reglasEconomicasDocumentales: {},
       reglasEconomicasHistoricas: {},
       reglasEconomicas: {},
-      capacidades: { interpretacionContextualIA: false },
+      capacidades: { interpretacionContextualIA: false, interpretacionIntegralIA: false },
     }),
   )
 })
@@ -894,7 +894,7 @@ test('obtenerRevision expone la capacidad de IA sólo cuando el backend la infor
       async () => respuestaJson({ ok: true, ...base, ...(capacidades === undefined ? {} : { capacidades }) }),
       async () => {
         const revision = await obtenerRevision(DOCUMENTO.id)
-        assert.deepEqual(revision.capacidades, { interpretacionContextualIA: esperado })
+        assert.deepEqual(revision.capacidades, { interpretacionContextualIA: esperado, interpretacionIntegralIA: false })
       },
     )
   }

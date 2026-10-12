@@ -8,7 +8,7 @@ import {
   validarDocumentoResueltoParaPrecarga,
 } from './adaptadorDocumentoComprobante.js'
 import { obtenerRevision } from './documentosComprasService.js'
-import { obtenerTributos, obtenerTributosRoles } from './tributosService.js'
+import { obtenerCatalogoTributarioConDestinos, obtenerTributosRoles } from './tributosService.js'
 
 export class PrecargaDocumentoComprobanteError extends Error {
   constructor(codigo, message, causa = null) {
@@ -59,7 +59,7 @@ const DEPENDENCIAS_REALES = Object.freeze({
   cargarRevision: obtenerRevision,
   cargarTiposComprobante: cargarTiposComprobanteReal,
   cargarTiposIva: obtenerTiposIva,
-  cargarTributos: obtenerTributos,
+  cargarTributos: obtenerCatalogoTributarioConDestinos,
   cargarTributosRoles: obtenerTributosRoles,
   cargarProveedorPorId: proveedoresService.getById,
   cargarArticuloPorId: cargarArticuloReal,
@@ -105,7 +105,7 @@ export const prepararPrecargaDocumentoComprobante = async (
     throw errorFuncional('DOCUMENTO_NO_RESUELTO', 'La revisión documental no está completamente resuelta', cause)
   }
 
-  const [tiposComprobante, tiposIva, tributos, tributosRoles] = await Promise.all([
+  const [tiposComprobante, tiposIva, catalogoTributario, tributosRoles] = await Promise.all([
     cargarCatalogoSeguro(
       deps.cargarTiposComprobante,
       'TIPO_NO_CARGABLE',
@@ -118,7 +118,14 @@ export const prepararPrecargaDocumentoComprobante = async (
     ),
     revision.datos.schemaVersion === 'compras_documento_v2'
       ? cargarCatalogoSeguro(
-          deps.cargarTributos,
+          async () => {
+            // El cargador real devuelve el catálogo con los destinos tributarios validados por el
+            // backend; un cargador que sólo entrega la lista no aporta destinos configurados.
+            const catalogo = await deps.cargarTributos()
+            return Array.isArray(catalogo) ? catalogo : Object.assign(catalogo?.tributos ?? [], {
+              destinosTributarios: catalogo?.destinosTributarios ?? null,
+            })
+          },
           'TRIBUTOS_NO_CARGABLES',
           'No se pudo cargar el catálogo SES de tributos',
         )
@@ -170,8 +177,9 @@ export const prepararPrecargaDocumentoComprobante = async (
       tiposIva,
       proveedor: contexto.proveedor,
       articulosPorId: contexto.articulosPorId,
-      tributos,
+      tributos: [...catalogoTributario],
       tributosRoles,
+      destinosTributarios: catalogoTributario.destinosTributarios ?? null,
       generarUid: deps.generarUid,
       ahora: deps.obtenerAhora(),
     })

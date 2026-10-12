@@ -73,6 +73,7 @@ model compras_proveedores {
   compras_articulos_mapeo_descripcion_proveedor compras_articulos_mapeo_descripcion_proveedor[]
   compras_tributos_mapeo_proveedor              compras_tributos_mapeo_proveedor[]
   compras_interpretacion_economica_proveedor    compras_interpretacion_economica_proveedor[]
+  compras_perfil_interpretacion_factura         compras_perfil_interpretacion_factura[]
 
   @@index([activo], map: "idx_compras_proveedores_activo")
   @@index([cuit], map: "idx_compras_proveedores_cuit")
@@ -428,6 +429,11 @@ model compras_tributos_mapeo_proveedor {
   concepto_normalizado     String              @db.VarChar(500)
   concepto_original_ultimo String              @db.VarChar(500)
   tributos_subtabla_id     Int
+  /// Clave tributaria portable (PerfilInterpretacionFactura) y rol tributario local que resuelve.
+  /// Única por proveedor cuando existe: índice parcial uq_tributos_mapeo_prov_logico, administrado
+  /// por el SQL de la migración porque Prisma 5.22.0 no representa índices parciales.
+  tributo_logico           String?             @db.VarChar(64)
+  tributos_roles_id        Int?
   activo                   Boolean             @default(true)
   created_at               DateTime            @default(now()) @db.Timestamptz(6)
   updated_at               DateTime            @default(now()) @db.Timestamptz(6)
@@ -435,6 +441,18 @@ model compras_tributos_mapeo_proveedor {
 
   @@unique([proveedor_id, concepto_normalizado], map: "uq_tributos_mapeo_prov_concepto")
   @@index([tributos_subtabla_id], map: "ix_tributos_mapeo_subtabla")
+}
+
+/// Destino tributario de la empresa: vincula un destino económico de SES (ICL, IDC, IMP_INTERNO)
+/// con el tributo y el rol de su catálogo local. Es la única autoridad para registrar o proyectar
+/// esos importes; un ID local no significa por sí mismo ningún destino. Uno por destino.
+model compras_tributos_destino_empresa {
+  id                Int      @id @default(autoincrement())
+  destino           String   @unique(map: "uq_tributos_destino_empresa_destino") @db.VarChar(20)
+  tributo_ses_id    Int
+  tributos_roles_id Int
+  created_at        DateTime @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime @default(now()) @db.Timestamptz(6)
 }
 
 /// Regla económica reutilizable y corregible para interpretar documentos de un proveedor.
@@ -449,4 +467,26 @@ model compras_interpretacion_economica_proveedor {
   proveedor       compras_proveedores @relation(fields: [proveedor_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "compras_interpretacion_economica_proveedor_fk")
 
   @@unique([proveedor_id, destino], map: "uq_interpretacion_economica_prov_destino")
+}
+
+/// Perfil portable de interpretación de Factura aprendido al confirmar Review. `perfil_json` es
+/// el contrato PerfilInterpretacionFactura (sin IDs ni datos comerciales); el resto es metadata
+/// local de la empresa. Un único perfil por proveedor, categoría y versión del contrato.
+model compras_perfil_interpretacion_factura {
+  id                        BigInt              @id @default(autoincrement())
+  proveedor_id              Int
+  categoria                 String              @db.VarChar(20)
+  version_contrato          Int
+  cuit                      String              @db.VarChar(11)
+  perfil_json               Json                @db.JsonB
+  hash_canonico             String              @db.Char(64)
+  revision                  Int                 @default(1)
+  activo                    Boolean             @default(true)
+  documento_origen_id       String?             @db.Uuid
+  confirmado_por_usuario_id String?             @db.Uuid
+  created_at                DateTime            @default(now()) @db.Timestamptz(6)
+  updated_at                DateTime            @default(now()) @db.Timestamptz(6)
+  proveedor                 compras_proveedores @relation(fields: [proveedor_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "compras_perfil_interpretacion_factura_proveedor_fk")
+
+  @@unique([proveedor_id, categoria, version_contrato], map: "uq_perfil_interpretacion_factura_prov_cat_ver")
 }

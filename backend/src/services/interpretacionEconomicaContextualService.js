@@ -554,7 +554,8 @@ export const verificarPropuestaContextual = ({ datos, respuesta }) => {
 
 // ───────────────────────────── llamada a OpenAI ─────────────────────────────
 
-const traducirErrorOpenAI = (error) => {
+// Compartidas con la interpretación integral: mismo contrato de errores y de salida estructurada.
+export const traducirErrorOpenAI = (error) => {
   if (error instanceof InterpretacionContextualError) return error
   const traducido = traducirErrorProveedor(error)
   // Sólo metadatos acotados del proveedor (status/type/request_id) para el log; nunca el mensaje.
@@ -583,7 +584,7 @@ const traducirErrorProveedor = (error) => {
   )
 }
 
-const obtenerTextoEstructurado = (response) => {
+export const obtenerTextoEstructurado = (response) => {
   if (response?.status === 'incomplete') {
     throw new InterpretacionContextualError('OPENAI_INCOMPLETE', 'La interpretación económica quedó incompleta')
   }

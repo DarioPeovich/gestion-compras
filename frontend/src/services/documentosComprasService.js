@@ -89,7 +89,10 @@ export const obtenerRevision = async (documentoId) => {
     reglasEconomicasHistoricas: data.reglasEconomicasHistoricas ?? {},
     reglasEconomicas: data.reglasEconomicas ?? {},
     // Sólo habilita ofrecer un análisis NUEVO con IA; cualquier otro valor equivale a deshabilitado.
-    capacidades: { interpretacionContextualIA: data.capacidades?.interpretacionContextualIA === true },
+    capacidades: {
+      interpretacionContextualIA: data.capacidades?.interpretacionContextualIA === true,
+      interpretacionIntegralIA: data.capacidades?.interpretacionIntegralIA === true,
+    },
     ...(Object.hasOwn(data, 'conciliacionEconomica')
       ? { conciliacionEconomica: data.conciliacionEconomica }
       : {}),
@@ -221,6 +224,127 @@ export const sugerirInterpretacionEconomica = async (
   const sugerencia = { ...data }
   delete sugerencia.ok
   return sugerencia
+}
+
+// ── Interpretación integral con IA ──
+const ESTADOS_INTEGRAL = new Set(['APLICABLE_INTEGRAL', 'PARCIAL', 'NO_APLICABLE'])
+const esListaDiagnosticos = (lista) => Array.isArray(lista) && lista.every(esDiagnostico)
+
+// Contrato público de la respuesta integral. Una respuesta que no lo cumple nunca se registra.
+export const validarRespuestaSugerenciaIntegral = (data) => {
+  if (!esObjeto(data) || !ESTADOS_INTEGRAL.has(data.estado)
+    || typeof data.aplicable !== 'boolean' || typeof data.requiereOperador !== 'boolean'
+    || !esListaDiagnosticos(data.bloqueos) || !esListaDiagnosticos(data.advertencias)
+    || !Array.isArray(data.obligacionesPendientes) || !data.obligacionesPendientes.every(
+      (item) => esDiagnostico(item) && typeof item.ambito === 'string',
+    )
+    || !Array.isArray(data.propuestasEconomicas)
+    || !data.propuestasEconomicas.every((propuesta) => esObjeto(propuesta)
+      && Number.isSafeInteger(propuesta.numeroLinea) && ['PROPUESTA', 'AMBIGUA'].includes(propuesta.estado))
+    || !Array.isArray(data.clasificacionRenglones)
+    || !data.clasificacionRenglones.every((renglon) => esObjeto(renglon)
+      && Number.isSafeInteger(renglon.numeroLinea)
+      && ['ARTICULO', 'CONCEPTO'].includes(renglon.tipoLinea)
+      && ['ARTICULO', 'CONCEPTO'].includes(renglon.tipoLineaDocumental)
+      && typeof renglon.huellaEvidencia === 'string')) {
+    return false
+  }
+  if (data.estado === 'NO_APLICABLE') return data.aplicable === false && data.propuesta === null
+  if (!esObjeto(data.propuesta) || data.propuesta.confirmada !== false) return false
+  return data.aplicable === (data.estado === 'APLICABLE_INTEGRAL')
+    && (data.estado !== 'APLICABLE_INTEGRAL'
+      || (data.bloqueos.length === 0 && data.obligacionesPendientes.length === 0 && data.requiereOperador === false))
+}
+
+// Borrador de una interpretación integral PARCIAL: decisiones estructuradas de la IA (sin texto
+// libre, controles ni metadatos), correcciones del operador y referencias de lo corregible.
+const clavesExactasIntegral = (valor, claves) => esObjeto(valor)
+  && Object.keys(valor).sort().join(',') === [...claves].sort().join(',')
+const enteroPositivoIntegral = (valor) => Number.isSafeInteger(valor) && valor > 0
+const textoIntegral = (valor) => typeof valor === 'string' && valor !== ''
+const listaDe = (valor, validar) => Array.isArray(valor) && valor.every(validar)
+const pendienteCorregibleValido = (item) => {
+  if (item?.tipo === 'TRIBUTO_LOCAL') {
+    return clavesExactasIntegral(item, ['tipo', 'tributoLogico', 'clavesConcepto', 'aparicionesVinculadas'])
+      && textoIntegral(item.tributoLogico) && listaDe(item.clavesConcepto, textoIntegral)
+      && listaDe(item.aparicionesVinculadas, enteroPositivoIntegral)
+  }
+  if (item?.tipo === 'PIE_CONCEPTO') {
+    return clavesExactasIntegral(item, ['tipo', 'claveConcepto', 'codigo', 'decisionIA', 'aparicionesVinculadas'])
+      && textoIntegral(item.claveConcepto) && textoIntegral(item.codigo)
+      && clavesExactasIntegral(item.decisionIA, ['clasificacion', 'conceptoEstructural'])
+      && listaDe(item.aparicionesVinculadas, enteroPositivoIntegral)
+  }
+  if (item?.tipo === 'PIE_APARICION') {
+    return clavesExactasIntegral(item, ['tipo', 'orden', 'codigo', 'decisionIA'])
+      && enteroPositivoIntegral(item.orden) && textoIntegral(item.codigo)
+      && clavesExactasIntegral(item.decisionIA, ['clasificacion', 'conceptoEstructural', 'claveConcepto'])
+  }
+  return false
+}
+export const validarBorradorIntegral = (borrador) => clavesExactasIntegral(borrador, [
+  'version', 'documentoId', 'huellaInsumos', 'decisiones', 'correccionesOperador', 'pendientesCorregibles',
+])
+  && borrador.version === 1 && textoIntegral(borrador.documentoId) && /^[0-9a-f]{64}$/.test(borrador.huellaInsumos)
+  && clavesExactasIntegral(borrador.decisiones, [
+    'estado', 'requiereOperador', 'ambiguedades', 'columnas', 'cantidad', 'renglones', 'reglas', 'pie',
+  ])
+  && listaDe(borrador.decisiones.ambiguedades, (item) => clavesExactasIntegral(item, ['ambito']))
+  && clavesExactasIntegral(borrador.correccionesOperador, ['tributosLocales', 'pieConceptos', 'pieApariciones'])
+  && Object.values(borrador.correccionesOperador).every(Array.isArray)
+  && listaDe(borrador.pendientesCorregibles, pendienteCorregibleValido)
+
+// Claves públicas del contrato integral: ninguna respuesta cruda ni metadato extra se acepta.
+const CLAVES_RESPUESTA_INTEGRAL = new Set([
+  'ok', 'estado', 'aplicable', 'requiereOperador', 'propuesta', 'clasificacionRenglones', 'interpretacionPieObservado',
+  'propuestasEconomicas', 'conciliacionEconomica', 'obligacionesPendientes', 'bloqueos', 'advertencias', 'metadatos', 'borrador',
+])
+const respuestaIntegralConBorradorValida = (data) => validarRespuestaSugerenciaIntegral(data)
+  && Object.keys(data).every((clave) => CLAVES_RESPUESTA_INTEGRAL.has(clave))
+  && (data.borrador === undefined
+    || (data.estado === 'PARCIAL' && data.propuesta != null && validarBorradorIntegral(data.borrador)))
+
+// Pide a SES la interpretación integral (el backend consulta a la IA, proyecta y calcula). Sólo
+// envía datos locales: proveedor y, por artículo seleccionado, su maestro.
+export const sugerirInterpretacionIntegral = async (documentoId, payload) => {
+  const response = await apiClient(
+    `/documentos-compras/${documentoId}/sugerir-interpretacion-integral`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+  )
+  const data = await leerJson(response, 'No se pudo analizar la factura.')
+  if (!respuestaIntegralConBorradorValida(data)) {
+    throw new DocumentosComprasServiceError('La respuesta del análisis de la factura no es válida.', response.status)
+  }
+  // Sólo lo que Review necesita: sin metadatos del proveedor de IA.
+  const sugerencia = { ...data }
+  delete sugerencia.ok
+  delete sugerencia.metadatos
+  return sugerencia
+}
+
+// Reverificación sin IA de un borrador integral corregido por el operador: el backend repite la
+// verificación determinística de SES. Nunca usa el endpoint de sugerencia.
+export const verificarInterpretacionIntegral = async (documentoId, payload) => {
+  const response = await apiClient(
+    `/documentos-compras/${documentoId}/verificar-interpretacion-integral`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+  )
+  const data = await leerJson(response, 'No se pudo volver a verificar la interpretación.')
+  if (!respuestaIntegralConBorradorValida(data) || data.metadatos != null) {
+    throw new DocumentosComprasServiceError('La respuesta de la verificación no es válida.', response.status)
+  }
+  const resultado = { ...data }
+  delete resultado.ok
+  delete resultado.metadatos
+  return resultado
 }
 
 export const obtenerReglasEconomicasProveedor = async (documentoId, proveedorId) => {

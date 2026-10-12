@@ -7,6 +7,7 @@ import revisionDocumentoComprasService from '../services/revisionDocumentoCompra
 import confirmacionRevisionDocumentoComprasService from '../services/confirmacionRevisionDocumentoComprasService.js'
 import evaluadorCantidadDocumentoComprasService from '../services/evaluadorCantidadDocumentoComprasService.js'
 import verificacionDocumentalService from '../services/verificacionDocumentalService.js'
+import { CatalogoTributarioNoDisponibleError } from '../services/catalogoTributarioEmpresaService.js'
 
 const nombreInlineSeguro = (nombreOriginal, documentoId) => {
   const nombre = typeof nombreOriginal === 'string'
@@ -233,6 +234,42 @@ export const crearDocumentosComprasController = ({
     }
   },
 
+  sugerirInterpretacionIntegral: async (req, res, next) => {
+    try {
+      const resultado = await revisionService.sugerirInterpretacionIntegral({
+        db: req.prismaEmpresa,
+        id: req.params.id,
+        empresaId: req.contextoEmpresa.empresaId,
+        usuarioId: req.auth.usuarioId,
+        payload: req.body,
+        windevApiUrl: req.contextoEmpresa.windevApiUrl,
+      })
+      res.json({ ok: true, ...resultado })
+    } catch (error) {
+      next(error)
+    }
+  },
+
+  // Reverificación sin IA de un borrador integral corregido por el operador (sólo lectura).
+  verificarInterpretacionIntegral: async (req, res, next) => {
+    try {
+      const resultado = await revisionService.verificarInterpretacionIntegral({
+        db: req.prismaEmpresa,
+        id: req.params.id,
+        empresaId: req.contextoEmpresa.empresaId,
+        payload: req.body,
+        windevApiUrl: req.contextoEmpresa.windevApiUrl,
+      })
+      res.json({ ok: true, ...resultado })
+    } catch (error) {
+      if (error instanceof CatalogoTributarioNoDisponibleError) {
+        res.status(error.status).json({ ok: false, error: error.message })
+        return
+      }
+      next(error)
+    }
+  },
+
   confirmarRevision: async (req, res, next) => {
     try {
       const resultado = await confirmacionService.confirmarRevision({
@@ -244,6 +281,10 @@ export const crearDocumentosComprasController = ({
       })
       res.json({ ok: true, ...resultado })
     } catch (error) {
+      if (error instanceof CatalogoTributarioNoDisponibleError) {
+        res.status(error.status).json({ ok: false, error: error.message })
+        return
+      }
       next(error)
     }
   },
@@ -279,5 +320,7 @@ export const obtenerMapeosExactosProveedor = controller.obtenerMapeosExactosProv
 export const evaluarCantidad = controller.evaluarCantidad
 export const evaluarEconomiaRevision = controller.evaluarEconomiaRevision
 export const sugerirInterpretacionEconomica = controller.sugerirInterpretacionEconomica
+export const sugerirInterpretacionIntegral = controller.sugerirInterpretacionIntegral
+export const verificarInterpretacionIntegral = controller.verificarInterpretacionIntegral
 export const confirmarRevision = controller.confirmarRevision
 export const verificarDocumentacion = controller.verificarDocumentacion

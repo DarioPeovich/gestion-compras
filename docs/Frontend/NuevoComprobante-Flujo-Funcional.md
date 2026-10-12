@@ -1,7 +1,7 @@
 # NuevoComprobante — flujo funcional y contrato OCR/Review
 
 **Estado:** vigente  
-**Actualización:** 07/10/2026
+**Actualización:** 11/10/2026
 **Alcance:** ingreso manual y precarga desde Documentos de Compras hasta la registración
 
 ## 1. Propósito
@@ -388,17 +388,25 @@ Una validación posterior del Wizard V2 utilizó el documento Trafigura `d3f7b98
 
 Maxiconsumo, Factura A `3152-614915`, documento `2f9fb4f3-bce6-495a-8e3b-cdc73b8520e7`, cerró la validación de Presentación: UxB `10/24/10` produjo Cantidad SES `10/24/10` y Precio Unitario SES `2727.19/454.46/1487.52`. La precarga conservó neto documental `53054.14`, IVA `11141.37`, RG3337 `1591.62` como percepción de IVA y Total Final Documental `65787.10`; el cálculo `65787.13` se mostró como diferencia `-0.03`, sin forzar coincidencia. No se registró el comprobante. Estas validaciones no introducen reglas particulares por proveedor o formato.
 
-## 17. Limitaciones conocidas
+## 17. Ingreso desde CONTINGENCIA
+
+Cuando Review no logra una interpretación económica completa, puede confirmar una salida `CONTINGENCIA`. La precarga de `NuevoComprobante` conserva únicamente el matching y las cantidades/presentaciones estrictamente confirmadas. No fabrica artículos, costos, tributos ni cantidades a partir de propuestas: los campos no resueltos llegan en `null` y se señalan como pendientes.
+
+El operador debe completar esos campos y revisar los renglones o conceptos del pie pendientes antes de registrar. Completar un precio no activa automáticamente la actualización de costo. El backend recalcula todo, controla la diferencia y procesa el documento en la misma transacción normal. Una contingencia no aprende economía ni mapeos tributarios; sólo conserva el aprendizaje seguro de matching.
+
+Los importes no cero de ICL, IDC o impuesto interno exigen destinos empresariales vigentes. La precarga usa el contrato recibido de `GET /api/tributos` y el backend vuelve a validarlo contra el catálogo antes de escribir.
+
+## 18. Limitaciones conocidas
 
 - Neto no gravado y exento todavía no poseen filas fiscales editables específicas en `NuevoComprobante`.
 - El modo simplificado no puede identificar comprobantes mixtos por ausencia de artículos.
 - La tolerancia derivada de Review cubre patrones V1 conocidos; no es un propagador genérico de expresiones.
 - Retenciones no están soportadas para registración.
 - No existe reserva previa del documento por operador; el cierre condicionado protege la escritura final.
-- La IA contextual implementada se limita a asociar descuentos comerciales con artículos; la interpretación económica integral (cantidades, presentaciones, tributos y otras decisiones) sigue sin automatizarse con IA. Las advertencias de la IA no se persisten; la guarda de concurrencia es por proceso y no distribuida; el E2E de la IA llegó hasta confirmación y reapertura, sin registrar el comprobante. Antecedentes: [Investigación de IA contextual en Review V2](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md).
+- La IA integral está implementada sólo para Facturas. Notas de Crédito y Débito siguen fuera de alcance. Las advertencias de IA no se persisten, la guarda es por proceso y no distribuida y el E2E integral llegó hasta la precarga, sin registrar el comprobante.
 - El cambio de modo detallado/simplificado todavía usa `window.confirm`.
 
-## 18. Referencias de implementación
+## 19. Referencias de implementación
 
 - `frontend/src/components/comprobantes/NuevoComprobante.jsx`
 - `frontend/src/components/comprobantes/SESResumenSection.jsx`

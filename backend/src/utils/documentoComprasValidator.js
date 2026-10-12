@@ -9,6 +9,8 @@ import {
   validarComprasDocumentoV1,
 } from './comprasDocumentoV1Validator.js'
 import { validarComprasDocumentoV2 } from './comprasDocumentoV2Validator.js'
+import { clasificacionRenglonesCoherente } from './clasificacionRenglonesConfirmada.js'
+import { resultadoRevisionValido } from './resultadoRevision.js'
 import { interpretacionDescuentosEstructuraValida } from './descuentosComercialesAbsorbidos.js'
 
 const VALIDADORES = new Map([
@@ -124,6 +126,41 @@ const validarResolucionesPieFactura = (resoluciones) => {
     if ((!estructural && !tributoSes && !informacionAdicional) || !totalEnFilaCanonica) {
       throw new DocumentoComprasValidationError()
     }
+  }
+}
+
+// Forma del contrato: cada aparición material del pie observado (por su orden) con la etiqueta
+// vigente al confirmar y la clasificación aceptada. Sin importes ni IDs: los IDs locales siguen en
+// resolucionesPieFactura. La coherencia con el documento la verifica la confirmación.
+const textoContrato = (valor, maximo) => typeof valor === 'string'
+  && valor.length > 0 && valor.length <= maximo && valor.trim() === valor
+
+const validarInterpretacionPieObservadoConfirmada = (interpretacion) => {
+  if (!clavesExactas(interpretacion, ['conceptos', 'version'])
+    || interpretacion.version !== 1 || !Array.isArray(interpretacion.conceptos)) {
+    throw new DocumentoComprasValidationError()
+  }
+  const ordenes = new Set()
+  for (const concepto of interpretacion.conceptos) {
+    if (!clavesExactas(concepto, [
+      'clasificacion', 'claveConcepto', 'conceptoEstructural', 'etiquetaObservada', 'orden',
+    ])
+      || !Number.isSafeInteger(concepto.orden) || concepto.orden <= 0
+      || ordenes.has(concepto.orden)
+      || !textoContrato(concepto.etiquetaObservada, 500)
+      || (concepto.claveConcepto !== null && !textoContrato(concepto.claveConcepto, 200))) {
+      throw new DocumentoComprasValidationError()
+    }
+    ordenes.add(concepto.orden)
+    const estructural = concepto.clasificacion === 'ESTRUCTURAL'
+      && CONCEPTOS_ESTRUCTURALES_PIE.has(concepto.conceptoEstructural)
+      && concepto.claveConcepto !== null
+    const tributo = concepto.clasificacion === 'TRIBUTO'
+      && concepto.conceptoEstructural === null
+      && concepto.claveConcepto !== null
+    const informacionAdicional = concepto.clasificacion === 'INFORMACION_ADICIONAL'
+      && concepto.conceptoEstructural === null
+    if (!estructural && !tributo && !informacionAdicional) throw new DocumentoComprasValidationError()
   }
 }
 
@@ -392,6 +429,28 @@ const validarResolucionEconomicaLinea = (linea) => {
   }
 }
 
+const cumpleValidacion = (validar) => {
+  try {
+    validar()
+    return true
+  } catch (error) {
+    if (error instanceof DocumentoComprasValidationError) return false
+    throw error
+  }
+}
+
+// Predicados puros con la MISMA regla que valida el documento persistido (sin duplicarla):
+// una Cantidad SES confirmada y una resolución económica confirmada completa de la línea
+// (precio de costo, ajuste de precisión y, según el tipo de línea, tributos o IVA).
+export const resolucionCantidadLineaConfirmada = (resolucion) => cumpleValidacion(
+  () => validarResolucionCantidadLinea(resolucion),
+)
+export const resolucionEconomicaLineaConfirmada = (linea) => (
+  ['ARTICULO', 'CONCEPTO'].includes(linea?.tipoLinea)
+  && linea.resolucionEconomica != null
+  && cumpleValidacion(() => validarResolucionEconomicaLinea(linea))
+)
+
 export const actualizacionArticuloProveedorValida = (valor) => {
   if (!valor || typeof valor !== 'object' || Array.isArray(valor)
     || typeof valor.actualizarCodigoProveedor !== 'boolean') return false
@@ -449,12 +508,37 @@ const separarExtensionesOperacionales = (datos, jsonSchemaVersion) => {
     )
     delete copiaDatos.interpretacionColumnasDetalleConfirmada
   }
+  // Documentos históricos sin este contrato siguen siendo válidos: simplemente no lo tienen.
+  if (Object.hasOwn(datos, 'interpretacionPieObservadoConfirmada')) {
+    if (jsonSchemaVersion !== COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION) {
+      throw new DocumentoComprasValidationError()
+    }
+    validarInterpretacionPieObservadoConfirmada(datos.interpretacionPieObservadoConfirmada)
+    delete copiaDatos.interpretacionPieObservadoConfirmada
+  }
   if (Object.hasOwn(datos, 'interpretacionDescuentosConfirmada')) {
     if (jsonSchemaVersion !== COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION
-      || !interpretacionDescuentosEstructuraValida(datos.interpretacionDescuentosConfirmada)) {
+      || !interpretacionDescuentosEstructuraValida(datos.interpretacionDescuentosConfirmada)
+      // PERFIL sólo indica la procedencia de una PROPUESTA; todavía no existe un camino que la
+      // confirme y persista, así que un documento no puede guardarla.
+      || datos.interpretacionDescuentosConfirmada.grupos.some((grupo) => grupo.origen === 'PERFIL')) {
       throw new DocumentoComprasValidationError()
     }
     delete copiaDatos.interpretacionDescuentosConfirmada
+  }
+  // Clasificación confirmada de renglones: sólo V2 y coherente con la clasificación efectiva.
+  if (Object.hasOwn(datos, 'clasificacionRenglonesConfirmada')) {
+    if (jsonSchemaVersion !== COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION || !clasificacionRenglonesCoherente(datos)) {
+      throw new DocumentoComprasValidationError()
+    }
+    delete copiaDatos.clasificacionRenglonesConfirmada
+  }
+  // Salida confirmada de Review (RESUELTO o CONTINGENCIA): sólo V2 y con la forma exacta.
+  if (Object.hasOwn(datos, 'resultadoRevision')) {
+    if (jsonSchemaVersion !== COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION || !resultadoRevisionValido(datos.resultadoRevision)) {
+      throw new DocumentoComprasValidationError()
+    }
+    delete copiaDatos.resultadoRevision
   }
   if (Object.hasOwn(datos, 'verificacionDocumental')) {
     const vd = datos.verificacionDocumental

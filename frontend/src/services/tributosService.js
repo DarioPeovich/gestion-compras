@@ -30,7 +30,7 @@ const rolTributarioValido = (rol) => (
   && rol.nombre.trim().length > 0
 )
 
-const obtenerCatalogo = async ({ ruta, validar, mensajeInvalido, mensajeError }) => {
+const obtenerRespuestaCatalogo = async ({ ruta, validar, mensajeInvalido, mensajeError }) => {
   const response = await apiClient(ruta)
 
   let respuesta
@@ -50,7 +50,36 @@ const obtenerCatalogo = async ({ ruta, validar, mensajeInvalido, mensajeError })
     throw new TributosServiceError(mensajeInvalido, response.status)
   }
 
-  return respuesta.data
+  return respuesta
+}
+
+const obtenerCatalogo = async (opciones) => (await obtenerRespuestaCatalogo(opciones)).data
+
+const DESTINOS_TRIBUTARIOS = ['ICL', 'IDC', 'IMP_INTERNO']
+const ESTADOS_DESTINO = new Set(['CONFIGURADO', 'NO_CONFIGURADO', 'NO_VERIFICABLE', 'INVALIDO'])
+const destinosTributariosValidos = (destinos) => destinos != null && typeof destinos === 'object'
+  && DESTINOS_TRIBUTARIOS.every((destino) => {
+    const entrada = destinos[destino]
+    if (!ESTADOS_DESTINO.has(entrada?.estado)) return false
+    return entrada.estado !== 'CONFIGURADO'
+      || (Number.isSafeInteger(entrada.tributoSesId) && entrada.tributoSesId > 0
+        && Number.isSafeInteger(entrada.tributosRolesID) && entrada.tributosRolesID > 0)
+  })
+
+// Catálogo de tributos más los destinos tributarios (ICL, IDC, IMP_INTERNO) que el backend validó
+// contra la configuración de la empresa. El cliente los consume; nunca define su semántica.
+export const obtenerCatalogoTributarioConDestinos = async () => {
+  const opciones = {
+    ruta: '/tributos',
+    validar: tributoValido,
+    mensajeInvalido: 'El servidor devolvió un catálogo de tributos inválido',
+    mensajeError: 'No se pudo obtener el catálogo de tributos',
+  }
+  const respuesta = await obtenerRespuestaCatalogo(opciones)
+  if (!destinosTributariosValidos(respuesta.destinosTributarios)) {
+    throw new TributosServiceError('El servidor devolvió destinos tributarios inválidos')
+  }
+  return { tributos: respuesta.data, destinosTributarios: respuesta.destinosTributarios }
 }
 
 export const obtenerTributos = () => obtenerCatalogo({

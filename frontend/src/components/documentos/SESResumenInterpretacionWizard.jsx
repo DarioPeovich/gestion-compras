@@ -1,3 +1,4 @@
+import { conceptoPieSinEfectoEconomico } from '../../services/conceptosPieFactura.js'
 import SESButton from '../ui/actions/SESButton.jsx'
 import SESSection from '../ui/layout/SESSection.jsx'
 import {
@@ -72,7 +73,9 @@ export default function SESResumenInterpretacionWizard({
               ? 'Tributo SES'
               : concepto.resolucion?.tipoResolucion === 'INFORMACION_ADICIONAL'
                 ? 'Información adicional — no registrar'
-                : 'Pendiente'}
+                : conceptoPieSinEfectoEconomico(concepto)
+                  ? 'Sin efecto económico'
+                  : 'Pendiente'}
         </p>
       </div>
       <strong>$ {importeEconomicoVisible(concepto.importe)}</strong>

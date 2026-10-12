@@ -17,6 +17,18 @@ import useSESToast from "../ui/feedback/useSESToast";
 import apiClient from "../../services/apiClient.js";
 import { prepararPeriodoFiscal } from "../../utils/periodoFiscal.js";
 import { prepararDatosInicialesNuevoComprobante } from "./nuevoComprobantePrecarga.js";
+import SESContingenciaIngreso from "./SESContingenciaIngreso.jsx";
+import {
+  campoPendiente,
+  catalogoTributarioContingencia,
+  completarCampoContingencia,
+  crearTributoContingencia,
+  esIngresoContingencia,
+  seleccionarRolContingencia,
+  seleccionarTributoContingencia,
+  tributosIngresoContingencia,
+  validarIngresoContingencia,
+} from "./nuevoComprobanteContingencia.js";
 import { evaluarActualizacionCosto } from "../../utils/actualizacionCostoComprobante.js";
 import { obtenerTiposIva } from "../../services/precargaDocumentoComprobanteService.js";
 import {
@@ -291,6 +303,32 @@ export default function NuevoComprobante({
   // ── Validación ───────────────────────────────────────────────────────────────
   const [errores, setErrores] = useState({});
 
+  // ── Ingreso que completa una revisión en CONTINGENCIA ───────────────────────
+  const esContingencia = esIngresoContingencia(datosIniciales);
+  const metadataContingencia = datosIniciales?.metadataDocumental ?? null;
+  const [pendientesRevisados, setPendientesRevisados] = useState(false);
+  // Catálogo tributario de la empresa activa (viene con la precarga); el operador elige tributo y rol.
+  const catalogoContingencia = catalogoTributarioContingencia(metadataContingencia);
+  const secuenciaTributoContingenciaRef = useRef(0);
+  const agregarTributoContingencia = () => {
+    secuenciaTributoContingenciaRef.current += 1;
+    setTributosAdicionales((actuales) => [
+      ...actuales,
+      crearTributoContingencia(String(secuenciaTributoContingenciaRef.current)),
+    ]);
+  };
+  const cambiarTributoContingencia = (claveConcepto, campo, valor) => {
+    setTributosAdicionales((actuales) => actuales.map((tributo) => {
+      if (tributo.claveConcepto !== claveConcepto) return tributo;
+      if (campo === "tributo") return seleccionarTributoContingencia(tributo, catalogoContingencia, valor);
+      if (campo === "rol") return seleccionarRolContingencia(tributo, catalogoContingencia, valor);
+      return { ...tributo, importe: valor };
+    }));
+  };
+  const quitarTributoContingencia = (claveConcepto) => {
+    setTributosAdicionales((actuales) => actuales.filter((tributo) => tributo.claveConcepto !== claveConcepto));
+  };
+
   // ── UI ───────────────────────────────────────────────────────────────────────
   const [cargando, setCargando] = useState(false);
   const [confirmacionDesdeDocumentoAbierta, setConfirmacionDesdeDocumentoAbierta] = useState(false);
@@ -418,6 +456,7 @@ export default function NuevoComprobante({
     filasIva: ivaFilas,
     pieOtros,
     tributosAdicionales,
+    exclusionesPorIdSes: !esContingencia,
   });
 
   const diferencia = totalManual > 0
@@ -610,10 +649,14 @@ export default function NuevoComprobante({
   };
 
   // ── Actualizar ítem ───────────────────────────────────────────────────────────
-  const updateItem = (idx, campo, valor) => {
+  const updateItem = (idx, campo, valor, sourceInfo) => {
     setItems((prev) =>
       prev.map((it, i) => {
         if (i !== idx) return it;
+        // Un campo pendiente de contingencia sólo lo completa una edición del operador.
+        if (campoPendiente(it, campo) && sourceInfo?.source === "prop") return it;
+        const completado = completarCampoContingencia(it, campo, sourceInfo);
+        if (completado !== it) it = completado;
         if (
           (campo === "icl_unit" || campo === "idc_unit") &&
           it.es_combustible !== true
@@ -1020,6 +1063,13 @@ export default function NuevoComprobante({
 
     validarActualizacionCosto(errs);
 
+    if (esContingencia) {
+      const pendiente = validarIngresoContingencia({
+        items, metadata: metadataContingencia, pendientesRevisados, tributosAdicionales, pieOtros,
+      });
+      if (pendiente) errs.contingencia = pendiente;
+    }
+
     validarStockOpcional(errs);
 
     setErrores(errs);
@@ -1143,7 +1193,9 @@ export default function NuevoComprobante({
           )) : []),
         ].filter(Boolean);
         percepcionesBody = esDocumentoOcrV2 ? null : percepcionesFormulario;
-        tributosBody = esDocumentoOcrV2 ? tributosAdicionales.map((tributo) => (
+        tributosBody = esDocumentoOcrV2 && esContingencia
+          ? tributosIngresoContingencia({ tributosAdicionales })
+          : esDocumentoOcrV2 ? tributosAdicionales.map((tributo) => (
           toNum(tributo.importe) > 0
             ? {
                 tributo_id: tributo.tributoSesId,
@@ -1398,6 +1450,16 @@ export default function NuevoComprobante({
       </SESSection>
 
       {/* ── ZONA 3 — Items ─────────────────────────────────────────────────── */}
+      {proveedorId && llevaItems && esContingencia && (
+        <SESContingenciaIngreso
+          advertencia={metadataContingencia?.advertenciaContingencia}
+          items={items}
+          metadata={metadataContingencia}
+          pendientesRevisados={pendientesRevisados}
+          onPendientesRevisados={setPendientesRevisados}
+          error={errores.contingencia}
+        />
+      )}
       {proveedorId && llevaItems && (
         <SESItemsSection
           proveedorId={proveedorId}
@@ -1472,6 +1534,12 @@ export default function NuevoComprobante({
             pieICL={pieICL}
             pieOtros={pieOtros}
             tributosAdicionales={tributosAdicionales}
+            tributosContingencia={esContingencia ? {
+              catalogo: catalogoContingencia,
+              onAgregar: agregarTributoContingencia,
+              onCambiar: cambiarTributoContingencia,
+              onQuitar: quitarTributoContingencia,
+            } : null}
             referenciasEstructurales={referenciasEstructurales}
             setPieOtros={setPieOtros}
             actualizarPieFiscal={actualizarPieFiscal}

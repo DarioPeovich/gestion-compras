@@ -460,6 +460,16 @@ Límites pendientes: la guarda no es distribuida entre múltiples procesos; no h
 
 Los scripts y resultados experimentales de la investigación permanecen locales y no se versionan porque contienen evidencia comercial. Antecedentes, problemas descubiertos y cómo se resolvieron: [Investigación de IA contextual en Review V2](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md).
 
+### Interpretación integral de Facturas y contingencia
+
+Estado: **IMPLEMENTADA Y VALIDADA E2E HASTA NUEVOCOMPROBANTE (11/10/2026)**. La IA integral propone cómo interpretar detalle y pie sin agregar excepciones por proveedor; SES sigue siendo autoridad sobre cálculos, catálogo y consistencia, y el operador conserva la decisión final. Una propuesta parcial no modifica Review y puede corregirse y reverificarse sin otra llamada.
+
+El plan B queda explícito: Review no intenta resolver indefinidamente cada representación. Si no alcanza para entregar una interpretación económica completa, una salida `CONTINGENCIA` transporta sólo tipo, proveedor, matching y cantidades/presentaciones confirmadas. `NuevoComprobante` mantiene pendientes en `null` y exige completarlos antes de registrar. De ese recorrido no se aprende economía ni se actualizan costos automáticamente.
+
+La confirmación de una Factura aprendible guarda un perfil local por proveedor, categoría y versión. El contrato portable no contiene IDs empresariales y admite en el futuro una fuente global; hoy la resolución y persistencia son individuales por empresa.
+
+El registro de ICL, IDC e impuesto interno usa configuración explícita por empresa y catálogo vigente, no IDs convencionales. Desarrollo y E2E están migrados y configurados; cada nueva base debe completar esa configuración antes de registrar importes especiales.
+
 ### Alta Inteligente de Artículos
 
 Estado: **PREVISTA / NO INICIADA**. Es una definición conceptual futura que reutilizará la infraestructura de Documentos de Compras ya terminada. No existen actualmente endpoint Node de alta, FORM web de Artículos, contrato definitivo, integración OpenAI ni scanner implementado. El foco vigente es cerrar el circuito administrativo de Compras —Orden de Pago, Cuenta Corriente y Tesorería—; Alta Inteligente no se declara como etapa inmediatamente posterior.

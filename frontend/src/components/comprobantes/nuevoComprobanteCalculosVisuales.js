@@ -241,11 +241,13 @@ export const calcularTotalesIvaVisual = (filas) => ({
   iva: decimalAString6(sumar(filas.map((fila) => fila.importe_iva))),
 })
 
-const tributoAdicionalAplicableAlTotal = (tributo, pieOtros) => {
+const tributoAdicionalAplicableAlTotal = (tributo, pieOtros, exclusionesPorIdSes) => {
   const rolId = Number(tributo?.tributosRolesID)
   if (rolId === ROL_RETENCION) return false
   if (Number.isFinite(rolId) && !ROLES_TRIBUTARIOS_APLICABLES_AL_TOTAL.has(rolId)) return false
   if (tributo?.representadoEnLineas === true) return false
+  // Un ingreso en contingencia no deduce la semántica de un tributo por su ID local.
+  if (!exclusionesPorIdSes) return true
 
   const tributoSesId = Number(tributo?.tributoSesId)
   if (TRIBUTOS_SES_APERTURA_IMPUESTO_INTERNO.has(tributoSesId)) return false
@@ -262,6 +264,7 @@ export const calcularTotalFiscalVisual = ({
   filasIva,
   pieOtros = {},
   tributosAdicionales = [],
+  exclusionesPorIdSes = true,
 }) => decimalAString6(
   sumar(filasIva.map((fila) => fila.base_imponible))
     .plus(sumar(filasIva.map((fila) => fila.importe_iva)))
@@ -270,7 +273,7 @@ export const calcularTotalFiscalVisual = ({
     .plus(decimalSeguro(pieOtros.munic))
     .plus(sumar(
       tributosAdicionales
-        .filter((tributo) => tributoAdicionalAplicableAlTotal(tributo, pieOtros))
+        .filter((tributo) => tributoAdicionalAplicableAlTotal(tributo, pieOtros, exclusionesPorIdSes))
         .map((tributo) => tributo.importe),
     )),
 )

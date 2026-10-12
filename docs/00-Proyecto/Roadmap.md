@@ -339,7 +339,7 @@ Pendientes evolutivos de esta infraestructura:
 3. Idempotencia local general ante pérdida de respuesta fuera de la protección documental ya existente.
 4. Revisión de performance del matching fuzzy cuando crezcan los catálogos.
 5. Auditoría read-only más detallada en HFSQL si una conciliación operativa lo requiere.
-6. Ampliación de la IA contextual más allá de la asociación de descuentos comerciales (cantidades, presentaciones, tributos y otras decisiones económicas), manteniendo evaluación determinista y confirmación del operador. La asociación de descuentos ya está implementada (ver más abajo).
+6. Ampliación de la IA contextual más allá de Facturas: la interpretación integral de Facturas, su reverificación determinista, contingencia y aprendizaje local ya están implementados; quedan Notas de Crédito/Débito y la eventual reutilización global de perfiles.
 
 Reglas de matching vigentes:
 
@@ -392,6 +392,18 @@ Pendientes reales:
 - Ampliar la IA contextual a otras decisiones económicas (ver Pendientes evolutivos).
 
 Antecedentes y evidencia de la investigación: [Investigación de IA contextual en Review V2](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md).
+
+## IA integral de Facturas en Review V2
+
+Estado: **IMPLEMENTADA Y VALIDADA E2E HASTA NUEVOCOMPROBANTE (11/10/2026)**. No sustituye el evaluador construido en Review: la IA interpreta la representación, SES recalcula y verifica, y el operador confirma. Cuando no alcanza, CONTINGENCIA conserva matching y datos estrictamente confirmados y traslada los pendientes a `NuevoComprobante`.
+
+Pendientes evolutivos:
+
+- validar más formatos reales de Factura sin introducir condiciones por proveedor;
+- completar una prueba E2E de registro real;
+- extender el alcance a Notas de Crédito y Débito mediante decisiones explícitas;
+- diseñar la fuente global de perfiles portables manteniendo resolución local de IDs;
+- distribuir la guarda de concurrencia y cancelar inferencias al desconectarse el cliente.
 
 ---
 

@@ -2,6 +2,14 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## IA integral, contingencia y destinos tributarios multiempresa — 11/10/2026
+
+- Review V2 incorporó una interpretación integral de Facturas: la IA propone roles, columnas, cantidad, reglas, descuentos y pie; SES proyecta, resuelve identidades locales, recalcula y verifica; el operador aplica, corrige o descarta. La reverificación de borradores parciales no llama a la IA y ninguna respuesta cruda se persiste.
+- Se cerró el camino `CONTINGENCIA`: conserva sólo decisiones seguras y confirmadas, marca como pendientes los datos económicos restantes y los completa en `NuevoComprobante`. No aprende economía ni eleva cantidades propuestas a confirmadas.
+- Se agregó aprendizaje local de perfiles de interpretación por proveedor, categoría y versión, posterior a la confirmación. La arquitectura mantiene una frontera portable para una futura fuente global sin mezclar IDs empresariales.
+- ICL, IDC e impuesto interno dejaron de depender de IDs fijos. Cada empresa configura sus destinos contra su catálogo WinDev en `compras_tributos_destino_empresa`; la ausencia, incompletitud u obsolescencia con importes no cero bloquea el registro antes de escribir.
+- La prueba E2E integral llegó a aplicación, confirmación y precarga de `NuevoComprobante`. El registro real quedó fuera del ensayo. `compras_dev` y `compras_e2e` quedaron migradas y configuradas; producción no se tocó.
+
 - Wizard V2 incorporó la resolución económica mínima de líneas `CONCEPTO`: cantidad operativa, precio documental, ajuste de precisión e IVA real se reconstruyen con `Decimal` desde la evidencia confirmada del renglón, sin aplicar fórmulas, matching, cantidades SES ni maestros de `ARTICULO`. Un tributo material no soportado o una contradicción mantiene el concepto pendiente; un tributo cero no bloquea.
 - El Paso de Precio de costo muestra los conceptos en una sección compacta separada y exige **Confirmar concepto**. La confirmación se identifica por `numeroLinea`; backend recalcula con el catálogo IVA empresarial y rechaza confirmaciones manipuladas o desactualizadas antes de persistir en el JSON documental existente.
 - Wizard, Sábana, `listoParaRegistrar` y `/ingresar` quedaron alineados: un `CONCEPTO` V2 sin contrato legacy suficiente debe tener resolución confirmada. El adaptador prioriza esa resolución y falla si está incompleta; sólo cuando no existe conserva los fallbacks históricos por `precioUnitarioFinal` o `netoLinea / cantidad`.

@@ -23,6 +23,8 @@ const ejecutar = async (windevApiUrl, respuesta = catalogo, controlador = getTri
   }
   const req = {
     contextoEmpresa: { windevApiUrl },
+    // 4.4-C: la base de la empresa (sin destinos configurados) aporta el estado de sus destinos.
+    prismaEmpresa: { compras_tributos_destino_empresa: { findMany: async () => [] } },
     body: { windevApiUrl: 'https://body-no-permitido.test' },
     query: { windevApiUrl: 'https://query-no-permitida.test' },
     params: { windevApiUrl: 'https://params-no-permitida.test' },
@@ -37,11 +39,11 @@ const ejecutar = async (windevApiUrl, respuesta = catalogo, controlador = getTri
   return { res, error, urls }
 }
 
-test('ruta tributos exige autenticación y contexto sin Prisma empresarial', async () => {
+// 4.4-C: los destinos tributarios viven en la base de la empresa; la ruta resuelve su Prisma.
+test('ruta tributos exige autenticación, contexto y Prisma empresarial', async () => {
   const rutas = await readFile(new URL('../src/routes/tributos.routes.js', import.meta.url), 'utf8')
-  assert.match(rutas, /router\.use\(autenticarRequest, resolverContextoEmpresa\)/)
+  assert.match(rutas, /router\.use\(autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa\)/)
   assert.ok(rutas.indexOf('router.use(') < rutas.indexOf('router.get('))
-  assert.doesNotMatch(rutas, /resolverPrismaEmpresa/)
 })
 
 test('cada empresa usa exclusivamente su URL y el catálogo conserva su contrato', async () => {
@@ -49,8 +51,9 @@ test('cada empresa usa exclusivamente su URL y el catálogo conserva su contrato
   const empresaB = await ejecutar('https://empresa-b.test/instalacion/')
   assert.equal(empresaA.urls[0], 'https://empresa-a.test/apicompras/tributos')
   assert.equal(empresaB.urls[0], 'https://empresa-b.test/instalacion/apicompras/tributos')
-  assert.deepEqual(empresaA.res.body, { ok: true, data: catalogo })
-  assert.deepEqual(empresaB.res.body, { ok: true, data: catalogo })
+  const destinosTributarios = { ICL: { estado: 'NO_CONFIGURADO' }, IDC: { estado: 'NO_CONFIGURADO' }, IMP_INTERNO: { estado: 'NO_CONFIGURADO' } }
+  assert.deepEqual(empresaA.res.body, { ok: true, data: catalogo, destinosTributarios })
+  assert.deepEqual(empresaB.res.body, { ok: true, data: catalogo, destinosTributarios })
 })
 
 test('ignora URL global, no usa fallback y propaga errores al middleware', async () => {
