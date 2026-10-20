@@ -31,7 +31,10 @@ test('2. documento confirmado entra al Wizard directamente', async () => {
   assert.equal(verificacionDocumentalConfirmada({ verificacionDocumental: { confirmada: true } }), true)
 
   const pagina = await leerPagina()
-  assert.match(pagina, /verificacionDocumentalConfirmada\(estado\.datosDraft\) && \(/)
+  assert.match(
+    pagina,
+    /verificacionDocumentalConfirmada\(estado\.datosDraft\) && !mostrandoVerificacionConfirmada && \(/
+  )
   // El bloque del Wizard aparece DESPUÉS del bloque de Verificación y bajo la condición contraria
   const idxVerificacion = pagina.indexOf('!verificacionDocumentalConfirmada(estado.datosDraft)')
   const idxWizard = pagina.indexOf('Wizard: navegación y pasos, solo cuando la verificación documental está confirmada')
@@ -45,6 +48,16 @@ test('3. la acción "Revisar datos del documento" existe dentro del bloque del W
   const idxBoton = pagina.indexOf('Revisar datos del documento')
   assert.ok(idxBoton > idxWizardInicio, '"Revisar datos del documento" debe estar dentro del bloque del Wizard')
   assert.match(pagina, /Revisar datos del documento/)
+})
+
+test('3b. con un pie v2 vigente muestra la lectura OCR sin intentar modificar la evidencia', async () => {
+  const pagina = await leerPagina()
+  const verificacion = await leerVerificacion()
+  assert.match(pagina, /if \(pieV2Vigente\) \{\s*setMostrandoVerificacionConfirmada\(true\)\s*return/)
+  assert.match(pagina, /soloLectura=\{mostrandoVerificacionConfirmada && verificacionDocumentalConfirmada\(estado\.datosDraft\)\}/)
+  assert.match(pagina, /onCerrar=\{\(\) => setMostrandoVerificacionConfirmada\(false\)\}/)
+  assert.match(verificacion, /Esta vista no modifica la evidencia ni la interpretación vigente/)
+  assert.match(verificacion, /Volver al recorrido/)
 })
 
 // ── 4 y 5. al ejecutarla se solicita persistir confirmada=false sin correcciones ──

@@ -12,6 +12,7 @@ import { validarComprasDocumentoV2 } from './comprasDocumentoV2Validator.js'
 import { clasificacionRenglonesCoherente } from './clasificacionRenglonesConfirmada.js'
 import { resultadoRevisionValido } from './resultadoRevision.js'
 import { interpretacionDescuentosEstructuraValida } from './descuentosComercialesAbsorbidos.js'
+import { validarInterpretacionPieV2Persistida } from '../domain/interpretacionPie/persistenciaPieV2.js'
 
 const VALIDADORES = new Map([
   [COMPRAS_DOCUMENTO_SCHEMA_VERSION, validarComprasDocumentoV1],
@@ -188,6 +189,35 @@ const operandoPrecioValido = (token) => (
     && DECIMAL_ECONOMICO.test(token.valor.trim())
 )
 
+const tokensPrecioValidos = (tokens) => {
+  if (!Array.isArray(tokens) || tokens.length === 0) return false
+  let esperaOperando = true
+  let profundidad = 0
+  for (const token of tokens) {
+    const parentesis = clavesExactas(token, ['tipo', 'valor'])
+      && token.tipo === 'PARENTESIS'
+      && ['(', ')'].includes(token.valor)
+    if (esperaOperando) {
+      if (operandoPrecioValido(token)) {
+        esperaOperando = false
+      } else if (parentesis && token.valor === '(') {
+        profundidad += 1
+      } else {
+        return false
+      }
+    } else if (clavesExactas(token, ['tipo', 'valor'])
+      && token.tipo === 'OPERADOR'
+      && OPERADORES_ECONOMICOS.has(token.valor)) {
+      esperaOperando = true
+    } else if (parentesis && token.valor === ')' && profundidad > 0) {
+      profundidad -= 1
+    } else {
+      return false
+    }
+  }
+  return !esperaOperando && profundidad === 0
+}
+
 const validarReglasInterpretacionEconomica = (reglas, requierePrecio) => {
   if (!objetoPlano(reglas)
     || (requierePrecio && !Object.hasOwn(reglas, 'PRECIO_COSTO'))
@@ -198,13 +228,7 @@ const validarReglasInterpretacionEconomica = (reglas, requierePrecio) => {
     if (destino === 'PRECIO_COSTO') {
       if (!clavesExactas(regla, ['tipo', 'tokens', 'version'])
         || regla.version !== 1 || regla.tipo !== 'EXPRESION'
-        || !Array.isArray(regla.tokens) || regla.tokens.length === 0
-        || regla.tokens.length % 2 !== 1
-        || !regla.tokens.every((token, indice) => indice % 2 === 0
-          ? operandoPrecioValido(token)
-          : clavesExactas(token, ['tipo', 'valor'])
-            && token.tipo === 'OPERADOR'
-            && OPERADORES_ECONOMICOS.has(token.valor))) {
+        || !tokensPrecioValidos(regla.tokens)) {
         throw new DocumentoComprasValidationError()
       }
     } else if (!clavesExactas(regla, ['encabezado', 'magnitud', 'tipo', 'version'])
@@ -388,7 +412,9 @@ const validarIvaConcepto = (resolucion) => {
     !clavesExactas(resolucion, CLAVES_IVA_CONCEPTO)
     || resolucion.estado !== 'CONFIRMADA'
     || resolucion.motivo !== null
-    || resolucion.origen !== 'EVIDENCIA_DOCUMENTAL'
+    // OPERADOR: alícuota decidida por el operador (por ejemplo, propuesta de IA aplicada) y
+    // verificada por SES contra la evidencia del renglón y el catálogo de IVA.
+    || !['EVIDENCIA_DOCUMENTAL', 'OPERADOR'].includes(resolucion.origen)
     || !decimalCanonicoNoNegativo(resolucion.importeDocumental)
     || !decimalCanonicoNoNegativo(resolucion.alicuotaPropuesta)
     || resolucion.alicuotaConfirmada !== resolucion.alicuotaPropuesta
@@ -396,6 +422,18 @@ const validarIvaConcepto = (resolucion) => {
     || resolucion.ivaTipoIdConfirmado <= 0
   ) throw new DocumentoComprasValidationError()
 }
+
+// Forma exacta de la naturaleza del neto confirmada (contrato P3A): estado CONFIRMADA, naturaleza
+// EXENTO o NETO_NO_GRAVADO, origen OPERADOR y la huella SHA-256 de la evidencia del renglón.
+export const resolucionNaturalezaNetoValida = (valor) => valor != null
+  && typeof valor === 'object'
+  && !Array.isArray(valor)
+  && Object.keys(valor).sort().join(',') === 'estado,huellaEvidencia,naturaleza,origen'
+  && valor.estado === 'CONFIRMADA'
+  && ['EXENTO', 'NETO_NO_GRAVADO'].includes(valor.naturaleza)
+  && valor.origen === 'OPERADOR'
+  && typeof valor.huellaEvidencia === 'string'
+  && /^[0-9a-f]{64}$/.test(valor.huellaEvidencia)
 
 const validarResolucionEconomicaLinea = (linea) => {
   const resolucion = linea.resolucionEconomica
@@ -533,6 +571,16 @@ const separarExtensionesOperacionales = (datos, jsonSchemaVersion) => {
     }
     delete copiaDatos.clasificacionRenglonesConfirmada
   }
+  // Interpretación del pie v2 persistida (lectura): sólo V2 y con la forma y las reglas exactas del
+  // módulo de persistencia. Un documento sin esta clave sigue siendo válido. Que el cliente no pueda
+  // fabricarla ni alterarla lo controla la confirmación contra lo persistido, no este validador.
+  if (Object.hasOwn(datos, 'interpretacionPieV2')) {
+    if (jsonSchemaVersion !== COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION
+      || !validarInterpretacionPieV2Persistida(datos.interpretacionPieV2).valida) {
+      throw new DocumentoComprasValidationError()
+    }
+    delete copiaDatos.interpretacionPieV2
+  }
   // Salida confirmada de Review (RESUELTO o CONTINGENCIA): sólo V2 y con la forma exacta.
   if (Object.hasOwn(datos, 'resultadoRevision')) {
     if (jsonSchemaVersion !== COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION || !resultadoRevisionValido(datos.resultadoRevision)) {
@@ -553,8 +601,9 @@ const separarExtensionesOperacionales = (datos, jsonSchemaVersion) => {
     const tieneResolucionCantidad = Object.hasOwn(linea, 'resolucionCantidad')
     const tieneResolucionEconomica = Object.hasOwn(linea, 'resolucionEconomica')
     const tieneResolucionPresentacion = Object.hasOwn(linea, 'resolucionPresentacion')
+    const tieneResolucionNaturalezaNeto = Object.hasOwn(linea, 'resolucionNaturalezaNeto')
     if (!tieneActualizacion && !tieneResolucionCantidad && !tieneResolucionEconomica
-      && !tieneResolucionPresentacion) return linea
+      && !tieneResolucionPresentacion && !tieneResolucionNaturalezaNeto) return linea
     const copia = { ...linea }
     if (tieneActualizacion) {
       const actualizacion = linea.actualizacionArticuloProveedor
@@ -584,6 +633,15 @@ const separarExtensionesOperacionales = (datos, jsonSchemaVersion) => {
         throw new DocumentoComprasValidationError()
       }
       delete copia.resolucionPresentacion
+    }
+    // Naturaleza del neto con IVA 0 confirmada por el operador (sólo V2, artículo o concepto).
+    if (tieneResolucionNaturalezaNeto) {
+      if (jsonSchemaVersion !== COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION
+        || !['ARTICULO', 'CONCEPTO'].includes(linea.tipoLinea)
+        || !resolucionNaturalezaNetoValida(linea.resolucionNaturalezaNeto)) {
+        throw new DocumentoComprasValidationError()
+      }
+      delete copia.resolucionNaturalezaNeto
     }
     return copia
   })

@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto'
 
 import {
+  diagnosticarRespuestaIntegral,
   proyectarInterpretacionIntegral,
   respuestaIntegralValida,
   tributosLogicosClasificadosComoTributo,
+  VERSION_CONTRATO_RESPUESTA_INTEGRAL,
 } from '../domain/interpretacionFactura/propuestaIntegral.js'
 import { conceptosPieDocumento } from '../domain/interpretacionFactura/documento.js'
 import { SEMANTICAS_PIE } from '../schemas/comprasDocumentoV2.schema.js'
@@ -122,6 +124,9 @@ const diagnostico = (codigo, mensaje, renglones = []) => ({ codigo, mensaje, ren
 const metadatosPublicos = (metadatos) => ({
   modelo: typeof metadatos?.modelo === 'string' ? metadatos.modelo : null,
   razonamiento: typeof metadatos?.razonamiento === 'string' ? metadatos.razonamiento : null,
+  contratoVersion: Number.isSafeInteger(metadatos?.contratoVersion)
+    ? metadatos.contratoVersion
+    : VERSION_CONTRATO_RESPUESTA_INTEGRAL,
   duracionMs: Number.isFinite(metadatos?.duracionMs) ? metadatos.duracionMs : null,
 })
 
@@ -146,8 +151,10 @@ export const respuestaIntegralNoAplicable = (bloqueos, metadatos = null) => ({
 // que la IA clasificó como TRIBUTO (`leerTributosLocales(claves)` -> Map). Un error de base se
 // propaga; el contenido de la respuesta nunca provoca una excepción.
 export const proyectarRespuestaIntegral = async ({ datos, respuesta, articulos, leerTributosLocales }) => {
-  if (!respuestaIntegralValida(respuesta)) {
-    return { noAplicable: [diagnostico('RESPUESTA_IA_INVALIDA', 'La respuesta de la IA no cumple el contrato esperado')] }
+  const problemasContrato = diagnosticarRespuestaIntegral(respuesta)
+  if (problemasContrato.length > 0) {
+    const detalle = problemasContrato.slice(0, 3).map(({ ruta, regla }) => `${ruta}: ${regla}`).join(' · ')
+    return { noAplicable: [diagnostico('RESPUESTA_IA_INVALIDA', `La respuesta de la IA no cumple el contrato esperado. ${detalle}`)] }
   }
   if (respuesta.estado === 'NO_SE_PUEDE_INFERIR') {
     return { noAplicable: [diagnostico('IA_NO_PUDO_INFERIR', 'La IA informó que no puede inferir la interpretación')] }

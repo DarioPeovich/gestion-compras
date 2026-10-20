@@ -134,6 +134,28 @@ test('Baidist propone economía documental inequívoca para SERVICIOS LOGISTICOS
   })
 })
 
+test('CONCEPTO acepta un único precio final y rechaza lista + final simultáneos', () => {
+  const precioFinal = estructuraBaidist.map((actual) => actual.ordenColumna === 1
+    ? { ...actual, semantica: 'PRECIO_UNITARIO_FINAL' }
+    : actual)
+  const resuelto = evaluarEconomiaConceptoDocumentoCompras({
+    linea: conceptoBaidist(), estructuraColumnasEconomicas: precioFinal, tiposIva,
+  })
+  assert.equal(resuelto.estado, 'PROPUESTA')
+  assert.equal(resuelto.resolucionEconomica.precioCosto.valorUnitarioSesPropuesto, '2081.640000')
+
+  const duplicado = evaluarEconomiaConceptoDocumentoCompras({
+    linea: conceptoBaidist(),
+    estructuraColumnasEconomicas: [
+      ...estructuraBaidist,
+      columna(5, 'PRECIO FINAL', 'PRECIO_UNITARIO_FINAL'),
+    ],
+    tiposIva,
+  })
+  assert.equal(duplicado.estado, 'AMBIGUA')
+  assert.equal(duplicado.motivo, M.EVIDENCIA_CONCEPTO_AMBIGUA)
+})
+
 test('CONCEPTO no acepta tributo material y un tributo cero no bloquea', () => {
   const cero = evaluarEconomiaConceptoDocumentoCompras({
     linea: conceptoBaidist(), estructuraColumnasEconomicas: estructuraBaidist, tiposIva,
@@ -147,6 +169,25 @@ test('CONCEPTO no acepta tributo material y un tributo cero no bloquea', () => {
   })
   assert.equal(material.estado, 'AMBIGUA')
   assert.equal(material.motivo, M.TRIBUTO_CONCEPTO_NO_SOPORTADO)
+})
+
+test('CONCEPTO ignora un tributo OCR residual cuya columna vigente es IVA', () => {
+  const linea = conceptoBaidist()
+  linea.extraido.tributosExtraidos = [
+    {
+      importe: '437.14', alicuota: null, baseImponible: null,
+      codigoObservado: 'IVA', descripcionObservada: null,
+    },
+    {
+      importe: '0.00', alicuota: null, baseImponible: null,
+      codigoObservado: 'IMP INT', descripcionObservada: null,
+    },
+  ]
+  const resultado = evaluarEconomiaConceptoDocumentoCompras({
+    linea, estructuraColumnasEconomicas: estructuraBaidist, tiposIva,
+  })
+  assert.equal(resultado.estado, 'PROPUESTA')
+  assert.equal(resultado.resolucionEconomica.iva.alicuotaPropuesta, '21.000000')
 })
 
 test('CONCEPTO con total que no cierra permanece ambiguo', () => {

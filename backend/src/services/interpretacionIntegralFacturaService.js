@@ -6,7 +6,6 @@ import { conceptosPieDocumento } from '../domain/interpretacionFactura/documento
 import {
   AMBITOS_AMBIGUEDAD_INTEGRAL,
   CLASIFICACIONES_PIE_INTEGRAL,
-  ESTADOS_PRECIO_INTEGRAL,
   ESTADOS_RESPUESTA_IA_INTEGRAL,
   ESTADOS_TRIBUTO_INTEGRAL,
   MAGNITUDES_PRECIO_INTEGRAL,
@@ -17,6 +16,7 @@ import {
   ROLES_RENGLON_INTEGRAL,
   SEMANTICAS_CANTIDAD_INTEGRAL,
   SEMANTICAS_COLUMNA_INTEGRAL,
+  VERSION_CONTRATO_RESPUESTA_INTEGRAL,
 } from '../domain/interpretacionFactura/propuestaIntegral.js'
 import { SEMANTICAS_PIE } from '../schemas/comprasDocumentoV2.schema.js'
 import { crearClienteOpenAIContextual } from './clienteOpenAIContextual.js'
@@ -33,7 +33,7 @@ import {
 // inferencia, sin reintentos y sin almacenamiento. Usa su propia configuración (openaiIntegralConfig.js)
 // y comparte con la interpretación contextual de descuentos el cliente y el contrato de errores.
 
-export const NOMBRE_SCHEMA_INTEGRAL = 'propuesta_interpretacion_integral_factura_ses_v1'
+export const NOMBRE_SCHEMA_INTEGRAL = 'propuesta_interpretacion_integral_factura_ses_v2'
 
 export const CONTEXTO_SES_INTEGRAL = Object.freeze({
   descripcion: 'Contexto general de SES para interpretar una factura de compra y registrar sus artículos.',
@@ -89,25 +89,95 @@ Reglas:
 
 // ───────────────────────────── esquema de salida estructurada ─────────────────────────────
 
-const entero = { type: 'integer' }
-const enteroNulo = { type: ['integer', 'null'] }
+const entero = { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER }
+const enteroNulo = { type: ['integer', 'null'], minimum: 1, maximum: Number.MAX_SAFE_INTEGER }
 const texto = { type: 'string' }
 const textoNulo = { type: ['string', 'null'] }
+const textoNoVacio = { type: 'string', minLength: 1 }
+const textoNoVacioNulo = { anyOf: [textoNoVacio, { type: 'null' }] }
+const nulo = { type: 'null' }
 const objeto = (properties) => ({
   type: 'object', additionalProperties: false, required: Object.keys(properties), properties,
 })
 const enumerado = (valores) => ({ type: 'string', enum: [...valores] })
-const enumeradoNulo = (valores) => ({ type: ['string', 'null'], enum: [...valores, null] })
 const arreglo = (items) => ({ type: 'array', items })
 
-const tributoSchema = objeto({
-  estado: enumerado(ESTADOS_TRIBUTO_INTEGRAL),
-  ordenColumna: enteroNulo,
-  magnitud: enumeradoNulo(MAGNITUDES_TRIBUTO_INTEGRAL),
+const tokensPrecioSchema = () => arreglo({
+  anyOf: [
+    objeto({ tipo: enumerado(['COLUMNA']), ordenColumna: entero, magnitud: enumerado(MAGNITUDES_PRECIO_INTEGRAL) }),
+    objeto({ tipo: enumerado(['DESCUENTO_ASOCIADO']), magnitud: enumerado(['TOTAL_LINEA']) }),
+    objeto({ tipo: enumerado(['CONSTANTE']), valor: { type: 'string', pattern: PATRON_CONSTANTE_INTEGRAL } }),
+    objeto({ tipo: enumerado(['OPERADOR']), valor: enumerado(OPERADORES_INTEGRAL) }),
+    objeto({ tipo: enumerado(['PARENTESIS']), valor: enumerado(PARENTESIS_INTEGRAL) }),
+  ],
 })
-const decisionPie = {
-  clasificacion: enumerado(CLASIFICACIONES_PIE_INTEGRAL),
-  conceptoEstructural: enumeradoNulo(SEMANTICAS_PIE),
+
+const precioCostoSchema = {
+  anyOf: [
+    objeto({
+      estado: enumerado(['PROPUESTA']),
+      tokens: { ...tokensPrecioSchema(), minItems: 1 },
+    }),
+    objeto({
+      estado: enumerado(['NO_DETERMINABLE']),
+      tokens: { ...tokensPrecioSchema(), maxItems: 0 },
+    }),
+  ],
+}
+
+const tributoSchema = {
+  anyOf: [
+    objeto({
+      estado: enumerado(['COLUMNA']),
+      ordenColumna: entero,
+      magnitud: enumerado(MAGNITUDES_TRIBUTO_INTEGRAL),
+    }),
+    objeto({
+      estado: enumerado(ESTADOS_TRIBUTO_INTEGRAL.filter((estado) => estado !== 'COLUMNA')),
+      ordenColumna: nulo,
+      magnitud: nulo,
+    }),
+  ],
+}
+
+const conceptoPieSchema = {
+  anyOf: [
+    objeto({
+      claveConcepto: textoNoVacio,
+      clasificacion: enumerado(['ESTRUCTURAL']),
+      conceptoEstructural: enumerado(SEMANTICAS_PIE),
+    }),
+    objeto({
+      claveConcepto: textoNoVacio,
+      clasificacion: enumerado(CLASIFICACIONES_PIE_INTEGRAL.filter((clasificacion) => clasificacion !== 'ESTRUCTURAL')),
+      conceptoEstructural: nulo,
+    }),
+  ],
+}
+
+const aparicionPieSchema = {
+  anyOf: [
+    objeto({
+      orden: entero,
+      clasificacion: enumerado(['ESTRUCTURAL']),
+      conceptoEstructural: enumerado(SEMANTICAS_PIE),
+      claveConcepto: textoNoVacioNulo,
+    }),
+    objeto({
+      orden: entero,
+      clasificacion: enumerado(CLASIFICACIONES_PIE_INTEGRAL.filter(
+        (clasificacion) => !['ESTRUCTURAL', 'PENDIENTE'].includes(clasificacion),
+      )),
+      conceptoEstructural: nulo,
+      claveConcepto: textoNoVacioNulo,
+    }),
+    objeto({
+      orden: entero,
+      clasificacion: enumerado(['PENDIENTE']),
+      conceptoEstructural: nulo,
+      claveConcepto: nulo,
+    }),
+  ],
 }
 
 export const ESQUEMA_RESPUESTA_INTEGRAL = objeto({
@@ -122,25 +192,14 @@ export const ESQUEMA_RESPUESTA_INTEGRAL = objeto({
     numeroLinea: entero, rol: enumerado(ROLES_RENGLON_INTEGRAL), articuloAsociado: enteroNulo,
   })),
   reglas: objeto({
-    precioCosto: objeto({
-      estado: enumerado(ESTADOS_PRECIO_INTEGRAL),
-      tokens: arreglo({
-        anyOf: [
-          objeto({ tipo: enumerado(['COLUMNA']), ordenColumna: entero, magnitud: enumerado(MAGNITUDES_PRECIO_INTEGRAL) }),
-          objeto({ tipo: enumerado(['DESCUENTO_ASOCIADO']), magnitud: enumerado(['TOTAL_LINEA']) }),
-          objeto({ tipo: enumerado(['CONSTANTE']), valor: { type: 'string', pattern: PATRON_CONSTANTE_INTEGRAL } }),
-          objeto({ tipo: enumerado(['OPERADOR']), valor: enumerado(OPERADORES_INTEGRAL) }),
-          objeto({ tipo: enumerado(['PARENTESIS']), valor: enumerado(PARENTESIS_INTEGRAL) }),
-        ],
-      }),
-    }),
+    precioCosto: precioCostoSchema,
     impInterno: tributoSchema,
     icl: tributoSchema,
     idc: tributoSchema,
   }),
   pie: objeto({
-    conceptos: arreglo(objeto({ claveConcepto: texto, ...decisionPie })),
-    apariciones: arreglo(objeto({ orden: entero, ...decisionPie, claveConcepto: textoNulo })),
+    conceptos: arreglo(conceptoPieSchema),
+    apariciones: arreglo(aparicionPieSchema),
   }),
   ambiguedades: arreglo(objeto({
     ambito: enumerado(AMBITOS_AMBIGUEDAD_INTEGRAL), referencias: arreglo(texto), descripcion: texto,
@@ -261,6 +320,7 @@ export const crearServicioInterpretacionIntegral = ({
         metadatos: {
           modelo: response.model ?? config.model,
           razonamiento: config.reasoningEffort,
+          contratoVersion: VERSION_CONTRATO_RESPUESTA_INTEGRAL,
           duracionMs: ahora() - inicio,
           usage: response.usage ?? null,
         },

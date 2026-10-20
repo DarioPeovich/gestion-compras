@@ -95,6 +95,25 @@ test('inmutabilidad: el documento original y la respuesta no cambian', async () 
   assert.equal(JSON.stringify(respuestaIA), antesRespuesta)
 })
 
+test('tributosExtraidos se reconstruye sólo desde columnas TRIBUTO_LINEA vigentes', async () => {
+  const datos = await documento()
+  datos.estructuraColumnasEconomicas.push({
+    ordenColumna: 2, encabezadoObservado: 'COL B', semantica: 'TRIBUTO_LINEA', clasificacion: 'DIRECTA', fundamento: null,
+  })
+  datos.lineas[0].extraido.tributosExtraidos = [{
+    importe: '999.00', alicuota: null, baseImponible: null,
+    codigoObservado: 'COL E', descripcionObservada: null,
+  }]
+  const respuestaIA = respuesta({ 4: 'NETO_LINEA', 5: 'IMPORTE_TOTAL_LINEA' })
+  respuestaIA.columnas[1].semantica = 'NO_APLICA'
+  respuestaIA.columnas[2].semantica = 'TRIBUTO_LINEA'
+  const proyectado = proyectarInterpretacionIntegral({ datos, respuesta: respuestaIA }).datosProyectados
+  assert.deepEqual(proyectado.lineas[0].extraido.tributosExtraidos, [{
+    importe: '100.00', alicuota: null, baseImponible: null,
+    codigoObservado: 'COL C', descripcionObservada: null,
+  }])
+})
+
 // ── Regresión con el servicio real: totalesImpresos sigue controlando un total bruto verdadero ──
 // Documento OCR válido con las clasificaciones cruzadas: el OCR tomó la columna 5 como neto y la 4
 // como total, con valores coherentes con esas celdas.

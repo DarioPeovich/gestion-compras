@@ -316,6 +316,45 @@ test('se aplica en un único cambio atómico, sin red; una sugerencia distinta u
   }
 })
 
+test('aplicar la interpretación integral materializa la economía de un CONCEPTO verificada por SES', async () => {
+  const caso = CASOS_INTEGRALES.cantidadPorPresentacion
+  const datos = await caso.documento()
+  const respuesta = caso.respuesta()
+  respuesta.renglones[1].rol = 'CONCEPTO'
+  const estado = estadoReview(datos, caso)
+  const { sugerencia } = await analizar({ datos, caso, respuesta, estado })
+  sugerencia.propuestasEconomicas.push({
+    numeroLinea: 2,
+    estado: 'PROPUESTA',
+    motivo: null,
+    resolucionEconomica: {
+      precioCosto: {
+        estado: 'PROPUESTA', valorUnitarioDocumental: '2081.640000',
+        valorUnitarioSesPropuesto: '2081.640000', valorUnitarioSesConfirmado: null,
+        origen: 'EVIDENCIA_DOCUMENTAL', motivo: null,
+      },
+      ajustePrecisionNeto: {
+        estado: 'PROPUESTA', netoDocumental: '2081.640000',
+        valorPropuesto: '0.000000', valorConfirmado: null,
+        origen: 'EVALUADOR', motivo: null,
+      },
+      iva: {
+        estado: 'PROPUESTA', importeDocumental: '437.140000',
+        alicuotaPropuesta: '21.000000', alicuotaConfirmada: null,
+        ivaTipoIdConfirmado: 5, origen: 'EVIDENCIA_DOCUMENTAL', motivo: null,
+      },
+    },
+  })
+  const registrado = registrarSugerenciaIntegralVigente(
+    estado, sugerencia, construirClaveInsumosIntegral(estado, DOC), DOC,
+  )
+  const aplicado = aceptarSugerenciaIntegral(registrado, undefined, { documentoId: DOC })
+  const resolucion = aplicado.lineas[2].resolucionEconomicaConcepto
+  assert.equal(resolucion.precioCosto.valorUnitarioSesConfirmado, '2081.640000')
+  assert.equal(resolucion.iva.alicuotaConfirmada, '21.000000')
+  assert.equal(resolucion.iva.ivaTipoIdConfirmado, 5)
+})
+
 // ═════════════ reclasificación de renglones ═════════════
 test('ARTICULO → CONCEPTO: se quitan sus decisiones de artículo, se confirma con trazabilidad y se reabre igual', async () => {
   const respuesta = CASOS_INTEGRALES.cantidadPorPresentacion.respuesta()
@@ -438,16 +477,21 @@ test('abrir Review no consulta a la IA ni escribe, e informa capacidades separad
   })
   assert.equal(consultas.length, 0)
   assert.deepEqual(db.escrituras, [])
-  assert.deepEqual(revision.capacidades, { interpretacionContextualIA: false, interpretacionIntegralIA: true })
+  assert.deepEqual(revision.capacidades, { interpretacionContextualIA: false, interpretacionIntegralIA: true, confirmacionPieV2: false })
 })
 
-test('la UI muestra sólo la acción integral cuando está habilitada y la de descuentos se conserva sin ella', async () => {
+// IA por etapas: la acción integral se retiró del recorrido activo (su infraestructura se conserva) y
+// cada etapa ofrece su propia interpretación con IA iniciada por el operador.
+test('la acción integral está retirada del recorrido activo; las etapas ofrecen IA con botón explícito', async () => {
   const leer = (ruta) => readFile(new URL(`../../frontend/src/components/documentos/${ruta}`, import.meta.url), 'utf8')
   const pagina = await leer('RevisionDocumentoComprasPage.jsx')
-  assert.match(pagina, /\{iaIntegralHabilitada && \(\s*<SESInterpretacionIntegralIA/)
-  assert.match(pagina, /iaDescuentosHabilitada && !iaIntegralHabilitada && hayDescuentosParaAnalizar\(estado\)/)
-  assert.match(pagina, /iaHabilitada=\{iaDescuentosHabilitada && !iaIntegralHabilitada\}/)
-  assert.match(pagina, /setIaIntegralHabilitada\(resultado\.capacidades\?\.interpretacionIntegralIA === true\)/)
+  assert.match(pagina, /setIaIntegralHabilitada\(false\)/)
+  assert.doesNotMatch(pagina, /setIaIntegralHabilitada\(resultado\.capacidades/)
+  for (const etapa of ['COLUMNAS', 'CANTIDAD', 'ECONOMIA']) assert.match(pagina, new RegExp(`panelEtapaIA\\('${etapa}'\\)`))
+  // La acción independiente "Analizar descuentos con IA" no se ofrece: la economía del detalle se
+  // interpreta con una sola acción de la etapa ECONOMIA (el código de descuentos se conserva).
+  assert.doesNotMatch(pagina, /hayDescuentosParaAnalizar/)
+  assert.match(pagina, /<SESSugerenciaDescuentosIA[\s\S]*?iaHabilitada=\{false\}/)
   const hook = await leer('useSugerenciaIntegral.js')
   assert.equal(hook.match(/sugerirInterpretacionIntegral\(/g)?.length, 1)
   const efectos = [...hook.matchAll(/useEffect\(\(\) => \{([\s\S]*?)\n {2}\}, \[/g)].map((m) => m[1])

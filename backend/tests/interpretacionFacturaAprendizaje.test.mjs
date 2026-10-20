@@ -322,11 +322,18 @@ test('sólo la confirmación de Review aprende: ningún otro módulo usa la pers
   }
   assert.deepEqual(usuarios.sort(), [
     'services/confirmacionRevisionDocumentoComprasService.js',
+    // GET /revision LEE el perfil local (fuente del resolvedor); nunca aprende ni escribe.
+    'services/interpretacionPerfilRevisionService.js',
     'services/perfilInterpretacionFacturaLocalService.js',
+    // La preparación y la confirmación del pie v2 LEEN el pie aprendido (misma fuente); nunca escriben.
+    'services/perfilPieV2Service.js',
   ])
-  // Ni el registro (/ingresar), ni la revisión, ni el análisis contextual tocan perfiles.
+  // Ni el registro (/ingresar), ni la revisión, ni el análisis contextual aprenden perfiles.
   const confirmacion = await readFile(new URL('services/confirmacionRevisionDocumentoComprasService.js', raiz), 'utf8')
   assert.equal(confirmacion.match(/aprendizajePerfil\.aprender\(/g).length, 1)
+  const lectura = await readFile(new URL('services/interpretacionPerfilRevisionService.js', raiz), 'utf8')
+  assert.match(lectura, /import \{ crearFuentePerfilInterpretacionFacturaLocal \} from '\.\/perfilInterpretacionFacturaLocalService\.js'/)
+  assert.doesNotMatch(lectura, /guardarPerfil|guardarMappings|crearAprendizaje|\.aprender\(|\.upsert\(|\.create\(|\.update\(|\.delete|updateMany|createMany/)
 })
 
 test('guardar valida el perfil antes de escribir', async () => {

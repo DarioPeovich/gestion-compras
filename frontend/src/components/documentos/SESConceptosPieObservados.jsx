@@ -18,11 +18,34 @@ const importeVisible = (valor) => {
     : '—'
 }
 
-const etiquetaConcepto = (concepto) => {
+const etiquetaConcepto = (concepto, tributos = [], rolesTributarios = []) => {
   const estructural = concepto.claveConcepto.startsWith('ESTRUCTURAL:')
     ? ETIQUETAS_ESTRUCTURALES[concepto.claveConcepto.slice('ESTRUCTURAL:'.length)]
     : null
-  return estructural ?? concepto.etiqueta
+  if (estructural) return estructural
+  const resolucion = concepto.resolucion
+  if (resolucion?.tipoResolucion === 'TRIBUTO_SES') {
+    const tributo = tributos.find((item) => item.tributosSubTablaID === resolucion.tributoSesId)
+    const rol = rolesTributarios.find((item) => item.tributosRolesID === resolucion.tributosRolesID)
+    const partes = [rol?.nombre, tributo?.tributoNombreAbrev ?? tributo?.tributoNombre, concepto.codigoObservado]
+      .filter((item) => typeof item === 'string' && item.trim() !== '')
+    if (partes.length > 0) return [...new Set(partes)].join(' ')
+  }
+  return concepto.etiqueta
+}
+
+const explicacionConcepto = (concepto, tributos, rolesTributarios) => {
+  const resolucion = concepto?.resolucion
+  if (resolucion?.tipoResolucion === 'ESTRUCTURAL') {
+    return 'Se usa para conciliar el comprobante; no se vuelve a sumar al detalle.'
+  }
+  if (resolucion?.tipoResolucion === 'TRIBUTO_SES') {
+    return `${etiquetaConcepto(concepto, tributos, rolesTributarios)} se registra como tributo y forma parte del total.`
+  }
+  if (resolucion?.tipoResolucion === 'INFORMACION_ADICIONAL') {
+    return 'Es información documental: no se registra ni modifica el total.'
+  }
+  return 'Elegí qué significa este importe; SES validará cómo participa en el comprobante.'
 }
 
 // Cada importe impreso en el pie se vincula con el concepto de Review que lo representa (o se
@@ -30,6 +53,8 @@ const etiquetaConcepto = (concepto) => {
 export default function SESConceptosPieObservados({
   preguntas,
   conceptos,
+  tributos = [],
+  rolesTributarios = [],
   disabled = false,
   onChange,
 }) {
@@ -74,7 +99,7 @@ export default function SESConceptosPieObservados({
                     <option value="">Seleccioná una opción...</option>
                     {conceptos.map((concepto) => (
                       <option key={concepto.claveConcepto} value={concepto.claveConcepto}>
-                        {etiquetaConcepto(concepto)}
+                        {etiquetaConcepto(concepto, tributos, rolesTributarios)}
                       </option>
                     ))}
                     <option value={VINCULO_PIE_INFORMACION_ADICIONAL}>
@@ -82,6 +107,18 @@ export default function SESConceptosPieObservados({
                     </option>
                   </SESSelect>
                 </SESField>
+                {pregunta.vinculo && pregunta.vinculo !== VINCULO_PIE_INFORMACION_ADICIONAL && (
+                  <p className="mt-2 text-xs text-slate-600">
+                    {explicacionConcepto(
+                      conceptos.find((concepto) => concepto.claveConcepto === pregunta.vinculo),
+                      tributos,
+                      rolesTributarios,
+                    )}
+                  </p>
+                )}
+                {pregunta.vinculo === VINCULO_PIE_INFORMACION_ADICIONAL && (
+                  <p className="mt-2 text-xs text-slate-600">Es información documental: no se registra ni modifica el total.</p>
+                )}
               </div>
             </article>
           )

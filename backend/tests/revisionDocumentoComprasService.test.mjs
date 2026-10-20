@@ -694,10 +694,10 @@ test('fuzzy valida línea inexistente, concepto y descripción vacía', async ()
   conceptoDatos.lineas[0].tipoLinea = 'CONCEPTO'
   conceptoDatos.lineas[0].resolucionArticulo.estado = 'NO_APLICA'
   const concepto = await crearDb({ datos: conceptoDatos })
-  await assert.rejects(
-    service.obtenerCandidatos({ db: concepto, id: DOCUMENTO_ID, numeroLinea: '1' }),
-    (e) => e.status === 409,
-  )
+  // El OCR no decide definitivamente la naturaleza del renglón: un concepto puede reclasificarse
+  // como artículo, así que también recibe candidatos (sólo lectura).
+  const serviceConcepto = crearRevisionDocumentoComprasService({ preseleccionar: async () => [] })
+  assert.deepEqual(await serviceConcepto.obtenerCandidatos({ db: concepto, id: DOCUMENTO_ID, numeroLinea: '1' }), [])
 
   const vacioDatos = await cargarFactura()
   vacioDatos.lineas[0].extraido.descripcion = null
@@ -897,14 +897,14 @@ test('obtenerRevision informa la capacidad de IA contextual según la habilitaci
   const db = () => crearDb({ datos, documento: { json_schema_version: 'compras_documento_v2' } })
   const habilitada = await crearRevisionDocumentoComprasService({ empresaHabilitadaIA: () => true })
     .obtenerRevision({ db: await db(), id: DOCUMENTO_ID, empresaId: 'e' })
-  assert.deepEqual(habilitada.capacidades, { interpretacionContextualIA: true, interpretacionIntegralIA: false })
+  assert.deepEqual(habilitada.capacidades, { interpretacionContextualIA: true, interpretacionIntegralIA: false, confirmacionPieV2: false })
   const deshabilitada = await crearRevisionDocumentoComprasService({ empresaHabilitadaIA: () => false })
     .obtenerRevision({ db: await db(), id: DOCUMENTO_ID, empresaId: 'e' })
-  assert.deepEqual(deshabilitada.capacidades, { interpretacionContextualIA: false, interpretacionIntegralIA: false })
+  assert.deepEqual(deshabilitada.capacidades, { interpretacionContextualIA: false, interpretacionIntegralIA: false, confirmacionPieV2: false })
   // Sin empresa identificada o con una respuesta no booleana, la capacidad es falsa.
   const sinEmpresa = await crearRevisionDocumentoComprasService()
     .obtenerRevision({ db: await db(), id: DOCUMENTO_ID })
-  assert.deepEqual(sinEmpresa.capacidades, { interpretacionContextualIA: false, interpretacionIntegralIA: false })
+  assert.deepEqual(sinEmpresa.capacidades, { interpretacionContextualIA: false, interpretacionIntegralIA: false, confirmacionPieV2: false })
   const ambigua = await crearRevisionDocumentoComprasService({ empresaHabilitadaIA: () => 'si' })
     .obtenerRevision({ db: await db(), id: DOCUMENTO_ID, empresaId: 'e' })
   assert.equal(ambigua.capacidades.interpretacionContextualIA, false)

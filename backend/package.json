@@ -5,10 +5,12 @@
   "main": "index.js",
   "type": "module",
   "scripts": {
-    "dev": "nodemon index.js",
+    "dev": "node scripts/backendDev.mjs",
+    "dev:check": "node scripts/verificarBackendDev.mjs",
     "prisma:generate:compras": "prisma generate --schema prisma/schema.prisma",
     "prisma:generate:global": "prisma generate --schema prisma/global/schema.prisma",
     "prisma:generate": "npm run prisma:generate:compras && npm run prisma:generate:global",
+    "review:reset-learning": "node --env-file=.env scripts/resetReviewLearning.mjs",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [],

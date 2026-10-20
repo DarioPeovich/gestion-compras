@@ -2,8 +2,12 @@ import {
   construirPerfilInterpretacionFacturaDesdeRevisionConfirmada,
   tributosConfirmadosPortables,
 } from '../domain/interpretacionFactura/aprendizaje.js'
-import { evaluarAlcanceDocumento } from '../domain/interpretacionFactura/compatibilidad.js'
-import { CATEGORIA_FACTURA, InterpretacionFacturaError } from '../domain/interpretacionFactura/normalizacion.js'
+import { cuitDelDocumento, evaluarAlcanceDocumento } from '../domain/interpretacionFactura/compatibilidad.js'
+import {
+  CATEGORIA_FACTURA,
+  InterpretacionFacturaError,
+  VERSION_CONTRATO_INTERPRETACION_FACTURA,
+} from '../domain/interpretacionFactura/normalizacion.js'
 import { hashCanonicoPerfil, validarYNormalizarPerfil } from '../domain/interpretacionFactura/perfil.js'
 import { documentoConfirmadoParaInterpretacion } from './fuenteInterpretacionDocumentoConfirmadoService.js'
 
@@ -152,12 +156,27 @@ export const crearResolutorTributoLogicoLocal = ({ db, proveedorId }) => async (
 // guarda el perfil (que sólo lleva tributoLogico). NO_APRENDIBLE no interrumpe la confirmación.
 // Un error de persistencia se propaga y la transacción existente revierte todo (documento,
 // mappings y perfil), con la misma política que el aprendizaje de mappings de artículos.
+// `omitirAprendizajeTributarioPieV1` (false por defecto; true sólo en una confirmación del pie v2):
+// no mantiene el mapping tributario por proveedor y el perfil conserva el pie v1 del perfil activo sin
+// aprender nada v1 del pie del documento; en cambio aprende las reglas PORTABLES del pie v2 confirmado
+// (sección pieV2). Sin pie v2 confirmado, la sección pieV2 del perfil activo se conserva.
+// Secciones del pie del perfil activo que una confirmación puede conservar: el pie v1 (`pie`) y el pie
+// v2 aprendido (`pieV2`), cada una null si no existe.
+const pieDelPerfilActivo = async ({ tx, datos, proveedorId }) => {
+  const cuit = cuitDelDocumento(datos)
+  if (cuit === null) return { pie: null, pieV2: null }
+  const activo = await crearFuentePerfilInterpretacionFacturaLocal({ db: tx }).obtener({
+    cuit, categoria: CATEGORIA_FACTURA, version: VERSION_CONTRATO_INTERPRETACION_FACTURA, local: { proveedorId },
+  })
+  return { pie: activo?.perfil.pie ?? null, pieV2: activo?.perfil.pieV2 ?? null }
+}
+
 export const crearAprendizajePerfilInterpretacionFactura = ({
   registrar = (evento) => console.info(`[perfil-factura] ${JSON.stringify(evento)}`),
 } = {}) => ({
   aprender: async ({
     tx, datos, jsonSchemaVersion, reglasEconomicas, proveedorId, cuitProveedor = null,
-    documentoId = null, usuarioId = null, fecha = new Date(),
+    documentoId = null, usuarioId = null, fecha = new Date(), omitirAprendizajeTributarioPieV1 = false,
   }) => {
     const base = { proveedorId, documentoId }
     let resultado
@@ -169,12 +188,25 @@ export const crearAprendizajePerfilInterpretacionFactura = ({
     } else if (!documentoConfirmadoParaInterpretacion(datos)) {
       resultado = { estado: 'NO_APRENDIBLE', motivos: [{ codigo: 'REVISION_NO_CONFIRMADA', detalle: null }] }
     } else {
-      mappings = await guardarMappingsTributariosLocales({
-        db: tx, proveedorId, tributos: tributosConfirmadosPortables(datos).tributos, fecha,
+      if (!omitirAprendizajeTributarioPieV1) {
+        mappings = await guardarMappingsTributariosLocales({
+          db: tx, proveedorId, tributos: tributosConfirmadosPortables(datos).tributos, fecha,
+        })
+      }
+      const construir = (activo) => construirPerfilInterpretacionFacturaDesdeRevisionConfirmada({
+        datos,
+        reglasEconomicas,
+        cuitProveedor,
+        pieV2Conservado: activo?.pieV2 ?? null,
+        ...(omitirAprendizajeTributarioPieV1 ? { omitirAprendizajeTributarioPieV1: true, pieConservado: activo?.pie ?? null } : {}),
       })
-      const construccion = await construirPerfilInterpretacionFacturaDesdeRevisionConfirmada({
-        datos, reglasEconomicas, cuitProveedor,
-      })
+      // v2: el pie del perfil activo se necesita siempre. v1: sólo si hay algo que guardar (para conservar
+      // el pie v2 aprendido antes); un perfil no aprendible no agrega lecturas.
+      let construccion = await construir(omitirAprendizajeTributarioPieV1 ? await pieDelPerfilActivo({ tx, datos, proveedorId }) : null)
+      if (!omitirAprendizajeTributarioPieV1 && construccion.estado === 'APRENDIBLE') {
+        const activo = await pieDelPerfilActivo({ tx, datos, proveedorId })
+        if (activo.pieV2 != null) construccion = await construir(activo)
+      }
       resultado = construccion.estado === 'APRENDIBLE'
         ? await guardarPerfilInterpretacionFacturaLocal({
             db: tx, perfil: construccion.perfil, proveedorId, documentoId, usuarioId, fecha,

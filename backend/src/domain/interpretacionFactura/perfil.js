@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 
 import { SEMANTICAS_PIE, COMPRAS_DOCUMENTO_V2_ENUMS } from '../../schemas/comprasDocumentoV2.schema.js'
 import { ENCABEZADO_DESCUENTO_ASOCIADO } from '../../utils/descuentosComercialesAbsorbidos.js'
+import { PieV2PerfilInvalidoError, normalizarSeccionPieV2Perfil } from '../interpretacionPie/perfilPieV2.js'
 import {
   normalizarReglasEconomicasParciales,
   ReglasEconomicasTransitoriasError,
@@ -32,8 +33,20 @@ import {
 //   reglas: { PRECIO_COSTO?, IMP_INTERNO?, ICL?, IDC? },   // gramática económica ACTUAL
 //   asociacionRenglones: { estrategia: 'NINGUNA' | 'DESCUENTO_NEGATIVO_ASOCIADO'
 //                                    | 'DESCUENTO_NEGATIVO_SIGUE_A_ARTICULO' },
-//   pie: { conceptos: [ { etiqueta, requerido, clasificacion, ... } ] },
+//   pie: { conceptos: [ { etiqueta, requerido, clasificacion, ... } ] } | null,
+//   pieV2?: { version: 1, observaciones: [ { etiqueta, signo, decision } ] },   // OPCIONAL (ver abajo)
 // }
+//
+// SECCIONES. El perfil reúne capacidades independientes: la ESTRUCTURA (proveedor, columnas, cantidad,
+// reglas y asociación de renglones) y el PIE. `pie: null` declara que la sección del pie NO se aprendió
+// (por ejemplo, porque el pie se confirmó con el contrato v2, que no se convierte en aprendizaje
+// tributario v1): no es un pie vacío ni inventa conceptos, y nunca vuelve aplicable un pie. La
+// compatibilidad evalúa cada sección por separado (ver evaluarCompatibilidadPerfil).
+//
+// PIE V2 (sección opcional y versionada `pieV2`, ver domain/interpretacionPie/perfilPieV2.js): reglas
+// portables aprendidas de un pie v2 CONFIRMADO (etiqueta normalizada, signo y decisión del contrato v2 con
+// referencias por etiqueta y encabezado). Es independiente de `pie` (v1): un perfil sin `pieV2` (todos
+// los anteriores) normaliza y se hashea exactamente igual que antes, y nunca aplica un pie v2.
 //
 // CLAVE LÓGICA DE COLUMNA: es el encabezado normalizado (mayúsculas, sin tildes, espacios
 // colapsados). Las reglas del perfil usan exactamente los tokens actuales (`encabezado`), pero ese
@@ -187,6 +200,8 @@ const normalizarReglas = (reglas, columnas, estrategia) => {
 }
 
 const normalizarPie = (pie) => {
+  // Sección no aprendida (explícita).
+  if (pie === null) return null
   if (!clavesExactas(pie, ['conceptos']) || !Array.isArray(pie.conceptos)) {
     rechazar('PIE_INVALIDO', ['estructura'])
   }
@@ -252,9 +267,8 @@ export const validarYNormalizarPerfil = (entrada) => {
   if (entrada.version !== VERSION_CONTRATO_INTERPRETACION_FACTURA) {
     rechazar('VERSION_NO_SOPORTADA', [String(entrada.version)])
   }
-  if (!clavesExactas(entrada, [
-    'asociacionRenglones', 'cantidad', 'categoria', 'columnas', 'pie', 'proveedor', 'reglas', 'version',
-  ])) rechazar('ESTRUCTURA_INVALIDA', ['claves'])
+  const claves = ['asociacionRenglones', 'cantidad', 'categoria', 'columnas', 'pie', 'proveedor', 'reglas', 'version']
+  if (!clavesExactas(entrada, claves) && !clavesExactas(entrada, [...claves, 'pieV2'])) rechazar('ESTRUCTURA_INVALIDA', ['claves'])
   if (entrada.categoria !== CATEGORIA_FACTURA) rechazar('CATEGORIA_NO_SOPORTADA', [String(entrada.categoria)])
   if (!clavesExactas(entrada.proveedor, ['cuit'])) rechazar('PROVEEDOR_INVALIDO', ['estructura'])
   const cuit = normalizarCuit(entrada.proveedor.cuit)
@@ -265,6 +279,16 @@ export const validarYNormalizarPerfil = (entrada) => {
   }
 
   const columnas = normalizarColumnas(entrada.columnas)
+  // Ausente o null: sección no aprendida; se omite para que el hash de los perfiles anteriores no cambie.
+  let pieV2 = null
+  if (entrada.pieV2 != null) {
+    try {
+      pieV2 = normalizarSeccionPieV2Perfil(entrada.pieV2)
+    } catch (error) {
+      if (error instanceof PieV2PerfilInvalidoError) rechazar('PIE_V2_INVALIDO', error.motivos)
+      throw error
+    }
+  }
   return congelarProfundo({
     version: VERSION_CONTRATO_INTERPRETACION_FACTURA,
     categoria: CATEGORIA_FACTURA,
@@ -274,6 +298,7 @@ export const validarYNormalizarPerfil = (entrada) => {
     reglas: normalizarReglas(entrada.reglas, columnas, entrada.asociacionRenglones.estrategia),
     asociacionRenglones: { estrategia: entrada.asociacionRenglones.estrategia },
     pie: normalizarPie(entrada.pie),
+    ...(pieV2 === null ? {} : { pieV2 }),
   })
 }
 
@@ -290,6 +315,8 @@ const canonico = (valor) => {
 export const serializarPerfilCanonico = (perfil) => JSON.stringify(canonico({
   ...perfil,
   columnas: [...perfil.columnas].sort((a, b) => a.encabezado.localeCompare(b.encabezado)),
-  pie: { conceptos: [...perfil.pie.conceptos].sort((a, b) => a.etiqueta.localeCompare(b.etiqueta)) },
+  pie: perfil.pie === null
+    ? null
+    : { conceptos: [...perfil.pie.conceptos].sort((a, b) => a.etiqueta.localeCompare(b.etiqueta)) },
 }))
 export const hashCanonicoPerfil = (perfil) => createHash('sha256').update(serializarPerfilCanonico(perfil)).digest('hex')

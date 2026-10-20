@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client'
 import { normalizarCuit } from './proveedoresBusquedaService.js'
 import { esCuitArgentinoValido } from '../utils/cuitArgentino.js'
 import { validarDocumentoCompras } from '../utils/documentoComprasValidator.js'
+import { exigirSinPieV2Vigente, restaurarPieV2Persistido } from '../domain/interpretacionPie/persistenciaPieV2.js'
 import {
   normalizarCodigoProveedor,
   normalizarDescripcionProveedor,
@@ -136,6 +137,8 @@ export const crearResolucionDocumentoComprasService = ({
         json_schema_version: true,
         proveedor_id: true,
         updated_at: true,
+        // Token interno de concurrencia (ver confirmación de Review).
+        json_updated_at: true,
       },
     })
     if (!documento) throw new ResolucionDocumentoComprasError('Documento no encontrado', 404)
@@ -145,6 +148,9 @@ export const crearResolucionDocumentoComprasService = ({
     if (documento.datos_json == null) {
       throw new ResolucionDocumentoComprasError('El Documento no tiene una extracción válida', 409)
     }
+    // Pie v2: con un vigente (o un bloque inválido) no se modifica nada; sólo la historia puede seguir y
+    // se conserva exactamente. Va antes de la validación general para informar el error cerrado.
+    const bloquePieV2 = exigirSinPieV2Vigente(documento.datos_json)
 
     try {
       validarDocumentoCompras({
@@ -155,14 +161,15 @@ export const crearResolucionDocumentoComprasService = ({
       throw new ResolucionDocumentoComprasError('El Documento no tiene una extracción válida', 409)
     }
 
-    const resultado = await resolverDatos({ db: tx, datos: documento.datos_json })
+    const resuelto = await resolverDatos({ db: tx, datos: documento.datos_json })
+    const resultado = { ...resuelto, datos: restaurarPieV2Persistido(resuelto.datos, bloquePieV2) }
     if (mismaResolucion(documento, resultado)) {
       return { reutilizado: true, documentoId, ...resultado }
     }
 
     const fecha = ahora()
     const actualizado = await tx.compras_documentos.updateMany({
-      where: { id: documentoId, estado: 'PENDIENTE', updated_at: documento.updated_at },
+      where: { id: documentoId, estado: 'PENDIENTE', updated_at: documento.updated_at, json_updated_at: documento.json_updated_at },
       data: {
         datos_json: resultado.datos,
         proveedor_id: resultado.proveedorId,

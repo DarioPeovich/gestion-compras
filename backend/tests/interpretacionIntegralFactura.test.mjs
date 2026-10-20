@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
+import Ajv from 'ajv'
 
 import { obtenerOpenAIContextualConfig } from '../src/config/openaiContextualConfig.js'
 import { obtenerOpenAIIntegralConfig } from '../src/config/openaiIntegralConfig.js'
@@ -20,7 +21,9 @@ import {
 } from '../src/services/interpretacionIntegralFacturaService.js'
 import { crearRevisionDocumentoComprasService } from '../src/services/revisionDocumentoComprasService.js'
 import {
+  diagnosticarRespuestaIntegral,
   proyectarInterpretacionIntegral,
+  respuestaIntegralValida,
   tributosLogicosClasificadosComoTributo,
 } from '../src/domain/interpretacionFactura/propuestaIntegral.js'
 import { documentoBaseInterpretacionIntegral } from '../src/services/verificacionInterpretacionIntegralService.js'
@@ -169,7 +172,8 @@ test('descuentos negativos: SES asocia, aplica la regla y no deja respuesta crud
   for (const prohibido of ['interpretacionIA', 'respuestaIA', 'controles', 'usage', 'confianza', 'descripcion', 'requestId', '6306.7799']) {
     assert.equal(texto.includes(prohibido), false, prohibido)
   }
-  assert.deepEqual(Object.keys(resultado.metadatos).sort(), ['duracionMs', 'modelo', 'razonamiento'])
+  assert.deepEqual(Object.keys(resultado.metadatos).sort(), ['contratoVersion', 'duracionMs', 'modelo', 'razonamiento'])
+  assert.equal(resultado.metadatos.contratoVersion, 2)
 })
 
 // ═════════════ 2. pie ═════════════
@@ -350,6 +354,7 @@ test('ninguna respuesta malformada produce un error: siempre es un estado cerrad
   }
   const { resultado } = await solicitar('descuentosAsociados', { respuesta: { ...base, extra: 1 } })
   assert.deepEqual(codigos(resultado), ['RESPUESTA_IA_INVALIDA'])
+  assert.match(resultado.bloqueos[0].mensaje, /\$\.extra: campo no permitido/)
 })
 
 test('errores del proveedor usan los códigos públicos, liberan el cupo y no reintentan', async () => {
@@ -455,6 +460,44 @@ test('el esquema estricto no admite propiedades adicionales en ningún nivel', (
     for (const variante of nodo?.anyOf ?? []) recorrer(variante)
   }
   recorrer(ESQUEMA_RESPUESTA_INTEGRAL)
+})
+
+test('el JSON Schema acepta las respuestas válidas y rechaza las combinaciones que SES prohíbe', () => {
+  const validar = new Ajv({ allErrors: true, strict: false }).compile(ESQUEMA_RESPUESTA_INTEGRAL)
+  for (const [nombre, caso] of Object.entries(CASOS_INTEGRALES)) {
+    assert.equal(validar(caso.respuesta()), true, `${nombre}: ${JSON.stringify(validar.errors)}`)
+  }
+
+  const base = CASOS_INTEGRALES.precioMenosImpuestoInterno.respuesta()
+  const invalidas = [
+    { ...base, reglas: { ...base.reglas, precioCosto: { estado: 'NO_DETERMINABLE', tokens: base.reglas.precioCosto.tokens } } },
+    { ...base, reglas: { ...base.reglas, precioCosto: { estado: 'PROPUESTA', tokens: [] } } },
+    { ...base, reglas: { ...base.reglas, impInterno: { estado: 'MAESTRO_SES', ordenColumna: 6, magnitud: 'TOTAL_LINEA' } } },
+    { ...base, pie: { ...base.pie, conceptos: [{ ...base.pie.conceptos[0], clasificacion: 'ESTRUCTURAL', conceptoEstructural: null }] } },
+    { ...base, pie: { ...base.pie, apariciones: [{ ...base.pie.apariciones[0], clasificacion: 'PENDIENTE' }] } },
+    { ...base, pie: { ...base.pie, conceptos: [{ ...base.pie.conceptos[0], claveConcepto: '' }] } },
+    { ...base, pie: { ...base.pie, apariciones: [{ ...base.pie.apariciones[0], claveConcepto: '' }] } },
+    { ...base, columnas: [{ ...base.columnas[0], ordenColumna: 0 }, ...base.columnas.slice(1)] },
+    { ...base, renglones: [{ ...base.renglones[0], articuloAsociado: 0 }, ...base.renglones.slice(1)] },
+  ]
+  for (const [indice, respuesta] of invalidas.entries()) {
+    assert.equal(validar(respuesta), false, `combinación inválida ${indice + 1}`)
+  }
+})
+
+test('el diagnóstico del contrato informa sólo ruta y regla, sin copiar valores de la IA', () => {
+  const respuesta = CASOS_INTEGRALES.precioMenosImpuestoInterno.respuesta()
+  const secreto = 'descripcion-documental-que-no-debe-filtrarse'
+  respuesta.controles[0] = { descripcion: secreto, valor: { contenido: secreto } }
+  respuesta.renglones[0].articuloAsociado = Number.MAX_SAFE_INTEGER + 1
+
+  const problemas = diagnosticarRespuestaIntegral(respuesta)
+  const serializado = JSON.stringify(problemas)
+  assert.equal(respuestaIntegralValida(respuesta), false)
+  assert.ok(problemas.some((item) => item.ruta === '$.renglones[0].articuloAsociado'))
+  assert.ok(problemas.some((item) => item.ruta === '$.controles[0].valor'))
+  assert.equal(serializado.includes(secreto), false)
+  assert.deepEqual(Object.keys(problemas[0]).sort(), ['regla', 'ruta'])
 })
 
 test('los errores del cliente se traducen sin credenciales, sin reintentos y cerrando el transporte', async () => {

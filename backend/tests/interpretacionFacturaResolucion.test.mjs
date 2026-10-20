@@ -441,6 +441,7 @@ test('sin perfiles compatibles se devuelve un estado explícito de ausencia', as
   const vacio = await resolvedor().resolver({ datos: crearDocumento() })
   assert.deepEqual(vacio, {
     estado: ESTADOS_RESOLUCION.SIN_PERFIL_COMPATIBLE, origen: null, propuesta: null, metadata: null, descartados: [], motivo: null,
+    seccionesNoAplicadas: [],
   })
   const sinCoincidencia = await resolvedor({
     local: fuente(null),

@@ -634,7 +634,8 @@ test('Review conecta la recarga real al resultado intermedio de confirmar-revisi
   assert.match(fuente, /return \{ listoParaRegistrar: resultado\.documento\.listoParaRegistrar \}/)
   assert.match(fuente, /recargarRevision: cargarRevision,/)
   assert.match(fuente, /const resultado = await obtenerRevision\(documentoId\)/)
-  assert.match(fuente, /const estadoRevision = crearEstadoRevision\(resultado\)\s+setEstado\(estadoRevision\)/)
+  // El estado se reconstruye desde la respuesta de GET /revision (con su interpretación aprendida, si la hay).
+  assert.match(fuente, /const estadoInicial = crearEstadoRevision\(resultado\)[\s\S]*?const estadoRevision = conPerfil\.estado\s+setEstado\(estadoRevision\)/)
   assert.match(fuente, /Revisión guardada\. Continúe con los datos pendientes\./)
 })
 
@@ -2853,6 +2854,25 @@ test('Paso 2 materializa y reconstruye la regla documental V1', async () => {
   })[6].tributo, {
     destino: 'IMP_INTERNO', magnitud: 'UNITARIO_DOCUMENTAL',
   })
+})
+
+test('Paso 2 no oculta dos tributos que apuntan a la misma columna', async () => {
+  const {
+    columnasDetallePuedenAvanzar,
+    reconstruirDecisionesTributariasPaso2,
+  } = await import('../src/components/documentos/revisionDocumentoComprasState.js')
+  const datos = {
+    estructuraColumnasDetalle: [{ ordenColumna: 5, encabezadoObservado: 'ITC', semantica: 'TRIBUTO_LINEA' }],
+    estructuraColumnasEconomicas: [{ ordenColumna: 5, encabezadoObservado: 'ITC', semantica: 'TRIBUTO_LINEA' }],
+    lineas: [],
+  }
+  const regla = { version: 1, tipo: 'COLUMNA', encabezado: 'ITC', magnitud: 'TOTAL_LINEA' }
+  const decisiones = reconstruirDecisionesTributariasPaso2({
+    datos,
+    reglasEconomicas: { ICL: regla, IDC: regla },
+  })
+  assert.equal(decisiones[5]?.tributo, undefined)
+  assert.equal(columnasDetallePuedenAvanzar(datos, decisiones), false)
 })
 
 test('Paso 2 tributario no ofrece elegir maestro SES como origen de una columna documental', async () => {

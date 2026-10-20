@@ -27,6 +27,9 @@ import {
   objetoPlano,
 } from './normalizacion.js'
 import { validarYNormalizarPerfil } from './perfil.js'
+import { camposDecisionPieV2 } from '../interpretacionPie/contratoPieV2.js'
+import { aprenderPieV2DesdeResultado, proyectarPieV2Perfil } from '../interpretacionPie/perfilPieV2.js'
+import { jsonCanonico } from '../interpretacionPie/observacionesPieV2.js'
 
 // Construye el PerfilInterpretacionFactura PORTABLE desde una revisión de Factura YA confirmada.
 // Es puro: no escribe ni consulta nada. Nunca lanza por una
@@ -291,10 +294,43 @@ const aprenderPie = (datos) => {
   return { pie: { conceptos }, motivos }
 }
 
+// ── Pie v2 portable: sólo del vigente VERIFICADO que la confirmación R2 acaba de persistir ──
+// Las reglas aprendidas deben reproducir EXACTAMENTE las decisiones confirmadas cuando se proyectan sobre
+// el mismo documento (misma correspondencia por etiqueta y signo, mismas referencias): si no, el pie v2
+// no se aprende de este documento. Nunca aprende de la compatibilidad v1 ni de una contingencia.
+const aprenderPieV2 = (datos) => {
+  const resultado = datos?.interpretacionPieV2?.vigente?.resultado
+  if (resultado?.verificacionV2?.estado !== 'VERIFICADA') return null
+  const { pieV2 } = aprenderPieV2DesdeResultado({ resultado, columnas: datos.estructuraColumnasDetalle ?? [] })
+  if (pieV2 === null) return null
+  const encabezados = new Map((datos.estructuraColumnasDetalle ?? []).map(({ ordenColumna, encabezadoObservado }) => [ordenColumna, encabezadoObservado]))
+  const columnas = (datos.interpretacionColumnasDetalleConfirmada?.columnas ?? [])
+    .filter(({ semantica }) => semantica !== 'NO_APLICA')
+    .map(({ ordenColumna }) => ({ ordenColumna, encabezado: encabezados.get(ordenColumna) ?? null }))
+  const { decisiones, noAplicadas } = proyectarPieV2Perfil({ seccion: pieV2, observaciones: resultado.observaciones, columnas })
+  const confirmadas = new Map(resultado.observaciones.map(({ id, decision }) => [id, decision]))
+  const reproduce = noAplicadas.length === 0 && decisiones.length === pieV2.observaciones.length
+    && decisiones.every(({ id, decision }) => jsonCanonico(camposDecisionPieV2(decision)) === jsonCanonico(camposDecisionPieV2(confirmadas.get(id))))
+  return reproduce ? pieV2 : null
+}
+
+// `omitirAprendizajeTributarioPieV1` (confirmación del pie v2): las resoluciones del pie del documento
+// son la compatibilidad v1 de un resultado v2, así que el perfil NO aprende nada del pie de este
+// documento (ni etiqueta → tributo ni la interpretación observada, que v2 no conserva). La sección del
+// pie queda exactamente como estaba en el perfil activo (`pieConservado`) o AUSENTE (`null`) si no
+// había perfil o no la tenía. Columnas, cantidad, reglas y asociación se aprenden igual y el perfil debe
+// reproducir la ESTRUCTURA del documento; la sección del pie, que no se aprendió de este documento, no
+// se le exige (un pie no aprendible no descarta las secciones seguras confirmadas por el operador).
+// `pieV2Conservado`: sección pieV2 del perfil activo. Una confirmación v2 la reemplaza por lo aprendido del
+// pie v2 confirmado de este documento (si es portable y reproducible); en cualquier otro caso se conserva
+// tal cual (una confirmación v1 o un pie no aprendible no borran lo aprendido antes).
 export const construirPerfilInterpretacionFacturaDesdeRevisionConfirmada = async ({
   datos,
   reglasEconomicas,
   cuitProveedor = null,
+  omitirAprendizajeTributarioPieV1 = false,
+  pieConservado = null,
+  pieV2Conservado = null,
 }) => {
   const alcance = evaluarAlcanceDocumento(datos)
   if (!alcance.enAlcance) return noAprendible([motivo('FUERA_DE_ALCANCE', alcance.motivo)])
@@ -311,7 +347,10 @@ export const construirPerfilInterpretacionFacturaDesdeRevisionConfirmada = async
   const cantidad = aprenderCantidad(datos)
   const reglas = aprenderReglas(reglasEconomicas)
   const asociacion = aprenderAsociacion(datos)
-  const pie = aprenderPie(datos)
+  const pieV2 = (omitirAprendizajeTributarioPieV1 ? aprenderPieV2(datos) : null) ?? pieV2Conservado
+  const pie = omitirAprendizajeTributarioPieV1
+    ? { pie: structuredClone(pieConservado ?? null), motivos: [] }
+    : aprenderPie(datos)
   motivos.push(...columnas.motivos, ...pie.motivos)
   for (const parte of [cantidad, reglas, asociacion]) if (parte.motivo) motivos.push(parte.motivo)
   if (motivos.length > 0) return noAprendible(motivos)
@@ -327,15 +366,20 @@ export const construirPerfilInterpretacionFacturaDesdeRevisionConfirmada = async
       reglas: reglas.reglas,
       asociacionRenglones: { estrategia: asociacion.estrategia },
       pie: pie.pie,
+      ...(pieV2 == null ? {} : { pieV2 }),
     })
   } catch (error) {
     if (!(error instanceof InterpretacionFacturaError)) throw error
     return noAprendible([motivo('PERFIL_INVALIDO', { codigo: error.codigo, motivos: error.motivos })])
   }
-  // El perfil aprendido debe reconocer, al menos, el documento del que se aprendió.
+  // El perfil aprendido debe reconocer, al menos, el documento del que se aprendió: completo si el pie
+  // se aprendió de él; sólo la estructura si el pie no se aprendió de este documento.
   const compatibilidad = evaluarCompatibilidadPerfil(perfil, datos)
-  if (compatibilidad.estado !== ESTADOS_COMPATIBILIDAD.COMPATIBLE) {
-    return noAprendible([motivo('PERFIL_NO_REPRODUCE_DOCUMENTO', compatibilidad.motivos)])
+  const reproducido = omitirAprendizajeTributarioPieV1
+    ? compatibilidad.secciones?.estructura
+    : compatibilidad
+  if (reproducido?.estado !== ESTADOS_COMPATIBILIDAD.COMPATIBLE) {
+    return noAprendible([motivo('PERFIL_NO_REPRODUCE_DOCUMENTO', reproducido?.motivos ?? compatibilidad.motivos)])
   }
   return { estado: 'APRENDIBLE', perfil }
 }

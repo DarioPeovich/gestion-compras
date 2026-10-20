@@ -2,7 +2,7 @@
 
 Versión vigente: **Compras v1.1.0**
 
-Última actualización: **07/10/2026**
+Última actualización: **20/10/2026**
 
 ## Punto de corte y etapa vigente
 
@@ -29,7 +29,7 @@ Infraestructura GroupWare
     ✅ preparada
 
 Próximo foco
-    ⚪ cierre administrativo y deudas evolutivas priorizadas en Roadmap
+    ⚪ salida nativa Review V2 → DTO de hidratación de NuevoComprobante
 ```
 
 La primera versión productiva de `NuevoComprobante.jsx` y la consolidación estructural de Compras V1 están cerradas. Las mejoras incrementales registradas no reabren esa etapa.
@@ -340,6 +340,22 @@ PDF_SUBIDO o CAPTURA_MOVIL
 → compras_documentos PROCESADO
 ```
 
+### Punto de restauración de Review V2 — 20/10/2026
+
+Review V2 quedó implementado y probado manualmente con facturas reales de Trafigura a través de encabezado, matching, columnas, cantidad, precio de costo, pie, resumen y precarga de `NuevoComprobante`. El aprendizaje local compatible del proveedor ya reutiliza las decisiones confirmadas de columnas, cantidad, economía y pie; en una factura compatible posterior presenta los cálculos realizados con los valores del nuevo documento y no requiere otra consulta a la IA. El OCR continúa siendo una operación inevitable por documento y la IA queda disponible como acción explícita cuando el perfil no alcanza o el operador desea reinterpretar.
+
+El punto de corte conserva todavía una proyección de compatibilidad V1 al confirmar el pie. La prueba `A-01111-00203266` reveló que esa proyección puede bloquear una interpretación V2 completa por correspondencias posicionales legacy (`POSICIONAL_LEGACY_SIN_CORRESPONDENCIA_UNIVOCA`), aun cuando las decisiones y conciliaciones V2 son correctas. Este problema pertenece al puente hacia V1, no al dominio V2 ni a la lógica de `NuevoComprobante`.
+
+La decisión arquitectónica para el siguiente bloque es:
+
+```text
+Review V2 confirmado
+→ construir DTO de hidratación que NuevoComprobante ya espera
+→ NuevoComprobante sin cambios en sus reglas de negocio
+```
+
+No se continuará evolucionando V2 para que materialice una interpretación V1. El código V1 se conserva temporalmente en el repositorio como referencia y rollback de desarrollo, pero se retirará del recorrido de documentos nuevos. No se requiere migrar ni conservar documentos V1 de desarrollo. La proyección V2 debe ser determinística y limitarse a transportar decisiones ya confirmadas: no llama a IA, no reinfiere, no altera cálculos y preserva cada renglón físico, incluidos varios renglones asociados al mismo artículo SES. `NuevoComprobante` mantiene intactas sus validaciones, cálculos, guardado, stock y la elección discrecional de una única línea por artículo para `Actualizar precio costo`.
+
 OpenAI se consume exclusivamente desde backend. La API key se obtiene de `OPENAI_API_KEY`, el modelo de `OPENAI_DOCUMENT_MODEL` y el timeout de `OPENAI_DOCUMENT_TIMEOUT_MS`; no hay secretos hardcodeados, expuestos al frontend ni persistidos en la base empresarial. Cambiar cuenta, proyecto, key o modelo no exige alterar el contrato documental ni los datos. La implementación utiliza Responses API con Structured Outputs y schema versionado.
 
 La bandeja permite subir PDF, JPG, JPEG o PNG; las imágenes se normalizan al PDF documental final antes de ejecutar o reintentar la extracción, revisar y continuar al ingreso. El OCR conserva literalmente tributos observados mediante `tributosGlobalesExtraidos`/`tributosExtraidos`, `codigoObservado`, `descripcionObservada` e `importe`; una sigla impresa como ITC no se reinterpreta durante la extracción. Review exige una única resolución confirmada de `TOTAL_COMPROBANTE` y permite clasificar evidencia conocida como `INFORMACION_ADICIONAL` no registrable. El Wizard V2 exige clasificar explícitamente toda fila del pie con importe distinto de cero; las filas sin resolver o informativas no se transportan como componentes fiscales. `NuevoComprobante` realiza el cierre fiscal final asistido.
@@ -460,9 +476,26 @@ Límites pendientes: la guarda no es distribuida entre múltiples procesos; no h
 
 Los scripts y resultados experimentales de la investigación permanecen locales y no se versionan porque contienen evidencia comercial. Antecedentes, problemas descubiertos y cómo se resolvieron: [Investigación de IA contextual en Review V2](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md).
 
+### IA contextual por etapas de Review V2
+
+Estado: **IMPLEMENTADA Y PROBADA MANUALMENTE CON IA REAL Y FACTURAS TRAFIGURA (20/10/2026).** Las pruebas automatizadas verifican contratos, contexto enviado, cálculo y verificación de SES, contradicciones, invalidación, persistencia del perfil y ausencia de llamadas automáticas cuando existe un perfil compatible. Las pruebas manuales confirmaron el recorrido por etapas y la reutilización posterior del aprendizaje. Reemplaza en el recorrido activo a la acción integral y a la acción independiente «Analizar descuentos con IA» (ver abajo); el código de ambas se conserva.
+
+Recorrido: Encabezado → Correspondencia de artículos → Interpretación de columnas → Cantidad y presentación → Interpretación económica del detalle. El pie y el resumen siguen operativos sin IA en esta fase.
+
+- **Correspondencia de artículos (sin IA)**, inmediatamente después del encabezado: muestra todos los renglones; distingue un artículo SES existente sin asociación con el proveedor de un artículo inexistente (que debe darse de alta en WinDev); «Actualizar búsqueda» sincroniza el catálogo y vuelve a pedir sugerencias sin perder la sesión. El OCR no decide definitivamente la naturaleza del renglón: el operador la corrige **en ambos sentidos** («No es un artículo» / «Es un artículo»), y volver al tipo del documento restaura exactamente el renglón. La decisión viaja en `clasificacionRenglonesConfirmada` con la huella de la evidencia **emitida por el backend** (`huellasEvidencia` en `GET revision` y en la confirmación de la Verificación Documental) y revalidada al confirmar; el navegador no calcula hashes. Un renglón pasado a artículo debe asociarse antes de avanzar.
+- **Columnas, Cantidad y Economía con IA**: cada etapa tiene un botón explícito (nunca se llama a la IA al entrar al paso), una pregunta acotada y un esquema estricto propio. Recibe la evidencia documental verificada completa (incluido el pie), los datos maestros (combustible, PackVenta, PackCompra) y las decisiones del operador de las etapas anteriores, separados entre sí y sin IDs locales; **no recibe aprendizajes históricos**. SES verifica con los proyectores y evaluadores existentes (columnas, evaluador de cantidad, reglas, descuentos, evaluador económico y conciliación); Review muestra la propuesta, las explicaciones y ambigüedades de la IA, lo pendiente y las contradicciones con lo ya confirmado. Aplicar carga la propuesta en el paso sin reemplazar decisiones del operador; nada se persiste hasta la confirmación final.
+- **Economía del detalle integral, con una sola acción**: costo unitario SES (precio por unidad SES con descuentos y bonificaciones aplicados, sin ningún impuesto), descuentos y bonificaciones (incluidos renglones separados y su artículo asociado), IVA, impuestos internos, otros tributos y conceptos independientes. Para un concepto, la IA puede proponer la alícuota de IVA cuando la evidencia lo permite: SES la verifica contra el catálogo y la evidencia impresa (IVA impreso, neto, total) y sólo propone las verificadas; aplicarla es la decisión del operador, que se persiste en la resolución económica del concepto con origen `OPERADOR` y se transporta en `ivaConceptos` al reevaluar la economía. Sin distribución automática de cargos.
+- Si cambia una decisión anterior (matching, columnas, cantidad), la propuesta posterior deja de ser vigente y no puede aplicarse.
+- Habilitación por empresa: la de la IA contextual (`SES_IA_CONTEXTUAL_EMPRESAS_HABILITADAS`). Modelo `gpt-6-astra`; **razonamiento alto en las tres etapas** para la primera validación real (bajarlo es una optimización posterior, con evidencia).
+- **Llamada transmitida (`stream: true`, 15/10/2026)**, sólo en estas tres etapas: el primer intento real (columnas, 14/10) se perdió porque el remoto cerró la conexión a los ~60 s de espera silenciosa de una solicitud no transmitida (`APIConnectionError`; el SDK, undici, el proxy, la inspección TLS y el corte local por inactividad se descartaron con pruebas sin costo). El backend consume el stream completo y valida sólo la respuesta final con los mismos validadores; nada parcial llega al operador. Maneja `response.completed`, `response.failed`, `response.incomplete`, eventos `error` y un stream que termina sin evento terminal; plazo total de 600 s sobre cabeceras y stream (transporte 660 s); `store: false`, esquema estricto y una sola llamada, sin reintentos (una conexión perdida pudo haber generado consumo). El log conserva el diagnóstico seguro temporal (`errorName`, `errorCode`, `causaCode`, `causaRaizCode`). Validado sólo con streams simulados y un servidor SSE local.
+
+**Aprendizaje vigente:** correspondencia usa los mapeos código/descripción del proveedor; el perfil local de interpretación se resuelve por proveedor, categoría, versión y compatibilidad de estructura, y puede aplicar columnas, cantidad y reglas económicas sobre los valores de la nueva factura. El pie V2 aprende reglas portables por identidad semántica, etiqueta normalizada y signo, nunca importes ni IDs empresariales; SES vuelve a proyectarlas y verificarlas contra cada documento. Las decisiones persistidas y las explícitas del operador prevalecen sobre el perfil. Con perfil compatible completo, la preparación informa `ia.estado: NO_REQUERIDA` o `NO_SOLICITADA`; sólo la acción «Interpretar con IA» puede consultar nuevamente. La limpieza acotada a un proveedor, con vista previa por defecto, respaldo JSON, transacción y verificación posterior, es `backend/scripts/limpiarAprendizajesPruebaEtapas.mjs`.
+
+Límites comprobados: el perfil se aplica sólo cuando la estructura es compatible y cualquier residuo conserva revisión explícita. La salida vigente del pie todavía exige materializar compatibilidad V1; esa dependencia se retirará mediante el DTO directo de hidratación de `NuevoComprobante`. La economía de un concepto con contrato documental suficiente y sin alícuota decidida sigue usando el evaluador existente.
+
 ### Interpretación integral de Facturas y contingencia
 
-Estado: **IMPLEMENTADA Y VALIDADA E2E HASTA NUEVOCOMPROBANTE (11/10/2026)**. La IA integral propone cómo interpretar detalle y pie sin agregar excepciones por proveedor; SES sigue siendo autoridad sobre cálculos, catálogo y consistencia, y el operador conserva la decisión final. Una propuesta parcial no modifica Review y puede corregirse y reverificarse sin otra llamada.
+Estado: **RETIRADA DEL RECORRIDO ACTIVO (14/10/2026)** en favor de la IA por etapas; su infraestructura y evaluadores se conservan y se reutilizan. Había sido **IMPLEMENTADA Y VALIDADA E2E HASTA NUEVOCOMPROBANTE (11/10/2026)**. La contingencia sigue operativa. La IA integral propone cómo interpretar detalle y pie sin agregar excepciones por proveedor; SES sigue siendo autoridad sobre cálculos, catálogo y consistencia, y el operador conserva la decisión final. Una propuesta parcial no modifica Review y puede corregirse y reverificarse sin otra llamada.
 
 El plan B queda explícito: Review no intenta resolver indefinidamente cada representación. Si no alcanza para entregar una interpretación económica completa, una salida `CONTINGENCIA` transporta sólo tipo, proveedor, matching y cantidades/presentaciones confirmadas. `NuevoComprobante` mantiene pendientes en `null` y exige completarlos antes de registrar. De ese recorrido no se aprende economía ni se actualizan costos automáticamente.
 

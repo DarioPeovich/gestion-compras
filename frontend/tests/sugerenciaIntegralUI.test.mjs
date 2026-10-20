@@ -78,7 +78,7 @@ test('el cliente envía sólo datos locales, valida el contrato y descarta metad
     assert.equal(Object.hasOwn(sugerencia, 'metadatos'), false)
   })
   assert.equal(pedidos.length, 1, 'una única llamada')
-  assert.equal(pedidos[0].url, `http://localhost:3000/api/documentos-compras/${DOC}/sugerir-interpretacion-integral`)
+  assert.equal(pedidos[0].url, `http://localhost:3001/api/documentos-compras/${DOC}/sugerir-interpretacion-integral`)
   assert.equal(pedidos[0].metodo, 'POST')
   assert.deepEqual(pedidos[0].cuerpo, payload)
 })
@@ -183,8 +183,8 @@ test('Review ofrece la acción integral sólo con su capacidad y nunca la dispar
   assert.match(pagina, /\{iaIntegralHabilitada && \(\s*<SESInterpretacionIntegralIA/)
   assert.match(pagina, /onAnalizar=\{asistenciaIntegral\.analizar\}/)
   assert.doesNotMatch(pagina, /asistenciaIntegral\.analizar\(\)/)
-  // La acción de descuentos no convive con la integral; sin ella conserva su comportamiento.
-  assert.match(pagina, /iaHabilitada=\{iaDescuentosHabilitada && !iaIntegralHabilitada\}/)
+  // La acción independiente de descuentos tampoco se ofrece: la reemplaza la etapa ECONOMIA.
+  assert.match(pagina, /iaHabilitada=\{false\}/)
   const servicio = await leer('../src/services/documentosComprasService.js')
   assert.match(servicio, /interpretacionIntegralIA: data\.capacidades\?\.interpretacionIntegralIA === true/)
   const hook = await leer('../src/components/documentos/useSugerenciaIntegral.js')

@@ -292,12 +292,22 @@ const proyectarPie = async ({ perfil, datos, resolverTributoLogico }) => {
   }
 }
 
+// Pie no proyectado: la sección no se aprendió (`perfil.pie === null`) o se resuelve por otro camino
+// (`proyectarPie: false`, p. ej. el pie v2). Queda pendiente, sin resoluciones ni interpretación.
+const pieNoProyectado = () => ({
+  resolucionesPie: [],
+  pieObservado: [],
+  bloqueos: [],
+  advertencias: [diagnostico('PIE_NO_PROYECTADO', 'El pie no se interpreta desde el perfil: queda pendiente.')],
+  completo: false,
+})
+
 // Proyecta un perfil COMPATIBLE a la propuesta concreta del documento. Es la ÚNICA proyección
 // perfil → propuesta: no depende del origen del perfil (LOCAL/GLOBAL), que sólo se anota. Una
 // parte sólo deja de estar pendiente cuando quedó proyectada y validada con los contratos
 // determinísticos existentes. No calcula costos: eso sigue siendo del evaluador de Review.
 export const proyectarPerfilEnPropuesta = async ({
-  perfil, columnas, datos, origen, dependenciasLocales = {},
+  perfil, columnas, datos, origen, dependenciasLocales = {}, proyectarPie: conPie = true,
 }) => {
   const sinResolver = [...referenciasOperacionalesPerfil(perfil).keys()].filter((encabezado) => !columnas[encabezado])
   if (sinResolver.length > 0) {
@@ -317,7 +327,9 @@ export const proyectarPerfilEnPropuesta = async ({
     perfil, columnas, datos, obtenerMaestroLinea: dependenciasLocales.obtenerMaestroLinea,
   })
   const agrupaciones = proyectarAgrupaciones({ perfil, datos, reglaUsaDescuento })
-  const pie = await proyectarPie({ perfil, datos, resolverTributoLogico: dependenciasLocales.resolverTributoLogico })
+  const pie = conPie && perfil.pie !== null
+    ? await proyectarPie({ perfil, datos, resolverTributoLogico: dependenciasLocales.resolverTributoLogico })
+    : pieNoProyectado()
 
   const pendientes = []
   if (!lineas.completa) pendientes.push('LINEAS')

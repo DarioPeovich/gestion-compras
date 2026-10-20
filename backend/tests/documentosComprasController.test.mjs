@@ -348,6 +348,7 @@ test('controller confirmar revisión delega body, usuario y Prisma empresarial',
     usuarioId: USUARIO_ID,
     payload: req.body,
     windevApiUrl: WINDEV_API_URL,
+    empresaId: EMPRESA_ID,
   })
   assert.deepEqual(res.body, { ok: true, ...resultado })
 })
@@ -450,6 +451,7 @@ test('controller verificar documentación delega Prisma, ID y confirmada', async
     prismaEmpresa: { tenant: 'A' },
     params: { id: DOCUMENTO_ID },
     body: { confirmada: true },
+    auth: { usuarioId: 'u-1' },
   }
   const res = crearResponseJson()
   await controller.verificarDocumentacion(req, res, assert.fail)
@@ -458,6 +460,7 @@ test('controller verificar documentación delega Prisma, ID y confirmada', async
     id: DOCUMENTO_ID,
     confirmada: true,
     correcciones: null,
+    usuarioId: 'u-1',
   })
   assert.deepEqual(res.body, { ok: true, verificacionDocumental })
 })

@@ -10,10 +10,12 @@ import {
   parsearMaxSimultaneas,
 } from '../src/config/openaiContextualConfig.js'
 import { errorHandler } from '../src/middleware/errorHandler.js'
+import { InterpretacionContextualError } from '../src/services/errorInterpretacionContextual.js'
 import {
   IAContextualPublicaError,
   IA_ERRORES_PUBLICOS,
   construirRegistroIA,
+  consultarIAConGuarda,
   crearGuardaConcurrenciaIA,
   diagnosticoSeguroOpenAI,
   redactarCredenciales,
@@ -130,13 +132,46 @@ test('guarda: libera el cupo ante éxito, error y timeout', async () => {
 // ── contrato público y errorHandler ──
 test('contrato público cerrado: códigos, estados y mensajes estables', () => {
   assert.deepEqual(Object.keys(IA_ERRORES_PUBLICOS).sort(), [
-    'IA_ANALISIS_EN_CURSO', 'IA_CAPACIDAD_AGOTADA', 'IA_NO_DISPONIBLE', 'IA_NO_HABILITADA', 'IA_TIEMPO_AGOTADO',
+    'IA_ANALISIS_EN_CURSO', 'IA_CAPACIDAD_AGOTADA', 'IA_NO_DISPONIBLE', 'IA_NO_HABILITADA', 'IA_SALDO_AGOTADO', 'IA_TIEMPO_AGOTADO',
   ])
   for (const [code, { status, mensaje }] of Object.entries(IA_ERRORES_PUBLICOS)) {
     const resultado = ejecutarHandler(new IAContextualPublicaError(code))
     assert.deepEqual(resultado, { status, body: { ok: false, error: mensaje, code } })
     assert.doesNotMatch(mensaje, /openai|gpt|api key|sk-|prompt|token/i)
   }
+})
+
+test('saldo agotado: traduce el diagnóstico seguro a un código público específico', async () => {
+  const interno = new InterpretacionContextualError('OPENAI_ERROR', 'detalle interno que no debe salir')
+  interno.diagnostico = {
+    openaiStatus: null,
+    openaiType: 'insufficient_quota',
+    requestId: 'req_saldo_1',
+    errorName: 'APIError',
+    errorCode: 'credit_balance_exhausted',
+  }
+  const registros = []
+  await assert.rejects(
+    consultarIAConGuarda({
+      interpretacionContextual: { consultarIA: async () => { throw interno } },
+      guardaIA: crearGuardaConcurrenciaIA({ obtenerMaximo: () => 1 }),
+      registrarIA: (registro) => registros.push(registro),
+      datos: {},
+      empresaId: EMPRESA_A,
+      usuarioId: 'u-1',
+      documentoId: 'doc-1',
+    }),
+    (error) => error instanceof IAContextualPublicaError
+      && error.code === 'IA_SALDO_AGOTADO'
+      && error.status === 503
+      && !error.message.includes('detalle interno'),
+  )
+  assert.equal(registros.length, 1)
+  assert.deepEqual(
+    { codigoPublico: registros[0].codigoPublico, openaiType: registros[0].openaiType, errorCode: registros[0].errorCode },
+    { codigoPublico: 'IA_SALDO_AGOTADO', openaiType: 'insufficient_quota', errorCode: 'credit_balance_exhausted' },
+  )
+  assert.doesNotMatch(JSON.stringify(registros), /detalle interno/)
 })
 
 test('errorHandler: los 5xx ajenos al contrato siguen enmascarados y sin code', () => {
@@ -185,8 +220,8 @@ test('el registro conserva sólo campos permitidos y descarta mensaje, cuerpo, p
     apiKey: 'sk-proj-ABCDEF1234567890',
   })
   assert.deepEqual(Object.keys(registro).sort(), [
-    'codigoInterno', 'codigoPublico', 'documentoId', 'duracionMs', 'empresaId', 'evento', 'modelo',
-    'openaiStatus', 'openaiType', 'requestId', 'resultado', 'usage', 'usuarioId',
+    'causaCode', 'causaRaizCode', 'codigoInterno', 'codigoPublico', 'documentoId', 'duracionMs', 'empresaId', 'errorCode',
+    'errorName', 'evento', 'modelo', 'openaiStatus', 'openaiType', 'requestId', 'resultado', 'usage', 'usuarioId',
   ])
   assert.deepEqual(registro.usage, { input_tokens: 10, output_tokens: 5, total_tokens: 15, reasoning_tokens: 2 })
   assert.doesNotMatch(JSON.stringify(registro), /sk-|prompt|evidencia|stack|apiKey|renglones/)
@@ -205,8 +240,29 @@ test('el diagnóstico del error del SDK ignora message, body y cause', () => {
   const error = Object.assign(new Error('detalle sk-proj-ABCDEF1234567890'), {
     status: 429, type: 'rate_limit', requestID: 'req_1', error: { message: 'secreto', type: 'rate_limit' }, cause: new Error('c'),
   })
-  assert.deepEqual(diagnosticoSeguroOpenAI(error), { openaiStatus: 429, openaiType: 'rate_limit', requestId: 'req_1' })
-  assert.deepEqual(diagnosticoSeguroOpenAI(null), { openaiStatus: null, openaiType: null, requestId: null })
+  assert.deepEqual(diagnosticoSeguroOpenAI(error), {
+    openaiStatus: 429, openaiType: 'rate_limit', requestId: 'req_1', errorName: 'Error', errorCode: null, causaCode: null, causaRaizCode: null,
+  })
+  assert.deepEqual(diagnosticoSeguroOpenAI(null), {
+    openaiStatus: null, openaiType: null, requestId: null, errorName: null, errorCode: null, causaCode: null, causaRaizCode: null,
+  })
+})
+
+test('diagnóstico temporal de transporte: clase y códigos de la cadena, nunca mensajes', () => {
+  // Cadena real de un corte en el SDK: APIConnectionError (name 'Error') → TypeError('fetch failed')
+  // de undici → SocketError (UND_ERR_SOCKET) si el remoto cerró, o Error (ECONNRESET) si reseteó.
+  class APIConnectionError extends Error {}
+  const socket = Object.assign(new Error('other side closed sk-proj-ABCDEF1234567890'), { name: 'SocketError', code: 'UND_ERR_SOCKET' })
+  const fetchFallido = Object.assign(new TypeError('fetch failed'), { cause: socket })
+  const error = Object.assign(new APIConnectionError('Connection error.'), { cause: fetchFallido })
+  assert.deepEqual(diagnosticoSeguroOpenAI(error), {
+    openaiStatus: null, openaiType: null, requestId: null,
+    errorName: 'APIConnectionError', errorCode: null, causaCode: null, causaRaizCode: 'UND_ERR_SOCKET',
+  })
+  const registro = construirRegistroIA({ resultado: 'error', ...diagnosticoSeguroOpenAI(error), causaMensaje: socket.message })
+  assert.equal(registro.causaRaizCode, 'UND_ERR_SOCKET')
+  assert.doesNotMatch(JSON.stringify(registro), /other side|sk-proj|fetch failed|Connection error/)
+  assert.equal(construirRegistroIA({ errorName: 'texto con espacios' }).errorName, null)
 })
 
 test('máximo simultáneo: sólo enteros entre 1 y 10; fuera de rango vuelve al default 1', () => {

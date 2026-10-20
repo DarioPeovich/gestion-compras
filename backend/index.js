@@ -16,12 +16,13 @@ import adminRouter from './src/routes/admin.routes.js'
 import usuariosEmpresaRouter from './src/routes/usuariosEmpresa.routes.js'
 import documentosComprasRouter from './src/routes/documentosCompras.routes.js'
 import { crearCorsOptions } from './src/config/corsConfig.js'
+import { backendRuntime } from './src/config/backendRuntime.js'
 import { desconectarPrismasEmpresa } from './src/config/prismaEmpresaManager.js'
 
 import { errorHandler } from './src/middleware/errorHandler.js'
 
 const app = express()
-const PORT = process.env.PORT || 3000
+const PORT = backendRuntime.puerto
 
 app.use(cors(crearCorsOptions()))
 app.use(express.json())
@@ -45,15 +46,28 @@ app.use('/api/tributos-roles', tributosRolesRouter)
 // Manejo de errores (siempre al final)
 app.use(errorHandler)
 
-app.listen(PORT, () => {
-  console.log(`Servidor corriendo en http://localhost:${PORT}`)
+const server = app.listen(PORT)
+
+server.once('listening', () => {
+  console.log(`Servidor corriendo en http://localhost:${PORT} · PID ${backendRuntime.pid} · código ${backendRuntime.codigo}`)
+})
+
+server.on('error', (error) => {
+  console.error(`[backend] No se pudo escuchar en el puerto ${PORT}:`, error)
+  process.exitCode = 1
+})
+
+server.on('close', () => {
+  console.log(`[backend] El servidor del puerto ${PORT} se cerró`)
 })
 
 let cierreEnCurso = false
 
-const cerrarPrismasEmpresa = async () => {
+const cerrarPrismasEmpresa = async (signal) => {
   if (cierreEnCurso) return
   cierreEnCurso = true
+
+  console.log(`[backend] ${signal} recibido; cerrando conexiones antes de salir`)
 
   try {
     await desconectarPrismasEmpresa()

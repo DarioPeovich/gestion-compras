@@ -21,6 +21,10 @@ const ETIQUETAS_MAGNITUD = {
   TOTAL_LINEA: 'Por el total de la línea',
 }
 
+const semanticaVisibleEnEditor = (semantica) => (
+  semantica === 'PRECIO_UNITARIO_FINAL' ? 'PRECIO_UNITARIO_LISTA' : semantica
+)
+
 export default function SESColumnasDetalleRevision({
   datos, overrides = {}, onCambiarSemantica, onCambiarTributo,
 }) {
@@ -37,7 +41,7 @@ export default function SESColumnasDetalleRevision({
 
   const abrirEdicion = (pregunta) => {
     setOrdenColumnaEnEdicion(pregunta.ordenColumna)
-    setBorrador(pregunta.sugerencia ?? pregunta.semantica ?? '')
+    setBorrador(semanticaVisibleEnEditor(pregunta.sugerencia ?? pregunta.semantica ?? ''))
   }
 
   const cancelarEdicion = () => {
@@ -84,6 +88,11 @@ export default function SESColumnasDetalleRevision({
         title="Interpretación del detalle"
         subtitle="SES propone las columnas claras. Confirmá solamente lo que necesita una decisión económica."
       >
+        <p className="mb-4 rounded-lg border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-slate-700">
+          Precio unitario significa importe por cada unidad facturada. No indica si incluye
+          descuentos o impuestos ni representa todavía el costo unitario SES; esa composición se
+          resuelve después en Precio de costo.
+        </p>
         {preguntas.length === 0 ? (
           <p className="text-sm text-slate-600">
             Este documento fue procesado con una versión anterior y no posee información estructural de sus columnas.
@@ -191,6 +200,11 @@ export default function SESColumnasDetalleRevision({
                       <span className="ml-auto flex items-center gap-1.5 text-slate-700">
                         <Check className="h-4 w-4 text-emerald-600" />
                         {etiquetaSemanticaColumnaDetalle(pregunta.semantica)}
+                        {pregunta.aprendida && (
+                          <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700" data-procedencia="PERFIL_LOCAL">
+                            Perfil aprendido
+                          </span>
+                        )}
                       </span>
                       <SESButton size="sm" variant="secondary" onClick={() => abrirEdicion(pregunta)}>Cambiar</SESButton>
                     </>

@@ -24,6 +24,7 @@ export const MENSAJES_ERROR_ANALISIS_IA = Object.freeze({
   IA_ANALISIS_EN_CURSO: 'Ya hay un análisis en curso para este documento. Esperá a que termine.',
   IA_CAPACIDAD_AGOTADA: 'El servicio de análisis está ocupado. Intentá nuevamente en unos minutos.',
   IA_TIEMPO_AGOTADO: 'El análisis excedió el tiempo máximo. Podés intentarlo nuevamente.',
+  IA_SALDO_AGOTADO: 'El saldo del servicio de IA está agotado. Recargalo o avisá al administrador antes de volver a intentar.',
   IA_NO_DISPONIBLE: 'El análisis con IA no está disponible en este momento.',
 })
 

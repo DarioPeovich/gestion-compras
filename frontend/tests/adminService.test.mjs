@@ -70,7 +70,7 @@ const respuestaJson = (data, status = 200) => new Response(JSON.stringify(data),
 
 test('listarEmpresas usa apiClient y devuelve empresas', async () => {
   await conFetch(async (url, options) => {
-    assert.equal(url, 'http://localhost:3000/api/admin/empresas')
+    assert.equal(url, 'http://localhost:3001/api/admin/empresas')
     assert.equal(options.credentials, 'include')
     assert.equal(options.method, undefined)
     return respuestaJson({ ok: true, empresas: [EMPRESA] })
@@ -81,7 +81,7 @@ test('listarEmpresas usa apiClient y devuelve empresas', async () => {
 
 test('obtenerEmpresa solicita el id y devuelve la empresa', async () => {
   await conFetch(async (url, options) => {
-    assert.equal(url, 'http://localhost:3000/api/admin/empresas/empresa-1')
+    assert.equal(url, 'http://localhost:3001/api/admin/empresas/empresa-1')
     assert.equal(options.credentials, 'include')
     return respuestaJson({ ok: true, empresa: EMPRESA })
   }, async () => {
@@ -91,7 +91,7 @@ test('obtenerEmpresa solicita el id y devuelve la empresa', async () => {
 
 test('crearEmpresa envía el payload estricto mediante POST', async () => {
   await conFetch(async (url, options) => {
-    assert.equal(url, 'http://localhost:3000/api/admin/empresas')
+    assert.equal(url, 'http://localhost:3001/api/admin/empresas')
     assert.equal(options.method, 'POST')
     assert.equal(options.headers.get('Content-Type'), 'application/json')
     assert.deepEqual(JSON.parse(options.body), DATOS_EMPRESA)
@@ -103,7 +103,7 @@ test('crearEmpresa envía el payload estricto mediante POST', async () => {
 
 test('actualizarEmpresa envía el payload estricto mediante PUT', async () => {
   await conFetch(async (url, options) => {
-    assert.equal(url, 'http://localhost:3000/api/admin/empresas/empresa-1')
+    assert.equal(url, 'http://localhost:3001/api/admin/empresas/empresa-1')
     assert.equal(options.method, 'PUT')
     assert.deepEqual(JSON.parse(options.body), DATOS_EMPRESA)
     return respuestaJson({ ok: true, empresa: EMPRESA })
@@ -115,7 +115,7 @@ test('actualizarEmpresa envía el payload estricto mediante PUT', async () => {
 test('cambiarEstadoEmpresa envía exclusivamente activa mediante PATCH', async () => {
   const inactiva = { ...EMPRESA, activa: false }
   await conFetch(async (url, options) => {
-    assert.equal(url, 'http://localhost:3000/api/admin/empresas/empresa-1/estado')
+    assert.equal(url, 'http://localhost:3001/api/admin/empresas/empresa-1/estado')
     assert.equal(options.method, 'PATCH')
     assert.deepEqual(JSON.parse(options.body), { activa: false })
     return respuestaJson({ ok: true, empresa: inactiva })
@@ -154,7 +154,7 @@ test('una respuesta no JSON produce un error seguro', async () => {
 
 test('listarUsuarios usa apiClient y devuelve usuarios empresariales', async () => {
   await conFetch(async (url, options) => {
-    assert.equal(url, 'http://localhost:3000/api/admin/usuarios')
+    assert.equal(url, 'http://localhost:3001/api/admin/usuarios')
     assert.equal(options.credentials, 'include')
     assert.equal(options.method, undefined)
     return respuestaJson({ ok: true, usuarios: [USUARIO] })
@@ -165,7 +165,7 @@ test('listarUsuarios usa apiClient y devuelve usuarios empresariales', async () 
 
 test('obtenerUsuario solicita el id y devuelve el usuario', async () => {
   await conFetch(async (url) => {
-    assert.equal(url, 'http://localhost:3000/api/admin/usuarios/usuario-1')
+    assert.equal(url, 'http://localhost:3001/api/admin/usuarios/usuario-1')
     return respuestaJson({ ok: true, usuario: USUARIO })
   }, async () => {
     assert.deepEqual(await obtenerUsuario('usuario-1'), USUARIO)
@@ -174,7 +174,7 @@ test('obtenerUsuario solicita el id y devuelve el usuario', async () => {
 
 test('crearUsuario incluye password exclusivamente en el POST', async () => {
   await conFetch(async (url, options) => {
-    assert.equal(url, 'http://localhost:3000/api/admin/usuarios')
+    assert.equal(url, 'http://localhost:3001/api/admin/usuarios')
     assert.equal(options.method, 'POST')
     assert.deepEqual(JSON.parse(options.body), DATOS_USUARIO)
     return respuestaJson({ ok: true, usuario: USUARIO }, 201)
@@ -185,7 +185,7 @@ test('crearUsuario incluye password exclusivamente en el POST', async () => {
 
 test('actualizarUsuario usa PUT sin password ni activo', async () => {
   await conFetch(async (url, options) => {
-    assert.equal(url, 'http://localhost:3000/api/admin/usuarios/usuario-1')
+    assert.equal(url, 'http://localhost:3001/api/admin/usuarios/usuario-1')
     assert.equal(options.method, 'PUT')
     const body = JSON.parse(options.body)
     assert.deepEqual(body, EDICION_USUARIO)
@@ -200,7 +200,7 @@ test('actualizarUsuario usa PUT sin password ni activo', async () => {
 test('cambiarEstadoUsuario envía exclusivamente activo mediante PATCH', async () => {
   const inactivo = { ...USUARIO, activo: false }
   await conFetch(async (url, options) => {
-    assert.equal(url, 'http://localhost:3000/api/admin/usuarios/usuario-1/estado')
+    assert.equal(url, 'http://localhost:3001/api/admin/usuarios/usuario-1/estado')
     assert.equal(options.method, 'PATCH')
     assert.deepEqual(JSON.parse(options.body), { activo: false })
     return respuestaJson({ ok: true, usuario: inactivo })

@@ -89,7 +89,7 @@ test('crearDocumentoDesdeCapturaMovil envía una imagen y su rotación como mult
   Object.defineProperty(file, 'name', { value: 'pagina-1.jpg' })
 
   await conFetch(async (url, options) => {
-    assert.equal(url, 'http://localhost:3000/api/documentos-compras/captura-movil')
+    assert.equal(url, 'http://localhost:3001/api/documentos-compras/captura-movil')
     assert.equal(options.method, 'POST')
     assert.equal(options.credentials, 'include')
     assert.equal(options.headers.has('Content-Type'), false)
@@ -114,7 +114,7 @@ test('crearDocumentoDesdeCapturaMovil conserva orden visual y rotaciones de vari
   })
 
   await conFetch(async (url, options) => {
-    assert.equal(url, 'http://localhost:3000/api/documentos-compras/captura-movil')
+    assert.equal(url, 'http://localhost:3001/api/documentos-compras/captura-movil')
     assert.deepEqual(
       options.body.getAll('imagenes').map((archivo) => archivo.name),
       ['primera.jpg', 'segunda.jpg', 'tercera.jpg'],
@@ -131,7 +131,7 @@ test('crearDocumentoDesdeCapturaMovil conserva orden visual y rotaciones de vari
 
 test('listarPendientes usa transporte autenticado y devuelve documentos', async () => {
   await conFetch(async (url, options) => {
-    assert.equal(url, 'http://localhost:3000/api/documentos-compras')
+    assert.equal(url, 'http://localhost:3001/api/documentos-compras')
     assert.equal(options.credentials, 'include')
     assert.equal(options.method, undefined)
     return respuestaJson({ ok: true, documentos: [DOCUMENTO] })
@@ -142,7 +142,7 @@ test('listarPendientes usa transporte autenticado y devuelve documentos', async 
 
 test('obtenerDocumento consulta el detalle por id', async () => {
   await conFetch(async (url, options) => {
-    assert.equal(url, `http://localhost:3000/api/documentos-compras/${DOCUMENTO.id}`)
+    assert.equal(url, `http://localhost:3001/api/documentos-compras/${DOCUMENTO.id}`)
     assert.equal(options.credentials, 'include')
     return respuestaJson({ ok: true, documento: DOCUMENTO })
   }, async () => {
@@ -162,12 +162,15 @@ test('obtenerRevision carga documento, datos y sugerencias sin transformarlos', 
     reglasEconomicas: { PRECIO_COSTO: { version: 1, tipo: 'EXPRESION', tokens: [] } },
   }
   await conFetch(async (url, options) => {
-    assert.equal(url, `http://localhost:3000/api/documentos-compras/${DOCUMENTO.id}/revision`)
+    assert.equal(url, `http://localhost:3001/api/documentos-compras/${DOCUMENTO.id}/revision`)
     assert.equal(options.credentials, 'include')
     return respuestaJson({ ok: true, ...revision })
   }, async () => {
     assert.deepEqual(await obtenerRevision(DOCUMENTO.id), {
-      ...revision, capacidades: { interpretacionContextualIA: false, interpretacionIntegralIA: false },
+      ...revision, capacidades: { interpretacionContextualIA: false, interpretacionIntegralIA: false, confirmacionPieV2: false },
+      huellasEvidencia: {},
+      estadoPieV2: null,
+      interpretacionPerfil: null,
     })
   })
 })
@@ -187,7 +190,10 @@ test('obtenerRevision usa colecciones económicas vacías sólo cuando el backen
       reglasEconomicasDocumentales: {},
       reglasEconomicasHistoricas: {},
       reglasEconomicas: {},
-      capacidades: { interpretacionContextualIA: false, interpretacionIntegralIA: false },
+      capacidades: { interpretacionContextualIA: false, interpretacionIntegralIA: false, confirmacionPieV2: false },
+      huellasEvidencia: {},
+      estadoPieV2: null,
+      interpretacionPerfil: null,
     }),
   )
 })
@@ -209,7 +215,7 @@ test('evaluarCantidadDocumento delega el cálculo al backend y conserva la resol
   }
 
   await conFetch(async (url, options) => {
-    assert.equal(url, 'http://localhost:3000/api/documentos-compras/evaluar-cantidad')
+    assert.equal(url, 'http://localhost:3001/api/documentos-compras/evaluar-cantidad')
     assert.equal(options.method, 'POST')
     assert.equal(options.credentials, 'include')
     assert.equal(options.headers.get('Content-Type'), 'application/json')
@@ -251,7 +257,7 @@ test('evaluarEconomiaRevision envía reglas transitorias y devuelve el preview d
   await conFetch(async (url, options) => {
     assert.equal(
       url,
-      `http://localhost:3000/api/documentos-compras/${DOCUMENTO.id}/evaluar-economia-revision`,
+      `http://localhost:3001/api/documentos-compras/${DOCUMENTO.id}/evaluar-economia-revision`,
     )
     assert.equal(options.method, 'POST')
     assert.equal(options.credentials, 'include')
@@ -339,7 +345,7 @@ test('sugerirInterpretacionEconomica envía el contexto transitorio vigente y va
   assert.equal(pedidos.length, 2)
   assert.equal(
     pedidos[0].url,
-    `http://localhost:3000/api/documentos-compras/${DOCUMENTO.id}/sugerir-interpretacion-economica`,
+    `http://localhost:3001/api/documentos-compras/${DOCUMENTO.id}/sugerir-interpretacion-economica`,
   )
   assert.equal(pedidos[0].metodo, 'POST')
   assert.deepEqual(pedidos[0].cuerpo, {
@@ -535,7 +541,7 @@ test('obtenerReglasEconomicasProveedor consulta el proveedor explícito y acepta
     assert.deepEqual(await obtenerReglasEconomicasProveedor(DOCUMENTO.id, '7/8'), {})
   })
   assert.deepEqual(urls, [
-    `http://localhost:3000/api/documentos-compras/${DOCUMENTO.id}/reglas-economicas-proveedor/7%2F8`,
+    `http://localhost:3001/api/documentos-compras/${DOCUMENTO.id}/reglas-economicas-proveedor/7%2F8`,
   ])
 })
 
@@ -561,8 +567,8 @@ test('obtenerCandidatos preserva la línea, admite proveedor draft y limita a ci
     assert.equal((await obtenerCandidatos(DOCUMENTO.id, 2, '7/8')).length, 5)
   })
   assert.deepEqual(urls, [
-    `http://localhost:3000/api/documentos-compras/${DOCUMENTO.id}/lineas/2/candidatos`,
-    `http://localhost:3000/api/documentos-compras/${DOCUMENTO.id}/lineas/2/candidatos?proveedorId=7%2F8`,
+    `http://localhost:3001/api/documentos-compras/${DOCUMENTO.id}/lineas/2/candidatos`,
+    `http://localhost:3001/api/documentos-compras/${DOCUMENTO.id}/lineas/2/candidatos?proveedorId=7%2F8`,
   ])
 })
 
@@ -597,7 +603,7 @@ test('confirmarRevision envía POST y exclusivamente el payload documental esper
   }
 
   await conFetch(async (url, options) => {
-    assert.equal(url, `http://localhost:3000/api/documentos-compras/${DOCUMENTO.id}/confirmar-revision`)
+    assert.equal(url, `http://localhost:3001/api/documentos-compras/${DOCUMENTO.id}/confirmar-revision`)
     assert.equal(options.method, 'POST')
     assert.equal(options.credentials, 'include')
     assert.equal(options.headers.get('Content-Type'), 'application/json')
@@ -700,7 +706,7 @@ test('verificarDuplicadoDocumento reutiliza el contrato empresarial existente', 
   await conFetch(async (url, options) => {
     assert.equal(
       url,
-      'http://localhost:3000/api/comprobantes/verificar-duplicado?proveedor_id=20&punto_venta=1111&numero_comprobante=197635&comprobante_tipo_id=10',
+      'http://localhost:3001/api/comprobantes/verificar-duplicado?proveedor_id=20&punto_venta=1111&numero_comprobante=197635&comprobante_tipo_id=10',
     )
     assert.equal(options.credentials, 'include')
     return respuestaJson({ ok: true, duplicado: true, comprobante_id: 77 })
@@ -735,7 +741,7 @@ test('subirPdf envía únicamente el archivo en FormData sin fijar Content-Type'
   const archivo = new Blob(['%PDF-1.4'], { type: 'application/pdf' })
 
   await conFetch(async (url, options) => {
-    assert.equal(url, 'http://localhost:3000/api/documentos-compras')
+    assert.equal(url, 'http://localhost:3001/api/documentos-compras')
     assert.equal(options.method, 'POST')
     assert.equal(options.credentials, 'include')
     assert.ok(options.body instanceof FormData)
@@ -774,7 +780,7 @@ test('extraerDocumento usa POST con el id en la URL y sin body', async () => {
   }
 
   await conFetch(async (url, options) => {
-    assert.equal(url, `http://localhost:3000/api/documentos-compras/${DOCUMENTO.id}/extraer`)
+    assert.equal(url, `http://localhost:3001/api/documentos-compras/${DOCUMENTO.id}/extraer`)
     assert.equal(options.method, 'POST')
     assert.equal(options.credentials, 'include')
     assert.equal(options.body, undefined)
@@ -808,7 +814,7 @@ test('extraerDocumento normaliza errores y rechaza contratos inválidos', async 
 
 test('eliminarDocumento conserva DELETE y no envía body', async () => {
   await conFetch(async (url, options) => {
-    assert.equal(url, `http://localhost:3000/api/documentos-compras/${DOCUMENTO.id}`)
+    assert.equal(url, `http://localhost:3001/api/documentos-compras/${DOCUMENTO.id}`)
     assert.equal(options.method, 'DELETE')
     assert.equal(options.body, undefined)
     return respuestaJson({ ok: true })
@@ -820,7 +826,7 @@ test('eliminarDocumento conserva DELETE y no envía body', async () => {
 test('obtenerPdf conserva la respuesta binaria como Blob', async () => {
   const contenido = '%PDF-1.4 prueba'
   await conFetch(async (url, options) => {
-    assert.equal(url, `http://localhost:3000/api/documentos-compras/${DOCUMENTO.id}/pdf`)
+    assert.equal(url, `http://localhost:3001/api/documentos-compras/${DOCUMENTO.id}/pdf`)
     assert.equal(options.credentials, 'include')
     return new Response(contenido, { headers: { 'Content-Type': 'application/pdf' } })
   }, async () => {
@@ -894,7 +900,7 @@ test('obtenerRevision expone la capacidad de IA sólo cuando el backend la infor
       async () => respuestaJson({ ok: true, ...base, ...(capacidades === undefined ? {} : { capacidades }) }),
       async () => {
         const revision = await obtenerRevision(DOCUMENTO.id)
-        assert.deepEqual(revision.capacidades, { interpretacionContextualIA: esperado, interpretacionIntegralIA: false })
+        assert.deepEqual(revision.capacidades, { interpretacionContextualIA: esperado, interpretacionIntegralIA: false, confirmacionPieV2: false })
       },
     )
   }

@@ -53,6 +53,8 @@ export default function SESResumenInterpretacionWizard({
   estado,
   columnasDetalleOverrides = {},
   onCambiarPaso,
+  // Pie v2 (P7C-1): filas { id, etiqueta, importe, interpretacion }; reemplaza el resumen del pie v1.
+  pieV2 = null,
 }) {
   const datos = estado.datosDraft
   const encabezado = datos.encabezado
@@ -193,6 +195,21 @@ export default function SESResumenInterpretacionWizard({
           </div>
         </Bloque>
 
+        {pieV2 != null ? (
+          <Bloque titulo="Totales del comprobante" acciones={[accion('TOTALES_COMPROBANTE')]}>
+            <div className="divide-y divide-slate-100">
+              {pieV2.map((fila) => (
+                <div key={fila.id} className="flex items-center justify-between gap-4 py-2 text-sm">
+                  <div>
+                    <strong>{fila.etiqueta}</strong>
+                    <p className="text-xs text-slate-500">{fila.interpretacion}</p>
+                  </div>
+                  <span className="font-semibold text-slate-900">$ {fila.importe}</span>
+                </div>
+              ))}
+            </div>
+          </Bloque>
+        ) : (
         <Bloque titulo="Totales del comprobante" acciones={[accion('TOTALES_COMPROBANTE')]}>
           <div className="divide-y divide-slate-100">
             {conceptosPie
@@ -207,6 +224,7 @@ export default function SESResumenInterpretacionWizard({
               </div>
             ))}
         </Bloque>
+        )}
       </div>
     </SESSection>
   )

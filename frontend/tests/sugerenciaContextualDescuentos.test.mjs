@@ -1145,7 +1145,7 @@ test('el controlador muestra el mensaje del contrato según el code, no el texto
   const { DocumentosComprasServiceError } = await import('../src/services/documentosComprasService.js')
   const { MENSAJES_ERROR_ANALISIS_IA } = await import('../src/components/documentos/sugerenciaContextualFlujo.js')
   assert.deepEqual(Object.keys(MENSAJES_ERROR_ANALISIS_IA).sort(), [
-    'IA_ANALISIS_EN_CURSO', 'IA_CAPACIDAD_AGOTADA', 'IA_NO_DISPONIBLE', 'IA_NO_HABILITADA', 'IA_TIEMPO_AGOTADO',
+    'IA_ANALISIS_EN_CURSO', 'IA_CAPACIDAD_AGOTADA', 'IA_NO_DISPONIBLE', 'IA_NO_HABILITADA', 'IA_SALDO_AGOTADO', 'IA_TIEMPO_AGOTADO',
   ])
   for (const [code, mensaje] of Object.entries(MENSAJES_ERROR_ANALISIS_IA)) {
     const cambios = []

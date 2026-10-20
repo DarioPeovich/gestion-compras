@@ -433,9 +433,12 @@ export const crearEstadoActualizacionArticuloProveedor = () => ({
   actualizarCodigoProveedor: false,
 })
 
+// Precedencia: DOCUMENTO_PERSISTIDO u OPERADOR > PERFIL_LOCAL (perfil aprendido del proveedor, resuelto
+// por el backend) > DEFAULT_PROVEEDOR > sin resolución.
 export const RESOLUCION_CANTIDAD_ORIGENES = Object.freeze({
   DOCUMENTO_PERSISTIDO: 'DOCUMENTO_PERSISTIDO',
   DEFAULT_PROVEEDOR: 'DEFAULT_PROVEEDOR',
+  PERFIL_LOCAL: 'PERFIL_LOCAL',
   OPERADOR: 'OPERADOR',
 })
 
@@ -849,22 +852,14 @@ const invalidarEconomiaDerivadaDeCantidad = (datos) => ({
   }),
 })
 
-export const cambiarSemanticaCantidadDocumento = (estado, semanticaCantidad) => ({
+// Fija la resolución de cantidad del documento con las invalidaciones derivadas de cambiar su semántica
+// (Cantidad SES, presentaciones y economía se recalculan). El ORIGEN es el de la resolución recibida:
+// OPERADOR (cambiarSemanticaCantidadDocumento) o PERFIL_LOCAL (aplicarInterpretacionPerfilRevision).
+const fijarResolucionCantidadDocumento = (estado, resolucionCantidadDocumento) => {
+  const { semanticaCantidad } = resolucionCantidadDocumento
+  return {
   ...estado,
-  resolucionCantidadDocumento: semanticaCantidad === 'PACK'
-    ? {
-        semanticaCantidad,
-        guardarComoDefaultProveedor: false,
-        origen: RESOLUCION_CANTIDAD_ORIGENES.OPERADOR,
-      }
-    : {
-        version: 2,
-        semanticaCantidad,
-        ordenColumnaUnidadesPorPresentacion: semanticaCantidad === 'PRESENTACION'
-          ? ordenColumnaUnidadesPorPresentacion(estado.datosDraft)
-          : null,
-        origen: RESOLUCION_CANTIDAD_ORIGENES.OPERADOR,
-      },
+  resolucionCantidadDocumento,
   lineas: Object.fromEntries(Object.entries(estado.lineas).map(([numero, linea]) => [
     numero,
     linea.tipoLinea !== 'ARTICULO' ? linea : {
@@ -880,7 +875,48 @@ export const cambiarSemanticaCantidadDocumento = (estado, semanticaCantidad) => 
   datosDraft: invalidarEconomiaDerivadaDeCantidad(estado.datosDraft),
   propuestasEconomicas: [],
   conciliacionEconomica: null,
-})
+  }
+}
+
+export const cambiarSemanticaCantidadDocumento = (estado, semanticaCantidad) => fijarResolucionCantidadDocumento(
+  estado,
+  semanticaCantidad === 'PACK'
+    ? {
+        semanticaCantidad,
+        guardarComoDefaultProveedor: false,
+        origen: RESOLUCION_CANTIDAD_ORIGENES.OPERADOR,
+      }
+    : {
+        version: 2,
+        semanticaCantidad,
+        ordenColumnaUnidadesPorPresentacion: semanticaCantidad === 'PRESENTACION'
+          ? ordenColumnaUnidadesPorPresentacion(estado.datosDraft)
+          : null,
+        origen: RESOLUCION_CANTIDAD_ORIGENES.OPERADOR,
+      },
+)
+
+// Cantidad del perfil aprendido (interpretacionPerfil.cantidad de GET /revision): resolución v2 con origen
+// PERFIL_LOCAL, sin inferir nada (la columna de unidades por presentación es exactamente la enviada) y
+// sólo si es coherente con el documento. null si no es válida (no se aplica nada).
+const resolucionCantidadDelPerfil = (datos, cantidad) => {
+  if (cantidad == null || typeof cantidad !== 'object') return null
+  const { semanticaCantidad, ordenColumnaUnidadesPorPresentacion: orden } = cantidad
+  if (!['UNIDADES', 'PRESENTACION', 'OTRA'].includes(semanticaCantidad)) return null
+  if (semanticaCantidad === 'PRESENTACION') {
+    const existe = Number.isSafeInteger(orden) && orden > 0
+      && columnasDetalleIdentificables(datos).some((columna) => columna.ordenColumna === orden)
+    if (!existe) return null
+  } else if (orden !== null) {
+    return null
+  }
+  return {
+    version: 2,
+    semanticaCantidad,
+    ordenColumnaUnidadesPorPresentacion: semanticaCantidad === 'PRESENTACION' ? orden : null,
+    origen: RESOLUCION_CANTIDAD_ORIGENES.PERFIL_LOCAL,
+  }
+}
 
 export const seleccionarSemanticaCantidadLocal = cambiarSemanticaCantidadDocumento
 
@@ -987,7 +1023,9 @@ const ETIQUETAS_SEMANTICA_COLUMNA_DETALLE = Object.freeze({
   PRECIO_UNITARIO_LISTA: 'Precio unitario',
   DESCUENTO_PORCENTAJE: 'Bonificación / descuento %',
   DESCUENTO_IMPORTE: 'Bonificación / descuento',
-  PRECIO_UNITARIO_FINAL: 'Precio unitario final',
+  // Compatibilidad con documentos y propuestas anteriores. En Review ambas claves describen
+  // una columna de precio impresa; la relación con descuentos se resuelve en Precio de costo.
+  PRECIO_UNITARIO_FINAL: 'Precio unitario',
   NETO_LINEA: 'Importe neto',
   IMPORTE_TOTAL_LINEA: 'Importe total',
   IVA_ALICUOTA: 'Alícuota IVA',
@@ -1005,9 +1043,9 @@ export const etiquetaSemanticaColumnaDetalle = (semantica) => (
 // el selector de "Cambiar"/"Indicar qué representa" sin exponer el enum interno al operador.
 export const OPCIONES_SEMANTICA_COLUMNA_DETALLE = Object.freeze(
   [
-    ...Object.entries(ETIQUETAS_SEMANTICA_COLUMNA_DETALLE).map(([semantica, etiqueta]) => ({
-      semantica, etiqueta,
-    })),
+    ...Object.entries(ETIQUETAS_SEMANTICA_COLUMNA_DETALLE)
+      .filter(([semantica]) => semantica !== 'PRECIO_UNITARIO_FINAL')
+      .map(([semantica, etiqueta]) => ({ semantica, etiqueta })),
     { semantica: 'NO_APLICA', etiqueta: 'No utilizar esta columna' },
   ],
 )
@@ -1051,8 +1089,9 @@ const posibleAlicuotaIva = (datos, columna) => {
 // Una propuesta OCR visible NO es, por sí sola, una confirmación del operador: hasta que exista
 // una decisión, la columna NO se considera resuelta aunque OCR ya haya identificado su semántica
 // (aceptada/aprendida es lo que habilita avanzar, no la sola presencia de una propuesta).
-// aprendida queda siempre en false: no existe hoy ninguna fuente real de aprendizaje persistido;
-// el campo sólo prepara el modelo de presentación para cuando exista, sin simular datos.
+// aprendida: la decisión vigente la materializó Review desde el perfil LOCAL aprendido del proveedor
+// (aplicarInterpretacionPerfilRevision, con origen PERFIL_LOCAL); una edición posterior del operador
+// la vuelve una decisión del operador.
 export const preguntasColumnasDetalle = (datos, decisiones = {}) => {
   const decisionesPersistidas = Object.fromEntries(
     (datos?.interpretacionColumnasDetalleConfirmada?.columnas ?? []).map((columna) => [
@@ -1074,7 +1113,9 @@ export const preguntasColumnasDetalle = (datos, decisiones = {}) => {
     const semantica = decidida
       ? decisionesEfectivas[columna.ordenColumna]?.semantica ?? null
       : semanticaPropuesta
-    const aprendida = false
+    const origen = !decidida ? 'OCR'
+      : decisionesEfectivas[columna.ordenColumna]?.origen === ORIGEN_DECISION_PERFIL_LOCAL ? ORIGEN_DECISION_PERFIL_LOCAL : 'OPERADOR'
+    const aprendida = origen === ORIGEN_DECISION_PERFIL_LOCAL
     const decisionTributaria = decisionesEfectivas[columna.ordenColumna]?.tributo ?? null
     const tributoResuelto = semantica !== 'TRIBUTO_LINEA'
       || (DESTINOS_TRIBUTARIOS.includes(decisionTributaria?.destino)
@@ -1086,7 +1127,7 @@ export const preguntasColumnasDetalle = (datos, decisiones = {}) => {
       ordenColumna: columna.ordenColumna,
       encabezado: ivaPosible ? 'Valor sin título' : columna.encabezado,
       semantica,
-      origen: decidida ? 'OPERADOR' : 'OCR',
+      origen,
       aceptada: decidida,
       aprendida,
       resuelta: decidida && columnaDetalleResuelta(semantica) && tributoResuelto,
@@ -1206,9 +1247,15 @@ export const materializarColumnasDetalleConfirmadas = (estado) => {
   return { version: 1, columnas }
 }
 
-const reglaTributariaParaColumna = (reglas, encabezado) => Object.entries(reglas ?? {})
-  .find(([destino, regla]) => DESTINOS_TRIBUTARIOS.includes(destino)
-    && regla?.tipo === 'COLUMNA' && regla.encabezado === encabezado)
+// Una columna tributaria sólo se reconstruye como resuelta cuando la regla efectiva identifica un
+// único destino. Tomar la primera coincidencia ocultaba perfiles contradictorios (por ejemplo ICL e
+// IDC sobre el mismo encabezado): el Paso 2 parecía confirmado y P2 recién lo rechazaba en el Paso 6.
+const reglaTributariaParaColumna = (reglas, encabezado) => {
+  const encontradas = Object.entries(reglas ?? {})
+    .filter(([destino, regla]) => DESTINOS_TRIBUTARIOS.includes(destino)
+      && regla?.tipo === 'COLUMNA' && regla.encabezado === encabezado)
+  return encontradas.length === 1 ? encontradas[0] : null
+}
 
 export const reconstruirDecisionesTributariasPaso2 = ({ datos, reglasEconomicas = {} }) => {
   const tributarias = columnasEconomicasRevision(datos)
@@ -1251,6 +1298,277 @@ export const aplicarDecisionTributariaPaso2 = (estado, {
     propuestasEconomicas: [],
   })
 }
+
+// ── Interpretación aprendida (perfil LOCAL del proveedor, resuelto por el backend en GET /revision) ──
+// Materializa la propuesta de columnas del perfil con las mismas transiciones que una decisión del
+// operador (reinterpretarColumnaDetalle y aplicarDecisionTributariaPaso2), con procedencia PERFIL_LOCAL.
+// No reconstruye ni evalúa el aprendizaje: sólo aplica lo que el backend verificó compatible. Nunca
+// reemplaza una decisión ya tomada (confirmada en el documento o del operador) ni una columna cuyo
+// encabezado ya no coincide; nunca aplica el pie (sigue su flujo propio).
+// También la CANTIDAD: si el perfil trae una cantidad válida y coherente con el documento, se fija como
+// resolución v2 con origen PERFIL_LOCAL (no OPERADOR), con las invalidaciones de un cambio de semántica.
+// Reemplaza un default del proveedor o la ausencia de resolución; nunca una cantidad persistida del
+// documento ni una decisión del operador.
+export const ORIGEN_DECISION_PERFIL_LOCAL = 'PERFIL_LOCAL'
+export const aplicarInterpretacionPerfilRevision = ({ estado, decisiones = {}, interpretacionPerfil = null }) => {
+  const sinCambios = {
+    estado, decisiones, aplicadas: [], omitidas: [], perfil: null, cantidadAplicada: false, economiaAplicada: { agrupaciones: false, precioCosto: false },
+  }
+  if (interpretacionPerfil?.estado !== 'PERFIL_COMPATIBLE' || interpretacionPerfil.origen !== 'LOCAL') return sinCambios
+  if (estado?.datosDraft?.schemaVersion !== 'compras_documento_v2') return sinCambios
+  const yaDecididas = new Set([
+    ...(estado.datosDraft.interpretacionColumnasDetalleConfirmada?.columnas ?? []).map(({ ordenColumna }) => ordenColumna),
+    ...Object.keys(decisiones).map(Number),
+  ])
+  const identificables = new Map(columnasDetalleIdentificables(estado.datosDraft).map((columna) => [columna.ordenColumna, columna]))
+  let actual = estado
+  const siguientes = { ...decisiones }
+  const aplicadas = []
+  const omitidas = []
+  const capturas = []
+  for (const columna of interpretacionPerfil.columnas) {
+    const delDocumento = identificables.get(columna.ordenColumna)
+    if (delDocumento?.encabezadoObservado !== columna.encabezado || yaDecididas.has(columna.ordenColumna)) {
+      omitidas.push(columna.ordenColumna)
+      continue
+    }
+    const tributaria = columna.semantica === 'TRIBUTO_LINEA'
+    const datosAntes = actual.datosDraft
+    actual = { ...actual, datosDraft: reinterpretarColumnaDetalle(actual.datosDraft, columna.ordenColumna, columna.semantica) }
+    capturas.push(capturaColumnaPerfil(datosAntes, actual.datosDraft, columna.ordenColumna, columna.semantica))
+    siguientes[columna.ordenColumna] = {
+      semantica: columna.semantica,
+      ...(tributaria ? { tributo: columna.tributo == null ? null : { ...columna.tributo } } : {}),
+      origen: ORIGEN_DECISION_PERFIL_LOCAL,
+    }
+    if (tributaria && columna.tributo != null) {
+      actual = aplicarDecisionTributariaPaso2(actual, {
+        ordenColumna: columna.ordenColumna, destino: columna.tributo.destino, magnitud: columna.tributo.magnitud,
+      })
+      const regla = actual.reglasEconomicasTransitorias?.[columna.tributo.destino]
+      if (regla != null) actual = { ...actual, reglasEconomicasPerfil: { ...actual.reglasEconomicasPerfil, [columna.tributo.destino]: structuredClone(regla) } }
+    }
+    aplicadas.push(columna.ordenColumna)
+  }
+  const origenCantidad = actual.resolucionCantidadDocumento?.origen
+  const cantidadDecidida = [RESOLUCION_CANTIDAD_ORIGENES.DOCUMENTO_PERSISTIDO, RESOLUCION_CANTIDAD_ORIGENES.OPERADOR].includes(origenCantidad)
+  const cantidad = cantidadDecidida ? null : resolucionCantidadDelPerfil(actual.datosDraft, interpretacionPerfil.cantidad)
+  if (cantidad != null) actual = fijarResolucionCantidadDocumento(actual, cantidad)
+  const economia = aplicarEconomiaDelPerfil(actual, interpretacionPerfil.economia)
+  const algoAplicado = capturas.length > 0 || cantidad != null || economia.aplicada.agrupaciones || economia.aplicada.precioCosto
+  return {
+    estado: !algoAplicado ? economia.estado : {
+      ...economia.estado,
+      perfilLocalAplicado: {
+        columnas: capturas,
+        confirmadaPrevia: {
+          presente: Object.hasOwn(estado.datosDraft, 'interpretacionColumnasDetalleConfirmada'),
+          valor: estado.datosDraft.interpretacionColumnasDetalleConfirmada,
+        },
+        agrupaciones: economia.agrupacionesPrevias,
+      },
+    },
+    decisiones: siguientes,
+    aplicadas,
+    omitidas,
+    perfil: interpretacionPerfil.perfil,
+    cantidadAplicada: cantidad != null,
+    economiaAplicada: economia.aplicada,
+  }
+}
+
+// Economía del perfil: SÓLO decisiones (la regla de precio y la agrupación de descuentos que el backend
+// derivó de ESTE documento); los costos los calcula después el evaluador SES con la factura actual.
+//   agrupaciones  sólo si el documento todavía no tiene una (persistida o decidida) y supera la
+//                 verificación de descuentos sobre este documento;
+//   precioCosto   sólo si es una regla completa, el precio no está decidido (documento persistido u
+//                 operador) y, si usa el descuento asociado, hay una agrupación que lo respalde. Reemplaza
+//                 una regla general del proveedor; queda como transitoria con procedencia PERFIL_LOCAL.
+const aplicarEconomiaDelPerfil = (estado, economia) => {
+  let actual = estado
+  const aplicada = { agrupaciones: false, precioCosto: false }
+  let agrupacionesPrevias = null
+  const agrupaciones = economia?.agrupaciones ?? null
+  if (agrupaciones != null && actual.datosDraft.interpretacionDescuentosConfirmada == null
+    && interpretacionDescuentosEstructuraValida(agrupaciones)
+    && evaluarInterpretacionDescuentos(actual.datosDraft, agrupaciones).invalidos.length === 0) {
+    agrupacionesPrevias = {
+      presente: Object.hasOwn(actual.datosDraft, 'interpretacionDescuentosConfirmada'),
+      valor: actual.datosDraft.interpretacionDescuentosConfirmada,
+      aplicada: structuredClone(agrupaciones),
+    }
+    actual = {
+      ...actual,
+      datosDraft: { ...actual.datosDraft, interpretacionDescuentosConfirmada: structuredClone(agrupaciones) },
+      propuestasEconomicas: [],
+      conciliacionEconomica: null,
+    }
+    aplicada.agrupaciones = true
+  }
+  const regla = economia?.precioCosto ?? null
+  const decidido = [ORIGENES_REGLA_ECONOMICA.DOCUMENTO_PERSISTIDO, ORIGENES_REGLA_ECONOMICA.OPERADOR]
+    .includes(origenReglaEconomicaRevision(actual, 'PRECIO_COSTO'))
+  if (regla != null && reglaPrecioCompleta(regla) && !decidido
+    && (!reglaReferenciaDescuentoAsociado(regla) || actual.datosDraft.interpretacionDescuentosConfirmada != null)) {
+    actual = {
+      ...aplicarEvaluacionEconomicaRevision(actual, {
+        reglasEconomicasTransitorias: { ...(actual.reglasEconomicasTransitorias ?? {}), PRECIO_COSTO: structuredClone(regla) },
+        propuestasEconomicas: [],
+      }),
+      reglasEconomicasPerfil: { ...(actual.reglasEconomicasPerfil ?? {}), PRECIO_COSTO: structuredClone(regla) },
+    }
+    aplicada.precioCosto = true
+  }
+  return { estado: actual, aplicada, agrupacionesPrevias }
+}
+
+// ── Descarte de lo aprendido del proveedor (cambio de proveedor) ──
+// Cada columna que materializó el perfil guarda lo que había antes (semántica OCR/documental de la
+// estructura y los campos de línea que reinterpretarColumnaDetalle reescribió). Al descartar se restaura
+// sólo lo que sigue siendo del perfil: una columna que después decidió el operador
+// (registrarDecisionColumnaOperador) o cuya semántica ya cambió no se toca, y un campo de línea que otra
+// decisión posterior reescribió tampoco. La evidencia persistida (valores observados) nunca se modifica.
+const CAMPOS_LINEA_COLUMNA = Object.freeze([...new Set(Object.values(CAMPO_LINEA_POR_SEMANTICA))])
+const CLAVES_SEMANTICA_ECONOMICA = Object.freeze(['semantica', 'clasificacionSemantica', 'fundamento'])
+const capturaColumnaPerfil = (antes, despues, ordenColumna, semantica) => {
+  const deColumna = (datos, coleccion) => datos?.[coleccion]?.find((columna) => columna.ordenColumna === ordenColumna) ?? null
+  return {
+    ordenColumna,
+    semanticaAplicada: semantica === 'NO_APLICA' ? null : semantica,
+    detalle: deColumna(antes, 'estructuraColumnasDetalle'),
+    economica: deColumna(antes, 'estructuraColumnasEconomicas'),
+    lineas: (antes.lineas ?? []).flatMap((linea, indice) => {
+      const previo = linea?.extraido ?? {}
+      const posterior = despues.lineas?.[indice]?.extraido ?? {}
+      const campos = CAMPOS_LINEA_COLUMNA
+        .filter((campo) => !Object.is(previo[campo], posterior[campo]) || Object.hasOwn(previo, campo) !== Object.hasOwn(posterior, campo))
+        .map((campo) => ({ campo, presente: Object.hasOwn(previo, campo), antes: previo[campo], despues: posterior[campo] }))
+      return campos.length === 0 ? [] : [{ numeroLinea: linea.numeroLinea, campos }]
+    }),
+  }
+}
+const restaurarClaves = (actual, previo, claves) => {
+  const restaurado = { ...actual }
+  for (const clave of claves) {
+    if (Object.hasOwn(previo, clave)) restaurado[clave] = previo[clave]
+    else delete restaurado[clave]
+  }
+  return restaurado
+}
+const restaurarColumnaPerfil = (datos, captura) => {
+  const { ordenColumna } = captura
+  const vigente = datos.estructuraColumnasDetalle?.find((columna) => columna.ordenColumna === ordenColumna)
+  if ((vigente?.semantica ?? null) !== captura.semanticaAplicada) return null
+  const camposPorLinea = new Map(captura.lineas.map(({ numeroLinea, campos }) => [numeroLinea, campos]))
+  const confirmada = datos.interpretacionColumnasDetalleConfirmada
+  return {
+    ...datos,
+    ...(confirmada?.columnas ? {
+      interpretacionColumnasDetalleConfirmada: {
+        ...confirmada, columnas: confirmada.columnas.filter((columna) => columna.ordenColumna !== ordenColumna),
+      },
+    } : {}),
+    estructuraColumnasDetalle: (datos.estructuraColumnasDetalle ?? []).map((columna) => (
+      columna.ordenColumna === ordenColumna && captura.detalle != null ? restaurarClaves(columna, captura.detalle, ['semantica']) : columna
+    )),
+    estructuraColumnasEconomicas: (datos.estructuraColumnasEconomicas ?? []).map((columna) => (
+      columna.ordenColumna === ordenColumna && captura.economica != null
+        ? restaurarClaves(columna, captura.economica, CLAVES_SEMANTICA_ECONOMICA) : columna
+    )),
+    lineas: (datos.lineas ?? []).map((linea) => {
+      const campos = camposPorLinea.get(linea.numeroLinea)
+      if (campos === undefined) return linea
+      const extraido = { ...linea.extraido }
+      for (const { campo, presente, antes, despues } of campos) {
+        if (!Object.is(extraido[campo], despues)) continue
+        if (presente) extraido[campo] = antes
+        else delete extraido[campo]
+      }
+      return { ...linea, extraido }
+    }),
+  }
+}
+// La agrupación de descuentos del perfil se quita sólo si sigue siendo exactamente la aplicada.
+const restaurarAgrupacionesPerfil = (datos, previas) => {
+  if (previas == null || JSON.stringify(datos.interpretacionDescuentosConfirmada) !== JSON.stringify(previas.aplicada)) return datos
+  return restaurarClaves(datos, { ...(previas.presente ? { interpretacionDescuentosConfirmada: previas.valor } : {}) }, ['interpretacionDescuentosConfirmada'])
+}
+// Restaura las semánticas de una UNIDADES_POR_PRESENTACION revertida en una cantidad PRESENTACION que
+// decidió otro origen (operador o documento): se recalcula conservando su origen.
+const recalcularPresentacionTrasRevertir = (estado, revertidas) => {
+  const resolucion = estado.resolucionCantidadDocumento
+  if (resolucion?.version !== 2 || resolucion.semanticaCantidad !== 'PRESENTACION') return estado
+  if (!revertidas.some(({ semanticaAplicada }) => semanticaAplicada === 'UNIDADES_POR_PRESENTACION')) return estado
+  const recalculado = cambiarSemanticaCantidadDocumento(estado, 'PRESENTACION')
+  return { ...recalculado, resolucionCantidadDocumento: { ...recalculado.resolucionCantidadDocumento, origen: resolucion.origen } }
+}
+
+export const descartarPerfilLocalRevision = (estado) => {
+  const aplicado = estado?.perfilLocalAplicado ?? null
+  if (aplicado == null && Object.keys(estado?.reglasEconomicasPerfil ?? {}).length === 0) return estado
+  let datos = estado.datosDraft
+  const revertidas = []
+  for (const captura of [...(aplicado?.columnas ?? [])].reverse()) {
+    const restaurados = restaurarColumnaPerfil(datos, captura)
+    if (restaurados == null) continue
+    datos = restaurados
+    revertidas.push(captura)
+  }
+  if (revertidas.length > 0 && (datos.interpretacionColumnasDetalleConfirmada?.columnas ?? []).length === 0
+    && aplicado.confirmadaPrevia?.valor == null) {
+    datos = restaurarClaves(datos, {
+      ...(aplicado.confirmadaPrevia?.presente ? { interpretacionColumnasDetalleConfirmada: aplicado.confirmadaPrevia.valor } : {}),
+    }, ['interpretacionColumnasDetalleConfirmada'])
+  }
+  datos = restaurarAgrupacionesPerfil(datos, aplicado?.agrupaciones ?? null)
+  const transitorias = reglasTransitoriasSinPerfil(estado)
+  const siguiente = {
+    ...estado,
+    datosDraft: datos === estado.datosDraft ? datos : invalidarEconomiaArticulos(datos),
+    perfilLocalAplicado: null,
+    reglasEconomicasTransitorias: transitorias,
+    reglasEconomicasPerfil: {},
+    reglasEconomicas: componerReglasEconomicasRevision({
+      reglasProveedor: estado.reglasEconomicasProveedor,
+      reglasHistoricas: estado.reglasEconomicasHistoricas,
+      reglasDocumento: estado.reglasEconomicasDocumentales,
+      overridesOperador: transitorias,
+    }),
+    propuestasEconomicas: [],
+    conciliacionEconomica: null,
+  }
+  return recalcularPresentacionTrasRevertir(siguiente, revertidas)
+}
+
+// Una decisión del operador sobre una columna la saca de lo aprendido: un cambio de proveedor ya no la
+// revierte. Con `tributo`, la regla tributaria de esa columna también pasa a ser del operador.
+export const registrarDecisionColumnaOperador = (estado, ordenColumna, { tributo = false } = {}) => {
+  const aplicado = estado?.perfilLocalAplicado ?? null
+  let siguiente = estado
+  if (aplicado?.columnas?.some((captura) => captura.ordenColumna === ordenColumna)) {
+    siguiente = {
+      ...siguiente,
+      perfilLocalAplicado: { ...aplicado, columnas: aplicado.columnas.filter((captura) => captura.ordenColumna !== ordenColumna) },
+    }
+  }
+  if (!tributo) return siguiente
+  const encabezado = columnasEconomicasRevision(siguiente.datosDraft).find((columna) => columna.ordenColumna === ordenColumna)?.encabezado
+  const perfil = siguiente.reglasEconomicasPerfil ?? {}
+  const sinColumna = Object.fromEntries(Object.entries(perfil)
+    .filter(([destino, regla]) => !(DESTINOS_TRIBUTARIOS.includes(destino) && regla?.tipo === 'COLUMNA' && regla.encabezado === encabezado)))
+  return Object.keys(sinColumna).length === Object.keys(perfil).length ? siguiente : { ...siguiente, reglasEconomicasPerfil: sinColumna }
+}
+
+// Decisiones de columnas sin las de procedencia PERFIL_LOCAL (misma referencia si no había ninguna).
+export const decisionesSinPerfilLocal = (decisiones = {}) => {
+  const entradas = Object.entries(decisiones ?? {})
+  const propias = entradas.filter(([, decision]) => decision?.origen !== ORIGEN_DECISION_PERFIL_LOCAL)
+  return propias.length === entradas.length ? decisiones : Object.fromEntries(propias)
+}
+
+// ¿Las columnas quedaron todas resueltas y alguna proviene del perfil aprendido? (No hace falta la IA.)
+export const columnasResueltasDesdePerfil = (datos, decisiones = {}) => columnasDetallePuedenAvanzar(datos, decisiones)
+  && preguntasColumnasDetalle(datos, decisiones).some((pregunta) => pregunta.aprendida)
 
 export const destinosTributariosRevision = ({ datos, propuestasEconomicas }) => {
   const destinos = new Set()
@@ -1654,6 +1972,47 @@ export const extraerOverridesEconomicos = ({ reglasBase, reglasEditadas }) => {
   return Object.fromEntries(Object.entries(reglasEconomicasObjeto(reglasEditadas))
     .filter(([destino, regla]) => JSON.stringify(base[destino]) !== JSON.stringify(regla))
     .map(([destino, regla]) => [destino, structuredClone(regla)]))
+}
+
+// ── Procedencia de una regla económica efectiva ──
+// Las reglas del perfil aprendido viajan al evaluador como transitorias (las mismas que tomaría el
+// operador) y se distinguen por `reglasEconomicasPerfil`: una transitoria idéntica a la del perfil es
+// PERFIL_LOCAL; cualquier otra transitoria es del OPERADOR. Precedencia al aplicar el perfil:
+// DOCUMENTO_PERSISTIDO u OPERADOR > PERFIL_LOCAL > PROVEEDOR > sin regla.
+export const ORIGENES_REGLA_ECONOMICA = Object.freeze({
+  DOCUMENTO_PERSISTIDO: 'DOCUMENTO_PERSISTIDO',
+  OPERADOR: 'OPERADOR',
+  PERFIL_LOCAL: 'PERFIL_LOCAL',
+  PROVEEDOR: 'PROVEEDOR',
+})
+const mismaRegla = (a, b) => a != null && b != null && JSON.stringify(a) === JSON.stringify(b)
+export const origenReglaEconomicaRevision = (estado, destino) => {
+  const transitoria = estado?.reglasEconomicasTransitorias?.[destino]
+  if (mismaRegla(transitoria, estado?.reglasEconomicasPerfil?.[destino])) return ORIGENES_REGLA_ECONOMICA.PERFIL_LOCAL
+  if (transitoria != null) return ORIGENES_REGLA_ECONOMICA.OPERADOR
+  if (estado?.reglasEconomicasDocumentales?.[destino] != null || estado?.reglasEconomicasHistoricas?.[destino] != null) {
+    return ORIGENES_REGLA_ECONOMICA.DOCUMENTO_PERSISTIDO
+  }
+  if (estado?.reglasEconomicasProveedor?.[destino] != null) return ORIGENES_REGLA_ECONOMICA.PROVEEDOR
+  return null
+}
+// Transitorias del operador (sin las que aportó el perfil aprendido).
+// Sin reglas del perfil conserva la misma referencia (nada que descartar).
+const reglasTransitoriasSinPerfil = (estado) => {
+  const transitorias = estado?.reglasEconomicasTransitorias ?? {}
+  const delPerfil = Object.keys(transitorias)
+    .filter((destino) => origenReglaEconomicaRevision(estado, destino) === ORIGENES_REGLA_ECONOMICA.PERFIL_LOCAL)
+  if (delPerfil.length === 0) return transitorias
+  return Object.fromEntries(Object.entries(transitorias).filter(([destino]) => !delPerfil.includes(destino)))
+}
+
+// Evaluación del precio de costo pedida por el OPERADOR (paso «Precio de costo»): la regla pasa a ser
+// suya aunque coincida con la del perfil.
+export const registrarEvaluacionPrecioOperador = (estado, evaluacion) => {
+  const siguiente = aplicarEvaluacionEconomicaRevision(estado, evaluacion)
+  const reglasEconomicasPerfil = { ...(siguiente.reglasEconomicasPerfil ?? {}) }
+  delete reglasEconomicasPerfil.PRECIO_COSTO
+  return { ...siguiente, reglasEconomicasPerfil }
 }
 
 export const reglasEconomicasBaseRevision = (estado) => componerReglasEconomicasRevision({
@@ -2589,6 +2948,7 @@ export const crearEstadoRevision = ({
   reglasEconomicasHistoricas,
   reglasEconomicas = {},
   conciliacionEconomica = null,
+  huellasEvidencia = {},
 }) => {
   const tipoSugerido = sugerencias.tipo?.tipo ?? null
   const proveedorSugerido = sugerencias.proveedor?.proveedor ?? null
@@ -2608,6 +2968,16 @@ export const crearEstadoRevision = ({
 
   return {
     datosDraft: resolverTotalesEstructuralesClaros(datos),
+    // Evidencia documental PERSISTIDA tal como llegó del servidor (P7C-1E): interna, inmutable, separada
+    // del borrador; sólo la usa el límite HTTP del pie v2 (datosRevisionPieV2). Nunca viaja.
+    evidenciaPersistidaPieV2: capturarEvidenciaPersistidaPieV2(datos),
+    // Huellas de la evidencia persistida de cada renglón, emitidas por el backend.
+    huellasEvidencia: structuredClone(huellasEvidencia ?? {}),
+    // Alícuotas de IVA de conceptos decididas por el operador (persistidas con origen OPERADOR).
+    ivaConceptosDecididos: Object.fromEntries((datos.lineas ?? [])
+      .filter((linea) => linea.tipoLinea === 'CONCEPTO' && linea.resolucionEconomica?.iva?.origen === 'OPERADOR'
+        && typeof linea.resolucionEconomica.iva.alicuotaConfirmada === 'string')
+      .map((linea) => [linea.numeroLinea, linea.resolucionEconomica.iva.alicuotaConfirmada])),
     propuestasEconomicas: structuredClone(propuestasEconomicas),
     reglasEconomicasProveedor: structuredClone(reglasProveedor),
     reglasEconomicasDocumentales: structuredClone(reglasDocumento),
@@ -2618,6 +2988,10 @@ export const crearEstadoRevision = ({
       reglasDocumento,
     }),
     reglasEconomicasTransitorias: {},
+    // Reglas que aportó el perfil aprendido del proveedor (sólo procedencia: viajan como transitorias).
+    reglasEconomicasPerfil: {},
+    // Lo que materializó el perfil aprendido (para descartarlo si cambia el proveedor). null: nada.
+    perfilLocalAplicado: null,
     conciliacionEconomica: structuredClone(conciliacionEconomica),
     resolucionCantidadDocumento: crearResolucionCantidadInicial(datos, proveedorSugerido),
     tipo: {
@@ -2927,7 +3301,12 @@ const reglasHistoricasCompatiblesConProveedor = (datos, proveedorId) => {
     ? reglasEconomicasObjeto(interpretacion.reglas) : {}
 }
 
-export const cambiarProveedorRevision = (estado, proveedor) => {
+export const cambiarProveedorRevision = (estadoAnterior, proveedor) => {
+  // Lo aprendido del proveedor anterior (columnas, agrupación y reglas PERFIL_LOCAL) se descarta; las
+  // decisiones del operador y del documento quedan. El perfil del nuevo proveedor no se aplica acá: sólo
+  // al recibir del backend un perfil compatible para él (GET /revision).
+  const estado = descartarPerfilLocalRevision(estadoAnterior)
+  const transitorias = reglasTransitoriasSinPerfil(estado)
   const origenCantidad = estado.resolucionCantidadDocumento?.origen
   const conservarSemantica = [
     RESOLUCION_CANTIDAD_ORIGENES.DOCUMENTO_PERSISTIDO,
@@ -2944,10 +3323,12 @@ export const cambiarProveedorRevision = (estado, proveedor) => {
     conciliacionEconomica: null,
     reglasEconomicasProveedor: {},
     reglasEconomicasHistoricas: structuredClone(reglasHistoricas),
+    reglasEconomicasTransitorias: transitorias,
+    reglasEconomicasPerfil: {},
     reglasEconomicas: componerReglasEconomicasRevision({
       reglasHistoricas,
       reglasDocumento: estado.reglasEconomicasDocumentales,
-      overridesOperador: estado.reglasEconomicasTransitorias,
+      overridesOperador: transitorias,
     }),
     resolucionCantidadDocumento: conservarSemantica
       ? {
@@ -3059,10 +3440,98 @@ export const liberarConfirmacion = (control) => {
 }
 
 export class RevisionDocumentoComprasStateError extends Error {
-  constructor(message) {
+  constructor(message, code = null) {
     super(message)
     this.name = 'RevisionDocumentoComprasStateError'
+    this.code = code
   }
+}
+
+// ── Evidencia documental persistida del pie v2 (P7C-1E) ──
+// El borrador (datosDraft) es una proyección mutable para la UI: por ejemplo, reinterpretarColumnaDetalle
+// reescribe estructuraColumnasDetalle, estructuraColumnasEconomicas y lineas[].extraido. El backend exige
+// en el camino v2 que la evidencia sea EXACTAMENTE la persistida (PIE_V2_EVIDENCIA_CLIENTE_NO_PERMITIDA),
+// así que en ese límite la evidencia sale de una copia tomada de lo que devolvió el servidor, y las
+// decisiones del operador viajan en sus propios campos (interpretacionColumnasDetalleConfirmada, …).
+// Misma lista que exigirEvidenciaPersistidaPieV2 en el backend.
+export const CAMPOS_EVIDENCIA_DOCUMENTAL_PIE_V2 = Object.freeze([
+  'conceptosPieObservados', 'totalesExtraidos', 'ivaExtraido', 'tributosGlobalesExtraidos',
+  'verificacionDocumental', 'estructuraColumnasDetalle', 'estructuraColumnasEconomicas',
+])
+export const CODIGOS_EVIDENCIA_PIE_V2 = Object.freeze({
+  AUSENTE: 'EVIDENCIA_PERSISTIDA_AUSENTE',
+  LINEA_INVALIDA: 'EVIDENCIA_PERSISTIDA_LINEA_INVALIDA',
+  LINEA_DUPLICADA: 'EVIDENCIA_PERSISTIDA_LINEA_DUPLICADA',
+  LINEA_FALTANTE: 'EVIDENCIA_PERSISTIDA_LINEA_FALTANTE',
+  LINEA_SOBRANTE: 'EVIDENCIA_PERSISTIDA_LINEA_SOBRANTE',
+})
+const MENSAJE_EVIDENCIA_PIE_V2 = 'La evidencia del documento cargada no es consistente. Recargá la revisión.'
+const errorEvidencia = (code) => new RevisionDocumentoComprasStateError(MENSAJE_EVIDENCIA_PIE_V2, code)
+const congelarProfundo = (valor) => {
+  if (valor != null && typeof valor === 'object' && !Object.isFrozen(valor)) {
+    for (const contenido of Object.values(valor)) congelarProfundo(contenido)
+    Object.freeze(valor)
+  }
+  return valor
+}
+
+// Copia inmutable de la evidencia persistida: { campos, lineas }.
+//   campos  sólo las propiedades protegidas PRESENTES en los datos (ausente ≠ null: se conserva cuál era)
+//   lineas  [{ numeroLinea, extraido? }] en el orden recibido (`extraido` sólo si estaba presente)
+// No valida: las líneas se verifican al usarla (fallar cerrado en el límite HTTP, no al cargar).
+export const capturarEvidenciaPersistidaPieV2 = (datos) => congelarProfundo({
+  campos: Object.fromEntries(CAMPOS_EVIDENCIA_DOCUMENTAL_PIE_V2
+    .filter((campo) => datos != null && Object.hasOwn(datos, campo))
+    .map((campo) => [campo, structuredClone(datos[campo])])),
+  lineas: (Array.isArray(datos?.lineas) ? datos.lineas : []).map((linea) => ({
+    numeroLinea: linea?.numeroLinea,
+    ...(linea != null && Object.hasOwn(linea, 'extraido') ? { extraido: structuredClone(linea.extraido) } : {}),
+  })),
+})
+
+// Una recarga (o una respuesta del servidor con los datos persistidos) reemplaza la copia. Con null la
+// copia queda inválida hasta la próxima lectura: el límite v2 falla cerrado mientras tanto.
+export const actualizarEvidenciaPersistidaPieV2 = (estado, datosPersistidos) => ({
+  ...estado,
+  evidenciaPersistidaPieV2: datosPersistidos == null ? null : capturarEvidenciaPersistidaPieV2(datosPersistidos),
+})
+
+const numeroLineaValido = (numero) => Number.isSafeInteger(numero) && numero > 0
+const indicePorNumeroLinea = (lineas) => {
+  const indice = new Map()
+  for (const linea of lineas) {
+    if (!numeroLineaValido(linea?.numeroLinea)) throw errorEvidencia(CODIGOS_EVIDENCIA_PIE_V2.LINEA_INVALIDA)
+    if (indice.has(linea.numeroLinea)) throw errorEvidencia(CODIGOS_EVIDENCIA_PIE_V2.LINEA_DUPLICADA)
+    indice.set(linea.numeroLinea, linea)
+  }
+  return indice
+}
+
+// Restituye en `datos` (copia) la evidencia persistida exacta: cada propiedad protegida de nivel superior y
+// el `extraido` de cada línea, asociado por numeroLinea (nunca por posición). El conjunto de líneas del
+// borrador debe ser exactamente el persistido. Lo demás (decisiones del operador) queda como está.
+const restituirEvidenciaPersistidaPieV2 = (datos, evidencia) => {
+  if (evidencia == null || typeof evidencia !== 'object' || evidencia.campos == null || typeof evidencia.campos !== 'object'
+    || !Array.isArray(evidencia.lineas) || !Array.isArray(datos.lineas)) {
+    throw errorEvidencia(CODIGOS_EVIDENCIA_PIE_V2.AUSENTE)
+  }
+  const persistidas = indicePorNumeroLinea(evidencia.lineas)
+  const actuales = indicePorNumeroLinea(datos.lineas)
+  for (const numero of actuales.keys()) if (!persistidas.has(numero)) throw errorEvidencia(CODIGOS_EVIDENCIA_PIE_V2.LINEA_FALTANTE)
+  for (const numero of persistidas.keys()) if (!actuales.has(numero)) throw errorEvidencia(CODIGOS_EVIDENCIA_PIE_V2.LINEA_SOBRANTE)
+  const resultado = { ...datos }
+  for (const campo of CAMPOS_EVIDENCIA_DOCUMENTAL_PIE_V2) {
+    if (Object.hasOwn(evidencia.campos, campo)) resultado[campo] = structuredClone(evidencia.campos[campo])
+    else delete resultado[campo]
+  }
+  resultado.lineas = datos.lineas.map((linea) => {
+    const persistida = persistidas.get(linea.numeroLinea)
+    const restituida = { ...linea }
+    if (Object.hasOwn(persistida, 'extraido')) restituida.extraido = structuredClone(persistida.extraido)
+    else delete restituida.extraido
+    return restituida
+  })
+  return resultado
 }
 
 // Documento V2 a confirmar con las decisiones de interpretación materializadas en una sola
@@ -3080,7 +3549,9 @@ const datosConDecisionesConfirmadas = (estado) => {
   return datos
 }
 
-export const construirPayloadConfirmacion = ({ documento, estado, duplicado }) => {
+// Comprobaciones comunes a la confirmación (v1/v2) y a la preparación del pie v2: descuentos vigentes,
+// revisión completa (sin exigir el pie) e identidades SES.
+const exigirRevisionArmable = ({ documento, estado, duplicado }) => {
   if (interpretacionDescuentosConfirmadaNoVigente(estado.datosDraft)) {
     throw new RevisionDocumentoComprasStateError(MENSAJE_INTERPRETACION_DESCUENTOS_NO_VIGENTE)
   }
@@ -3096,7 +3567,42 @@ export const construirPayloadConfirmacion = ({ documento, estado, duplicado }) =
   if (!tipo?.id || !tipo?.descripAbrev || !proveedor?.id || !documento?.updatedAt) {
     throw new RevisionDocumentoComprasStateError('La revisión no conserva identidades SES válidas')
   }
+  return { tipo, proveedor }
+}
 
+export const construirPayloadConfirmacion = ({ documento, estado, duplicado }) => {
+  const { tipo, proveedor } = exigirRevisionArmable({ documento, estado, duplicado })
+  return armarPayloadRevision({ documento, estado, datos: datosConDecisionesConfirmadas(estado), tipo, proveedor })
+}
+
+// Datos de la revisión para el pie v2: columnas materializadas como en la confirmación, pero SIN el pie
+// v1 (ni la interpretación observada ni sus resoluciones, que el camino v2 no usa) y SIN el bloque v2
+// persistido (lo construye sólo el servidor). La evidencia documental NO sale del borrador (que la UI
+// legado reproyecta) sino de la copia persistida (P7C-1E): el backend la exige idéntica. Las decisiones
+// del operador (columnas confirmadas, cantidades, economía, …) siguen saliendo del estado actual.
+const datosRevisionPieV2 = (estado) => {
+  const datos = { ...estado.datosDraft }
+  const columnas = materializarColumnasDetalleConfirmadas(estado)
+  if (columnas == null) delete datos.interpretacionColumnasDetalleConfirmada
+  else datos.interpretacionColumnasDetalleConfirmada = columnas
+  delete datos.interpretacionPieObservadoConfirmada
+  delete datos.resolucionesPieFactura
+  delete datos.interpretacionPieV2
+  return restituirEvidenciaPersistidaPieV2(datos, estado.evidenciaPersistidaPieV2)
+}
+
+// `revision` para POST /pie-v2/preparar y, luego, para confirmar-revision con `pieV2`: el mismo payload
+// de confirmación (mismas comprobaciones y armado), sin exigir que el pie esté resuelto, sin `pieV2` y
+// sin salida de contingencia. Sólo documentos OCR v2.
+export const construirRevisionPreparacionPieV2 = ({ documento, estado, duplicado }) => {
+  if (estado.datosDraft.schemaVersion !== 'compras_documento_v2') {
+    throw new RevisionDocumentoComprasStateError('El pie v2 sólo está disponible para documentos OCR v2')
+  }
+  const { tipo, proveedor } = exigirRevisionArmable({ documento, estado, duplicado })
+  return armarPayloadRevision({ documento, estado, datos: datosRevisionPieV2(estado), tipo, proveedor })
+}
+
+const armarPayloadRevision = ({ documento, estado, datos, tipo, proveedor }) => {
   const propuestasPorLinea = new Map((estado.propuestasEconomicas ?? []).map(
     (propuesta) => [propuesta.numeroLinea, propuesta],
   ))
@@ -3106,7 +3612,7 @@ export const construirPayloadConfirmacion = ({ documento, estado, duplicado }) =
   ).length > 0
   const payload = {
     updatedAt: documento.updatedAt,
-    datos: datosConDecisionesConfirmadas(estado),
+    datos,
     tipoConfirmado: {
       tipoId: tipo.id,
       codigoSes: tipo.descripAbrev,
@@ -3158,9 +3664,7 @@ export const construirPayloadConfirmacion = ({ documento, estado, duplicado }) =
   if (estado.datosDraft.schemaVersion === 'compras_documento_v2') {
     const absorbidosPayload = renglonesAbsorbidosRevision(estado.datosDraft)
     payload.conceptosEconomicosConfirmados = estado.datosDraft.lineas
-      .filter((linea) => linea.tipoLinea === 'CONCEPTO'
-        && !absorbidosPayload.has(linea.numeroLinea)
-        && !conceptoTieneContratoLegacySuficiente(linea))
+      .filter((linea) => conceptoRequiereConfirmacionRevision(estado, linea, absorbidosPayload))
       .map((linea) => {
         const resolucionEconomica = resolucionEconomicaConceptoEfectiva(estado, linea)
         if (!resolucionConceptoConfirmada(resolucionEconomica)) {
@@ -3292,6 +3796,7 @@ export const interpretacionCantidadPuedeAvanzar = (resolucionCantidadDocumento) 
       ) && [
         RESOLUCION_CANTIDAD_ORIGENES.OPERADOR,
         RESOLUCION_CANTIDAD_ORIGENES.DOCUMENTO_PERSISTIDO,
+        RESOLUCION_CANTIDAD_ORIGENES.PERFIL_LOCAL,
       ].includes(resolucionCantidadDocumento.origen)
     : ['UNIDADES', 'PACK'].includes(resolucionCantidadDocumento?.semanticaCantidad)
       && resolucionCantidadDocumento?.origen !== RESOLUCION_CANTIDAD_ORIGENES.DEFAULT_PROVEEDOR
@@ -3399,6 +3904,11 @@ const decimalNoNegativoValido = (valor) => {
 export const conceptoTieneContratoLegacySuficiente = (linea) => {
   const cantidad = Number(linea?.extraido?.cantidad)
   if (linea?.tipoLinea !== 'CONCEPTO' || !Number.isFinite(cantidad) || cantidad <= 0) return false
+  const ivaImporte = Number(linea.extraido?.ivaImporte)
+  const ivaAlicuotaObservada = String(linea.extraido?.ivaAlicuota ?? '').trim()
+  const ivaAlicuota = Number(ivaAlicuotaObservada)
+  if (Number.isFinite(ivaImporte) && ivaImporte > 0
+    && (ivaAlicuotaObservada === '' || !Number.isFinite(ivaAlicuota) || ivaAlicuota < 0)) return false
   return decimalNoNegativoValido(linea.extraido?.precioUnitarioFinal)
     || decimalNoNegativoValido(linea.extraido?.netoLinea)
 }
@@ -3414,6 +3924,24 @@ const resolucionConceptoConfirmada = (resolucion) => (
   && resolucion.iva.ivaTipoIdConfirmado > 0
 )
 
+// Concepto con una alícuota de IVA decidida por el operador (por ejemplo, propuesta de IA aplicada):
+// aunque tenga contrato documental legacy, requiere su resolución económica verificada por SES.
+export const conceptoConIvaDecidido = (estado, linea) => (
+  typeof estado?.ivaConceptosDecididos?.[linea?.numeroLinea] === 'string'
+)
+
+const conceptoRequiereConfirmacionRevision = (estado, linea, absorbidos) => (
+  linea?.tipoLinea === 'CONCEPTO'
+  && !absorbidos.has(linea.numeroLinea)
+  && (!conceptoTieneContratoLegacySuficiente(linea) || conceptoConIvaDecidido(estado, linea))
+)
+
+// Alícuotas decididas que SES debe usar al evaluar la economía (payload de evaluar-economia-revision).
+export const construirIvaConceptosEconomia = (estado) => Object.entries(estado?.ivaConceptosDecididos ?? {})
+  .filter(([, alicuota]) => typeof alicuota === 'string')
+  .map(([numeroLinea, alicuota]) => ({ numeroLinea: Number(numeroLinea), alicuota }))
+  .sort((a, b) => a.numeroLinea - b.numeroLinea)
+
 export const resolucionEconomicaConceptoEfectiva = (estado, linea) => (
   estado?.lineas?.[linea.numeroLinea]?.resolucionEconomicaConcepto
   ?? linea.resolucionEconomica
@@ -3424,8 +3952,7 @@ export const conceptosEconomicosPuedenAvanzar = (estado) => (
   estado?.datosDraft?.schemaVersion !== 'compras_documento_v2'
   || (estado?.datosDraft?.lineas ?? [])
     .filter((linea) => linea.tipoLinea === 'CONCEPTO')
-    .every((linea) => renglonesAbsorbidosRevision(estado.datosDraft).has(linea.numeroLinea)
-      || conceptoTieneContratoLegacySuficiente(linea)
+    .every((linea) => !conceptoRequiereConfirmacionRevision(estado, linea, renglonesAbsorbidosRevision(estado.datosDraft))
       || resolucionConceptoConfirmada(resolucionEconomicaConceptoEfectiva(estado, linea)))
 )
 
@@ -3533,9 +4060,7 @@ export const mensajePendientePasoWizard = ({
   if (paso === 'BONIFICACION') {
     const absorbidos = renglonesAbsorbidosRevision(estado?.datosDraft)
     const conceptoPendiente = estado?.datosDraft?.lineas?.find((linea) => (
-      linea.tipoLinea === 'CONCEPTO'
-      && !absorbidos.has(linea.numeroLinea)
-      && !conceptoTieneContratoLegacySuficiente(linea)
+      conceptoRequiereConfirmacionRevision(estado, linea, absorbidos)
       && !resolucionConceptoConfirmada(resolucionEconomicaConceptoEfectiva(estado, linea))
     ))
     if (conceptoPendiente) {
@@ -3608,7 +4133,9 @@ export const establecerTipoFiscalArticuloRevision = (estado, numeroLinea, esComb
   }
 }
 
-export const resumenInterpretacionPuedeConfirmarse = (estado) => {
+// `totalesResueltos`: por defecto el pie v1 (totalesComprobantePuedenAvanzar); con el pie v2, lo decide
+// evaluarConfirmacionPieV2 (pieV2ReviewState).
+export const resumenInterpretacionPuedeConfirmarse = (estado, { totalesResueltos = undefined } = {}) => {
   const articulos = estado.datosDraft.lineas.filter((linea) => linea.tipoLinea === 'ARTICULO')
   const cantidadesCompletas = articulos.every((linea) => (
     resolucionCantidadConfirmable(estado.lineas[linea.numeroLinea]?.resolucionCantidad) != null
@@ -3618,7 +4145,7 @@ export const resumenInterpretacionPuedeConfirmarse = (estado) => {
     && packsCompraPuedenAvanzar(estado)
     && cantidadesCompletas
     && precioCostoPuedeAvanzar(estado)
-    && totalesComprobantePuedenAvanzar(estado.datosDraft)
+    && (totalesResueltos === undefined ? totalesComprobantePuedenAvanzar(estado.datosDraft) : totalesResueltos === true)
 }
 
 export const debeConfirmarSalida = (dirty) => Boolean(dirty)
@@ -3667,8 +4194,10 @@ export const TOTALES_DOCUMENTALES = Object.freeze([
 // bloques todavía no fueron migrados al Wizard.
 export const PASOS_WIZARD_REVISION = Object.freeze([
   'ENCABEZADO',
-  'COLUMNAS_DETALLE',
+  // El matching de artículos va antes de interpretar columnas: las etapas con IA reciben las
+  // asociaciones confirmadas y los conceptos marcados por el operador.
   'CORRESPONDENCIA_ARTICULOS',
+  'COLUMNAS_DETALLE',
   'PACK_COMPRA_ARTICULOS',
   'CANTIDADES_NO_CONVENCIONALES',
   'BONIFICACION',

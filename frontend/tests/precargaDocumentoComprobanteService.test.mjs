@@ -96,7 +96,7 @@ const conFetch = async (fetchImpl, prueba) => {
 
 test('la carga reutilizable de IVA entrega siempre el array data del contrato Node', async () => {
   await conFetch(async (url, options) => {
-    assert.equal(url, 'http://localhost:3000/api/iva-tipos')
+    assert.equal(url, 'http://localhost:3001/api/iva-tipos')
     assert.equal(options.credentials, 'include')
     return respuestaJson({ ok: true, data: [iva] })
   }, async () => {

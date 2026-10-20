@@ -325,6 +325,10 @@ No es necesario esperar a que una conversación se vuelva enorme o pierda contex
 
 La conversación nueva debe poder reconstruir el estado del proyecto leyendo la documentación vigente (ver el orden de lectura de la sección 2), sin depender de recordar conversaciones anteriores extensas.
 
+### Relevo entre entornos o asistentes
+
+No se debe esperar a agotar la cuota ni a perder contexto útil. Ante un cierre natural o una cuota baja, se detiene la funcionalidad nueva y se realiza, en este orden: prueba real del estado alcanzado, documentación honesta de lo probado y lo pendiente, creación de un commit/punto seguro cuando el conjunto sea coherente, y relevo al otro entorno o asistente. Quien retoma debe reconstruir el contexto desde el repositorio y la documentación antes de continuar.
+
 ## 12. Principios generales
 
 1. **Comprender antes de modificar.** Toda acción debe partir de evidencia del repositorio.

@@ -123,6 +123,12 @@ export default function SESComposicionArticulosWizard({
               valor={resolucionCantidadDocumento?.semanticaCantidad ?? ''}
               onCambiar={onCambiarSemantica}
             />
+            {/* Trazabilidad: la interpretación la aportó el perfil aprendido (no es una decisión del operador). */}
+            {resolucionCantidadDocumento?.origen === 'PERFIL_LOCAL' && (
+              <p className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900" role="status" data-procedencia="PERFIL_LOCAL">
+                Cantidad cargada desde el perfil aprendido del proveedor. Revisala y seguí con el botón Siguiente.
+              </p>
+            )}
             {resolucionCantidadDocumento?.semanticaCantidad && (
               <div className="overflow-hidden rounded-lg border border-slate-200">
                 {articulos.map((linea) => {

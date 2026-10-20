@@ -237,3 +237,11 @@ Faltantes y salvedades, sin reconstruir valores:
 **Límites vigentes.** Guarda de concurrencia por proceso y no distribuida; sin cancelación del trabajo backend por desconexión del cliente; advertencias de IA no persistidas, por diseño; concurrencia real cubierta por tests y no por E2E; E2E sin registro del comprobante; y tres fallos de PostgreSQL multiempresa preexistentes y ajenos.
 
 **Los experimentos de las secciones 5 y 9 no son la implementación.** Siguen siendo evidencia local de viabilidad sobre documentos concretos y no constituyen una validación estadística.
+
+## 11. IA contextual por etapas (14/10/2026)
+
+**Qué se implementó.** Review V2 ofrece la IA por etapas: columnas, cantidad y presentación, y economía del detalle, después de una correspondencia de artículos sin IA que ahora va inmediatamente después del encabezado. Cada etapa se inicia con un botón, recibe toda la evidencia verificada (incluido el pie), los datos maestros y las decisiones previas del operador, y SES la verifica con los proyectores y evaluadores ya usados por la interpretación integral, que se retiró del recorrido activo. Detalle funcional y límites: [Estado Actual](../00-Proyecto/Estado-Actual.md); contrato HTTP: [API REST](03-API-REST.md).
+
+**Correcciones previas a la prueba real.** La etapa económica resuelve el detalle completo con una sola acción (incluida la alícuota de IVA de conceptos, verificada por SES y decidida por el operador); la acción independiente de descuentos con IA se ocultó del recorrido; la correspondencia permite reclasificar en ambos sentidos con huellas emitidas por el backend; las tres etapas usan razonamiento alto; y la limpieza de aprendizajes para la prueba limpia quedó como script acotado por proveedor con vista previa.
+
+**Validación.** **Hasta ahora sólo con respuestas simuladas** (contratos, contexto enviado, cálculo y verificación SES, contradicciones, invalidación, ausencia de escrituras y de llamadas automáticas). **Falta la prueba real etapa por etapa: no hubo todavía ninguna inferencia real** y los tests simulados no demuestran la capacidad de la IA. La prueba real objetivo es Nanni 00056-00126093, empezando por el detalle.

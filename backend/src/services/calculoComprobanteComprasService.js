@@ -19,6 +19,12 @@ const ROL_RETENCION = 3
 // Roles tributarios que este cálculo sabe registrar (los mismos que exige normalizarTributos).
 export const rolTributarioSoportadoPorCalculo = (rolId) => rolId === ROL_IMPUESTO || rolId === ROL_PERCEPCION
 
+// Clase de cálculo de un rol tributario local, con las MISMAS constantes del cálculo (única fuente):
+// IMPUESTO, PERCEPCION o RETENCION; null para un rol que el cálculo no conoce. Quien arma el snapshot
+// del catálogo para el pie v2 la usa; nadie más debe repetir estos números.
+const CLASE_POR_ROL = new Map([[ROL_IMPUESTO, 'IMPUESTO'], [ROL_PERCEPCION, 'PERCEPCION'], [ROL_RETENCION, 'RETENCION']])
+export const claseRolTributarioCalculo = (rolId) => CLASE_POR_ROL.get(rolId) ?? null
+
 export class CalculoComprobanteComprasError extends Error {
   constructor(message) {
     super(message)

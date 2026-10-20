@@ -5,11 +5,14 @@ import {
   crear,
   crearDesdeCapturaMovil,
   confirmarRevision,
+  descartarInterpretacionPieV2,
+  prepararInterpretacionPieV2,
   evaluarCantidad,
   evaluarEconomiaRevision,
   sugerirInterpretacionEconomica,
   sugerirInterpretacionIntegral,
   verificarInterpretacionIntegral,
+  interpretarEtapa,
   eliminar,
   extraer,
   listar,
@@ -42,8 +45,11 @@ router.post('/:id/evaluar-economia-revision', evaluarEconomiaRevision)
 router.post('/:id/sugerir-interpretacion-economica', sugerirInterpretacionEconomica)
 router.post('/:id/sugerir-interpretacion-integral', sugerirInterpretacionIntegral)
 router.post('/:id/verificar-interpretacion-integral', verificarInterpretacionIntegral)
+router.post('/:id/interpretar-etapa', interpretarEtapa)
 router.patch('/:id/verificacion-documental', verificarDocumentacion)
 router.post('/:id/confirmar-revision', confirmarRevision)
+router.post('/:id/pie-v2/descartar', descartarInterpretacionPieV2)
+router.post('/:id/pie-v2/preparar', prepararInterpretacionPieV2)
 router.get('/:id/lineas/:numeroLinea/candidatos', obtenerCandidatos)
 router.get('/:id', obtener)
 router.delete('/:id', eliminar)

@@ -284,18 +284,21 @@ const alicuotaIvaDesdeRenglones = ({ datos, items, indice }) => {
 }
 
 const baseImponibleIvaDocumental = ({ datos, fila, indice }) => {
+  const importe = numeroDecimal(fila.importe, `ivaExtraido[${indice}].importe`, { minimo: 0 })
+  if (importe === 0) return 0
   if (fila.baseImponible != null && fila.baseImponible !== '') {
     return numeroDecimal(fila.baseImponible, `ivaExtraido[${indice}].baseImponible`, { minimo: 0 })
   }
-  if ((datos.ivaExtraido ?? []).length === 1) {
+  const filasMateriales = (datos.ivaExtraido ?? []).filter((item, itemIndice) => (
+    numeroDecimal(item.importe, `ivaExtraido[${itemIndice}].importe`, { minimo: 0 }) !== 0
+  ))
+  if ((datos.ivaExtraido ?? []).length === 1 || filasMateriales.length === 1) {
     return numeroDecimal(
       datos.totalesExtraidos?.netoGravado,
       `ivaExtraido[${indice}].baseImponible`,
       { minimo: 0 },
     )
   }
-  const importe = numeroDecimal(fila.importe, `ivaExtraido[${indice}].importe`, { minimo: 0 })
-  if (importe === 0) return 0
   error(
     'IVA_BASE_NO_DETERMINABLE',
     'Una fila material de IVA no informa su base imponible y el documento contiene varias alícuotas',

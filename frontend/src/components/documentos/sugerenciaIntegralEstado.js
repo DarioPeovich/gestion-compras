@@ -8,6 +8,7 @@ import {
   RevisionDocumentoComprasStateError,
   aplicarEvaluacionEconomicaRevision,
   claveEvaluacionCantidad,
+  confirmarResolucionEconomicaPropuesta,
   construirClaveInsumosSugerencia,
   crearEstadoActualizacionArticuloProveedor,
   crearEstadoMaestroArticuloProveedor,
@@ -285,7 +286,7 @@ export const aceptarSugerenciaIntegral = (estado, sugerenciaExterna = undefined,
     : sinPropiedades(datos, ['interpretacionPieObservadoConfirmada'])
 
   // 6. Reglas y propuestas calculadas por SES (invalida conciliación y resoluciones previas).
-  const siguiente = aplicarEvaluacionEconomicaRevision({
+  let siguiente = aplicarEvaluacionEconomicaRevision({
     ...sinPropiedades(estado, ['sugerenciaIntegral', 'sugerenciaContextual', 'advertenciasAplicadas']),
     datosDraft: datos,
     lineas,
@@ -294,6 +295,18 @@ export const aceptarSugerenciaIntegral = (estado, sugerenciaExterna = undefined,
     reglasEconomicasTransitorias: structuredClone(propuesta.reglasEconomicas),
     propuestasEconomicas: structuredClone(registrada.propuestasEconomicas),
   })
+  const propuestasPorLinea = new Map((registrada.propuestasEconomicas ?? [])
+    .map((item) => [item.numeroLinea, item]))
+  const lineasConConceptosConfirmados = { ...siguiente.lineas }
+  for (const linea of siguiente.datosDraft.lineas.filter((item) => item.tipoLinea === 'CONCEPTO')) {
+    const resolucion = confirmarResolucionEconomicaPropuesta(propuestasPorLinea.get(linea.numeroLinea))
+    if (resolucion == null) continue
+    lineasConConceptosConfirmados[linea.numeroLinea] = {
+      ...lineasConConceptosConfirmados[linea.numeroLinea],
+      resolucionEconomicaConcepto: resolucion,
+    }
+  }
+  siguiente = { ...siguiente, lineas: lineasConConceptosConfirmados }
 
   // Verificaciones locales sobre el resultado: si algo no cierra, no se aplica nada.
   for (const [destino, regla] of Object.entries(propuesta.reglasEconomicas)) {

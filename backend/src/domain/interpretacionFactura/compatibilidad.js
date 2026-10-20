@@ -18,6 +18,8 @@ export const ESTADOS_COMPATIBILIDAD = Object.freeze({
   AMBIGUO: 'AMBIGUO',
   VERSION_NO_SOPORTADA: 'VERSION_NO_SOPORTADA',
 })
+// Estado de una sección que el perfil no aprendió (sólo el pie puede faltar).
+export const SECCION_NO_APRENDIDA = 'NO_APRENDIDO'
 
 // ── Alcance: sólo Facturas A/B/C. NC, ND, Remito, notas internas y otros quedan fuera. ──
 export const evaluarAlcanceDocumento = (datos) => {
@@ -87,7 +89,7 @@ export const calcularFirmaEstructuralPerfil = (perfil) => firmar({
   categoria: perfil.categoria,
   cuit: perfil.proveedor.cuit,
   columnas: perfil.columnas.map((columna) => columna.encabezado).sort(),
-  pie: perfil.pie.conceptos.map((concepto) => concepto.etiqueta).sort(),
+  pie: (perfil.pie?.conceptos ?? []).map((concepto) => concepto.etiqueta).sort(),
 })
 
 export const calcularFirmaEstructuralDocumento = (datos) => firmar(describirEstructuraDocumento(datos))
@@ -131,6 +133,14 @@ export const resolverColumnasPerfil = (perfil, datos) => {
 
 // Chequeo determinístico y estructurado. Acepta la definición cruda: valida versión y forma antes
 // de comparar. Severidad: VERSION_NO_SOPORTADA > INCOMPATIBLE > AMBIGUO > COMPATIBLE.
+//
+// Además del estado global informa `secciones`:
+//   estructura  alcance, CUIT, columnas (faltantes, ambiguas, sin encabezado y no declaradas): de ella
+//               dependen columnas, cantidad, reglas y asociación de renglones;
+//   pie         conceptos del pie (requeridos ausentes, ambiguos, no declarados o sin etiqueta), o
+//               NO_APRENDIDO si el perfil no tiene sección de pie.
+// El estado global combina ambas; con la sección de pie no aprendida es el de la estructura (un pie
+// ausente del perfil no vuelve incompatible la estructura ni aplica ningún pie).
 export const evaluarCompatibilidadPerfil = (perfilCrudo, datos) => {
   if (!objetoPlano(perfilCrudo) || perfilCrudo.version !== VERSION_CONTRATO_INTERPRETACION_FACTURA) {
     return resultado(ESTADOS_COMPATIBILIDAD.VERSION_NO_SOPORTADA, [{
@@ -153,6 +163,8 @@ export const evaluarCompatibilidadPerfil = (perfilCrudo, datos) => {
 
   const incompatibles = []
   const ambiguos = []
+  const incompatiblesPie = []
+  const ambiguosPie = []
 
   const alcance = evaluarAlcanceDocumento(datos)
   if (!alcance.enAlcance) incompatibles.push({ codigo: 'FUERA_DE_ALCANCE', detalle: alcance.motivo })
@@ -198,42 +210,57 @@ export const evaluarCompatibilidadPerfil = (perfilCrudo, datos) => {
   }
 
   // Pie: requeridos, ambigüedades y conceptos materiales no declarados, sobre ambas proyecciones
-  // del contrato actual (etiquetas observadas y tributos posicionales globales/totales).
-  const { observadas, tributos } = etiquetasPie(datos)
-  const estructuralesPresentes = new Set(conceptosPieDocumento(datos)
-    .map((concepto) => concepto.conceptoEstructural)
-    .filter((concepto) => concepto !== null))
-  for (const concepto of perfil.pie.conceptos) {
-    const enObservadas = observadas.filter((item) => item.etiqueta === concepto.etiqueta).length
-    const enTributos = tributos.filter((item) => item.etiqueta === concepto.etiqueta).length
-    const presente = enObservadas + enTributos > 0
-      || (concepto.clasificacion === 'ESTRUCTURAL' && estructuralesPresentes.has(concepto.conceptoEstructural))
-    if (!presente && concepto.requerido) {
-      incompatibles.push({ codigo: 'PIE_REQUERIDO_AUSENTE', detalle: concepto.etiqueta })
-    } else if (enObservadas > 1 || enTributos > 1) {
-      ambiguos.push({ codigo: 'PIE_AMBIGUO', detalle: concepto.etiqueta })
+  // del contrato actual (etiquetas observadas y tributos posicionales globales/totales). Sólo si el
+  // perfil aprendió la sección del pie.
+  if (perfil.pie !== null) {
+    const { observadas, tributos } = etiquetasPie(datos)
+    const estructuralesPresentes = new Set(conceptosPieDocumento(datos)
+      .map((concepto) => concepto.conceptoEstructural)
+      .filter((concepto) => concepto !== null))
+    for (const concepto of perfil.pie.conceptos) {
+      const enObservadas = observadas.filter((item) => item.etiqueta === concepto.etiqueta).length
+      const enTributos = tributos.filter((item) => item.etiqueta === concepto.etiqueta).length
+      const presente = enObservadas + enTributos > 0
+        || (concepto.clasificacion === 'ESTRUCTURAL' && estructuralesPresentes.has(concepto.conceptoEstructural))
+      if (!presente && concepto.requerido) {
+        incompatiblesPie.push({ codigo: 'PIE_REQUERIDO_AUSENTE', detalle: concepto.etiqueta })
+      } else if (enObservadas > 1 || enTributos > 1) {
+        ambiguosPie.push({ codigo: 'PIE_AMBIGUO', detalle: concepto.etiqueta })
+      }
     }
-  }
-  const etiquetasDeclaradas = new Set(perfil.pie.conceptos.map((concepto) => concepto.etiqueta))
-  const noDeclaradas = new Set()
-  for (const item of [...observadas, ...tributos].filter((elemento) => elemento.material)) {
-    if (item.etiqueta === '') {
-      ambiguos.push({ codigo: 'PIE_SIN_ETIQUETA', detalle: item.referencia })
-    } else if (!etiquetasDeclaradas.has(item.etiqueta) && !noDeclaradas.has(item.etiqueta)) {
-      noDeclaradas.add(item.etiqueta)
-      ambiguos.push({ codigo: 'PIE_NO_DECLARADO', detalle: item.etiqueta })
+    const etiquetasDeclaradas = new Set(perfil.pie.conceptos.map((concepto) => concepto.etiqueta))
+    const noDeclaradas = new Set()
+    for (const item of [...observadas, ...tributos].filter((elemento) => elemento.material)) {
+      if (item.etiqueta === '') {
+        ambiguosPie.push({ codigo: 'PIE_SIN_ETIQUETA', detalle: item.referencia })
+      } else if (!etiquetasDeclaradas.has(item.etiqueta) && !noDeclaradas.has(item.etiqueta)) {
+        noDeclaradas.add(item.etiqueta)
+        ambiguosPie.push({ codigo: 'PIE_NO_DECLARADO', detalle: item.etiqueta })
+      }
     }
   }
 
+  const estadoDe = (incompatiblesSeccion, ambiguosSeccion) => (incompatiblesSeccion.length > 0
+    ? ESTADOS_COMPATIBILIDAD.INCOMPATIBLE
+    : ambiguosSeccion.length > 0 ? ESTADOS_COMPATIBILIDAD.AMBIGUO : ESTADOS_COMPATIBILIDAD.COMPATIBLE)
+  const secciones = {
+    estructura: { estado: estadoDe(incompatibles, ambiguos), motivos: [...incompatibles, ...ambiguos] },
+    pie: perfil.pie === null
+      ? { estado: SECCION_NO_APRENDIDA, motivos: [] }
+      : { estado: estadoDe(incompatiblesPie, ambiguosPie), motivos: [...incompatiblesPie, ...ambiguosPie] },
+  }
   const extra = {
     columnas: resueltas,
     perfil,
+    secciones,
     firmaPerfil: calcularFirmaEstructuralPerfil(perfil),
     firmaDocumento: calcularFirmaEstructuralDocumento(datos),
   }
-  if (incompatibles.length > 0) {
-    return resultado(ESTADOS_COMPATIBILIDAD.INCOMPATIBLE, [...incompatibles, ...ambiguos], extra)
+  const todosIncompatibles = [...incompatibles, ...incompatiblesPie]
+  const todosAmbiguos = [...ambiguos, ...ambiguosPie]
+  if (todosIncompatibles.length > 0) {
+    return resultado(ESTADOS_COMPATIBILIDAD.INCOMPATIBLE, [...todosIncompatibles, ...todosAmbiguos], extra)
   }
-  if (ambiguos.length > 0) return resultado(ESTADOS_COMPATIBILIDAD.AMBIGUO, ambiguos, extra)
+  if (todosAmbiguos.length > 0) return resultado(ESTADOS_COMPATIBILIDAD.AMBIGUO, todosAmbiguos, extra)
   return resultado(ESTADOS_COMPATIBILIDAD.COMPATIBLE, [], extra)
 }

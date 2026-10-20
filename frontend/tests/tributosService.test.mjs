@@ -35,7 +35,7 @@ const conFetch = async (fetchImpl, prueba) => {
 test('obtiene el catálogo mediante apiClient y devuelve data sin reinterpretar campos', async () => {
   const catalogo = [TRIBUTO, { ...TRIBUTO, tributosSubTablaID: 7, tributoAfipId: null }]
   await conFetch(async (url, options) => {
-    assert.equal(url, 'http://localhost:3000/api/tributos')
+    assert.equal(url, 'http://localhost:3001/api/tributos')
     assert.equal(options.credentials, 'include')
     return respuestaJson({ ok: true, data: catalogo })
   }, async () => {
@@ -91,7 +91,7 @@ test('obtiene roles tributarios mediante apiClient sin reinterpretar IDs ni nomb
     { tributosRolesID: 3, nombre: 'Retencion' },
   ]
   await conFetch(async (url, options) => {
-    assert.equal(url, 'http://localhost:3000/api/tributos-roles')
+    assert.equal(url, 'http://localhost:3001/api/tributos-roles')
     assert.equal(options.credentials, 'include')
     return respuestaJson({ ok: true, data: roles })
   }, async () => {

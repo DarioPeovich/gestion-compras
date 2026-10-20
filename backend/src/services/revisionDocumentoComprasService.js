@@ -1,3 +1,4 @@
+import { huellasEvidenciaRenglones } from '../utils/clasificacionRenglonesConfirmada.js'
 import { Prisma } from '@prisma/client'
 
 import {
@@ -22,8 +23,6 @@ import {
 import { obtenerTiposIva } from './ivaTiposService.js'
 import {
   aDecimalSeguro,
-  CODIGO_ERROR_TIEMPO_AGOTADO,
-  InterpretacionContextualError,
   crearServicioInterpretacionContextual,
   documentoTieneEvidenciaDeColumnas,
   renglonesNegativos,
@@ -31,7 +30,7 @@ import {
 } from './interpretacionEconomicaContextualService.js'
 import {
   IAContextualPublicaError,
-  diagnosticoSeguroProveedor,
+  consultarIAConGuarda,
   empresaHabilitadaParaIAContextual,
   empresaHabilitadaParaIAIntegral,
   guardaIAContextualProceso,
@@ -60,7 +59,20 @@ import {
   validarPayloadReverificacionIntegral,
 } from './verificacionInterpretacionIntegralService.js'
 import { cargarCatalogoTributarioEmpresa } from './catalogoTributarioEmpresaService.js'
+import { construirEvidenciaEtapa, crearServicioInterpretacionEtapas } from './interpretacionEtapasReviewService.js'
+import {
+  ESTADOS_ETAPA_IA,
+  decisionesOperadorEtapa,
+  maestrosEtapa,
+  prepararDocumentoEtapa,
+  tributosLogicosRespuestaPie,
+  validarPayloadEtapa,
+  verificarRespuestaEtapa,
+} from './verificacionEtapasReviewService.js'
 import { rolTributarioSoportadoPorCalculo } from './calculoComprobanteComprasService.js'
+import { escrituraPieV2Habilitada } from '../config/pieV2Config.js'
+import { reconstruirDecisionesPieV2 } from '../domain/interpretacionPie/persistenciaPieV2.js'
+import { resolverInterpretacionPerfilRevision } from './interpretacionPerfilRevisionService.js'
 
 const UUID_VALIDO = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const MAXIMO_CANDIDATOS = 5
@@ -225,7 +237,7 @@ const validarInterpretacionDescuentosTransitoria = (interpretacion) => {
 const validarPayloadEconomiaTransitoria = (payload) => {
   const clavesPermitidas = new Set([
     'proveedorId', 'reglasEconomicas', 'packsCompraOperacionales', 'contextoOperacional',
-    'interpretacionDetalle', 'interpretacionDescuentos',
+    'interpretacionDetalle', 'interpretacionDescuentos', 'ivaConceptos',
   ])
   if (payload == null || typeof payload !== 'object' || Array.isArray(payload)
     || !Object.hasOwn(payload, 'proveedorId')
@@ -306,8 +318,24 @@ const validarPayloadEconomiaTransitoria = (payload) => {
       }),
     }
   }
+  // Alícuotas de IVA de conceptos decididas por el operador (transitorias hasta confirmar).
+  if (payload.ivaConceptos !== undefined && !Array.isArray(payload.ivaConceptos)) {
+    throw new RevisionDocumentoComprasError('La evaluación económica transitoria no es válida', 400)
+  }
+  const ivaConceptosDecididos = new Map()
+  for (const item of payload.ivaConceptos ?? []) {
+    if (item == null || typeof item !== 'object' || Array.isArray(item)
+      || Object.keys(item).sort().join(',') !== 'alicuota,numeroLinea'
+      || !Number.isSafeInteger(item.numeroLinea) || item.numeroLinea <= 0
+      || ivaConceptosDecididos.has(item.numeroLinea)
+      || typeof item.alicuota !== 'string' || !/^(?:0|[1-9]\d{0,7})\.\d{6}$/.test(item.alicuota)) {
+      throw new RevisionDocumentoComprasError('La evaluación económica transitoria no es válida', 400)
+    }
+    ivaConceptosDecididos.set(item.numeroLinea, item.alicuota)
+  }
   return {
     proveedorId,
+    ivaConceptosDecididos,
     reglasEconomicasTransitorias: validarReglasEconomicasTransitorias(payload.reglasEconomicas),
     packsCompraOperacionales,
     contextoOperacional,
@@ -601,6 +629,7 @@ const prepararEvaluacionTransitoria = async ({ db, id, payload, mensajeNoV2 }) =
 
 const calcularPropuestasEconomicas = async ({
   db, datosEvaluacion, proveedorId, reglasEconomicasTransitorias, cargarTiposIva, windevApiUrl,
+  ivaConceptosDecididos = new Map(),
 }) => {
   const descuentosAgrupados = evaluarInterpretacionDescuentos(datosEvaluacion)
   if (descuentosAgrupados.invalidos.length > 0) {
@@ -609,7 +638,7 @@ const calcularPropuestasEconomicas = async ({
       400,
     )
   }
-  const tiposIva = datosEvaluacion.lineas.some((linea) => conceptoRequiereResolucionEconomicaV2(
+  const tiposIva = ivaConceptosDecididos.size > 0 || datosEvaluacion.lineas.some((linea) => conceptoRequiereResolucionEconomicaV2(
     linea,
     descuentosAgrupados.absorbidos,
   ))
@@ -621,6 +650,7 @@ const calcularPropuestasEconomicas = async ({
     proveedorId,
     reglasEconomicasTransitorias,
     tiposIva,
+    ivaConceptosDecididos,
   })
 }
 
@@ -636,62 +666,6 @@ const respuestaSinSugerencia = (estado, codigo, mensaje) => ({
   advertencias: [],
 })
 
-
-// Una única llamada observable (sin reintentos) protegida por la guarda de concurrencia, que es
-// por proceso y no distribuida. Traduce los errores internos al contrato público cerrado y deja un
-// log acotado (sin message/stack/cause/body/prompt/evidencia/respuesta/credenciales). Cualquier
-// proxy delante de Node debe tolerar más que el timeout de transporte (300 s + margen de 60 s).
-const consultarIAConGuarda = async ({
-  interpretacionContextual, guardaIA, registrarIA, datos, empresaId, usuarioId, documentoId,
-}) => {
-  const contexto = { empresaId, usuarioId, documentoId: String(documentoId) }
-  const inicio = Date.now()
-  const registrar = (evento) => {
-    try { registrarIA({ ...contexto, ...evento }) } catch { /* el log nunca altera el resultado */ }
-  }
-  try {
-    const resultado = await guardaIA.ejecutar(
-      { empresaId, usuarioId, documentoId: contexto.documentoId },
-      () => interpretacionContextual.consultarIA({ datos }),
-    )
-    registrar({
-      resultado: 'ok',
-      duracionMs: resultado.metadatos?.duracionMs ?? Date.now() - inicio,
-      modelo: resultado.metadatos?.modelo,
-      usage: resultado.metadatos?.usage,
-      requestId: resultado.requestIdProveedor,
-    })
-    // El request ID del proveedor es sólo de log: no integra la respuesta funcional.
-    return { respuesta: resultado.respuesta, metadatos: resultado.metadatos }
-  } catch (error) {
-    if (error instanceof IAContextualPublicaError) {
-      registrar({ resultado: 'rechazado', codigoPublico: error.code, duracionMs: Date.now() - inicio })
-      throw error
-    }
-    if (error instanceof InterpretacionContextualError) {
-      const publico = new IAContextualPublicaError(
-        error.code === CODIGO_ERROR_TIEMPO_AGOTADO ? 'IA_TIEMPO_AGOTADO' : 'IA_NO_DISPONIBLE',
-      )
-      registrar({
-        resultado: 'error',
-        codigoInterno: error.code,
-        codigoPublico: publico.code,
-        duracionMs: Date.now() - inicio,
-        ...(error.diagnostico ?? {}),
-      })
-      throw publico
-    }
-    // Excepción inesperada: código interno fijo y diagnóstico acotado; jamás message ni stack.
-    registrar({
-      resultado: 'error',
-      codigoInterno: 'IA_ERROR_INESPERADO',
-      codigoPublico: 'IA_NO_DISPONIBLE',
-      duracionMs: Date.now() - inicio,
-      ...diagnosticoSeguroProveedor(error),
-    })
-    throw new IAContextualPublicaError('IA_NO_DISPONIBLE')
-  }
-}
 
 // ── Interpretación integral: pasos compartidos por la sugerencia (con IA) y la reverificación (sin IA) ──
 
@@ -769,16 +743,33 @@ const evaluarPasoIntegral = async ({
   }
 }
 
+// Estado del pie v2 persistido para reabrir Review. Las decisiones salen exclusivamente de
+// reconstruirDecisionesPieV2 (vacías si no hay bloque o no hay vigente). datos.interpretacionPieV2
+// sigue en la respuesta tal cual: la bandera nunca oculta lo persistido.
+const estadoPieV2 = (datos) => {
+  const bloque = datos?.interpretacionPieV2 ?? null
+  const vigente = bloque?.vigente ?? null
+  return {
+    vigente: vigente !== null,
+    confirmadaEn: vigente?.confirmadaEn ?? null,
+    confirmadaPorUsuarioId: vigente?.confirmadaPorUsuarioId ?? null,
+    decisiones: reconstruirDecisionesPieV2(bloque),
+  }
+}
+
 export const crearRevisionDocumentoComprasService = ({
   preseleccionar = preseleccionarArticulos,
   cargarTiposIva = obtenerTiposIva,
   interpretacionContextual = crearServicioInterpretacionContextual(),
   interpretacionIntegral = crearServicioInterpretacionIntegral(),
+  interpretacionEtapas = crearServicioInterpretacionEtapas(),
   empresaHabilitadaIA = empresaHabilitadaParaIAContextual,
   empresaHabilitadaIAIntegral = empresaHabilitadaParaIAIntegral,
   guardaIA = guardaIAContextualProceso,
   registrarIA = registradorIAConsola,
   cargarCatalogoTributario = cargarCatalogoTributarioEmpresa,
+  escrituraPieV2 = escrituraPieV2Habilitada,
+  resolverInterpretacionPerfil = resolverInterpretacionPerfilRevision,
 } = {}) => ({
   obtenerRevision: async ({ db, id, windevApiUrl, empresaId = null }) => {
     const documento = await cargarDocumentoRevisable(db, id)
@@ -804,6 +795,10 @@ export const crearRevisionDocumentoComprasService = ({
           proveedorId,
           tiposIva,
         })
+    // Interpretación aprendida (perfil local del proveedor) o la confirmada del propio documento. Sólo
+    // lectura, sin IA; el frontend la materializa como propuesta trazable (ver
+    // interpretacionPerfilRevisionService.js).
+    const interpretacionPerfil = await resolverInterpretacionPerfil({ db, datos: documento.datos_json, proveedorId })
     return {
       documento: {
         id: documento.id,
@@ -824,6 +819,8 @@ export const crearRevisionDocumentoComprasService = ({
       },
       datos: documento.datos_json,
       sugerencias,
+      // Huellas de la evidencia persistida: Review las declara al reclasificar un renglón.
+      huellasEvidencia: huellasEvidenciaRenglones(documento.datos_json),
       propuestasEconomicas: preparacionEconomica.propuestasEconomicas,
       reglasEconomicasProveedor: preparacionEconomica.reglasEconomicasProveedor,
       reglasEconomicasDocumentales: preparacionEconomica.reglasEconomicasDocumentales,
@@ -836,7 +833,11 @@ export const crearRevisionDocumentoComprasService = ({
       capacidades: {
         interpretacionContextualIA: empresaHabilitadaIA(empresaId) === true,
         interpretacionIntegralIA: empresaHabilitadaIAIntegral(empresaId) === true,
+        // Pie v2: sólo habilita una confirmación NUEVA; un vigente se lee igual con la bandera apagada.
+        confirmacionPieV2: escrituraPieV2(empresaId) === true,
       },
+      estadoPieV2: estadoPieV2(documento.datos_json),
+      interpretacionPerfil,
     }
   },
 
@@ -857,6 +858,7 @@ export const crearRevisionDocumentoComprasService = ({
       reglasEconomicasTransitorias: entrada.reglasEconomicasTransitorias,
       cargarTiposIva,
       windevApiUrl,
+      ivaConceptosDecididos: entrada.ivaConceptosDecididos,
     })
     return { propuestasEconomicas }
   },
@@ -1048,6 +1050,77 @@ export const crearRevisionDocumentoComprasService = ({
     })
   },
 
+  // IA por etapas de Review (columnas, cantidad y presentación, economía del detalle). Una única
+  // inferencia acotada, iniciada por el operador, con la evidencia verificada, los datos maestros y
+  // las decisiones que el operador ya confirmó; SES verifica la propuesta con sus evaluadores y la
+  // devuelve para que el operador la confirme o corrija. No escribe en la base.
+  interpretarEtapa: async ({ db, id, payload, windevApiUrl, empresaId = null, usuarioId = null }) => {
+    if (empresaHabilitadaIA(empresaId) !== true) throw new IAContextualPublicaError('IA_NO_HABILITADA')
+    const entrada = validarPayloadEtapa(payload)
+    const documento = await cargarDocumentoRevisable(db, id)
+    if (documento.datos_json.schemaVersion !== 'compras_documento_v2') {
+      throw new RevisionDocumentoComprasError('La interpretación con IA sólo está disponible para documentos OCR v2', 409)
+    }
+    if (documento.datos_json.verificacionDocumental?.confirmada !== true) {
+      throw new RevisionDocumentoComprasError(
+        'La Verificación Documental debe estar confirmada antes de interpretar el documento', 409,
+      )
+    }
+    const proveedorActivo = await db.compras_proveedores.findFirst({
+      where: { id: entrada.proveedorId, activo: true },
+      select: { id: true },
+    })
+    if (!proveedorActivo) throw new RevisionDocumentoComprasError('Proveedor no encontrado o inactivo', 404)
+    const base = prepararDocumentoEtapa(documento.datos_json, entrada)
+    if (!documentoTieneEvidenciaDeColumnas(base)) {
+      return {
+        etapa: entrada.etapa, estado: ESTADOS_ETAPA_IA.NO_APLICABLE, estadoIA: null, requiereOperadorIA: null,
+        propuesta: null, calculos: null, explicaciones: [], ambiguedades: [],
+        incoherencias: NO_APLICABLE_SIN_COLUMNAS.map((item) => ({ ...item, columnas: [] })),
+        pendientes: [], contradicciones: [], metadatos: null,
+      }
+    }
+    const evidencia = construirEvidenciaEtapa({
+      etapa: entrada.etapa,
+      datos: base,
+      maestros: maestrosEtapa(base, entrada.articulos),
+      decisiones: decisionesOperadorEtapa(base, entrada),
+    })
+    const { respuesta, metadatos } = await consultarIAConGuarda({
+      interpretacionContextual: { consultarIA: () => interpretacionEtapas.consultarIA({ etapa: entrada.etapa, evidencia }) },
+      guardaIA, registrarIA, datos: base, empresaId, usuarioId, documentoId: id,
+    })
+    const metadatosPublicos = {
+      modelo: typeof metadatos?.modelo === 'string' ? metadatos.modelo : null,
+      razonamiento: typeof metadatos?.razonamiento === 'string' ? metadatos.razonamiento : null,
+      duracionMs: Number.isFinite(metadatos?.duracionMs) ? metadatos.duracionMs : null,
+    }
+    if (entrada.etapa === 'PIE') {
+      const tributosLocales = await leerTributosLocalesIntegral({
+        db,
+        proveedorId: entrada.proveedorId,
+        tributosLogicos: tributosLogicosRespuestaPie(base, respuesta),
+      })
+      return verificarRespuestaEtapa({
+        etapa: 'PIE', base, entrada, respuesta, metadatos: metadatosPublicos, tributosLocales,
+      })
+    }
+    if (entrada.etapa !== 'ECONOMIA') {
+      return verificarRespuestaEtapa({ etapa: entrada.etapa, base, entrada, respuesta, metadatos: metadatosPublicos })
+    }
+    const maestrosPorId = await cargarMaestrosIntegral(db, entrada.articulos)
+    const tiposIva = base.lineas.some((linea) => linea.tipoLinea === 'CONCEPTO')
+      ? await cargarTiposIva({ windevApiUrl })
+      : []
+    const reglasVigentes = componerReglasEconomicas(
+      await leerReglasEconomicasActivas({ db, proveedorId: entrada.proveedorId }),
+      leerReglasEconomicasDocumentales(documento.datos_json, entrada.proveedorId),
+    )
+    return verificarRespuestaEtapa({
+      etapa: 'ECONOMIA', base, entrada, respuesta, metadatos: metadatosPublicos, maestrosPorId, tiposIva, reglasVigentes,
+    })
+  },
+
   // Reverificación de un borrador integral corregido por el operador. Determinística y de sólo
   // lectura: no consulta a la IA, no usa la guarda de inferencias y no escribe. Repite la misma
   // verificación con las decisiones de la IA más las correcciones del operador (sólo sobre lo que
@@ -1206,7 +1279,9 @@ export const crearRevisionDocumentoComprasService = ({
     const numeroLinea = validarNumeroLinea(valorLinea)
     const linea = documento.datos_json.lineas.find((item) => item.numeroLinea === numeroLinea)
     if (!linea) throw new RevisionDocumentoComprasError('Línea no encontrada', 404)
-    if (linea.tipoLinea !== 'ARTICULO') {
+    // Un renglón que el OCR informó como concepto puede ser reclasificado como artículo por el
+    // operador: sus sugerencias se ofrecen igual (sólo lectura).
+    if (linea.tipoLinea !== 'ARTICULO' && linea.tipoLinea !== 'CONCEPTO') {
       throw new RevisionDocumentoComprasError('La línea no requiere asociación de artículo', 409)
     }
 

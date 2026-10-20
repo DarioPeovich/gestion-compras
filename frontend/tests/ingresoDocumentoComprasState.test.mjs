@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
+  detalleErrorIngresoDocumento,
   mensajeErrorIngresoDocumento,
   mensajesAdvertenciasPrecarga,
   puedeContinuarIngresoDocumento,
@@ -59,6 +60,21 @@ test('presenta error funcional seguro y conserva warnings con mensaje', () => {
   assert.equal(mensajeErrorIngresoDocumento(new Error('Proveedor no disponible')), 'Proveedor no disponible')
   assert.equal(mensajeErrorIngresoDocumento({}), 'No se pudo preparar el comprobante desde el documento.')
   assert.deepEqual(mensajesAdvertenciasPrecarga({
-    advertencias: [{ codigo: 'TECNICO', mensaje: 'Revisar período fiscal.' }, { codigo: 'SIN_MENSAJE' }],
+    advertencias: [
+      { codigo: 'TECNICO', mensaje: 'Revisar período fiscal.' },
+      { codigo: 'TECNICO_OTRA_LINEA', mensaje: 'Revisar período fiscal.' },
+      { codigo: 'SIN_MENSAJE' },
+    ],
   }), ['Revisar período fiscal.'])
+})
+
+test('un error de moneda explica dónde corregirlo', () => {
+  assert.deepEqual(detalleErrorIngresoDocumento({
+    codigo: 'MONEDA_NO_SOPORTADA',
+    message: 'La moneda SUG no está soportada por el formulario actual',
+  }), {
+    mensaje: 'La moneda SUG no está soportada por el formulario actual',
+    accionRevision: 'Corregir moneda en revisión',
+    ayuda: 'En el paso Encabezado, abrí “Editar datos”, corregí Moneda y confirmá nuevamente la interpretación.',
+  })
 })

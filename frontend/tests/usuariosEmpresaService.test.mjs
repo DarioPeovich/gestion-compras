@@ -36,7 +36,7 @@ const json = (data, status = 200) => new Response(JSON.stringify(data), {
 
 test('lista usuarios mediante apiClient autenticado', async () => {
   await conFetch(async (url, options) => {
-    assert.equal(url, 'http://localhost:3000/api/usuarios')
+    assert.equal(url, 'http://localhost:3001/api/usuarios')
     assert.equal(options.credentials, 'include')
     return json({ ok: true, usuarios: [USUARIO] })
   }, async () => assert.deepEqual(await listarUsuarios(), [USUARIO]))
@@ -44,14 +44,14 @@ test('lista usuarios mediante apiClient autenticado', async () => {
 
 test('obtiene usuario por id', async () => {
   await conFetch(async (url) => {
-    assert.equal(url, 'http://localhost:3000/api/usuarios/usuario-1')
+    assert.equal(url, 'http://localhost:3001/api/usuarios/usuario-1')
     return json({ ok: true, usuario: USUARIO })
   }, async () => assert.deepEqual(await obtenerUsuario('usuario-1'), USUARIO))
 })
 
 test('POST no envía empresaId y conserva password', async () => {
   await conFetch(async (url, options) => {
-    assert.equal(url, 'http://localhost:3000/api/usuarios')
+    assert.equal(url, 'http://localhost:3001/api/usuarios')
     assert.equal(options.method, 'POST')
     const body = JSON.parse(options.body)
     assert.deepEqual(body, ALTA)
@@ -62,7 +62,7 @@ test('POST no envía empresaId y conserva password', async () => {
 
 test('PUT no envía empresaId, password ni activo', async () => {
   await conFetch(async (url, options) => {
-    assert.equal(url, 'http://localhost:3000/api/usuarios/usuario-1')
+    assert.equal(url, 'http://localhost:3001/api/usuarios/usuario-1')
     assert.equal(options.method, 'PUT')
     const body = JSON.parse(options.body)
     assert.deepEqual(body, EDICION)
@@ -73,7 +73,7 @@ test('PUT no envía empresaId, password ni activo', async () => {
 
 test('PATCH envía exclusivamente activo', async () => {
   await conFetch(async (url, options) => {
-    assert.equal(url, 'http://localhost:3000/api/usuarios/usuario-1/estado')
+    assert.equal(url, 'http://localhost:3001/api/usuarios/usuario-1/estado')
     assert.equal(options.method, 'PATCH')
     assert.deepEqual(JSON.parse(options.body), { activo: false })
     return json({ ok: true, usuario: { ...USUARIO, activo: false } })

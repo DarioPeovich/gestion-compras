@@ -106,3 +106,56 @@ Antes de registrar importes no cero de ICL, IDC o impuesto interno, cada base em
 Despliegue por base empresarial: ejecutar `prisma migrate deploy`, regenerar el cliente Prisma, configurar los tres destinos con los IDs propios y comprobar que `GET /api/tributos` los informe como `CONFIGURADO`.
 
 En desarrollo, `compras_dev` y `compras_e2e` quedaron en 12/12 migraciones el 11/10/2026 y se configuraron con ICL `8/1`, IDC `9/1` e impuesto interno `4/1`, verificados contra sus catálogos. No se tocó producción.
+
+## 4. Pie v2
+
+### 4.1 Habilitación (falla cerrada)
+
+`SES_PIE_V2_EMPRESAS_HABILITADAS` es una lista de UUID de empresa separados por coma. Si la variable está ausente, vacía o tiene algún elemento inválido, no se habilita ninguna empresa. Desde R2 el código de escritura está disponible (`ESCRITURA_PIE_V2_DISPONIBLE = true` en `backend/src/config/pieV2Config.js`). Eso **no habilita ninguna empresa por sí solo**: la confirmación v2 y la capacidad `confirmacionPieV2` de `GET /revision` exigen que la empresa figure en la lista. La lectura, la validación y el descarte de un pie v2 persistido no dependen de la variable.
+
+### 4.2 Requisitos por base empresarial
+
+- Migración `20261016000000_tributos_identidad_empresa` aplicada (`compras_tributos_identidad_empresa`) y cliente Prisma regenerado.
+- Catálogo tributario WinDev disponible (`/apicompras/tributos` y `/apicompras/tributos-roles`). Sin él, una confirmación v2 responde `503` antes de escribir.
+- Percepciones globales configuradas en `compras_tributos_identidad_empresa` (IVA, Ganancias, IIBB con jurisdicción). Impuesto interno, ICL e IDC en `compras_tributos_destino_empresa`. TASA, OTRO e IIBB sin jurisdicción nunca se configuran: los elige el operador por documento.
+- No se usa `compras_tributos_mapeo_proveedor` como autoridad del pie v2.
+
+### 4.3 Orden de despliegue y rollback
+
+1. **R1** (lector): valida, conserva y descarta bloques v2 y bloquea a los escritores v1 frente a un vigente. Se despliega primero en todas las instancias.
+2. **R2** (escritor): se despliega cuando todas las instancias ya ejecutan R1. Sólo después se agrega una empresa a la lista.
+
+Una vez que existen documentos con `interpretacionPieV2`, el rollback se permite **sólo hasta R1**. Una versión anterior a R1 rechaza esos documentos (el validador no admite la clave) o podría escribir sobre ellos sin protección. Para dejar de escribir v2 basta con quitar la empresa de la lista: lo ya confirmado sigue legible y descartable.
+
+### 4.4 Comportamiento
+
+R2 no llama a la IA ni persiste su respuesta, sus explicaciones o su procedencia. Recibe las decisiones aceptadas por el operador, reconstruye la entrada con el documento, los maestros y la configuración vigentes, y ejecuta P2 → P1 en el servidor. Exige un resultado verificado y persiste el bloque y su compatibilidad v1 en la misma escritura condicionada por `updated_at` y `json_updated_at`. Contrato y errores: [API REST](03-API-REST.md#pie-v2-confirmación-del-servidor).
+
+### 4.5 IA de la preparación
+
+`POST /pie-v2/preparar` puede hacer **una** consulta automática a la IA del pie v2 cuando queda residuo, el pedido trae `ia: SI_CORRESPONDE` y no se aplicó un pie aprendido del proveedor. Con un pie aprendido aplicado, la IA sólo se consulta por la acción explícita «Interpretar con IA» (`ia: CONSULTAR`) y sólo sobre el residuo.
+
+- **Configuración:** `backend/src/config/openaiPieV2Config.js`. Usa el mismo modelo y la misma credencial (`OPENAI_API_KEY`) que la IA contextual, razonamiento `high` y los límites de la IA por etapas: 30000 tokens de salida, plazo total de 600 s y transporte de 660 s. Envía `store: false`, `stream: true` y Structured Outputs estricto `review_pie_v2_1` sobre el contrato de P1. No es una etapa de Review.
+- **Habilitación:** la empresa debe estar a la vez en `SES_PIE_V2_EMPRESAS_HABILITADAS` (pie v2) y en `SES_IA_CONTEXTUAL_EMPRESAS_HABILITADAS` (IA). No se agregan variables de entorno.
+- **Concurrencia y log:** la guarda por proceso y el log seguro son los de las demás inferencias (`consultarIAConGuarda` en `iaContextualOperacion.js`), con el mismo máximo `SES_IA_CONTEXTUAL_MAX_SIMULTANEAS`.
+- **Proxy:** cualquier proxy delante de Node debe tolerar más de 660 s en esta ruta.
+- **Fallas:** una falla de la IA responde 200 con `ia.estado: FALLIDA` y conserva la preparación determinística.
+- **Persistencia:** nada se persiste. Las decisiones precargables se confirman exclusivamente por `confirmar-revision` (R2), donde pasan a ser del operador.
+
+### 4.6 Pruebas
+
+```bash
+cd backend
+node --test tests/pieV2*.test.mjs tests/tributosIdentidadEmpresa.test.mjs tests/confirmacionPieV2.test.mjs tests/preparacionRevisionPieV2.test.mjs tests/preparacionPieV2Endpoint.test.mjs tests/preparacionPieV2IA.test.mjs
+```
+
+`confirmacionPieV2.test.mjs` cubre la bandera, el contrato, el camino feliz, la reconfirmación, los rechazos sin escrituras parciales, el catálogo y la concurrencia de configuración, la concurrencia documental, el aprendizaje y `GET /revision`. `preparacionRevisionPieV2.test.mjs` demuestra que la preparación sin escrituras y la confirmación entregan a P2 la misma entrada y la misma huella. `preparacionPieV2Endpoint.test.mjs` cubre la preparación determinística de `POST /pie-v2/preparar` (`ia: NO_CONSULTAR`). `preparacionPieV2IA.test.mjs` cubre la consulta automática con IA y cliente OpenAI simulados: ninguna prueba hace una llamada real. Usan documentos y configuraciones sintéticos, sin base real.
+
+## 5. Entorno local y control de instancias
+
+- Frontend: `http://localhost:4174`, configurado con `strictPort`; si está ocupado, Vite falla en lugar de elegir otro puerto.
+- Backend: `http://localhost:3001`. Debe iniciarse desde `backend` con `npm run dev`; no usar `node index.js` ni `nodemon index.js` directamente.
+- `npm run dev` mantiene un lock exclusivo en `backend/.local/backend-dev.lock`, por lo que un segundo supervisor del mismo workspace se rechaza sin tocar al que está activo.
+- `GET /api/status` publica sólo fuera de producción el puerto, PID, hora de inicio y huellas de workspace/código.
+- Antes de una prueba manual, ejecutar `npm run dev:check` desde `backend`. El comando falla si no hay backend, pertenece a otro workspace o ejecuta una huella distinta de los archivos actuales.
+- En desarrollo, la barra superior del frontend muestra `API :3001`; el título de esa etiqueta contiene la URL completa consumida por el navegador.

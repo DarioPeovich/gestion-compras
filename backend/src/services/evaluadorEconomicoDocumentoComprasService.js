@@ -443,8 +443,9 @@ const resolverEstadoGlobal = (resolucionEconomica) => {
 const buscarValorSemanticaConcepto = ({
   semantica, estructuraColumnasEconomicas, linea, opcional = false,
 }) => {
+  const semanticas = Array.isArray(semantica) ? semantica : [semantica]
   const columnas = estructuraColumnasEconomicas.filter(
-    (columna) => columna?.semantica === semantica,
+    (columna) => semanticas.includes(columna?.semantica),
   )
   if (columnas.length === 0 && opcional) return { valor: null, literal: null }
   if (columnas.length !== 1) return { motivo: M.EVIDENCIA_CONCEPTO_AMBIGUA }
@@ -470,10 +471,10 @@ const conceptoTieneTributoMaterial = ({ estructuraColumnasEconomicas, linea }) =
     .filter((valor) => ordenesTributo.has(valor?.ordenColumna))
     .map((valor) => decimalNoNegativo(valor?.valorDecimal))
     .filter((valor) => valor !== null)
-  const valoresProyectados = (linea?.extraido?.tributosExtraidos ?? [])
-    .map((tributo) => decimalNoNegativo(tributo?.importe))
-    .filter((valor) => valor !== null)
-  return [...valoresColumna, ...valoresProyectados].some((valor) => !valor.isZero())
+  // La clasificación vigente de columnas es la autoridad. `tributosExtraidos` conserva evidencia
+  // OCR y puede contener importes que la interpretación confirmó con otra semántica (por ejemplo,
+  // IVA_IMPORTE); no puede volver a clasificarlos como tributo por fuera de su columna.
+  return valoresColumna.some((valor) => !valor.isZero())
 }
 
 const conceptoTieneDescuentoMaterial = ({ estructuraColumnasEconomicas, linea }) => {
@@ -513,11 +514,102 @@ const resolverTipoIvaConcepto = ({
   return candidatos.length === 1 ? candidatos[0] : null
 }
 
+// Concepto con una alícuota de IVA DECIDIDA por el operador (por ejemplo, al aplicar una propuesta
+// de IA). SES la verifica contra el catálogo y contra toda la evidencia impresa disponible (alícuota,
+// importe de IVA, total, neto o precio del renglón) y calcula los importes. Si el documento imprime
+// una alícuota distinta o un IVA que la alícuota no explica, la decisión no se acepta.
+const evaluarConceptoConIvaDecidido = ({ linea, estructuraColumnasEconomicas, tiposIva, alicuotaIvaDecidida }) => {
+  const cantidad = decimalPositivo(linea.extraido.cantidad)
+  if (cantidad === null) return ambiguedadGlobal(M.CANTIDAD_DOCUMENTAL_INVALIDA)
+  if (conceptoTieneTributoMaterial({ estructuraColumnasEconomicas, linea })) {
+    return ambiguedadGlobal(M.TRIBUTO_CONCEPTO_NO_SOPORTADO)
+  }
+  if (conceptoTieneDescuentoMaterial({ estructuraColumnasEconomicas, linea })) {
+    return ambiguedadGlobal(M.EVIDENCIA_CONCEPTO_AMBIGUA)
+  }
+  const decidida = decimalNoNegativo(alicuotaIvaDecidida)
+  if (decidida === null) return ambiguedadGlobal(M.IVA_CONCEPTO_NO_RESOLUBLE)
+  const opcional = (semantica) => buscarValorSemanticaConcepto({ semantica, estructuraColumnasEconomicas, linea, opcional: true })
+  const precio = opcional(['PRECIO_UNITARIO_LISTA', 'PRECIO_UNITARIO_FINAL'])
+  const iva = opcional('IVA_IMPORTE')
+  const total = opcional('IMPORTE_TOTAL_LINEA')
+  const neto = opcional('NETO_LINEA')
+  const alicuota = opcional('IVA_ALICUOTA')
+  const evidencia = [precio, iva, total, neto, alicuota].find((valor) => valor.motivo)
+  if (evidencia) return ambiguedadGlobal(evidencia.motivo)
+  if (alicuota.valor !== null && !alicuota.valor.equals(decidida)) return ambiguedadGlobal(M.IVA_CONCEPTO_NO_RESOLUBLE)
+  const candidatos = normalizarCatalogoIva(tiposIva).filter((tipo) => tipo.alicuota.equals(decidida))
+  if (candidatos.length !== 1) return ambiguedadGlobal(M.IVA_CONCEPTO_NO_RESOLUBLE)
+
+  let netoDocumental
+  if (total.valor !== null && iva.valor !== null) netoDocumental = total.valor.minus(iva.valor)
+  else if (neto.valor !== null) netoDocumental = neto.valor
+  else if (precio.valor !== null) netoDocumental = cantidad.times(precio.valor)
+  else return ambiguedadGlobal(M.EVIDENCIA_CONCEPTO_INSUFICIENTE)
+  if (netoDocumental.isNegative()) return ambiguedadGlobal(M.TOTAL_CONCEPTO_NO_CONCILIA)
+
+  let ivaImporte
+  if (iva.valor !== null) {
+    const escala = escalaDecimal(iva.literal)
+    if (escala === null || !netoDocumental.times(decidida).dividedBy(100).toDecimalPlaces(escala).equals(iva.valor)) {
+      return ambiguedadGlobal(M.IVA_CONCEPTO_NO_RESOLUBLE)
+    }
+    ivaImporte = iva.valor
+  } else {
+    ivaImporte = netoDocumental.times(decidida).dividedBy(100).toDecimalPlaces(2)
+  }
+  if (total.valor !== null && iva.valor === null
+    && netoDocumental.plus(ivaImporte).minus(total.valor).abs().greaterThan('0.010000')) {
+    return ambiguedadGlobal(M.TOTAL_CONCEPTO_NO_CONCILIA)
+  }
+  const precioUnitario = precio.valor ?? netoDocumental.dividedBy(cantidad).toDecimalPlaces(6)
+  const ajuste = netoDocumental.minus(cantidad.times(precioUnitario))
+  if (ajuste.abs().greaterThan('0.010000')) return ambiguedadGlobal(M.TOTAL_CONCEPTO_NO_CONCILIA)
+
+  return {
+    estado: PROPUESTA,
+    motivo: null,
+    resolucionEconomica: {
+      precioCosto: {
+        estado: PROPUESTA,
+        valorUnitarioDocumental: decimalAString6(precioUnitario),
+        valorUnitarioSesPropuesto: decimalAString6(precioUnitario),
+        valorUnitarioSesConfirmado: null,
+        origen: 'EVIDENCIA_DOCUMENTAL',
+        motivo: null,
+      },
+      ajustePrecisionNeto: {
+        estado: PROPUESTA,
+        netoDocumental: decimalAString6(netoDocumental),
+        valorPropuesto: decimalAString6(ajuste),
+        valorConfirmado: null,
+        origen: 'EVALUADOR',
+        motivo: null,
+      },
+      iva: {
+        estado: PROPUESTA,
+        importeDocumental: decimalAString6(ivaImporte),
+        alicuotaPropuesta: decimalAString6(decidida),
+        alicuotaConfirmada: null,
+        ivaTipoIdConfirmado: candidatos[0].ivaTipoId,
+        origen: 'OPERADOR',
+        motivo: null,
+      },
+    },
+  }
+}
+
 export const evaluarEconomiaConceptoDocumentoCompras = ({
   linea,
   estructuraColumnasEconomicas,
   tiposIva = [],
+  alicuotaIvaDecidida = null,
 }) => {
+  if (alicuotaIvaDecidida != null && linea?.tipoLinea === 'CONCEPTO'
+    && Array.isArray(estructuraColumnasEconomicas)
+    && Array.isArray(linea?.extraido?.valoresEconomicosObservados)) {
+    return evaluarConceptoConIvaDecidido({ linea, estructuraColumnasEconomicas, tiposIva, alicuotaIvaDecidida })
+  }
   if (linea?.tipoLinea !== 'CONCEPTO'
     || !Array.isArray(estructuraColumnasEconomicas)
     || !Array.isArray(linea?.extraido?.valoresEconomicosObservados)) {
@@ -533,7 +625,9 @@ export const evaluarEconomiaConceptoDocumentoCompras = ({
   }
 
   const precio = buscarValorSemanticaConcepto({
-    semantica: 'PRECIO_UNITARIO_LISTA', estructuraColumnasEconomicas, linea,
+    semantica: ['PRECIO_UNITARIO_LISTA', 'PRECIO_UNITARIO_FINAL'],
+    estructuraColumnasEconomicas,
+    linea,
   })
   const iva = buscarValorSemanticaConcepto({
     semantica: 'IVA_IMPORTE', estructuraColumnasEconomicas, linea,

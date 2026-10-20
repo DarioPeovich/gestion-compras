@@ -2,7 +2,12 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { createPortal } from "react-dom";
 import apiClient from "../../services/apiClient.js";
 
-export default function BuscadorArticulos({ proveedorId, onSeleccionar, mostrarCosto = true }) {
+export default function BuscadorArticulos({
+  proveedorId,
+  onSeleccionar,
+  mostrarCosto = true,
+  mensajeSinResultados = "No se encontraron artículos",
+}) {
   const [modo, setModo] = useState("descripcion");
   const [texto, setTexto] = useState("");
   const [resultados, setResultados] = useState([]);
@@ -109,7 +114,7 @@ export default function BuscadorArticulos({ proveedorId, onSeleccionar, mostrarC
         setErrorBusqueda("");
       } else {
         setResultados(lista);
-        setErrorBusqueda(lista.length === 0 ? "No se encontraron artículos" : "");
+        setErrorBusqueda(lista.length === 0 ? mensajeSinResultados : "");
       }
     } catch {
       setResultados([]);

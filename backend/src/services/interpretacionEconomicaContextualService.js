@@ -12,6 +12,7 @@ import {
 } from '../utils/descuentosComercialesAbsorbidos.js'
 import { crearClienteOpenAIContextual } from './clienteOpenAIContextual.js'
 import { diagnosticoSeguroOpenAI } from './iaContextualOperacion.js'
+import { CODIGO_ERROR_TIEMPO_AGOTADO, InterpretacionContextualError } from './errorInterpretacionContextual.js'
 
 // Interpretación económica contextual: la IA propone qué renglones documentales componen una misma
 // línea económica; SES reconstruye y verifica asociaciones, regla e importes con aritmética Decimal.
@@ -21,16 +22,7 @@ import { diagnosticoSeguroOpenAI } from './iaContextualOperacion.js'
 export const NOMBRE_SCHEMA_CONTEXTUAL = 'propuesta_lineas_economicas_ses_v2'
 export const TOLERANCIA_CENTAVO = decimalDesde('0.01')
 
-export const CODIGO_ERROR_TIEMPO_AGOTADO = 'OPENAI_TIMEOUT'
-
-export class InterpretacionContextualError extends Error {
-  constructor(codigo, mensaje, status = 502) {
-    super(mensaje)
-    this.name = 'InterpretacionContextualError'
-    this.code = codigo
-    this.status = status
-  }
-}
+export { CODIGO_ERROR_TIEMPO_AGOTADO, InterpretacionContextualError }
 
 // ───────────────────────────── contexto, instrucciones y esquema ─────────────────────────────
 

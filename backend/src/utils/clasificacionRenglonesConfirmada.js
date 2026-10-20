@@ -43,6 +43,15 @@ export const huellaEvidenciaRenglon = (linea) => createHash('sha256').update(JSO
   celdas(linea?.extraido?.valoresColumnasDetalleObservados),
 ])).digest('hex')
 
+// Huellas de la evidencia PERSISTIDA de cada renglón, emitidas por el backend para que Review declare
+// una reclasificación sin calcular criptografía en el navegador. Se recalculan en cada carga de la
+// revisión y en cada confirmación de la Verificación Documental (la evidencia puede cambiar ahí).
+export const huellasEvidenciaRenglones = (datos) => Object.fromEntries(
+  (Array.isArray(datos?.lineas) ? datos.lineas : [])
+    .filter((linea) => Number.isSafeInteger(linea?.numeroLinea))
+    .map((linea) => [linea.numeroLinea, huellaEvidenciaRenglon(linea)]),
+)
+
 export const clasificacionRenglonesEstructuraValida = (contrato) => clavesExactas(contrato, ['renglones', 'version'])
   && contrato.version === VERSION_CLASIFICACION_RENGLONES
   && Array.isArray(contrato.renglones)

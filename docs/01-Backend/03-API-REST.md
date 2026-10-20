@@ -225,15 +225,279 @@ Todos los endpoints de `/api/documentos-compras` requieren sesión, contexto emp
 | `GET /api/documentos-compras/:id/pdf` | Entrega el PDF inline. |
 | `DELETE /api/documentos-compras/:id` | Elimina exclusivamente un documento todavía pendiente. |
 | `POST /api/documentos-compras/:id/extraer` | Ejecuta la extracción estructurada y persiste su resultado versionado. |
-| `GET /api/documentos-compras/:id/revision` | Reconstruye identidad, duplicado y matching vigente. Incluye las capacidades booleanas `interpretacionContextualIA` e `interpretacionIntegralIA`. |
+| `GET /api/documentos-compras/:id/revision` | Reconstruye identidad, duplicado y matching vigente. Incluye las capacidades booleanas `interpretacionContextualIA`, `interpretacionIntegralIA` y `confirmacionPieV2`, y el `estadoPieV2` persistido (ver [Pie v2](#pie-v2-confirmación-del-servidor)). |
 | `POST /api/documentos-compras/:id/sugerir-interpretacion-economica` | Consulta a la IA contextual una propuesta de asociación de descuentos comerciales con artículos y la verifica con SES. Sólo lectura: no persiste ni confirma nada. |
+| `POST /api/documentos-compras/:id/interpretar-etapa` | IA por etapas de Review (`COLUMNAS`, `CANTIDAD`, `ECONOMIA`): una inferencia acotada a la etapa con la evidencia verificada, los datos maestros y las decisiones del operador enviadas en el cuerpo; SES verifica y devuelve `VERIFICADA`, `CON_PENDIENTES` o `NO_APLICABLE` con propuesta, cálculos SES, explicaciones, ambigüedades, pendientes y contradicciones. Sólo lectura. |
 | `POST /api/documentos-compras/:id/sugerir-interpretacion-integral` | Solicita una interpretación integral de la Factura, la proyecta sobre una copia y la verifica con los evaluadores SES. Sólo lectura. |
 | `POST /api/documentos-compras/:id/verificar-interpretacion-integral` | Reverifica sin IA un borrador integral corregido por el operador. Sólo lectura. |
 | `GET /api/documentos-compras/:id/lineas/:numeroLinea/candidatos` | Devuelve candidatos para una línea. |
-| `POST /api/documentos-compras/:id/confirmar-revision` | Confirma identidad y artículos y aprende los mapeos correspondientes. |
+| `POST /api/documentos-compras/:id/confirmar-revision` | Confirma identidad y artículos y aprende los mapeos correspondientes. Con la clave opcional `pieV2` confirma además el pie v2 construido por el servidor. |
+| `POST /api/documentos-compras/:id/pie-v2/preparar` | Prepara sin escribir la huella vigente y el resultado verificado del pie v2 para las decisiones del operador; si queda residuo, consulta una vez a la IA del pie v2. Nada se persiste. |
+| `POST /api/documentos-compras/:id/pie-v2/descartar` | Descarta en forma explícita y auditable el pie v2 vigente (pasa a la historia). No depende de la habilitación de escritura. |
 | `PATCH /api/documentos-compras/:id/verificacion-documental` | Persiste la confirmación de la Verificación Documental y sus correcciones. Una corrección de importe del pie actualiza las proyecciones normalizadas cuando la correspondencia es inequívoca; si no lo es, responde `422` sin persistir. La confirmación sin edición reconcilia las proyecciones con la evidencia confirmada en modo best effort: alinea lo inequívoco, conserva la ambigüedad para el Wizard y no se rechaza. |
 
 `documento.listoParaRegistrar`, devuelto por `GET /revision` y por `confirmar-revision`, se calcula con una única regla: todas las líneas `ARTICULO` con resolución económica y el `TOTAL_COMPROBANTE` confirmado de forma inequívoca. La conciliación económica se devuelve como información de control y no participa de esa regla.
+
+## Pie v2: confirmación del servidor
+
+El pie v2 interpreta cada observación física del pie (`conceptosPieObservados`) con una decisión propia y verifica sus invariantes en SES. El resultado se persiste en `datos.interpretacionPieV2 = { version: 1, vigente, superados[] }`. **Sólo lo construye el servidor**: el cliente envía decisiones, nunca la interpretación.
+
+### Confirmación (`confirmar-revision` con `pieV2`)
+
+Se agrega una única clave opcional al payload existente. Sin `pieV2`, la confirmación v1 y la contingencia siguen exactamente igual (con un vigente, un camino v1 responde `PIE_V2_VIGENTE`).
+
+```json
+{
+  "pieV2": {
+    "huellaInsumos": "<sha256 hex, 64 caracteres en minúscula>",
+    "decisiones": [
+      { "id": "obs:0123456789abcdef",
+        "decision": { "rol": "COMPONENTE", "concepto": "TRIBUTO", "incluye": [], "alicuotaIva": null,
+                      "identidadTributaria": { "clase": "PERCEPCION", "impuesto": "IIBB", "jurisdiccion": "AR-B" },
+                      "operacion": null } }
+    ],
+    "resolucionesTributariasOperador": [
+      { "id": "obs:0123456789abcdef", "tributoSesId": 123, "tributosRolesID": 2 }
+    ],
+    "perfil": { "perfilId": "12", "revision": 3 }
+  }
+}
+```
+
+- `perfil` es **opcional** (ausente o `null`: sin pie aprendido). Es la `referencia` del pie aprendido que mostró la preparación. Las decisiones aprendidas **no las envía el cliente**: el servidor vuelve a leer el perfil del proveedor, exige la misma referencia (si cambió, `409 PIE_V2_PERFIL_CAMBIO`), lo proyecta sobre el documento final y lo verifica. Esas decisiones se persisten con origen `PERFIL_LOCAL`. Sin referencia no se proyecta ningún perfil.
+- La forma es exacta en todos los niveles (sin propiedades adicionales). `decision` sigue `ESQUEMA_DECISION_PIE_V2`: no admite `origen` ni `explicacion`. Los `id` son `obs:` + 16 hexadecimales. Los IDs locales son enteros positivos.
+- No se admite junto con `salidaRevision` `CONTINGENCIA`.
+- `datos.interpretacionPieV2` enviado por el cliente se rechaza siempre en este camino, aunque coincida con lo persistido. `lineas[].resolucionNaturalezaNeto` sólo puede provenir de lo persistido: el cliente puede omitirla o reenviarla idéntica, nunca crearla ni modificarla. La evidencia documental que lee el verificador (`conceptosPieObservados`, `totalesExtraidos`, `ivaExtraido`, `tributosGlobalesExtraidos`, `verificacionDocumental`, `estructuraColumnasDetalle`, `estructuraColumnasEconomicas` y `lineas[].extraido`) debe ser exactamente la persistida.
+- Las `resolucionesPieFactura` y la `interpretacionPieObservadoConfirmada` del cliente no se usan. Las resoluciones definitivas son exactamente `resultado.compatibilidadV1.resolucionesPieFactura`, y la interpretación observada v1 no se conserva.
+
+Proceso:
+
+1. Antes de la transacción se verifica la habilitación de la empresa. También se cargan, sin HTTP dentro de la transacción, los maestros, el catálogo tributario WinDev estricto (no disponible → `503`) y la configuración portable de la empresa: `compras_tributos_identidad_empresa` activas y `compras_tributos_destino_empresa`, con el `id` y el `updatedAt` de cada fila. Una configuración inválida responde `409 CONFIGURACION_TRIBUTARIA_INVALIDA`. Nunca se usa `compras_tributos_mapeo_proveedor`.
+2. Dentro de la transacción se construyen los datos finales igual que en v1 (tipo, proveedor, artículos, cantidades, presentaciones, economía, descuentos y naturalezas persistidas).
+3. Con la economía final se ejecutan P2 (`construirEntradaPieV2`) y luego P1 (`verificarPieV2`):
+   - entran las decisiones del operador y sus selecciones tributarias, las decisiones `PERFIL_LOCAL` ya confirmadas en el documento y, con `perfil`, la proyección del pie aprendido (precedencia: operador > documento > perfil);
+   - `respuestaIA` es `null`;
+   - el contexto es `{ documentoId, versionDatos }`, donde `versionDatos` es el `json_updated_at` leído en la transacción.
+   R2 no llama a la IA ni persiste respuestas, explicaciones ni procedencia de la IA.
+4. La huella del resultado debe ser igual a `huellaInsumos`. El resultado debe ser confirmable:
+   - estado `VERIFICADA`, sin pendientes, incoherencias, contradicciones ni ambigüedades;
+   - `compatibilidadV1.materializada: true` y todas las selecciones tributarias `APLICADA`;
+   - decisiones materiales con origen `OPERADOR` o `PERFIL_LOCAL`, origen `SES_ESTRUCTURAL` sólo en observaciones sin importe y `explicacion: null`.
+5. Cada fila de configuración usada por un tributo global resuelto por `CONFIGURACION` se relee con `FOR SHARE`. Si falta, se desactivó, cambió su `updated_at` o cambió sus IDs, responde `409 PIE_V2_CONFIGURACION_CAMBIO` y nunca se vuelve a resolver con otra configuración. Una selección explícita del operador no depende de ninguna fila.
+6. Un vigente anterior pasa completo a `superados` con `RECONFIRMACION_V2` (la historia nunca se trunca). Se persisten el bloque nuevo y las resoluciones v1 en la misma escritura, condicionada por `{ id, estado: 'PENDIENTE', updated_at, json_updated_at }`, junto con el resto de la revisión y el aprendizaje permitido.
+
+La respuesta es la misma de `confirmar-revision`. `datos` incluye el bloque y las resoluciones materializadas.
+
+Aprendizaje en una confirmación v2: se conserva el matching de artículos y el resto del aprendizaje existente. Se omite el aprendizaje tributario **v1** del pie (`omitirAprendizajeTributarioPieV1`):
+- no se crea ni actualiza `compras_tributos_mapeo_proveedor`;
+- la sección `pie` (v1) del perfil conserva exactamente la del perfil activo;
+- la sección **`pieV2`** del perfil aprende las reglas portables del vigente recién confirmado. Ver [Pie v2 aprendido en el perfil](#pie-v2-aprendido-en-el-perfil-del-proveedor).
+
+Las confirmaciones v1 aprenden igual que antes y conservan la sección `pieV2` del perfil activo.
+
+### Pie v2 aprendido en el perfil del proveedor
+
+Sección opcional y versionada `pieV2` del `PerfilInterpretacionFactura`, independiente de `pie` (v1). Los perfiles sin ella normalizan y se hashean igual que antes.
+
+```json
+{ "version": 1, "observaciones": [
+  { "etiqueta": "PERC IIBB", "signo": "POSITIVO",
+    "decision": { "rol": "COMPONENTE", "concepto": "TRIBUTO", "incluye": [], "alicuotaIva": null,
+                  "identidadTributaria": { "clase": "PERCEPCION", "impuesto": "IIBB", "jurisdiccion": "AR-B" }, "operacion": null } }
+] }
+```
+
+- Se aprende **sólo** al confirmar Review por R2, dentro de la misma transacción, del vigente `VERIFICADO`: cada observación con importe, etiqueta legible y única en el documento y decisión aceptada (`OPERADOR` o `PERFIL_LOCAL`). Las reglas aprendidas deben reproducir exactamente las decisiones confirmadas; si no, no se aprende de ese documento. No hace falta grabar el comprobante. Una contingencia, un pie parcial o sin confirmar nunca actualizan el perfil.
+- Es **portable**: la etiqueta normalizada, el signo del importe y la decisión, con los controles referidos por etiqueta y por encabezado de columna. Nunca guarda importes, ids de observación, números de línea ni órdenes de columna, hashes del documento, IDs tributarios locales, resultados calculados ni respuestas de la IA. La identidad tributaria es la portable; el tributo y el rol locales se vuelven a resolver con la configuración de cada empresa.
+- **Compatibilidad:** misma fuente que `GET /revision` (proveedor confirmado, CUIT del documento, categoría y versión, con hash y CUIT verificados). Además, la estructura del perfil debe ser compatible con el documento.
+- **Correspondencia:** cada regla se aplica a la única observación con importe de igual etiqueta normalizada y signo. Sin observación, con varias candidatas, con otro signo o con un operando, objetivo o columna que no se resuelve de forma inequívoca, la regla no se aplica y esa observación queda en el residuo. Lo demás se conserva.
+- **Verificación:** P1 verifica todo con los importes actuales. Una regla que causa una incoherencia, o que con todo decidido impide verificar, se descarta (motivo `NO_VERIFICA`). Ningún control se relaja.
+- **Precedencia:** (1) decisión persistida del documento: al reabrir, las del operador vuelven por la hidratación y las `PERFIL_LOCAL` confirmadas las reaplica el servidor; (2) decisión explícita del operador en esta revisión (una edición explícita es la única forma de cambiar una persistida, como en cualquier reconfirmación); (3) pie aprendido del perfil compatible; (4) estructura determinística de SES (observaciones sin importe); (5) sin resolución (residuo). Las persistidas nunca las reemplaza una proyección nueva. La IA sólo propone sobre el residuo; una propuesta distinta de lo aprendido es una contradicción.
+
+### `GET /revision`
+
+Respuesta aditiva:
+
+```json
+{
+  "capacidades": { "interpretacionContextualIA": false, "interpretacionIntegralIA": false, "confirmacionPieV2": false },
+  "estadoPieV2": {
+    "vigente": true,
+    "confirmadaEn": "2026-10-17T12:00:00.000Z",
+    "confirmadaPorUsuarioId": "<uuid>",
+    "decisiones": { "huellaInsumos": "<sha256>", "decisionesOperador": [], "resolucionesTributariasOperador": [] }
+  }
+}
+```
+
+`confirmacionPieV2` sólo indica si se puede confirmar un pie v2 **nuevo**. `estadoPieV2.decisiones` sale exclusivamente de `reconstruirDecisionesPieV2`. Sin bloque, o con un bloque que sólo tiene historia, se devuelve `vigente: false`, fechas `null` y `{ huellaInsumos: null, decisionesOperador: [], resolucionesTributariasOperador: [] }`. Con la bandera apagada, el vigente y `datos.interpretacionPieV2` se siguen devolviendo y validando.
+
+La huella reconstruida corresponde a la versión de datos de esa confirmación. Una reconfirmación necesita la huella de los insumos **actuales**, que devuelve `POST /pie-v2/preparar`.
+
+### Preparación (`POST /pie-v2/preparar`)
+
+Calcula, **sin escribir**, la huella de los insumos actuales y el resultado del verificador para las decisiones que el operador tiene en pantalla, aplicando antes el [pie aprendido del proveedor](#pie-v2-aprendido-en-el-perfil-del-proveedor). Si queda pendiente alguna observación con importe, puede consultar **una sola vez** a la IA del pie v2 y devuelve su propuesta ya verificada por SES. Con un pie aprendido aplicado, la IA nunca se consulta sola: sólo con `ia: CONSULTAR`.
+
+Es el cálculo que la confirmación R2 repetirá: con el mismo `revision`, la huella devuelta es exactamente la que R2 recalcula si nada cambió. Usa el mismo armado que `confirmar-revision`, con un escritor simulado.
+
+No abre transacciones, no aprende mappings ni perfiles y no actualiza el proveedor ni el documento. **Nada se persiste:** ni la propuesta, ni la respuesta de la IA, ni sus explicaciones.
+
+Requiere la habilitación de escritura del pie v2 de la empresa. La bandera se verifica antes de validar el cuerpo, leer el documento o cargar catálogos.
+
+```json
+{
+  "revision": { "...": "exactamente el payload de confirmar-revision, sin pieV2 ni salidaRevision" },
+  "decisiones": [{ "id": "obs:0123456789abcdef", "decision": { "rol": "COMPONENTE", "concepto": "NETO_GRAVADO", "incluye": [], "alicuotaIva": null, "identidadTributaria": null, "operacion": null } }],
+  "resolucionesTributariasOperador": [{ "id": "obs:0123456789abcdef", "tributoSesId": 1, "tributosRolesID": 2 }],
+  "ia": "SI_CORRESPONDE | NO_CONSULTAR | CONSULTAR"
+}
+```
+
+- **Los cuatro campos son obligatorios** y la forma es exacta en todos los niveles.
+- `ia` vale:
+  - `SI_CORRESPONDE`: consulta sólo si hace falta y no se aplicó un pie aprendido;
+  - `NO_CONSULTAR`: reverificación barata después de una edición del operador; nunca llama a la IA;
+  - `CONSULTAR`: acción explícita «Interpretar con IA»; consulta sobre el residuo aunque se haya aplicado un pie aprendido.
+- `decisiones` y `resolucionesTributariasOperador` usan los mismos esquemas que `pieV2` en la confirmación, sin `huellaInsumos`.
+- `revision` se valida con el contrato de `confirmar-revision`. Rige lo mismo que en la confirmación v2: la evidencia documental debe ser la persistida, el bloque `interpretacionPieV2` del cliente se rechaza y las naturalezas del neto vienen de lo persistido.
+- El cliente nunca envía respuestas de IA, configuración, catálogo ni resoluciones v1.
+
+**Flujo:**
+1. Armado sin escrituras.
+2. P2 con `respuestaIA: null` y `contexto: { documentoId, versionDatos }`, donde `versionDatos` es el `json_updated_at` leído.
+3. Si P2 construyó la entrada: se lee el pie aprendido del perfil compatible del proveedor, se proyecta sobre las observaciones de este documento (decisiones `PERFIL_LOCAL`), junto con las aprendidas ya confirmadas en el documento, y P1 verifica sin IA. Los tributos se resuelven con la configuración local de la empresa.
+4. Decisión de consulta sobre el resultado sin IA. El **residuo** son las observaciones con importe sin una decisión válida del operador ni del perfil.
+   - No se consulta si P2 no construyó la entrada o P1 no es apto, si no hay residuo, si el resultado sin IA tiene incoherencias, si `ia` es `NO_CONSULTAR`, si `ia` es `SI_CORRESPONDE` y se aplicó un pie aprendido, o si la empresa no tiene habilitada la IA (la misma lista que la IA contextual).
+   - Una selección tributaria local pendiente no es residuo: la resuelve sólo el operador.
+5. Si corresponde, una única llamada a la IA bajo la guarda compartida de las inferencias, sin reintentos. Recibe sólo una evidencia con lista blanca (`PIE_V2_EVIDENCIA_IA_2`): observaciones, detalle de SES, contraste documental, decisiones del operador y aprendidas como fijas y el residuo. Nunca recibe el emisor, el encabezado, descripciones del detalle, configuración, catálogo ni IDs locales.
+6. SES valida la respuesta contra el contrato estricto, la verifica con P1 y simula qué confirmaría R2 si el operador acepta lo precargable.
+7. Segunda lectura del documento después de toda la inferencia y antes de responder. Si cambió su existencia, su estado `PENDIENTE`, su `updated_at` o su `json_updated_at`, responde `409 PIE_V2_CONCURRENCIA` y no devuelve ninguna propuesta.
+
+**Respuesta:**
+
+```json
+{ "ok": true, "preparacion": {
+  "version": "PIE_V2_PREPARACION_2",
+  "persistido": false,
+  "documento": { "id": "<uuid>", "updatedAt": "<ISO de la revisión>" },
+  "huellaInsumos": "<sha256> | null",
+  "estado": "LISTA_PARA_CONFIRMAR | PROPUESTA_VERIFICADA | REQUIERE_OPERADOR | NO_APLICABLE",
+  "motivosNoAplicable": [{ "codigo": "VERIFICACION_DOCUMENTAL_NO_CONFIRMADA", "numeroLinea": null }],
+  "ia": { "estado": "NO_REQUERIDA | NO_SOLICITADA | NO_HABILITADA | OMITIDA | EJECUTADA | FALLIDA", "codigo": null, "modelo": null, "duracionMs": null },
+  "perfil": {
+    "estado": "SIN_PERFIL | INCOMPATIBLE | APLICADO | PARCIAL | NO_APLICADO",
+    "referencia": { "perfilId": "12", "revision": 3 },
+    "aplicadas": ["obs:…"], "sinResolver": ["obs:…"],
+    "noAplicadas": [{ "etiqueta": "…", "id": "obs:… | null", "motivo": "OBSERVACION_AUSENTE | OBSERVACION_AMBIGUA | SIGNO_DISTINTO | REFERENCIA_NO_RESUELTA | NO_VERIFICA" }]
+  },
+  "observaciones": [{
+    "id": "obs:…", "orden": 1, "etiquetaImpresa": "…", "valorImpreso": "…", "valorNumerico": "…", "material": true,
+    "decision": null, "procedencia": "OPERADOR | PERFIL_LOCAL | IA | SES_ESTRUCTURAL | null", "decisionValida": false,
+    "explicacion": null, "precargable": false, "verificacion": null, "requiereAtencion": true, "motivos": ["OBSERVACION_SIN_DECISION"]
+  }],
+  "decisionesPrecargables": [{ "id": "obs:…", "decision": { "rol": "…", "concepto": "…", "incluye": [], "alicuotaIva": null, "identidadTributaria": null, "operacion": null } }],
+  "resolucionesTributariasPendientes": [{ "id": "obs:…", "identidadTributaria": { "clase": "TASA", "impuesto": null, "jurisdiccion": null }, "motivo": "IDENTIDAD_SUBESPECIFICADA" }],
+  "seleccionesTributariasSugeridas": [{ "id": "obs:…", "tributoSesId": 55, "tributosRolesID": 2, "confirmada": false }],
+  "verificacion": { "estado": "VERIFICADA | CON_PENDIENTES | NO_APLICABLE", "incoherencias": [], "pendientes": [], "contradicciones": [], "advertencias": [] },
+  "ambiguedades": [],
+  "compatibilidadV1": { "materializada": false, "motivos": [] },
+  "aplicacionAutomatica": { "aplicable": false, "motivos": [] },
+  "confirmable": false,
+  "confirmableAlAceptar": false
+} }
+```
+
+**Estados:**
+- `LISTA_PARA_CONFIRMAR`: sin IA, el resultado ya cumple las reglas de confirmación de R2.
+- `PROPUESTA_VERIFICADA`: la IA se ejecutó y, si el operador acepta las `decisionesPrecargables`, R2 confirmaría (`confirmableAlAceptar: true`).
+- `REQUIERE_OPERADOR`: cualquier otro resultado apto, incluida una falla de la IA.
+- `NO_APLICABLE`: P2 no construyó la entrada (huella `null` y los códigos de P2 en `motivosNoAplicable`) o el resultado no es apto.
+
+**IA (`ia.estado`):**
+- `NO_REQUERIDA`: no hacía falta, sea porque no hay residuo o porque la preparación es `NO_APLICABLE`.
+- `NO_SOLICITADA`: el pedido trajo `NO_CONSULTAR`, o trajo `SI_CORRESPONDE` y se aplicó un pie aprendido (la IA queda como acción explícita).
+- `NO_HABILITADA`: la empresa no tiene habilitada la IA.
+- `OMITIDA`: el resultado sin IA tiene incoherencias causadas por decisiones del operador, que la IA no puede corregir.
+- `EJECUTADA`: incluye `modelo` y `duracionMs`.
+- `FALLIDA`: incluye un `codigo` cerrado (ver Errores).
+
+**Observaciones:**
+- `decision` es la que produjo P1, sin `origen`. Si P1 no produjo ninguna, es `null`: nunca se inventa una.
+- `procedencia` puede ser `OPERADOR`, `PERFIL_LOCAL` (pie aprendido del proveedor, verificado con esta factura), `IA` (propuesta) o `SES_ESTRUCTURAL` (observación sin importe).
+- Las decisiones del operador siempre prevalecen. Lo aprendido prevalece sobre la IA.
+- `perfil` resume lo aportado por el pie aprendido. `aplicadas` son exactamente las observaciones `PERFIL_LOCAL`; `sinResolver` es lo único que la IA podría recibir. `referencia` es la que la confirmación debe enviar en `pieV2.perfil`.
+- `explicacion` aparece sólo en las propuestas de la IA.
+- `precargable` indica si la propuesta es segura. `requiereAtencion` señala lo que SES no puede dar por bueno: sin decisión útil, con diagnósticos propios o una propuesta no precargable.
+- Cada diagnóstico de `verificacion` es `{ codigo, mensaje, ids }`. El mensaje lo genera SES de forma determinística.
+
+**Precarga:**
+- `decisionesPrecargables` tiene la forma exacta de `pieV2.decisiones` en R2. **No están confirmadas ni persistidas.** Cuando el cliente las envía a `confirmar-revision`, pasan a ser decisiones del operador.
+- Se precarga sólo una propuesta de la IA sobre una observación del residuo, válida, sin ambigüedades ni pendientes propios. La excepción son los pendientes de selección tributaria local: no bloquean la decisión semántica.
+- Nada se precarga ante cualquier incoherencia, contradicción, diagnóstico global o respuesta parcial de la IA, o si la huella no coincide.
+
+**Tributos:**
+- `resolucionesTributariasPendientes` lista los tributos con identidad semántica ya decidida que necesitan una **elección local** del operador: TASA, OTRO, IIBB sin jurisdicción, sin configuración unívoca, sin catálogo o con un par local inexistente o incompatible.
+- `seleccionesTributariasSugeridas` son los pares locales que P1 resolvió de forma unívoca con la configuración de la empresa. Son **sugerencias no confirmadas** (`confirmada: false`): pasan a ser del operador sólo cuando la UI las envía como `resolucionesTributariasOperador` al confirmar.
+- Ambas listas reflejan el resultado mostrado, con o sin IA.
+
+**Datos que no se devuelven:**
+- `json_updated_at` ni `versionDatos`;
+- el plan de efectos;
+- la configuración, sus filas, el catálogo ni los mappings;
+- las resoluciones v1;
+- la respuesta cruda de la IA, la evidencia enviada, el prompt, `usage`, el request ID ni los diagnósticos del proveedor.
+
+**Errores:**
+
+| `code` | HTTP | Cuándo |
+|---|---|---|
+| `PIE_V2_NO_HABILITADO` | 403 | Empresa no habilitada para el pie v2 (antes de cualquier lectura). |
+| `PIE_V2_SOLICITUD_INVALIDA` | 400 | Cuerpo, `revision`, ID, decisiones o `ia` inválidos, o `revision` con `pieV2`. |
+| `PIE_V2_CONTINGENCIA_NO_PERMITIDA` | 400 | `revision` con salida `CONTINGENCIA`. |
+| `PIE_V2_EVIDENCIA_CLIENTE_NO_PERMITIDA` / `PIE_V2_BLOQUE_CLIENTE_NO_PERMITIDO` | 400 | Igual que en la confirmación v2. |
+| `PIE_V2_DOCUMENTO_NO_ENCONTRADO` | 404 | El documento no existe. |
+| `PIE_V2_DOCUMENTO_NO_REVISABLE` | 409 | Documento procesado, sin extracción o con un esquema incompatible. |
+| `PIE_V2_REVISION_NO_PREPARABLE` | 409 | Otro rechazo del armado (artículos o mappings cambiados, duplicado, tipo o proveedor inexistentes). |
+| `PIE_V2_CONCURRENCIA` | 409 | El documento cambió (versión del payload o segunda lectura, también durante la IA). |
+| `CONFIGURACION_TRIBUTARIA_INVALIDA` | 409 | Configuración portable inválida. |
+| — | 503 | Catálogo tributario no disponible (`{ ok: false, error }`, igual que la confirmación). |
+
+**Fallas de la IA → HTTP 200.** Una falla de la IA nunca pierde la preparación determinística ni se convierte en un 5xx: la respuesta trae `ia.estado: FALLIDA`, el resultado sin IA y el estado `REQUIERE_OPERADOR`. Los códigos posibles son:
+- `IA_RESPUESTA_INVALIDA`: la respuesta no cumple el contrato;
+- `IA_TIEMPO_AGOTADO`;
+- `IA_NO_DISPONIBLE`;
+- `IA_ANALISIS_EN_CURSO`: ya hay otro análisis con IA del mismo documento;
+- `IA_CAPACIDAD_AGOTADA`.
+
+El reintento es explícito: un nuevo pedido con `SI_CORRESPONDE`, o con `CONSULTAR` si se aplicó un pie aprendido.
+
+Los mensajes son fijos y no incluyen evidencia, proveedor, CUIT ni IDs fiscales.
+
+### Descarte (`POST /pie-v2/descartar`)
+
+Cuerpo exacto `{ "updatedAt": "<ISO de GET /revision>" }`. El vigente pasa completo a `superados` con `DESCARTE_EXPLICITO`. Responde `{ documento: { id, updatedAt }, interpretacionPieV2 }`.
+
+### Errores cerrados
+
+Responden `{ ok: false, error, code }` con un mensaje fijo, sin datos fiscales ni documentales.
+
+| `code` | HTTP | Significado |
+|---|---|---|
+| `PIE_V2_NO_HABILITADO` | 403 | Llegó `pieV2` y la empresa no está habilitada. Nunca se degrada a v1. |
+| `PIE_V2_SOLICITUD_INVALIDA` | 400 | `pieV2` no cumple la forma exacta. |
+| `PIE_V2_CONTINGENCIA_NO_PERMITIDA` | 400 | `pieV2` junto con una salida `CONTINGENCIA`. |
+| `PIE_V2_BLOQUE_CLIENTE_NO_PERMITIDO` | 400 | El cliente envió el bloque o fabricó o modificó una naturaleza del neto. |
+| `PIE_V2_EVIDENCIA_CLIENTE_NO_PERMITIDA` | 400 | La evidencia documental del payload difiere de la persistida. |
+| `PIE_V2_HUELLA_CAMBIO` | 409 | La huella recalculada no coincide con la recibida. |
+| `PIE_V2_PERFIL_CAMBIO` | 409 | El pie aprendido del proveedor cambió (o dejó de ser compatible) desde la preparación. |
+| `PIE_V2_CONFIGURACION_CAMBIO` | 409 | Cambió concurrentemente una configuración tributaria usada. |
+| `PIE_V2_NO_CONFIRMABLE` | 422 | P2 no construible o resultado no completamente verificado. |
+| `PIE_V2_VIGENTE` | 409 | Un camino v1 o un escritor de evidencia encontró un vigente. |
+| `PIE_V2_SIN_VIGENTE` | 409 | Descarte sin vigente. |
+| `PIE_V2_PERSISTIDO_INVALIDO` | 409 | El bloque persistido no es válido. |
+| `PIE_V2_CONCURRENCIA` | 409 | El documento cambió (descarte o Verificación Documental). |
+
+Ningún rechazo deja escrituras parciales. Variables, despliegue y rollback: [Operación, despliegue y pruebas](06-Operacion-Despliegue-Pruebas.md#4-pie-v2).
 
 ## IA contextual para descuentos comerciales
 
@@ -255,7 +519,23 @@ Errores públicos cerrados (estado HTTP y `code` estables; el mensaje es el del 
 
 El manejador de errores sólo expone `code` y mensaje en 5xx para estos cinco códigos; el resto de los 5xx continúa como «Error interno del servidor». Variables, concurrencia, timeouts y logging: [Operación, despliegue y pruebas](06-Operacion-Despliegue-Pruebas.md).
 
+## IA contextual por etapas de Review V2
+
+`POST /api/documentos-compras/:id/interpretar-etapa` usa la habilitación de la IA contextual. Cuerpo:
+
+```json
+{ "etapa": "COLUMNAS | CANTIDAD | ECONOMIA", "proveedorId": 7,
+  "articulos": [{ "numeroLinea": 1, "articuloId": 101, "esCombustible": false, "packVenta": "1.000000", "unidadesPorPresentacion": null }],
+  "clasificacionRenglones": [{ "numeroLinea": 2, "tipoLinea": "CONCEPTO", "huellaEvidencia": "<huellasEvidencia[2] emitida por el backend>" }],
+  "columnas": [{ "ordenColumna": 4, "semantica": "TRIBUTO_LINEA", "tributo": { "destino": "IMP_INTERNO", "magnitud": "UNITARIO_DOCUMENTAL" } }],
+  "cantidad": { "semanticaCantidad": "UNIDADES", "ordenColumnaUnidadesPorPresentacion": null, "lineas": [{ "numeroLinea": 1, "cantidadSes": "6.000000" }] } }
+```
+
+`columnas` es obligatorio desde `CANTIDAD` y `cantidad` en `ECONOMIA` (decisiones del operador de las etapas anteriores). Todo artículo debe estar asociado; un renglón reclasificado por el operador (artículo → concepto o concepto → artículo) declara su tipo y la huella de su evidencia vigente, que el backend emite en `huellasEvidencia` (`GET revision` y respuesta de `PATCH verificacion-documental`) y revalida. En `ECONOMIA`, `propuesta.ivaConceptos` lista sólo las alícuotas de IVA de conceptos que SES verificó; el operador las aplica y viajan como `ivaConceptos: [{ numeroLinea, alicuota }]` (6 decimales) en `evaluar-economia-revision`, y se persisten con origen `OPERADOR` al confirmar. Hasta ahora validado sólo con respuestas simuladas. La IA no recibe IDs locales. Respuesta: `etapa`, `estado` (`VERIFICADA`, `CON_PENDIENTES`, `NO_APLICABLE`), `propuesta`, `calculos` (Cantidad SES por renglón o propuestas económicas y conciliación calculadas por SES), `explicaciones` y `ambiguedades` de la IA (texto breve, no se persiste), `incoherencias`, `pendientes` y `contradicciones` con lo confirmado. No escribe en la base.
+
 ## IA contextual integral para Facturas
+
+> Retirada del recorrido activo de Review el 14/10/2026 en favor de la IA por etapas; los endpoints se conservan.
 
 La capacidad `interpretacionIntegralIA` usa una lista de empresas independiente. La IA propone la clasificación de renglones y columnas, cantidad, reglas económicas, asociaciones de descuentos y significado del pie. SES no acepta sus importes como autoridad: proyecta sobre una copia, resuelve identidades locales, recalcula y verifica. El documento original no cambia hasta que el operador aplica y confirma.
 

@@ -5,7 +5,7 @@ import NuevoComprobante from '../comprobantes/NuevoComprobante.jsx'
 import SESButton from '../ui/actions/SESButton.jsx'
 import { prepararPrecargaDocumentoComprobante } from '../../services/precargaDocumentoComprobanteService.js'
 import {
-  mensajeErrorIngresoDocumento,
+  detalleErrorIngresoDocumento,
   mensajesAdvertenciasPrecarga,
   rutaRevisionDocumentoCompras,
 } from './ingresoDocumentoComprasState.js'
@@ -15,7 +15,7 @@ export default function IngresoDocumentoComprasPage() {
   const navigate = useNavigate()
   const solicitudRef = useRef(0)
   const [intento, setIntento] = useState(0)
-  const [estado, setEstado] = useState({ cargando: true, dto: null, error: '' })
+  const [estado, setEstado] = useState({ cargando: true, dto: null, error: null })
   const idValido = documentoId.trim()
   const rutaRevision = rutaRevisionDocumentoCompras(idValido)
 
@@ -24,18 +24,18 @@ export default function IngresoDocumentoComprasPage() {
     const solicitud = solicitudRef.current
     const inicio = setTimeout(async () => {
       if (!idValido) {
-        setEstado({ cargando: false, dto: null, error: 'El documento indicado no es válido.' })
+        setEstado({ cargando: false, dto: null, error: { mensaje: 'El documento indicado no es válido.', accionRevision: 'Volver a revisión', ayuda: '' } })
         return
       }
-      setEstado({ cargando: true, dto: null, error: '' })
+      setEstado({ cargando: true, dto: null, error: null })
       try {
         const dto = await prepararPrecargaDocumentoComprobante(idValido)
         if (solicitud === solicitudRef.current) {
-          setEstado({ cargando: false, dto, error: '' })
+          setEstado({ cargando: false, dto, error: null })
         }
       } catch (error) {
         if (solicitud === solicitudRef.current) {
-          setEstado({ cargando: false, dto: null, error: mensajeErrorIngresoDocumento(error) })
+          setEstado({ cargando: false, dto: null, error: detalleErrorIngresoDocumento(error) })
         }
       }
     }, 0)
@@ -53,9 +53,12 @@ export default function IngresoDocumentoComprasPage() {
   if (estado.error || !estado.dto) {
     return (
       <div className="flex flex-col items-center gap-4 py-16 text-center">
-        <p className="text-sm text-red-700">{estado.error || 'No se pudo preparar el comprobante.'}</p>
+        <div className="max-w-xl rounded-lg border border-red-200 bg-red-50 px-4 py-3">
+          <p className="text-sm font-medium text-red-800">{estado.error?.mensaje || 'No se pudo preparar el comprobante.'}</p>
+          {estado.error?.ayuda && <p className="mt-1 text-sm text-red-700">{estado.error.ayuda}</p>}
+        </div>
         <div className="flex gap-2">
-          <SESButton variant="secondary" onClick={() => navigate(rutaRevision)}>Volver a revisión</SESButton>
+          <SESButton variant="secondary" onClick={() => navigate(rutaRevision)}>{estado.error?.accionRevision || 'Volver a revisión'}</SESButton>
           <SESButton onClick={() => setIntento((actual) => actual + 1)}>Reintentar</SESButton>
         </div>
       </div>

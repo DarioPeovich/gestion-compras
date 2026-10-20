@@ -40,6 +40,23 @@ import {
 import { crearAprendizajePerfilInterpretacionFactura } from './perfilInterpretacionFacturaLocalService.js'
 import { fetchWinDev } from './windevHttp.js'
 import { cargarCatalogoTributarioEmpresa } from './catalogoTributarioEmpresaService.js'
+import {
+  decisionesPerfilPersistidasPieV2,
+  protegerPieV2EnConfirmacionCliente,
+  protegerPieV2EnConfirmacionV2,
+} from '../domain/interpretacionPie/persistenciaPieV2.js'
+import { leerPerfilPieV2Compatible } from './perfilPieV2Service.js'
+import { PieV2Error } from '../domain/interpretacionPie/erroresPieV2.js'
+import { escrituraPieV2Habilitada } from '../config/pieV2Config.js'
+import { construirEntradaPieV2 } from '../domain/interpretacionPie/entrada/entradaPieV2.js'
+import {
+  confirmarInterpretacionPieV2,
+  exigirEvidenciaPersistidaPieV2,
+  maestrosPieV2,
+  prepararConfirmacionPieV2,
+  revalidarConfiguracionPieV2,
+  validarSolicitudPieV2,
+} from './confirmacionPieV2Service.js'
 import { rolTributarioSoportadoPorCalculo } from './calculoComprobanteComprasService.js'
 
 const UUID_VALIDO = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
@@ -70,6 +87,13 @@ const validarTributosSesContraCatalogo = (tributos, catalogo) => {
   }
 }
 const CLAVES_PAYLOAD = ['articulosConfirmados', 'datos', 'proveedorConfirmado', 'tipoConfirmado', 'updatedAt']
+
+// Alícuota de IVA de un concepto decidida por el operador: viaja en su confirmación económica (IVA de
+// origen OPERADOR) y SES la vuelve a verificar con el evaluador antes de aceptarla.
+const ivaConceptosDecididosConfirmados = (conceptos) => new Map(conceptos
+  .filter((item) => item.resolucionEconomica?.iva?.origen === 'OPERADOR'
+    && typeof item.resolucionEconomica.iva.alicuotaConfirmada === 'string')
+  .map((item) => [item.numeroLinea, item.resolucionEconomica.iva.alicuotaConfirmada]))
 const SEMANTICAS_CANTIDAD = new Set(['UNIDADES', 'PACK'])
 const SEMANTICAS_CANTIDAD_V2 = new Set(['UNIDADES', 'PRESENTACION', 'OTRA'])
 const ORIGENES_PRESENTACION = new Set([
@@ -99,11 +123,20 @@ const agrupacionesConfirmadasPorOperador = (datos) => {
   }
 }
 
+// `codigo` es INTERNO (no forma parte de la respuesta de confirmar-revision): distingue el estado del
+// documento y la concurrencia para quien reutiliza el armado (la preparación del pie v2).
+export const CODIGOS_RECHAZO_REVISION = Object.freeze({
+  DOCUMENTO_NO_ENCONTRADO: 'DOCUMENTO_NO_ENCONTRADO',
+  DOCUMENTO_NO_REVISABLE: 'DOCUMENTO_NO_REVISABLE',
+  DOCUMENTO_MODIFICADO: 'DOCUMENTO_MODIFICADO',
+})
+
 export class ConfirmacionRevisionDocumentoComprasError extends Error {
-  constructor(message, status) {
+  constructor(message, status, codigo = null) {
     super(message)
     this.name = 'ConfirmacionRevisionDocumentoComprasError'
     this.status = status
+    this.codigo = codigo
   }
 }
 
@@ -183,6 +216,7 @@ const validarPayload = (payload) => {
   const tieneConceptosEconomicos = objetoPlano(payload)
     && Object.hasOwn(payload, 'conceptosEconomicosConfirmados')
   const tieneSalida = objetoPlano(payload) && Object.hasOwn(payload, 'salidaRevision')
+  const tienePieV2 = objetoPlano(payload) && Object.hasOwn(payload, 'pieV2')
   if (!validarClavesExactas(
     payload,
     [
@@ -191,6 +225,7 @@ const validarPayload = (payload) => {
       ...(tieneReglasEconomicas ? ['reglasEconomicasTransitorias'] : []),
       ...(tieneConceptosEconomicos ? ['conceptosEconomicosConfirmados'] : []),
       ...(tieneSalida ? ['salidaRevision'] : []),
+      ...(tienePieV2 ? ['pieV2'] : []),
     ].sort(),
   )) errorPayload()
   // Salida CONTINGENCIA: sólo por decisión expresa del operador, con motivos cerrados. Sin
@@ -204,6 +239,9 @@ const validarPayload = (payload) => {
     errorPayload('La salida de la revisión no es válida')
   }
   const contingencia = salida !== null
+  // Pie v2 (R2): opcional, nunca en contingencia, con forma exacta en todos los niveles.
+  if (tienePieV2 && contingencia) throw new PieV2Error('PIE_V2_CONTINGENCIA_NO_PERMITIDA')
+  const pieV2 = tienePieV2 ? validarSolicitudPieV2(payload.pieV2) : null
   if (contingencia && ((tieneConceptosEconomicos && payload.conceptosEconomicosConfirmados?.length !== 0)
     || (tieneReglasEconomicas && Object.keys(payload.reglasEconomicasTransitorias ?? {}).length !== 0))) {
     errorPayload('Una revisión en contingencia no confirma economía')
@@ -334,6 +372,7 @@ const validarPayload = (payload) => {
     articulosConfirmados,
     conceptosEconomicosConfirmados,
     contingencia,
+    pieV2,
     motivosContingencia: contingencia ? [...salida.motivosContingencia] : [],
     fechaVersion,
     resolucionCantidadDocumento,
@@ -341,11 +380,11 @@ const validarPayload = (payload) => {
   }
 }
 
-const validarJson = (datos, jsonSchemaVersion, mensaje, status = 400) => {
+const validarJson = (datos, jsonSchemaVersion, mensaje, status = 400, codigo = null) => {
   try {
     validarDocumentoCompras({ datos, jsonSchemaVersion })
   } catch {
-    throw new ConfirmacionRevisionDocumentoComprasError(mensaje, status)
+    throw new ConfirmacionRevisionDocumentoComprasError(mensaje, status, codigo)
   }
 }
 
@@ -410,13 +449,21 @@ const datosMapping = (linea, proveedorId) => {
   }
 }
 
-const aprenderMapping = async ({ tx, linea, confirmacion, proveedorId, usuarioId, fecha }) => {
+// Mapping de artículo de una línea: decide con lo leído y produce, si corresponde, el efecto de
+// aprendizaje (crear o actualizar), que entrega al escritor en este mismo punto del armado. Lo que el
+// mismo armado ya asoció para una clave (`asociados`) prevalece sobre la lectura: en la confirmación
+// equivale a releer la escritura anterior de la misma transacción y en la simulación la reproduce sin
+// escribir (dos renglones con la misma clave conservan la semántica secuencial).
+const resolverMappingArticulo = async ({
+  lector, escritor, asociados, planEfectos, linea, confirmacion, proveedorId, usuarioId, fecha,
+}) => {
   const definicion = datosMapping(linea, proveedorId)
-  const repositorio = tx[definicion.modelo]
-  const existente = await repositorio.findFirst({
+  const leido = await lector[definicion.modelo].findFirst({
     where: definicion.clave,
     select: { id: true, hfsql_articulos_id: true },
   })
+  const claveAsociada = `${definicion.modelo}:${JSON.stringify(definicion.clave)}`
+  const existente = asociados.get(claveAsociada) ?? leido
 
   if (confirmacion.origenSeleccion === 'MAPPING_EXISTENTE') {
     if (!existente || existente.hfsql_articulos_id !== confirmacion.articuloId) {
@@ -435,26 +482,32 @@ const aprenderMapping = async ({ tx, linea, confirmacion, proveedorId, usuarioId
       409,
     )
   }
-  if (existente) {
-    await repositorio.update({
-      where: { id: existente.id },
-      data: {
-        hfsql_articulos_id: confirmacion.articuloId,
-        confirmado_por: usuarioId,
-        actualizado_en: fecha,
-      },
-    })
-  } else {
-    await repositorio.create({
-      data: {
-        ...definicion.data,
-        hfsql_articulos_id: confirmacion.articuloId,
-        confirmado_por: usuarioId,
-        creado_en: fecha,
-        actualizado_en: fecha,
-      },
-    })
-  }
+  const efecto = existente
+    ? {
+        tipo: EFECTOS_REVISION.ACTUALIZAR_MAPPING_ARTICULO,
+        modelo: definicion.modelo,
+        // Una fila creada por un efecto anterior del mismo armado se identifica por ese efecto (en la
+        // simulación no hay id: nada se escribió).
+        id: existente.id ?? null,
+        efectoCreador: existente.efectoCreador ?? null,
+        data: { hfsql_articulos_id: confirmacion.articuloId, confirmado_por: usuarioId, actualizado_en: fecha },
+      }
+    : {
+        tipo: EFECTOS_REVISION.CREAR_MAPPING_ARTICULO,
+        modelo: definicion.modelo,
+        data: {
+          ...definicion.data,
+          hfsql_articulos_id: confirmacion.articuloId,
+          confirmado_por: usuarioId,
+          creado_en: fecha,
+          actualizado_en: fecha,
+        },
+      }
+  planEfectos.push(efecto)
+  const resultado = await escritor.ejecutar(efecto)
+  asociados.set(claveAsociada, existente
+    ? { ...existente, hfsql_articulos_id: confirmacion.articuloId }
+    : { id: resultado?.id ?? null, hfsql_articulos_id: confirmacion.articuloId, efectoCreador: planEfectos.length - 1 })
   return definicion.origen
 }
 
@@ -604,7 +657,7 @@ const confirmarContingencia = async ({
   if (!listoParaCompletarEnIngreso) errorPayload('La revisión no conserva lo necesario para completar el ingreso')
 
   const actualizado = await tx.compras_documentos.updateMany({
-    where: { id: documentoId, estado: 'PENDIENTE', updated_at: documento.updated_at },
+    where: { id: documentoId, estado: 'PENDIENTE', updated_at: documento.updated_at, json_updated_at: documento.json_updated_at },
     data: {
       datos_json: datos,
       proveedor_id: proveedorId,
@@ -617,6 +670,7 @@ const confirmarContingencia = async ({
     throw new ConfirmacionRevisionDocumentoComprasError(
       'El documento fue modificado. Volvé a cargar la revisión.',
       409,
+      CODIGOS_RECHAZO_REVISION.DOCUMENTO_MODIFICADO,
     )
   }
   return {
@@ -635,355 +689,527 @@ const confirmarContingencia = async ({
   }
 }
 
+// ───────────────────── Núcleo compartido: confirmación y preparación read-only ─────────────────────
+// El armado de la revisión confirmada es UNO solo y lo usan la confirmación (R2) y la preparación del
+// pie v2 sin escrituras. Se separa en:
+//   validarEntradaRevision     payload validado (forma exacta) y agrupaciones del operador
+//   prepararLecturasRevision   lecturas previas fuera de la transacción (maestros, tipos de IVA,
+//                              catálogo y configuración del pie v2): el único HTTP del armado
+//   planificarRevision         lecturas con `lector`, rechazos y transformación determinística hasta
+//                              la economía final; cada efecto lateral se agrega a `planEfectos` y se
+//                              entrega a `escritor` en el mismo punto en que se produce
+//   crearEscritorRevision      ejecución real de esos efectos (sólo la usa la confirmación)
+// La escritura del documento, la materialización del pie v2 y el aprendizaje del perfil no son parte
+// del armado: los hace sólo la confirmación, después de él.
+
+export const EFECTOS_REVISION = Object.freeze({
+  ACTUALIZAR_SEMANTICA_CANTIDAD_PROVEEDOR: 'ACTUALIZAR_SEMANTICA_CANTIDAD_PROVEEDOR',
+  ACTUALIZAR_MAPPING_ARTICULO: 'ACTUALIZAR_MAPPING_ARTICULO',
+  CREAR_MAPPING_ARTICULO: 'CREAR_MAPPING_ARTICULO',
+})
+
+export const validarEntradaRevision = (payload) => {
+  const entrada = validarPayload(payload)
+  entrada.datos = agrupacionesConfirmadasPorOperador(entrada.datos)
+  return entrada
+}
+
+export const validarIdDocumentoRevision = (id) => validarIdDocumento(id)
+
+export const prepararLecturasRevision = async ({
+  db, entrada, modoPieV2, windevApiUrl, fetchImpl, cargarTiposIva, cargarCatalogoTributario,
+}) => {
+  const idsArticulo = [...new Set(entrada.articulosConfirmados.map((item) => item.articuloId))]
+  const maestrosPorId = await resolverMaestrosArticulosConfirmados({
+    db,
+    windevApiUrl,
+    proveedorId: entrada.proveedorConfirmado.proveedorId,
+    idsArticulo,
+    fetchImpl,
+  })
+  const ivaConceptosDecididos = ivaConceptosDecididosConfirmados(entrada.conceptosEconomicosConfirmados)
+  const tiposIva = !entrada.contingencia && entrada.datos?.schemaVersion === 'compras_documento_v2'
+    && (ivaConceptosDecididos.size > 0 || entrada.datos.lineas.some((linea) => conceptoRequiereResolucionEconomicaV2(
+      linea,
+      evaluarInterpretacionDescuentos(entrada.datos).absorbidos,
+    )))
+    ? await cargarTiposIva({ windevApiUrl, fetchImpl })
+    : []
+  // Catálogo tributario actual de la empresa: se carga y valida antes de abrir la transacción (sin
+  // HTTP dentro de ella) y sólo si la confirmación persiste algún TRIBUTO_SES. Un rechazo o un
+  // catálogo no disponible (503) ocurre antes de cualquier escritura.
+  // En el camino v2 el catálogo se carga siempre (estricto) junto con la configuración portable de la
+  // empresa; las resoluciones del pie que envía el cliente no se usan (salen de la compatibilidad v1
+  // del resultado v2), así que tampoco se validan.
+  const preparacionPieV2 = modoPieV2
+    ? await prepararConfirmacionPieV2({ db, windevApiUrl, cargarCatalogoTributario })
+    : null
+  const tributosSes = modoPieV2 ? [] : tributosSesConfirmados(entrada.datos)
+  const catalogoTributario = modoPieV2
+    ? preparacionPieV2.catalogo
+    : tributosSes.length === 0 ? null : await cargarCatalogoTributario({ windevApiUrl })
+  if (catalogoTributario !== null) validarTributosSesContraCatalogo(tributosSes, catalogoTributario)
+  return { idsArticulo, maestrosPorId, ivaConceptosDecididos, tiposIva, preparacionPieV2, catalogoTributario }
+}
+
+export const planificarRevision = async ({
+  lector, escritor, documentoId, entrada, lecturas, modoPieV2, usuarioId, ahora,
+}) => {
+  const { idsArticulo, maestrosPorId, ivaConceptosDecididos, tiposIva, catalogoTributario } = lecturas
+  const planEfectos = []
+  const documento = await lector.compras_documentos.findUnique({
+    where: { id: documentoId },
+    select: {
+      id: true,
+      estado: true,
+      datos_json: true,
+      json_schema_version: true,
+      updated_at: true,
+      // Token interno: la escritura exige que tampoco haya cambiado (la Verificación Documental lo
+      // actualiza sin cambiar updated_at). El contrato público sigue siendo updatedAt.
+      json_updated_at: true,
+    },
+  })
+  if (!documento) throw new ConfirmacionRevisionDocumentoComprasError('Documento no encontrado', 404, CODIGOS_RECHAZO_REVISION.DOCUMENTO_NO_ENCONTRADO)
+  if (documento.estado !== 'PENDIENTE') {
+    throw new ConfirmacionRevisionDocumentoComprasError('El documento ya fue procesado', 409, CODIGOS_RECHAZO_REVISION.DOCUMENTO_NO_REVISABLE)
+  }
+  if (documento.datos_json == null) {
+    throw new ConfirmacionRevisionDocumentoComprasError('El documento todavía no fue extraído.', 409, CODIGOS_RECHAZO_REVISION.DOCUMENTO_NO_REVISABLE)
+  }
+  validarJson(
+    documento.datos_json,
+    documento.json_schema_version,
+    'El documento tiene un esquema incompatible',
+    409,
+    CODIGOS_RECHAZO_REVISION.DOCUMENTO_NO_REVISABLE,
+  )
+  if (documento.updated_at.getTime() !== entrada.fechaVersion.getTime()) {
+    throw new ConfirmacionRevisionDocumentoComprasError(
+      'El documento fue modificado. Volvé a cargar la revisión.',
+      409,
+      CODIGOS_RECHAZO_REVISION.DOCUMENTO_MODIFICADO,
+    )
+  }
+
+  // Pie v2 (R1): esta confirmación (v1 o contingencia) no escribe pie v2. Con un vigente se bloquea
+  // (PIE_V2_VIGENTE); el cliente no puede fabricar, reemplazar ni eliminar el bloque ni una naturaleza
+  // del neto confirmada. Lo persistido se restaura tal cual en los datos finales.
+  // Camino v2 (R2): un vigente no bloquea (se reconfirma), el cliente nunca envía el bloque, las
+  // naturalezas del neto sólo vienen de lo persistido y la evidencia documental debe ser la persistida.
+  const proteccionPieV2 = modoPieV2
+    ? protegerPieV2EnConfirmacionV2({ persistidos: documento.datos_json, confirmados: entrada.datos })
+    : null
+  if (modoPieV2) exigirEvidenciaPersistidaPieV2({ persistidos: documento.datos_json, confirmados: entrada.datos })
+  const restaurarPieV2 = modoPieV2
+    ? proteccionPieV2.restaurar
+    : protegerPieV2EnConfirmacionCliente({ persistidos: documento.datos_json, confirmados: entrada.datos })
+  validarJson(
+    entrada.datos,
+    documento.json_schema_version,
+    'Los datos corregidos del documento no son válidos',
+  )
+  validarEstructuraLineas(documento.datos_json, entrada.datos)
+
+  const codigoEsperado = codigoTipoEsperado(entrada.datos.tipoDocumento)
+  if (!codigoEsperado || entrada.tipoConfirmado.codigoSes !== codigoEsperado) {
+    errorPayload('El tipo confirmado no es coherente con el documento')
+  }
+  const tipo = await lector.compras_comprobantes_tipo.findUnique({
+    where: { id: entrada.tipoConfirmado.tipoId },
+    select: { id: true, descrip_abrev: true },
+  })
+  if (!tipo || tipo.descrip_abrev !== entrada.tipoConfirmado.codigoSes) {
+    throw new ConfirmacionRevisionDocumentoComprasError('Tipo de comprobante no encontrado', 409)
+  }
+
+  const proveedorId = entrada.proveedorConfirmado.proveedorId
+  const proveedor = await lector.compras_proveedores.findFirst({
+    where: { id: proveedorId, activo: true },
+    select: { id: true, cuit: true },
+  })
+  if (!proveedor) {
+    throw new ConfirmacionRevisionDocumentoComprasError('Proveedor no encontrado o inactivo', 409)
+  }
+
+  if (entrada.resolucionCantidadDocumento?.version !== 2
+    && entrada.resolucionCantidadDocumento?.guardarComoDefaultProveedor === true) {
+    const efecto = {
+      tipo: EFECTOS_REVISION.ACTUALIZAR_SEMANTICA_CANTIDAD_PROVEEDOR,
+      proveedorId: proveedor.id,
+      semanticaCantidad: entrada.resolucionCantidadDocumento.semanticaCantidad,
+    }
+    planEfectos.push(efecto)
+    await escritor.ejecutar(efecto)
+  }
+
+  await revalidarDuplicado({
+    tx: lector,
+    datos: entrada.datos,
+    proveedorId,
+    tipoId: tipo.id,
+  })
+
+  const confirmaciones = new Map(entrada.articulosConfirmados.map((item) => [item.numeroLinea, item]))
+  const confirmacionesConcepto = new Map(entrada.conceptosEconomicosConfirmados.map(
+    (item) => [item.numeroLinea, item],
+  ))
+  const articulosEsperados = entrada.datos.lineas.filter((linea) => linea.tipoLinea === 'ARTICULO')
+  if (confirmaciones.size !== articulosEsperados.length) {
+    errorPayload('Todos los artículos deben estar confirmados')
+  }
+  for (const numeroLinea of confirmaciones.keys()) {
+    const linea = entrada.datos.lineas.find((item) => item.numeroLinea === numeroLinea)
+    if (!linea || linea.tipoLinea !== 'ARTICULO') errorPayload('La línea confirmada no es válida')
+    const confirmacion = confirmaciones.get(numeroLinea)
+    if (
+      confirmacion.actualizacionArticuloProveedor.actualizarCodigoProveedor
+      && !normalizarCodigoProveedor(linea.extraido.codigoProveedor)
+    ) {
+      errorPayload('La línea debe tener un código de proveedor documental para guardarlo')
+    }
+  }
+  for (const numeroLinea of confirmacionesConcepto.keys()) {
+    const linea = entrada.datos.lineas.find((item) => item.numeroLinea === numeroLinea)
+    if (!linea || linea.tipoLinea !== 'CONCEPTO') {
+      errorPayload('La línea económica confirmada no es un concepto válido')
+    }
+  }
+
+  if (maestrosPorId.size !== idsArticulo.length) {
+    throw new ConfirmacionRevisionDocumentoComprasError('Uno o más artículos no existen', 409)
+  }
+  const articulosPorId = maestrosPorId
+
+  const reglasEconomicasPersistidas = documento.json_schema_version === 'compras_documento_v2'
+    ? await leerReglasEconomicasActivas({ db: lector, proveedorId })
+    : {}
+  if (documento.json_schema_version !== 'compras_documento_v2'
+    && Object.keys(entrada.reglasEconomicasTransitorias).length > 0) {
+    errorPayload('Las reglas económicas transitorias sólo se admiten para documentos OCR v2')
+  }
+  const capasEconomicasDocumentales = documento.json_schema_version === 'compras_documento_v2'
+    ? leerCapasEconomicasDocumentales(documento.datos_json, proveedorId)
+    : { reglasDocumento: {}, reglasHistoricas: {} }
+  const reglasEconomicasDocumentales = componerReglasEconomicas(
+    capasEconomicasDocumentales.reglasHistoricas,
+    capasEconomicasDocumentales.reglasDocumento,
+  )
+  const reglasEconomicas = componerReglasEconomicas(
+    reglasEconomicasPersistidas,
+    reglasEconomicasDocumentales,
+    entrada.reglasEconomicasTransitorias,
+  )
+
+  const fecha = ahora()
+  const asociados = new Map()
+  const lineasFinales = []
+  for (const linea of entrada.datos.lineas) {
+    if (linea.tipoLinea === 'CONCEPTO') {
+      // Un concepto (también un artículo reclasificado como concepto) no conserva decisiones
+      // propias de artículo.
+      const lineaConcepto = { ...linea }
+      delete lineaConcepto.actualizacionArticuloProveedor
+      delete lineaConcepto.resolucionEconomica
+      delete lineaConcepto.resolucionCantidad
+      delete lineaConcepto.resolucionPresentacion
+      lineasFinales.push({ ...lineaConcepto, resolucionArticulo: { ...RESOLUCION_NO_APLICA } })
+      continue
+    }
+    const confirmacion = confirmaciones.get(linea.numeroLinea)
+    const articulo = articulosPorId.get(confirmacion.articuloId)
+    const origenMapping = await resolverMappingArticulo({
+      lector,
+      escritor,
+      asociados,
+      planEfectos,
+      linea,
+      confirmacion,
+      proveedorId,
+      usuarioId,
+      fecha,
+    })
+    const lineaPersistida = documento.datos_json.lineas.find(
+      (actual) => actual.numeroLinea === linea.numeroLinea,
+    )
+    const resolucionCantidadSinCambios = lineaPersistida?.resolucionCantidad != null
+      && lineaPersistida.resolucionCantidad.estado === confirmacion.resolucionCantidad?.estado
+      && lineaPersistida.resolucionCantidad.cantidadSesPropuesta === confirmacion.resolucionCantidad?.cantidadSesPropuesta
+      && lineaPersistida.resolucionCantidad.cantidadSesConfirmada === confirmacion.resolucionCantidad?.cantidadSesConfirmada
+      && lineaPersistida.resolucionCantidad.origen === confirmacion.resolucionCantidad?.origen
+      && lineaPersistida.resolucionCantidad.motivo === confirmacion.resolucionCantidad?.motivo
+    const resolucionPresentacionSinCambios = JSON.stringify(
+      lineaPersistida?.resolucionPresentacion ?? null,
+    ) === JSON.stringify(confirmacion.resolucionPresentacion ?? null)
+    const evidenciaEconomicaSinCambios = JSON.stringify(lineaPersistida?.extraido)
+      === JSON.stringify(linea.extraido)
+    const packCompraPersistido = lineaPersistida?.actualizacionArticuloProveedor
+    const packCompraConfirmado = confirmacion.actualizacionArticuloProveedor
+    const packCompraSinCambios = packCompraPersistido?.usarPackCompra
+      === packCompraConfirmado.usarPackCompra
+      && (packCompraConfirmado.usarPackCompra !== true
+        || packCompraPersistido?.packCompra === packCompraConfirmado.packCompra)
+    const conservarResolucionEconomica = !entrada.contingencia
+      && !Object.hasOwn(confirmacion, 'resolucionEconomica')
+      && Object.keys(entrada.reglasEconomicasTransitorias).length === 0
+      && lineaPersistida?.resolucionEconomica != null
+      && lineaPersistida.resolucionArticulo?.articuloId === confirmacion.articuloId
+      && resolucionCantidadSinCambios
+      && resolucionPresentacionSinCambios
+      && evidenciaEconomicaSinCambios
+      && packCompraSinCambios
+    const lineaFinal = {
+      ...linea,
+      resolucionArticulo: {
+        estado: 'RESUELTO',
+        articuloId: articulo.hfsql_articulos_id,
+        codigoSes: String(articulo.hfsql_articulos_id),
+        descripcionSes: articulo.descripcion,
+        esCombustible: typeof confirmacion.esCombustible === 'boolean'
+          ? confirmacion.esCombustible
+          : obtenerEsCombustibleMaestro(articulo),
+        origenMatch: origenMatchFinal(confirmacion.origenSeleccion, origenMapping),
+      },
+      actualizacionArticuloProveedor: {
+        ...confirmacion.actualizacionArticuloProveedor,
+      },
+      ...(confirmacion.resolucionCantidad == null ? {} : { resolucionCantidad: confirmacion.resolucionCantidad }),
+      ...(confirmacion.resolucionPresentacion == null
+        ? {} : { resolucionPresentacion: confirmacion.resolucionPresentacion }),
+    }
+    if (confirmacion.resolucionCantidad == null) delete lineaFinal.resolucionCantidad
+    if (conservarResolucionEconomica) {
+      lineaFinal.resolucionEconomica = structuredClone(lineaPersistida.resolucionEconomica)
+    } else {
+      delete lineaFinal.resolucionEconomica
+    }
+    lineasFinales.push(lineaFinal)
+  }
+
+  const datosFinales = restaurarPieV2({
+    ...entrada.datos,
+    tipoDocumento: {
+      ...entrada.datos.tipoDocumento,
+      codigoSesResuelto: tipo.descrip_abrev,
+      estadoResolucion: 'RESUELTO',
+    },
+    proveedorResuelto: { estado: 'RESUELTO', proveedorId },
+    lineas: lineasFinales,
+  })
+  if (entrada.resolucionCantidadDocumento != null) {
+    datosFinales.resolucionCantidadDocumento = entrada.resolucionCantidadDocumento.version === 2
+      ? { ...entrada.resolucionCantidadDocumento }
+      : { semanticaCantidad: entrada.resolucionCantidadDocumento.semanticaCantidad }
+  }
+  delete datosFinales.interpretacionEconomicaConfirmada
+  if (modoPieV2) {
+    // v2: el pie lo interpreta el resultado verificado; ni las resoluciones v1 del cliente ni la
+    // interpretación observada v1 forman parte del documento final.
+    delete datosFinales.resolucionesPieFactura
+    delete datosFinales.interpretacionPieObservadoConfirmada
+  }
+  // Defensa: el documento final persiste exactamente los tributos ya validados.
+  const tributosFinales = tributosSesConfirmados(datosFinales)
+  if (tributosFinales.length > 0) {
+    if (catalogoTributario === null) errorPayload('La confirmación cambió sus tributos del pie durante la validación')
+    validarTributosSesContraCatalogo(tributosFinales, catalogoTributario)
+  }
+  const base = {
+    documento, proveedor, proveedorId, fecha, datosFinales, planEfectos, proteccionPieV2, articulosPorId,
+    // Versión de los datos leída (para la huella del pie v2); nunca se modifica acá.
+    contextoVersionDatos: documento.json_updated_at instanceof Date ? documento.json_updated_at.toISOString() : null,
+  }
+  if (entrada.contingencia) return { ...base, contingencia: true }
+
+  // La salida RESUELTO reemplaza una CONTINGENCIA anterior (contrato sólo V2).
+  if (documento.json_schema_version === 'compras_documento_v2') {
+    datosFinales.resultadoRevision = crearResultadoRevision(ESTADOS_RESULTADO_REVISION.RESUELTO)
+  } else {
+    delete datosFinales.resultadoRevision
+  }
+  // Una agrupación de descuentos inválida u obsoleta no se persiste ni se ignora en silencio:
+  // el operador debe reconfirmarla o desasociar el renglón.
+  const descuentosAgrupados = evaluarInterpretacionDescuentos(datosFinales)
+  if (descuentosAgrupados.invalidos.length > 0) {
+    errorPayload('Las asociaciones de descuentos comerciales ya no son válidas')
+  }
+  const reglasDocumentalesV2 = componerReglasEconomicas(
+    capasEconomicasDocumentales.reglasDocumento,
+    entrada.reglasEconomicasTransitorias,
+  )
+  // Una regla que referencia la columna sintética de descuento asociado no puede persistirse sin
+  // una agrupación vigente que la materialice (por ejemplo, una regla documental heredada).
+  const reglasAPersistir = [
+    ...Object.values(reglasDocumentalesV2),
+    ...Object.values(capasEconomicasDocumentales.snapshotHistorico?.reglas ?? {}),
+  ]
+  if (descuentosAgrupados.absorbidos.size === 0
+    && reglasAPersistir.some(reglaReferenciaDescuentoAsociado)) {
+    errorPayload('La regla de Precio de costo referencia un descuento asociado inexistente')
+  }
+  if (Object.keys(reglasDocumentalesV2).length > 0
+    || capasEconomicasDocumentales.snapshotHistorico != null) {
+    datosFinales.interpretacionEconomicaConfirmada = {
+      version: 2,
+      reglas: validarReglasEconomicasTransitorias(reglasDocumentalesV2),
+      ...(capasEconomicasDocumentales.snapshotHistorico == null ? {} : {
+        snapshotHistorico: structuredClone(capasEconomicasDocumentales.snapshotHistorico),
+      }),
+    }
+  }
+  let propuestasEconomicas = []
+  if (documento.json_schema_version === 'compras_documento_v2') {
+    propuestasEconomicas = prepararResolucionesEconomicasConMaestros({
+      datos: datosFinales,
+      reglasEconomicas,
+      maestrosPorId: articulosPorId,
+      tiposIva,
+      ivaConceptosDecididos,
+    })
+    const propuestasPorLinea = new Map(propuestasEconomicas.map((item) => [item.numeroLinea, item]))
+    for (const linea of datosFinales.lineas) {
+      if (linea.tipoLinea !== 'ARTICULO') continue
+      const confirmacion = confirmaciones.get(linea.numeroLinea)
+      const propuesta = propuestasPorLinea.get(linea.numeroLinea)
+      if (Object.hasOwn(confirmacion, 'resolucionEconomica')) {
+        const resolucionEconomica = confirmarPropuestaEconomica({
+          propuesta,
+          confirmacion: confirmacion.resolucionEconomica,
+        })
+        if (resolucionEconomica == null) {
+          errorPayload('La confirmación económica no coincide con la propuesta vigente')
+        }
+        linea.resolucionEconomica = resolucionEconomica
+        continue
+      }
+      if (linea.resolucionEconomica != null) continue
+      const resolucionEconomica = materializarPropuestaEconomicaInequivoca(propuesta)
+      if (resolucionEconomica != null) linea.resolucionEconomica = resolucionEconomica
+    }
+    for (const linea of datosFinales.lineas) {
+      const conIvaDecidido = linea.tipoLinea === 'CONCEPTO' && ivaConceptosDecididos.has(linea.numeroLinea)
+        && !descuentosAgrupados.absorbidos.has(linea.numeroLinea)
+      if (!conIvaDecidido && !conceptoRequiereResolucionEconomicaV2(linea, descuentosAgrupados.absorbidos)) continue
+      const confirmacion = confirmacionesConcepto.get(linea.numeroLinea)
+      if (confirmacion == null) {
+        errorPayload(`El concepto “${linea.extraido?.descripcion || `línea ${linea.numeroLinea}`}” requiere confirmación económica`)
+      }
+      const resolucionEconomica = confirmarPropuestaEconomica({
+        propuesta: propuestasPorLinea.get(linea.numeroLinea),
+        confirmacion: confirmacion.resolucionEconomica,
+      })
+      if (resolucionEconomica == null) {
+        errorPayload('La confirmación económica del concepto no coincide con la propuesta vigente')
+      }
+      linea.resolucionEconomica = resolucionEconomica
+    }
+  }
+  return {
+    ...base,
+    contingencia: false,
+    reglasEconomicas,
+    propuestasEconomicas,
+    // Maestros que lee P2 (artículos resueltos de los datos con la economía final).
+    maestrosPieV2: maestrosPieV2({ datos: datosFinales, maestrosPorId: articulosPorId }),
+  }
+}
+
+// Escritor real de los efectos del armado: las mismas escrituras que la confirmación hacía en línea,
+// en el mismo orden y dentro de su transacción.
+export const crearEscritorRevision = (tx) => ({
+  ejecutar: async (efecto) => {
+    if (efecto.tipo === EFECTOS_REVISION.ACTUALIZAR_SEMANTICA_CANTIDAD_PROVEEDOR) {
+      return tx.compras_proveedores.update({
+        where: { id: efecto.proveedorId },
+        data: { semantica_cantidad_default: efecto.semanticaCantidad },
+      })
+    }
+    if (efecto.tipo === EFECTOS_REVISION.ACTUALIZAR_MAPPING_ARTICULO) {
+      return tx[efecto.modelo].update({ where: { id: efecto.id }, data: efecto.data })
+    }
+    if (efecto.tipo === EFECTOS_REVISION.CREAR_MAPPING_ARTICULO) {
+      return tx[efecto.modelo].create({ data: efecto.data })
+    }
+    throw new TypeError(`Efecto de revisión desconocido: ${efecto.tipo}`)
+  },
+})
+
 export const crearConfirmacionRevisionDocumentoComprasService = ({
   ahora = () => new Date(),
   fetchImpl = fetchWinDev,
   cargarTiposIva = obtenerTiposIva,
   aprendizajePerfil = crearAprendizajePerfilInterpretacionFactura(),
   cargarCatalogoTributario = cargarCatalogoTributarioEmpresa,
+  escrituraPieV2 = escrituraPieV2Habilitada,
+  // Sólo las pruebas lo reemplazan (para observar la entrada exacta de P2); en producción es P2.
+  construirEntradaPieV2Impl = construirEntradaPieV2,
 } = {}) => ({
-  confirmarRevision: async ({ db, id, usuarioId, payload, windevApiUrl }) => {
+  confirmarRevision: async ({ db, id, usuarioId, payload, windevApiUrl, empresaId = null }) => {
     const documentoId = validarIdDocumento(id)
-    const entrada = validarPayload(payload)
-    entrada.datos = agrupacionesConfirmadasPorOperador(entrada.datos)
-
-    const idsArticulo = [...new Set(entrada.articulosConfirmados.map((item) => item.articuloId))]
-    const maestrosPorId = await resolverMaestrosArticulosConfirmados({
-      db,
-      windevApiUrl,
-      proveedorId: entrada.proveedorConfirmado.proveedorId,
-      idsArticulo,
-      fetchImpl,
+    // Pie v2 (R2): sin la habilitación de la empresa se rechaza en forma cerrada; nunca se degrada en
+    // silencio a v1 ni se escribe o aprende nada.
+    if (objetoPlano(payload) && Object.hasOwn(payload, 'pieV2') && escrituraPieV2(empresaId) !== true) {
+      throw new PieV2Error('PIE_V2_NO_HABILITADO')
+    }
+    const entrada = validarEntradaRevision(payload)
+    const confirmaPieV2 = entrada.pieV2 !== null
+    const lecturas = await prepararLecturasRevision({
+      db, entrada, modoPieV2: confirmaPieV2, windevApiUrl, fetchImpl, cargarTiposIva, cargarCatalogoTributario,
     })
-    const tiposIva = !entrada.contingencia && entrada.datos?.schemaVersion === 'compras_documento_v2'
-      && entrada.datos.lineas.some((linea) => conceptoRequiereResolucionEconomicaV2(
-        linea,
-        evaluarInterpretacionDescuentos(entrada.datos).absorbidos,
-      ))
-      ? await cargarTiposIva({ windevApiUrl, fetchImpl })
-      : []
-    // Catálogo tributario actual de la empresa: se carga y valida antes de abrir la transacción (sin
-    // HTTP dentro de ella) y sólo si la confirmación persiste algún TRIBUTO_SES. Un rechazo o un
-    // catálogo no disponible (503) ocurre antes de cualquier escritura.
-    const tributosSes = tributosSesConfirmados(entrada.datos)
-    const catalogoTributario = tributosSes.length === 0 ? null : await cargarCatalogoTributario({ windevApiUrl })
-    if (catalogoTributario !== null) validarTributosSesContraCatalogo(tributosSes, catalogoTributario)
+    const { preparacionPieV2, catalogoTributario } = lecturas
 
     return db.$transaction(async (tx) => {
-      const documento = await tx.compras_documentos.findUnique({
-        where: { id: documentoId },
-        select: {
-          id: true,
-          estado: true,
-          datos_json: true,
-          json_schema_version: true,
-          updated_at: true,
-        },
+      const armado = await planificarRevision({
+        lector: tx,
+        escritor: crearEscritorRevision(tx),
+        documentoId,
+        entrada,
+        lecturas,
+        modoPieV2: confirmaPieV2,
+        usuarioId,
+        ahora,
       })
-      if (!documento) throw new ConfirmacionRevisionDocumentoComprasError('Documento no encontrado', 404)
-      if (documento.estado !== 'PENDIENTE') {
-        throw new ConfirmacionRevisionDocumentoComprasError('El documento ya fue procesado', 409)
-      }
-      if (documento.datos_json == null) {
-        throw new ConfirmacionRevisionDocumentoComprasError('El documento todavía no fue extraído.', 409)
-      }
-      validarJson(
-        documento.datos_json,
-        documento.json_schema_version,
-        'El documento tiene un esquema incompatible',
-        409,
-      )
-      if (documento.updated_at.getTime() !== entrada.fechaVersion.getTime()) {
-        throw new ConfirmacionRevisionDocumentoComprasError(
-          'El documento fue modificado. Volvé a cargar la revisión.',
-          409,
-        )
-      }
-
-      validarJson(
-        entrada.datos,
-        documento.json_schema_version,
-        'Los datos corregidos del documento no son válidos',
-      )
-      validarEstructuraLineas(documento.datos_json, entrada.datos)
-
-      const codigoEsperado = codigoTipoEsperado(entrada.datos.tipoDocumento)
-      if (!codigoEsperado || entrada.tipoConfirmado.codigoSes !== codigoEsperado) {
-        errorPayload('El tipo confirmado no es coherente con el documento')
-      }
-      const tipo = await tx.compras_comprobantes_tipo.findUnique({
-        where: { id: entrada.tipoConfirmado.tipoId },
-        select: { id: true, descrip_abrev: true },
-      })
-      if (!tipo || tipo.descrip_abrev !== entrada.tipoConfirmado.codigoSes) {
-        throw new ConfirmacionRevisionDocumentoComprasError('Tipo de comprobante no encontrado', 409)
-      }
-
-      const proveedorId = entrada.proveedorConfirmado.proveedorId
-      const proveedor = await tx.compras_proveedores.findFirst({
-        where: { id: proveedorId, activo: true },
-        select: { id: true, cuit: true },
-      })
-      if (!proveedor) {
-        throw new ConfirmacionRevisionDocumentoComprasError('Proveedor no encontrado o inactivo', 409)
-      }
-
-      if (entrada.resolucionCantidadDocumento?.version !== 2
-        && entrada.resolucionCantidadDocumento?.guardarComoDefaultProveedor === true) {
-        await tx.compras_proveedores.update({
-          where: { id: proveedor.id },
-          data: {
-            semantica_cantidad_default:
-              entrada.resolucionCantidadDocumento.semanticaCantidad,
-          },
-        })
-      }
-
-      await revalidarDuplicado({
-        tx,
-        datos: entrada.datos,
-        proveedorId,
-        tipoId: tipo.id,
-      })
-
-      const confirmaciones = new Map(entrada.articulosConfirmados.map((item) => [item.numeroLinea, item]))
-      const confirmacionesConcepto = new Map(entrada.conceptosEconomicosConfirmados.map(
-        (item) => [item.numeroLinea, item],
-      ))
-      const articulosEsperados = entrada.datos.lineas.filter((linea) => linea.tipoLinea === 'ARTICULO')
-      if (confirmaciones.size !== articulosEsperados.length) {
-        errorPayload('Todos los artículos deben estar confirmados')
-      }
-      for (const numeroLinea of confirmaciones.keys()) {
-        const linea = entrada.datos.lineas.find((item) => item.numeroLinea === numeroLinea)
-        if (!linea || linea.tipoLinea !== 'ARTICULO') errorPayload('La línea confirmada no es válida')
-        const confirmacion = confirmaciones.get(numeroLinea)
-        if (
-          confirmacion.actualizacionArticuloProveedor.actualizarCodigoProveedor
-          && !normalizarCodigoProveedor(linea.extraido.codigoProveedor)
-        ) {
-          errorPayload('La línea debe tener un código de proveedor documental para guardarlo')
-        }
-      }
-      for (const numeroLinea of confirmacionesConcepto.keys()) {
-        const linea = entrada.datos.lineas.find((item) => item.numeroLinea === numeroLinea)
-        if (!linea || linea.tipoLinea !== 'CONCEPTO') {
-          errorPayload('La línea económica confirmada no es un concepto válido')
-        }
-      }
-
-      if (maestrosPorId.size !== idsArticulo.length) {
-        throw new ConfirmacionRevisionDocumentoComprasError('Uno o más artículos no existen', 409)
-      }
-      const articulosPorId = maestrosPorId
-
-      const reglasEconomicasPersistidas = documento.json_schema_version === 'compras_documento_v2'
-        ? await leerReglasEconomicasActivas({ db: tx, proveedorId })
-        : {}
-      if (documento.json_schema_version !== 'compras_documento_v2'
-        && Object.keys(entrada.reglasEconomicasTransitorias).length > 0) {
-        errorPayload('Las reglas económicas transitorias sólo se admiten para documentos OCR v2')
-      }
-      const capasEconomicasDocumentales = documento.json_schema_version === 'compras_documento_v2'
-        ? leerCapasEconomicasDocumentales(documento.datos_json, proveedorId)
-        : { reglasDocumento: {}, reglasHistoricas: {} }
-      const reglasEconomicasDocumentales = componerReglasEconomicas(
-        capasEconomicasDocumentales.reglasHistoricas,
-        capasEconomicasDocumentales.reglasDocumento,
-      )
-      const reglasEconomicas = componerReglasEconomicas(
-        reglasEconomicasPersistidas,
-        reglasEconomicasDocumentales,
-        entrada.reglasEconomicasTransitorias,
-      )
-
-      const fecha = ahora()
-      const lineasFinales = []
-      for (const linea of entrada.datos.lineas) {
-        if (linea.tipoLinea === 'CONCEPTO') {
-          // Un concepto (también un artículo reclasificado como concepto) no conserva decisiones
-          // propias de artículo.
-          const lineaConcepto = { ...linea }
-          delete lineaConcepto.actualizacionArticuloProveedor
-          delete lineaConcepto.resolucionEconomica
-          delete lineaConcepto.resolucionCantidad
-          delete lineaConcepto.resolucionPresentacion
-          lineasFinales.push({ ...lineaConcepto, resolucionArticulo: { ...RESOLUCION_NO_APLICA } })
-          continue
-        }
-        const confirmacion = confirmaciones.get(linea.numeroLinea)
-        const articulo = articulosPorId.get(confirmacion.articuloId)
-        const origenMapping = await aprenderMapping({
-          tx,
-          linea,
-          confirmacion,
-          proveedorId,
-          usuarioId,
-          fecha,
-        })
-        const lineaPersistida = documento.datos_json.lineas.find(
-          (actual) => actual.numeroLinea === linea.numeroLinea,
-        )
-        const resolucionCantidadSinCambios = lineaPersistida?.resolucionCantidad != null
-          && lineaPersistida.resolucionCantidad.estado === confirmacion.resolucionCantidad?.estado
-          && lineaPersistida.resolucionCantidad.cantidadSesPropuesta === confirmacion.resolucionCantidad?.cantidadSesPropuesta
-          && lineaPersistida.resolucionCantidad.cantidadSesConfirmada === confirmacion.resolucionCantidad?.cantidadSesConfirmada
-          && lineaPersistida.resolucionCantidad.origen === confirmacion.resolucionCantidad?.origen
-          && lineaPersistida.resolucionCantidad.motivo === confirmacion.resolucionCantidad?.motivo
-        const resolucionPresentacionSinCambios = JSON.stringify(
-          lineaPersistida?.resolucionPresentacion ?? null,
-        ) === JSON.stringify(confirmacion.resolucionPresentacion ?? null)
-        const evidenciaEconomicaSinCambios = JSON.stringify(lineaPersistida?.extraido)
-          === JSON.stringify(linea.extraido)
-        const packCompraPersistido = lineaPersistida?.actualizacionArticuloProveedor
-        const packCompraConfirmado = confirmacion.actualizacionArticuloProveedor
-        const packCompraSinCambios = packCompraPersistido?.usarPackCompra
-          === packCompraConfirmado.usarPackCompra
-          && (packCompraConfirmado.usarPackCompra !== true
-            || packCompraPersistido?.packCompra === packCompraConfirmado.packCompra)
-        const conservarResolucionEconomica = !entrada.contingencia
-          && !Object.hasOwn(confirmacion, 'resolucionEconomica')
-          && Object.keys(entrada.reglasEconomicasTransitorias).length === 0
-          && lineaPersistida?.resolucionEconomica != null
-          && lineaPersistida.resolucionArticulo?.articuloId === confirmacion.articuloId
-          && resolucionCantidadSinCambios
-          && resolucionPresentacionSinCambios
-          && evidenciaEconomicaSinCambios
-          && packCompraSinCambios
-        const lineaFinal = {
-          ...linea,
-          resolucionArticulo: {
-            estado: 'RESUELTO',
-            articuloId: articulo.hfsql_articulos_id,
-            codigoSes: String(articulo.hfsql_articulos_id),
-            descripcionSes: articulo.descripcion,
-            esCombustible: typeof confirmacion.esCombustible === 'boolean'
-              ? confirmacion.esCombustible
-              : obtenerEsCombustibleMaestro(articulo),
-            origenMatch: origenMatchFinal(confirmacion.origenSeleccion, origenMapping),
-          },
-          actualizacionArticuloProveedor: {
-            ...confirmacion.actualizacionArticuloProveedor,
-          },
-          ...(confirmacion.resolucionCantidad == null ? {} : { resolucionCantidad: confirmacion.resolucionCantidad }),
-          ...(confirmacion.resolucionPresentacion == null
-            ? {} : { resolucionPresentacion: confirmacion.resolucionPresentacion }),
-        }
-        if (confirmacion.resolucionCantidad == null) delete lineaFinal.resolucionCantidad
-        if (conservarResolucionEconomica) {
-          lineaFinal.resolucionEconomica = structuredClone(lineaPersistida.resolucionEconomica)
-        } else {
-          delete lineaFinal.resolucionEconomica
-        }
-        lineasFinales.push(lineaFinal)
-      }
-
-      const datosFinales = {
-        ...entrada.datos,
-        tipoDocumento: {
-          ...entrada.datos.tipoDocumento,
-          codigoSesResuelto: tipo.descrip_abrev,
-          estadoResolucion: 'RESUELTO',
-        },
-        proveedorResuelto: { estado: 'RESUELTO', proveedorId },
-        lineas: lineasFinales,
-      }
-      if (entrada.resolucionCantidadDocumento != null) {
-        datosFinales.resolucionCantidadDocumento = entrada.resolucionCantidadDocumento.version === 2
-          ? { ...entrada.resolucionCantidadDocumento }
-          : { semanticaCantidad: entrada.resolucionCantidadDocumento.semanticaCantidad }
-      }
-      delete datosFinales.interpretacionEconomicaConfirmada
-      // Defensa: el documento final persiste exactamente los tributos ya validados.
-      const tributosFinales = tributosSesConfirmados(datosFinales)
-      if (tributosFinales.length > 0) {
-        if (catalogoTributario === null) errorPayload('La confirmación cambió sus tributos del pie durante la validación')
-        validarTributosSesContraCatalogo(tributosFinales, catalogoTributario)
-      }
-      if (entrada.contingencia) {
+      const { documento, proveedor, proveedorId, fecha, datosFinales, articulosPorId } = armado
+      if (armado.contingencia) {
         return confirmarContingencia({
           tx, documento, documentoId, datosFinales, entrada, proveedorId, usuarioId, fecha,
         })
       }
-      // La salida RESUELTO reemplaza una CONTINGENCIA anterior (contrato sólo V2).
-      if (documento.json_schema_version === 'compras_documento_v2') {
-        datosFinales.resultadoRevision = crearResultadoRevision(ESTADOS_RESULTADO_REVISION.RESUELTO)
-      } else {
-        delete datosFinales.resultadoRevision
-      }
-      // Una agrupación de descuentos inválida u obsoleta no se persiste ni se ignora en silencio:
-      // el operador debe reconfirmarla o desasociar el renglón.
-      const descuentosAgrupados = evaluarInterpretacionDescuentos(datosFinales)
-      if (descuentosAgrupados.invalidos.length > 0) {
-        errorPayload('Las asociaciones de descuentos comerciales ya no son válidas')
-      }
-      const reglasDocumentalesV2 = componerReglasEconomicas(
-        capasEconomicasDocumentales.reglasDocumento,
-        entrada.reglasEconomicasTransitorias,
-      )
-      // Una regla que referencia la columna sintética de descuento asociado no puede persistirse sin
-      // una agrupación vigente que la materialice (por ejemplo, una regla documental heredada).
-      const reglasAPersistir = [
-        ...Object.values(reglasDocumentalesV2),
-        ...Object.values(capasEconomicasDocumentales.snapshotHistorico?.reglas ?? {}),
-      ]
-      if (descuentosAgrupados.absorbidos.size === 0
-        && reglasAPersistir.some(reglaReferenciaDescuentoAsociado)) {
-        errorPayload('La regla de Precio de costo referencia un descuento asociado inexistente')
-      }
-      if (Object.keys(reglasDocumentalesV2).length > 0
-        || capasEconomicasDocumentales.snapshotHistorico != null) {
-        datosFinales.interpretacionEconomicaConfirmada = {
-          version: 2,
-          reglas: validarReglasEconomicasTransitorias(reglasDocumentalesV2),
-          ...(capasEconomicasDocumentales.snapshotHistorico == null ? {} : {
-            snapshotHistorico: structuredClone(capasEconomicasDocumentales.snapshotHistorico),
-          }),
-        }
-      }
-      let propuestasEconomicas = []
-      if (documento.json_schema_version === 'compras_documento_v2') {
-        propuestasEconomicas = prepararResolucionesEconomicasConMaestros({
+      const { reglasEconomicas, propuestasEconomicas } = armado
+      if (confirmaPieV2) {
+        // Pie v2: P2 → P1 sobre los datos con su economía final confirmada, con las decisiones del
+        // operador y la configuración leída antes de la transacción. Huella de la versión leída.
+        // Pie aprendido: el MISMO perfil que vio el operador (la referencia la valida
+        // confirmarInterpretacionPieV2) y las decisiones aprendidas ya confirmadas en el documento.
+        const perfilPieV2 = entrada.pieV2.perfil == null
+          ? null
+          : await leerPerfilPieV2Compatible({ db: tx, datos: datosFinales, proveedorId })
+        const confirmacionPieV2 = confirmarInterpretacionPieV2({
           datos: datosFinales,
-          reglasEconomicas,
-          maestrosPorId: articulosPorId,
-          tiposIva,
+          perfilPieV2,
+          persistidas: decisionesPerfilPersistidasPieV2(armado.proteccionPieV2.bloque),
+          maestros: armado.maestrosPieV2,
+          configuracionTributos: preparacionPieV2.configuracionTributos,
+          catalogoTributario: preparacionPieV2.catalogoTributario,
+          solicitud: entrada.pieV2,
+          contexto: { documentoId, versionDatos: armado.contextoVersionDatos },
+          bloque: armado.proteccionPieV2.bloque,
+          fecha: fecha.toISOString(),
+          usuarioId,
+          construirEntrada: construirEntradaPieV2Impl,
         })
-        const propuestasPorLinea = new Map(propuestasEconomicas.map((item) => [item.numeroLinea, item]))
-        for (const linea of datosFinales.lineas) {
-          if (linea.tipoLinea !== 'ARTICULO') continue
-          const confirmacion = confirmaciones.get(linea.numeroLinea)
-          const propuesta = propuestasPorLinea.get(linea.numeroLinea)
-          if (Object.hasOwn(confirmacion, 'resolucionEconomica')) {
-            const resolucionEconomica = confirmarPropuestaEconomica({
-              propuesta,
-              confirmacion: confirmacion.resolucionEconomica,
-            })
-            if (resolucionEconomica == null) {
-              errorPayload('La confirmación económica no coincide con la propuesta vigente')
-            }
-            linea.resolucionEconomica = resolucionEconomica
-            continue
-          }
-          if (linea.resolucionEconomica != null) continue
-          const resolucionEconomica = materializarPropuestaEconomicaInequivoca(propuesta)
-          if (resolucionEconomica != null) linea.resolucionEconomica = resolucionEconomica
+        // Defensa: los tributos materializados existen en el catálogo y el cálculo sabe registrarlos.
+        try {
+          validarTributosSesContraCatalogo(
+            tributosSesConfirmados({ resolucionesPieFactura: confirmacionPieV2.resolucionesPieFactura }),
+            catalogoTributario,
+          )
+        } catch {
+          throw new PieV2Error('PIE_V2_NO_CONFIRMABLE')
         }
-        for (const linea of datosFinales.lineas) {
-          if (!conceptoRequiereResolucionEconomicaV2(linea, descuentosAgrupados.absorbidos)) continue
-          const confirmacion = confirmacionesConcepto.get(linea.numeroLinea)
-          if (confirmacion == null) {
-            errorPayload(`El concepto “${linea.extraido?.descripcion || `línea ${linea.numeroLinea}`}” requiere confirmación económica`)
-          }
-          const resolucionEconomica = confirmarPropuestaEconomica({
-            propuesta: propuestasPorLinea.get(linea.numeroLinea),
-            confirmacion: confirmacion.resolucionEconomica,
-          })
-          if (resolucionEconomica == null) {
-            errorPayload('La confirmación económica del concepto no coincide con la propuesta vigente')
-          }
-          linea.resolucionEconomica = resolucionEconomica
-        }
+        await revalidarConfiguracionPieV2({ tx, configuraciones: confirmacionPieV2.configuracionesUsadas })
+        datosFinales.resolucionesPieFactura = confirmacionPieV2.resolucionesPieFactura
+        datosFinales.interpretacionPieV2 = confirmacionPieV2.interpretacionPieV2
       }
       validarJson(
         datosFinales,
@@ -1002,7 +1228,9 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
         if (columnas === ESTADOS_DECISION_CONFIRMADA.NO_VIGENTE) {
           errorPayload('La interpretación confirmada de las columnas del detalle no coincide con la revisión')
         }
-        const pieObservado = evaluarPieObservadoConfirmado(datosFinales).estado
+        // En v2 la aceptación del operador sobre el pie es el resultado v2 verificado (no se exige la
+        // interpretación observada v1, que el resultado final no conserva).
+        const pieObservado = confirmaPieV2 ? null : evaluarPieObservadoConfirmado(datosFinales).estado
         if (pieObservado === ESTADOS_DECISION_CONFIRMADA.AUSENTE) {
           errorPayload('Falta la interpretación confirmada de los conceptos impresos del pie')
         }
@@ -1015,7 +1243,7 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
         : null
 
       const actualizado = await tx.compras_documentos.updateMany({
-        where: { id: documentoId, estado: 'PENDIENTE', updated_at: documento.updated_at },
+        where: { id: documentoId, estado: 'PENDIENTE', updated_at: documento.updated_at, json_updated_at: documento.json_updated_at },
         data: {
           datos_json: datosFinales,
           proveedor_id: proveedorId,
@@ -1028,6 +1256,7 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
         throw new ConfirmacionRevisionDocumentoComprasError(
           'El documento fue modificado. Volvé a cargar la revisión.',
           409,
+          CODIGOS_RECHAZO_REVISION.DOCUMENTO_MODIFICADO,
         )
       }
 
@@ -1043,6 +1272,9 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
         documentoId,
         usuarioId,
         fecha,
+        // v2: las resoluciones del pie son la compatibilidad v1 de un resultado v2; no generan mapping
+        // tributario por proveedor ni asociaciones etiqueta → tributo en el perfil.
+        ...(confirmaPieV2 ? { omitirAprendizajeTributarioPieV1: true } : {}),
       })
 
       return {

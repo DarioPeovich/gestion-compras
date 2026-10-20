@@ -299,6 +299,9 @@ test('el panel se ubica en el paso Precio de costo, antes del asistente, sin ló
 test('la página ofrece el análisis sólo con la capacidad del backend y conserva la interpretación confirmada', async () => {
   const pagina = await leer('../src/components/documentos/RevisionDocumentoComprasPage.jsx')
   assert.match(pagina, /setIaDescuentosHabilitada\(resultado\.capacidades\?\.interpretacionContextualIA === true\)/)
-  assert.match(pagina, /\(iaDescuentosHabilitada && !iaIntegralHabilitada && hayDescuentosParaAnalizar\(estado\)\)\s*\|\| estado\.datosDraft\.interpretacionDescuentosConfirmada != null/)
-  assert.match(pagina, /iaHabilitada=\{iaDescuentosHabilitada && !iaIntegralHabilitada\}/)
+  // La acción independiente de descuentos no se ofrece (la reemplaza la etapa ECONOMIA): el panel
+  // sólo conserva la interpretación ya confirmada, sin habilitar un análisis nuevo.
+  assert.doesNotMatch(pagina, /hayDescuentosParaAnalizar/)
+  assert.match(pagina, /interpretacionDescuentosConfirmada != null && \(\s*<SESSugerenciaDescuentosIA/)
+  assert.match(pagina, /iaHabilitada=\{false\}/)
 })

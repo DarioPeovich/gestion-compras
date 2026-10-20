@@ -318,7 +318,9 @@ test('la asociación de descuentos sólo se escribe desde la sugerencia aceptada
     if (/interpretacionDescuentosConfirmada:\s*structuredClone/.test(fuente)) escrituras.push(nombre(archivo))
     if (/crearGrupoDescuentos\(/.test(fuente) && !/export const crearGrupoDescuentos/.test(fuente)) creaciones.push(nombre(archivo))
   }
+  // Desde la IA por etapas, la etapa económica es otra aceptación explícita de una propuesta.
   assert.deepEqual(escrituras, [
+    'frontend/src/components/documentos/iaEtapasEstado.js',
     'frontend/src/components/documentos/revisionDocumentoComprasState.js',
     'frontend/src/components/documentos/sugerenciaIntegralEstado.js',
   ])

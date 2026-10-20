@@ -291,6 +291,20 @@ const conciliarLinea = ({ linea, maestro, semanticaCantidad }) => {
 }
 
 const conciliarConcepto = (linea) => {
+  // Con una resolución económica confirmada (neto e IVA verificados por SES, incluida una alícuota
+  // decidida por el operador), ésa es la economía del concepto.
+  const resolucion = linea.resolucionEconomica
+  const netoResuelto = decimalOpcional(resolucion?.ajustePrecisionNeto?.netoDocumental)
+  const ivaResuelto = decimalOpcional(resolucion?.iva?.importeDocumental)
+  if (resolucion?.iva?.estado === 'CONFIRMADA' && netoResuelto !== null && ivaResuelto !== null) {
+    return {
+      neto: netoResuelto,
+      iva: ivaResuelto,
+      tributos: decimalDesde(0),
+      tributosDocumentales: null,
+      totalImpreso: decimalOpcional(linea.extraido?.importeTotalLinea),
+    }
+  }
   const cantidad = decimalOpcional(linea.extraido?.cantidad)
   const precio = decimalOpcional(linea.extraido?.precioUnitarioFinal)
   const netoDocumental = decimalOpcional(linea.extraido?.netoLinea)
@@ -436,19 +450,31 @@ export const leerReglasEconomicasActivas = async ({ db, proveedorId }) => {
     .map((registro) => [registro.destino, registro.definicion_json]))
 }
 
+// Alícuotas de IVA de conceptos DECIDIDAS por el operador y ya persistidas (resolución económica del
+// concepto con IVA de origen OPERADOR): se reutilizan para que una reapertura recalcule lo mismo.
+export const ivaConceptosDecididosPersistidos = (datos) => new Map((Array.isArray(datos?.lineas) ? datos.lineas : [])
+  .filter((linea) => linea?.tipoLinea === 'CONCEPTO' && linea.resolucionEconomica?.iva?.origen === 'OPERADOR'
+    && typeof linea.resolucionEconomica.iva.alicuotaConfirmada === 'string')
+  .map((linea) => [linea.numeroLinea, linea.resolucionEconomica.iva.alicuotaConfirmada]))
+
+// Un concepto con una alícuota de IVA decidida se evalúa siempre (aunque tenga contrato documental
+// legacy): la decisión necesita una resolución económica verificada por SES.
 export const prepararResolucionesEconomicasConMaestros = ({
   datos,
   reglasEconomicas,
   maestrosPorId,
   tiposIva = [],
+  ivaConceptosDecididos = new Map(),
 }) => {
   // La vista derivada existe sólo en memoria: el evaluador trabaja con reglas y columnas.
   const { datos: vista, evaluacion: { absorbidos } } = aplicarVistaDerivadaDescuentos(datos)
+  const decididos = new Map([...ivaConceptosDecididosPersistidos(datos), ...ivaConceptosDecididos])
   return vista.lineas
     .filter((linea) => (
       (articuloIdResuelto(linea) != null
       && linea.resolucionCantidad?.estado === 'CONFIRMADA')
       || conceptoRequiereResolucionEconomicaV2(linea, absorbidos)
+      || (linea.tipoLinea === 'CONCEPTO' && decididos.has(linea.numeroLinea) && !absorbidos.has(linea.numeroLinea))
     ))
     .map((linea) => {
       if (linea.tipoLinea === 'CONCEPTO') {
@@ -458,6 +484,7 @@ export const prepararResolucionesEconomicasConMaestros = ({
             linea,
             estructuraColumnasEconomicas: vista.estructuraColumnasEconomicas,
             tiposIva,
+            alicuotaIvaDecidida: decididos.get(linea.numeroLinea) ?? null,
           }),
         }
       }
@@ -480,6 +507,7 @@ export const prepararRevisionEconomica = async ({
   proveedorId,
   reglasEconomicasTransitorias = {},
   tiposIva = [],
+  ivaConceptosDecididos = new Map(),
 }) => {
   if (datos?.schemaVersion !== 'compras_documento_v2') {
     return {
@@ -522,6 +550,7 @@ export const prepararRevisionEconomica = async ({
     reglasEconomicas: reglasEfectivas,
     maestrosPorId,
     tiposIva,
+    ivaConceptosDecididos,
   })
   const conciliacionEconomica = conciliarEconomiaDocumentoCompras({ datos, maestrosPorId })
   return {
@@ -619,6 +648,10 @@ export const conceptoTieneContratoLegacySuficiente = (linea) => {
   if (linea?.tipoLinea !== 'CONCEPTO') return false
   const cantidad = decimalOpcional(linea.extraido?.cantidad)
   if (cantidad === null || !cantidad.greaterThan(0)) return false
+  const ivaImporte = decimalOpcional(linea.extraido?.ivaImporte)
+  const ivaAlicuota = decimalOpcional(linea.extraido?.ivaAlicuota)
+  if (ivaImporte !== null && ivaImporte.greaterThan(0)
+    && (ivaAlicuota === null || ivaAlicuota.lessThan(0))) return false
   const precio = decimalOpcional(linea.extraido?.precioUnitarioFinal)
   if (precio !== null && precio.greaterThanOrEqualTo(0)) return true
   const neto = decimalOpcional(linea.extraido?.netoLinea)

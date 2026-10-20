@@ -96,6 +96,23 @@ test('CONCEPTO V2 sin contrato legacy exige resolución económica confirmada an
   }), true)
 })
 
+test('CONCEPTO con importe IVA pero sin alícuota no usa el atajo legacy', () => {
+  const datos = datosConDiferencia()
+  datos.lineas.push({
+    numeroLinea: 7,
+    tipoLinea: 'CONCEPTO',
+    extraido: {
+      descripcion: 'SERVICIOS LOGISTICOS', cantidad: '1',
+      precioUnitarioFinal: '2081.64', netoLinea: '2081.64',
+      ivaImporte: '437.14', ivaAlicuota: null,
+    },
+    resolucionArticulo: { estado: 'NO_APLICA', articuloId: null },
+  })
+  assert.equal(documentoComprasListoParaRegistrar({
+    jsonSchemaVersion: 'compras_documento_v2', datos,
+  }), false)
+})
+
 test('Total Final Documental sin resolver o no inequívoco ⇒ no está listo', () => {
   const sinResolver = { ...datosConDiferencia(), resolucionesPieFactura: [] }
   assert.equal(documentoComprasListoParaRegistrar({

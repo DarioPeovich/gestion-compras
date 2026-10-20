@@ -1,3 +1,6 @@
+import { PieV2Error } from '../domain/interpretacionPie/erroresPieV2.js'
+import { exigirSinPieV2Vigente, restaurarPieV2Persistido } from '../domain/interpretacionPie/persistenciaPieV2.js'
+import { huellasEvidenciaRenglones } from '../utils/clasificacionRenglonesConfirmada.js'
 import {
   CorreccionPieNoProyectableError,
   reconciliarProyeccionesPie,
@@ -199,8 +202,20 @@ const aplicarCorrecionesPie = (datos, correcciones) => {
 
 const UUID_VALIDO = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
-export const crearVerificacionDocumentalService = () => ({
-  confirmarVerificacion: async ({ db, id, confirmada, correcciones = null }) => {
+// La Verificación Documental modifica la EVIDENCIA. Con una interpretación del pie v2 vigente (o un
+// bloque inválido) no escribe nada, ni siquiera el flag confirmada: el operador debe descartarla antes
+// (POST /:id/pie-v2/descartar). Sólo la historia puede seguir y se conserva exactamente. La barrera y la
+// escritura operan sobre el mismo estado leído en la transacción, con control optimista.
+//
+// Control optimista sin cambiar updated_at: Review conserva la versión (updated_at) de la revisión que
+// cargó para confirmar, y esta ruta nunca la cambió; cambiarla rompería toda confirmación posterior a una
+// verificación. La escritura exige el mismo updated_at Y el mismo json_updated_at leídos (todo escritor de
+// datos_json cambia al menos uno de los dos) y actualiza json_updated_at / json_updated_by_usuario_id.
+// Por eso TODO escritor transaccional de datos_json condiciona su escritura por ambos valores leídos.
+// P7: cuando el frontend vuelva a leer la versión después de verificar, esta ruta podrá cambiar también
+// updated_at y el token de versión volverá a ser uno solo.
+export const crearVerificacionDocumentalService = ({ ahora = () => new Date() } = {}) => ({
+  confirmarVerificacion: async ({ db, id, confirmada, correcciones = null, usuarioId = null }) => {
     if (typeof confirmada !== 'boolean') {
       throw new VerificacionDocumentalError('El campo confirmada debe ser un booleano.')
     }
@@ -209,36 +224,48 @@ export const crearVerificacionDocumentalService = () => ({
       throw new VerificacionDocumentalError('ID de documento inválido.', 400)
     }
     const documentoId = id.toLowerCase()
+    const fecha = ahora()
 
-    const documento = await db.compras_documentos.findFirst({
-      where: { id: documentoId, estado: 'PENDIENTE' },
-      select: { id: true, datos_json: true, json_schema_version: true },
+    return db.$transaction(async (tx) => {
+      const documento = await tx.compras_documentos.findFirst({
+        where: { id: documentoId, estado: 'PENDIENTE' },
+        select: { id: true, datos_json: true, json_schema_version: true, updated_at: true, json_updated_at: true },
+      })
+
+      if (!documento) {
+        throw new VerificacionDocumentalError('Documento no encontrado o no está pendiente.', 404)
+      }
+
+      if (documento.datos_json == null) {
+        throw new VerificacionDocumentalError('El documento no tiene datos extraídos.', 422)
+      }
+
+      // Antes de cualquier cambio: un vigente v2 nunca sobrevive a una modificación de su evidencia.
+      const bloquePieV2 = exigirSinPieV2Vigente(documento.datos_json)
+
+      let datosActualizados = documento.datos_json
+      datosActualizados = aplicarCorreccionesEncabezado(datosActualizados, correcciones)
+      datosActualizados = aplicarCorreccionesProveedor(datosActualizados, correcciones)
+      datosActualizados = aplicarCorreccionesLineas(datosActualizados, correcciones)
+      datosActualizados = aplicarCorrecionesPie(datosActualizados, correcciones)
+      if (confirmada) {
+        datosActualizados = reconciliarProyeccionesPie(datosActualizados)
+      }
+      datosActualizados = restaurarPieV2Persistido({ ...datosActualizados, verificacionDocumental: { confirmada } }, bloquePieV2)
+
+      const actualizado = await tx.compras_documentos.updateMany({
+        where: {
+          id: documentoId,
+          estado: 'PENDIENTE',
+          updated_at: documento.updated_at,
+          json_updated_at: documento.json_updated_at,
+        },
+        data: { datos_json: datosActualizados, json_updated_at: fecha, json_updated_by_usuario_id: usuarioId },
+      })
+      if (actualizado.count !== 1) throw new PieV2Error('PIE_V2_CONCURRENCIA')
+
+      return { verificacionDocumental: { confirmada }, huellasEvidencia: huellasEvidenciaRenglones(datosActualizados) }
     })
-
-    if (!documento) {
-      throw new VerificacionDocumentalError('Documento no encontrado o no está pendiente.', 404)
-    }
-
-    if (documento.datos_json == null) {
-      throw new VerificacionDocumentalError('El documento no tiene datos extraídos.', 422)
-    }
-
-    let datosActualizados = documento.datos_json
-    datosActualizados = aplicarCorreccionesEncabezado(datosActualizados, correcciones)
-    datosActualizados = aplicarCorreccionesProveedor(datosActualizados, correcciones)
-    datosActualizados = aplicarCorreccionesLineas(datosActualizados, correcciones)
-    datosActualizados = aplicarCorrecionesPie(datosActualizados, correcciones)
-    if (confirmada) {
-      datosActualizados = reconciliarProyeccionesPie(datosActualizados)
-    }
-    datosActualizados = { ...datosActualizados, verificacionDocumental: { confirmada } }
-
-    await db.compras_documentos.updateMany({
-      where: { id: documentoId, estado: 'PENDIENTE' },
-      data: { datos_json: datosActualizados },
-    })
-
-    return { verificacionDocumental: { confirmada } }
   },
 })
 

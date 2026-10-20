@@ -8,6 +8,27 @@ import confirmacionRevisionDocumentoComprasService from '../services/confirmacio
 import evaluadorCantidadDocumentoComprasService from '../services/evaluadorCantidadDocumentoComprasService.js'
 import verificacionDocumentalService from '../services/verificacionDocumentalService.js'
 import { CatalogoTributarioNoDisponibleError } from '../services/catalogoTributarioEmpresaService.js'
+import pieV2DocumentoService, { SolicitudPieV2Error } from '../services/pieV2DocumentoService.js'
+import preparacionInterpretacionPieV2Service from '../services/preparacionRevisionPieV2Service.js'
+import { PieV2Error } from '../domain/interpretacionPie/erroresPieV2.js'
+import {
+  CODIGOS_CONFIGURACION_PORTABLE,
+  ConfiguracionTributariaPortableError,
+} from '../services/tributosIdentidadEmpresaService.js'
+
+// Errores cerrados del pie v2: código público y mensaje fijo del contrato.
+const responderErrorPieV2 = (res, error) => res.status(error.status).json({ ok: false, error: error.message, code: error.code })
+
+// Configuración tributaria portable de la empresa (lectura previa a la confirmación v2): status y código
+// del error, con un mensaje fijo del contrato que nunca incluye filas, IDs ni datos fiscales.
+const MENSAJES_CONFIGURACION_TRIBUTARIA = Object.freeze({
+  [CODIGOS_CONFIGURACION_PORTABLE.INVALIDA]: 'La configuración tributaria de la empresa no es válida. Corregila antes de confirmar el pie.',
+})
+const responderErrorConfiguracionTributaria = (res, error) => res.status(error.status).json({
+  ok: false,
+  error: MENSAJES_CONFIGURACION_TRIBUTARIA[error.code] ?? 'La configuración tributaria de la empresa no es válida.',
+  code: error.code,
+})
 
 const nombreInlineSeguro = (nombreOriginal, documentoId) => {
   const nombre = typeof nombreOriginal === 'string'
@@ -23,6 +44,8 @@ export const crearDocumentosComprasController = ({
   evaluadorCantidadService = evaluadorCantidadDocumentoComprasService,
   verificacionService = verificacionDocumentalService,
   asegurarActualizacionArticulos = asegurarArticulosActualizados,
+  pieV2Service = pieV2DocumentoService,
+  preparacionPieV2Service = preparacionInterpretacionPieV2Service,
 } = {}) => ({
   crear: async (req, res, next) => {
     try {
@@ -151,6 +174,10 @@ export const crearDocumentosComprasController = ({
       })
       res.json({ ok: true, ...resultado })
     } catch (error) {
+      if (error instanceof PieV2Error) {
+        responderErrorPieV2(res, error)
+        return
+      }
       next(error)
     }
   },
@@ -250,6 +277,23 @@ export const crearDocumentosComprasController = ({
     }
   },
 
+  // IA por etapas de Review: una inferencia acotada a la etapa, verificada por SES (sólo lectura).
+  interpretarEtapa: async (req, res, next) => {
+    try {
+      const resultado = await revisionService.interpretarEtapa({
+        db: req.prismaEmpresa,
+        id: req.params.id,
+        empresaId: req.contextoEmpresa.empresaId,
+        usuarioId: req.auth.usuarioId,
+        payload: req.body,
+        windevApiUrl: req.contextoEmpresa.windevApiUrl,
+      })
+      res.json({ ok: true, ...resultado })
+    } catch (error) {
+      next(error)
+    }
+  },
+
   // Reverificación sin IA de un borrador integral corregido por el operador (sólo lectura).
   verificarInterpretacionIntegral: async (req, res, next) => {
     try {
@@ -278,10 +322,72 @@ export const crearDocumentosComprasController = ({
         usuarioId: req.auth.usuarioId,
         payload: req.body,
         windevApiUrl: req.contextoEmpresa.windevApiUrl,
+        // Habilitación del pie v2 por empresa (R2).
+        empresaId: req.contextoEmpresa.empresaId,
       })
       res.json({ ok: true, ...resultado })
     } catch (error) {
       if (error instanceof CatalogoTributarioNoDisponibleError) {
+        res.status(error.status).json({ ok: false, error: error.message })
+        return
+      }
+      if (error instanceof PieV2Error) {
+        responderErrorPieV2(res, error)
+        return
+      }
+      if (error instanceof ConfiguracionTributariaPortableError) {
+        responderErrorConfiguracionTributaria(res, error)
+        return
+      }
+      next(error)
+    }
+  },
+
+  // Descarte explícito y auditable del pie v2 vigente (independiente de la habilitación de escritura).
+  // Preparación determinística y de sólo lectura del pie v2 (P7B-1): huella vigente y P2 → P1, sin IA.
+  prepararInterpretacionPieV2: async (req, res, next) => {
+    try {
+      const resultado = await preparacionPieV2Service.prepararInterpretacionPieV2({
+        db: req.prismaEmpresa,
+        id: req.params.id,
+        payload: req.body,
+        windevApiUrl: req.contextoEmpresa.windevApiUrl,
+        empresaId: req.contextoEmpresa.empresaId,
+        usuarioId: req.auth.usuarioId,
+      })
+      res.json({ ok: true, ...resultado })
+    } catch (error) {
+      if (error instanceof CatalogoTributarioNoDisponibleError) {
+        res.status(error.status).json({ ok: false, error: error.message })
+        return
+      }
+      if (error instanceof PieV2Error) {
+        responderErrorPieV2(res, error)
+        return
+      }
+      if (error instanceof ConfiguracionTributariaPortableError) {
+        responderErrorConfiguracionTributaria(res, error)
+        return
+      }
+      next(error)
+    }
+  },
+
+  descartarInterpretacionPieV2: async (req, res, next) => {
+    try {
+      const resultado = await pieV2Service.descartarInterpretacionPieV2({
+        db: req.prismaEmpresa,
+        id: req.params.id,
+        payload: req.body,
+        usuarioId: req.auth.usuarioId,
+      })
+      res.json({ ok: true, ...resultado })
+    } catch (error) {
+      if (error instanceof PieV2Error) {
+        responderErrorPieV2(res, error)
+        return
+      }
+      if (error instanceof SolicitudPieV2Error) {
         res.status(error.status).json({ ok: false, error: error.message })
         return
       }
@@ -296,9 +402,14 @@ export const crearDocumentosComprasController = ({
         id: req.params.id,
         confirmada: req.body?.confirmada,
         correcciones: req.body?.correcciones ?? null,
+        usuarioId: req.auth?.usuarioId ?? null,
       })
       res.json({ ok: true, ...resultado })
     } catch (error) {
+      if (error instanceof PieV2Error) {
+        responderErrorPieV2(res, error)
+        return
+      }
       next(error)
     }
   },
@@ -323,4 +434,7 @@ export const sugerirInterpretacionEconomica = controller.sugerirInterpretacionEc
 export const sugerirInterpretacionIntegral = controller.sugerirInterpretacionIntegral
 export const verificarInterpretacionIntegral = controller.verificarInterpretacionIntegral
 export const confirmarRevision = controller.confirmarRevision
+export const descartarInterpretacionPieV2 = controller.descartarInterpretacionPieV2
+export const prepararInterpretacionPieV2 = controller.prepararInterpretacionPieV2
+export const interpretarEtapa = controller.interpretarEtapa
 export const verificarDocumentacion = controller.verificarDocumentacion

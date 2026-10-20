@@ -875,6 +875,33 @@ test('despacho versionado conserva v1 y separa contratos', async (t) => {
     })
   })
 
+  await t.test('interpretación económica confirmada admite expresiones con paréntesis', () => {
+    const datos = crearV2()
+    datos.interpretacionEconomicaConfirmada = {
+      reglas: {
+        PRECIO_COSTO: {
+          version: 1,
+          tipo: 'EXPRESION',
+          tokens: [
+            { tipo: 'COLUMNA', encabezado: 'Neto', magnitudValor: 'UNITARIO_DOCUMENTAL' },
+            { tipo: 'OPERADOR', valor: '*' },
+            { tipo: 'PARENTESIS', valor: '(' },
+            { tipo: 'CONSTANTE', valor: '1' },
+            { tipo: 'OPERADOR', valor: '-' },
+            { tipo: 'COLUMNA_ESCALAR', encabezado: 'Dto' },
+            { tipo: 'OPERADOR', valor: '/' },
+            { tipo: 'CONSTANTE', valor: '100' },
+            { tipo: 'PARENTESIS', valor: ')' },
+          ],
+        },
+      },
+    }
+    const original = structuredClone(datos)
+
+    assert.equal(validarDocumentoV2Operacional(datos), datos)
+    assert.deepEqual(datos, original)
+  })
+
   await t.test('interpretación económica confirmada exige fórmula y magnitudes explícitas', () => {
     const casosInvalidos = [
       { reglas: {} },

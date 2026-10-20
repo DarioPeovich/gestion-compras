@@ -9,6 +9,17 @@ import { useState } from "react";
 
 import { useAuth } from "@/context/AuthContext.jsx";
 import useSESToast from "@/components/ui/feedback/useSESToast";
+import { API_URL } from "@/services/apiClient.js";
+
+const etiquetaApiDev = (() => {
+  if (!import.meta.env.DEV) return null;
+  try {
+    const url = new URL(API_URL);
+    return `API :${url.port || (url.protocol === "https:" ? "443" : "80")}`;
+  } catch {
+    return "API inválida";
+  }
+})();
   
   export default function SESTopBar({
     module = "Compras",
@@ -66,6 +77,15 @@ import useSESToast from "@/components/ui/feedback/useSESToast";
           </div>
   
           <div className="hidden items-center gap-6 text-sm text-slate-700 lg:flex">
+
+            {etiquetaApiDev && (
+              <span
+                title={API_URL}
+                className="rounded-full border border-blue-200 bg-blue-50 px-2 py-1 text-xs font-semibold text-blue-700"
+              >
+                {etiquetaApiDev}
+              </span>
+            )}
   
             <div className="flex items-center gap-2 border-r border-slate-200 pr-6">
               <Building2 size={19} className="text-slate-500" />

@@ -131,41 +131,97 @@ const decisionPieCoherente = (decision) => CLASIFICACIONES_PIE_INTEGRAL.includes
     ? SEMANTICAS_PIE.includes(decision.conceptoEstructural)
     : decision.conceptoEstructural === null)
 
-export const respuestaIntegralValida = (respuesta) => clavesExactas(respuesta, [
-  'ambiguedades', 'cantidad', 'columnas', 'controles', 'estado', 'pie', 'reglas', 'renglones', 'requiereOperador',
-])
-  && ESTADOS_RESPUESTA_IA_INTEGRAL.includes(respuesta.estado)
-  && typeof respuesta.requiereOperador === 'boolean'
-  && lista(respuesta.columnas, (columna) => clavesExactas(columna, ['ordenColumna', 'semantica'])
-    && entero(columna.ordenColumna) && SEMANTICAS_COLUMNA_INTEGRAL.includes(columna.semantica))
-  && clavesExactas(respuesta.cantidad, ['ordenColumnaUnidadesPorPresentacion', 'semantica'])
-  && SEMANTICAS_CANTIDAD_INTEGRAL.includes(respuesta.cantidad.semantica)
-  && (respuesta.cantidad.ordenColumnaUnidadesPorPresentacion === null
-    || entero(respuesta.cantidad.ordenColumnaUnidadesPorPresentacion))
-  && lista(respuesta.renglones, (renglon) => clavesExactas(renglon, ['articuloAsociado', 'numeroLinea', 'rol'])
-    && entero(renglon.numeroLinea) && ROLES_RENGLON_INTEGRAL.includes(renglon.rol)
-    && (renglon.articuloAsociado === null || entero(renglon.articuloAsociado)))
-  && clavesExactas(respuesta.reglas, ['icl', 'idc', 'impInterno', 'precioCosto'])
-  && precioValido(respuesta.reglas.precioCosto)
-  && tributoValido(respuesta.reglas.impInterno)
-  && tributoValido(respuesta.reglas.icl)
-  && tributoValido(respuesta.reglas.idc)
-  && clavesExactas(respuesta.pie, ['apariciones', 'conceptos'])
-  && lista(respuesta.pie.conceptos, (concepto) => clavesExactas(concepto, ['claveConcepto', 'clasificacion', 'conceptoEstructural'])
-    && typeof concepto.claveConcepto === 'string' && concepto.claveConcepto !== ''
-    && decisionPieCoherente(concepto))
-  && lista(respuesta.pie.apariciones, (aparicion) => clavesExactas(aparicion, ['claveConcepto', 'clasificacion', 'conceptoEstructural', 'orden'])
-    && entero(aparicion.orden)
-    && (aparicion.claveConcepto === null || (typeof aparicion.claveConcepto === 'string' && aparicion.claveConcepto !== ''))
-    && decisionPieCoherente(aparicion)
-    && (aparicion.clasificacion !== 'PENDIENTE' || aparicion.claveConcepto === null))
-  && lista(respuesta.ambiguedades, (ambiguedad) => clavesExactas(ambiguedad, ['ambito', 'descripcion', 'referencias'])
-    && AMBITOS_AMBIGUEDAD_INTEGRAL.includes(ambiguedad.ambito)
-    && typeof ambiguedad.descripcion === 'string'
-    && lista(ambiguedad.referencias, (referencia) => typeof referencia === 'string'))
-  // Controles auxiliares: la IA puede explicar su propuesta con importes; SES los ignora.
-  && lista(respuesta.controles, (control) => clavesExactas(control, ['descripcion', 'valor'])
-    && typeof control.descripcion === 'string' && textoNulo(control.valor))
+export const VERSION_CONTRATO_RESPUESTA_INTEGRAL = 2
+
+// Diagnóstico estructural seguro: informa rutas y reglas, nunca valores, descripciones ni la
+// respuesta cruda del proveedor. Es además la única fuente de verdad de `respuestaIntegralValida`.
+export const diagnosticarRespuestaIntegral = (respuesta) => {
+  const problemas = []
+  const agregar = (ruta, regla) => problemas.push({ ruta, regla })
+  const estructuraValida = (valor, ruta, permitidas) => {
+    if (!objetoPlano(valor)) {
+      agregar(ruta, 'debe ser un objeto')
+      return false
+    }
+    const presentes = new Set(Object.keys(valor))
+    for (const clave of permitidas) {
+      if (!presentes.has(clave)) agregar(`${ruta}.${clave}`, 'campo obligatorio ausente')
+    }
+    for (const clave of presentes) {
+      if (!permitidas.includes(clave)) agregar(`${ruta}.${clave}`, 'campo no permitido')
+    }
+    return permitidas.every((clave) => presentes.has(clave))
+      && [...presentes].every((clave) => permitidas.includes(clave))
+  }
+  const listaValida = (valor, ruta, validar) => {
+    if (!Array.isArray(valor)) return agregar(ruta, 'debe ser una lista')
+    valor.forEach((item, indice) => validar(item, `${ruta}[${indice}]`))
+  }
+
+  if (!estructuraValida(respuesta, '$', [
+    'ambiguedades', 'cantidad', 'columnas', 'controles', 'estado', 'pie', 'reglas', 'renglones', 'requiereOperador',
+  ])) {
+    return problemas
+  }
+  if (!ESTADOS_RESPUESTA_IA_INTEGRAL.includes(respuesta.estado)) agregar('$.estado', 'estado no permitido')
+  if (typeof respuesta.requiereOperador !== 'boolean') agregar('$.requiereOperador', 'debe ser booleano')
+
+  listaValida(respuesta.columnas, '$.columnas', (columna, ruta) => {
+    if (!estructuraValida(columna, ruta, ['ordenColumna', 'semantica'])) return
+    if (!entero(columna.ordenColumna)) agregar(`${ruta}.ordenColumna`, 'debe ser un entero positivo seguro')
+    if (!SEMANTICAS_COLUMNA_INTEGRAL.includes(columna.semantica)) agregar(`${ruta}.semantica`, 'semántica no permitida')
+  })
+
+  if (estructuraValida(respuesta.cantidad, '$.cantidad', ['ordenColumnaUnidadesPorPresentacion', 'semantica'])) {
+    if (!SEMANTICAS_CANTIDAD_INTEGRAL.includes(respuesta.cantidad.semantica)) agregar('$.cantidad.semantica', 'semántica no permitida')
+    const orden = respuesta.cantidad.ordenColumnaUnidadesPorPresentacion
+    if (orden !== null && !entero(orden)) agregar('$.cantidad.ordenColumnaUnidadesPorPresentacion', 'debe ser nulo o un entero positivo seguro')
+  }
+
+  listaValida(respuesta.renglones, '$.renglones', (renglon, ruta) => {
+    if (!estructuraValida(renglon, ruta, ['articuloAsociado', 'numeroLinea', 'rol'])) return
+    if (!entero(renglon.numeroLinea)) agregar(`${ruta}.numeroLinea`, 'debe ser un entero positivo seguro')
+    if (!ROLES_RENGLON_INTEGRAL.includes(renglon.rol)) agregar(`${ruta}.rol`, 'rol no permitido')
+    if (renglon.articuloAsociado !== null && !entero(renglon.articuloAsociado)) agregar(`${ruta}.articuloAsociado`, 'debe ser nulo o un entero positivo seguro')
+  })
+
+  if (estructuraValida(respuesta.reglas, '$.reglas', ['icl', 'idc', 'impInterno', 'precioCosto'])) {
+    if (!precioValido(respuesta.reglas.precioCosto)) agregar('$.reglas.precioCosto', 'regla de precio inválida')
+    for (const nombre of ['impInterno', 'icl', 'idc']) {
+      if (!tributoValido(respuesta.reglas[nombre])) agregar(`$.reglas.${nombre}`, 'regla de tributo inválida')
+    }
+  }
+
+  if (estructuraValida(respuesta.pie, '$.pie', ['apariciones', 'conceptos'])) {
+    listaValida(respuesta.pie.conceptos, '$.pie.conceptos', (concepto, ruta) => {
+      if (!estructuraValida(concepto, ruta, ['claveConcepto', 'clasificacion', 'conceptoEstructural'])) return
+      if (typeof concepto.claveConcepto !== 'string' || concepto.claveConcepto === '') agregar(`${ruta}.claveConcepto`, 'debe ser texto no vacío')
+      if (!decisionPieCoherente(concepto)) agregar(ruta, 'clasificación y concepto estructural incompatibles')
+    })
+    listaValida(respuesta.pie.apariciones, '$.pie.apariciones', (aparicion, ruta) => {
+      if (!estructuraValida(aparicion, ruta, ['claveConcepto', 'clasificacion', 'conceptoEstructural', 'orden'])) return
+      if (!entero(aparicion.orden)) agregar(`${ruta}.orden`, 'debe ser un entero positivo seguro')
+      if (!(aparicion.claveConcepto === null || (typeof aparicion.claveConcepto === 'string' && aparicion.claveConcepto !== ''))) agregar(`${ruta}.claveConcepto`, 'debe ser nulo o texto no vacío')
+      if (!decisionPieCoherente(aparicion)) agregar(ruta, 'clasificación y concepto estructural incompatibles')
+      if (aparicion.clasificacion === 'PENDIENTE' && aparicion.claveConcepto !== null) agregar(`${ruta}.claveConcepto`, 'debe ser nulo cuando la aparición está pendiente')
+    })
+  }
+
+  listaValida(respuesta.ambiguedades, '$.ambiguedades', (ambiguedad, ruta) => {
+    if (!estructuraValida(ambiguedad, ruta, ['ambito', 'descripcion', 'referencias'])) return
+    if (!AMBITOS_AMBIGUEDAD_INTEGRAL.includes(ambiguedad.ambito)) agregar(`${ruta}.ambito`, 'ámbito no permitido')
+    if (typeof ambiguedad.descripcion !== 'string') agregar(`${ruta}.descripcion`, 'debe ser texto')
+    if (!lista(ambiguedad.referencias, (referencia) => typeof referencia === 'string')) agregar(`${ruta}.referencias`, 'debe ser una lista de textos')
+  })
+  listaValida(respuesta.controles, '$.controles', (control, ruta) => {
+    if (!estructuraValida(control, ruta, ['descripcion', 'valor'])) return
+    if (typeof control.descripcion !== 'string') agregar(`${ruta}.descripcion`, 'debe ser texto')
+    if (!textoNulo(control.valor)) agregar(`${ruta}.valor`, 'debe ser texto o nulo')
+  })
+  return problemas
+}
+
+export const respuestaIntegralValida = (respuesta) => diagnosticarRespuestaIntegral(respuesta).length === 0
 
 // ───────────────────────────── 2-4. verificación y proyección ─────────────────────────────
 
@@ -184,7 +240,8 @@ const indexar = ({ decisiones, clave, existentes, alInexistente, alDuplicado }) 
   return resultado
 }
 
-const proyectarColumnas = ({ datos, respuesta, incoherencia, pendiente }) => {
+// Exportado para la IA por etapas de Review (misma verificación por sección).
+export const proyectarColumnas = ({ datos, respuesta, incoherencia, pendiente }) => {
   const detalle = Array.isArray(datos.estructuraColumnasDetalle) ? datos.estructuraColumnasDetalle : []
   const economicas = Array.isArray(datos.estructuraColumnasEconomicas) ? datos.estructuraColumnasEconomicas : []
   const decisiones = indexar({
@@ -221,6 +278,8 @@ const proyectarColumnas = ({ datos, respuesta, incoherencia, pendiente }) => {
   const ordenTotal = unicaColumna(
     'IMPORTE_TOTAL_LINEA', 'IMPORTE_TOTAL_LINEA_NO_UNICA', 'Hay más de una columna de importe total de línea',
   )
+  const columnasTributo = datos.estructuraColumnasEconomicas
+    .filter((columna) => columna.semantica === 'TRIBUTO_LINEA')
   const valorObservado = (linea, orden) => {
     if (orden === null) return null
     const celda = (linea.extraido.valoresEconomicosObservados ?? []).find((valor) => valor?.ordenColumna === orden)
@@ -229,10 +288,21 @@ const proyectarColumnas = ({ datos, respuesta, incoherencia, pendiente }) => {
   }
   for (const linea of datos.lineas) {
     if (linea.tipoLinea !== 'ARTICULO' && linea.tipoLinea !== 'CONCEPTO') continue
+    const tributosExtraidos = columnasTributo.flatMap((columna) => {
+      const importe = valorObservado(linea, columna.ordenColumna)
+      return importe == null ? [] : [{
+        importe,
+        alicuota: null,
+        baseImponible: null,
+        codigoObservado: columna.encabezadoObservado,
+        descripcionObservada: null,
+      }]
+    })
     linea.extraido = {
       ...linea.extraido,
       netoLinea: valorObservado(linea, ordenNeto),
       importeTotalLinea: valorObservado(linea, ordenTotal),
+      tributosExtraidos,
     }
   }
   return {
@@ -251,7 +321,8 @@ const RESOLUCION_ARTICULO_PENDIENTE = Object.freeze({
   estado: 'PENDIENTE', articuloId: null, codigoSes: null, descripcionSes: null, esCombustible: null, origenMatch: null,
 })
 
-const proyectarRoles = ({ datos, respuesta, incoherencia, advertencia }) => {
+// Exportado para la IA por etapas de Review (misma verificación por sección).
+export const proyectarRoles = ({ datos, respuesta, incoherencia, advertencia }) => {
   const porNumero = new Map(datos.lineas.map((linea) => [linea.numeroLinea, linea]))
   const roles = indexar({
     decisiones: respuesta.renglones,
@@ -291,7 +362,8 @@ const proyectarRoles = ({ datos, respuesta, incoherencia, advertencia }) => {
 
 // Descuentos comerciales: requieren importe negativo y un artículo que la PROPIA propuesta haya
 // clasificado como ARTICULO. La agrupación la valida el módulo determinístico de descuentos.
-const proyectarAgrupaciones = ({ datos, roles, incoherencia, pendiente }) => {
+// Exportado para la IA por etapas de Review (misma verificación por sección).
+export const proyectarAgrupaciones = ({ datos, roles, incoherencia, pendiente }) => {
   const porNumero = new Map(datos.lineas.map((linea) => [linea.numeroLinea, linea]))
   const porArticulo = new Map()
   for (const [numero, decision] of roles) {
@@ -344,7 +416,8 @@ const articulosLocalesProyectados = ({ datos, articulos, advertencia }) => {
   return vigentes
 }
 
-const proyectarCantidad = ({ datos, respuesta, decisionesColumna, articulos, incoherencia, pendiente }) => {
+// Exportado para la IA por etapas de Review (misma verificación por sección).
+export const proyectarCantidad = ({ datos, respuesta, decisionesColumna, articulos, incoherencia, pendiente }) => {
   const { semantica, ordenColumnaUnidadesPorPresentacion: orden } = respuesta.cantidad
   let resolucion = null
   if (semantica === 'NO_DETERMINABLE') {
@@ -421,7 +494,8 @@ const proyectarCantidad = ({ datos, respuesta, decisionesColumna, articulos, inc
   return { resolucion, lineas }
 }
 
-const proyectarReglas = ({
+// Exportado para la IA por etapas de Review (misma verificación por sección).
+export const proyectarReglas = ({
   datos, respuesta, decisionesColumna, articulos, hayDescuentos, incoherencia, pendiente,
 }) => {
   const economicas = datos.estructuraColumnasEconomicas
@@ -503,7 +577,7 @@ const proyectarReglas = ({
 // puede corregir en Review (sin una nueva inferencia): un tributo sin correspondencia local (por
 // tributoLogico) y una decisión de concepto o de aparición contradictoria o pendiente. Sólo anota
 // referencias: no decide nada.
-const proyectarPie = ({ datos, respuesta, tributosLocales, incoherencia, pendiente, corregible = () => {} }) => {
+export const proyectarPie = ({ datos, respuesta, tributosLocales, incoherencia, pendiente, corregible = () => {} }) => {
   const posicionales = conceptosPieDocumento(datos).filter((concepto) => concepto.conceptoEstructural === null)
   const porClave = new Map(posicionales.map((concepto) => [concepto.claveConcepto, concepto]))
   const decisionesConcepto = indexar({

@@ -13,6 +13,7 @@ import {
   cantidadesConvencionalesPuedenAvanzar,
   cantidadesNoConvencionalesPuedenAvanzar,
   columnasDetalleRevision,
+  conceptoTieneContratoLegacySuficiente,
   conceptosEconomicosPuedenAvanzar,
   confirmarConceptoEconomico,
   correspondenciaArticuloResuelta,
@@ -98,7 +99,7 @@ test('3. traduce cada semántica admitida a una etiqueta humana', () => {
     PRECIO_UNITARIO_LISTA: 'Precio unitario',
     DESCUENTO_PORCENTAJE: 'Bonificación / descuento %',
     DESCUENTO_IMPORTE: 'Bonificación / descuento',
-    PRECIO_UNITARIO_FINAL: 'Precio unitario final',
+    PRECIO_UNITARIO_FINAL: 'Precio unitario',
     NETO_LINEA: 'Importe neto',
     IMPORTE_TOTAL_LINEA: 'Importe total',
     IVA_ALICUOTA: 'Alícuota IVA',
@@ -144,15 +145,16 @@ test('6a. navegación integra decisiones, totales y sábana final', () => {
   assert.equal(pasoWizardInicial(), 0)
   assert.equal(pasos[0], 'ENCABEZADO')
 
-  const paso2 = avanzarPasoWizard(0, pasos.length)
-  assert.equal(paso2, 1)
-  assert.equal(pasos[paso2], 'COLUMNAS_DETALLE')
-
-  const paso31 = avanzarPasoWizard(paso2, pasos.length)
-  assert.equal(paso31, 2)
+  // Orden aprobado: el matching de artículos va inmediatamente después del encabezado.
+  const paso31 = avanzarPasoWizard(0, pasos.length)
+  assert.equal(paso31, 1)
   assert.equal(pasos[paso31], 'CORRESPONDENCIA_ARTICULOS')
 
-  const composicion = avanzarPasoWizard(paso31, pasos.length)
+  const paso2 = avanzarPasoWizard(paso31, pasos.length)
+  assert.equal(paso2, 2)
+  assert.equal(pasos[paso2], 'COLUMNAS_DETALLE')
+
+  const composicion = avanzarPasoWizard(paso2, pasos.length)
   assert.equal(composicion, 3)
   assert.equal(pasos[composicion], 'PACK_COMPRA_ARTICULOS')
   const cantidades = avanzarPasoWizard(composicion, pasos.length)
@@ -613,15 +615,15 @@ test('6b. navegación vuelve desde 3.4 a composición y luego a matching', () =>
   assert.equal(composicion, 3)
   assert.equal(pasos[composicion], 'PACK_COMPRA_ARTICULOS')
 
-  const paso31 = retrocederPasoWizard(composicion)
-  assert.equal(paso31, 2)
-  assert.equal(pasos[paso31], 'CORRESPONDENCIA_ARTICULOS')
-
-  const paso2 = retrocederPasoWizard(paso31)
-  assert.equal(paso2, 1)
+  const paso2 = retrocederPasoWizard(composicion)
+  assert.equal(paso2, 2)
   assert.equal(pasos[paso2], 'COLUMNAS_DETALLE')
 
-  const paso1 = retrocederPasoWizard(paso2)
+  const paso31 = retrocederPasoWizard(paso2)
+  assert.equal(paso31, 1)
+  assert.equal(pasos[paso31], 'CORRESPONDENCIA_ARTICULOS')
+
+  const paso1 = retrocederPasoWizard(paso31)
   assert.equal(paso1, 0)
   assert.equal(pasos[paso1], 'ENCABEZADO')
 
@@ -699,9 +701,10 @@ test('6d. Paso 3.1 exige confirmación explícita y una identidad SES válida po
   }), false)
 })
 
-test('6e. Paso 3.1 muestra todos los artículos, resueltos y pendientes, sin dominios posteriores', async () => {
+test('6e. Paso 3.1 muestra todos los renglones, resueltos y pendientes, sin dominios posteriores', async () => {
   const componente = await leerCorrespondenciaArticulos()
-  assert.match(componente, /datos\.lineas\.filter\(\(linea\) => linea\.tipoLinea === 'ARTICULO'\)/)
+  assert.match(componente, /const renglones = datos\.lineas\n/)
+  assert.match(componente, />\s*No es un artículo\s*</)
   assert.match(componente, /correspondenciaArticuloResuelta\(estadoLinea\)/)
   assert.match(componente, /<Check /)
   assert.match(componente, />\s*Cambiar\s*</)
@@ -749,7 +752,8 @@ test('6c. Siguiente explica el primer pendiente real sin agregar gates ni bloque
 
   const pagina = await leerPagina()
   assert.match(pagina, /if \(!pasoWizardPuedeAvanzar\) \{\s*showToast\(\{ type: 'warning', message: mensajePasoPendiente \}\)/)
-  assert.match(pagina, /disabled=\{\s*pasoWizard === pasosWizard\.length - 1\s*\|\| esperandoFichasMaestras\s*\}/)
+  // Sin gates nuevos salvo la espera de la preparación del pie v2 (sólo en su paso y con la capacidad).
+  assert.match(pagina, /disabled=\{\s*pasoWizard === pasosWizard\.length - 1\s*\|\| esperandoFichasMaestras\s*\|\| \(usaPieV2 && pasoWizardActual === 'TOTALES_COMPROBANTE'\s*&& estadoPieV2\.estado === ESTADOS_PIE_V2_REVIEW\.CARGANDO\)\s*\}/)
   assert.match(pagina, /<p role="status"/)
 })
 
@@ -799,6 +803,24 @@ test('Paso económico confirma conceptos por numeroLinea y muestra el pendiente 
   assert.match(componente, />\s*Confirmar concepto\s*</)
 })
 
+test('CONCEPTO con IVA material sin alícuota no puede cerrar por el contrato legacy', () => {
+  const linea = {
+    tipoLinea: 'CONCEPTO',
+    extraido: {
+      cantidad: '1',
+      precioUnitarioFinal: '2081.64',
+      netoLinea: '2081.64',
+      ivaImporte: '437.14',
+      ivaAlicuota: null,
+    },
+  }
+  assert.equal(conceptoTieneContratoLegacySuficiente(linea), false)
+  assert.equal(conceptoTieneContratoLegacySuficiente({
+    ...linea,
+    extraido: { ...linea.extraido, ivaAlicuota: '21' },
+  }), true)
+})
+
 test('7a. wiring: Paso 1 sigue reutilizando el mismo SESIdentificacionDocumento, sin duplicarlo', async () => {
   const pagina = await leerPagina()
   const ocurrencias = pagina.match(/<SESIdentificacionDocumento/g) ?? []
@@ -832,7 +854,7 @@ test('7c. wiring: la navegación no reinicializa el estado principal del Review'
   )
   assert.match(
     pagina,
-    /const avanzarWizard = \(\) => \{\s*if \(esperandoFichasMaestras\) return\s*if \(!pasoWizardPuedeAvanzar\)/,
+    /const avanzarWizard = async \(\) => \{\s*if \(esperandoFichasMaestras\) return\s*if \(!pasoWizardPuedeAvanzar\)/,
   )
   assert.doesNotMatch(pagina, /cambiarSemanticaCantidadDocumento\(estado, 'PACK'\)/)
 })
@@ -877,11 +899,19 @@ test('7d. wiring: cada rama del Wizard muestra sólo lo que le corresponde (sin 
   assert.doesNotMatch(ramaPaso34, /SESInterpretacionEconomica/)
   assert.doesNotMatch(ramaPaso34, /SESLineaArticuloRevision/)
 
-  const ramaPaso35 = ramaEntre("{pasoWizardActual === 'BONIFICACION' && (", "{pasoWizardActual === 'TOTALES_COMPROBANTE' && (")
+  const ramaPaso35 = ramaEntre("{pasoWizardActual === 'BONIFICACION' && (", "{pasoWizardActual === 'TOTALES_COMPROBANTE' && usaPieV2 && (")
   assert.match(ramaPaso35, /<SESBonificacionWizard/)
   assert.doesNotMatch(ramaPaso35, /SESInterpretacionEconomica/)
   assert.doesNotMatch(ramaPaso35, /SESLineaArticuloRevision/)
 
-  const ramaPaso4 = ramaEntre("{pasoWizardActual === 'TOTALES_COMPROBANTE' && (", "{pasoWizardActual === 'RESUMEN_INTERPRETACION' && (")
+  // Paso 4 v1 (sin la capacidad del pie v2): exactamente los controles de siempre.
+  const ramaPaso4 = ramaEntre("{pasoWizardActual === 'TOTALES_COMPROBANTE' && !usaPieV2 && (", "{pasoWizardActual === 'RESUMEN_INTERPRETACION' && (")
   assert.match(ramaPaso4, /Interpretación de los totales del comprobante/)
+  assert.match(ramaPaso4, /panelEtapaIA\('PIE'\)/)
+  assert.match(ramaPaso4, /<SESInterpretacionPieFactura/)
+  assert.match(ramaPaso4, /<SESConceptosPieObservados/)
+  // Paso 4 v2: sólo el panel consolidado (ni IA por etapas ni controles v1 del pie).
+  const ramaPaso4V2 = ramaEntre("{pasoWizardActual === 'TOTALES_COMPROBANTE' && usaPieV2 && (", "{pasoWizardActual === 'TOTALES_COMPROBANTE' && !usaPieV2 && (")
+  assert.match(ramaPaso4V2, /<SESPieV2Revision/)
+  assert.doesNotMatch(ramaPaso4V2, /panelEtapaIA|SESEtapaIA|SESInterpretacionPieFactura|SESConceptosPieObservados/)
 })

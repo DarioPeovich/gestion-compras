@@ -146,12 +146,16 @@ Pendientes de OCR/Review V2, no implementados:
 - protección de la navegación interna (menú lateral, botón Atrás);
 - cambio manual real del tipo documental (Factura/NC/ND/Remito, letras A/B/C);
 - casos ambiguos de sincronización documental del pie y matching más flexible de etiquetas.
-- aprendizaje reutilizable de interpretaciones por familia/formato; las propuestas OCR ya se distinguen de decisiones humanas confirmadas;
+- evolución desde el perfil local compatible ya implementado hacia aprendizaje global compartido entre empresas, con prioridad empresarial y defensas contra contaminación;
 - evaluar una mini guía contextual del Wizard después de reunir más validaciones E2E;
 - revisar la etiqueta y el alcance funcional de **Otra interpretación**.
 
 Pendientes del próximo bloque y posteriores:
 
+- implementar la salida directa `Review V2 → DTO de hidratación actual de NuevoComprobante`, sin pasar por `compatibilidadV1` y sin modificar la lógica de negocio, cálculos, validaciones ni registro de `NuevoComprobante`;
+- retirar V1 del circuito de documentos nuevos una vez verificada la hidratación V2; conservar inicialmente su código fuera del recorrido, sin migrar datos de desarrollo;
+- probar por contrato que la hidratación V2 produce el mismo estado inicial que la precarga vigente, preservando renglones repetidos del mismo artículo y dejando `Actualizar precio costo` a discreción del operador;
+- al cerrar el refactor UI/UX de Review, realizar una sesión práctica para configurar y utilizar subagentes en Codex: modelos, niveles de razonamiento, delegación, límites, seguimiento y criterios para integrar resultados;
 - listado real de comprobantes;
 - autoselección del contenido al enfocar inputs numéricos, especialmente cuando contienen `0`;
 - separar en una evolución futura la capacidad `puedePrecargarNuevoComprobante` de la validación final `listoParaRegistrarComprobante`; hoy `listoParaRegistrar` conserva su nombre histórico aunque gobierna la salida de Review;
@@ -340,6 +344,7 @@ Pendientes evolutivos de esta infraestructura:
 4. Revisión de performance del matching fuzzy cuando crezcan los catálogos.
 5. Auditoría read-only más detallada en HFSQL si una conciliación operativa lo requiere.
 6. Ampliación de la IA contextual más allá de Facturas: la interpretación integral de Facturas, su reverificación determinista, contingencia y aprendizaje local ya están implementados; quedan Notas de Crédito/Débito y la eventual reutilización global de perfiles.
+7. Endurecer la etapa económica frente a propuestas no conciliadas: si existe una columna explícita de precio unitario que produce la conciliación más simple, priorizarla sobre `TOTAL ÷ Cantidad`; una propuesta cuyo propio cálculo termina en `DIFERENCIA_DOCUMENTAL` no debe presentarse como aplicable sin una justificación superior verificada. Caso E2E de referencia: Bastari `F.0004-00698052`, donde la IA propuso `TOTAL ÷ Cantidad` pese a existir `P.UNITARIO`. La corrección debe cubrir prompt y verificación determinística; no forma parte de la persistencia intermedia del Wizard.
 
 Reglas de matching vigentes:
 

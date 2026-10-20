@@ -19,8 +19,10 @@ const crearDb = ({
   escrituras = [],
 } = {}) => {
   const historialEscrituras = escrituras
-  return {
+  const db = {
     historialEscrituras,
+    // La verificación opera en una transacción (barrera del pie v2 y control optimista).
+    $transaction: async (callback) => callback(db),
     compras_documentos: {
       findFirst: async ({ where }) => {
         if (!documento) return null
@@ -36,6 +38,7 @@ const crearDb = ({
       },
     },
   }
+  return db
 }
 
 test('confirma verificación y persiste confirmada:true', async () => {

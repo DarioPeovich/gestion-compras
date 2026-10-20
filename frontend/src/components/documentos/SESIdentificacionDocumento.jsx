@@ -162,7 +162,7 @@ export default function SESIdentificacionDocumento({
           <div className="min-w-0">
             <p className="text-xs font-semibold uppercase text-slate-500">Datos del documento</p>
             <p className="mt-1 text-sm text-slate-600">
-              {valorVisible(encabezado.fechaEmision)} · PV {valorVisible(encabezado.puntoVenta)} · N.º {valorVisible(encabezado.numero)}
+              {valorVisible(encabezado.fechaEmision)} · PV {valorVisible(encabezado.puntoVenta)} · N.º {valorVisible(encabezado.numero)} · Moneda {valorVisible(encabezado.moneda)}
             </p>
           </div>
           <SESButton size="sm" variant="secondary" onClick={onAlternarDatosAbiertos}>

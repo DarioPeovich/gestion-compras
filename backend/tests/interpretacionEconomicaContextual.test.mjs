@@ -1054,8 +1054,8 @@ test('el logger por defecto sólo emite campos permitidos (sin evidencia, prompt
   assert.equal(lineas.length, 1)
   const registro = JSON.parse(lineas[0])
   assert.deepEqual(Object.keys(registro).sort(), [
-    'codigoInterno', 'codigoPublico', 'documentoId', 'duracionMs', 'empresaId', 'evento', 'modelo',
-    'openaiStatus', 'openaiType', 'requestId', 'resultado', 'usage', 'usuarioId',
+    'causaCode', 'causaRaizCode', 'codigoInterno', 'codigoPublico', 'documentoId', 'duracionMs', 'empresaId', 'errorCode',
+    'errorName', 'evento', 'modelo', 'openaiStatus', 'openaiType', 'requestId', 'resultado', 'usage', 'usuarioId',
   ])
   assert.doesNotMatch(lineas[0], /lineasEconomicas|Evidencia|instructions|sk-/)
 })
@@ -1075,7 +1075,10 @@ test('un error del SDK se traduce con diagnóstico acotado y sin mensaje, cuerpo
   let capturado
   try { await servicio.consultarIA({ datos }) } catch (error) { capturado = error }
   assert.equal(capturado.code, 'OPENAI_ERROR')
-  assert.deepEqual(capturado.diagnostico, { openaiStatus: 500, openaiType: 'server_error', requestId: 'req_77' })
+  assert.deepEqual(capturado.diagnostico, {
+    openaiStatus: 500, openaiType: 'server_error', requestId: 'req_77',
+    errorName: 'InternalServerError', errorCode: null, causaCode: null, causaRaizCode: null,
+  })
   assert.doesNotMatch(JSON.stringify({ m: capturado.message, d: capturado.diagnostico }), /sk-/)
   assert.equal(capturado.cause, undefined)
 })

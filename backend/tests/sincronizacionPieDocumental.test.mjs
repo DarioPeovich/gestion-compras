@@ -148,15 +148,20 @@ test('una proyección que no coincide con el valor observado anterior se rechaza
   )
 })
 
-const crearDb = (documento, escrituras) => ({
-  compras_documentos: {
-    findFirst: async ({ where }) => (where.id === documento.id && where.estado === documento.estado ? documento : null),
-    updateMany: async ({ data }) => {
-      escrituras.push(structuredClone(data))
-      return { count: 1 }
+const crearDb = (documento, escrituras) => {
+  const db = {
+    // La verificación opera en una transacción (barrera del pie v2 y control optimista).
+    $transaction: async (callback) => callback(db),
+    compras_documentos: {
+      findFirst: async ({ where }) => (where.id === documento.id && where.estado === documento.estado ? documento : null),
+      updateMany: async ({ data }) => {
+        escrituras.push(structuredClone(data))
+        return { count: 1 }
+      },
     },
-  },
-})
+  }
+  return db
+}
 
 const correccionesPie = (datos, cambios) => ({
   pie: {

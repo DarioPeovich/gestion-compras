@@ -1234,6 +1234,46 @@ test('Nanni: una fila IVA cero sin base no duplica el neto gravado confirmado', 
   )
 })
 
+test('Nanni: una fila IVA cero descarta una base OCR contradictoria', () => {
+  const datos = datosV2IvaSinTasa({
+    lineas: [lineaV2SinTasa(1, 7)],
+    ivaExtraido: [
+      { alicuota: '21.00', baseImponible: null, importe: '46477.94' },
+      { alicuota: '10.50', baseImponible: '221323.54', importe: '0.00' },
+    ],
+    netoGravado: '221323.54',
+    iva: '46477.94',
+    total: '1094194.36',
+  })
+  const resultado = crear({
+    datos,
+    tiposIva: tiposIvaMixtos,
+    articulos: { 7: ficha(7, { es_combustible: false, IvaTiposID: 4, alicuota_iva: 10.5 }) },
+  })
+
+  assert.deepEqual(resultado.formulario.ivaFilas.map((fila) => fila.base_imponible), [221323.54, 0])
+})
+
+test('Nanni: la única fila IVA material sin base usa el neto aunque exista otra fila en cero', () => {
+  const datos = datosV2IvaSinTasa({
+    lineas: [lineaV2SinTasa(1, 7)],
+    ivaExtraido: [
+      { alicuota: '21.00', baseImponible: null, importe: '46477.94' },
+      { alicuota: '10.50', baseImponible: null, importe: '0.00' },
+    ],
+    netoGravado: '221323.54',
+    iva: '46477.94',
+    total: '1094194.36',
+  })
+  const resultado = crear({
+    datos,
+    tiposIva: tiposIvaMixtos,
+    articulos: { 7: ficha(7, { es_combustible: false, IvaTiposID: 4, alicuota_iva: 10.5 }) },
+  })
+
+  assert.deepEqual(resultado.formulario.ivaFilas.map((fila) => fila.base_imponible), [221323.54, 0])
+})
+
 test('varias filas IVA no inventan la base faltante de una fila material', () => {
   const datos = datosV2IvaSinTasa({
     lineas: [lineaV2SinTasa(1, 7)],

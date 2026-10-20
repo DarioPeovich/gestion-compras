@@ -320,9 +320,12 @@ test('la IA contextual sólo se ofrece habilitada y sólo se consulta por acció
   const pagina = await leer('../src/components/documentos/RevisionDocumentoComprasPage.jsx')
   const panel = await leer('../src/components/documentos/SESSugerenciaDescuentosIA.jsx')
   const hook = await leer('../src/components/documentos/useSugerenciaContextual.js')
-  // Sin capacidad habilitada no se ofrece un análisis nuevo (sólo se muestra lo ya confirmado/registrado).
-  assert.match(pagina, /iaDescuentosHabilitada && !iaIntegralHabilitada && hayDescuentosParaAnalizar\(estado\)/)
-  assert.match(pagina, /iaHabilitada=\{iaDescuentosHabilitada && !iaIntegralHabilitada\}/)
+  // La acción independiente «Analizar descuentos con IA» no se ofrece en el recorrido activo: la
+  // economía del detalle se interpreta con la etapa ECONOMIA. El panel sólo muestra una asociación ya
+  // confirmada y nunca habilita un análisis nuevo.
+  assert.doesNotMatch(pagina, /hayDescuentosParaAnalizar/)
+  assert.match(pagina, /interpretacionDescuentosConfirmada != null && \(\s*<SESSugerenciaDescuentosIA/)
+  assert.match(pagina, /iaHabilitada=\{false\}/)
   assert.match(panel, /\{iaHabilitada && !sugerencia && !diagnostico && \(/)
   // El endpoint se llama únicamente desde `solicitar`, invocado por `analizar`; ningún efecto lo dispara.
   assert.equal(hook.match(/sugerirInterpretacionEconomica\(/g)?.length, 1)

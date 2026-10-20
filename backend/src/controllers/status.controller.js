@@ -1,4 +1,5 @@
 import prisma from '../config/prisma.js'
+import { informacionRuntimePublica } from '../config/backendRuntime.js'
 import { consultarStatusWinDev } from '../services/windevClient.js'
 
 const STATUS_WINDEV_NO_VERIFICADO = {
@@ -9,6 +10,7 @@ const STATUS_WINDEV_NO_VERIFICADO = {
 }
 
 export const getStatus = async (req, res) => {
+  const runtime = informacionRuntimePublica()
   try {
     await prisma.$queryRaw`SELECT 1`
 
@@ -19,6 +21,7 @@ export const getStatus = async (req, res) => {
       database: {
         estado: 'ACTIVA',
       },
+      ...(runtime == null ? {} : { runtime }),
     })
   } catch (error) {
     console.error('[status] PostgreSQL no disponible:', error)
@@ -30,6 +33,7 @@ export const getStatus = async (req, res) => {
       database: {
         estado: 'NO_DISPONIBLE',
       },
+      ...(runtime == null ? {} : { runtime }),
     })
   }
 }

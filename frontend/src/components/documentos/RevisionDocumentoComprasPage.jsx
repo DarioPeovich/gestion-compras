@@ -41,6 +41,31 @@ import SESInterpretacionEconomica from './SESInterpretacionEconomica.jsx'
 import SESInterpretacionPieFactura from './SESInterpretacionPieFactura.jsx'
 import SESConceptosPieObservados from './SESConceptosPieObservados.jsx'
 import SESLineaArticuloRevision from './SESLineaArticuloRevision.jsx'
+import { reclasificarRenglon } from './clasificacionRenglonOperador.js'
+import SESEtapaIA from './SESEtapaIA.jsx'
+import SESPieV2Revision from './SESPieV2Revision.jsx'
+import { usePieV2Revision } from './usePieV2Revision.js'
+import {
+  ESTADOS_PIE_V2_REVIEW,
+  construirPayloadConfirmacionPieV2,
+  evaluarConfirmacionPieV2,
+  usaConfirmacionPieV2,
+} from './pieV2ReviewState.js'
+import { TIPOS_PIE_V2_NO_LISTO, motivoPieV2NoListo, resumenPieV2 } from './pieV2RevisionVista.js'
+import {
+  aplicarPropuestaCantidad,
+  aplicarPropuestaEconomia,
+  aplicarPropuestaPie,
+  claveInsumosEtapa,
+  construirPayloadEtapa,
+  decisionesColumnasDesdePropuesta,
+  descartarResultadoEtapa,
+  motivoEtapaNoDisponible,
+  registrarResultadoEtapa,
+  resultadoEtapa,
+  resultadoEtapaAplicable,
+  resultadoEtapaVigente,
+} from './iaEtapasEstado.js'
 import { articulosService } from '../../services/articulosService.js'
 import { obtenerTributos, obtenerTributosRoles } from '../../services/tributosService.js'
 import {
@@ -48,6 +73,8 @@ import {
   confirmarVerificacion,
   evaluarCantidadDocumento,
   evaluarEconomiaRevision,
+  actualizarCatalogoArticulos,
+  interpretarEtapaIA,
   obtenerCandidatos,
   obtenerMapeosExactosProveedor,
   obtenerPdf,
@@ -58,6 +85,7 @@ import {
 import {
   advertenciasProveedorExtraido,
   calcularProgresoRevision,
+  correspondenciaArticuloResuelta,
   cambiarPackCompraRevision,
   confirmarPresentacionDesdeMaestro,
   claveEvaluacionCantidad,
@@ -81,8 +109,10 @@ import {
   construirInterpretacionDetalleEconomia,
   construirConceptosPieFactura,
   construirPayloadConfirmacion,
+  construirRevisionPreparacionPieV2,
   crearEstadoDuplicado,
   crearEstadoRevision,
+  actualizarEvidenciaPersistidaPieV2,
   crearLectorMaestroArticuloProveedor,
   debeConfirmarSalida,
   registrarAdvertenciaSalidaSinConfirmar,
@@ -108,6 +138,15 @@ import {
   reinterpretarColumnaDetalle,
   aplicarDecisionTributariaPaso2,
   reconstruirDecisionesTributariasPaso2,
+  aplicarInterpretacionPerfilRevision,
+  RESOLUCION_CANTIDAD_ORIGENES,
+  ORIGENES_REGLA_ECONOMICA,
+  origenReglaEconomicaRevision,
+  registrarEvaluacionPrecioOperador,
+  registrarDecisionColumnaOperador,
+  decisionesSinPerfilLocal,
+  descripcionReglaPrecio,
+  columnasResueltasDesdePerfil,
   correspondenciasArticulosPuedenAvanzar,
   encabezadoRevisionPuedeAvanzar,
   interpretacionCantidadPuedeAvanzar,
@@ -115,8 +154,8 @@ import {
   totalesComprobantePuedenAvanzar,
   pasosWizardRevision,
   construirInterpretacionDescuentosEconomia,
+  construirIvaConceptosEconomia,
   renglonesAbsorbidosRevision,
-  hayDescuentosParaAnalizar,
   puedeAnalizarDescuentosConIA,
   pasoWizardInicial,
   retrocederPasoWizard,
@@ -227,6 +266,13 @@ export default function RevisionDocumentoComprasPage() {
   // IA y la de descuentos no se ofrece en la misma pantalla.
   const [iaIntegralHabilitada, setIaIntegralHabilitada] = useState(false)
   const [enviandoContingencia, setEnviandoContingencia] = useState(false)
+  const [actualizandoCatalogo, setActualizandoCatalogo] = useState(false)
+  // IA por etapas: etapa en curso (una a la vez), errores y avisos de aplicación por etapa.
+  const [solicitandoEtapaIA, setSolicitandoEtapaIA] = useState(null)
+  const [erroresEtapaIA, setErroresEtapaIA] = useState({})
+  const [avisosEtapaIA, setAvisosEtapaIA] = useState({})
+  const [versionPrecioCosto, setVersionPrecioCosto] = useState(0)
+  const [errorActualizacionCatalogo, setErrorActualizacionCatalogo] = useState('')
   const [selectorProveedorAbierto, setSelectorProveedorAbierto] = useState(false)
   const [avisoProveedor, setAvisoProveedor] = useState('')
   const [detalleLineas, setDetalleLineas] = useState({})
@@ -242,6 +288,10 @@ export default function RevisionDocumentoComprasPage() {
   // Proyección visual del Paso 2 por ordenColumna. La decisión confirmada también se guarda en
   // datosDraft para reconstruirla al navegar o reabrir el Review sin alterar la evidencia OCR.
   const [columnasDetalleOverrides, setColumnasDetalleOverrides] = useState({})
+  // Perfil local aprendido cuya interpretación de columnas se materializó al cargar (trazabilidad).
+  const [perfilColumnasAplicado, setPerfilColumnasAplicado] = useState(null)
+  // Falla explícita de la evaluación automática (SES) de reglas aprendidas: vuelve a ofrecer la IA.
+  const [errorEvaluacionAutomatica, setErrorEvaluacionAutomatica] = useState('')
   const [cancelacionAbierta, setCancelacionAbierta] = useState(false)
   const [pdfAbierto, setPdfAbierto] = useState(false)
   const [blobUrl, setBlobUrl] = useState(null)
@@ -258,6 +308,9 @@ export default function RevisionDocumentoComprasPage() {
   const [datosExtraidosModificados, setDatosExtraidosModificados] = useState(false)
   const [economiaModificada, setEconomiaModificada] = useState(false)
   const [pieFacturaModificado, setPieFacturaModificado] = useState(false)
+  // Pie v2 persistido VIGENTE (estadoPieV2.vigente de GET /revision, o una confirmación v2 exitosa).
+  const [pieV2Vigente, setPieV2Vigente] = useState(false)
+  const [mostrandoVerificacionConfirmada, setMostrandoVerificacionConfirmada] = useState(false)
   const [guardandoVerificacion, setGuardandoVerificacion] = useState(false)
   const [catalogoTributos, setCatalogoTributos] = useState({
     estado: 'IDLE',
@@ -268,6 +321,27 @@ export default function RevisionDocumentoComprasPage() {
     estado: 'IDLE',
     datos: [],
     error: '',
+  })
+  // Capacidades del documento (GET /revision). Pie v2: sólo con confirmacionPieV2 y documento OCR v2;
+  // sin ella, el Review sigue exactamente el flujo v1.
+  const [capacidadesRevision, setCapacidadesRevision] = useState({})
+  const usaPieV2 = estado != null && usaConfirmacionPieV2({ capacidades: capacidadesRevision, datos: estado.datosDraft })
+  const pasoWizardEnCurso = estado == null ? null : pasosWizardRevision(estado)[pasoWizard]
+  // Revisión para preparar y confirmar el pie v2 (la misma en ambos pedidos). Si todavía no puede
+  // armarse, el motivo se muestra en el panel y no se pide nada.
+  const revisionPieV2 = useMemo(() => {
+    if (!usaPieV2 || documento == null) return { revision: null, error: '' }
+    try {
+      return { revision: construirRevisionPreparacionPieV2({ documento, estado, duplicado }), error: '' }
+    } catch (error) {
+      return { revision: null, error: error?.message || 'La revisión todavía no está completa.' }
+    }
+  }, [usaPieV2, documento, estado, duplicado])
+  const { estadoPieV2, coordinador: coordinadorPieV2 } = usePieV2Revision({
+    documentoId,
+    habilitado: usaPieV2,
+    enPaso: pasoWizardEnCurso === 'TOTALES_COMPROBANTE',
+    revision: revisionPieV2.revision,
   })
 
   const cargarRevision = useCallback(async () => {
@@ -280,14 +354,31 @@ export default function RevisionDocumentoComprasPage() {
       mapeosExactosCargadoRef.current = resultado.sugerencias.proveedor?.proveedor?.id ?? null
       setDocumento(resultado.documento)
       setDesvioCorrespondenciaIntegral(false)
-      const estadoRevision = crearEstadoRevision(resultado)
+      // Interpretación aprendida del proveedor (resuelta por el backend): se materializa como decisiones
+      // de columnas con procedencia PERFIL_LOCAL, sin pisar lo ya decidido. El pie sigue su flujo propio.
+      const estadoInicial = crearEstadoRevision(resultado)
+      const conPerfil = aplicarInterpretacionPerfilRevision({
+        estado: estadoInicial,
+        decisiones: reconstruirDecisionesTributariasPaso2({
+          datos: estadoInicial.datosDraft,
+          reglasEconomicas: estadoInicial.reglasEconomicas,
+        }),
+        interpretacionPerfil: resultado.interpretacionPerfil,
+      })
+      const estadoRevision = conPerfil.estado
       setEstado(estadoRevision)
+      setPerfilColumnasAplicado(conPerfil.aplicadas.length > 0 ? { ...conPerfil.perfil, columnas: conPerfil.aplicadas.length } : null)
+      setCapacidadesRevision(resultado.capacidades)
+      // Pie v2: estado nuevo con las decisiones del vigente como del operador (la huella histórica
+      // nunca se reutiliza: siempre se vuelve a preparar).
+      coordinadorPieV2.reiniciar(resultado.estadoPieV2)
+      setPieV2Vigente(resultado.estadoPieV2?.vigente === true)
+      setMostrandoVerificacionConfirmada(false)
       setIaDescuentosHabilitada(resultado.capacidades?.interpretacionContextualIA === true)
-      setIaIntegralHabilitada(resultado.capacidades?.interpretacionIntegralIA === true)
-      setColumnasDetalleOverrides(reconstruirDecisionesTributariasPaso2({
-        datos: estadoRevision.datosDraft,
-        reglasEconomicas: estadoRevision.reglasEconomicas,
-      }))
+      // La acción integral (toda la factura en una llamada) se retiró del recorrido activo: la IA se
+      // ofrece por etapas. Su infraestructura se conserva para reutilizarla.
+      setIaIntegralHabilitada(false)
+      setColumnasDetalleOverrides(conPerfil.decisiones)
       setDuplicado(crearEstadoDuplicado())
       setRevisionDuplicado((revision) => revision + 1)
       setDirty(false)
@@ -309,7 +400,7 @@ export default function RevisionDocumentoComprasPage() {
     } finally {
       setCargando(false)
     }
-  }, [documentoId])
+  }, [documentoId, coordinadorPieV2])
 
   useEffect(() => {
     if (estado?.datosDraft.schemaVersion !== 'compras_documento_v2') return
@@ -796,10 +887,30 @@ export default function RevisionDocumentoComprasPage() {
     lectorMaestroRef.current.limpiar()
     proveedorDefaultsCargadoRef.current = null
     mapeosExactosCargadoRef.current = null
+    // Lo aprendido del proveedor anterior se descarta en el estado (cambiarProveedorRevision) y acá en
+    // sus decisiones de columnas y su trazabilidad visual; las del operador y del documento quedan.
     setEstado((actual) => cambiarProveedorRevision(actual, proveedorParaSelector(proveedor)))
+    setColumnasDetalleOverrides((actual) => decisionesSinPerfilLocal(actual))
+    setPerfilColumnasAplicado(null)
+    setErrorEvaluacionAutomatica('')
     setSelectorProveedorAbierto(false)
     setAvisoProveedor('Al cambiar el proveedor deben revisarse nuevamente las asociaciones de artículos.')
     setDirty(true)
+  }
+
+  // La Verificación Documental reescribe la evidencia en el servidor (correcciones y reconciliación del
+  // pie): la copia persistida que usa el pie v2 queda inválida (falla cerrado) hasta volver a leerla del
+  // servidor. Sólo se reemplaza esa copia; el borrador y las decisiones locales no cambian.
+  const lecturaEvidenciaRef = useRef(0)
+  const refrescarEvidenciaPersistida = async () => {
+    const lectura = ++lecturaEvidenciaRef.current
+    setEstado((actual) => actualizarEvidenciaPersistidaPieV2(actual, null))
+    try {
+      const resultado = await obtenerRevision(documentoId)
+      if (lectura === lecturaEvidenciaRef.current) setEstado((actual) => actualizarEvidenciaPersistidaPieV2(actual, resultado.datos))
+    } catch (error) {
+      showToast({ type: 'error', message: error?.message || 'No se pudo releer el documento. Recargá la revisión.' })
+    }
   }
 
   const actualizarSugerenciaProveedor = async () => {
@@ -863,6 +974,156 @@ export default function RevisionDocumentoComprasPage() {
     setDirty(true)
   }
 
+  // Correspondencia: reclasificación del renglón por el operador en ambos sentidos (artículo ↔
+  // concepto). Cambia la clasificación efectiva; se persiste recién con la confirmación final.
+  const reclasificarRenglonOperador = (numeroLinea, tipoLinea) => {
+    let siguiente
+    try {
+      siguiente = reclasificarRenglon(estado, numeroLinea, tipoLinea)
+    } catch (error) {
+      showToast({ type: 'error', message: error?.message || 'No se pudo reclasificar el renglón.' })
+      return
+    }
+    setEstado(siguiente)
+    setEconomiaModificada(true)
+    setCantidadSesModificada(true)
+    setDirty(true)
+  }
+  // Tras un alta externa en WinDev: sincroniza el catálogo y vuelve a pedir sugerencias de los
+  // renglones sin asociar, conservando todo lo ya decidido en la sesión.
+  const actualizarBusquedaArticulos = async () => {
+    if (actualizandoCatalogo) return
+    setActualizandoCatalogo(true)
+    setErrorActualizacionCatalogo('')
+    try {
+      await actualizarCatalogoArticulos()
+      setEstado((actual) => ({
+        ...actual,
+        lineas: Object.fromEntries(Object.entries(actual.lineas).map(([numero, linea]) => (
+          linea.tipoLinea === 'ARTICULO' && !correspondenciaArticuloResuelta(linea)
+            ? [numero, { ...linea, candidatos: [], solicitado: false, mostrarAlternativas: true, error: '' }]
+            : [numero, linea]
+        ))),
+      }))
+    } catch (error) {
+      setErrorActualizacionCatalogo(error?.message || 'No se pudo actualizar el catálogo de artículos.')
+    } finally {
+      setActualizandoCatalogo(false)
+    }
+  }
+
+  // ── IA por etapas: inferencia sólo con el botón; aplicar nunca reemplaza decisiones tomadas ──
+  const interpretarConIA = async (etapa) => {
+    if (solicitandoEtapaIA != null || estado == null) return
+    const payload = construirPayloadEtapa(estado, etapa, columnasDetalleOverrides)
+    const clave = claveInsumosEtapa(documentoId, payload)
+    setSolicitandoEtapaIA(etapa)
+    setErroresEtapaIA((actual) => ({ ...actual, [etapa]: '' }))
+    setAvisosEtapaIA((actual) => ({ ...actual, [etapa]: '' }))
+    try {
+      const resultado = await interpretarEtapaIA(documentoId, payload)
+      setEstado((actual) => registrarResultadoEtapa(actual, etapa, resultado, clave))
+    } catch (error) {
+      setErroresEtapaIA((actual) => ({ ...actual, [etapa]: error?.message || 'No se pudo interpretar esta etapa con IA.' }))
+    } finally {
+      setSolicitandoEtapaIA(null)
+    }
+  }
+  const descartarEtapaIA = (etapa) => {
+    setEstado((actual) => descartarResultadoEtapa(actual, etapa))
+    setAvisosEtapaIA((actual) => ({ ...actual, [etapa]: '' }))
+  }
+  const aplicarEtapaIA = async (etapa) => {
+    const registrado = resultadoEtapa(estado, etapa)
+    if (!resultadoEtapaAplicable(registrado)
+      || !resultadoEtapaVigente(estado, etapa, documentoId, columnasDetalleOverrides)) return
+    if (etapa === 'COLUMNAS') {
+      const { aplicar, omitidas } = decisionesColumnasDesdePropuesta(registrado.resultado, columnasDetalleOverrides)
+      for (const columna of aplicar) {
+        cambiarSemanticaColumnaDetalle(columna.ordenColumna, columna.semantica)
+        if (columna.tributo != null) cambiarTributoColumnaDetalle(columna.ordenColumna, columna.tributo)
+      }
+      setAvisosEtapaIA((actual) => ({
+        ...actual,
+        COLUMNAS: omitidas.length === 0 ? 'Propuesta cargada. Revisala y seguí con el botón Siguiente.'
+          : `Propuesta cargada, salvo las columnas ${omitidas.join(', ')}: ya las habías decidido de otra forma.`,
+      }))
+      return
+    }
+    if (etapa === 'CANTIDAD') {
+      const { omitida } = aplicarPropuestaCantidad(estado, registrado.resultado)
+      if (!omitida) {
+        setEstado((actual) => aplicarPropuestaCantidad(actual, registrado.resultado).estado)
+        setSemanticaCantidadModificada(true)
+        setCantidadSesModificada(true)
+        setDirty(true)
+      }
+      setAvisosEtapaIA((actual) => ({
+        ...actual,
+        CANTIDAD: omitida ? 'No se aplicó: ya elegiste otra interpretación de la cantidad.'
+          : 'Propuesta cargada. SES recalcula la Cantidad SES; revisala y seguí con el botón Siguiente.',
+      }))
+      return
+    }
+    if (etapa === 'PIE') {
+      const { estado: aplicado, omitidas } = aplicarPropuestaPie(estado, registrado.resultado)
+      setEstado(aplicado)
+      setPieFacturaModificado(true)
+      setDirty(true)
+      setAvisosEtapaIA((actual) => ({
+        ...actual,
+        PIE: omitidas.length === 0
+          ? 'Propuesta cargada. Revisá cada concepto impreso y seguí con el botón Siguiente.'
+          : `Propuesta cargada salvo ${omitidas.join(', ')}: ya lo habías decidido de otra forma.`,
+      }))
+      return
+    }
+    const { estado: aplicado, omitidas } = aplicarPropuestaEconomia(estado, registrado.resultado)
+    setEstado(aplicado)
+    setEconomiaModificada(true)
+    setDirty(true)
+    setVersionPrecioCosto((actual) => actual + 1)
+    setAvisosEtapaIA((actual) => ({
+      ...actual,
+      ECONOMIA: omitidas.length === 0 ? 'Propuesta cargada. SES calcula el costo; revisalo y seguí con el botón Siguiente.'
+        : `Propuesta cargada salvo ${omitidas.join(', ')}: ya lo habías decidido de otra forma.`,
+    }))
+    // SES recalcula con su evaluador sobre el estado exacto de Review.
+    try {
+      const propuestasEconomicas = await evaluarEconomiaRevision(
+        documentoId,
+        aplicado.proveedor.seleccionado.id,
+        aplicado.reglasEconomicasTransitorias,
+        construirPacksCompraOperacionales(aplicado),
+        construirContextoOperacionalEconomia(aplicado),
+        construirInterpretacionDetalleEconomia(aplicado),
+        construirInterpretacionDescuentosEconomia(aplicado),
+        construirIvaConceptosEconomia(aplicado),
+      )
+      setEstado((actual) => aplicarEvaluacionEconomicaRevision(actual, {
+        reglasEconomicasTransitorias: aplicado.reglasEconomicasTransitorias,
+        propuestasEconomicas,
+      }))
+    } catch (error) {
+      setErroresEtapaIA((actual) => ({ ...actual, ECONOMIA: error?.message || 'No se pudo calcular el costo con la propuesta.' }))
+    }
+  }
+  const panelEtapaIA = (etapa) => (iaDescuentosHabilitada ? (
+    <SESEtapaIA
+      etapa={etapa}
+      datos={estado.datosDraft}
+      motivoNoDisponible={motivoEtapaNoDisponible(estado, etapa, columnasDetalleOverrides)}
+      registrado={resultadoEtapa(estado, etapa)}
+      vigente={resultadoEtapaVigente(estado, etapa, documentoId, columnasDetalleOverrides)}
+      solicitando={solicitandoEtapaIA === etapa}
+      error={erroresEtapaIA[etapa] ?? ''}
+      avisoAplicacion={avisosEtapaIA[etapa] ?? ''}
+      onInterpretar={() => { void interpretarConIA(etapa) }}
+      onAplicar={() => { void aplicarEtapaIA(etapa) }}
+      onDescartar={() => descartarEtapaIA(etapa)}
+    />
+  ) : null)
+
   const reabrirArticulo = (numeroLinea) => {
     lectorMaestroRef.current.limpiar()
     cambiarEstadoLinea(numeroLinea, reabrirSeleccionArticulo)
@@ -904,6 +1165,13 @@ export default function RevisionDocumentoComprasPage() {
     () => estado ? preguntasPieObservado(estado.datosDraft) : [],
     [estado],
   )
+  const conceptosMaterialesPieResueltos = conceptosPieFactura
+    .filter((concepto) => Number(concepto.importe) !== 0)
+    .every((concepto) => concepto.resolucion?.tipoResolucion === 'ESTRUCTURAL'
+      || concepto.resolucion?.tipoResolucion === 'INFORMACION_ADICIONAL'
+      || (concepto.resolucion?.tipoResolucion === 'TRIBUTO_SES'
+        && Number.isSafeInteger(concepto.resolucion.tributoSesId)
+        && Number.isSafeInteger(concepto.resolucion.tributosRolesID)))
   const decidirConceptoPieImpreso = (orden, vinculo) => {
     setEstado((actual) => decidirConceptoPieObservado(actual, orden, vinculo))
     setPieFacturaModificado(true)
@@ -927,6 +1195,7 @@ export default function RevisionDocumentoComprasPage() {
     revisionPersistida,
     dirty,
     progreso,
+    pieV2: { requerido: usaPieV2, vigente: pieV2Vigente },
   })
   const economiaPendientePersistencia = estado != null && economiaPendienteDePersistir({
     datos: estado.datosDraft,
@@ -948,21 +1217,43 @@ export default function RevisionDocumentoComprasPage() {
     economiaPendienteDePersistir: economiaPendientePersistencia,
     pieFacturaModificado,
   })
+  const confirmacionPieV2 = usaPieV2
+    ? evaluarConfirmacionPieV2(estadoPieV2, { revision: revisionPieV2.revision ?? undefined })
+    : null
   const resumenPuedeConfirmarse = datosMaestrosArticulosListos
     && estado != null
-    && resumenInterpretacionPuedeConfirmarse(estado)
+    && resumenInterpretacionPuedeConfirmarse(estado, usaPieV2
+      ? { totalesResueltos: revisionPieV2.revision != null && confirmacionPieV2.puede }
+      : {})
 
+  // Sin perfil aprendido vigente en el estado (se descartó al cambiar el proveedor) no quedan decisiones
+  // de columnas PERFIL_LOCAL ni la trazabilidad «perfil aprendido» del proveedor anterior.
+  const perfilLocalDescartado = estado != null && estado.perfilLocalAplicado == null
   useEffect(() => {
-    if (!estado || bonificacionRequierePaso(estado) || !datosMaestrosArticulosListos) return
+    if (!perfilLocalDescartado) return
+    setColumnasDetalleOverrides((actual) => decisionesSinPerfilLocal(actual))
+    setPerfilColumnasAplicado(null)
+  }, [perfilLocalDescartado])
+
+  // Evaluación económica automática (SES) de reglas que no decidió el operador en el paso de precio:
+  // decisiones tributarias por columna y el precio de costo aportado por el perfil aprendido. Una vez por
+  // clave determinística de insumos (reglas, artículos, cantidades, presentaciones, columnas y
+  // descuentos); un cambio de cualquiera la vuelve a pedir y una respuesta obsoleta se ignora. El costo
+  // lo calcula SES con la factura actual: el perfil sólo aporta la regla.
+  useEffect(() => {
+    if (!estado || !datosMaestrosArticulosListos) return
     const reglas = estado.reglasEconomicasTransitorias ?? {}
-    if (Object.hasOwn(reglas, 'PRECIO_COSTO')) return
+    const precioDelPerfil = origenReglaEconomicaRevision(estado, 'PRECIO_COSTO') === ORIGENES_REGLA_ECONOMICA.PERFIL_LOCAL
+    if (!precioDelPerfil && (bonificacionRequierePaso(estado) || Object.hasOwn(reglas, 'PRECIO_COSTO'))) return
     const tieneDecisionTributaria = ['IMP_INTERNO', 'ICL', 'IDC']
       .some((destino) => Object.hasOwn(reglas, destino))
-    if (!tieneDecisionTributaria || !estado.proveedor.seleccionado?.id) return
+    if ((!precioDelPerfil && !tieneDecisionTributaria) || !estado.proveedor.seleccionado?.id) return
     const contexto = construirContextoOperacionalEconomia(estado)
     const articulos = estado.datosDraft.lineas.filter((linea) => linea.tipoLinea === 'ARTICULO')
     if (contexto.articulos.length !== articulos.length) return
-    const key = JSON.stringify({ reglas, contexto, interpretacion: construirInterpretacionDetalleEconomia(estado) })
+    const key = JSON.stringify({
+      reglas, contexto, interpretacion: construirInterpretacionDetalleEconomia(estado), descuentos: construirInterpretacionDescuentosEconomia(estado),
+    })
     if (evaluacionEconomicaAutomaticaRef.current === key) return
     evaluacionEconomicaAutomaticaRef.current = key
     let vigente = true
@@ -974,8 +1265,10 @@ export default function RevisionDocumentoComprasPage() {
       contexto,
       construirInterpretacionDetalleEconomia(estado),
       construirInterpretacionDescuentosEconomia(estado),
+      construirIvaConceptosEconomia(estado),
     ).then((propuestasEconomicas) => {
       if (!vigente || evaluacionEconomicaAutomaticaRef.current !== key) return
+      setErrorEvaluacionAutomatica('')
       setEstado((actual) => aplicarEvaluacionEconomicaRevision(actual, {
         reglasEconomicasTransitorias: reglas,
         propuestasEconomicas,
@@ -983,6 +1276,7 @@ export default function RevisionDocumentoComprasPage() {
     }).catch((error) => {
       if (!vigente || evaluacionEconomicaAutomaticaRef.current !== key) return
       evaluacionEconomicaAutomaticaRef.current = ''
+      setErrorEvaluacionAutomatica(error?.message || 'No se pudo evaluar la interpretación económica.')
       showToast({ type: 'error', message: error?.message || 'No se pudo evaluar la interpretación económica.' })
     })
     return () => { vigente = false }
@@ -1023,7 +1317,7 @@ export default function RevisionDocumentoComprasPage() {
         documento,
         estado,
         duplicado,
-        motivos: [motivoContingencia({ iaIntegralHabilitada, interfazIntegral: asistenciaIntegral.interfaz })],
+        motivos: [motivoContingencia({ iaIntegralHabilitada: iaDescuentosHabilitada, interfazIntegral: asistenciaIntegral.interfaz })],
       })
       await confirmarRevision(documentoId, payload)
       setDirty(false)
@@ -1056,7 +1350,14 @@ export default function RevisionDocumentoComprasPage() {
 
     let payload
     try {
-      payload = construirPayloadConfirmacion({ documento, estado, duplicado })
+      if (usaPieV2) {
+        if (revisionPieV2.revision == null) throw new Error(revisionPieV2.error || 'La revisión todavía no está completa.')
+        // Sólo la revisión preparada + pieV2 (nunca el payload v1): exige preparación vigente,
+        // LISTA_PARA_CONFIRMAR, sin pendientes ni ediciones posteriores y la misma revisión.
+        payload = construirPayloadConfirmacionPieV2(estadoPieV2, { revisionActual: revisionPieV2.revision })
+      } else {
+        payload = construirPayloadConfirmacion({ documento, estado, duplicado })
+      }
     } catch (error) {
       liberarConfirmacion(confirmacionEnCursoRef)
       setConfirmacionRevision({
@@ -1074,7 +1375,8 @@ export default function RevisionDocumentoComprasPage() {
       const resultado = await confirmarRevision(documentoId, payload)
       setDocumento((actual) => ({ ...actual, ...resultado.documento }))
       setEstado((actual) => ({
-        ...actual,
+        // Los datos devueltos son los persistidos: también renuevan la copia de evidencia del pie v2.
+        ...actualizarEvidenciaPersistidaPieV2(actual, resultado.datos),
         datosDraft: resultado.datos,
         lineas: Object.fromEntries(Object.entries(actual.lineas).map(([numero, linea]) => {
           const persistida = resultado.datos.lineas.find(
@@ -1095,6 +1397,7 @@ export default function RevisionDocumentoComprasPage() {
       setDatosExtraidosModificados(false)
       setEconomiaModificada(false)
       setPieFacturaModificado(false)
+      if (usaPieV2) setPieV2Vigente(true)
       setConfirmacionRevision({
         estado: CONFIRMACION_REVISION_ESTADOS.PERSISTIDA,
         mensaje: '',
@@ -1108,7 +1411,10 @@ export default function RevisionDocumentoComprasPage() {
       return { listoParaRegistrar: resultado.documento.listoParaRegistrar }
     } catch (error) {
       const clasificado = clasificarErrorConfirmacion(error)
+      // Un rechazo de concurrencia, huella o configuración deja vencida la preparación del pie v2.
+      if (usaPieV2 && error?.status === 409) coordinadorPieV2.invalidar()
       setConfirmacionRevision(clasificado)
+      showToast({ type: 'error', message: clasificado.mensaje })
       if (clasificado.estado === CONFIRMACION_REVISION_ESTADOS.DUPLICADO) {
         setDuplicado(crearEstadoDuplicado(DUPLICADO_ESTADOS.DUPLICADO))
       }
@@ -1205,9 +1511,10 @@ export default function RevisionDocumentoComprasPage() {
       || cantidadesNoConvencionalesPuedenAvanzarValor)
     && (pasoWizardActual !== 'BONIFICACION' || precioCostoPuedeAvanzarValor)
     && (pasoWizardActual !== 'TOTALES_COMPROBANTE'
+      || usaPieV2
       || totalesComprobantePuedenAvanzarValor)
   )
-  const mensajePasoPendiente = pasoWizardPuedeAvanzar ? '' : avanceBloqueadoDesvio
+  const mensajePasoPendiente = pasoWizardPuedeAvanzar || (usaPieV2 && pasoWizardActual === 'TOTALES_COMPROBANTE') ? '' : avanceBloqueadoDesvio
     ? MENSAJE_DESVIO_COLUMNAS_PENDIENTES
     : mensajePendientePasoWizard({
     paso: pasoWizardActual,
@@ -1223,7 +1530,8 @@ export default function RevisionDocumentoComprasPage() {
         ...(semantica === 'TRIBUTO_LINEA' ? { tributo: actual[ordenColumna]?.tributo ?? null } : {}),
       },
     }))
-    setEstado((actual) => {
+    setEstado((anterior) => {
+      const actual = registrarDecisionColumnaOperador(anterior, ordenColumna)
       const semanticaAnterior = actual.datosDraft.estructuraColumnasDetalle
         ?.find((columna) => columna.ordenColumna === ordenColumna)?.semantica ?? null
       const datosDraft = reinterpretarColumnaDetalle(
@@ -1254,21 +1562,46 @@ export default function RevisionDocumentoComprasPage() {
       ...actual,
       [ordenColumna]: { semantica: 'TRIBUTO_LINEA', tributo },
     }))
-    setEstado((actual) => aplicarDecisionTributariaPaso2(actual, {
+    setEstado((actual) => registrarDecisionColumnaOperador(aplicarDecisionTributariaPaso2(actual, {
       ordenColumna,
       destino: tributo.destino,
       magnitud: tributo.magnitud,
-    }))
+    }), ordenColumna, { tributo: true }))
     setEconomiaModificada(true)
     setDirty(true)
   }
-  const avanzarWizard = () => {
+  const avanzarWizard = async () => {
     if (esperandoFichasMaestras) return
     if (!pasoWizardPuedeAvanzar) {
       showToast({ type: 'warning', message: mensajePasoPendiente })
       return
     }
     const pasosSiguientes = pasosWizardRevision(estado)
+    if (usaPieV2 && pasoWizardActual === 'TOTALES_COMPROBANTE') {
+      // Aceptación explícita: lo visible pasa a ser del operador y SES reverifica sin IA. Sólo se
+      // avanza con LISTA_PARA_CONFIRMAR; si no, los pendientes quedan marcados en el panel.
+      if (revisionPieV2.revision == null) {
+        showToast({ type: 'warning', message: revisionPieV2.error || 'La revisión todavía no está completa.' })
+        return
+      }
+      // Si alguna precarga pasa a OPERADOR, es una decisión humana: queda modificado (aunque falte algo).
+      const lista = await coordinadorPieV2.aceptarYReverificar(revisionPieV2.revision, {
+        alAceptarPrecargas: () => {
+          setPieFacturaModificado(true)
+          setDirty(true)
+        },
+      })
+      if (!lista) {
+        // Distingue decisiones pendientes, selección tributaria pendiente e incompatibilidad de la
+        // proyección al formato de registración (que no es una decisión faltante del operador).
+        const motivo = motivoPieV2NoListo(coordinadorPieV2.estado())
+        showToast({
+          type: motivo?.tipo === TIPOS_PIE_V2_NO_LISTO.PROYECCION_V1 ? 'error' : 'warning',
+          message: motivo?.mensaje ?? 'Quedan decisiones pendientes en el pie del comprobante.',
+        })
+        return
+      }
+    }
     setPasoWizard((actual) => avanzarPasoWizard(actual, pasosSiguientes.length))
   }
   const cambiarPasoWizard = (identificador) => {
@@ -1404,10 +1737,12 @@ export default function RevisionDocumentoComprasPage() {
   return (
     <div className="space-y-4">
       {/* Pre-Wizard: Verificación Documental, mostrada mientras no esté confirmada */}
-      {!verificacionDocumentalConfirmada(estado.datosDraft) && (
+      {(!verificacionDocumentalConfirmada(estado.datosDraft) || mostrandoVerificacionConfirmada) && (
         <SESVerificacionDocumental
           datos={estado.datosDraft}
           guardando={guardandoVerificacion}
+          soloLectura={mostrandoVerificacionConfirmada && verificacionDocumentalConfirmada(estado.datosDraft)}
+          onCerrar={() => setMostrandoVerificacionConfirmada(false)}
           onActualizarDatos={(updater) => {
             setEstado((actual) => ({
               ...actual,
@@ -1421,7 +1756,12 @@ export default function RevisionDocumentoComprasPage() {
             try {
               const correccionesActuales = correcciones
                 ?? (confirmada ? extraerCorreccionesVerificacion(estado.datosDraft) : null)
-              await confirmarVerificacion(documentoId, confirmada, correccionesActuales)
+              const verificacion = await confirmarVerificacion(documentoId, confirmada, correccionesActuales)
+              // La evidencia pudo cambiar: el backend emite sus huellas vigentes.
+              if (verificacion?.huellasEvidencia) {
+                setEstado((actual) => ({ ...actual, huellasEvidencia: verificacion.huellasEvidencia }))
+              }
+              void refrescarEvidenciaPersistida()
               if (confirmada) {
                 setPasoWizard(0)
                 if (!estado.proveedor.confirmado) void actualizarSugerenciaProveedor()
@@ -1443,7 +1783,7 @@ export default function RevisionDocumentoComprasPage() {
       )}
 
       {/* Wizard: navegación y pasos, solo cuando la verificación documental está confirmada */}
-      {verificacionDocumentalConfirmada(estado.datosDraft) && (
+      {verificacionDocumentalConfirmada(estado.datosDraft) && !mostrandoVerificacionConfirmada && (
       <>
 
       {/* Navegación del Wizard (Review OCR V2). */}
@@ -1454,6 +1794,10 @@ export default function RevisionDocumentoComprasPage() {
             icon={Pencil}
             disabled={guardandoVerificacion}
             onClick={async () => {
+              if (pieV2Vigente) {
+                setMostrandoVerificacionConfirmada(true)
+                return
+              }
               setEstado((actual) => ({
                 ...actual,
                 datosDraft: {
@@ -1464,6 +1808,7 @@ export default function RevisionDocumentoComprasPage() {
               setGuardandoVerificacion(true)
               try {
                 await confirmarVerificacion(documentoId, false, null)
+                void refrescarEvidenciaPersistida()
               } catch (error) {
                 showToast({ type: 'error', message: error?.message || 'No se pudo reabrir la verificación.' })
                 setEstado((actual) => ({
@@ -1497,8 +1842,10 @@ export default function RevisionDocumentoComprasPage() {
             disabled={
               pasoWizard === pasosWizard.length - 1
               || esperandoFichasMaestras
+              || (usaPieV2 && pasoWizardActual === 'TOTALES_COMPROBANTE'
+                && estadoPieV2.estado === ESTADOS_PIE_V2_REVIEW.CARGANDO)
             }
-            onClick={avanzarWizard}
+            onClick={() => { void avanzarWizard() }}
           >
             Siguiente
           </SESButton>
@@ -1536,6 +1883,14 @@ export default function RevisionDocumentoComprasPage() {
             onCambiarSemantica={cambiarSemanticaColumnaDetalle}
             onCambiarTributo={cambiarTributoColumnaDetalle}
           />
+          {perfilColumnasAplicado != null && (
+            <p className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900" role="status">
+              Interpretación de columnas cargada desde el perfil aprendido del proveedor
+              (revisión {perfilColumnasAplicado.revision}). Revisala y seguí con el botón Siguiente.
+            </p>
+          )}
+          {/* Con las columnas resueltas desde el perfil aprendido no hace falta la IA. */}
+          {!columnasResueltasDesdePerfil(estado.datosDraft, columnasDetalleOverrides) && panelEtapaIA('COLUMNAS')}
           {accionIntegralColumnas === ACCIONES_INTEGRAL_COLUMNAS.ANALIZAR && panelInterpretacionIntegral(true)}
           {accionIntegralColumnas === ACCIONES_INTEGRAL_COLUMNAS.ASOCIAR_ARTICULOS && (
             <SESSection title="Interpretación de la factura con IA">
@@ -1584,6 +1939,11 @@ export default function RevisionDocumentoComprasPage() {
               }),
             )}
             onSeleccionarArticuloManual={seleccionarArticuloManual}
+            actualizandoCatalogo={actualizandoCatalogo}
+            errorActualizacion={errorActualizacionCatalogo}
+            onMarcarConcepto={(numeroLinea) => reclasificarRenglonOperador(numeroLinea, 'CONCEPTO')}
+            onMarcarArticulo={(numeroLinea) => reclasificarRenglonOperador(numeroLinea, 'ARTICULO')}
+            onActualizarBusqueda={actualizarBusquedaArticulos}
           />
           {desvioIntegralVigente && (
             <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
@@ -1660,6 +2020,8 @@ export default function RevisionDocumentoComprasPage() {
               setDirty(true)
             }}
           />
+          {/* Con la cantidad aportada por el perfil aprendido no hace falta la IA. */}
+          {estado.resolucionCantidadDocumento?.origen !== RESOLUCION_CANTIDAD_ORIGENES.PERFIL_LOCAL && panelEtapaIA('CANTIDAD')}
         </>
       )}
 
@@ -1688,9 +2050,21 @@ export default function RevisionDocumentoComprasPage() {
       {pasoWizardActual === 'BONIFICACION' && (
         <>
           {seccionEncabezadoSuperior}
-          {((iaDescuentosHabilitada && !iaIntegralHabilitada && hayDescuentosParaAnalizar(estado))
-            || estado.datosDraft.interpretacionDescuentosConfirmada != null
-            || estado.sugerenciaContextual != null) && (
+          {/* Con el precio de costo aportado por el perfil aprendido no hace falta la IA, salvo que su
+              evaluación por SES falle de manera explícita. */}
+          {(origenReglaEconomicaRevision(estado, 'PRECIO_COSTO') !== ORIGENES_REGLA_ECONOMICA.PERFIL_LOCAL || errorEvaluacionAutomatica !== '')
+            && panelEtapaIA('ECONOMIA')}
+          {origenReglaEconomicaRevision(estado, 'PRECIO_COSTO') === ORIGENES_REGLA_ECONOMICA.PERFIL_LOCAL && (
+            <div className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900" role="status" data-procedencia="PERFIL_LOCAL">
+              <p>Precio de costo cargado desde el perfil aprendido del proveedor.</p>
+              <p className="mt-1 text-xs">Fórmula: <strong>{descripcionReglaPrecio(estado.reglasEconomicas.PRECIO_COSTO)}</strong>. SES calcula los costos con esta factura.</p>
+              {errorEvaluacionAutomatica !== '' && <p className="mt-1 text-xs text-amber-800">{errorEvaluacionAutomatica}</p>}
+            </div>
+          )}
+          {/* La acción independiente «Analizar descuentos con IA» se retiró del recorrido: la etapa
+              económica interpreta el detalle completo (descuentos incluidos). El panel sólo muestra una
+              asociación de descuentos ya cargada, para revisarla o descartarla. */}
+          {estado.datosDraft.interpretacionDescuentosConfirmada != null && (
             <SESSugerenciaDescuentosIA
               datos={estado.datosDraft}
               sugerencia={asistenciaDescuentos.sugerencia}
@@ -1698,7 +2072,7 @@ export default function RevisionDocumentoComprasPage() {
               errorAplicar={asistenciaDescuentos.errorAplicar}
               advertenciasAplicadas={asistenciaDescuentos.advertenciasAplicadas}
               puedeAnalizar={puedeAnalizarDescuentosConIA(estado)}
-              iaHabilitada={iaDescuentosHabilitada && !iaIntegralHabilitada}
+              iaHabilitada={false}
               onAnalizar={asistenciaDescuentos.analizar}
               onAplicar={asistenciaDescuentos.aplicar}
               onDescartar={asistenciaDescuentos.descartar}
@@ -1707,7 +2081,7 @@ export default function RevisionDocumentoComprasPage() {
             />
           )}
           <SESBonificacionWizard
-            key={estado.datosDraft.interpretacionDescuentosConfirmada == null ? 'precio-base' : 'precio-con-descuentos'}
+            key={`${estado.datosDraft.interpretacionDescuentosConfirmada == null ? 'precio-base' : 'precio-con-descuentos'}-${versionPrecioCosto}`}
             datos={aplicarVistaDerivadaDescuentos(estado.datosDraft).datos}
             renglonesAbsorbidos={renglonesAbsorbidosRevision(estado.datosDraft)}
             reglasEconomicas={estado.reglasEconomicas}
@@ -1730,9 +2104,11 @@ export default function RevisionDocumentoComprasPage() {
               construirContextoOperacionalEconomia(estado),
               construirInterpretacionDetalleEconomia(estado),
               construirInterpretacionDescuentosEconomia(estado),
+              construirIvaConceptosEconomia(estado),
             )}
             onEvaluacionCompleta={(evaluacion) => {
-              setEstado((actual) => aplicarEvaluacionEconomicaRevision(actual, evaluacion))
+              // Evaluación pedida por el operador: la regla pasa a ser suya (procedencia OPERADOR).
+              setEstado((actual) => registrarEvaluacionPrecioOperador(actual, evaluacion))
               setEconomiaModificada(true)
               setDirty(true)
             }}
@@ -1771,10 +2147,54 @@ export default function RevisionDocumentoComprasPage() {
         </>
       )}
 
-      {pasoWizardActual === 'TOTALES_COMPROBANTE' && (
+      {pasoWizardActual === 'TOTALES_COMPROBANTE' && usaPieV2 && (
         <>
           {seccionEncabezadoSuperior}
-          <SESInterpretacionPieFactura
+          <SESPieV2Revision
+            estadoPieV2={estadoPieV2}
+            errorRevision={revisionPieV2.error}
+            tributos={catalogoTributos.datos}
+            rolesTributarios={catalogoRolesTributarios.datos}
+            disabled={confirmacionRevision.estado === CONFIRMACION_REVISION_ESTADOS.GUARDANDO}
+            onCambiarDecision={(id, decision) => {
+              coordinadorPieV2.editarDecision(id, decision)
+              setPieFacturaModificado(true)
+              setDirty(true)
+            }}
+            onQuitarDecision={(id) => {
+              coordinadorPieV2.quitarDecision(id)
+              setPieFacturaModificado(true)
+              setDirty(true)
+            }}
+            onElegirTributoLocal={(id, seleccion) => {
+              coordinadorPieV2.elegirSeleccionTributaria(id, seleccion)
+              setPieFacturaModificado(true)
+              setDirty(true)
+            }}
+            onQuitarTributoLocal={(id) => {
+              coordinadorPieV2.quitarSeleccionTributaria(id)
+              setPieFacturaModificado(true)
+              setDirty(true)
+            }}
+            onReintentar={() => {
+              if (revisionPieV2.revision != null) void coordinadorPieV2.reintentar(revisionPieV2.revision)
+            }}
+            // «Interpretar con IA»: única forma de consultar la IA con un perfil aprendido aplicado.
+            onInterpretarConIA={() => {
+              if (revisionPieV2.revision != null) void coordinadorPieV2.interpretarConIA(revisionPieV2.revision)
+            }}
+            onRecargar={() => { void cargarRevision() }}
+            onRevisarDetalle={() => cambiarPasoWizard('COLUMNAS_DETALLE')}
+          />
+          {seccionContingencia}
+        </>
+      )}
+
+      {pasoWizardActual === 'TOTALES_COMPROBANTE' && !usaPieV2 && (
+        <>
+          {seccionEncabezadoSuperior}
+          {panelEtapaIA('PIE')}
+          {!conceptosMaterialesPieResueltos && <SESInterpretacionPieFactura
             conceptos={conceptosPieFactura}
             tributos={catalogoTributos.datos}
             rolesTributarios={catalogoRolesTributarios.datos}
@@ -1794,13 +2214,15 @@ export default function RevisionDocumentoComprasPage() {
               setPieFacturaModificado(true)
               setDirty(true)
             }}
-          />
-          <SESConceptosPieObservados
+          />}
+          {conceptosMaterialesPieResueltos && <SESConceptosPieObservados
             preguntas={preguntasConceptosPieObservados}
             conceptos={conceptosPieFactura}
+            tributos={catalogoTributos.datos}
+            rolesTributarios={catalogoRolesTributarios.datos}
             disabled={confirmacionRevision.estado === CONFIRMACION_REVISION_ESTADOS.GUARDANDO}
             onChange={decidirConceptoPieImpreso}
-          />
+          />}
           {seccionContingencia}
         </>
       )}
@@ -1812,7 +2234,24 @@ export default function RevisionDocumentoComprasPage() {
             estado={estado}
             columnasDetalleOverrides={columnasDetalleOverrides}
             onCambiarPaso={cambiarPasoWizard}
+            pieV2={usaPieV2 ? resumenPieV2(estadoPieV2) : null}
           />
+          {confirmacionRevision.estado !== CONFIRMACION_REVISION_ESTADOS.INACTIVA
+            && confirmacionRevision.estado !== CONFIRMACION_REVISION_ESTADOS.GUARDANDO
+            && confirmacionRevision.estado !== CONFIRMACION_REVISION_ESTADOS.PERSISTIDA
+            && (
+              <div role="alert" className="sticky bottom-20 z-10 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 shadow-lg">
+                <div>
+                  <p className="text-sm font-semibold text-red-800">No se pudo confirmar la interpretación</p>
+                  <p className="text-sm text-red-700">{confirmacionRevision.mensaje}</p>
+                </div>
+                {confirmacionRevision.estado === CONFIRMACION_REVISION_ESTADOS.CONFLICTO_VERSION && (
+                  <SESButton size="sm" variant="secondary" onClick={() => void cargarRevision()}>
+                    Recargar revisión
+                  </SESButton>
+                )}
+              </div>
+            )}
           <div className="sticky bottom-0 flex items-center justify-end rounded-xl border border-slate-200 bg-white p-3 shadow-lg">
             <div className="text-right">
               <SESButton
@@ -1871,6 +2310,7 @@ export default function RevisionDocumentoComprasPage() {
             construirContextoOperacionalEconomia(estado),
             construirInterpretacionDetalleEconomia(estado),
             construirInterpretacionDescuentosEconomia(estado),
+            construirIvaConceptosEconomia(estado),
           )}
           onEvaluacionCompleta={(evaluacion) => {
             setEstado((actual) => aplicarEvaluacionEconomicaRevision(actual, evaluacion))
@@ -2054,6 +2494,8 @@ export default function RevisionDocumentoComprasPage() {
         <SESConceptosPieObservados
           preguntas={preguntasConceptosPieObservados}
           conceptos={conceptosPieFactura}
+          tributos={catalogoTributos.datos}
+          rolesTributarios={catalogoRolesTributarios.datos}
           disabled={confirmacionRevision.estado === CONFIRMACION_REVISION_ESTADOS.GUARDANDO}
           onChange={decidirConceptoPieImpreso}
         />

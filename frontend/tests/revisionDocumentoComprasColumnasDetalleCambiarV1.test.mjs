@@ -115,6 +115,16 @@ test('el selector ofrece Unidades por Presentación con la semántica existente'
   )
 })
 
+test('el selector expone un solo precio unitario y oculta la distinción económica interna', () => {
+  assert.deepEqual(
+    OPCIONES_SEMANTICA_COLUMNA_DETALLE.filter(
+      (opcion) => opcion.semantica === 'PRECIO_UNITARIO_LISTA'
+        || opcion.semantica === 'PRECIO_UNITARIO_FINAL',
+    ),
+    [{ semantica: 'PRECIO_UNITARIO_LISTA', etiqueta: 'Precio unitario' }],
+  )
+})
+
 test('la pantalla presenta una pregunta simple y el resto en forma compacta', async () => {
   const componente = await readFile(new URL(
     '../src/components/documentos/SESColumnasDetalleRevision.jsx', import.meta.url,
@@ -127,5 +137,7 @@ test('la pantalla presenta una pregunta simple y el resto en forma compacta', as
   assert.match(componente, /Propuestas OCR — no confirmadas/)
   assert.match(componente, /Columnas confirmadas/)
   assert.match(componente, /Valores encontrados/)
+  assert.match(componente, /Precio unitario significa importe por cada unidad facturada/)
+  assert.match(componente, /semantica === 'PRECIO_UNITARIO_FINAL' \? 'PRECIO_UNITARIO_LISTA'/)
   assert.doesNotMatch(componente, />Aceptar</)
 })

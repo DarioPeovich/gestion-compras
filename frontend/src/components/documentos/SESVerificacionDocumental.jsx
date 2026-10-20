@@ -54,7 +54,7 @@ const COLUMNAS_FALLBACK = [
 
 const valorTexto = (v) => v == null ? '' : String(v)
 
-const CeldaEditable = ({ valor, tipo = 'text', onGuardar }) => {
+const CeldaEditable = ({ valor, tipo = 'text', onGuardar, soloLectura = false }) => {
   const [editando, setEditando] = useState(false)
   const [valorLocal, setValorLocal] = useState('')
 
@@ -88,6 +88,13 @@ const CeldaEditable = ({ valor, tipo = 'text', onGuardar }) => {
   }
 
   const vacio = valor == null || valor === ''
+  if (soloLectura) {
+    return (
+      <span className="block w-full rounded bg-slate-50 px-1.5 py-0.5 text-sm text-slate-700">
+        {vacio ? <span className="text-slate-400 italic">—</span> : valorTexto(valor)}
+      </span>
+    )
+  }
   return (
     <button
       type="button"
@@ -117,8 +124,10 @@ const Fila = ({ etiqueta, children }) => (
 export default function SESVerificacionDocumental({
   datos,
   guardando = false,
+  soloLectura = false,
   onActualizarDatos,
   onConfirmar,
+  onCerrar,
 }) {
   const encabezado = datos?.encabezado ?? {}
   const proveedor = datos?.proveedorExtraido ?? {}
@@ -187,7 +196,9 @@ export default function SESVerificacionDocumental({
     <SESSection
       variant="executive"
       title="Verificación documental"
-      subtitle="Revisá que los datos extraídos del documento coincidan con los del comprobante físico. Los valores en gris son editables — hacé clic para corregir."
+      subtitle={soloLectura
+        ? 'Lectura OCR confirmada. Esta vista no modifica la evidencia ni la interpretación vigente.'
+        : 'Revisá que los datos extraídos del documento coincidan con los del comprobante físico. Los valores en gris son editables — hacé clic para corregir.'}
     >
       <div className="mx-auto max-w-5xl space-y-4">
 
@@ -197,12 +208,14 @@ export default function SESVerificacionDocumental({
             <Fila etiqueta="Razón social">
               <CeldaEditable
                 valor={proveedor.razonSocial}
+                soloLectura={soloLectura}
                 onGuardar={(v) => actualizarProveedor('razonSocial', v)}
               />
             </Fila>
             <Fila etiqueta="CUIT">
               <CeldaEditable
                 valor={proveedor.cuitObservado ?? proveedor.cuit}
+                soloLectura={soloLectura}
                 onGuardar={(v) => actualizarDocumental((draft) => actualizarCuitDocumental(draft, v))}
               />
             </Fila>
@@ -215,6 +228,7 @@ export default function SESVerificacionDocumental({
             <Fila etiqueta="Fecha emisión">
               <CeldaEditable
                 valor={encabezado.fechaEmision}
+                soloLectura={soloLectura}
                 onGuardar={(v) => actualizarDocumental((draft) => ({
                   ...draft,
                   encabezado: { ...draft.encabezado, fechaEmision: v },
@@ -225,6 +239,7 @@ export default function SESVerificacionDocumental({
               <Fila etiqueta="Fecha vencimiento">
                 <CeldaEditable
                   valor={encabezado.fechaVencimiento}
+                  soloLectura={soloLectura}
                   onGuardar={(v) => actualizarDocumental((draft) => ({
                     ...draft,
                     encabezado: { ...draft.encabezado, fechaVencimiento: v },
@@ -236,6 +251,7 @@ export default function SESVerificacionDocumental({
               <CeldaEditable
                 valor={encabezado.puntoVenta}
                 tipo="number"
+                soloLectura={soloLectura}
                 onGuardar={(v) => actualizarDocumental((draft) => ({
                   ...draft,
                   encabezado: { ...draft.encabezado, puntoVenta: v == null ? null : Number(v) },
@@ -246,6 +262,7 @@ export default function SESVerificacionDocumental({
               <CeldaEditable
                 valor={encabezado.numero}
                 tipo="number"
+                soloLectura={soloLectura}
                 onGuardar={(v) => actualizarDocumental((draft) => ({
                   ...draft,
                   encabezado: { ...draft.encabezado, numero: v == null ? null : Number(v) },
@@ -256,6 +273,7 @@ export default function SESVerificacionDocumental({
               <Fila etiqueta="Período fiscal">
                 <CeldaEditable
                   valor={encabezado.periodoFiscal}
+                  soloLectura={soloLectura}
                   onGuardar={(v) => actualizarDocumental((draft) => ({
                     ...draft,
                     encabezado: { ...draft.encabezado, periodoFiscal: v },
@@ -296,6 +314,7 @@ export default function SESVerificacionDocumental({
                       {col.campo ? (
                         <CeldaEditable
                           valor={linea.extraido?.[col.campo]}
+                          soloLectura={soloLectura}
                           onGuardar={(v) => actualizarLinea(linea.numeroLinea, col.campo, v)}
                         />
                       ) : linea.extraido?.valoresColumnasDetalleObservados?.some(
@@ -305,6 +324,7 @@ export default function SESVerificacionDocumental({
                           valor={linea.extraido.valoresColumnasDetalleObservados.find(
                             (observado) => observado.ordenColumna === col.ordenColumna,
                           )?.valorObservado}
+                          soloLectura={soloLectura}
                           onGuardar={(v) => actualizarDocumental((draft) => actualizarValorEconomicoObservado({
                             datos: draft,
                             numeroLinea: linea.numeroLinea,
@@ -319,6 +339,7 @@ export default function SESVerificacionDocumental({
                           valor={linea.extraido.valoresEconomicosObservados.find(
                             (observado) => observado.ordenColumna === col.ordenColumna,
                           )?.valorObservado}
+                          soloLectura={soloLectura}
                           onGuardar={(v) => actualizarDocumental((draft) => actualizarValorEconomicoObservado({
                             datos: draft,
                             numeroLinea: linea.numeroLinea,
@@ -353,12 +374,14 @@ export default function SESVerificacionDocumental({
                     <div className="max-w-[10rem] flex-1">
                       <CeldaEditable
                         valor={concepto.etiquetaObservada}
+                        soloLectura={soloLectura}
                         onGuardar={(v) => corregirConceptoPie(concepto.orden, 'etiquetaObservada', v)}
                       />
                     </div>
                     <div className="w-32">
                       <CeldaEditable
                         valor={concepto.valorObservado}
+                        soloLectura={soloLectura}
                         onGuardar={(v) => corregirConceptoPie(concepto.orden, 'valorObservado', v)}
                       />
                     </div>
@@ -395,12 +418,16 @@ export default function SESVerificacionDocumental({
             )}
           </div>
           <div className="flex gap-2">
-            <SESButton
-              disabled={guardando || confirmada}
-              onClick={handleConfirmar}
-            >
-              {guardando ? 'Guardando...' : confirmada ? 'Verificación confirmada' : 'Confirmar datos del documento'}
-            </SESButton>
+            {soloLectura ? (
+              <SESButton variant="secondary" onClick={onCerrar}>Volver al recorrido</SESButton>
+            ) : (
+              <SESButton
+                disabled={guardando || confirmada}
+                onClick={handleConfirmar}
+              >
+                {guardando ? 'Guardando...' : confirmada ? 'Verificación confirmada' : 'Confirmar datos del documento'}
+              </SESButton>
+            )}
           </div>
         </div>
 

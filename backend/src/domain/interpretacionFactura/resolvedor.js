@@ -1,5 +1,6 @@
 import {
   ESTADOS_COMPATIBILIDAD,
+  SECCION_NO_APRENDIDA,
   construirContextoBusquedaPortable,
   evaluarAlcanceDocumento,
   evaluarCompatibilidadPerfil,
@@ -43,7 +44,16 @@ const proveedorIdLocal = (datos) => (datos?.proveedorResuelto?.estado === 'RESUE
 //   dependenciasLocales: ver proyeccion.js (maestro por línea y traducción de tributos lógicos).
 // La compatibilidad y la proyección contra el documento se ejecutan siempre localmente.
 //
-// Resultado: { estado, origen, propuesta | null, metadata | null, descartados, motivo }
+// resolver({ datos, pieIndependiente = false, proveedorIdLocal = null }):
+//   pieIndependiente  el pie del documento se resuelve por otro camino (p. ej. el pie v2): basta que
+//                     la ESTRUCTURA del perfil sea compatible; la sección del pie nunca se proyecta.
+//                     Sin él (por defecto), el perfil debe ser compatible completo, como siempre.
+//   proveedorIdLocal  proveedor local ya identificado (por CUIT exacto) cuando el documento todavía
+//                     no lo tiene resuelto; la fuente local igual exige el CUIT del perfil.
+// Un perfil cuya sección de pie no se aprendió (pie null) se aplica por su estructura y deja el pie
+// pendiente en cualquier modo.
+//
+// Resultado: { estado, origen, propuesta | null, metadata | null, descartados, motivo, seccionesNoAplicadas }
 export const crearResolvedorInterpretacionFactura = ({
   fuenteDocumento,
   fuenteLocal = null,
@@ -58,7 +68,7 @@ export const crearResolvedorInterpretacionFactura = ({
   }
 
   return {
-    resolver: async ({ datos }) => {
+    resolver: async ({ datos, pieIndependiente = false, proveedorIdLocal: proveedorIndicado = null }) => {
       const alcance = evaluarAlcanceDocumento(datos)
       if (!alcance.enAlcance) {
         return {
@@ -68,6 +78,7 @@ export const crearResolvedorInterpretacionFactura = ({
           metadata: null,
           descartados: [],
           motivo: alcance.motivo,
+          seccionesNoAplicadas: [],
         }
       }
 
@@ -84,12 +95,16 @@ export const crearResolvedorInterpretacionFactura = ({
           metadata: null,
           descartados: [],
           motivo: null,
+          seccionesNoAplicadas: [],
         }
       }
 
       const portable = construirContextoBusquedaPortable(datos)
       const consultas = [
-        ['LOCAL', fuenteLocal, () => ({ ...structuredClone(portable), local: { proveedorId: proveedorIdLocal(datos) } })],
+        ['LOCAL', fuenteLocal, () => ({
+          ...structuredClone(portable),
+          local: { proveedorId: proveedorIdLocal(datos) ?? (Number.isSafeInteger(proveedorIndicado) ? proveedorIndicado : null) },
+        })],
         // La fuente global sólo recibe el contexto portable (copia propia).
         ['GLOBAL', fuenteGlobal, () => structuredClone(portable)],
       ]
@@ -98,10 +113,15 @@ export const crearResolvedorInterpretacionFactura = ({
         const candidato = fuente === null ? null : await fuente.obtener(contexto())
         if (candidato == null) continue
         const compatibilidad = evaluarCompatibilidadPerfil(candidato.perfil, datos)
-        if (compatibilidad.estado !== ESTADOS_COMPATIBILIDAD.COMPATIBLE) {
-          descartados.push({ origen, estado: compatibilidad.estado, motivos: compatibilidad.motivos })
+        // Con el pie independiente decide sólo la estructura; si no, el perfil completo.
+        const aplicable = pieIndependiente
+          ? compatibilidad.secciones?.estructura
+          : compatibilidad
+        if (aplicable?.estado !== ESTADOS_COMPATIBILIDAD.COMPATIBLE) {
+          descartados.push({ origen, estado: aplicable?.estado ?? compatibilidad.estado, motivos: aplicable?.motivos ?? compatibilidad.motivos })
           continue
         }
+        const proyectaPie = !pieIndependiente && compatibilidad.secciones?.pie.estado !== SECCION_NO_APRENDIDA
         return {
           estado: ESTADOS_RESOLUCION.PERFIL_COMPATIBLE,
           origen,
@@ -111,10 +131,12 @@ export const crearResolvedorInterpretacionFactura = ({
             datos,
             origen,
             dependenciasLocales,
+            proyectarPie: proyectaPie,
           }),
           metadata: candidato.metadata ?? null,
           descartados,
           motivo: null,
+          seccionesNoAplicadas: proyectaPie ? [] : ['PIE'],
         }
       }
 
@@ -125,6 +147,7 @@ export const crearResolvedorInterpretacionFactura = ({
         metadata: null,
         descartados,
         motivo: null,
+        seccionesNoAplicadas: [],
       }
     },
   }

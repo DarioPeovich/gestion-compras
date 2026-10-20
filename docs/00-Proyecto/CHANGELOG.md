@@ -2,6 +2,15 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Review V2 por etapas, aprendizaje compatible y punto de restauración — 20/10/2026
+
+- Se implementó el recorrido de Review V2 por etapas para encabezado, correspondencia de artículos, interpretación de columnas, cantidad/presentación, economía del detalle, pie y resumen. La IA se usa para interpretar representaciones; SES recalcula y verifica, y el operador conserva la decisión final.
+- La correspondencia de artículos y el perfil local compatible del proveedor permiten reutilizar decisiones confirmadas en facturas posteriores. El perfil proyecta columnas, cantidad, precio de costo y pie sobre los valores del nuevo documento; no guarda importes ni IDs empresariales y una edición del operador mantiene precedencia.
+- El pie V2 incorporó preparación, confirmación, persistencia, reapertura, descarte auditable y aprendizaje portable. Con un perfil compatible que resuelve el documento, la IA no se consulta automáticamente; continúa disponible únicamente como acción explícita sobre el residuo.
+- Las pruebas manuales con facturas Trafigura confirmaron matching aprendido, interpretación del detalle, cantidad, cálculo del precio de costo, pie y llegada a `NuevoComprobante`. Los renglones repetidos de un mismo artículo se preservan individualmente, de acuerdo con la regla existente que deja al operador elegir una única línea para actualizar el precio de costo.
+- La factura `A-01111-00203266` dejó expuesta una deuda de la transición: una interpretación V2 completa puede quedar bloqueada al materializar la compatibilidad posicional V1. El diagnóstico pertenece al adaptador V1 y no invalida la interpretación V2.
+- Se decidió cerrar este estado como punto de restauración. El próximo bloque reemplazará la proyección `V2 → V1` por `V2 → DTO de hidratación actual de NuevoComprobante`. `NuevoComprobante` no incorporará conocimiento de V2 ni cambios en sus reglas de negocio; recibirá el mismo contrato de datos que ya sabe hidratar. V1 quedará fuera del circuito de documentos nuevos, aunque su código se conserve temporalmente para referencia de desarrollo.
+
 ## IA integral, contingencia y destinos tributarios multiempresa — 11/10/2026
 
 - Review V2 incorporó una interpretación integral de Facturas: la IA propone roles, columnas, cantidad, reglas, descuentos y pie; SES proyecta, resuelve identidades locales, recalcula y verifica; el operador aplica, corrige o descarta. La reverificación de borradores parciales no llama a la IA y ninguna respuesta cruda se persiste.

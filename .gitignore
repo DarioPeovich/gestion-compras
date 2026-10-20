@@ -11,3 +11,9 @@ frontend/dist/
 # General
 .DS_Store
 *.log
+
+# Artefactos locales de desarrollo e investigación
+.claude/
+.vite/
+tmp/
+backend/scripts/experimentos/
