@@ -342,11 +342,9 @@ PDF_SUBIDO o CAPTURA_MOVIL
 
 ### Punto de restauración de Review V2 — 20/10/2026
 
-Review V2 quedó implementado y probado manualmente con facturas reales de Trafigura a través de encabezado, matching, columnas, cantidad, precio de costo, pie, resumen y precarga de `NuevoComprobante`. El aprendizaje local compatible del proveedor ya reutiliza las decisiones confirmadas de columnas, cantidad, economía y pie; en una factura compatible posterior presenta los cálculos realizados con los valores del nuevo documento y no requiere otra consulta a la IA. El OCR continúa siendo una operación inevitable por documento y la IA queda disponible como acción explícita cuando el perfil no alcanza o el operador desea reinterpretar.
+Review V2 quedó implementado y probado manualmente con facturas reales de Trafigura a través de encabezado, matching, columnas, cantidad, precio de costo, pie, resumen, precarga de `NuevoComprobante` y registración real. El aprendizaje local compatible del proveedor reutiliza las decisiones confirmadas de columnas, cantidad, economía y pie; en una factura compatible posterior presenta los cálculos realizados con los valores del nuevo documento y no requiere otra consulta a la IA. El OCR continúa siendo una operación inevitable por documento y la IA queda disponible como acción explícita cuando el perfil no alcanza o el operador desea reinterpretar.
 
-El punto de corte conserva todavía una proyección de compatibilidad V1 al confirmar el pie. La prueba `A-01111-00203266` reveló que esa proyección puede bloquear una interpretación V2 completa por correspondencias posicionales legacy (`POSICIONAL_LEGACY_SIN_CORRESPONDENCIA_UNIVOCA`), aun cuando las decisiones y conciliaciones V2 son correctas. Este problema pertenece al puente hacia V1, no al dominio V2 ni a la lógica de `NuevoComprobante`.
-
-La decisión arquitectónica para el siguiente bloque es:
+La salida nativa vigente es:
 
 ```text
 Review V2 confirmado
@@ -354,7 +352,9 @@ Review V2 confirmado
 → NuevoComprobante sin cambios en sus reglas de negocio
 ```
 
-No se continuará evolucionando V2 para que materialice una interpretación V1. El código V1 se conserva temporalmente en el repositorio como referencia y rollback de desarrollo, pero se retirará del recorrido de documentos nuevos. No se requiere migrar ni conservar documentos V1 de desarrollo. La proyección V2 debe ser determinística y limitarse a transportar decisiones ya confirmadas: no llama a IA, no reinfiere, no altera cálculos y preserva cada renglón físico, incluidos varios renglones asociados al mismo artículo SES. `NuevoComprobante` mantiene intactas sus validaciones, cálculos, guardado, stock y la elección discrecional de una única línea por artículo para `Actualizar precio costo`.
+Los documentos con `interpretacionPieV2.vigente` ya no materializan ni consumen `resolucionesPieFactura`: el adaptador V2 construye directamente el DTO que `NuevoComprobante` sabe hidratar. La compatibilidad V1 permanece sólo como diagnóstico dentro del resultado y no gobierna el recorrido. El código V1 se conserva temporalmente para documentos históricos y rollback de desarrollo. La proyección V2 es determinística y se limita a transportar decisiones ya confirmadas: no llama a IA, no reinfiere, no altera cálculos y preserva cada renglón físico, incluidos varios renglones asociados al mismo artículo SES. `NuevoComprobante` mantiene intactas sus validaciones, cálculos, guardado, stock y la elección discrecional de una única línea por artículo para `Actualizar precio costo`.
+
+La validación E2E real se cerró con Trafigura Argentina S.A., Factura A `01111-00203266`, documento `22906463-c6b6-43b9-80bc-bf1dc2bd2ef5`: cuatro renglones físicos llegaron a `NuevoComprobante`, incluidos dos de GAS-OIL PUMA con precios diferentes; el operador seleccionó exclusivamente el de menor costo para actualizar el precio. La factura se registró por `$ 88.248.777,70`, con diferencia visual de `$ -0,001`; `Actualizar stock` permaneció desmarcado. La advertencia de unidad documental corresponde a metadata conservada que el formulario actual no representa y no bloqueó el alta.
 
 OpenAI se consume exclusivamente desde backend. La API key se obtiene de `OPENAI_API_KEY`, el modelo de `OPENAI_DOCUMENT_MODEL` y el timeout de `OPENAI_DOCUMENT_TIMEOUT_MS`; no hay secretos hardcodeados, expuestos al frontend ni persistidos en la base empresarial. Cambiar cuenta, proyecto, key o modelo no exige alterar el contrato documental ni los datos. La implementación utiliza Responses API con Structured Outputs y schema versionado.
 

@@ -23,7 +23,7 @@ const SCHEMA_VERSIONS_SOPORTADAS = new Set([
   'compras_documento_v1',
   'compras_documento_v2',
 ])
-const MONEDA_SOPORTADA = 'ARS'
+export const MONEDA_SOPORTADA = 'ARS'
 const TOLERANCIA_ALICUOTA = 0.0001
 // Destinos tributarios de SES cuyos importes viajan en las líneas. Su identidad local (tributo y rol)
 // la decide sólo la configuración de la empresa validada por el backend (destinosTributarios de
@@ -47,6 +47,9 @@ const mismaIdentidadTributaria = (tributo, configuracion) => configuracion != nu
   && tributo.tributoSesId === configuracion.tributoSesId
   && tributo.tributosRolesID === configuracion.tributosRolesID
 
+// ¿El documento tiene un pie V2 confirmado vigente? Decide el adaptador (sin caer nunca a V1).
+export const tienePieV2Vigente = (datos) => datos?.interpretacionPieV2?.vigente != null
+
 export class AdaptadorDocumentoComprobanteError extends Error {
   constructor(codigo, message, detalle = {}) {
     super(message)
@@ -56,11 +59,11 @@ export class AdaptadorDocumentoComprobanteError extends Error {
   }
 }
 
-const error = (codigo, message, detalle) => {
+export const error = (codigo, message, detalle) => {
   throw new AdaptadorDocumentoComprobanteError(codigo, message, detalle)
 }
 
-const numeroDecimal = (valor, campo, { minimo = null } = {}) => {
+export const numeroDecimal = (valor, campo, { minimo = null } = {}) => {
   if (valor == null || valor === '') error('DATO_DOCUMENTAL_INCOMPLETO', `${campo} no está informado`)
   const numero = Number(valor)
   if (!Number.isFinite(numero) || (minimo != null && numero < minimo)) {
@@ -197,7 +200,7 @@ const categoriaPorCodigo = (codigo) => {
   return null
 }
 
-const resolverTipo = (datos, tiposComprobante) => {
+export const resolverTipo = (datos, tiposComprobante) => {
   const codigo = datos.tipoDocumento.codigoSesResuelto
   const coincidencias = tiposComprobante.filter((tipo) => tipo.descrip_abrev === codigo)
   if (coincidencias.length !== 1) {
@@ -368,7 +371,9 @@ const resolverPercepcionesGlobales = (datos) => {
   }
 }
 
-const resolverPieFacturaV2 = ({ datos, items, tributos, tributosRoles, destinosTributarios }) => {
+// Catálogo tributario de la empresa activa indexado por identidad (tributo y rol). Lanza ante
+// identidades repetidas o inválidas. Compartido por la precarga histórica y la de Review V2.
+export const indexarCatalogosTributarios = ({ tributos, tributosRoles }) => {
   const catalogoPorId = new Map()
   for (const tributo of Array.isArray(tributos) ? tributos : []) {
     const id = tributo?.tributosSubTablaID
@@ -386,9 +391,12 @@ const resolverPieFacturaV2 = ({ datos, items, tributos, tributosRoles, destinosT
     }
     rolesPorId.set(id, rol)
   }
+  return { catalogoPorId, rolesPorId }
+}
 
-  // Un destino con importe en las líneas exige su identidad empresarial: sin ella no se puede saber
-  // qué concepto del pie es el mismo tributo, y nunca se inventa un cero ni un ID.
+// Un destino con importe en las líneas exige su identidad empresarial: sin ella no se puede saber
+// qué concepto del pie es el mismo tributo, y nunca se inventa un cero ni un ID.
+export const destinosTributariosEnLineas = ({ items, destinosTributarios }) => {
   const destinosEnLineas = []
   for (const [destino, presente] of DESTINOS_TRIBUTARIOS_LINEA) {
     if (!items.some(presente)) continue
@@ -399,6 +407,62 @@ const resolverPieFacturaV2 = ({ datos, items, tributos, tributosRoles, destinosT
     }
     destinosEnLineas.push(configuracion)
   }
+  return destinosEnLineas
+}
+
+// Importe del pie representable como Decimal(14,6) (lo exige el registro).
+export const exigirImportePieRepresentable = (importe, claveConcepto) => {
+  const partesImporte = /^-?(\d+)(?:\.(\d+))?$/.exec(String(importe ?? '').trim())
+  const enteros = partesImporte?.[1].replace(/^0+/, '').length || 1
+  const decimales = (partesImporte?.[2] ?? '').replace(/0+$/, '').length
+  if (!partesImporte || enteros > 8 || decimales > 6) {
+    error('PIE_FACTURA_NO_REPRESENTABLE', 'Un importe del pie no es representable como Decimal(14,6)', { claveConcepto })
+  }
+}
+
+// Tributo del pie con su identidad local (tributo y rol del catálogo vigente de la empresa).
+export const crearTributoPrecarga = ({
+  claveConcepto, tributoSesId, tributosRolesID, importe, codigoObservado, descripcionObservada, catalogoPorId, rolesPorId, destinosEnLineas,
+}) => {
+  if (!Number.isSafeInteger(tributoSesId) || tributoSesId <= 0) {
+    error('TRIBUTO_SES_NO_REPRESENTABLE', 'Una resolución tributaria no contiene un ID SES válido', { claveConcepto })
+  }
+  const catalogo = catalogoPorId.get(tributoSesId)
+  if (!catalogo) {
+    error('TRIBUTO_SES_NO_REPRESENTABLE', 'El tributo resuelto no existe en el catálogo SES vigente', { claveConcepto, tributoSesId })
+  }
+  if (!Number.isSafeInteger(tributosRolesID) || tributosRolesID <= 0) {
+    error('ROL_TRIBUTARIO_NO_REPRESENTABLE', 'Una resolución tributaria no contiene un rol SES válido', { claveConcepto })
+  }
+  const rol = rolesPorId.get(tributosRolesID)
+  if (!rol) {
+    error('ROL_TRIBUTARIO_NO_REPRESENTABLE', 'El rol tributario resuelto no existe en el catálogo SES vigente', { claveConcepto, tributosRolesID })
+  }
+  const tributo = {
+    claveConcepto,
+    tributoSesId,
+    tributosSubTablaID: catalogo.tributosSubTablaID,
+    tributosRolesID,
+    rolNombre: rol.nombre,
+    importe,
+    codigoObservado,
+    descripcionObservada,
+    tributosTablaID: catalogo.tributosTablaID,
+    tributoNombre: catalogo.tributoNombre,
+    tributoNombreAbrev: catalogo.tributoNombreAbrev,
+    tributoAfipId: catalogo.tributoAfipId,
+    tributoTablaDescripcion: catalogo.tributoTablaDescripcion,
+    representadoEnLineas: false,
+  }
+  tributo.representadoEnLineas = destinosEnLineas.some((configuracion) => mismaIdentidadTributaria(tributo, configuracion))
+  return tributo
+}
+
+// Pie del camino histórico (resoluciones V1 posicionales). Fuera del circuito de documentos con un pie V2
+// vigente: esos documentos se preparan con adaptadorRevisionV2Comprobante.js.
+const resolverPieFacturaV2 = ({ datos, items, tributos, tributosRoles, destinosTributarios }) => {
+  const { catalogoPorId, rolesPorId } = indexarCatalogosTributarios({ tributos, tributosRoles })
+  const destinosEnLineas = destinosTributariosEnLineas({ items, destinosTributarios })
 
   const conceptosEstructurales = []
   const tributosResueltos = []
@@ -421,14 +485,7 @@ const resolverPieFacturaV2 = ({ datos, items, tributos, tributosRoles, destinosT
   for (const concepto of conceptos) {
     const resolucion = concepto.resolucion
     if (resolucion == null || resolucion.tipoResolucion === 'INFORMACION_ADICIONAL') continue
-    const partesImporte = /^-?(\d+)(?:\.(\d+))?$/.exec(concepto.importe.trim())
-    const enteros = partesImporte?.[1].replace(/^0+/, '').length || 1
-    const decimales = (partesImporte?.[2] ?? '').replace(/0+$/, '').length
-    if (!partesImporte || enteros > 8 || decimales > 6) {
-      error('PIE_FACTURA_NO_REPRESENTABLE', 'Un importe del pie no es representable como Decimal(14,6)', {
-        claveConcepto: concepto.claveConcepto,
-      })
-    }
+    exigirImportePieRepresentable(concepto.importe, concepto.claveConcepto)
     if (resolucion.tipoResolucion === 'ESTRUCTURAL') {
       conceptosEstructurales.push({
         claveConcepto: concepto.claveConcepto,
@@ -444,47 +501,17 @@ const resolverPieFacturaV2 = ({ datos, items, tributos, tributosRoles, destinosT
       && (!Number.isSafeInteger(tributoSesId) || !Number.isSafeInteger(tributosRolesID))) {
       continue
     }
-    if (!Number.isSafeInteger(tributoSesId) || tributoSesId <= 0) {
-      error('TRIBUTO_SES_NO_REPRESENTABLE', 'Una resolución tributaria no contiene un ID SES válido', {
-        claveConcepto: concepto.claveConcepto,
-      })
-    }
-    const catalogo = catalogoPorId.get(tributoSesId)
-    if (!catalogo) {
-      error('TRIBUTO_SES_NO_REPRESENTABLE', 'El tributo resuelto no existe en el catálogo SES vigente', {
-        claveConcepto: concepto.claveConcepto,
-        tributoSesId,
-      })
-    }
-    if (!Number.isSafeInteger(tributosRolesID) || tributosRolesID <= 0) {
-      error('ROL_TRIBUTARIO_NO_REPRESENTABLE', 'Una resolución tributaria no contiene un rol SES válido', {
-        claveConcepto: concepto.claveConcepto,
-      })
-    }
-    const rol = rolesPorId.get(tributosRolesID)
-    if (!rol) {
-      error('ROL_TRIBUTARIO_NO_REPRESENTABLE', 'El rol tributario resuelto no existe en el catálogo SES vigente', {
-        claveConcepto: concepto.claveConcepto,
-        tributosRolesID,
-      })
-    }
-    const tributo = {
+    const tributo = crearTributoPrecarga({
       claveConcepto: concepto.claveConcepto,
       tributoSesId,
-      tributosSubTablaID: catalogo.tributosSubTablaID,
       tributosRolesID,
-      rolNombre: rol.nombre,
       importe: concepto.importe,
       codigoObservado: concepto.codigoObservado,
       descripcionObservada: concepto.descripcionObservada,
-      tributosTablaID: catalogo.tributosTablaID,
-      tributoNombre: catalogo.tributoNombre,
-      tributoNombreAbrev: catalogo.tributoNombreAbrev,
-      tributoAfipId: catalogo.tributoAfipId,
-      tributoTablaDescripcion: catalogo.tributoTablaDescripcion,
-      representadoEnLineas: false,
-    }
-    tributo.representadoEnLineas = destinosEnLineas.some((configuracion) => mismaIdentidadTributaria(tributo, configuracion))
+      catalogoPorId,
+      rolesPorId,
+      destinosEnLineas,
+    })
     tributosResueltos.push(tributo)
     if (!tributo.representadoEnLineas) tributosAdicionales.push(tributo)
   }
@@ -813,6 +840,8 @@ const crearPrecargaContingencia = ({
   }
 }
 
+// Precarga histórica (documentos V1 y documentos V2 confirmados sin pie V2). Los documentos con un pie
+// V2 vigente usan crearDtoNuevoComprobanteDesdeRevisionV2 (adaptadorRevisionV2Comprobante.js).
 export const crearPrecargaComprobanteDesdeDocumento = ({
   documento,
   datos,
@@ -842,8 +871,29 @@ export const crearPrecargaComprobanteDesdeDocumento = ({
     })
   }
 
+  // Un documento con pie V2 vigente se prepara exclusivamente desde ese resultado verificado
+  // (adaptadorRevisionV2Comprobante.js): nunca se reinterpreta con resoluciones V1 posicionales.
+  if (tienePieV2Vigente(datos)) {
+    error('PIE_V2_REQUIERE_ADAPTADOR_V2', 'El documento tiene un pie V2 confirmado: se prepara con el adaptador de Review V2')
+  }
   const tipo = resolverTipo(datos, tiposComprobante)
   const advertencias = []
+  const { items, renglonesAbsorbidos } = crearItemsDocumento({ datos, articulosPorId, tiposIva, generarUid, advertencias })
+  const pieFactura = datos.schemaVersion === 'compras_documento_v2'
+    ? resolverPieFacturaV2({ datos, items, tributos, tributosRoles, destinosTributarios })
+    : null
+  const ivaFiscal = datos.schemaVersion === 'compras_documento_v2'
+    ? crearIvaFiscalV2({ datos, tiposIva, items })
+    : []
+  return ensamblarDtoPrecarga({
+    documento, datos, tipo, proveedor, items, renglonesAbsorbidos, pieFactura, ivaFiscal, destinosTributarios, advertencias, ahora,
+  })
+}
+
+// Ítems del comprobante desde las líneas confirmadas en Review: un ítem por renglón físico (nunca se
+// consolidan renglones del mismo artículo); los descuentos absorbidos no son ítems. Compartido por la
+// precarga histórica y la de Review V2. Devuelve los ítems SIN la selección inicial de Act.Precio.
+export const crearItemsDocumento = ({ datos, articulosPorId, tiposIva, generarUid, advertencias }) => {
   const uids = new Set()
   // Los descuentos comerciales asociados a un artículo ya están incorporados en su Precio de costo
   // confirmado: permanecen en datos.lineas como evidencia, pero no son ítems del comprobante.
@@ -973,13 +1023,16 @@ export const crearPrecargaComprobanteDesdeDocumento = ({
     return { ...base, ...calcularImportesItemPrecarga(base) }
   })
 
+  return { items, renglonesAbsorbidos }
+}
+
+// DTO de hidratación de NuevoComprobante (contrato vigente). `pieFactura` e `ivaFiscal` son los del pie
+// confirmado (histórico o V2); `metadataExtra` agrega procedencia sin cambiar el contrato.
+export const ensamblarDtoPrecarga = ({
+  documento, datos, tipo, proveedor, items, renglonesAbsorbidos, pieFactura, ivaFiscal, destinosTributarios, advertencias, ahora, metadataExtra = {},
+}) => {
+  const moneda = datos.encabezado.moneda
   const totales = datos.totalesExtraidos
-  const pieFactura = datos.schemaVersion === 'compras_documento_v2'
-    ? resolverPieFacturaV2({ datos, items, tributos, tributosRoles, destinosTributarios })
-    : null
-  const ivaFiscal = datos.schemaVersion === 'compras_documento_v2'
-    ? crearIvaFiscalV2({ datos, tiposIva, items })
-    : []
   // Valor documental del pie por destino: los tributos resueltos con la identidad que la empresa
   // configuró para ese destino (nunca una suma calculada de las líneas).
   const tributosDelDestino = (destino) => (pieFactura?.tributosResueltos ?? []).filter((tributo) => (
@@ -1066,6 +1119,7 @@ export const crearPrecargaComprobanteDesdeDocumento = ({
         linea.extraido.unidad,
       ])),
       advertenciasOrigen: structuredClone(datos.advertencias),
+      ...metadataExtra,
     },
     advertencias,
   }

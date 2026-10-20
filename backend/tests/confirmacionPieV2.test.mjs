@@ -432,10 +432,10 @@ test('C. P2 → P1 en el servidor: vigente persistido, decisiones del operador y
   }
   assert.deepEqual(resultado.tributosGlobales.map(({ estado, fuente, tributoSesId, tributosRolesID }) => [estado, fuente, tributoSesId, tributosRolesID]),
     [['RESUELTO', 'CONFIGURACION', 55, 2]])
-  // Una única representación v1: exactamente la compatibilidad del resultado.
+  // El pie v2 confirmado ya no se materializa como resoluciones v1: la compatibilidad del resultado
+  // queda sólo como información y el documento final no lleva resolucionesPieFactura.
   assert.equal(resultado.compatibilidadV1.materializada, true)
-  assert.deepEqual(final.resolucionesPieFactura, resultado.compatibilidadV1.resolucionesPieFactura)
-  assert.ok(final.resolucionesPieFactura.some(({ tipoResolucion, tributoSesId }) => tipoResolucion === 'TRIBUTO_SES' && tributoSesId === 55))
+  assert.equal(Object.hasOwn(final, 'resolucionesPieFactura'), false)
   assert.equal(Object.hasOwn(final, 'interpretacionPieObservadoConfirmada'), false)
   assert.doesNotThrow(() => validarDocumentoCompras({ datos: final, jsonSchemaVersion: 'compras_documento_v2' }))
   // Escritura condicionada por ambos tokens y respuesta del contrato existente.
@@ -504,11 +504,16 @@ test('E. pendiente (observación sin decisión) o incoherencia (dos totales, id 
   }
 })
 
-test('E. compatibilidad v1 no materializable (sin proyección legacy del tributo) → 422 aunque v2 esté VERIFICADA', async () => {
+test('E. compatibilidad v1 no materializable (sin proyección legacy del tributo): con v2 VERIFICADA se confirma igual', async () => {
+  // La proyección v1 es sólo informativa: su imposibilidad nunca bloquea un pie v2 verificado.
   const datos = await documentoConTributo({ legacy: false })
   const db = crearDb({ datos })
-  await rechazoPieV2(confirmar(db, await payloadV2(datos)), 'PIE_V2_NO_CONFIRMABLE')
-  sinEscrituras(db)
+  const respuesta = await confirmar(db, await payloadV2(datos))
+  const { resultado } = persistido(db).interpretacionPieV2.vigente
+  assert.equal(resultado.verificacionV2.estado, 'VERIFICADA')
+  assert.equal(resultado.compatibilidadV1.materializada, false)
+  assert.equal(Object.hasOwn(persistido(db), 'resolucionesPieFactura'), false)
+  assert.equal(respuesta.documento.listoParaRegistrar, true)
 })
 
 test('E. huella distinta → 409 PIE_V2_HUELLA_CAMBIO sin escribir ni aprender', async () => {
@@ -518,7 +523,7 @@ test('E. huella distinta → 409 PIE_V2_HUELLA_CAMBIO sin escribir ni aprender',
   sinEscrituras(db)
 })
 
-test('E. contradicción, ambigüedad, pendiente, incoherencia, materializada false u origen IA en el resultado → PIE_V2_NO_CONFIRMABLE', async () => {
+test('E. contradicción, ambigüedad, pendiente, incoherencia u origen IA en el resultado → PIE_V2_NO_CONFIRMABLE (materializada false no bloquea)', async () => {
   // Con respuestaIA = null no pueden surgir: se inyecta el resultado para ejercitar la compuerta.
   const datos = await datosConfirmadosV1()
   const parametros = async () => ({
@@ -537,7 +542,6 @@ test('E. contradicción, ambigüedad, pendiente, incoherencia, materializada fal
     (r) => { r.ambiguedades.push({ ids: [r.observaciones[0].id], descripcion: 'x' }) },
     (r) => { r.verificacionV2.pendientes.push(nota) },
     (r) => { r.verificacionV2.incoherencias.push(nota) },
-    (r) => { r.compatibilidadV1 = { materializada: false, resolucionesPieFactura: null, motivos: [] } },
     (r) => { r.observaciones[0].decision.origen = 'IA' },
     (r) => { r.observaciones[0].explicacion = 'explicación de la IA' },
   ]
@@ -554,6 +558,9 @@ test('E. contradicción, ambigüedad, pendiente, incoherencia, materializada fal
       (error) => error instanceof PieV2Error && error.code === 'PIE_V2_NO_CONFIRMABLE',
     )
   }
+  // Una compatibilidad v1 no materializada es sólo información: no impide confirmar.
+  const sinV1 = (entrada) => ({ ...verificarPieV2(entrada), compatibilidadV1: { materializada: false, resolucionesPieFactura: null, motivos: [] } })
+  assert.equal(confirmarInterpretacionPieV2({ ...base, verificar: sinV1 }).resultado.compatibilidadV1.materializada, false)
 })
 
 // ═══ F. Catálogo y configuración ═══
@@ -617,7 +624,7 @@ test('F. una selección explícita del operador no depende de ninguna fila de co
   assert.deepEqual(resultado.tributosGlobales.map(({ fuente, tributoSesId }) => [fuente, tributoSesId]), [['OPERADOR', 56]])
   assert.deepEqual(resultado.seleccionesTributarias, [{ ...resoluciones[0], estado: 'APLICADA' }])
   assert.equal(db.registro.consultasConfiguracion.length, 0, 'no revalida configuración')
-  assert.ok(persistido(db).resolucionesPieFactura.some(({ tributoSesId }) => tributoSesId === 56))
+  assert.equal(Object.hasOwn(persistido(db), 'resolucionesPieFactura'), false, 'la salida es el vigente v2, no resoluciones v1')
 })
 
 // ═══ G. Concurrencia documental ═══

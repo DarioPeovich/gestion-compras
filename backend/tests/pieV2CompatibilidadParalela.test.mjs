@@ -109,7 +109,7 @@ test('caso real: preparar devuelve LISTA_PARA_CONFIRMAR, confirmable y sin consu
   assert.deepEqual(preparacion.compatibilidadV1.motivos, [])
 })
 
-test('caso real: confirmar persiste el pie v2 y una proyección v1 registrable sin duplicar efectos (9)', () => {
+test('caso real: confirmar persiste el pie v2; su proyección v1 (sólo informativa) sigue siendo registrable sin duplicar efectos (9)', () => {
   const { entrada } = facturaCombustibleReal()
   const huellaInsumos = verificarPieV2(entrada).huellaInsumos
   const confirmacion = confirmarInterpretacionPieV2({
@@ -122,11 +122,14 @@ test('caso real: confirmar persiste el pie v2 y una proyección v1 registrable s
     }),
   })
   assert.equal(validarInterpretacionPieV2Persistida(confirmacion.interpretacionPieV2).valida, true)
-  assert.deepEqual(confirmacion.resolucionesPieFactura, confirmacion.resultado.compatibilidadV1.resolucionesPieFactura)
-  assert.equal(pieFacturaListoParaRegistrar({ ...entrada.documento, resolucionesPieFactura: confirmacion.resolucionesPieFactura }), true)
+  // La confirmación ya no materializa resoluciones v1 (la salida es el vigente v2); la compatibilidad v1
+  // del resultado se conserva como información y sigue siendo una proyección correcta.
+  assert.equal(Object.hasOwn(confirmacion, 'resolucionesPieFactura'), false)
+  const { resolucionesPieFactura } = confirmacion.resultado.compatibilidadV1
+  assert.equal(pieFacturaListoParaRegistrar({ ...entrada.documento, resolucionesPieFactura }), true)
   // Efectos económicos v1: exactamente un cargo tributario (ingresos brutos), una vez.
   const importes = new Map(construirConceptosPieFactura(entrada.documento).map(({ claveConcepto, importe }) => [claveConcepto, importe]))
-  const cargos = tributosSes(confirmacion.resolucionesPieFactura).map(({ claveConcepto, tributoSesId }) => [importes.get(claveConcepto), tributoSesId])
+  const cargos = tributosSes(resolucionesPieFactura).map(({ claveConcepto, tributoSesId }) => [importes.get(claveConcepto), tributoSesId])
   assert.deepEqual(cargos, [[IMPORTES_FACTURA_COMBUSTIBLE.ingresosBrutos, 55]])
 })
 

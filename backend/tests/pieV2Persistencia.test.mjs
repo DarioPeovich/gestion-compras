@@ -66,7 +66,7 @@ test('reconfirmación v2: el vigente anterior pasa a la historia; nunca dos vige
   assert.equal(valida(tercero), true)
 })
 
-test('resultado no confirmable rechazado: no verificado, con IA, sin materialización o con ambigüedades', () => {
+test('resultado no confirmable rechazado: no verificado, con IA o con ambigüedades (sin materialización v1 sí es confirmable)', () => {
   const { entrada, ids } = generarEscenarioPie({}, 15)
   const conIA = verificarPieV2(entrada)
   assert.equal(conIA.verificacionV2.estado, 'VERIFICADA')
@@ -80,7 +80,8 @@ test('resultado no confirmable rechazado: no verificado, con IA, sin materializa
   assert.equal(codigo(() => construirEntradaVigentePieV2({ resultado: conPendientes, confirmadaEn: FECHA_1, confirmadaPorUsuarioId: USUARIO })), 'PIE_V2_PERSISTIDO_INVALIDO')
   const sinMaterializar = structuredClone(resultadoConfirmable({}, 16))
   sinMaterializar.compatibilidadV1 = { materializada: false, resolucionesPieFactura: null, motivos: [{ codigo: 'X', claveConcepto: null, id: null }] }
-  assert.equal(validarResultadoConfirmablePieV2(sinMaterializar).valido, false)
+  // La compatibilidad v1 es sólo informativa: no materializarla no impide persistir un v2 verificado.
+  assert.equal(validarResultadoConfirmablePieV2(sinMaterializar).valido, true)
   const conAmbiguedad = { ...resultadoConfirmable({}, 17), ambiguedades: [{ ids: [ids.neto], descripcion: 'x' }] }
   assert.equal(validarResultadoConfirmablePieV2(conAmbiguedad).valido, false)
   const bloque = bloqueVigente()

@@ -55,6 +55,14 @@ export const detalleErrorIngresoDocumento = (error) => {
       ayuda: 'En el paso Encabezado, abrí “Editar datos”, corregí Moneda y confirmá nuevamente la interpretación.',
     }
   }
+  // Pie V2: el motivo es de la interpretación del pie confirmada en Review (nunca se completa acá).
+  if (/^PIE_V2_/.test(codigo)) {
+    return {
+      mensaje,
+      accionRevision: 'Revisar totales del comprobante',
+      ayuda: 'Volvé a la revisión, paso Totales del comprobante, y confirmá nuevamente la interpretación del pie.',
+    }
+  }
   if (codigo === 'IVA_BASE_REQUERIDA' || /base imponible/i.test(mensaje)) {
     return {
       mensaje,

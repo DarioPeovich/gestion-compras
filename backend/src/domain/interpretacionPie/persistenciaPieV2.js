@@ -15,9 +15,10 @@ import { jsonCanonico } from './observacionesPieV2.js'
 // }
 //
 // `resultado` es EXACTAMENTE el resultado de verificarPieV2 (todas sus observaciones), y sólo puede
-// persistirse si es apto, VERIFICADO, sin pendientes, incoherencias, contradicciones ni ambigüedades,
-// con la materialización v1 hecha y con decisiones aceptadas por el operador (nunca origen IA: el
-// servidor no puede comprobarlo). Una decisión aceptada puede conservar origen PERFIL_LOCAL: el servidor
+// persistirse si es apto, VERIFICADO, sin pendientes, incoherencias, contradicciones ni ambigüedades y
+// con decisiones aceptadas por el operador (nunca origen IA: el servidor no puede comprobarlo). La
+// compatibilidad v1 del resultado es sólo informativa: no se exige que esté materializada (la salida
+// hacia la registración se lee del resultado v2, ver salidaPieV2.js). Una decisión aceptada puede conservar origen PERFIL_LOCAL: el servidor
 // la proyectó desde el perfil del proveedor y la verificó con la evidencia de este documento. Nunca hay
 // dos vigentes ni se trunca la historia.
 
@@ -87,7 +88,6 @@ const erroresResultadoConfirmable = (resultado) => {
     if (verificacionV2[lista].length > 0) errores.push(`el resultado tiene ${lista}`)
   }
   if (resultado.ambiguedades.length > 0) errores.push('el resultado tiene ambigüedades')
-  if (resultado.compatibilidadV1.materializada !== true) errores.push('la compatibilidad v1 no está materializada')
   for (const observacion of resultado.observaciones) {
     const origen = observacion.decision?.origen
     if (observacion.decision == null || observacion.decisionValida !== true) errores.push(`la observación ${observacion.id} no tiene una decisión válida`)

@@ -140,6 +140,8 @@ Versión del módulo: Compras v1.1.0
 
 ✔ Wizard V2 de Review OCR cerrado E2E hasta `NuevoComprobante` con Lincoln, Nanni, Trafigura/Puma, Maxiconsumo, Bastari y Baidist: Verificación Documental como verdad documental, Cantidad/Presentación/Precio independientes, constructor general de Precio de costo (`EXPRESION` v1 con paréntesis, Calcular ≠ Confirmar), resolución económica V2 de líneas `CONCEPTO`, tributos documentales por línea, identidad estructural canónica del pie, mensajes concretos de gating y precarga correcta sin reglas específicas por proveedor
 
+✔ Salida nativa `Review V2 → DTO actual de NuevoComprobante`, sin compatibilidad V1 en el circuito V2 y sin cambios en la lógica de negocio de `NuevoComprobante`; contrato automatizado y E2E real de Trafigura `01111-00203266` cerrado hasta registración por `$ 88.248.777,70`, preservando dos renglones del mismo artículo y la elección de una única línea para actualizar precio
+
 Pendientes de OCR/Review V2, no implementados:
 
 - persistencia de borrador del Wizard;
@@ -152,9 +154,7 @@ Pendientes de OCR/Review V2, no implementados:
 
 Pendientes del próximo bloque y posteriores:
 
-- implementar la salida directa `Review V2 → DTO de hidratación actual de NuevoComprobante`, sin pasar por `compatibilidadV1` y sin modificar la lógica de negocio, cálculos, validaciones ni registro de `NuevoComprobante`;
-- retirar V1 del circuito de documentos nuevos una vez verificada la hidratación V2; conservar inicialmente su código fuera del recorrido, sin migrar datos de desarrollo;
-- probar por contrato que la hidratación V2 produce el mismo estado inicial que la precarga vigente, preservando renglones repetidos del mismo artículo y dejando `Actualizar precio costo` a discreción del operador;
+- retirar gradualmente el código V1 cuando deje de ser necesario para documentos históricos y rollback de desarrollo; no se migran datos V1 de desarrollo;
 - al cerrar el refactor UI/UX de Review, realizar una sesión práctica para configurar y utilizar subagentes en Codex: modelos, niveles de razonamiento, delegación, límites, seguimiento y criterios para integrar resultados;
 - listado real de comprobantes;
 - autoselección del contenido al enfocar inputs numéricos, especialmente cuando contienen `0`;

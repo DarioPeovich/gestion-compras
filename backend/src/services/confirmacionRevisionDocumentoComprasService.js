@@ -46,6 +46,7 @@ import {
   protegerPieV2EnConfirmacionV2,
 } from '../domain/interpretacionPie/persistenciaPieV2.js'
 import { leerPerfilPieV2Compatible } from './perfilPieV2Service.js'
+import { tributosResueltosPieV2 } from '../domain/interpretacionPie/salidaPieV2.js'
 import { PieV2Error } from '../domain/interpretacionPie/erroresPieV2.js'
 import { escrituraPieV2Habilitada } from '../config/pieV2Config.js'
 import { construirEntradaPieV2 } from '../domain/interpretacionPie/entrada/entradaPieV2.js'
@@ -1198,17 +1199,14 @@ export const crearConfirmacionRevisionDocumentoComprasService = ({
           usuarioId,
           construirEntrada: construirEntradaPieV2Impl,
         })
-        // Defensa: los tributos materializados existen en el catálogo y el cálculo sabe registrarlos.
+        // Defensa: los tributos globales resueltos del pie v2 existen en el catálogo y el cálculo sabe
+        // registrarlos. El documento final no lleva resoluciones v1 del pie: la salida es el vigente v2.
         try {
-          validarTributosSesContraCatalogo(
-            tributosSesConfirmados({ resolucionesPieFactura: confirmacionPieV2.resolucionesPieFactura }),
-            catalogoTributario,
-          )
+          validarTributosSesContraCatalogo(tributosResueltosPieV2(confirmacionPieV2.resultado), catalogoTributario)
         } catch {
           throw new PieV2Error('PIE_V2_NO_CONFIRMABLE')
         }
         await revalidarConfiguracionPieV2({ tx, configuraciones: confirmacionPieV2.configuracionesUsadas })
-        datosFinales.resolucionesPieFactura = confirmacionPieV2.resolucionesPieFactura
         datosFinales.interpretacionPieV2 = confirmacionPieV2.interpretacionPieV2
       }
       validarJson(

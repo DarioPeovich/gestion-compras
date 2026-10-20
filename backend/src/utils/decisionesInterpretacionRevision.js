@@ -7,7 +7,7 @@ import { construirConceptosPieFactura } from './pieFacturaDocumentoCompras.js'
 // aprendizaje no aprende de él. Ninguna de las dos completa decisiones desde la semántica OCR.
 //
 // Estados: VIGENTE (presente y coherente, o innecesario), AUSENTE (documento histórico que no lo
-// tiene y lo necesitaría) y NO_VIGENTE (presente pero parcial, duplicado, inventado u obsoleto).
+// tiene y lo necesitaría) y NO_VIGENTE (presente pero parcial, duplicado, inventado o mal formado).
 
 export const ESTADOS_DECISION_CONFIRMADA = Object.freeze({
   VIGENTE: 'VIGENTE',
@@ -40,10 +40,13 @@ export const columnasDetalleIdentificables = (datos) => (
   Array.isArray(datos?.estructuraColumnasDetalle) ? datos.estructuraColumnasDetalle : []
 ).filter((columna) => enteroPositivo(columna?.ordenColumna) && texto(columna?.encabezadoObservado) !== null)
 
-// La semántica confirmada debe coincidir con el estado documental efectivo que Review dejó en la
-// estructura: NO_APLICA se representa allí como semántica nula.
-const semanticaEfectiva = (columna) => columna.semantica ?? 'NO_APLICA'
-
+// Evidencia vs. decisión. `estructuraColumnasDetalle` es EVIDENCIA: identifica las columnas (orden y
+// encabezado observados) y conserva la semántica que propuso el OCR, que puede ser nula o distinta; en el
+// camino del pie v2 viaja y se exige exactamente como se persistió. El snapshot es la DECISIÓN aceptada
+// (del operador o de un perfil local compatible) y es la autoridad sobre la interpretación: que difiera
+// de la semántica OCR es precisamente lo que una decisión puede hacer, no una obsolescencia. Por eso el
+// snapshot se valida contra la IDENTIDAD de las columnas (existencia, unicidad y cobertura completa de
+// las identificables) y contra el catálogo de semánticas, nunca contra la semántica OCR.
 export const evaluarSnapshotColumnasConfirmado = (datos) => {
   const identificables = columnasDetalleIdentificables(datos)
   if (!Object.hasOwn(datos ?? {}, 'interpretacionColumnasDetalleConfirmada')) {
@@ -62,9 +65,6 @@ export const evaluarSnapshotColumnasConfirmado = (datos) => {
     if (!columna) return noVigente('COLUMNA_INEXISTENTE', decision.ordenColumna)
     if (!SEMANTICAS_COLUMNA_DETALLE_CONFIRMADAS.includes(decision.semantica)) {
       return noVigente('SEMANTICA_INVALIDA', decision.ordenColumna)
-    }
-    if (decision.semantica !== semanticaEfectiva(columna)) {
-      return noVigente('SEMANTICA_NO_COINCIDE', decision.ordenColumna)
     }
   }
   const sinDecision = identificables.find((columna) => !vistas.has(columna.ordenColumna))

@@ -88,7 +88,6 @@ test('un snapshot parcial, duplicado, con orden inexistente o incoherente no es 
     ['COLUMNA_SIN_DECISION', (columnas) => columnas.slice(1)],
     ['ORDEN_DUPLICADO', (columnas) => [...columnas, { ...columnas[0] }]],
     ['COLUMNA_INEXISTENTE', (columnas) => [...columnas, { ordenColumna: 99, semantica: 'NO_APLICA' }]],
-    ['SEMANTICA_NO_COINCIDE', (columnas) => columnas.map((c, i) => (i === 0 ? { ...c, semantica: 'DESCRIPCION' } : c))],
     ['SEMANTICA_INVALIDA', (columnas) => columnas.map((c, i) => (i === 0 ? { ...c, semantica: 'OTRA' } : c))],
   ]
   for (const [motivo, alterar] of casos) {
@@ -97,6 +96,11 @@ test('un snapshot parcial, duplicado, con orden inexistente o incoherente no es 
     assert.equal(evaluarSnapshotColumnasConfirmado(datos).estado, NO_VIGENTE, motivo)
     assert.equal(evaluarSnapshotColumnasConfirmado(datos).motivo, motivo)
   }
+  // Una decisión distinta de la semántica que quedó en la estructura (evidencia OCR) no es obsolescencia:
+  // el snapshot es la autoridad sobre la interpretación aceptada.
+  const corregido = revisado()
+  corregido.interpretacionColumnasDetalleConfirmada.columnas[3] = { ...corregido.interpretacionColumnasDetalleConfirmada.columnas[3], semantica: 'PRECIO_UNITARIO_FINAL' }
+  assert.equal(evaluarSnapshotColumnasConfirmado(corregido).estado, VIGENTE)
   // Una columna anónima no puede materializarse aunque exista en la estructura.
   const anonima = revisado({ documento: { encabezados: [...ENCABEZADOS_OBSERVADOS_BASE, ''] } })
   anonima.interpretacionColumnasDetalleConfirmada.columnas.push({ ordenColumna: 11, semantica: 'NO_APLICA' })

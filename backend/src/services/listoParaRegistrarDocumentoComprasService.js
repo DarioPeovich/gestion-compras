@@ -1,5 +1,6 @@
 import { evaluarInterpretacionDescuentos } from '../utils/descuentosComercialesAbsorbidos.js'
 import { revisionEnContingencia, totalDocumentalConfirmado } from '../utils/resultadoRevision.js'
+import { pieV2ListoParaRegistrar, tienePieV2Vigente } from '../domain/interpretacionPie/salidaPieV2.js'
 import { pieFacturaListoParaRegistrar } from './resolucionPieFacturaDocumentoComprasService.js'
 import {
   conceptoRequiereResolucionEconomicaV2,
@@ -21,6 +22,8 @@ const resolucionConceptoConfirmada = (linea) => {
 // de Review. El tratamiento definitivo de la diferencia ocurre al registrar
 // (prepararControlDiferenciaTotal / clasificarDiferenciaTotal). Un documento enviado a
 // CONTINGENCIA nunca está listo para registrar: su economía se completa en el ingreso.
+// Con un pie v2 vigente, el pie listo es exactamente ese resultado verificado (con un total ancla único);
+// nunca se recurre a resoluciones v1. Sin vigente rige el camino v1 (Review sin pie v2).
 export const documentoComprasListoParaRegistrar = ({ jsonSchemaVersion, datos }) => (
   jsonSchemaVersion !== 'compras_documento_v2'
   || (!revisionEnContingencia(datos)
@@ -31,7 +34,7 @@ export const documentoComprasListoParaRegistrar = ({ jsonSchemaVersion, datos })
       linea,
       evaluarInterpretacionDescuentos(datos).absorbidos,
     ) || resolucionConceptoConfirmada(linea))
-    && pieFacturaListoParaRegistrar(datos))
+    && (tienePieV2Vigente(datos) ? pieV2ListoParaRegistrar(datos) : pieFacturaListoParaRegistrar(datos)))
 )
 
 // Predicado SEPARADO (nunca alias del anterior): documento V2 cuya Review el operador cerró en

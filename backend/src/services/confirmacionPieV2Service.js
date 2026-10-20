@@ -183,10 +183,9 @@ export const confirmarInterpretacionPieV2 = ({
   if (!validarResultadoConfirmablePieV2(resultado).valido) throw new PieV2Error('PIE_V2_NO_CONFIRMABLE')
   return {
     resultado,
-    // Un vigente anterior pasa completo a la historia (RECONFIRMACION_V2); nunca se trunca.
+    // Un vigente anterior pasa completo a la historia (RECONFIRMACION_V2); nunca se trunca. El pie v2
+    // confirmado ya no se materializa como resoluciones v1: la registración lo lee del vigente.
     interpretacionPieV2: confirmarVigentePieV2({ bloque, resultado, fecha, usuarioId }),
-    // Única materialización v1: exactamente la compatibilidad del resultado v2.
-    resolucionesPieFactura: structuredClone(resultado.compatibilidadV1.resolucionesPieFactura),
     configuracionesUsadas: configuracionesUsadasPieV2(resultado),
   }
 }

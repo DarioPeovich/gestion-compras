@@ -42,19 +42,22 @@ const preparacionCombustible = ({ alterada = false } = {}) => {
 }
 const coordinadorCon = (preparacion) => crearCoordinadorPieV2({ preparar: async () => structuredClone(preparacion) })
 
-test('interpretación completa con proyección v1 incompatible: no se informa como decisión pendiente', async () => {
+test('interpretación completa con proyección v1 incompatible: la v1 es sólo informativa, la preparación queda lista y avanza', async () => {
+  // Antes la proyección V1 posicional bloqueaba un pie V2 VERIFICADO; la salida es ahora el DTO directo
+  // desde el resultado V2, así que su diagnóstico queda sólo como información.
   const preparacion = preparacionCombustible({ alterada: true })
   assert.equal(validarPreparacionPieV2(preparacion, DOCUMENTO_ID_PIE_V2), true)
   assert.deepEqual([preparacion.estado, preparacion.verificacion.estado, preparacion.compatibilidadV1.materializada, preparacion.confirmable],
-    ['REQUIERE_OPERADOR', 'VERIFICADA', false, false])
+    ['LISTA_PARA_CONFIRMAR', 'VERIFICADA', false, true])
+  assert.deepEqual(preparacion.compatibilidadV1.motivos.map(({ codigo, claveConcepto }) => `${codigo} · ${claveConcepto}`),
+    [0, 1, 3, 4].map((indice) => `POSICIONAL_LEGACY_SIN_CORRESPONDENCIA_UNIVOCA · tributosGlobalesExtraidos:${indice}`))
   const coordinador = coordinadorCon(preparacion)
   await coordinador.asegurarPreparacion(REVISION)
-  assert.equal(await coordinador.aceptarYReverificar(REVISION), false, 'no avanza sin una proyección v1 válida')
-  const motivo = motivoPieV2NoListo(coordinador.estado())
-  assert.equal(motivo.tipo, TIPOS_PIE_V2_NO_LISTO.PROYECCION_V1)
-  assert.equal(motivo.mensaje, MENSAJE_PROYECCION_V1_PIE_V2)
-  assert.doesNotMatch(motivo.mensaje, /pendiente|decisi/i)
-  assert.deepEqual(motivo.diagnostico, [0, 1, 3, 4].map((indice) => `POSICIONAL_LEGACY_SIN_CORRESPONDENCIA_UNIVOCA · tributosGlobalesExtraidos:${indice}`))
+  assert.equal(await coordinador.aceptarYReverificar(REVISION), true, 'avanza sin proyección v1')
+  assert.equal(motivoPieV2NoListo(coordinador.estado()), null)
+  // El mensaje de proyección v1 ya no se presenta para un pie listo.
+  assert.notEqual(motivoPieV2NoListo(coordinador.estado())?.tipo, TIPOS_PIE_V2_NO_LISTO.PROYECCION_V1)
+  assert.equal(typeof MENSAJE_PROYECCION_V1_PIE_V2, 'string')
 })
 
 test('caso real corregido: la preparación queda lista y no hay motivo de bloqueo', async () => {

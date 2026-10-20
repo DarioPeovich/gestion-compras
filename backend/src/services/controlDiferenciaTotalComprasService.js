@@ -1,3 +1,4 @@
+import { tienePieV2Vigente, totalConfirmadoPieV2 } from '../domain/interpretacionPie/salidaPieV2.js'
 import { decimalAString6, decimalDesde } from '../utils/decimalCompras.js'
 import {
   construirConceptosPieFactura,
@@ -50,7 +51,10 @@ export const clasificarDiferenciaTotal = ({ totalDocumental, totalCalculado }) =
   }
 }
 
+// Total Final Documental confirmado en Review: con un pie v2 vigente, su ancla verificada (nunca una
+// resolución v1); sin vigente, el TOTAL_COMPROBANTE canónico de las resoluciones v1.
 export const obtenerTotalComprobanteConfirmado = (datos) => {
+  if (tienePieV2Vigente(datos)) return totalConfirmadoPieV2(datos)
   if (!pieFacturaListoParaRegistrar(datos)) return null
   const totalCanonico = construirConceptosPieFactura(datos).find(({ claveConcepto }) => (
     claveConcepto === CLAVE_TOTAL_COMPROBANTE

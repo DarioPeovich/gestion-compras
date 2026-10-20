@@ -5,8 +5,10 @@ import {
   AdaptadorDocumentoComprobanteError,
   cargarContextoSesDocumento,
   crearPrecargaComprobanteDesdeDocumento,
+  tienePieV2Vigente,
   validarDocumentoResueltoParaPrecarga,
 } from './adaptadorDocumentoComprobante.js'
+import { crearDtoNuevoComprobanteDesdeRevisionV2 } from './adaptadorRevisionV2Comprobante.js'
 import { obtenerRevision } from './documentosComprasService.js'
 import { obtenerCatalogoTributarioConDestinos, obtenerTributosRoles } from './tributosService.js'
 
@@ -169,8 +171,11 @@ export const prepararPrecargaDocumentoComprobante = async (
     throw errorFuncional('ADAPTACION_INVALIDA', 'No se pudo enriquecer el documento con datos SES', cause)
   }
 
+  // Review V2 confirmado (pie V2 vigente) → DTO directo desde el resultado V2; si no, la precarga
+  // histórica. Mismo contrato de hidratación para NuevoComprobante en ambos casos.
+  const crearDto = tienePieV2Vigente(revision.datos) ? crearDtoNuevoComprobanteDesdeRevisionV2 : crearPrecargaComprobanteDesdeDocumento
   try {
-    return crearPrecargaComprobanteDesdeDocumento({
+    return crearDto({
       documento: revision.documento,
       datos: revision.datos,
       tiposComprobante,
