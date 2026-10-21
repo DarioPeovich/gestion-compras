@@ -2,6 +2,14 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Cierre del experimento de IA iterativa sobre Baidist — 21/10/2026
+
+- Se ejecutó fuera del flujo productivo el experimento de hasta dos inferencias para Baidist Factura A `0013-00044198`. La primera descubrió `PRECIO[UNITARIO_DOCUMENTAL] - IMP INT[UNITARIO_DOCUMENTAL]`; SES calculó, verificó y concilió la propuesta.
+- La segunda inferencia mantuvo la fórmula y redujo las ambigüedades declaradas de cuatro a tres. El caso no demostró autocorrección porque la primera hipótesis ya era correcta.
+- Las dos consultas consumieron 16.923 tokens con `gpt-6-astra`. No hubo escrituras en PostgreSQL, persistencia, aprendizaje ni cambios en Wizard, frontend, endpoints o servicios productivos.
+- Se preservaron únicamente el script, sus pruebas sin red/base y una guía de ejecución. Los JSON con datos reales, entradas y respuestas completas permanecen locales e ignorados.
+- Quedaron pendientes la discrepancia entre las columnas 4 y 5 de cantidad, evitar segundos intentos motivados sólo por ambigüedades narrativas cuando SES ya verificó y concilió, y conservar la conciliación detallada para futuras pruebas de autocorrección.
+
 ## Investigación de IA iterativa sobre Baidist — 21/10/2026
 
 - Se cerró el diagnóstico técnico para usar Baidist Factura A `0013-00044198` como caso de una posible segunda inferencia económica. No se modificaron el Wizard, los servicios productivos ni los contratos, y no se realizaron llamadas a la API.

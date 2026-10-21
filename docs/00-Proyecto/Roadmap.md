@@ -146,9 +146,12 @@ Versión del módulo: Compras v1.1.0
 
 ✔ E2E manual de Baidist `0013-00044198` repetido desde F5 y cerrado en `Paso 6 → Resumen → NuevoComprobante → registración` por `$ 280.667,88`, sin actualizar stock y con diferencia asistiva de `$ 0,070`
 
+✔ Experimento aislado de IA iterativa sobre Baidist: dos inferencias, fórmula correcta desde el primer intento, verificación y conciliación SES, 16.923 tokens, cero escrituras y artefactos reproducibles separados de producción; la autocorrección de una primera hipótesis incorrecta no quedó demostrada
+
 Pendientes de OCR/Review V2, no implementados:
 
-- ejecutar el experimento aislado de autocorrección económica con Baidist `0013-00044198`: dos inferencias como máximo, segunda entrada alimentada sólo con diagnósticos estructurados de SES, sin anticipar la fórmula de control, sin persistir propuestas y sin modificar el Wizard ni los servicios productivos; la investigación y el diseño están completados;
+- validar la autocorrección económica con un caso controlado donde la primera hipótesis sea incorrecta pero estructuralmente válida; conservar la conciliación detallada como retroalimentación y no repetir una inferencia ya verificada y conciliada únicamente por ambigüedades narrativas de la IA;
+- revisar, sin alterar retrospectivamente Baidist, la discrepancia observada entre las columnas 4 y 5 vinculadas con cantidad;
 - automatizar la primera consulta de IA contextual por etapa cuando la empresa tiene IA habilitada, existe residuo interpretable y no hay un perfil compatible aprendido: la entrada inicial a Columnas, Cantidad, Economía y, donde corresponda, Pie debe disparar una única inferencia sin exigir el botón del operador; con aprendizaje compatible no debe haber llamada automática, y el botón queda reservado para reinterpretar, completar residuo o forzar una nueva consulta. Mantener las guardas de concurrencia, ausencia de reintentos, verificación determinística de SES y aplicación/confirmación por el operador;
 - persistencia de borrador del Wizard;
 - protección de la navegación interna (menú lateral, botón Atrás);

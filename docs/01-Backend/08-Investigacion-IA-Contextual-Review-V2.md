@@ -248,7 +248,7 @@ Faltantes y salvedades, sin reconstruir valores:
 
 ## 12. Diagnóstico de autocorrección iterativa sobre Baidist (21/10/2026)
 
-**Estado:** investigación completada; experimento aislado pendiente. No se modificaron el Wizard, los servicios productivos ni los contratos HTTP, y no se realizó una nueva inferencia durante este diagnóstico.
+**Estado:** experimento aislado ejecutado y documentado el 21/10/2026; la autocorrección de una hipótesis incorrecta sigue pendiente de validación. No se modificaron el Wizard, los servicios productivos ni los contratos HTTP.
 
 ### 12.1 Caso y resultado del diagnóstico
 
@@ -269,9 +269,9 @@ Los servicios ya producen información estructurada suficiente para ensayar una 
 
 La segunda evaluación debe ejecutarse desde cero sobre otra copia del mismo snapshot. No debe reutilizar importes calculados por la IA ni convertir automáticamente la propuesta en una decisión del operador. También debe detenerse ante error de transporte, repetición canónica de la hipótesis, ausencia de mejora o segundo intento consumido.
 
-### 12.3 Diseño del experimento pendiente
+### 12.3 Diseño del experimento aislado
 
-Se prevé un script aislado en `backend/scripts/experimentos/`, fuera del flujo productivo, con estas condiciones:
+Se implementó `backend/scripts/experimentos/autocorreccionEconomiaBaidist.js`, acompañado por `autocorreccionEconomiaBaidist.test.mjs`, fuera del flujo productivo y con estas condiciones:
 
 1. reconstruir en memoria el estado inmediatamente anterior a `ECONOMIA` desde evidencia documental y decisiones legítimamente anteriores;
 2. excluir la regla `PRECIO_COSTO` confirmada, resoluciones económicas, perfiles aprendidos, resultados anteriores y cualquier texto que revele la fórmula esperada;
@@ -282,10 +282,30 @@ Se prevé un script aislado en `backend/scripts/experimentos/`, fuera del flujo 
 7. no invocar confirmación, aprendizaje, endpoints del Wizard ni ninguna escritura en PostgreSQL;
 8. conservar respuestas, fórmulas canónicas, evaluaciones por renglón, ajustes, conciliaciones, diagnósticos, uso y duración para comparar ambos intentos.
 
-El script histórico `resolverPrecioCostoBaidistContextual.js` puede servir como antecedente para localizar y descontaminar el snapshot, pero no debe reutilizarse sin aislar sus escrituras y su llamada directa. Los JSON históricos permanecen como evidencia local no versionada por contener datos comerciales.
+El script histórico `resolverPrecioCostoBaidistContextual.js` sirvió como antecedente para localizar y descontaminar el snapshot. Los JSON históricos y los resultados nuevos permanecen como evidencia local no versionada por contener datos comerciales, entradas y respuestas completas.
 
-### 12.4 Criterios de éxito y límite arquitectónico
+### 12.4 Resultado comprobado
 
-El experimento será informativo si demuestra si el diagnóstico del primer intento induce una hipótesis materialmente distinta, reduce los bloqueos determinísticos y llega a la interpretación económica usada como criterio externo, sin haberla anticipado. También será un resultado válido que la hipótesis incorrecta concilie y resulte aceptada: demostraría que la autocorrección basada sólo en conciliación no alcanza y que antes de automatizarla se necesita una regla económica adicional debidamente definida.
+La ejecución real utilizó `gpt-6-astra`, razonamiento `high`, `store: false`, `maxRetries: 0` y dos inferencias. Consumió 16.923 tokens en total: 8.042 en el primer intento y 8.881 en el segundo.
+
+- El primer intento descubrió, sin recibir el criterio externo, `PRECIO[UNITARIO_DOCUMENTAL] - IMP INT[UNITARIO_DOCUMENTAL]`.
+- SES calculó costos sin ajuste por los cinco artículos, verificó neto, IVA, tributos de línea, total y suma de totales impresos, y devolvió conciliación `CONCILIADA`.
+- La respuesta de la IA quedó como `PARCIAL / CON_PENDIENTES` únicamente por cuatro ambigüedades declaradas; no hubo incoherencias, pendientes determinísticos ni contradicciones.
+- El segundo intento recibió por diseño la primera propuesta y la conciliación detallada de SES. Mantuvo la misma hipótesis, pasó a `RESUELTO` y redujo las ambigüedades de cuatro a tres. El ciclo informó hipótesis repetida y no hubo cambio de fórmula.
+- No hubo intentos de escritura en PostgreSQL, persistencia de propuestas, aprendizaje ni modificación de la factura. La única escritura fue el JSON local de resultados.
+
+La fórmula del criterio externo aparece naturalmente en la segunda consulta porque ya había sido descubierta por el primer intento. Esto no constituye una filtración del resultado esperado: la auditoría confirmó que el primer prompt no contenía esa fórmula ni resoluciones económicas previas.
+
+### 12.5 Limitaciones y observaciones pendientes
+
+El caso no demostró autocorrección: la primera hipótesis ya era económicamente correcta y SES la había verificado y conciliado. Sigue siendo necesaria una prueba donde el primer intento produzca una hipótesis incorrecta pero estructuralmente válida, para observar si la conciliación detallada permite corregirla sin revelar la solución.
+
+La IA señaló una discrepancia entre las columnas 4 y 5 vinculadas con cantidad: la columna 4 estaba confirmada como `CANTIDAD` aunque mostraba `x0`, mientras la columna 5, confirmada como `NO_APLICA`, coincidía con cantidades impresas y confirmadas. Es una observación para investigación futura; este cierre no cambia clasificaciones ni resoluciones existentes.
+
+El experimento también mostró que no conviene repetir automáticamente una inferencia económicamente verificada y conciliada sólo porque el modelo declara ambigüedades narrativas. Un criterio futuro de segundo intento debería distinguir bloqueos determinísticos de ambigüedades explicativas. Para experimentos posteriores debe conservarse la conciliación detallada —valores calculados y documentales, tolerancias y comprobaciones— como retroalimentación, en lugar de reducirla al diagnóstico agregado `CONCILIACION_NO_CIERRA`.
+
+### 12.6 Criterio de cierre y límite arquitectónico
+
+El experimento quedó reproducible y separado de producción, y confirmó que los diagnósticos estructurados pueden transportarse a un segundo intento. No demostró todavía que esos diagnósticos induzcan una hipótesis materialmente distinta ni que corrijan una interpretación económica equivocada. También seguirá siendo un resultado válido que una hipótesis incorrecta concilie y resulte aceptada: demostraría que la autocorrección basada sólo en conciliación no alcanza y que antes de automatizarla se necesita una regla económica adicional debidamente definida.
 
 No se propone incorporar todavía un agente ni un bucle en producción. La alternativa de mínima complejidad, si el experimento la justifica, es un segundo intento acotado dentro de los servicios actuales. Cualquier evolución productiva deberá conservar el Wizard, la autoridad determinística de SES, la aplicación y confirmación por el operador y la prohibición de modificar resoluciones ya confirmadas.
