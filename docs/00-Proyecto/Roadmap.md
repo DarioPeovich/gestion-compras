@@ -144,9 +144,11 @@ Versión del módulo: Compras v1.1.0
 
 ✔ Confirmación V2 corregida para evaluar la economía con las semánticas confirmadas por el operador sobre una vista derivada, sin mutar la evidencia OCR; regresión cubierta y payload real de Baidist `0013-00044198` preparado correctamente
 
+✔ E2E manual de Baidist `0013-00044198` repetido desde F5 y cerrado en `Paso 6 → Resumen → NuevoComprobante → registración` por `$ 280.667,88`, sin actualizar stock y con diferencia asistiva de `$ 0,070`
+
 Pendientes de OCR/Review V2, no implementados:
 
-- repetir el E2E manual de Baidist `0013-00044198` después de la corrección de proyección semántica y validar `Paso 6 → Resumen → NuevoComprobante → registración`;
+- ejecutar el experimento aislado de autocorrección económica con Baidist `0013-00044198`: dos inferencias como máximo, segunda entrada alimentada sólo con diagnósticos estructurados de SES, sin anticipar la fórmula de control, sin persistir propuestas y sin modificar el Wizard ni los servicios productivos; la investigación y el diseño están completados;
 - automatizar la primera consulta de IA contextual por etapa cuando la empresa tiene IA habilitada, existe residuo interpretable y no hay un perfil compatible aprendido: la entrada inicial a Columnas, Cantidad, Economía y, donde corresponda, Pie debe disparar una única inferencia sin exigir el botón del operador; con aprendizaje compatible no debe haber llamada automática, y el botón queda reservado para reinterpretar, completar residuo o forzar una nueva consulta. Mantener las guardas de concurrencia, ausencia de reintentos, verificación determinística de SES y aplicación/confirmación por el operador;
 - persistencia de borrador del Wizard;
 - protección de la navegación interna (menú lateral, botón Atrás);

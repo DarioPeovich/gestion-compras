@@ -31,8 +31,8 @@ Infraestructura GroupWare
 Salida de Review V2
     ✅ DTO nativo de hidratación de NuevoComprobante, sin V1 en el circuito
 
-Próximo control manual
-    ⚪ repetir Baidist 0013-00044198 desde F5 y registrar si el recorrido cierra
+Control manual Baidist
+    ✅ F5 → Paso 6 → Resumen → NuevoComprobante → registración cerrado
 ```
 
 La primera versión productiva de `NuevoComprobante.jsx` y la consolidación estructural de Compras V1 están cerradas. Las mejoras incrementales registradas no reabren esa etapa.
@@ -370,7 +370,9 @@ Validación del checkpoint:
 - payload exacto de Baidist ejecutado contra `compras_e2e` y el catálogo WinDev local: preparación correcta, proveedor `2687`, seis líneas y cinco efectos planificados;
 - suites focalizadas de confirmación, evidencia OCR y decisiones confirmadas: `64/64` aprobadas;
 - suite backend completa: `1552` aprobadas, `22` fallidas por restricciones del entorno aislado (acceso a localhost/PostgreSQL y hard links) y `2` omitidas; no hubo fallos de la regresión focalizada;
-- pendiente inmediato: con backend E2E en recarga automática, hacer F5, repetir el documento Baidist y comprobar visualmente `Paso 6 → Resumen → NuevoComprobante → registración`.
+- pendiente al momento del checkpoint: con backend E2E en recarga automática, hacer F5, repetir el documento Baidist y comprobar visualmente `Paso 6 → Resumen → NuevoComprobante → registración`.
+
+El control pendiente se cerró el 21/10/2026. Tras F5, el Wizard se reconstruyó desde el Paso 1 y llegó al Paso 6 sin reproducir `PIE_V2_SOLICITUD_INVALIDA`. La clasificación de `Imp. Int.` como información adicional evitó duplicar el tributo ya representado por línea; el Resumen conservó las semánticas confirmadas, los cinco costos `1040.87/1363.04/1244.91/761.66/697.23` y el concepto `SERVICIOS LOGISTICOS`. `NuevoComprobante` recibió seis líneas, neto documental `60775.380`, IVA `12762.830`, Impuesto Interno calculado `207129.600` y Total Final Documental `280667.880`. La Factura A `0013-00044198` se registró correctamente por `$ 280.667,88`, sin actualizar stock, aceptando una diferencia asistiva de `$ 0,070`; el documento salió de pendientes.
 
 Para retomar el entorno E2E desde una sesión nueva se ejecuta `scripts\iniciar-e2e.bat`. Abre dos terminales externas identificadas, backend en `http://localhost:3001` y frontend en `http://localhost:4174`, con usuario esperado `operador_e2e`, empresa `SES TEST E2E` y PostgreSQL `compras_e2e`. Cada proceso se detiene con `Ctrl+C` en su propia terminal. El entorno general utiliza `scripts\iniciar-desarrollo.bat` y respeta `backend/.env` y `frontend/.env.local`.
 
@@ -511,6 +513,8 @@ Recorrido: Encabezado → Correspondencia de artículos → Interpretación de c
 **Aprendizaje vigente:** correspondencia usa los mapeos código/descripción del proveedor; el perfil local de interpretación se resuelve por proveedor, categoría, versión y compatibilidad de estructura, y puede aplicar columnas, cantidad y reglas económicas sobre los valores de la nueva factura. El pie V2 aprende reglas portables por identidad semántica, etiqueta normalizada y signo, nunca importes ni IDs empresariales; SES vuelve a proyectarlas y verificarlas contra cada documento. Las decisiones persistidas y las explícitas del operador prevalecen sobre el perfil. Con perfil compatible completo, la preparación informa `ia.estado: NO_REQUERIDA` o `NO_SOLICITADA`; sólo la acción «Interpretar con IA» puede consultar nuevamente. La limpieza acotada a un proveedor, con vista previa por defecto, respaldo JSON, transacción y verificación posterior, es `backend/scripts/limpiarAprendizajesPruebaEtapas.mjs`.
 
 Límites comprobados: el perfil se aplica sólo cuando la estructura es compatible y cualquier residuo conserva revisión explícita. La salida vigente del pie todavía exige materializar compatibilidad V1; esa dependencia se retirará mediante el DTO directo de hidratación de `NuevoComprobante`. La economía de un concepto con contrato documental suficiente y sin alícuota decidida sigue usando el evaluador existente.
+
+**Investigación de autocorrección iterativa — Baidist (21/10/2026):** diagnóstico completado, experimento pendiente. El evaluador puede rechazar indirectamente una hipótesis como `TOTAL / UND` si exige un ajuste de neto superior a la tolerancia o no concilia, pero no dispone de una regla que la rechace por semántica económica cuando cierra matemáticamente. Los diagnósticos estructurados existentes permiten ensayar una segunda inferencia aislada sobre la misma evidencia, sin anticipar la fórmula conocida. El experimento se realizará en `backend/scripts/experimentos/`, con máximo de dos inferencias, sin persistencia ni aprendizaje y sin modificar el Wizard o los servicios productivos. Diseño y criterios: [Investigación de IA contextual en Review V2](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md#12-diagnóstico-de-autocorrección-iterativa-sobre-baidist-21102026).
 
 ### Interpretación integral de Facturas y contingencia
 

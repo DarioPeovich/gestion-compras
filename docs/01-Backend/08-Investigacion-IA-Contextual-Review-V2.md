@@ -244,4 +244,48 @@ Faltantes y salvedades, sin reconstruir valores:
 
 **Correcciones previas a la prueba real.** La etapa económica resuelve el detalle completo con una sola acción (incluida la alícuota de IVA de conceptos, verificada por SES y decidida por el operador); la acción independiente de descuentos con IA se ocultó del recorrido; la correspondencia permite reclasificar en ambos sentidos con huellas emitidas por el backend; las tres etapas usan razonamiento alto; y la limpieza de aprendizajes para la prueba limpia quedó como script acotado por proveedor con vista previa.
 
-**Validación.** **Hasta ahora sólo con respuestas simuladas** (contratos, contexto enviado, cálculo y verificación SES, contradicciones, invalidación, ausencia de escrituras y de llamadas automáticas). **Falta la prueba real etapa por etapa: no hubo todavía ninguna inferencia real** y los tests simulados no demuestran la capacidad de la IA. La prueba real objetivo es Nanni 00056-00126093, empezando por el detalle.
+**Validación actualizada al 20/10/2026.** Las pruebas automatizadas cubren contratos, contexto enviado, cálculo y verificación SES, contradicciones, invalidación, persistencia del perfil y ausencia de llamadas automáticas cuando existe un perfil compatible. El recorrido por etapas y la reutilización posterior del aprendizaje se probaron manualmente con IA real y facturas Trafigura. Esta evidencia no demuestra generalización a otros proveedores ni habilita por sí sola la autocorrección iterativa diagnosticada en la sección 12.
+
+## 12. Diagnóstico de autocorrección iterativa sobre Baidist (21/10/2026)
+
+**Estado:** investigación completada; experimento aislado pendiente. No se modificaron el Wizard, los servicios productivos ni los contratos HTTP, y no se realizó una nueva inferencia durante este diagnóstico.
+
+### 12.1 Caso y resultado del diagnóstico
+
+La factura de referencia es Baidist Factura A `0013-00044198`, 25/06/2026. En una prueba anterior la IA propuso conceptualmente `TOTAL / UND` como Precio Costo Unitario SES; el recorrido manual posteriormente confirmado por el operador utilizó `PRECIO - IMP INT`, con ambos operandos por unidad impresa. La fórmula confirmada es sólo el criterio externo con el que deberá evaluarse el resultado final: no debe anticiparse al modelo en ninguna de las inferencias experimentales.
+
+El evaluador actual no posee una regla semántica que rechace una fórmula por incluir indebidamente un impuesto ni compara hipótesis alternativas para preferir la económicamente correcta. `evaluarEconomiaDocumentoCompras` valida la gramática, las columnas y magnitudes, calcula el Precio Costo Unitario SES, los tributos y el ajuste contra el neto documental. `verificarEconomia` marca `AJUSTE_PRECISION_NO_EXPLICADO` cuando el ajuste absoluto supera `Cantidad SES × 0,000001 + 0,01`; si no quedan pendientes, `conciliarEconomiaDocumentoCompras` contrasta neto, IVA, tributos de línea, total y totales impresos dentro de sus tolerancias.
+
+Por lo tanto:
+
+- si `TOTAL / UND` no explica el neto, SES puede detectarla indirectamente por el ajuste excesivo y, cuando corresponde, por `CONCILIACION_NO_CIERRA`;
+- si la hipótesis concilia dentro de tolerancia, el evaluador puede aceptarla aunque sea económicamente incorrecta;
+- la conciliación prueba consistencia matemática, no la política empresarial del Precio Costo;
+- el diagnóstico público `CONCILIACION_NO_CIERRA` es menos informativo que el objeto interno de conciliación, que conserva valores calculados/documentales, tolerancias y comprobaciones por dimensión.
+
+### 12.2 Retroalimentación posible
+
+Los servicios ya producen información estructurada suficiente para ensayar una segunda inferencia: `incoherencias`, `pendientes`, `contradicciones`, propuestas económicas por renglón, ajustes y conciliación. Una segunda consulta podría recibir la evidencia original inmutable, la primera hipótesis y esos diagnósticos, manteniendo como fijas las decisiones confirmadas de clasificación, columnas, matching y cantidad.
+
+La segunda evaluación debe ejecutarse desde cero sobre otra copia del mismo snapshot. No debe reutilizar importes calculados por la IA ni convertir automáticamente la propuesta en una decisión del operador. También debe detenerse ante error de transporte, repetición canónica de la hipótesis, ausencia de mejora o segundo intento consumido.
+
+### 12.3 Diseño del experimento pendiente
+
+Se prevé un script aislado en `backend/scripts/experimentos/`, fuera del flujo productivo, con estas condiciones:
+
+1. reconstruir en memoria el estado inmediatamente anterior a `ECONOMIA` desde evidencia documental y decisiones legítimamente anteriores;
+2. excluir la regla `PRECIO_COSTO` confirmada, resoluciones económicas, perfiles aprendidos, resultados anteriores y cualquier texto que revele la fórmula esperada;
+3. generar y registrar hashes SHA-256 del snapshot y del texto exacto de cada consulta;
+4. realizar como máximo dos inferencias, ambas con `store: false` y sin reintentos de transporte;
+5. evaluar cada respuesta con `proyectarReglas`, `prepararResolucionesEconomicasConMaestros`, `evaluarEconomiaDocumentoCompras`, `conciliarEconomiaDocumentoCompras` y/o `verificarRespuestaEtapa`;
+6. construir la segunda entrada sólo con la evidencia original, la primera hipótesis y los diagnósticos verificables de SES, sin incluir la solución conocida;
+7. no invocar confirmación, aprendizaje, endpoints del Wizard ni ninguna escritura en PostgreSQL;
+8. conservar respuestas, fórmulas canónicas, evaluaciones por renglón, ajustes, conciliaciones, diagnósticos, uso y duración para comparar ambos intentos.
+
+El script histórico `resolverPrecioCostoBaidistContextual.js` puede servir como antecedente para localizar y descontaminar el snapshot, pero no debe reutilizarse sin aislar sus escrituras y su llamada directa. Los JSON históricos permanecen como evidencia local no versionada por contener datos comerciales.
+
+### 12.4 Criterios de éxito y límite arquitectónico
+
+El experimento será informativo si demuestra si el diagnóstico del primer intento induce una hipótesis materialmente distinta, reduce los bloqueos determinísticos y llega a la interpretación económica usada como criterio externo, sin haberla anticipado. También será un resultado válido que la hipótesis incorrecta concilie y resulte aceptada: demostraría que la autocorrección basada sólo en conciliación no alcanza y que antes de automatizarla se necesita una regla económica adicional debidamente definida.
+
+No se propone incorporar todavía un agente ni un bucle en producción. La alternativa de mínima complejidad, si el experimento la justifica, es un segundo intento acotado dentro de los servicios actuales. Cualquier evolución productiva deberá conservar el Wizard, la autoridad determinística de SES, la aplicación y confirmación por el operador y la prohibición de modificar resoluciones ya confirmadas.

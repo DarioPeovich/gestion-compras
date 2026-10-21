@@ -2,6 +2,20 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Investigación de IA iterativa sobre Baidist — 21/10/2026
+
+- Se cerró el diagnóstico técnico para usar Baidist Factura A `0013-00044198` como caso de una posible segunda inferencia económica. No se modificaron el Wizard, los servicios productivos ni los contratos, y no se realizaron llamadas a la API.
+- Se comprobó por código que SES puede detectar una hipótesis `TOTAL / UND` cuando provoca un ajuste de neto excesivo o una conciliación fallida, pero no puede rechazarla sólo por semántica económica si reconcilia dentro de tolerancia.
+- Se documentó un experimento pendiente y aislado en `backend/scripts/experimentos/`: snapshot descontaminado, máximo de dos inferencias, evaluación desde cero con los servicios actuales, sin persistencia ni aprendizaje y sin anticipar al modelo la fórmula utilizada como criterio final.
+
+## Cierre E2E de Baidist después de F5 — 21/10/2026
+
+- Se repitió desde F5 la Factura A Baidist `0013-00044198`, documento `494518be-e219-4cf8-b7bd-a7c4c2ae442c`, en `SES TEST E2E`. El Wizard reconstruyó la revisión desde el Paso 1 y completó `Paso 6 → Resumen → NuevoComprobante → registración` sin reproducir `PIE_V2_SOLICITUD_INVALIDA`.
+- El Resumen confirmó `UxB` como Cantidad, `BULT` y `UND` como no utilizadas, `PRECIO` como Precio unitario, `IVA` como Importe IVA, `DTO` como descuento porcentual e `IMP INT` como tributo por unidad impresa. `Imp. Int.` del pie quedó informativo para no duplicar el tributo ya representado por línea.
+- La fórmula `PRECIO - IMP INT`, ambos por unidad impresa, conservó los costos `1040.87/1363.04/1244.91/761.66/697.23`; `SERVICIOS LOGISTICOS` conservó cantidad `1`, costo `2081.64` e IVA `21 %`.
+- `NuevoComprobante` recibió seis líneas y mantuvo su lógica vigente. Mostró neto documental `60775.380`, IVA `12762.830`, Impuesto Interno calculado `207129.600`, Total SES `280667.810` y Total Final Documental `280667.880`.
+- La factura se registró correctamente por `$ 280.667,88`, sin actualizar stock y aceptando la diferencia asistiva de `$ 0,070` (`0,000 %`). El documento salió de la bandeja de pendientes. No se implementó IA automática.
+
 ## Confirmación V2 coherente con decisiones de columnas — 21/10/2026
 
 - Se corrigió un defecto general expuesto al repetir Baidist Factura A `0013-00044198`: la confirmación recalculaba conceptos con la semántica OCR original aunque el operador ya hubiera confirmado otra interpretación de la columna. Esto podía transformar una resolución económica válida en ambigua y producir `PIE_V2_SOLICITUD_INVALIDA` en el Paso 6.
