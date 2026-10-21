@@ -1,7 +1,7 @@
 # ROADMAP
 
 Última actualización:
-2026-10-07
+2026-10-21
 
 Versión del producto:
 Compras v1.1.0
@@ -142,8 +142,12 @@ Versión del módulo: Compras v1.1.0
 
 ✔ Salida nativa `Review V2 → DTO actual de NuevoComprobante`, sin compatibilidad V1 en el circuito V2 y sin cambios en la lógica de negocio de `NuevoComprobante`; contrato automatizado y E2E real de Trafigura `01111-00203266` cerrado hasta registración por `$ 88.248.777,70`, preservando dos renglones del mismo artículo y la elección de una única línea para actualizar precio
 
+✔ Confirmación V2 corregida para evaluar la economía con las semánticas confirmadas por el operador sobre una vista derivada, sin mutar la evidencia OCR; regresión cubierta y payload real de Baidist `0013-00044198` preparado correctamente
+
 Pendientes de OCR/Review V2, no implementados:
 
+- repetir el E2E manual de Baidist `0013-00044198` después de la corrección de proyección semántica y validar `Paso 6 → Resumen → NuevoComprobante → registración`;
+- automatizar la primera consulta de IA contextual por etapa cuando la empresa tiene IA habilitada, existe residuo interpretable y no hay un perfil compatible aprendido: la entrada inicial a Columnas, Cantidad, Economía y, donde corresponda, Pie debe disparar una única inferencia sin exigir el botón del operador; con aprendizaje compatible no debe haber llamada automática, y el botón queda reservado para reinterpretar, completar residuo o forzar una nueva consulta. Mantener las guardas de concurrencia, ausencia de reintentos, verificación determinística de SES y aplicación/confirmación por el operador;
 - persistencia de borrador del Wizard;
 - protección de la navegación interna (menú lateral, botón Atrás);
 - cambio manual real del tipo documental (Factura/NC/ND/Remito, letras A/B/C);

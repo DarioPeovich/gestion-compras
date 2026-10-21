@@ -2,7 +2,7 @@
 
 Versión vigente: **Compras v1.1.0**
 
-Última actualización: **20/10/2026**
+Última actualización: **21/10/2026**
 
 ## Punto de corte y etapa vigente
 
@@ -28,8 +28,11 @@ Infraestructura backend multiempresa
 Infraestructura GroupWare
     ✅ preparada
 
-Próximo foco
-    ⚪ salida nativa Review V2 → DTO de hidratación de NuevoComprobante
+Salida de Review V2
+    ✅ DTO nativo de hidratación de NuevoComprobante, sin V1 en el circuito
+
+Próximo control manual
+    ⚪ repetir Baidist 0013-00044198 desde F5 y registrar si el recorrido cierra
 ```
 
 La primera versión productiva de `NuevoComprobante.jsx` y la consolidación estructural de Compras V1 están cerradas. Las mejoras incrementales registradas no reabren esa etapa.
@@ -356,6 +359,21 @@ Los documentos con `interpretacionPieV2.vigente` ya no materializan ni consumen 
 
 La validación E2E real se cerró con Trafigura Argentina S.A., Factura A `01111-00203266`, documento `22906463-c6b6-43b9-80bc-bf1dc2bd2ef5`: cuatro renglones físicos llegaron a `NuevoComprobante`, incluidos dos de GAS-OIL PUMA con precios diferentes; el operador seleccionó exclusivamente el de menor costo para actualizar el precio. La factura se registró por `$ 88.248.777,70`, con diferencia visual de `$ -0,001`; `Actualizar stock` permaneció desmarcado. La advertencia de unidad documental corresponde a metadata conservada que el formulario actual no representa y no bloqueó el alta.
 
+### Checkpoint Baidist y continuidad de sesión — 21/10/2026
+
+Al repetir Baidist Factura A `0013-00044198`, documento `494518be-e219-4cf8-b7bd-a7c4c2ae442c`, el recorrido llegó al Paso 6 con todas las decisiones visibles, pero `POST /pie-v2/preparar` respondió `PIE_V2_SOLICITUD_INVALIDA`. El payload real era válido. La causa era una divergencia interna: el snapshot confirmado interpretaba la columna `PRECIO` como `PRECIO_UNITARIO_FINAL`, mientras la evidencia OCR inmutable conservaba esa semántica en `null`; al recalcular la economía del `CONCEPTO` `SERVICIOS LOGISTICOS`, backend consultaba la evidencia original en lugar de la decisión confirmada, convertía una resolución válida en `AMBIGUA` y rechazaba su propia confirmación previa.
+
+La corrección proyecta `interpretacionColumnasDetalleConfirmada` sobre una copia de `estructuraColumnasEconomicas` exclusivamente para los cálculos de confirmación. No muta ni reemplaza la evidencia OCR persistida, no agrega condiciones para Baidist y no modifica `NuevoComprobante`. La prueba de regresión demuestra simultáneamente que la resolución económica del concepto se conserva y que la semántica OCR original continúa en `null`.
+
+Validación del checkpoint:
+
+- payload exacto de Baidist ejecutado contra `compras_e2e` y el catálogo WinDev local: preparación correcta, proveedor `2687`, seis líneas y cinco efectos planificados;
+- suites focalizadas de confirmación, evidencia OCR y decisiones confirmadas: `64/64` aprobadas;
+- suite backend completa: `1552` aprobadas, `22` fallidas por restricciones del entorno aislado (acceso a localhost/PostgreSQL y hard links) y `2` omitidas; no hubo fallos de la regresión focalizada;
+- pendiente inmediato: con backend E2E en recarga automática, hacer F5, repetir el documento Baidist y comprobar visualmente `Paso 6 → Resumen → NuevoComprobante → registración`.
+
+Para retomar el entorno E2E desde una sesión nueva se ejecuta `scripts\iniciar-e2e.bat`. Abre dos terminales externas identificadas, backend en `http://localhost:3001` y frontend en `http://localhost:4174`, con usuario esperado `operador_e2e`, empresa `SES TEST E2E` y PostgreSQL `compras_e2e`. Cada proceso se detiene con `Ctrl+C` en su propia terminal. El entorno general utiliza `scripts\iniciar-desarrollo.bat` y respeta `backend/.env` y `frontend/.env.local`.
+
 OpenAI se consume exclusivamente desde backend. La API key se obtiene de `OPENAI_API_KEY`, el modelo de `OPENAI_DOCUMENT_MODEL` y el timeout de `OPENAI_DOCUMENT_TIMEOUT_MS`; no hay secretos hardcodeados, expuestos al frontend ni persistidos en la base empresarial. Cambiar cuenta, proyecto, key o modelo no exige alterar el contrato documental ni los datos. La implementación utiliza Responses API con Structured Outputs y schema versionado.
 
 La bandeja permite subir PDF, JPG, JPEG o PNG; las imágenes se normalizan al PDF documental final antes de ejecutar o reintentar la extracción, revisar y continuar al ingreso. El OCR conserva literalmente tributos observados mediante `tributosGlobalesExtraidos`/`tributosExtraidos`, `codigoObservado`, `descripcionObservada` e `importe`; una sigla impresa como ITC no se reinterpreta durante la extracción. Review exige una única resolución confirmada de `TOTAL_COMPROBANTE` y permite clasificar evidencia conocida como `INFORMACION_ADICIONAL` no registrable. El Wizard V2 exige clasificar explícitamente toda fila del pie con importe distinto de cero; las filas sin resolver o informativas no se transportan como componentes fiscales. `NuevoComprobante` realiza el cierre fiscal final asistido.
@@ -483,7 +501,8 @@ Estado: **IMPLEMENTADA Y PROBADA MANUALMENTE CON IA REAL Y FACTURAS TRAFIGURA (2
 Recorrido: Encabezado → Correspondencia de artículos → Interpretación de columnas → Cantidad y presentación → Interpretación económica del detalle. El pie y el resumen siguen operativos sin IA en esta fase.
 
 - **Correspondencia de artículos (sin IA)**, inmediatamente después del encabezado: muestra todos los renglones; distingue un artículo SES existente sin asociación con el proveedor de un artículo inexistente (que debe darse de alta en WinDev); «Actualizar búsqueda» sincroniza el catálogo y vuelve a pedir sugerencias sin perder la sesión. El OCR no decide definitivamente la naturaleza del renglón: el operador la corrige **en ambos sentidos** («No es un artículo» / «Es un artículo»), y volver al tipo del documento restaura exactamente el renglón. La decisión viaja en `clasificacionRenglonesConfirmada` con la huella de la evidencia **emitida por el backend** (`huellasEvidencia` en `GET revision` y en la confirmación de la Verificación Documental) y revalidada al confirmar; el navegador no calcula hashes. Un renglón pasado a artículo debe asociarse antes de avanzar.
-- **Columnas, Cantidad y Economía con IA**: cada etapa tiene un botón explícito (nunca se llama a la IA al entrar al paso), una pregunta acotada y un esquema estricto propio. Recibe la evidencia documental verificada completa (incluido el pie), los datos maestros (combustible, PackVenta, PackCompra) y las decisiones del operador de las etapas anteriores, separados entre sí y sin IDs locales; **no recibe aprendizajes históricos**. SES verifica con los proyectores y evaluadores existentes (columnas, evaluador de cantidad, reglas, descuentos, evaluador económico y conciliación); Review muestra la propuesta, las explicaciones y ambigüedades de la IA, lo pendiente y las contradicciones con lo ya confirmado. Aplicar carga la propuesta en el paso sin reemplazar decisiones del operador; nada se persiste hasta la confirmación final.
+- **Columnas, Cantidad y Economía con IA (comportamiento vigente)**: cada etapa tiene un botón explícito y actualmente nunca se llama a la IA al entrar al paso. Recibe la evidencia documental verificada completa (incluido el pie), los datos maestros (combustible, PackVenta, PackCompra) y las decisiones del operador de las etapas anteriores, separados entre sí y sin IDs locales; **no recibe aprendizajes históricos**. SES verifica con los proyectores y evaluadores existentes (columnas, evaluador de cantidad, reglas, descuentos, evaluador económico y conciliación); Review muestra la propuesta, las explicaciones y ambigüedades de la IA, lo pendiente y las contradicciones con lo ya confirmado. Aplicar carga la propuesta en el paso sin reemplazar decisiones del operador; nada se persiste hasta la confirmación final.
+- **Decisión de producto pendiente (20/10/2026):** cuando la IA esté habilitada, la etapa tenga residuo interpretable y no exista un perfil compatible aprendido, la primera interpretación deberá consultar automáticamente a la IA una sola vez. Si existe aprendizaje compatible, no debe haber llamada automática; el botón quedará para reinterpretar, completar residuo o forzar una consulta. Esta evolución no cambia que SES verifique determinísticamente la propuesta ni que el operador deba aplicarla y confirmar la revisión. Todavía no está implementada.
 - **Economía del detalle integral, con una sola acción**: costo unitario SES (precio por unidad SES con descuentos y bonificaciones aplicados, sin ningún impuesto), descuentos y bonificaciones (incluidos renglones separados y su artículo asociado), IVA, impuestos internos, otros tributos y conceptos independientes. Para un concepto, la IA puede proponer la alícuota de IVA cuando la evidencia lo permite: SES la verifica contra el catálogo y la evidencia impresa (IVA impreso, neto, total) y sólo propone las verificadas; aplicarla es la decisión del operador, que se persiste en la resolución económica del concepto con origen `OPERADOR` y se transporta en `ivaConceptos` al reevaluar la economía. Sin distribución automática de cargos.
 - Si cambia una decisión anterior (matching, columnas, cantidad), la propuesta posterior deja de ser vigente y no puede aplicarse.
 - Habilitación por empresa: la de la IA contextual (`SES_IA_CONTEXTUAL_EMPRESAS_HABILITADAS`). Modelo `gpt-6-astra`; **razonamiento alto en las tres etapas** para la primera validación real (bajarlo es una optimización posterior, con evidencia).

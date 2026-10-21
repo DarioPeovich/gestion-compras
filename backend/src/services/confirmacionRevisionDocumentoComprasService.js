@@ -15,6 +15,7 @@ import {
   ESTADOS_DECISION_CONFIRMADA,
   evaluarPieObservadoConfirmado,
   evaluarSnapshotColumnasConfirmado,
+  proyectarColumnasConfirmadasParaEvaluacion,
 } from '../utils/decisionesInterpretacionRevision.js'
 import {
   evaluarInterpretacionDescuentos,
@@ -1060,8 +1061,9 @@ export const planificarRevision = async ({
   }
   let propuestasEconomicas = []
   if (documento.json_schema_version === 'compras_documento_v2') {
+    const datosEvaluacionEconomica = proyectarColumnasConfirmadasParaEvaluacion(datosFinales)
     propuestasEconomicas = prepararResolucionesEconomicasConMaestros({
-      datos: datosFinales,
+      datos: datosEvaluacionEconomica,
       reglasEconomicas,
       maestrosPorId: articulosPorId,
       tiposIva,

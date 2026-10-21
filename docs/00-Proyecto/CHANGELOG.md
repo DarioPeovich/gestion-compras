@@ -2,6 +2,14 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Confirmación V2 coherente con decisiones de columnas — 21/10/2026
+
+- Se corrigió un defecto general expuesto al repetir Baidist Factura A `0013-00044198`: la confirmación recalculaba conceptos con la semántica OCR original aunque el operador ya hubiera confirmado otra interpretación de la columna. Esto podía transformar una resolución económica válida en ambigua y producir `PIE_V2_SOLICITUD_INVALIDA` en el Paso 6.
+- La evaluación ahora proyecta el snapshot confirmado sobre una copia en memoria de las columnas económicas. La evidencia OCR persistida permanece inmutable y `NuevoComprobante` no recibe cambios de lógica ni contratos especiales.
+- Se agregó una regresión que parte de una columna OCR ambigua, confirma su semántica, preserva una resolución de línea `CONCEPTO` y comprueba que la evidencia original continúa sin reescribirse.
+- Las suites focalizadas aprobaron `64/64`. El payload exacto capturado en navegador atravesó la preparación contra `compras_e2e` y WinDev local. Queda pendiente repetir visualmente el circuito completo y registrar la factura Baidist.
+- Quedó documentado como evolución posterior el disparo automático, una sola vez por etapa, de la IA contextual cuando existe residuo interpretable y no hay aprendizaje compatible; todavía no está implementado.
+
 ## Review V2 por etapas, aprendizaje compatible y punto de restauración — 20/10/2026
 
 - Se reemplazó, para documentos con pie V2 vigente, el puente posicional `V2 → compatibilidad V1` por una salida nativa `Review V2 → DTO de hidratación actual de NuevoComprobante`. El adaptador transporta únicamente decisiones V2 confirmadas y verificadas; no llama a IA, no reinfiere el documento y no modifica la lógica de negocio, los cálculos, las validaciones ni el registro de `NuevoComprobante`.

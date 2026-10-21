@@ -75,6 +75,27 @@ export const evaluarSnapshotColumnasConfirmado = (datos) => {
   }
 }
 
+// Vista derivada para cálculos internos: la evidencia OCR de estructuraColumnasEconomicas debe
+// conservarse intacta, pero una decisión confirmada es la autoridad semántica durante la evaluación.
+// Por eso se proyecta sobre una copia y nunca se persiste en reemplazo de la evidencia documental.
+export const proyectarColumnasConfirmadasParaEvaluacion = (datos) => {
+  const snapshot = evaluarSnapshotColumnasConfirmado(datos)
+  if (snapshot.estado !== VIGENTE || snapshot.columnas.length === 0
+    || !Array.isArray(datos?.estructuraColumnasEconomicas)) return datos
+
+  const semanticas = new Map(snapshot.columnas.map(
+    ({ ordenColumna, semantica }) => [ordenColumna, semantica === 'NO_APLICA' ? null : semantica],
+  ))
+  return {
+    ...datos,
+    estructuraColumnasEconomicas: datos.estructuraColumnasEconomicas.map((columna) => (
+      semanticas.has(columna?.ordenColumna)
+        ? { ...columna, semantica: semanticas.get(columna.ordenColumna) }
+        : columna
+    )),
+  }
+}
+
 // ── Pie observado ──
 // Sólo una aparición con importe decimal material crea la obligación de decidir; una etiqueta sin
 // importe o con importe cero queda como evidencia.

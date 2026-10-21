@@ -633,10 +633,15 @@ test('confirmación v2 no materializa propuestas económicas ambiguas ni habilit
 
 test('confirmación v2 recalcula, persiste y protege la economía explícita de CONCEPTO', async () => {
   const datos = convertirFacturaV2(await cargarFactura())
+  datos.estructuraColumnasDetalle = [
+    { ordenColumna: 4, encabezadoObservado: 'PRECIO', semantica: null },
+    { ordenColumna: 6, encabezadoObservado: 'IVA', semantica: 'IVA_IMPORTE' },
+    { ordenColumna: 7, encabezadoObservado: 'TOTAL', semantica: 'IMPORTE_TOTAL_LINEA' },
+  ]
   datos.estructuraColumnasEconomicas = [
     {
       ordenColumna: 4, encabezadoGrupoObservado: null, encabezadoObservado: 'PRECIO',
-      semantica: 'PRECIO_UNITARIO_LISTA', clasificacionSemantica: 'DIRECTA', fundamento: null,
+      semantica: null, clasificacionSemantica: 'AMBIGUA', fundamento: 'Requiere decisión',
     },
     {
       ordenColumna: 6, encabezadoGrupoObservado: null, encabezadoObservado: 'IVA',
@@ -647,6 +652,14 @@ test('confirmación v2 recalcula, persiste y protege la economía explícita de 
       semantica: 'IMPORTE_TOTAL_LINEA', clasificacionSemantica: 'DIRECTA', fundamento: null,
     },
   ]
+  datos.interpretacionColumnasDetalleConfirmada = {
+    version: 1,
+    columnas: [
+      { ordenColumna: 4, semantica: 'PRECIO_UNITARIO_LISTA' },
+      { ordenColumna: 6, semantica: 'IVA_IMPORTE' },
+      { ordenColumna: 7, semantica: 'IMPORTE_TOTAL_LINEA' },
+    ],
+  }
   datos.lineas[0].extraido.valoresEconomicosObservados.push(
     { ordenColumna: 6, valorObservado: null, valorDecimal: null },
     { ordenColumna: 7, valorObservado: null, valorDecimal: null },
@@ -721,6 +734,7 @@ test('confirmación v2 recalcula, persiste y protege la economía explícita de 
   const db = await crearDbConcepto()
   const resultado = await confirmar(db, payload, DOCUMENTO_ID, dependencias)
   assert.deepEqual(resultado.datos.lineas[1].resolucionEconomica, resolucionConcepto)
+  assert.equal(resultado.datos.estructuraColumnasEconomicas[0].semantica, null)
   assert.deepEqual(
     db.llamadas.documento[0].data.datos_json.lineas[1].resolucionEconomica,
     resolucionConcepto,
