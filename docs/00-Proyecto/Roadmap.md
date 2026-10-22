@@ -148,8 +148,11 @@ Versión del módulo: Compras v1.1.0
 
 ✔ Experimento aislado de IA iterativa sobre Baidist: dos inferencias, fórmula correcta desde el primer intento, verificación y conciliación SES, 16.923 tokens, cero escrituras y artefactos reproducibles separados de producción; la autocorrección de una primera hipótesis incorrecta no quedó demostrada
 
+✔ Review V3 — Paso 1: clasificador determinístico de la verificación económica (aceptada, corregible, requiere datos u operador, no evaluable), probado y sin integración productiva
+
 Pendientes de OCR/Review V2, no implementados:
 
+- Review V3 — Paso 2: orquestador con un único segundo intento sólo para propuestas `RECHAZADA_CORREGIBLE`;
 - validar la autocorrección económica con un caso controlado donde la primera hipótesis sea incorrecta pero estructuralmente válida; conservar la conciliación detallada como retroalimentación y no repetir una inferencia ya verificada y conciliada únicamente por ambigüedades narrativas de la IA;
 - revisar, sin alterar retrospectivamente Baidist, la discrepancia observada entre las columnas 4 y 5 vinculadas con cantidad;
 - automatizar la primera consulta de IA contextual por etapa cuando la empresa tiene IA habilitada, existe residuo interpretable y no hay un perfil compatible aprendido: la entrada inicial a Columnas, Cantidad, Economía y, donde corresponda, Pie debe disparar una única inferencia sin exigir el botón del operador; con aprendizaje compatible no debe haber llamada automática, y el botón queda reservado para reinterpretar, completar residuo o forzar una nueva consulta. Mantener las guardas de concurrencia, ausencia de reintentos, verificación determinística de SES y aplicación/confirmación por el operador;

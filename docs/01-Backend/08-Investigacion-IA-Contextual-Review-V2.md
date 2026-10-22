@@ -309,3 +309,56 @@ El experimento también mostró que no conviene repetir automáticamente una inf
 El experimento quedó reproducible y separado de producción, y confirmó que los diagnósticos estructurados pueden transportarse a un segundo intento. No demostró todavía que esos diagnósticos induzcan una hipótesis materialmente distinta ni que corrijan una interpretación económica equivocada. También seguirá siendo un resultado válido que una hipótesis incorrecta concilie y resulte aceptada: demostraría que la autocorrección basada sólo en conciliación no alcanza y que antes de automatizarla se necesita una regla económica adicional debidamente definida.
 
 No se propone incorporar todavía un agente ni un bucle en producción. La alternativa de mínima complejidad, si el experimento la justifica, es un segundo intento acotado dentro de los servicios actuales. Cualquier evolución productiva deberá conservar el Wizard, la autoridad determinística de SES, la aplicación y confirmación por el operador y la prohibición de modificar resoluciones ya confirmadas.
+
+## 13. Review V3 — Paso 1: clasificador determinístico de la verificación económica (22/10/2026)
+
+**Estado:** implementado y probado con resultados reales del verificador de etapas. No está conectado al circuito productivo: no cambia `estadoResultado`, el contrato HTTP, la aplicación de propuestas, la confirmación ni la persistencia, y no agrega llamadas a OpenAI. Será consumido por el orquestador V3 (Paso 2).
+
+### 13.1 Contrato
+
+`clasificarVerificacionEconomia(resultado)` en `backend/src/services/clasificacionVerificacionEconomiaService.js` recibe el resultado de `verificarRespuestaEtapa` para `ECONOMIA` y devuelve, sin mutarlo:
+
+```text
+{
+  clasificacion: ACEPTADA_DETERMINISTICAMENTE | RECHAZADA_CORREGIBLE | REQUIERE_DATOS_O_OPERADOR | NO_EVALUABLE,
+  motivo: null | RESULTADO_NO_ECONOMICO | RESULTADO_INCOMPLETO | CONCILIACION_AUSENTE
+        | CONCILIACION_INCONSISTENTE | DIAGNOSTICO_NO_CLASIFICABLE,   // sólo para NO_EVALUABLE
+  diagnosticos: [{ origen: INCOHERENCIA | PENDIENTE | CONTRADICCION, codigo, motivoEvaluador,
+                   categoria: CORREGIBLE | REQUIERE_DATOS_O_OPERADOR | NO_EVALUABLE, renglones }],
+  conciliacion: { estado, motivo } | null
+}
+```
+
+Usa sólo información determinística de SES: `incoherencias`, `pendientes`, `contradicciones`, `calculos.propuestasEconomicas[].motivo` y `calculos.conciliacionEconomica`. Ignora `estadoIA`, `requiereOperadorIA` y las ambigüedades declaradas por la IA; por eso una propuesta como la de Baidist —conciliada, sin diagnósticos SES, pero `PARCIAL` con ambigüedades narrativas— queda `ACEPTADA_DETERMINISTICAMENTE` aunque Review V2 siga mostrándola `CON_PENDIENTES`. Aceptada no significa confirmada: la confirmación sigue siendo del operador.
+
+### 13.2 Reglas
+
+1. Resultado que no es de `ECONOMIA`, listas de diagnósticos ausentes o sin código, estado inconsistente con las incoherencias o cálculos ausentes sin incoherencias → `NO_EVALUABLE`.
+2. Sin diagnósticos: `ACEPTADA_DETERMINISTICAMENTE` sólo con conciliación `CONCILIADA`; si falta o no concilia → `NO_EVALUABLE`. Una conciliación no satisfecha sin `CONCILIACION_NO_CIERRA` también es `NO_EVALUABLE`.
+3. Con diagnósticos, prevalece la categoría más restrictiva: `NO_EVALUABLE` (código o motivo desconocido) > `REQUIERE_DATOS_O_OPERADOR` > `RECHAZADA_CORREGIBLE`. Un caso mixto con un bloqueo no corregible nunca habilita otra inferencia, porque ese bloqueo impide verificar si sería útil.
+
+### 13.3 Códigos y categorías (lista cerrada)
+
+| Origen | Código | Categoría |
+| --- | --- | --- |
+| Incoherencia | `RENGLON_INEXISTENTE`, `RENGLON_SIN_DECISION`, `ALICUOTA_EN_DESCUENTO`, `ASOCIACION_INVALIDA`, `DESCUENTO_NO_NEGATIVO`, `REGLA_COLUMNA_INEXISTENTE`, `REGLA_COLUMNA_SIN_SEMANTICA`, `REGLA_DESCUENTO_SIN_ASOCIACION`, `REGLA_INVALIDA` | Corregible |
+| Incoherencia | `RESPUESTA_IA_INVALIDA` | No evaluable |
+| Pendiente | `REGLA_COLUMNA_NO_ECONOMICA`, `AGRUPACION_RECHAZADA`, `AJUSTE_PRECISION_NO_EXPLICADO` | Corregible |
+| Pendiente | `REGLA_ENCABEZADO_NO_UNICO`, `PRECIO_COSTO_NO_DETERMINADO`, `IMP_INTERNO_NO_DETERMINADO`, `ICL_NO_DETERMINADO`, `IDC_NO_DETERMINADO`, `REGLA_VIGENTE_NO_CONTEMPLADA` | Requiere datos u operador |
+| Pendiente | `EVALUACION_SES_NO_RESUELTA` con motivo `EXPRESION_INVALIDA`, `DIVISION_POR_CERO`, `RESULTADO_NEGATIVO`, `COLUMNA_NO_ENCONTRADA`, `REGLA_PRECIO_AUSENTE` | Corregible |
+| Pendiente | `EVALUACION_SES_NO_RESUELTA` con cualquier otro motivo del evaluador (maestro, pack, cantidad, valor documental, evidencia o IVA de concepto) | Requiere datos u operador |
+| Pendiente | `IVA_CONCEPTO_NO_VERIFICADO` con motivo `IVA_CONCEPTO_NO_RESOLUBLE` | Corregible |
+| Pendiente | `IVA_CONCEPTO_NO_VERIFICADO` con motivo de evidencia, tributo, cantidad o total del concepto | Requiere datos u operador |
+| Pendiente | `CONCILIACION_NO_CIERRA` con conciliación `DIFERENCIA_DOCUMENTAL` | Corregible |
+| Pendiente | `CONCILIACION_NO_CIERRA` con conciliación `DATOS_INSUFICIENTES` | Requiere datos u operador |
+| Contradicción | `CONTRADICE_ARTICULO_ASOCIADO`, `CONTRADICE_TRIBUTO_CONFIRMADO` | Corregible |
+| Contradicción | `CANTIDAD_NO_CONFIRMADA`, `COLUMNAS_CONFIRMADAS_INCOMPLETAS`, `COLUMNAS_CONFIRMADAS_AMBIGUAS` | Requiere datos u operador |
+| Cualquiera | Código o motivo no listado | No evaluable |
+
+Criterios: es corregible lo que la propuesta de la IA causa y otra inferencia sobre la misma evidencia podría cambiar, incluido apartarse de una decisión que el operador ya confirmó. Requiere datos u operador lo que depende de evidencia, maestros o decisiones todavía no tomadas, y lo que la IA declaró no determinable. `REGLA_PRECIO_AUSENTE` es consecuencia de una regla de precio incompleta: su clase la define el diagnóstico causal que siempre la acompaña.
+
+### 13.4 Riesgos y pendientes para el Paso 2
+
+- `CONCILIACION_NO_CIERRA` por diferencia documental se considera corregible aunque también podría originarse en un total mal leído; el orquestador deberá detenerse si el segundo intento no mejora.
+- Las contradicciones con decisiones confirmadas se tratan como corregibles: el operador es la autoridad. Un caso como la discrepancia de columnas 4 y 5 de Baidist muestra que la IA podría tener razón; esa revisión sigue siendo del operador.
+- Paso 2: orquestador V3 con un único segundo intento sólo para `RECHAZADA_CORREGIBLE`, retroalimentación con la conciliación detallada, detención por error de transporte, hipótesis repetida o falta de mejora, y sin aplicar, confirmar ni persistir automáticamente.

@@ -2,6 +2,12 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Review V3 — Paso 1: clasificador determinístico de la verificación económica — 22/10/2026
+
+- Se agregó `clasificarVerificacionEconomia` (`backend/src/services/clasificacionVerificacionEconomiaService.js`): clasifica el resultado SES de `ECONOMIA` en aceptada determinísticamente, rechazada corregible, requiere datos u operador o no evaluable, con una lista cerrada de códigos y motivos reales.
+- La aceptación depende sólo de la ausencia de diagnósticos SES y de la conciliación `CONCILIADA`; las ambigüedades narrativas de la IA no la impiden. Códigos desconocidos y casos mixtos con bloqueos no corregibles nunca habilitan otra inferencia.
+- Sin cambios en Review V2, contratos HTTP, aplicación, confirmación, persistencia, frontend ni llamadas a OpenAI. Cubierto por `backend/tests/clasificacionVerificacionEconomia.test.mjs` con resultados reales del verificador.
+
 ## Cierre del experimento de IA iterativa sobre Baidist — 21/10/2026
 
 - Se ejecutó fuera del flujo productivo el experimento de hasta dos inferencias para Baidist Factura A `0013-00044198`. La primera descubrió `PRECIO[UNITARIO_DOCUMENTAL] - IMP INT[UNITARIO_DOCUMENTAL]`; SES calculó, verificó y concilió la propuesta.
