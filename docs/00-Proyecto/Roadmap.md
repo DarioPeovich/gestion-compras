@@ -152,7 +152,7 @@ Versión del módulo: Compras v1.1.0
 
 ✔ Review V3 — Paso 2: retroalimentación estructurada SES → IA (`REVIEW_V3_FEEDBACK_1`) para propuestas económicas corregibles, por lista blanca, probada y sin integración productiva
 
-✔ Review V3 — Paso 3: ciclo acotado de autocorrección de `ECONOMIA` (máximo dos inferencias, selección determinística, una sola guarda y presupuesto total) integrado en `interpretar-etapa` sin cambiar el contrato HTTP; probado con respuestas simuladas
+✔ Review V3 — Paso 3: ciclo acotado de autocorrección de `ECONOMIA` (máximo dos inferencias, selección determinística, una sola guarda y presupuesto total) integrado en `interpretar-etapa` sin cambiar el contrato HTTP, detrás del interruptor temporal `SES_REVIEW_V3_ECONOMIA_HABILITADO` (apagado por omisión); probado con respuestas simuladas
 
 Pendientes de OCR/Review V2, no implementados:
 

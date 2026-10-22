@@ -41,6 +41,7 @@ import {
 import {
   ejecutarCicloEconomiaV3,
   obtenerCicloEconomiaV3Config,
+  obtenerReviewV3EconomiaHabilitado,
   registradorCicloEconomiaV3Consola,
 } from './cicloAutocorreccionEconomiaService.js'
 import {
@@ -770,6 +771,19 @@ const metadatosPublicosEtapa = (metadatos) => ({
   duracionMs: Number.isFinite(metadatos?.duracionMs) ? metadatos.duracionMs : null,
 })
 
+// Datos de verificación de ECONOMIA (maestros, catálogo de IVA y reglas vigentes), comunes a V2 y V3.
+const cargarContextoVerificacionEconomia = async ({ db, documento, base, entrada, cargarTiposIva, windevApiUrl }) => {
+  const maestrosPorId = await cargarMaestrosIntegral(db, entrada.articulos)
+  const tiposIva = base.lineas.some((linea) => linea.tipoLinea === 'CONCEPTO')
+    ? await cargarTiposIva({ windevApiUrl })
+    : []
+  const reglasVigentes = componerReglasEconomicas(
+    await leerReglasEconomicasActivas({ db, proveedorId: entrada.proveedorId }),
+    leerReglasEconomicasDocumentales(documento.datos_json, entrada.proveedorId),
+  )
+  return { maestrosPorId, tiposIva, reglasVigentes }
+}
+
 // Review V3 — etapa ECONOMIA: ciclo acotado de hasta dos inferencias (ver cicloAutocorreccionEconomiaService).
 // Todo el ciclo ocupa una sola entrada de la guarda del documento; cada inferencia conserva el
 // registro y la traducción de errores de V2. Los datos de verificación (maestros, IVA, reglas) se leen
@@ -782,15 +796,7 @@ const interpretarEconomiaConAutocorreccion = async ({
   let contextoVerificacion = null
   const cargarContextoVerificacion = async () => {
     if (contextoVerificacion === null) {
-      const maestrosPorId = await cargarMaestrosIntegral(db, entrada.articulos)
-      const tiposIva = base.lineas.some((linea) => linea.tipoLinea === 'CONCEPTO')
-        ? await cargarTiposIva({ windevApiUrl })
-        : []
-      const reglasVigentes = componerReglasEconomicas(
-        await leerReglasEconomicasActivas({ db, proveedorId: entrada.proveedorId }),
-        leerReglasEconomicasDocumentales(documento.datos_json, entrada.proveedorId),
-      )
-      contextoVerificacion = { maestrosPorId, tiposIva, reglasVigentes }
+      contextoVerificacion = await cargarContextoVerificacionEconomia({ db, documento, base, entrada, cargarTiposIva, windevApiUrl })
     }
     return contextoVerificacion
   }
@@ -828,6 +834,7 @@ export const crearRevisionDocumentoComprasService = ({
   cargarCatalogoTributario = cargarCatalogoTributarioEmpresa,
   escrituraPieV2 = escrituraPieV2Habilitada,
   resolverInterpretacionPerfil = resolverInterpretacionPerfilRevision,
+  reviewV3EconomiaHabilitado = obtenerReviewV3EconomiaHabilitado,
   configCicloEconomiaV3 = obtenerCicloEconomiaV3Config,
   registrarCicloEconomiaV3 = registradorCicloEconomiaV3Consola,
   ahora = () => Date.now(),
@@ -1115,7 +1122,8 @@ export const crearRevisionDocumentoComprasService = ({
   // inferencia acotada, iniciada por el operador, con la evidencia verificada, los datos maestros y
   // las decisiones que el operador ya confirmó; SES verifica la propuesta con sus evaluadores y la
   // devuelve para que el operador la confirme o corrija. No escribe en la base. En ECONOMIA (Review
-  // V3) puede haber un segundo y último intento de autocorrección: ver interpretarEconomiaConAutocorreccion.
+  // V3, con SES_REVIEW_V3_ECONOMIA_HABILITADO=true) puede haber un segundo y último intento de
+  // autocorrección: ver interpretarEconomiaConAutocorreccion. Apagado, ECONOMIA es exactamente V2.
   interpretarEtapa: async ({ db, id, payload, windevApiUrl, empresaId = null, usuarioId = null }) => {
     if (empresaHabilitadaIA(empresaId) !== true) throw new IAContextualPublicaError('IA_NO_HABILITADA')
     const entrada = validarPayloadEtapa(payload)
@@ -1148,7 +1156,7 @@ export const crearRevisionDocumentoComprasService = ({
       maestros: maestrosEtapa(base, entrada.articulos),
       decisiones: decisionesOperadorEtapa(base, entrada),
     })
-    if (entrada.etapa === 'ECONOMIA') {
+    if (entrada.etapa === 'ECONOMIA' && reviewV3EconomiaHabilitado() === true) {
       return interpretarEconomiaConAutocorreccion({
         db, documento, base, entrada, evidencia, id, empresaId, usuarioId, windevApiUrl,
         interpretacionEtapas, guardaIA, registrarIA, cargarTiposIva, configCicloEconomiaV3, registrarCicloEconomiaV3, ahora,
@@ -1169,7 +1177,13 @@ export const crearRevisionDocumentoComprasService = ({
         etapa: 'PIE', base, entrada, respuesta, metadatos: metadatosPublicos, tributosLocales,
       })
     }
-    return verificarRespuestaEtapa({ etapa: entrada.etapa, base, entrada, respuesta, metadatos: metadatosPublicos })
+    if (entrada.etapa !== 'ECONOMIA') {
+      return verificarRespuestaEtapa({ etapa: entrada.etapa, base, entrada, respuesta, metadatos: metadatosPublicos })
+    }
+    return verificarRespuestaEtapa({
+      etapa: 'ECONOMIA', base, entrada, respuesta, metadatos: metadatosPublicos,
+      ...(await cargarContextoVerificacionEconomia({ db, documento, base, entrada, cargarTiposIva, windevApiUrl })),
+    })
   },
 
   // Reverificación de un borrador integral corregido por el operador. Determinística y de sólo

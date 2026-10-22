@@ -2,6 +2,11 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Review V3 — interruptor temporal de ECONOMIA — 22/10/2026
+
+- Se agregó `SES_REVIEW_V3_ECONOMIA_HABILITADO`: sólo el valor exacto `true` activa el ciclo V3 de `ECONOMIA`; ausente, `false` o inválido conservan exactamente el camino V2 (una inferencia, guarda, errores y plazos originales). Apagado por omisión.
+- `COLUMNAS`, `CANTIDAD` y `PIE` y el contrato HTTP no cambian. Es transitorio, hasta validar V3. Cubierto en `backend/tests/cicloAutocorreccionEconomia.test.mjs` sin modificar `process.env`.
+
 ## Review V3 — Paso 3: ciclo acotado de autocorrección económica — 22/10/2026
 
 - `interpretar-etapa` con `ECONOMIA` ejecuta `ejecutarCicloEconomiaV3` (`backend/src/services/cicloAutocorreccionEconomiaService.js`): hasta dos inferencias, la segunda sólo para un primer resultado `RECHAZADA_CORREGIBLE`, con la misma evidencia y la retroalimentación `REVIEW_V3_FEEDBACK_1`.

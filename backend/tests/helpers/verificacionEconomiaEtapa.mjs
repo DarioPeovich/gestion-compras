@@ -57,7 +57,8 @@ export const verificar = async ({ respuesta = respuestaEconomia(), documento, ma
     registrarIA: () => {},
     cargarTiposIva: async () => [{ ivaTiposID: 5, alicuota: '21.00' }],
     interpretacionEtapas: { consultarIA: async () => ({ respuesta: structuredClone(respuesta), metadatos: null }) },
-    registrarCicloEconomiaV3: () => {},
+    // Verifica UNA respuesta: camino V2, independiente del entorno del proceso.
+    reviewV3EconomiaHabilitado: () => false,
   })
   return servicio.interpretarEtapa({
     db: crearDb(datos, maestros),

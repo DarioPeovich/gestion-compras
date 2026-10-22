@@ -1,4 +1,4 @@
-export { obtenerCicloEconomiaV3Config } from '../config/openaiEtapasConfig.js'
+export { obtenerCicloEconomiaV3Config, obtenerReviewV3EconomiaHabilitado } from '../config/openaiEtapasConfig.js'
 import {
   CLASIFICACIONES_VERIFICACION_ECONOMIA,
   clasificarVerificacionEconomia,

@@ -48,3 +48,8 @@ export const obtenerCicloEconomiaV3Config = () => {
     minimoSegundoIntentoMs: REVIEW_V3_ECONOMIA_MINIMO_SEGUNDO_INTENTO_MS,
   }
 }
+
+// Interruptor TEMPORAL de Review V3 para ECONOMIA (transición; se evaluará retirarlo una vez validado
+// V3). Sólo el valor exacto 'true' activa el ciclo; ausente, 'false' o cualquier otro valor deja el
+// comportamiento V2 (una única inferencia). Se lee de la configuración del proceso.
+export const obtenerReviewV3EconomiaHabilitado = (env = process.env) => env.SES_REVIEW_V3_ECONOMIA_HABILITADO === 'true'

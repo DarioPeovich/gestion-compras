@@ -162,8 +162,11 @@ node --test tests/pieV2*.test.mjs tests/tributosIdentidadEmpresa.test.mjs tests/
 
 ## 6. Review V3 — ciclo de autocorrección de ECONOMIA
 
-`POST /interpretar-etapa` con etapa `ECONOMIA` puede hacer **hasta dos** inferencias por pedido (diseño y selección: [Investigación de IA contextual en Review V2](08-Investigacion-IA-Contextual-Review-V2.md#15-review-v3--paso-3-ciclo-acotado-de-autocorrección-de-economia-22102026)).
+Con el interruptor encendido, `POST /interpretar-etapa` con etapa `ECONOMIA` puede hacer **hasta dos** inferencias por pedido (diseño y selección: [Investigación de IA contextual en Review V2](08-Investigacion-IA-Contextual-Review-V2.md#15-review-v3--paso-3-ciclo-acotado-de-autocorrección-de-economia-22102026)).
 
+- **Interruptor temporal:** `SES_REVIEW_V3_ECONOMIA_HABILITADO`. Por omisión V3 está **apagado** y `ECONOMIA` funciona como V2 (una inferencia). Sólo el valor exacto `true` lo enciende; `false`, ausente o cualquier otro valor lo apagan. Es transitorio: se evaluará retirarlo cuando V3 esté validado.
+- **Activar en DEV:** agregar `SES_REVIEW_V3_ECONOMIA_HABILITADO=true` en `backend/.env` y reiniciar el proceso Node del backend.
+- **Volver a V2 de inmediato:** cambiar el valor a `false` (o quitar la línea) y reiniciar Node. La variable se lee de `process.env`, que `dotenv` carga una sola vez al iniciar; `nodemon` no reinicia por cambios en `.env`.
 - **Variable opcional:** `SES_REVIEW_V3_ECONOMIA_PRESUPUESTO_MS`, presupuesto total del ciclo en milisegundos (120000 a 1200000; por omisión 900000). Valores inválidos o fuera de rango usan el valor por omisión.
 - **Proxy:** debe tolerar más que el presupuesto del ciclo en esta ruta (900 s por omisión).
 - **Concurrencia:** el ciclo completo ocupa una sola entrada de la guarda por proceso.

@@ -419,7 +419,7 @@ El Paso 3 deberá reenviar la evidencia y las decisiones originales de la etapa 
 
 ## 15. Review V3 — Paso 3: ciclo acotado de autocorrección de ECONOMIA (22/10/2026)
 
-**Estado:** implementado e integrado en `POST /api/documentos-compras/:id/interpretar-etapa` para la etapa `ECONOMIA`, con el mismo contrato HTTP de V2. Probado con respuestas de IA simuladas y verificaciones SES reales; **no se ejecutó todavía con la API real**. `COLUMNAS`, `CANTIDAD` y `PIE` no cambian. El frontend no cambia y no se exponen metadatos nuevos (Paso 4).
+**Estado:** implementado e integrado en `POST /api/documentos-compras/:id/interpretar-etapa` para la etapa `ECONOMIA`, con el mismo contrato HTTP de V2, **detrás del interruptor temporal `SES_REVIEW_V3_ECONOMIA_HABILITADO` (apagado por omisión, sección 15.8)**. Probado con respuestas de IA simuladas y verificaciones SES reales; **no se ejecutó todavía con la API real**. `COLUMNAS`, `CANTIDAD` y `PIE` no cambian. El frontend no cambia y no se exponen metadatos nuevos (Paso 4).
 
 ### 15.1 Arquitectura
 
@@ -479,7 +479,15 @@ Además del log `ia_contextual` de cada llamada, el ciclo deja una línea `event
 
 - El ciclo no fue probado todavía con OpenAI real; la eficacia de la autocorrección sigue sin demostrarse.
 - Un pedido de `ECONOMIA` puede durar hasta el presupuesto del ciclo (900 s por omisión, 1200 s máximo): cualquier proxy delante de Node debe tolerarlo. No hay cancelación si el cliente se desconecta.
-- No hay interruptor de V3 independiente: con la IA habilitada para la empresa, `ECONOMIA` usa el ciclo.
 - La comparación por subconjunto de diagnósticos es conservadora: una segunda propuesta mejor que cambie un bloqueo por otro distinto se descarta.
 - Las limitaciones de datos del Paso 2 (tolerancia por renglón y diferencias no expuestas) siguen vigentes.
 - Paso 4: exponer públicamente los metadatos del ciclo (intentos, selección y motivo) y su presentación al operador.
+
+### 15.8 Interruptor temporal `SES_REVIEW_V3_ECONOMIA_HABILITADO`
+
+Agregado el 22/10/2026 para activar V3 de forma controlada; es transitorio y se evaluará retirarlo una vez validado V3.
+
+- Sólo el valor exacto `true` activa el ciclo. Ausente, `false` o cualquier otro valor (`TRUE`, `1`, `yes`, con espacios, vacío) dejan `ECONOMIA` en V2. La lectura es `obtenerReviewV3EconomiaHabilitado` en `backend/src/config/openaiEtapasConfig.js`.
+- **Apagado (por omisión):** `interpretarEtapa` ejecuta exactamente el camino V2: una inferencia por `consultarIAConGuarda` (guarda tomada y liberada alrededor de esa llamada), sus errores públicos, el plazo de 600 s de la etapa y la verificación SES habitual. No se construye retroalimentación, no se ejecuta el ciclo y no se emite el log `ia_review_v3_economia`.
+- **Encendido:** `ECONOMIA` usa el ciclo de las secciones 15.1 a 15.7.
+- `COLUMNAS`, `CANTIDAD` y `PIE` no dependen del interruptor. El contrato HTTP es el mismo en ambos casos.

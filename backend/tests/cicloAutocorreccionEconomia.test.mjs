@@ -8,6 +8,7 @@ import {
   ejecutarCicloEconomiaV3,
 } from '../src/services/cicloAutocorreccionEconomiaService.js'
 import { InterpretacionContextualError } from '../src/services/errorInterpretacionContextual.js'
+import { obtenerReviewV3EconomiaHabilitado } from '../src/config/openaiEtapasConfig.js'
 import { crearGuardaConcurrenciaIA } from '../src/services/iaContextualOperacion.js'
 import {
   INSTRUCCIONES_ETAPA,
@@ -35,7 +36,7 @@ const CORRECTA_CONTRADICE = () => respuestaEconomia({ impInterno: { estado: 'COL
 const NO_DETERMINABLE = () => respuestaEconomia({ precioCosto: { estado: 'NO_DETERMINABLE', tokens: [] } })
 
 // `guion`: una entrada por llamada — respuesta, Error a lanzar o función (argumentos) → promesa.
-const preparar = ({ guion, maestros = caso.maestros, guardaIA = crearGuardaConcurrenciaIA({ obtenerMaximo: () => 10 }), reloj = null, presupuestoMs = 900_000 } = {}) => {
+const preparar = ({ guion, maestros = caso.maestros, guardaIA = crearGuardaConcurrenciaIA({ obtenerMaximo: () => 10 }), reloj = null, presupuestoMs = 900_000, v3 = () => true } = {}) => {
   const consultas = []
   const ciclos = []
   const registrosIA = []
@@ -45,6 +46,7 @@ const preparar = ({ guion, maestros = caso.maestros, guardaIA = crearGuardaConcu
     registrarIA: (evento) => registrosIA.push(evento),
     cargarTiposIva: async () => [{ ivaTiposID: 5, alicuota: '21.00' }],
     guardaIA,
+    reviewV3EconomiaHabilitado: v3,
     registrarCicloEconomiaV3: (evento) => ciclos.push(construirRegistroCicloEconomiaV3(evento)),
     configCicloEconomiaV3: () => ({ presupuestoMs, minimoSegundoIntentoMs: 120_000 }),
     ahora: () => tiempo,
@@ -321,4 +323,79 @@ test('consultarIA: la segunda llamada agrega instrucciones y retroalimentación,
     await assert.rejects(etapas.consultarIA({ etapa, evidencia, retroalimentacion: retro }), (error) => error.code === 'RETROALIMENTACION_INVALIDA')
   }
   assert.equal(llamadas.length, 3, 'una retroalimentación inválida no llega a OpenAI')
+})
+
+// ═════════════ Interruptor temporal SES_REVIEW_V3_ECONOMIA_HABILITADO ═════════════
+// Las pruebas pasan un entorno propio: nunca modifican process.env.
+
+const ENTORNOS = [
+  ['ausente', {}, false],
+  ['false', { SES_REVIEW_V3_ECONOMIA_HABILITADO: 'false' }, false],
+  ['true', { SES_REVIEW_V3_ECONOMIA_HABILITADO: 'true' }, true],
+  ...['TRUE', 'True', '1', 'yes', 'si', ' true', 'true ', '', 'undefined'].map((valor) => [`inválido «${valor}»`, { SES_REVIEW_V3_ECONOMIA_HABILITADO: valor }, false]),
+]
+
+test('interruptor: sólo el valor exacto «true» activa V3', () => {
+  for (const [nombre, entorno, esperado] of ENTORNOS) assert.equal(obtenerReviewV3EconomiaHabilitado(entorno), esperado, nombre)
+})
+
+test('interruptor: ausente, false o inválido → V2 (una inferencia, sin retroalimentación ni ciclo); true → V3', async () => {
+  for (const [nombre, entorno, v3] of ENTORNOS) {
+    const p = preparar({ guion: [SOLO_PRECIO(), CORRECTA()], v3: () => obtenerReviewV3EconomiaHabilitado(entorno) })
+    const resultado = await p.interpretar()
+    assert.equal(p.consultas.length, v3 ? 2 : 1, nombre)
+    assert.deepEqual(Object.keys(p.consultas[0]), ['etapa', 'evidencia'], nombre)
+    assert.equal(p.ciclos.length, v3 ? 1 : 0, nombre)
+    assert.equal(resultado.estado, v3 ? 'VERIFICADA' : 'CON_PENDIENTES', nombre)
+    assert.deepEqual(Object.keys(resultado), CLAVES_V2, nombre)
+  }
+})
+
+test('interruptor: con V3 activo, una sola inferencia si SES acepta la primera', async () => {
+  const p = preparar({ guion: [CORRECTA(), CORRECTA()], v3: () => obtenerReviewV3EconomiaHabilitado({ SES_REVIEW_V3_ECONOMIA_HABILITADO: 'true' }) })
+  await p.interpretar()
+  assert.equal(p.consultas.length, 1)
+})
+
+test('interruptor: el resultado V2 apagado es idéntico al de la verificación V2 de esa respuesta', async () => {
+  const apagado = await preparar({ guion: [SOLO_PRECIO()], v3: () => false }).interpretar()
+  const encendidoRepetido = await preparar({ guion: [SOLO_PRECIO(), SOLO_PRECIO()] }).interpretar()
+  assert.deepEqual(apagado, encendidoRepetido, 'misma respuesta, mismo resultado y mismas claves')
+})
+
+test('interruptor: COLUMNAS y CANTIDAD no cambian con V3 encendido o apagado', async () => {
+  for (const v3 of [() => true, () => false]) {
+    for (const etapa of ['COLUMNAS', 'CANTIDAD']) {
+      const p = preparar({ guion: [{ estado: 'RESUELTO' }, CORRECTA()], v3 })
+      await p.interpretar({ payload: { etapa, proveedorId: 7, articulos: caso.articulos, clasificacionRenglones: [], columnas: etapa === 'COLUMNAS' ? null : payloadEconomia().columnas, cantidad: null } })
+      assert.equal(p.consultas.length, 1)
+      assert.deepEqual(Object.keys(p.consultas[0]), ['etapa', 'evidencia'])
+      assert.equal(p.ciclos.length, 0)
+    }
+  }
+})
+
+test('interruptor apagado: concurrencia, errores y plazos de V2', async () => {
+  // Concurrencia: la inferencia ocupa la guarda del documento y la libera al terminar, como en V2.
+  const guardaIA = crearGuardaConcurrenciaIA({ obtenerMaximo: () => 10 })
+  let liberar
+  const pendiente = new Promise((resolver) => { liberar = resolver })
+  let avisar
+  const iniciada = new Promise((resolver) => { avisar = resolver })
+  const p = preparar({ guardaIA, v3: () => false, guion: [async () => { avisar(); await pendiente; return SOLO_PRECIO() }] })
+  const enCurso = p.interpretar()
+  await iniciada
+  await assert.rejects(p.interpretar({ usuarioId: 'otro' }), (error) => error.code === 'IA_ANALISIS_EN_CURSO')
+  liberar()
+  await enCurso
+  assert.equal(guardaIA.activas(), 0)
+  // Errores: la falla de la única inferencia se propaga con su código público, sin reintento ni resultado.
+  for (const [error, codigo] of [[errorTiempoAgotado('req_x'), 'IA_TIEMPO_AGOTADO'], [new InterpretacionContextualError('OPENAI_ERROR', 'falla', 502), 'IA_NO_DISPONIBLE']]) {
+    const conError = preparar({ v3: () => false, guion: [error, CORRECTA()] })
+    await assert.rejects(conError.interpretar(), (rechazo) => rechazo.code === codigo)
+    assert.equal(conError.consultas.length, 1)
+    assert.equal(conError.ciclos.length, 0)
+  }
+  // Plazos: la llamada no recibe plazo acotado ni retroalimentación (usa el timeout V2 de la etapa).
+  assert.deepEqual(Object.keys(p.consultas[0]), ['etapa', 'evidencia'])
 })
