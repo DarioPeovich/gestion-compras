@@ -2,6 +2,14 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Review V3 — Paso 3: ciclo acotado de autocorrección económica — 22/10/2026
+
+- `interpretar-etapa` con `ECONOMIA` ejecuta `ejecutarCicloEconomiaV3` (`backend/src/services/cicloAutocorreccionEconomiaService.js`): hasta dos inferencias, la segunda sólo para un primer resultado `RECHAZADA_CORREGIBLE`, con la misma evidencia y la retroalimentación `REVIEW_V3_FEEDBACK_1`.
+- Selección determinística por resultados SES: la segunda se elige sólo si queda aceptada o si sus diagnósticos son un subconjunto estricto de los del primero; hipótesis repetida, empate, peor, incomparable o cualquier falla conservan el primero.
+- Una sola entrada de la guarda de concurrencia durante todo el ciclo (`ejecutarCicloConGuardaIA`), presupuesto total configurable (`SES_REVIEW_V3_ECONOMIA_PRESUPUESTO_MS`, 900 s por omisión) y plazo de la segunda acotado a lo que resta.
+- `consultarIA` admite la retroalimentación del segundo intento sólo para `ECONOMIA`; la primera llamada y las demás etapas son idénticas a V2. Log acotado `ia_review_v3_economia` por ciclo.
+- Sin cambios en el contrato HTTP, el frontend, la aplicación, la confirmación, la persistencia, el aprendizaje ni Prisma. Cubierto por `backend/tests/cicloAutocorreccionEconomia.test.mjs` con respuestas simuladas; no se hicieron llamadas reales.
+
 ## Review V3 — Paso 2: retroalimentación económica SES → IA — 22/10/2026
 
 - Se agregó `construirRetroalimentacionEconomiaV3` (`backend/src/services/retroalimentacionVerificacionEconomiaService.js`), que arma el contrato `REVIEW_V3_FEEDBACK_1` para un futuro segundo intento de `ECONOMIA`: hipótesis anterior, diagnósticos con la categoría del clasificador del Paso 1, evaluación por renglón, conciliación global y restricciones.

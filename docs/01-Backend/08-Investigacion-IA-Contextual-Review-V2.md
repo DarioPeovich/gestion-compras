@@ -365,7 +365,7 @@ Criterios: es corregible lo que la propuesta de la IA causa y otra inferencia so
 
 ## 14. Review V3 — Paso 2: retroalimentación estructurada SES → IA para ECONOMIA (22/10/2026)
 
-**Estado:** implementado y probado con verificaciones reales del verificador de etapas. No está conectado al endpoint productivo, no llama a OpenAI y no modifica `estadoResultado`, el contrato HTTP, el Wizard, la aplicación, la confirmación, la persistencia, el aprendizaje ni el frontend.
+**Estado:** implementado y probado con verificaciones reales del verificador de etapas. Desde el Paso 3 (sección 15) lo usa el ciclo de `ECONOMIA`; el módulo en sí no llama a OpenAI y no modifica `estadoResultado`, el contrato HTTP, el Wizard, la aplicación, la confirmación, la persistencia, el aprendizaje ni el frontend.
 
 ### 14.1 Contrato `REVIEW_V3_FEEDBACK_1`
 
@@ -416,3 +416,70 @@ Sólo `RECHAZADA_CORREGIBLE` habilita reintento. `ACEPTADA_DETERMINISTICAMENTE`,
 ### 14.4 Preparación para el Paso 3
 
 El Paso 3 deberá reenviar la evidencia y las decisiones originales de la etapa junto con este contrato, ejecutar a lo sumo una segunda inferencia sólo cuando `habilitaReintento` sea verdadero, volver a verificar desde cero con SES y detenerse ante error de transporte, hipótesis repetida o falta de mejora. La confirmación sigue siendo del operador.
+
+## 15. Review V3 — Paso 3: ciclo acotado de autocorrección de ECONOMIA (22/10/2026)
+
+**Estado:** implementado e integrado en `POST /api/documentos-compras/:id/interpretar-etapa` para la etapa `ECONOMIA`, con el mismo contrato HTTP de V2. Probado con respuestas de IA simuladas y verificaciones SES reales; **no se ejecutó todavía con la API real**. `COLUMNAS`, `CANTIDAD` y `PIE` no cambian. El frontend no cambia y no se exponen metadatos nuevos (Paso 4).
+
+### 15.1 Arquitectura
+
+`interpretarEtapa` (`revisionDocumentoComprasService.js`) valida el pedido y arma la evidencia como en V2; para `ECONOMIA` delega en `interpretarEconomiaConAutocorreccion`, que ejecuta `ejecutarCicloEconomiaV3` (`cicloAutocorreccionEconomiaService.js`):
+
+1. Primera inferencia: `interpretacionEtapas.consultarIA({ etapa, evidencia })`, idéntica a V2.
+2. Verificación SES (`verificarRespuestaEtapa`) y clasificación del Paso 1.
+3. `ACEPTADA_DETERMINISTICAMENTE`, `REQUIERE_DATOS_O_OPERADOR` o `NO_EVALUABLE` → fin con el primer resultado. Las ambigüedades narrativas no motivan reintento.
+4. `RECHAZADA_CORREGIBLE` → retroalimentación del Paso 2; si no habilita reintento, fin.
+5. Segunda y última inferencia: misma evidencia original (con las decisiones del operador), instrucciones de la etapa más `INSTRUCCIONES_SEGUNDO_INTENTO_ECONOMIA` y el contrato `REVIEW_V3_FEEDBACK_1`.
+6. Verificación SES desde cero, con la misma base, decisiones y datos maestros.
+7. Selección determinística y devolución del resultado verificado elegido. Nada se aplica, confirma ni persiste.
+
+Los maestros, el catálogo de IVA y las reglas vigentes se leen una vez, después de la primera inferencia (como en V2), y se reutilizan. `consultarIA` sólo acepta retroalimentación para `ECONOMIA` con versión `REVIEW_V3_FEEDBACK_1` y `habilitaReintento: true`; otra cosa falla antes de llamar a OpenAI.
+
+### 15.2 Selección
+
+Sólo con resultados SES (nunca con la confianza, la explicación o las ambigüedades del modelo):
+
+| Caso | Detención | Resultado devuelto |
+| --- | --- | --- |
+| Primera aceptada | `PRIMERA_ACEPTADA` | primera |
+| Primera no corregible | `PRIMERA_NO_CORREGIBLE` | primera |
+| Retroalimentación no habilitante | `SIN_RETROALIMENTACION` | primera |
+| Sin presupuesto para la segunda | `PRESUPUESTO_AGOTADO` | primera |
+| Segunda fallida (API, timeout, presupuesto) | `SEGUNDA_FALLIDA` | primera |
+| Segunda fuera de contrato | `SEGUNDA_INVALIDA` | primera |
+| Falla al verificar la segunda | `VERIFICACION_SEGUNDA_FALLIDA` | primera |
+| Misma hipótesis canónica | `HIPOTESIS_REPETIDA` | primera |
+| Segunda aceptada | `SEGUNDA_ACEPTADA` | segunda |
+| Segunda corregible con diagnósticos que son subconjunto estricto de los del primero | `SEGUNDA_MEJORA_ESTRICTA` | segunda |
+| Mismos diagnósticos | `SEGUNDA_EMPATE` | primera |
+| Segunda no corregible, o con superconjunto de diagnósticos | `SEGUNDA_PEOR` | primera |
+| Cualquier otra combinación | `SEGUNDA_INCOMPARABLE` | primera |
+
+La hipótesis canónica es la proyección del Paso 2 (`proyectarHipotesisEconomica`): fórmula, tributos y renglones no artículo, sin explicación, ambigüedades, estado ni pedido de operador. Un diagnóstico se identifica por origen, código, renglones y columnas. No hay puntaje: si no puede demostrarse una mejora estricta, se conserva la primera.
+
+### 15.3 Límites de intentos y tiempo
+
+- Máximo absoluto de dos inferencias: el ciclo tiene dos puntos de llamada y un contador que rechaza una tercera. El cliente OpenAI conserva `maxRetries: 0`.
+- Presupuesto total del ciclo (inferencias y verificaciones): 900 s por omisión (`SES_REVIEW_V3_ECONOMIA_PRESUPUESTO_MS`, entre 120 s y 1200 s; fuera de rango se usa el valor por omisión). La primera inferencia conserva su plazo V2 (600 s). La segunda sólo empieza si quedan al menos 120 s y su plazo total se acota a lo que resta, con el mismo mecanismo de cancelación real que V2 (`AbortSignal` del plazo y timeout del SDK); nunca supera los 600 s de la etapa. Los demás timeouts no cambian.
+- Justificación: las inferencias reales de `ECONOMIA` duraron 41 a 60 s (Baidist, sección 12); 900 s permiten una primera inferencia en el peor caso de V2 y todavía un segundo intento acotado.
+
+### 15.4 Concurrencia
+
+Todo el ciclo ocupa **una** entrada de la guarda existente (`ejecutarCicloConGuardaIA` en `iaContextualOperacion.js`), sin liberarla entre intentos; las llamadas internas usan `consultarIAConGuarda` con `guardaYaOcupadaPorCiclo`, de modo que conservan el registro y la traducción de errores de V2. Un pedido concurrente sobre el mismo documento recibe `IA_ANALISIS_EN_CURSO`. La guarda sigue siendo en memoria y por proceso: no es distribuida.
+
+### 15.5 Errores
+
+Los errores de la primera inferencia y de su verificación se propagan como en V2. Cualquier falla del segundo intento conserva el primer resultado verificado y responde 200 con él; la falla queda en el log de la llamada (`ia_contextual`) y en el del ciclo. No se persiste ningún resultado parcial ni se presenta como autocorrección una segunda inferencia que no se eligió.
+
+### 15.6 Telemetría
+
+Además del log `ia_contextual` de cada llamada, el ciclo deja una línea `evento: "ia_review_v3_economia"` con, por lista blanca: inferencias, detención, intento seleccionado, duración del ciclo y, por intento, número, motivo de ejecución, clasificación SES, estado de conciliación, duración, modelo, tokens de entrada, salida y totales y el código de error público si falló. Nunca contiene prompts, evidencia, respuestas ni hipótesis. No se modificó el esquema de base.
+
+### 15.7 Limitaciones y pendientes para el Paso 4
+
+- El ciclo no fue probado todavía con OpenAI real; la eficacia de la autocorrección sigue sin demostrarse.
+- Un pedido de `ECONOMIA` puede durar hasta el presupuesto del ciclo (900 s por omisión, 1200 s máximo): cualquier proxy delante de Node debe tolerarlo. No hay cancelación si el cliente se desconecta.
+- No hay interruptor de V3 independiente: con la IA habilitada para la empresa, `ECONOMIA` usa el ciclo.
+- La comparación por subconjunto de diagnósticos es conservadora: una segunda propuesta mejor que cambie un bloqueo por otro distinto se descarta.
+- Las limitaciones de datos del Paso 2 (tolerancia por renglón y diferencias no expuestas) siguen vigentes.
+- Paso 4: exponer públicamente los metadatos del ciclo (intentos, selección y motivo) y su presentación al operador.

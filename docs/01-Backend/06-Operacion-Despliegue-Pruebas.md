@@ -159,3 +159,12 @@ node --test tests/pieV2*.test.mjs tests/tributosIdentidadEmpresa.test.mjs tests/
 - `GET /api/status` publica sólo fuera de producción el puerto, PID, hora de inicio y huellas de workspace/código.
 - Antes de una prueba manual, ejecutar `npm run dev:check` desde `backend`. El comando falla si no hay backend, pertenece a otro workspace o ejecuta una huella distinta de los archivos actuales.
 - En desarrollo, la barra superior del frontend muestra `API :3001`; el título de esa etiqueta contiene la URL completa consumida por el navegador.
+
+## 6. Review V3 — ciclo de autocorrección de ECONOMIA
+
+`POST /interpretar-etapa` con etapa `ECONOMIA` puede hacer **hasta dos** inferencias por pedido (diseño y selección: [Investigación de IA contextual en Review V2](08-Investigacion-IA-Contextual-Review-V2.md#15-review-v3--paso-3-ciclo-acotado-de-autocorrección-de-economia-22102026)).
+
+- **Variable opcional:** `SES_REVIEW_V3_ECONOMIA_PRESUPUESTO_MS`, presupuesto total del ciclo en milisegundos (120000 a 1200000; por omisión 900000). Valores inválidos o fuera de rango usan el valor por omisión.
+- **Proxy:** debe tolerar más que el presupuesto del ciclo en esta ruta (900 s por omisión).
+- **Concurrencia:** el ciclo completo ocupa una sola entrada de la guarda por proceso.
+- **Log:** además de `ia_contextual` por llamada, una línea `ia_review_v3_economia` por ciclo con detención, intento elegido, clasificación, conciliación, duración, modelo y tokens.

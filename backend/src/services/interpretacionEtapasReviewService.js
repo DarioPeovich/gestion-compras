@@ -214,6 +214,15 @@ No identifiques IDs internos de SES: para los tributos, SES resolverá de forma 
 ${REGLAS_COMUNES}`,
 })
 
+// Review V3: segundo y último intento de ECONOMIA. Se agrega a las instrucciones de la etapa sin
+// sugerir ninguna fórmula: sólo explica qué contiene la retroalimentación de SES.
+export const INSTRUCCIONES_SEGUNDO_INTENTO_ECONOMIA = `Segundo y último intento.
+Además de la evidencia, recibís la retroalimentación de SES sobre tu propuesta anterior: tu hipótesis, los diagnósticos determinísticos de SES con su categoría, la evaluación económica por renglón y la conciliación con los totales del documento, junto con restricciones que debés respetar.
+Revisá tu interpretación a la luz de esos diagnósticos y proponé una interpretación que explique la evidencia. Las decisiones del operador que figuran en la evidencia son inmutables. No inventes datos documentales ni de maestros y no fuerces la conciliación. Los diagnósticos describen la verificación de tu propuesta anterior; no contienen la respuesta esperada.`
+
+const VERSION_RETROALIMENTACION_ADMITIDA = 'REVIEW_V3_FEEDBACK_1'
+const textoEvidencia = (evidencia) => `Evidencia, datos maestros y decisiones del operador:\n${JSON.stringify(evidencia)}`
+
 // ───────────────────────────── evidencia por etapa ─────────────────────────────
 
 // `datos` es el documento base (sin decisiones previas) con la clasificación de renglones del
@@ -241,28 +250,45 @@ export const crearServicioInterpretacionEtapas = ({
   // Transmitida (stream: true) para que la conexión no quede en silencio mientras el modelo razona;
   // el stream se consume completo aquí y sólo la respuesta final se valida y se devuelve. El plazo
   // total (cabeceras + stream) es config.timeoutMs; el transporte (undici) conserva su margen.
-  consultarIA: async ({ etapa, evidencia }) => {
+  // Review V3 (sólo ECONOMIA): `retroalimentacion` es un contrato REVIEW_V3_FEEDBACK_1 habilitante
+  // para el segundo intento y `plazoMaximoMs` acota el plazo de esta llamada al presupuesto que le
+  // queda al ciclo (nunca lo amplía). Sin ellos, la llamada es idéntica a la de V2.
+  consultarIA: async ({ etapa, evidencia, retroalimentacion = null, plazoMaximoMs = null }) => {
     let cliente = null
     let plazo = null
     let stream = null
     let requestId = null
     try {
+      if (retroalimentacion !== null && (etapa !== 'ECONOMIA' || retroalimentacion?.version !== VERSION_RETROALIMENTACION_ADMITIDA
+        || retroalimentacion.habilitaReintento !== true || retroalimentacion.retroalimentacion == null)) {
+        throw new InterpretacionContextualError('RETROALIMENTACION_INVALIDA', 'La retroalimentación del segundo intento no es válida')
+      }
       const config = obtenerConfig(etapa)
       if (!config.apiKey) {
         throw new InterpretacionContextualError('OPENAI_NOT_CONFIGURED', 'La interpretación con IA no está configurada', 503)
       }
+      const timeoutMs = Number.isFinite(plazoMaximoMs) && plazoMaximoMs > 0
+        ? Math.min(config.timeoutMs, Math.floor(plazoMaximoMs))
+        : config.timeoutMs
       cliente = crearCliente({
-        apiKey: config.apiKey, timeoutMs: config.timeoutMs, transporteTimeoutMs: config.transporteTimeoutMs,
+        apiKey: config.apiKey, timeoutMs, transporteTimeoutMs: config.transporteTimeoutMs,
       })
       const inicio = ahora()
-      plazo = crearPlazo(config.timeoutMs)
+      plazo = crearPlazo(timeoutMs)
       const solicitud = cliente.responses.create({
         model: config.model,
         reasoning: { effort: config.reasoningEffort },
-        instructions: INSTRUCCIONES_ETAPA[etapa],
+        instructions: retroalimentacion === null
+          ? INSTRUCCIONES_ETAPA[etapa]
+          : `${INSTRUCCIONES_ETAPA[etapa]}\n\n${INSTRUCCIONES_SEGUNDO_INTENTO_ECONOMIA}`,
         input: [{
           role: 'user',
-          content: [{ type: 'input_text', text: `Evidencia, datos maestros y decisiones del operador:\n${JSON.stringify(evidencia)}` }],
+          content: [{
+            type: 'input_text',
+            text: retroalimentacion === null
+              ? textoEvidencia(evidencia)
+              : `${textoEvidencia(evidencia)}\n\nRetroalimentación de SES sobre tu propuesta anterior:\n${JSON.stringify(retroalimentacion)}`,
+          }],
         }],
         text: {
           format: { type: 'json_schema', name: NOMBRES_ESQUEMA_ETAPA[etapa], strict: true, schema: ESQUEMAS_ETAPA[etapa] },

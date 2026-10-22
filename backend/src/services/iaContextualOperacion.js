@@ -68,6 +68,28 @@ export const crearGuardaConcurrenciaIA = ({
 
 export const guardaIAContextualProceso = crearGuardaConcurrenciaIA()
 
+// Review V3: un ciclo de varias inferencias sobre el mismo documento ocupa UNA sola entrada de la
+// guarda durante todo el ciclo (no se libera entre intentos). Un rechazo de la guarda se registra
+// como en consultarIAConGuarda; los errores de la operación ya fueron registrados por cada llamada.
+export const ejecutarCicloConGuardaIA = async ({ guardaIA, registrarIA, empresaId, usuarioId, documentoId }, operacion) => {
+  const contexto = { empresaId, usuarioId, documentoId: String(documentoId) }
+  let iniciada = false
+  try {
+    return await guardaIA.ejecutar(contexto, () => {
+      iniciada = true
+      return operacion()
+    })
+  } catch (error) {
+    if (!iniciada && error instanceof IAContextualPublicaError) {
+      try { registrarIA({ ...contexto, resultado: 'rechazado', codigoPublico: error.code, duracionMs: 0 }) } catch { /* el log nunca altera el resultado */ }
+    }
+    throw error
+  }
+}
+
+// Guarda para las llamadas internas de un ciclo que ya ocupa la guarda del documento.
+export const guardaYaOcupadaPorCiclo = Object.freeze({ ejecutar: (_contexto, operacion) => operacion() })
+
 // ── Logging seguro ──
 const PATRONES_CREDENCIAL = [
   /sk-[A-Za-z0-9_-]{6,}/g,

@@ -28,3 +28,23 @@ export const obtenerOpenAIEtapasConfig = (etapa) => ({
   timeoutMs: OPENAI_ETAPAS_TIMEOUT_MS,
   transporteTimeoutMs: OPENAI_ETAPAS_TRANSPORTE_TIMEOUT_MS,
 })
+
+// Review V3 — ciclo acotado de autocorrección de ECONOMIA (hasta dos inferencias). El presupuesto
+// total cubre ambas inferencias y sus verificaciones; la segunda sólo empieza si queda al menos el
+// mínimo y su plazo se acota a lo que resta (nunca supera OPENAI_ETAPAS_TIMEOUT_MS). Ajustable con
+// SES_REVIEW_V3_ECONOMIA_PRESUPUESTO_MS dentro de [mínimo, máximo]; fuera de rango o inválido se
+// usa el valor por omisión.
+export const REVIEW_V3_ECONOMIA_PRESUPUESTO_MS = 900_000
+export const REVIEW_V3_ECONOMIA_PRESUPUESTO_MAXIMO_MS = 1_200_000
+export const REVIEW_V3_ECONOMIA_MINIMO_SEGUNDO_INTENTO_MS = 120_000
+
+export const obtenerCicloEconomiaV3Config = () => {
+  const configurado = Number(process.env.SES_REVIEW_V3_ECONOMIA_PRESUPUESTO_MS)
+  const valido = Number.isSafeInteger(configurado)
+    && configurado >= REVIEW_V3_ECONOMIA_MINIMO_SEGUNDO_INTENTO_MS
+    && configurado <= REVIEW_V3_ECONOMIA_PRESUPUESTO_MAXIMO_MS
+  return {
+    presupuestoMs: valido ? configurado : REVIEW_V3_ECONOMIA_PRESUPUESTO_MS,
+    minimoSegundoIntentoMs: REVIEW_V3_ECONOMIA_MINIMO_SEGUNDO_INTENTO_MS,
+  }
+}

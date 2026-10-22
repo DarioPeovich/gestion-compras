@@ -5,24 +5,34 @@ import { CASOS_INTEGRALES } from './interpretacionIntegralFixtures.mjs'
 // caso "precio menos impuesto interno". Base de las pruebas de Review V3 (clasificador y retroalimentación).
 
 export const caso = CASOS_INTEGRALES.precioMenosImpuestoInterno
-const DOC = '55555555-5555-4555-8555-555555555555'
+export const DOC = '55555555-5555-4555-8555-555555555555'
 
-const crearDb = (datos, maestros) => ({
-  compras_documentos: {
-    findUnique: async () => ({ id: DOC, estado: 'PENDIENTE', datos_json: structuredClone(datos), json_schema_version: 'compras_documento_v2', updated_at: new Date('2026-10-22T10:00:00Z') }),
-  },
-  compras_proveedores: { findFirst: async ({ where }) => (where.id === 7 ? { id: 7 } : null) },
-  compras_articulos_cache: { findMany: async () => maestros },
-  compras_tributos_mapeo_proveedor: { findFirst: async () => null },
-  compras_interpretacion_economica_proveedor: { findMany: async () => [] },
-})
-const COLUMNAS_CONFIRMADAS = [
+// Base de sólo lectura: toda escritura queda registrada en `escrituras` y falla.
+export const crearDb = (datos, maestros) => {
+  const escrituras = []
+  const escribir = (nombre) => async () => { escrituras.push(nombre); throw new Error(`escritura ${nombre}`) }
+  return {
+    escrituras,
+    compras_documentos: {
+      findUnique: async () => ({ id: DOC, estado: 'PENDIENTE', datos_json: structuredClone(datos), json_schema_version: 'compras_documento_v2', updated_at: new Date('2026-10-22T10:00:00Z') }),
+      update: escribir('documento.update'), updateMany: escribir('documento.updateMany'),
+    },
+    compras_proveedores: { findFirst: async ({ where }) => (where.id === 7 ? { id: 7 } : null), update: escribir('proveedor.update') },
+    compras_articulos_cache: { findMany: async () => maestros },
+    compras_tributos_mapeo_proveedor: { findFirst: async () => null, upsert: escribir('mapeoTributario.upsert') },
+    compras_interpretacion_economica_proveedor: { findMany: async () => [], create: escribir('regla.create'), upsert: escribir('regla.upsert') },
+  }
+}
+export const COLUMNAS_CONFIRMADAS = [
   { ordenColumna: 1, semantica: 'CANTIDAD', tributo: null },
   { ordenColumna: 2, semantica: 'DESCRIPCION', tributo: null },
   { ordenColumna: 3, semantica: 'PRECIO_UNITARIO_LISTA', tributo: null },
   { ordenColumna: 4, semantica: 'TRIBUTO_LINEA', tributo: { destino: 'IMP_INTERNO', magnitud: 'UNITARIO_DOCUMENTAL' } },
   { ordenColumna: 5, semantica: 'NETO_LINEA', tributo: null },
 ]
+export const payloadEconomia = (cantidad = CANTIDAD_CONFIRMADA) => ({
+  etapa: 'ECONOMIA', proveedorId: 7, articulos: caso.articulos, clasificacionRenglones: [], columnas: COLUMNAS_CONFIRMADAS, cantidad,
+})
 export const CANTIDAD_CONFIRMADA = { semanticaCantidad: 'UNIDADES', ordenColumnaUnidadesPorPresentacion: null, lineas: [{ numeroLinea: 1, cantidadSes: '6.000000' }] }
 export const col = (ordenColumna, magnitud = 'UNITARIO_DOCUMENTAL') => ({ tipo: 'COLUMNA', ordenColumna, magnitud })
 export const op = (valor) => ({ tipo: 'OPERADOR', valor })
@@ -47,11 +57,12 @@ export const verificar = async ({ respuesta = respuestaEconomia(), documento, ma
     registrarIA: () => {},
     cargarTiposIva: async () => [{ ivaTiposID: 5, alicuota: '21.00' }],
     interpretacionEtapas: { consultarIA: async () => ({ respuesta: structuredClone(respuesta), metadatos: null }) },
+    registrarCicloEconomiaV3: () => {},
   })
   return servicio.interpretarEtapa({
     db: crearDb(datos, maestros),
     id: DOC,
-    payload: { etapa: 'ECONOMIA', proveedorId: 7, articulos: caso.articulos, clasificacionRenglones: [], columnas: COLUMNAS_CONFIRMADAS, cantidad },
+    payload: payloadEconomia(cantidad),
     empresaId: '603a6243-4c30-469d-a321-0f06fa0dbe7f',
     usuarioId: 'u',
     windevApiUrl: 'http://windev.test/',

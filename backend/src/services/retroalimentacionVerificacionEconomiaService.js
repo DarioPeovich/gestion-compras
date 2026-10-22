@@ -49,7 +49,9 @@ const CLAVES_TOKEN = Object.freeze({
 const proyectarToken = (token) => proyectar(token, CLAVES_TOKEN[token?.tipo] ?? ['tipo'])
 const proyectarTributo = (tributo) => proyectar(tributo, ['estado', 'ordenColumna', 'magnitud'])
 
-const hipotesisAnterior = (respuesta) => ({
+// También es la forma canónica de la hipótesis para comparar intentos (Paso 3): sin explicaciones,
+// ambigüedades, estado ni pedido de operador.
+export const proyectarHipotesisEconomica = (respuesta) => ({
   precioCosto: { estado: respuesta.precioCosto.estado, tokens: respuesta.precioCosto.tokens.map(proyectarToken) },
   impInterno: proyectarTributo(respuesta.impInterno),
   icl: proyectarTributo(respuesta.icl),
@@ -148,7 +150,7 @@ export const construirRetroalimentacionEconomiaV3 = ({ intentoAnterior, respuest
     habilitaReintento: true,
     motivoSinRetroalimentacion: null,
     retroalimentacion: {
-      hipotesisAnterior: hipotesisAnterior(respuesta),
+      hipotesisAnterior: proyectarHipotesisEconomica(respuesta),
       diagnosticos: diagnosticos(resultado, clasificacion),
       evaluacionPorRenglon: evaluacionPorRenglon(resultado),
       conciliacion: conciliacion(resultado),

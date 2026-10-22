@@ -31,11 +31,18 @@ import {
 import {
   IAContextualPublicaError,
   consultarIAConGuarda,
+  ejecutarCicloConGuardaIA,
   empresaHabilitadaParaIAContextual,
   empresaHabilitadaParaIAIntegral,
   guardaIAContextualProceso,
+  guardaYaOcupadaPorCiclo,
   registradorIAConsola,
 } from './iaContextualOperacion.js'
+import {
+  ejecutarCicloEconomiaV3,
+  obtenerCicloEconomiaV3Config,
+  registradorCicloEconomiaV3Consola,
+} from './cicloAutocorreccionEconomiaService.js'
 import {
   documentoComprasListoParaCompletarEnIngreso,
   documentoComprasListoParaRegistrar,
@@ -757,6 +764,57 @@ const estadoPieV2 = (datos) => {
   }
 }
 
+const metadatosPublicosEtapa = (metadatos) => ({
+  modelo: typeof metadatos?.modelo === 'string' ? metadatos.modelo : null,
+  razonamiento: typeof metadatos?.razonamiento === 'string' ? metadatos.razonamiento : null,
+  duracionMs: Number.isFinite(metadatos?.duracionMs) ? metadatos.duracionMs : null,
+})
+
+// Review V3 — etapa ECONOMIA: ciclo acotado de hasta dos inferencias (ver cicloAutocorreccionEconomiaService).
+// Todo el ciclo ocupa una sola entrada de la guarda del documento; cada inferencia conserva el
+// registro y la traducción de errores de V2. Los datos de verificación (maestros, IVA, reglas) se leen
+// una vez, después de la primera inferencia como en V2, y se reutilizan. Devuelve el resultado
+// verificado elegido con el contrato HTTP de V2; la telemetría del ciclo sólo va al log.
+const interpretarEconomiaConAutocorreccion = async ({
+  db, documento, base, entrada, evidencia, id, empresaId, usuarioId, windevApiUrl,
+  interpretacionEtapas, guardaIA, registrarIA, cargarTiposIva, configCicloEconomiaV3, registrarCicloEconomiaV3, ahora,
+}) => ejecutarCicloConGuardaIA({ guardaIA, registrarIA, empresaId, usuarioId, documentoId: id }, async () => {
+  let contextoVerificacion = null
+  const cargarContextoVerificacion = async () => {
+    if (contextoVerificacion === null) {
+      const maestrosPorId = await cargarMaestrosIntegral(db, entrada.articulos)
+      const tiposIva = base.lineas.some((linea) => linea.tipoLinea === 'CONCEPTO')
+        ? await cargarTiposIva({ windevApiUrl })
+        : []
+      const reglasVigentes = componerReglasEconomicas(
+        await leerReglasEconomicasActivas({ db, proveedorId: entrada.proveedorId }),
+        leerReglasEconomicasDocumentales(documento.datos_json, entrada.proveedorId),
+      )
+      contextoVerificacion = { maestrosPorId, tiposIva, reglasVigentes }
+    }
+    return contextoVerificacion
+  }
+  const { presupuestoMs, minimoSegundoIntentoMs } = configCicloEconomiaV3()
+  const { resultado, telemetria } = await ejecutarCicloEconomiaV3({
+    consultar: ({ retroalimentacion, plazoMaximoMs }) => consultarIAConGuarda({
+      interpretacionContextual: {
+        consultarIA: () => interpretacionEtapas.consultarIA({
+          etapa: 'ECONOMIA', evidencia, ...(retroalimentacion === null ? {} : { retroalimentacion, plazoMaximoMs }),
+        }),
+      },
+      guardaIA: guardaYaOcupadaPorCiclo, registrarIA, datos: base, empresaId, usuarioId, documentoId: id,
+    }),
+    verificar: async ({ respuesta, metadatos }) => verificarRespuestaEtapa({
+      etapa: 'ECONOMIA', base, entrada, respuesta, metadatos: metadatosPublicosEtapa(metadatos), ...(await cargarContextoVerificacion()),
+    }),
+    presupuestoMs,
+    minimoSegundoIntentoMs,
+    ahora,
+  })
+  try { registrarCicloEconomiaV3({ empresaId, usuarioId, documentoId: id, telemetria }) } catch { /* el log nunca altera el resultado */ }
+  return resultado
+})
+
 export const crearRevisionDocumentoComprasService = ({
   preseleccionar = preseleccionarArticulos,
   cargarTiposIva = obtenerTiposIva,
@@ -770,6 +828,9 @@ export const crearRevisionDocumentoComprasService = ({
   cargarCatalogoTributario = cargarCatalogoTributarioEmpresa,
   escrituraPieV2 = escrituraPieV2Habilitada,
   resolverInterpretacionPerfil = resolverInterpretacionPerfilRevision,
+  configCicloEconomiaV3 = obtenerCicloEconomiaV3Config,
+  registrarCicloEconomiaV3 = registradorCicloEconomiaV3Consola,
+  ahora = () => Date.now(),
 } = {}) => ({
   obtenerRevision: async ({ db, id, windevApiUrl, empresaId = null }) => {
     const documento = await cargarDocumentoRevisable(db, id)
@@ -1053,7 +1114,8 @@ export const crearRevisionDocumentoComprasService = ({
   // IA por etapas de Review (columnas, cantidad y presentación, economía del detalle). Una única
   // inferencia acotada, iniciada por el operador, con la evidencia verificada, los datos maestros y
   // las decisiones que el operador ya confirmó; SES verifica la propuesta con sus evaluadores y la
-  // devuelve para que el operador la confirme o corrija. No escribe en la base.
+  // devuelve para que el operador la confirme o corrija. No escribe en la base. En ECONOMIA (Review
+  // V3) puede haber un segundo y último intento de autocorrección: ver interpretarEconomiaConAutocorreccion.
   interpretarEtapa: async ({ db, id, payload, windevApiUrl, empresaId = null, usuarioId = null }) => {
     if (empresaHabilitadaIA(empresaId) !== true) throw new IAContextualPublicaError('IA_NO_HABILITADA')
     const entrada = validarPayloadEtapa(payload)
@@ -1086,15 +1148,17 @@ export const crearRevisionDocumentoComprasService = ({
       maestros: maestrosEtapa(base, entrada.articulos),
       decisiones: decisionesOperadorEtapa(base, entrada),
     })
+    if (entrada.etapa === 'ECONOMIA') {
+      return interpretarEconomiaConAutocorreccion({
+        db, documento, base, entrada, evidencia, id, empresaId, usuarioId, windevApiUrl,
+        interpretacionEtapas, guardaIA, registrarIA, cargarTiposIva, configCicloEconomiaV3, registrarCicloEconomiaV3, ahora,
+      })
+    }
     const { respuesta, metadatos } = await consultarIAConGuarda({
       interpretacionContextual: { consultarIA: () => interpretacionEtapas.consultarIA({ etapa: entrada.etapa, evidencia }) },
       guardaIA, registrarIA, datos: base, empresaId, usuarioId, documentoId: id,
     })
-    const metadatosPublicos = {
-      modelo: typeof metadatos?.modelo === 'string' ? metadatos.modelo : null,
-      razonamiento: typeof metadatos?.razonamiento === 'string' ? metadatos.razonamiento : null,
-      duracionMs: Number.isFinite(metadatos?.duracionMs) ? metadatos.duracionMs : null,
-    }
+    const metadatosPublicos = metadatosPublicosEtapa(metadatos)
     if (entrada.etapa === 'PIE') {
       const tributosLocales = await leerTributosLocalesIntegral({
         db,
@@ -1105,20 +1169,7 @@ export const crearRevisionDocumentoComprasService = ({
         etapa: 'PIE', base, entrada, respuesta, metadatos: metadatosPublicos, tributosLocales,
       })
     }
-    if (entrada.etapa !== 'ECONOMIA') {
-      return verificarRespuestaEtapa({ etapa: entrada.etapa, base, entrada, respuesta, metadatos: metadatosPublicos })
-    }
-    const maestrosPorId = await cargarMaestrosIntegral(db, entrada.articulos)
-    const tiposIva = base.lineas.some((linea) => linea.tipoLinea === 'CONCEPTO')
-      ? await cargarTiposIva({ windevApiUrl })
-      : []
-    const reglasVigentes = componerReglasEconomicas(
-      await leerReglasEconomicasActivas({ db, proveedorId: entrada.proveedorId }),
-      leerReglasEconomicasDocumentales(documento.datos_json, entrada.proveedorId),
-    )
-    return verificarRespuestaEtapa({
-      etapa: 'ECONOMIA', base, entrada, respuesta, metadatos: metadatosPublicos, maestrosPorId, tiposIva, reglasVigentes,
-    })
+    return verificarRespuestaEtapa({ etapa: entrada.etapa, base, entrada, respuesta, metadatos: metadatosPublicos })
   },
 
   // Reverificación de un borrador integral corregido por el operador. Determinística y de sólo
