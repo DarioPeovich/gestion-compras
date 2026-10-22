@@ -2,6 +2,13 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Review V3 — Paso 2: retroalimentación económica SES → IA — 22/10/2026
+
+- Se agregó `construirRetroalimentacionEconomiaV3` (`backend/src/services/retroalimentacionVerificacionEconomiaService.js`), que arma el contrato `REVIEW_V3_FEEDBACK_1` para un futuro segundo intento de `ECONOMIA`: hipótesis anterior, diagnósticos con la categoría del clasificador del Paso 1, evaluación por renglón, conciliación global y restricciones.
+- Sólo un veredicto `RECHAZADA_CORREGIBLE` habilita reintento; los demás devuelven la misma forma, sin retroalimentación y con el motivo.
+- Proyección por lista blanca: excluye valores confirmados, reglas vigentes, perfiles, explicaciones, ambigüedades, metadatos y evidencia, y preserva los decimales calculados por SES sin recalcular.
+- Sin cambios en Review V2, endpoints, Wizard, persistencia, aprendizaje ni frontend, y sin llamadas a OpenAI. Cubierto por `backend/tests/retroalimentacionVerificacionEconomia.test.mjs`; el arnés de verificación compartido con el Paso 1 pasó a `backend/tests/helpers/verificacionEconomiaEtapa.mjs`.
+
 ## Review V3 — Paso 1: clasificador determinístico de la verificación económica — 22/10/2026
 
 - Se agregó `clasificarVerificacionEconomia` (`backend/src/services/clasificacionVerificacionEconomiaService.js`): clasifica el resultado SES de `ECONOMIA` en aceptada determinísticamente, rechazada corregible, requiere datos u operador o no evaluable, con una lista cerrada de códigos y motivos reales.

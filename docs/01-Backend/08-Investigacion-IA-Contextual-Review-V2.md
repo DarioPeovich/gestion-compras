@@ -312,7 +312,7 @@ No se propone incorporar todavía un agente ni un bucle en producción. La alter
 
 ## 13. Review V3 — Paso 1: clasificador determinístico de la verificación económica (22/10/2026)
 
-**Estado:** implementado y probado con resultados reales del verificador de etapas. No está conectado al circuito productivo: no cambia `estadoResultado`, el contrato HTTP, la aplicación de propuestas, la confirmación ni la persistencia, y no agrega llamadas a OpenAI. Será consumido por el orquestador V3 (Paso 2).
+**Estado:** implementado y probado con resultados reales del verificador de etapas. No está conectado al circuito productivo: no cambia `estadoResultado`, el contrato HTTP, la aplicación de propuestas, la confirmación ni la persistencia, y no agrega llamadas a OpenAI. Lo consume la retroalimentación del Paso 2 (sección 14) y lo usará el segundo intento del Paso 3.
 
 ### 13.1 Contrato
 
@@ -357,8 +357,62 @@ Usa sólo información determinística de SES: `incoherencias`, `pendientes`, `c
 
 Criterios: es corregible lo que la propuesta de la IA causa y otra inferencia sobre la misma evidencia podría cambiar, incluido apartarse de una decisión que el operador ya confirmó. Requiere datos u operador lo que depende de evidencia, maestros o decisiones todavía no tomadas, y lo que la IA declaró no determinable. `REGLA_PRECIO_AUSENTE` es consecuencia de una regla de precio incompleta: su clase la define el diagnóstico causal que siempre la acompaña.
 
-### 13.4 Riesgos y pendientes para el Paso 2
+### 13.4 Riesgos y pendientes
 
 - `CONCILIACION_NO_CIERRA` por diferencia documental se considera corregible aunque también podría originarse en un total mal leído; el orquestador deberá detenerse si el segundo intento no mejora.
 - Las contradicciones con decisiones confirmadas se tratan como corregibles: el operador es la autoridad. Un caso como la discrepancia de columnas 4 y 5 de Baidist muestra que la IA podría tener razón; esa revisión sigue siendo del operador.
-- Paso 2: orquestador V3 con un único segundo intento sólo para `RECHAZADA_CORREGIBLE`, retroalimentación con la conciliación detallada, detención por error de transporte, hipótesis repetida o falta de mejora, y sin aplicar, confirmar ni persistir automáticamente.
+- Paso 3: segundo intento V3 único sólo para `RECHAZADA_CORREGIBLE`, retroalimentación con la conciliación detallada, detención por error de transporte, hipótesis repetida o falta de mejora, y sin aplicar, confirmar ni persistir automáticamente.
+
+## 14. Review V3 — Paso 2: retroalimentación estructurada SES → IA para ECONOMIA (22/10/2026)
+
+**Estado:** implementado y probado con verificaciones reales del verificador de etapas. No está conectado al endpoint productivo, no llama a OpenAI y no modifica `estadoResultado`, el contrato HTTP, el Wizard, la aplicación, la confirmación, la persistencia, el aprendizaje ni el frontend.
+
+### 14.1 Contrato `REVIEW_V3_FEEDBACK_1`
+
+`construirRetroalimentacionEconomiaV3({ intentoAnterior, respuesta, resultado })` en `backend/src/services/retroalimentacionVerificacionEconomiaService.js`:
+
+- `intentoAnterior`: número entero positivo del intento evaluado.
+- `respuesta`: respuesta estructurada de la IA en ese intento (contrato `review_etapa_economia_v1`).
+- `resultado`: su verificación SES (`verificarRespuestaEtapa` con etapa `ECONOMIA`).
+
+Devuelve siempre la misma forma, sin mutar los argumentos:
+
+```text
+{
+  version: 'REVIEW_V3_FEEDBACK_1', etapa: 'ECONOMIA', intentoAnterior,
+  veredicto: { clasificacion, motivo },            // del clasificador del Paso 1
+  habilitaReintento: boolean,
+  motivoSinRetroalimentacion: null | INTENTO_ANTERIOR_INVALIDO | VEREDICTO_NO_CORREGIBLE | HIPOTESIS_NO_DISPONIBLE,
+  retroalimentacion: null | {
+    hipotesisAnterior: { precioCosto: { estado, tokens }, impInterno, icl, idc,
+                         renglonesNoArticulo: [{ numeroLinea, rol, articuloAsociado, alicuotaIva }] },
+    diagnosticos: [{ origen, codigo, categoria, motivoEvaluador, renglones, columnas, mensaje }],
+    evaluacionPorRenglon: [{ numeroLinea, estado, motivo, resolucionEconomica }],
+    conciliacion: { estado, motivo, comprobaciones, calculados, documentales, tolerancias } | null,
+    restricciones: [{ codigo, texto }]
+  }
+}
+```
+
+Sólo `RECHAZADA_CORREGIBLE` habilita reintento. `ACEPTADA_DETERMINISTICAMENTE`, `REQUIERE_DATOS_O_OPERADOR` y `NO_EVALUABLE` devuelven `habilitaReintento: false`, `retroalimentacion: null` y `VEREDICTO_NO_CORREGIBLE`. Un veredicto corregible sin una respuesta válida para el contrato de la etapa devuelve `HIPOTESIS_NO_DISPONIBLE`. La categoría de cada diagnóstico es la del clasificador del Paso 1; el módulo no clasifica por su cuenta.
+
+### 14.2 Lista blanca
+
+- **Hipótesis anterior:** tokens de `precioCosto` (`tipo` y, según el tipo, `ordenColumna`, `magnitud` o `valor`); `estado`, `ordenColumna` y `magnitud` de `impInterno`, `icl` e `idc`; rol, artículo asociado y alícuota de cada renglón no artículo. Cubre fórmula, tributos, descuentos asociados y roles. Se toma de la respuesta de la IA y no de la proyección SES, porque ésta no existe cuando hay incoherencias.
+- **Diagnósticos:** código, categoría y motivo del evaluador según el Paso 1, más renglones, columnas y el mensaje SES.
+- **Evaluación por renglón:** `numeroLinea`, `estado` y `motivo` de `calculos.propuestasEconomicas`. Por componente: `precioCosto` (estado, motivo, valor unitario documental y SES propuesto); `impInterno`, `icl` e `idc` (estado, motivo, origen, valor y magnitud documentales, valor SES propuesto); `ajustePrecisionNeto` (estado, motivo, neto documental, ajuste propuesto); `iva` de conceptos (estado, motivo, importe documental, alícuota propuesta).
+- **Conciliación:** las claves que devuelve `conciliarEconomiaDocumentoCompras`: comprobaciones, valores calculados y documentales, tributos globales no distribuidos, suma y diferencia de totales impresos y tolerancias. Los importes se copian como cadenas decimales, sin recálculo; una clave ausente queda en `null`.
+- **Restricciones:** `DECISIONES_OPERADOR_INMUTABLES`, `SOLO_HIPOTESIS_MODIFICABLE`, `SIN_DATOS_INVENTADOS` y `SIN_FORZAR_CONCILIACION`.
+
+**Excluido:** valores y estados confirmados (`valorUnitarioSesConfirmado`, `valorConfirmado`, `alicuotaConfirmada`, `ivaTipoIdConfirmado`), reglas confirmadas o vigentes, perfiles, la propuesta proyectada por SES con encabezados, explicaciones, ambigüedades, estado y pedido de operador de la IA, metadatos, prompts y la evidencia documental. Las decisiones del operador no se duplican: viajan en la evidencia original que el Paso 3 reenvía; aquí sólo se declara que son inmutables.
+
+### 14.3 Limitaciones detectadas
+
+- `verificarEconomia` calcula la tolerancia del ajuste por renglón (`cantidadSes × 0,000001 + 0,01`) pero no la expone. El contrato no la incluye para no reconstruir un cálculo de SES; el diagnóstico `AJUSTE_PRECISION_NO_EXPLICADO` y el ajuste propuesto identifican el renglón afectado.
+- La conciliación expone pares calculado/documental y una sola diferencia (`diferenciaTotalesImpresos`); las demás diferencias no se calculan aquí.
+- Con un renglón sin explicar o una regla incompleta, SES no ejecuta la conciliación y `conciliacion` queda en `null`. Con incoherencias tampoco hay evaluación por renglón.
+- Exponer esos datos requeriría modificar `verificacionEtapasReviewService.js`; no se hizo en este paso.
+
+### 14.4 Preparación para el Paso 3
+
+El Paso 3 deberá reenviar la evidencia y las decisiones originales de la etapa junto con este contrato, ejecutar a lo sumo una segunda inferencia sólo cuando `habilitaReintento` sea verdadero, volver a verificar desde cero con SES y detenerse ante error de transporte, hipótesis repetida o falta de mejora. La confirmación sigue siendo del operador.
