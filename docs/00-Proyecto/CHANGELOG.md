@@ -2,6 +2,12 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Review V3 — Paso 4.1: observabilidad de ECONOMIA — 22/10/2026
+
+- La respuesta de `interpretar-etapa` para `ECONOMIA` agrega el campo opcional `observabilidadEconomia` (`REVIEW_V3_OBSERVABILIDAD_1`): modo V2/V3, inferencias iniciadas, respuestas recibidas, intentos verificados, intento seleccionado, motivo de detención, clasificación SES, conciliación, duración y detalle por intento. Los campos anteriores, errores y reglas de aplicación no cambian; el frontend no se modificó.
+- El log por ciclo `ia_review_v3_economia` se reemplaza por `ia_review_economia`, emitido también en V2, con modelo y tokens por intento. Una falla del registro no altera el resultado.
+- Sin cambios en evaluadores, clasificación, retroalimentación, selección ni interruptor. Probado con respuestas simuladas en `backend/tests/cicloAutocorreccionEconomia.test.mjs`.
+
 ## Review V3 — interruptor temporal de ECONOMIA — 22/10/2026
 
 - Se agregó `SES_REVIEW_V3_ECONOMIA_HABILITADO`: sólo el valor exacto `true` activa el ciclo V3 de `ECONOMIA`; ausente, `false` o inválido conservan exactamente el camino V2 (una inferencia, guarda, errores y plazos originales). Apagado por omisión.

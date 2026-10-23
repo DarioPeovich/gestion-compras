@@ -473,7 +473,7 @@ Los errores de la primera inferencia y de su verificación se propagan como en V
 
 ### 15.6 Telemetría
 
-Además del log `ia_contextual` de cada llamada, el ciclo deja una línea `evento: "ia_review_v3_economia"` con, por lista blanca: inferencias, detención, intento seleccionado, duración del ciclo y, por intento, número, motivo de ejecución, clasificación SES, estado de conciliación, duración, modelo, tokens de entrada, salida y totales y el código de error público si falló. Nunca contiene prompts, evidencia, respuestas ni hipótesis. No se modificó el esquema de base.
+Además del log `ia_contextual` de cada llamada, el ciclo dejaba una línea `evento: "ia_review_v3_economia"` (reemplazada en el Paso 4.1 por `ia_review_economia`, sección 16) con, por lista blanca: inferencias, detención, intento seleccionado, duración del ciclo y, por intento, número, motivo de ejecución, clasificación SES, estado de conciliación, duración, modelo, tokens de entrada, salida y totales y el código de error público si falló. Nunca contiene prompts, evidencia, respuestas ni hipótesis. No se modificó el esquema de base.
 
 ### 15.7 Limitaciones y pendientes para el Paso 4
 
@@ -481,13 +481,112 @@ Además del log `ia_contextual` de cada llamada, el ciclo deja una línea `event
 - Un pedido de `ECONOMIA` puede durar hasta el presupuesto del ciclo (900 s por omisión, 1200 s máximo): cualquier proxy delante de Node debe tolerarlo. No hay cancelación si el cliente se desconecta.
 - La comparación por subconjunto de diagnósticos es conservadora: una segunda propuesta mejor que cambie un bloqueo por otro distinto se descarta.
 - Las limitaciones de datos del Paso 2 (tolerancia por renglón y diferencias no expuestas) siguen vigentes.
-- Paso 4: exponer públicamente los metadatos del ciclo (intentos, selección y motivo) y su presentación al operador.
+- Paso 4: exponer públicamente los metadatos del ciclo (intentos, selección y motivo) — hecho en el Paso 4.1 (sección 16) — y su presentación al operador (pendiente).
 
 ### 15.8 Interruptor temporal `SES_REVIEW_V3_ECONOMIA_HABILITADO`
 
 Agregado el 22/10/2026 para activar V3 de forma controlada; es transitorio y se evaluará retirarlo una vez validado V3.
 
 - Sólo el valor exacto `true` activa el ciclo. Ausente, `false` o cualquier otro valor (`TRUE`, `1`, `yes`, con espacios, vacío) dejan `ECONOMIA` en V2. La lectura es `obtenerReviewV3EconomiaHabilitado` en `backend/src/config/openaiEtapasConfig.js`.
-- **Apagado (por omisión):** `interpretarEtapa` ejecuta exactamente el camino V2: una inferencia por `consultarIAConGuarda` (guarda tomada y liberada alrededor de esa llamada), sus errores públicos, el plazo de 600 s de la etapa y la verificación SES habitual. No se construye retroalimentación, no se ejecuta el ciclo y no se emite el log `ia_review_v3_economia`.
+- **Apagado (por omisión):** `interpretarEtapa` ejecuta exactamente el camino V2: una inferencia por `consultarIAConGuarda` (guarda tomada y liberada alrededor de esa llamada), sus errores públicos, el plazo de 600 s de la etapa y la verificación SES habitual. No se construye retroalimentación ni se ejecuta el ciclo. Desde el Paso 4.1 la respuesta y el log informan `modo: "V2"` (sección 16).
 - **Encendido:** `ECONOMIA` usa el ciclo de las secciones 15.1 a 15.7.
 - `COLUMNAS`, `CANTIDAD` y `PIE` no dependen del interruptor. El contrato HTTP es el mismo en ambos casos.
+
+## 16. Review V3 — Paso 4.1: observabilidad de ECONOMIA (22/10/2026)
+
+**Estado:** implementado y probado con respuestas simuladas, sin llamadas reales a OpenAI. No cambia las reglas económicas, la clasificación, la retroalimentación, la política de selección ni el interruptor.
+
+La respuesta de `POST /interpretar-etapa` con etapa `ECONOMIA` agrega un campo **opcional y aditivo**, `observabilidadEconomia`, al final del objeto. Los campos anteriores, `estado`, la propuesta, los errores públicos y las reglas de aplicación y confirmación no cambian. El frontend actual lo ignora: valida la respuesta sin exigir claves exactas y sólo aplica `propuesta`. No forma parte de los datos confirmados ni de los aprendizajes: el pedido no escribe en la base y la confirmación no transporta resultados de IA. Lógica: `backend/src/services/observabilidadEconomiaService.js`.
+
+### 16.1 Contrato `REVIEW_V3_OBSERVABILIDAD_1`
+
+| Campo | Significado |
+|---|---|
+| `version` | `REVIEW_V3_OBSERVABILIDAD_1`. |
+| `modo` | `V2` (interruptor apagado) o `V3` (ciclo de autocorrección). |
+| `inferenciasIniciadas` | Llamadas al modelo iniciadas (1 o 2), terminen o no. |
+| `respuestasRecibidas` | Intentos con respuesta del modelo (excluye errores de API y timeouts). |
+| `intentosVerificados` | Intentos cuya respuesta SES verificó. |
+| `intentoSeleccionado` | Número del intento cuya verificación se devuelve. Siempre es un intento verificado. |
+| `motivoDetencion` | Por qué terminó el ciclo (tabla 16.2). `null` en V2. |
+| `clasificacionSES` | Clasificación del Paso 1 del intento seleccionado. `null` en V2: no se clasifica sólo para observar. |
+| `estadoConciliacion` | `calculos.conciliacionEconomica.estado` del intento seleccionado; `null` si SES no la calculó. |
+| `duracionTotalMs` | Duración medida por el servidor: en V3, del ciclo (desde que obtuvo la guarda hasta la selección); en V2, de la inferencia más la verificación. |
+| `intentos[]` | Por intento: `numero`, `motivoEjecucion` (`PRIMERA_INFERENCIA` o `RECHAZADA_CORREGIBLE`, el veredicto que justificó la segunda), `resultado`, `clasificacionSES`, `estadoConciliacion`, `duracionMs` (la que informa el cliente de IA; `null` si no hubo respuesta) y `error` (código público, o `null`). |
+
+`intentos[].resultado` distingue intento iniciado, respuesta recibida y verificación:
+
+| Resultado | Respuesta recibida | Verificado por SES |
+|---|---|---|
+| `VERIFICADO` | sí | sí |
+| `RESPUESTA_INVALIDA` | sí, fuera de contrato | no |
+| `VERIFICACION_FALLIDA` | sí | no (falló la verificación) |
+| `INFERENCIA_FALLIDA` | no (error de API, timeout, saldo) | no |
+
+### 16.2 Motivos de detención (V3)
+
+| Motivo | Intentos | Seleccionado |
+|---|---|---|
+| `PRIMERA_ACEPTADA` | 1 | 1 |
+| `PRIMERA_NO_CORREGIBLE` | 1 | 1 |
+| `SIN_RETROALIMENTACION` | 1 | 1 |
+| `PRESUPUESTO_AGOTADO` (no queda tiempo para iniciar la segunda) | 1 | 1 |
+| `SEGUNDA_FALLIDA` (error o timeout de la segunda) | 2 iniciadas, 1 respuesta | 1 |
+| `SEGUNDA_INVALIDA` / `VERIFICACION_SEGUNDA_FALLIDA` | 2 respuestas, 1 verificada | 1 |
+| `HIPOTESIS_REPETIDA` | 2 | 1 |
+| `SEGUNDA_ACEPTADA` / `SEGUNDA_MEJORA_ESTRICTA` | 2 | 2 |
+| `SEGUNDA_EMPATE` / `SEGUNDA_PEOR` / `SEGUNDA_INCOMPARABLE` | 2 | 1 |
+
+### 16.3 V2 y V3
+
+- **V2:** una inferencia, sin clasificador ni retroalimentación; `motivoDetencion` y `clasificacionSES` son `null`. La cantidad de llamadas, la verificación y la guarda no cambian.
+- **V3:** los datos salen de la telemetría que el ciclo del Paso 3 ya producía; sólo se agregó el `resultado` de cada intento.
+- `COLUMNAS`, `CANTIDAD`, `PIE` y la respuesta `NO_APLICABLE` (sin columnas, sin inferencia) no llevan el campo.
+- Si la primera inferencia falla, el error público es el de V2 y no hay propuesta ni observabilidad: ese error ya lo registra el log `ia_contextual` de `consultarIAConGuarda`.
+
+### 16.4 Registro operativo
+
+Cada pedido de `ECONOMIA` resuelto deja una línea `evento: "ia_review_economia"` (reemplaza a `ia_review_v3_economia`), con `empresaId`, `usuarioId`, `documentoId`, el mismo resumen y, por intento, además `modelo`, `inputTokens`, `outputTokens` y `totalTokens` (`null` si no hubo respuesta). Es lista blanca: nunca prompts, evidencia, contenido de la factura, fórmulas, importes, respuestas de IA ni retroalimentación. No duplica el log `ia_contextual` por llamada. Una falla al construir o registrar la observabilidad nunca altera el resultado: en el peor caso la respuesta sale sin el campo.
+
+### 16.5 Ejemplo sanitizado (respuesta simulada, segunda aceptada)
+
+```json
+{
+  "ok": true, "etapa": "ECONOMIA", "estado": "VERIFICADA", "propuesta": { "…": "sin cambios" },
+  "metadatos": { "modelo": "<modelo>", "razonamiento": "high", "duracionMs": 46500 },
+  "observabilidadEconomia": {
+    "version": "REVIEW_V3_OBSERVABILIDAD_1",
+    "modo": "V3",
+    "inferenciasIniciadas": 2,
+    "respuestasRecibidas": 2,
+    "intentosVerificados": 2,
+    "intentoSeleccionado": 2,
+    "motivoDetencion": "SEGUNDA_ACEPTADA",
+    "clasificacionSES": "ACEPTADA_DETERMINISTICAMENTE",
+    "estadoConciliacion": "CONCILIADA",
+    "duracionTotalMs": 105000,
+    "intentos": [
+      { "numero": 1, "motivoEjecucion": "PRIMERA_INFERENCIA", "resultado": "VERIFICADO",
+        "clasificacionSES": "RECHAZADA_CORREGIBLE", "estadoConciliacion": null, "duracionMs": 57500, "error": null },
+      { "numero": 2, "motivoEjecucion": "RECHAZADA_CORREGIBLE", "resultado": "VERIFICADO",
+        "clasificacionSES": "ACEPTADA_DETERMINISTICAMENTE", "estadoConciliacion": "CONCILIADA", "duracionMs": 46500, "error": null }
+    ]
+  }
+}
+```
+
+En V2 el mismo pedido devuelve `"modo": "V2"`, `inferenciasIniciadas: 1`, `motivoDetencion: null`, `clasificacionSES: null` y un único intento `VERIFICADO`.
+
+### 16.6 Consulta durante una prueba DEV
+
+- En el navegador: DevTools → Red → `interpretar-etapa` → Respuesta → `observabilidadEconomia`.
+- En la consola del backend: las líneas JSON con `"evento":"ia_review_economia"`.
+
+### 16.7 Limitaciones
+
+- Validado sólo con respuestas simuladas.
+- Los errores que se propagan (primera inferencia, guarda ocupada) no generan resumen de observabilidad; quedan en el log `ia_contextual`, que no indica el modo.
+- `duracionMs` por intento es la que informa el cliente de IA; `duracionTotalMs` incluye la verificación SES. No se mide la espera de red fuera de Node.
+- No se informa cuánto presupuesto quedaba cuando se descartó la segunda inferencia.
+- El frontend todavía no muestra estos datos (Paso 4.2).
+

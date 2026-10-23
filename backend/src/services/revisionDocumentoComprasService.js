@@ -42,8 +42,12 @@ import {
   ejecutarCicloEconomiaV3,
   obtenerCicloEconomiaV3Config,
   obtenerReviewV3EconomiaHabilitado,
-  registradorCicloEconomiaV3Consola,
 } from './cicloAutocorreccionEconomiaService.js'
+import {
+  adjuntarObservabilidadEconomia,
+  registradorEconomiaConsola,
+  telemetriaEconomiaV2,
+} from './observabilidadEconomiaService.js'
 import {
   documentoComprasListoParaCompletarEnIngreso,
   documentoComprasListoParaRegistrar,
@@ -788,10 +792,10 @@ const cargarContextoVerificacionEconomia = async ({ db, documento, base, entrada
 // Todo el ciclo ocupa una sola entrada de la guarda del documento; cada inferencia conserva el
 // registro y la traducción de errores de V2. Los datos de verificación (maestros, IVA, reglas) se leen
 // una vez, después de la primera inferencia como en V2, y se reutilizan. Devuelve el resultado
-// verificado elegido con el contrato HTTP de V2; la telemetría del ciclo sólo va al log.
+// verificado elegido con el contrato HTTP de V2 más el campo aditivo `observabilidadEconomia`.
 const interpretarEconomiaConAutocorreccion = async ({
   db, documento, base, entrada, evidencia, id, empresaId, usuarioId, windevApiUrl,
-  interpretacionEtapas, guardaIA, registrarIA, cargarTiposIva, configCicloEconomiaV3, registrarCicloEconomiaV3, ahora,
+  interpretacionEtapas, guardaIA, registrarIA, cargarTiposIva, configCicloEconomiaV3, registrarObservabilidadEconomia, ahora,
 }) => ejecutarCicloConGuardaIA({ guardaIA, registrarIA, empresaId, usuarioId, documentoId: id }, async () => {
   let contextoVerificacion = null
   const cargarContextoVerificacion = async () => {
@@ -817,8 +821,9 @@ const interpretarEconomiaConAutocorreccion = async ({
     minimoSegundoIntentoMs,
     ahora,
   })
-  try { registrarCicloEconomiaV3({ empresaId, usuarioId, documentoId: id, telemetria }) } catch { /* el log nunca altera el resultado */ }
-  return resultado
+  return adjuntarObservabilidadEconomia({
+    resultado, telemetria, registrar: registrarObservabilidadEconomia, empresaId, usuarioId, documentoId: id,
+  })
 })
 
 export const crearRevisionDocumentoComprasService = ({
@@ -836,7 +841,7 @@ export const crearRevisionDocumentoComprasService = ({
   resolverInterpretacionPerfil = resolverInterpretacionPerfilRevision,
   reviewV3EconomiaHabilitado = obtenerReviewV3EconomiaHabilitado,
   configCicloEconomiaV3 = obtenerCicloEconomiaV3Config,
-  registrarCicloEconomiaV3 = registradorCicloEconomiaV3Consola,
+  registrarObservabilidadEconomia = registradorEconomiaConsola,
   ahora = () => Date.now(),
 } = {}) => ({
   obtenerRevision: async ({ db, id, windevApiUrl, empresaId = null }) => {
@@ -1159,9 +1164,10 @@ export const crearRevisionDocumentoComprasService = ({
     if (entrada.etapa === 'ECONOMIA' && reviewV3EconomiaHabilitado() === true) {
       return interpretarEconomiaConAutocorreccion({
         db, documento, base, entrada, evidencia, id, empresaId, usuarioId, windevApiUrl,
-        interpretacionEtapas, guardaIA, registrarIA, cargarTiposIva, configCicloEconomiaV3, registrarCicloEconomiaV3, ahora,
+        interpretacionEtapas, guardaIA, registrarIA, cargarTiposIva, configCicloEconomiaV3, registrarObservabilidadEconomia, ahora,
       })
     }
+    const inicio = ahora()
     const { respuesta, metadatos } = await consultarIAConGuarda({
       interpretacionContextual: { consultarIA: () => interpretacionEtapas.consultarIA({ etapa: entrada.etapa, evidencia }) },
       guardaIA, registrarIA, datos: base, empresaId, usuarioId, documentoId: id,
@@ -1180,9 +1186,14 @@ export const crearRevisionDocumentoComprasService = ({
     if (entrada.etapa !== 'ECONOMIA') {
       return verificarRespuestaEtapa({ etapa: entrada.etapa, base, entrada, respuesta, metadatos: metadatosPublicos })
     }
-    return verificarRespuestaEtapa({
+    const resultado = verificarRespuestaEtapa({
       etapa: 'ECONOMIA', base, entrada, respuesta, metadatos: metadatosPublicos,
       ...(await cargarContextoVerificacionEconomia({ db, documento, base, entrada, cargarTiposIva, windevApiUrl })),
+    })
+    // Observabilidad V2: sólo lo que ya ocurrió (sin clasificar ni construir retroalimentación).
+    return adjuntarObservabilidadEconomia({
+      resultado, telemetria: telemetriaEconomiaV2({ metadatos, resultado, duracionMs: ahora() - inicio }),
+      registrar: registrarObservabilidadEconomia, empresaId, usuarioId, documentoId: id,
     })
   },
 

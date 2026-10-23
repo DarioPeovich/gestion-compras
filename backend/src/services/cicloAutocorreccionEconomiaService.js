@@ -7,6 +7,11 @@ import {
   construirRetroalimentacionEconomiaV3,
   proyectarHipotesisEconomica,
 } from './retroalimentacionVerificacionEconomiaService.js'
+import {
+  MODOS_ECONOMIA,
+  RESULTADOS_INTENTO_ECONOMIA,
+  telemetriaIntentoEconomia,
+} from './observabilidadEconomiaService.js'
 import { respuestaEtapaValida } from './verificacionEtapasReviewService.js'
 
 // Review V3 — Paso 3. Ciclo acotado de autocorrección de la etapa ECONOMIA: hasta DOS inferencias.
@@ -62,19 +67,9 @@ const SELECCIONAN_SEGUNDA = new Set([D.SEGUNDA_ACEPTADA, D.SEGUNDA_MEJORA_ESTRIC
 
 const hipotesisCanonica = (respuesta) => JSON.stringify(proyectarHipotesisEconomica(respuesta))
 
-// Telemetría por intento: sólo identificadores, clasificación, duración, modelo y tokens.
-const numero = (valor) => (Number.isFinite(valor) ? valor : null)
-const telemetriaIntento = ({ numeroIntento, motivoEjecucion, metadatos, clasificacion, resultado }) => ({
-  intento: numeroIntento,
-  motivoEjecucion,
-  clasificacion: clasificacion?.clasificacion ?? null,
-  conciliacion: resultado?.calculos?.conciliacionEconomica?.estado ?? null,
-  duracionMs: numero(metadatos?.duracionMs),
-  modelo: typeof metadatos?.modelo === 'string' ? metadatos.modelo : null,
-  inputTokens: numero(metadatos?.usage?.input_tokens),
-  outputTokens: numero(metadatos?.usage?.output_tokens),
-  totalTokens: numero(metadatos?.usage?.total_tokens),
-})
+// Telemetría por intento (observabilidadEconomiaService): sólo estados, duración, modelo y tokens.
+const telemetriaIntento = telemetriaIntentoEconomia
+const { VERIFICADO, RESPUESTA_INVALIDA, VERIFICACION_FALLIDA, INFERENCIA_FALLIDA } = RESULTADOS_INTENTO_ECONOMIA
 
 // `consultar({ retroalimentacion, plazoMaximoMs })` → { respuesta, metadatos }: una inferencia de
 //   ECONOMIA (la del primer intento es idéntica a V2); lanza con el error público ya traducido.
@@ -95,14 +90,14 @@ export const ejecutarCicloEconomiaV3 = async ({
   }
   const cerrar = (seleccionado, detencion) => ({
     resultado: seleccionado.resultado,
-    telemetria: { inferencias, detencion, intentoSeleccionado: seleccionado.numeroIntento, duracionCicloMs: ahora() - inicio, intentos },
+    telemetria: { modo: MODOS_ECONOMIA.V3, inferencias, detencion, intentoSeleccionado: seleccionado.numeroIntento, duracionCicloMs: ahora() - inicio, intentos },
   })
 
   // 1. Primera inferencia y verificación: igual que V2 (sus errores se propagan).
   const llamada1 = await inferir({ retroalimentacion: null, plazoMaximoMs: null })
   const resultado1 = await verificar(llamada1)
   const primero = { numeroIntento: 1, respuesta: llamada1.respuesta, resultado: resultado1, clasificacion: clasificarVerificacionEconomia(resultado1) }
-  intentos.push(telemetriaIntento({ ...primero, motivoEjecucion: 'PRIMERA_INFERENCIA', metadatos: llamada1.metadatos }))
+  intentos.push(telemetriaIntento({ ...primero, motivoEjecucion: 'PRIMERA_INFERENCIA', resultadoIntento: VERIFICADO, metadatos: llamada1.metadatos }))
   if (primero.clasificacion.clasificacion === ACEPTADA_DETERMINISTICAMENTE) return cerrar(primero, D.PRIMERA_ACEPTADA)
   if (primero.clasificacion.clasificacion !== RECHAZADA_CORREGIBLE) return cerrar(primero, D.PRIMERA_NO_CORREGIBLE)
 
@@ -119,53 +114,25 @@ export const ejecutarCicloEconomiaV3 = async ({
   try {
     llamada2 = await inferir({ retroalimentacion, plazoMaximoMs: restante })
   } catch (error) {
-    intentos.push({ ...telemetriaIntento({ numeroIntento: 2, motivoEjecucion: RECHAZADA_CORREGIBLE }), error: /^[A-Z][A-Z0-9_]{0,59}$/.test(error?.code ?? '') ? error.code : 'ERROR' })
+    intentos.push(telemetriaIntento({ numeroIntento: 2, motivoEjecucion: RECHAZADA_CORREGIBLE, resultadoIntento: INFERENCIA_FALLIDA, error }))
     return cerrar(primero, D.SEGUNDA_FALLIDA)
   }
   if (!respuestaEtapaValida('ECONOMIA', llamada2.respuesta)) {
-    intentos.push(telemetriaIntento({ numeroIntento: 2, motivoEjecucion: RECHAZADA_CORREGIBLE, metadatos: llamada2.metadatos }))
+    intentos.push(telemetriaIntento({ numeroIntento: 2, motivoEjecucion: RECHAZADA_CORREGIBLE, resultadoIntento: RESPUESTA_INVALIDA, metadatos: llamada2.metadatos }))
     return cerrar(primero, D.SEGUNDA_INVALIDA)
   }
   let resultado2
   try {
     resultado2 = await verificar(llamada2)
   } catch {
-    intentos.push(telemetriaIntento({ numeroIntento: 2, motivoEjecucion: RECHAZADA_CORREGIBLE, metadatos: llamada2.metadatos }))
+    intentos.push(telemetriaIntento({ numeroIntento: 2, motivoEjecucion: RECHAZADA_CORREGIBLE, resultadoIntento: VERIFICACION_FALLIDA, metadatos: llamada2.metadatos }))
     return cerrar(primero, D.VERIFICACION_SEGUNDA_FALLIDA)
   }
   const segundo = { numeroIntento: 2, respuesta: llamada2.respuesta, resultado: resultado2, clasificacion: clasificarVerificacionEconomia(resultado2) }
-  intentos.push(telemetriaIntento({ ...segundo, motivoEjecucion: RECHAZADA_CORREGIBLE, metadatos: llamada2.metadatos }))
+  intentos.push(telemetriaIntento({ ...segundo, motivoEjecucion: RECHAZADA_CORREGIBLE, resultadoIntento: VERIFICADO, metadatos: llamada2.metadatos }))
 
   // 5. Selección determinística.
   if (hipotesisCanonica(segundo.respuesta) === hipotesisCanonica(primero.respuesta)) return cerrar(primero, D.HIPOTESIS_REPETIDA)
   const comparacion = compararIntentosEconomia({ primero, segundo })
   return cerrar(SELECCIONAN_SEGUNDA.has(comparacion) ? segundo : primero, comparacion)
-}
-
-// Registro del ciclo por lista blanca: nunca prompts, evidencia, respuestas ni hipótesis.
-export const construirRegistroCicloEconomiaV3 = ({ empresaId, usuarioId, documentoId, telemetria }) => ({
-  evento: 'ia_review_v3_economia',
-  empresaId: typeof empresaId === 'string' ? empresaId : null,
-  usuarioId: typeof usuarioId === 'string' ? usuarioId : null,
-  documentoId: documentoId == null ? null : String(documentoId),
-  inferencias: telemetria.inferencias,
-  detencion: telemetria.detencion,
-  intentoSeleccionado: telemetria.intentoSeleccionado,
-  duracionCicloMs: numero(telemetria.duracionCicloMs),
-  intentos: telemetria.intentos.map((intento) => ({
-    intento: intento.intento,
-    motivoEjecucion: intento.motivoEjecucion,
-    clasificacion: intento.clasificacion,
-    conciliacion: intento.conciliacion,
-    duracionMs: intento.duracionMs,
-    modelo: intento.modelo,
-    inputTokens: intento.inputTokens,
-    outputTokens: intento.outputTokens,
-    totalTokens: intento.totalTokens,
-    error: intento.error ?? null,
-  })),
-})
-
-export const registradorCicloEconomiaV3Consola = (evento) => {
-  console.info(JSON.stringify(construirRegistroCicloEconomiaV3(evento)))
 }

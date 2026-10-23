@@ -170,4 +170,5 @@ Con el interruptor encendido, `POST /interpretar-etapa` con etapa `ECONOMIA` pue
 - **Variable opcional:** `SES_REVIEW_V3_ECONOMIA_PRESUPUESTO_MS`, presupuesto total del ciclo en milisegundos (120000 a 1200000; por omisión 900000). Valores inválidos o fuera de rango usan el valor por omisión.
 - **Proxy:** debe tolerar más que el presupuesto del ciclo en esta ruta (900 s por omisión).
 - **Concurrencia:** el ciclo completo ocupa una sola entrada de la guarda por proceso.
-- **Log:** además de `ia_contextual` por llamada, una línea `ia_review_v3_economia` por ciclo con detención, intento elegido, clasificación, conciliación, duración, modelo y tokens.
+- **Log:** además de `ia_contextual` por llamada, una línea `ia_review_economia` por pedido de `ECONOMIA` resuelto (V2 o V3) con modo, inferencias, motivo de detención, intento elegido, clasificación, conciliación, duración, modelo y tokens.
+- **Observabilidad en DEV:** la respuesta de `interpretar-etapa` para `ECONOMIA` incluye `observabilidadEconomia` (DevTools → Red → Respuesta). Contrato: [Investigación de IA contextual en Review V2](08-Investigacion-IA-Contextual-Review-V2.md#16-review-v3--paso-41-observabilidad-de-economia-22102026).

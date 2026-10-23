@@ -154,9 +154,11 @@ Versión del módulo: Compras v1.1.0
 
 ✔ Review V3 — Paso 3: ciclo acotado de autocorrección de `ECONOMIA` (máximo dos inferencias, selección determinística, una sola guarda y presupuesto total) integrado en `interpretar-etapa` sin cambiar el contrato HTTP, detrás del interruptor temporal `SES_REVIEW_V3_ECONOMIA_HABILITADO` (apagado por omisión); probado con respuestas simuladas
 
+✔ Review V3 — Paso 4.1: observabilidad de `ECONOMIA` (`observabilidadEconomia` aditivo en la respuesta y log `ia_review_economia`), probada con respuestas simuladas
+
 Pendientes de OCR/Review V2, no implementados:
 
-- Review V3 — Paso 4: exponer los metadatos del ciclo de autocorrección y validarlo con la API real;
+- Review V3 — Paso 4: presentar los metadatos del ciclo al operador y validarlo con la API real;
 - validar la autocorrección económica con un caso controlado donde la primera hipótesis sea incorrecta pero estructuralmente válida; conservar la conciliación detallada como retroalimentación y no repetir una inferencia ya verificada y conciliada únicamente por ambigüedades narrativas de la IA;
 - revisar, sin alterar retrospectivamente Baidist, la discrepancia observada entre las columnas 4 y 5 vinculadas con cantidad;
 - automatizar la primera consulta de IA contextual por etapa cuando la empresa tiene IA habilitada, existe residuo interpretable y no hay un perfil compatible aprendido: la entrada inicial a Columnas, Cantidad, Economía y, donde corresponda, Pie debe disparar una única inferencia sin exigir el botón del operador; con aprendizaje compatible no debe haber llamada automática, y el botón queda reservado para reinterpretar, completar residuo o forzar una nueva consulta. Mantener las guardas de concurrencia, ausencia de reintentos, verificación determinística de SES y aplicación/confirmación por el operador;

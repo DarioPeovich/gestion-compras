@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 
 import {
   DETENCIONES_CICLO_ECONOMIA,
   MAXIMO_INFERENCIAS_ECONOMIA_V3,
-  construirRegistroCicloEconomiaV3,
   ejecutarCicloEconomiaV3,
 } from '../src/services/cicloAutocorreccionEconomiaService.js'
 import { InterpretacionContextualError } from '../src/services/errorInterpretacionContextual.js'
 import { obtenerReviewV3EconomiaHabilitado } from '../src/config/openaiEtapasConfig.js'
 import { crearGuardaConcurrenciaIA } from '../src/services/iaContextualOperacion.js'
+import { construirRegistroEconomia } from '../src/services/observabilidadEconomiaService.js'
 import {
   INSTRUCCIONES_ETAPA,
   INSTRUCCIONES_SEGUNDO_INTENTO_ECONOMIA,
@@ -18,7 +19,7 @@ import {
 import { crearRevisionDocumentoComprasService } from '../src/services/revisionDocumentoComprasService.js'
 import { errorTiempoAgotado } from '../src/services/streamRespuestaOpenAI.js'
 import {
-  CANTIDAD_CONFIRMADA, DOC, caso, col, crearDb, op, payloadEconomia, precio, respuestaEconomia,
+  CANTIDAD_CONFIRMADA, DOC, caso, col, crearDb, op, payloadEconomia, precio, respuestaEconomia, verificar,
 } from './helpers/verificacionEconomiaEtapa.mjs'
 
 // Review V3 — Paso 3. Ciclo acotado de ECONOMIA con respuestas de IA SIMULADAS (ninguna llamada a
@@ -36,7 +37,7 @@ const CORRECTA_CONTRADICE = () => respuestaEconomia({ impInterno: { estado: 'COL
 const NO_DETERMINABLE = () => respuestaEconomia({ precioCosto: { estado: 'NO_DETERMINABLE', tokens: [] } })
 
 // `guion`: una entrada por llamada — respuesta, Error a lanzar o función (argumentos) → promesa.
-const preparar = ({ guion, maestros = caso.maestros, guardaIA = crearGuardaConcurrenciaIA({ obtenerMaximo: () => 10 }), reloj = null, presupuestoMs = 900_000, v3 = () => true } = {}) => {
+const preparar = ({ guion, maestros = caso.maestros, guardaIA = crearGuardaConcurrenciaIA({ obtenerMaximo: () => 10 }), reloj = null, presupuestoMs = 900_000, v3 = () => true, registrar = null } = {}) => {
   const consultas = []
   const ciclos = []
   const registrosIA = []
@@ -47,7 +48,7 @@ const preparar = ({ guion, maestros = caso.maestros, guardaIA = crearGuardaConcu
     cargarTiposIva: async () => [{ ivaTiposID: 5, alicuota: '21.00' }],
     guardaIA,
     reviewV3EconomiaHabilitado: v3,
-    registrarCicloEconomiaV3: (evento) => ciclos.push(construirRegistroCicloEconomiaV3(evento)),
+    registrarObservabilidadEconomia: registrar ?? ((evento) => ciclos.push(construirRegistroEconomia(evento))),
     configCicloEconomiaV3: () => ({ presupuestoMs, minimoSegundoIntentoMs: 120_000 }),
     ahora: () => tiempo,
     interpretacionEtapas: {
@@ -76,7 +77,9 @@ const preparar = ({ guion, maestros = caso.maestros, guardaIA = crearGuardaConcu
   }
   return { servicio, consultas, ciclos, registrosIA, interpretar, escrituras }
 }
+// Registro operativo del último pedido de ECONOMIA (V2 o V3).
 const ultimoCiclo = ({ ciclos }) => ciclos.at(-1)
+const ciclosV3 = ({ ciclos }) => ciclos.filter(({ modo }) => modo === 'V3')
 
 test('1. primera aceptada: una sola llamada, resultado V2 verificado', async () => {
   const p = preparar({ guion: [CORRECTA()] })
@@ -84,7 +87,7 @@ test('1. primera aceptada: una sola llamada, resultado V2 verificado', async () 
   assert.equal(p.consultas.length, 1)
   assert.deepEqual(Object.keys(p.consultas[0]), ['etapa', 'evidencia'], 'la primera llamada es la de V2')
   assert.equal(resultado.estado, 'VERIFICADA')
-  assert.deepEqual([ultimoCiclo(p).detencion, ultimoCiclo(p).inferencias], [D.PRIMERA_ACEPTADA, 1])
+  assert.deepEqual([ultimoCiclo(p).motivoDetencion, ultimoCiclo(p).inferenciasIniciadas], [D.PRIMERA_ACEPTADA, 1])
 })
 
 test('2. ambigüedades narrativas pero conciliada: una sola llamada y estado V2 intacto', async () => {
@@ -92,7 +95,7 @@ test('2. ambigüedades narrativas pero conciliada: una sola llamada y estado V2 
   const resultado = await p.interpretar()
   assert.equal(p.consultas.length, 1)
   assert.equal(resultado.estado, 'CON_PENDIENTES')
-  assert.equal(ultimoCiclo(p).detencion, D.PRIMERA_ACEPTADA)
+  assert.equal(ultimoCiclo(p).motivoDetencion, D.PRIMERA_ACEPTADA)
 })
 
 test('3. primera no corregible (falta maestro / IA no determina): una sola llamada', async () => {
@@ -100,8 +103,8 @@ test('3. primera no corregible (falta maestro / IA no determina): una sola llama
     const p = preparar({ guion, maestros })
     await p.interpretar()
     assert.equal(p.consultas.length, 1)
-    assert.equal(ultimoCiclo(p).detencion, D.PRIMERA_NO_CORREGIBLE)
-    assert.equal(ultimoCiclo(p).intentos[0].clasificacion, 'REQUIERE_DATOS_O_OPERADOR')
+    assert.equal(ultimoCiclo(p).motivoDetencion, D.PRIMERA_NO_CORREGIBLE)
+    assert.equal(ultimoCiclo(p).intentos[0].clasificacionSES, 'REQUIERE_DATOS_O_OPERADOR')
   }
 })
 
@@ -117,7 +120,7 @@ test('4. primera corregible y segunda aceptada: se selecciona la segunda', async
   assert.equal(segunda.retroalimentacion.habilitaReintento, true)
   assert.deepEqual(segunda.retroalimentacion.retroalimentacion.hipotesisAnterior.precioCosto.tokens, [col(3)])
   assert.ok(segunda.plazoMaximoMs > 0 && segunda.plazoMaximoMs <= 900_000)
-  assert.deepEqual([ultimoCiclo(p).detencion, ultimoCiclo(p).intentoSeleccionado], [D.SEGUNDA_ACEPTADA, 2])
+  assert.deepEqual([ultimoCiclo(p).motivoDetencion, ultimoCiclo(p).intentoSeleccionado], [D.SEGUNDA_ACEPTADA, 2])
 })
 
 test('5. mejora estricta: menos bloqueos SES y ninguno nuevo → se selecciona la segunda', async () => {
@@ -125,7 +128,7 @@ test('5. mejora estricta: menos bloqueos SES y ninguno nuevo → se selecciona l
   const resultado = await p.interpretar()
   assert.deepEqual(resultado.contradicciones, [])
   assert.deepEqual(resultado.pendientes.map(({ codigo }) => codigo), ['AJUSTE_PRECISION_NO_EXPLICADO'])
-  assert.deepEqual([ultimoCiclo(p).detencion, ultimoCiclo(p).intentoSeleccionado], [D.SEGUNDA_MEJORA_ESTRICTA, 2])
+  assert.deepEqual([ultimoCiclo(p).motivoDetencion, ultimoCiclo(p).intentoSeleccionado], [D.SEGUNDA_MEJORA_ESTRICTA, 2])
 })
 
 test('6. hipótesis repetida (aunque cambien explicación y ambigüedades) → se conserva la primera', async () => {
@@ -133,7 +136,7 @@ test('6. hipótesis repetida (aunque cambien explicación y ambigüedades) → s
   const resultado = await p.interpretar()
   assert.equal(p.consultas.length, 2)
   assert.equal(resultado.explicaciones[0].texto, 'El precio impreso incluye el impuesto interno.', 'resultado del primer intento')
-  assert.deepEqual([ultimoCiclo(p).detencion, ultimoCiclo(p).intentoSeleccionado], [D.HIPOTESIS_REPETIDA, 1])
+  assert.deepEqual([ultimoCiclo(p).motivoDetencion, ultimoCiclo(p).intentoSeleccionado], [D.HIPOTESIS_REPETIDA, 1])
 })
 
 test('7. segunda peor (no corregible o con más bloqueos) → se conserva la primera', async () => {
@@ -142,7 +145,7 @@ test('7. segunda peor (no corregible o con más bloqueos) → se conserva la pri
     const resultado = await p.interpretar()
     assert.deepEqual(resultado.pendientes.map(({ codigo }) => codigo), ['AJUSTE_PRECISION_NO_EXPLICADO'])
     assert.deepEqual(resultado.contradicciones, [])
-    assert.deepEqual([ultimoCiclo(p).detencion, ultimoCiclo(p).intentoSeleccionado], [esperado, 1])
+    assert.deepEqual([ultimoCiclo(p).motivoDetencion, ultimoCiclo(p).intentoSeleccionado], [esperado, 1])
   }
 })
 
@@ -150,7 +153,7 @@ test('8. segunda incomparable (cambia un bloqueo por otro) → se conserva la pr
   const p = preparar({ guion: [SOLO_PRECIO(), CORRECTA_CONTRADICE()] })
   const resultado = await p.interpretar()
   assert.deepEqual(resultado.pendientes.map(({ codigo }) => codigo), ['AJUSTE_PRECISION_NO_EXPLICADO'])
-  assert.deepEqual([ultimoCiclo(p).detencion, ultimoCiclo(p).intentoSeleccionado], [D.SEGUNDA_INCOMPARABLE, 1])
+  assert.deepEqual([ultimoCiclo(p).motivoDetencion, ultimoCiclo(p).intentoSeleccionado], [D.SEGUNDA_INCOMPARABLE, 1])
 })
 
 test('9. error de API en la segunda: se conserva el primer resultado verificado, sin error HTTP', async () => {
@@ -159,7 +162,7 @@ test('9. error de API en la segunda: se conserva el primer resultado verificado,
   assert.equal(p.consultas.length, 2)
   assert.deepEqual(resultado.pendientes.map(({ codigo }) => codigo), ['AJUSTE_PRECISION_NO_EXPLICADO'])
   const ciclo = ultimoCiclo(p)
-  assert.deepEqual([ciclo.detencion, ciclo.intentoSeleccionado, ciclo.intentos[1].error], [D.SEGUNDA_FALLIDA, 1, 'IA_NO_DISPONIBLE'])
+  assert.deepEqual([ciclo.motivoDetencion, ciclo.intentoSeleccionado, ciclo.intentos[1].error], [D.SEGUNDA_FALLIDA, 1, 'IA_NO_DISPONIBLE'])
   assert.ok(p.registrosIA.some((evento) => evento.resultado === 'error' && evento.codigoPublico === 'IA_NO_DISPONIBLE'), 'la falla queda registrada como en V2')
 })
 
@@ -167,21 +170,21 @@ test('10. timeout en la segunda: se conserva la primera', async () => {
   const p = preparar({ guion: [SOLO_PRECIO(), errorTiempoAgotado('req_x')] })
   const resultado = await p.interpretar()
   assert.deepEqual(resultado.pendientes.map(({ codigo }) => codigo), ['AJUSTE_PRECISION_NO_EXPLICADO'])
-  assert.deepEqual([ultimoCiclo(p).detencion, ultimoCiclo(p).intentos[1].error], [D.SEGUNDA_FALLIDA, 'IA_TIEMPO_AGOTADO'])
+  assert.deepEqual([ultimoCiclo(p).motivoDetencion, ultimoCiclo(p).intentos[1].error], [D.SEGUNDA_FALLIDA, 'IA_TIEMPO_AGOTADO'])
 })
 
 test('11. segunda respuesta inválida: se conserva la primera', async () => {
   const p = preparar({ guion: [SOLO_PRECIO(), { estado: 'RESUELTO' }] })
   const resultado = await p.interpretar()
   assert.deepEqual(resultado.pendientes.map(({ codigo }) => codigo), ['AJUSTE_PRECISION_NO_EXPLICADO'])
-  assert.deepEqual([ultimoCiclo(p).detencion, ultimoCiclo(p).intentoSeleccionado], [D.SEGUNDA_INVALIDA, 1])
+  assert.deepEqual([ultimoCiclo(p).motivoDetencion, ultimoCiclo(p).intentoSeleccionado], [D.SEGUNDA_INVALIDA, 1])
 })
 
 test('12. presupuesto: sin tiempo suficiente no hay segunda; con tiempo, su plazo se acota a lo que resta', async () => {
   const agotado = preparar({ guion: [SOLO_PRECIO(), CORRECTA()], reloj: [850_000] })
   await agotado.interpretar()
   assert.equal(agotado.consultas.length, 1)
-  assert.equal(ultimoCiclo(agotado).detencion, D.PRESUPUESTO_AGOTADO)
+  assert.equal(ultimoCiclo(agotado).motivoDetencion, D.PRESUPUESTO_AGOTADO)
   const justo = preparar({ guion: [SOLO_PRECIO(), CORRECTA()], reloj: [700_000] })
   await justo.interpretar()
   assert.equal(justo.consultas[1].plazoMaximoMs, 200_000)
@@ -198,7 +201,7 @@ test('13. máximo absoluto de dos inferencias, en cualquier secuencia', async ()
     const p = preparar({ guion })
     await p.interpretar()
     assert.ok(p.consultas.length <= MAXIMO_INFERENCIAS_ECONOMIA_V3)
-    assert.ok(ultimoCiclo(p).inferencias <= 2)
+    assert.ok(ultimoCiclo(p).inferenciasIniciadas <= 2)
   }
   // Directo sobre el ciclo: cada respuesta corregible y distinta; jamás una tercera llamada.
   let llamadas = 0
@@ -243,7 +246,7 @@ test('15. decisiones confirmadas protegidas: la segunda no puede contradecirlas 
   assert.ok(segunda.retroalimentacion.retroalimentacion.restricciones.some(({ codigo }) => codigo === 'DECISIONES_OPERADOR_INMUTABLES'))
   // La segunda contradice el tributo confirmado: SES lo detecta y no se elige.
   assert.deepEqual(resultado.contradicciones, [])
-  assert.equal(ultimoCiclo(p).intentos[1].clasificacion, 'RECHAZADA_CORREGIBLE')
+  assert.equal(ultimoCiclo(p).intentos[1].clasificacionSES, 'RECHAZADA_CORREGIBLE')
   // La retroalimentación no lleva la fórmula esperada (precio − impuesto interno) ni decisiones duplicadas.
   const json = JSON.stringify(segunda.retroalimentacion)
   assert.ok(!json.includes('{"tipo":"OPERADOR","valor":"-"}'))
@@ -258,17 +261,19 @@ test('16. sin persistencia ni aprendizaje: cero escrituras en todo el ciclo', as
   }
 })
 
-test('17. contrato HTTP V2 sin cambios: mismas claves y metadatos públicos, sin datos del ciclo', async () => {
+test('17. contrato HTTP V2 conservado: mismas claves y metadatos públicos, más la observabilidad aditiva (Paso 4.1)', async () => {
   const p = preparar({ guion: [SOLO_PRECIO(), CORRECTA()] })
   const resultado = await p.interpretar()
-  assert.deepEqual(Object.keys(resultado), CLAVES_V2)
+  assert.deepEqual(Object.keys(resultado), [...CLAVES_V2, 'observabilidadEconomia'])
   assert.deepEqual(resultado.metadatos, { modelo: 'simulado', razonamiento: 'high', duracionMs: 20 })
-  const json = JSON.stringify(resultado)
+  const { observabilidadEconomia, ...contratoV2 } = resultado
+  assert.equal(observabilidadEconomia.version, 'REVIEW_V3_OBSERVABILIDAD_1')
+  const json = JSON.stringify(contratoV2)
   for (const interno of ['telemetria', 'retroalimentacion', 'REVIEW_V3', 'detencion', 'intentoSeleccionado']) assert.ok(!json.includes(interno), interno)
   // El registro del ciclo es acotado: sin respuestas, hipótesis, evidencia ni prompts.
   const registro = JSON.stringify(ultimoCiclo(p))
   for (const prohibido of ['tokens', 'precioCosto', 'evidencia', 'explicacion', 'Producto']) assert.ok(!registro.includes(prohibido), prohibido)
-  assert.deepEqual(ultimoCiclo(p).intentos.map(({ intento, motivoEjecucion, totalTokens }) => [intento, motivoEjecucion, totalTokens]),
+  assert.deepEqual(ultimoCiclo(p).intentos.map(({ numero, motivoEjecucion, totalTokens }) => [numero, motivoEjecucion, totalTokens]),
     [[1, 'PRIMERA_INFERENCIA', 120], [2, 'RECHAZADA_CORREGIBLE', 120]])
 })
 
@@ -345,9 +350,10 @@ test('interruptor: ausente, false o inválido → V2 (una inferencia, sin retroa
     const resultado = await p.interpretar()
     assert.equal(p.consultas.length, v3 ? 2 : 1, nombre)
     assert.deepEqual(Object.keys(p.consultas[0]), ['etapa', 'evidencia'], nombre)
-    assert.equal(p.ciclos.length, v3 ? 1 : 0, nombre)
+    assert.equal(ciclosV3(p).length, v3 ? 1 : 0, nombre)
+    assert.equal(resultado.observabilidadEconomia.modo, v3 ? 'V3' : 'V2', nombre)
     assert.equal(resultado.estado, v3 ? 'VERIFICADA' : 'CON_PENDIENTES', nombre)
-    assert.deepEqual(Object.keys(resultado), CLAVES_V2, nombre)
+    assert.deepEqual(Object.keys(resultado), [...CLAVES_V2, 'observabilidadEconomia'], nombre)
   }
 })
 
@@ -360,7 +366,10 @@ test('interruptor: con V3 activo, una sola inferencia si SES acepta la primera',
 test('interruptor: el resultado V2 apagado es idéntico al de la verificación V2 de esa respuesta', async () => {
   const apagado = await preparar({ guion: [SOLO_PRECIO()], v3: () => false }).interpretar()
   const encendidoRepetido = await preparar({ guion: [SOLO_PRECIO(), SOLO_PRECIO()] }).interpretar()
-  assert.deepEqual(apagado, encendidoRepetido, 'misma respuesta, mismo resultado y mismas claves')
+  const { observabilidadEconomia: obsApagado, ...resultadoApagado } = apagado
+  const { observabilidadEconomia: obsEncendido, ...resultadoEncendido } = encendidoRepetido
+  assert.deepEqual(resultadoApagado, resultadoEncendido, 'misma respuesta, mismo resultado y mismas claves')
+  assert.deepEqual([obsApagado.modo, obsEncendido.modo], ['V2', 'V3'])
 })
 
 test('interruptor: COLUMNAS y CANTIDAD no cambian con V3 encendido o apagado', async () => {
@@ -394,8 +403,179 @@ test('interruptor apagado: concurrencia, errores y plazos de V2', async () => {
     const conError = preparar({ v3: () => false, guion: [error, CORRECTA()] })
     await assert.rejects(conError.interpretar(), (rechazo) => rechazo.code === codigo)
     assert.equal(conError.consultas.length, 1)
-    assert.equal(conError.ciclos.length, 0)
+    assert.equal(conError.ciclos.length, 0, 'el error ya lo registra consultarIAConGuarda')
   }
   // Plazos: la llamada no recibe plazo acotado ni retroalimentación (usa el timeout V2 de la etapa).
   assert.deepEqual(Object.keys(p.consultas[0]), ['etapa', 'evidencia'])
+})
+
+// ── Review V3 — Paso 4.1: observabilidad de ECONOMIA (campo HTTP aditivo y registro operativo) ──
+
+const obs = (resultado) => resultado.observabilidadEconomia
+const conciliacion = (resultado) => resultado.calculos?.conciliacionEconomica?.estado ?? null
+const intentoObs = (numero, cambios = {}) => ({
+  numero, motivoEjecucion: numero === 1 ? 'PRIMERA_INFERENCIA' : 'RECHAZADA_CORREGIBLE', resultado: 'VERIFICADO',
+  clasificacionSES: null, estadoConciliacion: null, duracionMs: 10 * numero, error: null, ...cambios,
+})
+const sinObservabilidad = ({ observabilidadEconomia, ...resto }) => resto
+
+test('obs 1. V2 (interruptor apagado): modo V2, una inferencia, sin clasificación V3 ni motivo de detención', async () => {
+  const p = preparar({ guion: [SOLO_PRECIO()], v3: () => false, reloj: [58_000] })
+  const resultado = await p.interpretar()
+  assert.equal(p.consultas.length, 1)
+  assert.deepEqual(obs(resultado), {
+    version: 'REVIEW_V3_OBSERVABILIDAD_1', modo: 'V2', inferenciasIniciadas: 1, respuestasRecibidas: 1, intentosVerificados: 1,
+    intentoSeleccionado: 1, motivoDetencion: null, clasificacionSES: null, estadoConciliacion: conciliacion(resultado), duracionTotalMs: 58_000,
+    intentos: [intentoObs(1, { estadoConciliacion: conciliacion(resultado) })],
+  })
+  assert.deepEqual([ultimoCiclo(p).evento, ultimoCiclo(p).modo, ultimoCiclo(p).intentos[0].modelo], ['ia_review_economia', 'V2', 'simulado'])
+})
+
+test('obs 2. V3 primera aceptada: un intento verificado y seleccionado', async () => {
+  const p = preparar({ guion: [CORRECTA()], reloj: [40_000] })
+  const resultado = await p.interpretar()
+  const o = obs(resultado)
+  assert.deepEqual([o.modo, o.inferenciasIniciadas, o.intentoSeleccionado, o.motivoDetencion, o.clasificacionSES, o.duracionTotalMs],
+    ['V3', 1, 1, D.PRIMERA_ACEPTADA, 'ACEPTADA_DETERMINISTICAMENTE', 40_000])
+  assert.deepEqual(o.intentos, [intentoObs(1, { clasificacionSES: 'ACEPTADA_DETERMINISTICAMENTE', estadoConciliacion: conciliacion(resultado) })])
+})
+
+test('obs 3. V3 primera no corregible: un intento, sin segunda inferencia', async () => {
+  const p = preparar({ guion: [NO_DETERMINABLE(), CORRECTA()] })
+  const o = obs(await p.interpretar())
+  assert.deepEqual([p.consultas.length, o.inferenciasIniciadas, o.intentos.length, o.motivoDetencion, o.clasificacionSES],
+    [1, 1, 1, D.PRIMERA_NO_CORREGIBLE, 'REQUIERE_DATOS_O_OPERADOR'])
+})
+
+test('obs 4. V3 segunda aceptada: dos intentos verificados, se elige el segundo y la duración es la real del ciclo', async () => {
+  const p = preparar({ guion: [SOLO_PRECIO(), CORRECTA()], reloj: [58_000, 47_000] })
+  const resultado = await p.interpretar()
+  const o = obs(resultado)
+  assert.deepEqual([o.inferenciasIniciadas, o.respuestasRecibidas, o.intentosVerificados, o.intentoSeleccionado, o.motivoDetencion, o.duracionTotalMs],
+    [2, 2, 2, 2, D.SEGUNDA_ACEPTADA, 105_000])
+  assert.deepEqual(o.intentos.map(({ clasificacionSES }) => clasificacionSES), ['RECHAZADA_CORREGIBLE', 'ACEPTADA_DETERMINISTICAMENTE'])
+  assert.equal(o.clasificacionSES, 'ACEPTADA_DETERMINISTICAMENTE')
+  assert.equal(o.estadoConciliacion, conciliacion(resultado), 'describe la propuesta devuelta')
+})
+
+test('obs 5. V3 segunda mejorada parcialmente: se elige la segunda, todavía corregible', async () => {
+  const o = obs(await preparar({ guion: [SOLO_PRECIO_CONTRADICE(), SOLO_PRECIO()] }).interpretar())
+  assert.deepEqual([o.inferenciasIniciadas, o.intentoSeleccionado, o.motivoDetencion, o.clasificacionSES], [2, 2, D.SEGUNDA_MEJORA_ESTRICTA, 'RECHAZADA_CORREGIBLE'])
+})
+
+test('obs 6. V3 hipótesis repetida: dos intentos verificados y selección del primero', async () => {
+  const o = obs(await preparar({ guion: [SOLO_PRECIO(), SOLO_PRECIO()] }).interpretar())
+  assert.deepEqual([o.inferenciasIniciadas, o.intentosVerificados, o.intentoSeleccionado, o.motivoDetencion], [2, 2, 1, D.HIPOTESIS_REPETIDA])
+})
+
+test('obs 7. V3 segunda fallida: dos iniciadas, una sola respuesta, sin duración ni clasificación inventadas', async () => {
+  const p = preparar({ guion: [SOLO_PRECIO(), new InterpretacionContextualError('OPENAI_ERROR', 'falla', 502)] })
+  const o = obs(await p.interpretar())
+  assert.deepEqual([o.inferenciasIniciadas, o.respuestasRecibidas, o.intentosVerificados, o.intentoSeleccionado, o.motivoDetencion],
+    [2, 1, 1, 1, D.SEGUNDA_FALLIDA])
+  assert.deepEqual(o.intentos[1], intentoObs(2, { resultado: 'INFERENCIA_FALLIDA', duracionMs: null, error: 'IA_NO_DISPONIBLE' }))
+  assert.equal(o.clasificacionSES, 'RECHAZADA_CORREGIBLE', 'la del primer intento, que es el devuelto')
+  assert.deepEqual([ultimoCiclo(p).intentos[1].modelo, ultimoCiclo(p).intentos[1].totalTokens], [null, null])
+})
+
+test('obs 8. V3 timeout de la segunda: no se informa como inferencia completada', async () => {
+  const o = obs(await preparar({ guion: [SOLO_PRECIO(), errorTiempoAgotado('req_x')] }).interpretar())
+  assert.deepEqual([o.inferenciasIniciadas, o.respuestasRecibidas, o.intentoSeleccionado], [2, 1, 1])
+  assert.deepEqual([o.intentos[1].resultado, o.intentos[1].error], ['INFERENCIA_FALLIDA', 'IA_TIEMPO_AGOTADO'])
+})
+
+test('obs 9. V3 presupuesto insuficiente: un solo intento y motivo PRESUPUESTO_AGOTADO', async () => {
+  const p = preparar({ guion: [SOLO_PRECIO(), CORRECTA()], reloj: [850_000] })
+  const o = obs(await p.interpretar())
+  assert.deepEqual([p.consultas.length, o.inferenciasIniciadas, o.intentos.length, o.motivoDetencion, o.duracionTotalMs], [1, 1, 1, D.PRESUPUESTO_AGOTADO, 850_000])
+})
+
+test('obs 10. consistencia: intentos = inferencias reales y la selección es un intento verificado que describe la propuesta devuelta', async () => {
+  const guiones = [
+    [CORRECTA()], [NO_DETERMINABLE()], [SOLO_PRECIO(), CORRECTA()], [SOLO_PRECIO_CONTRADICE(), SOLO_PRECIO()],
+    [SOLO_PRECIO(), SOLO_PRECIO()], [SOLO_PRECIO(), CORRECTA_CONTRADICE()], [SOLO_PRECIO(), { estado: 'RESUELTO' }],
+    [SOLO_PRECIO(), errorTiempoAgotado('req_x')],
+  ]
+  for (const guion of guiones) {
+    const p = preparar({ guion })
+    const resultado = await p.interpretar()
+    const o = obs(resultado)
+    assert.equal(o.inferenciasIniciadas, p.consultas.length)
+    assert.equal(o.intentos.length, p.consultas.length)
+    assert.ok(o.respuestasRecibidas >= o.intentosVerificados && o.respuestasRecibidas <= o.inferenciasIniciadas)
+    const seleccionado = o.intentos.find(({ numero }) => numero === o.intentoSeleccionado)
+    assert.equal(seleccionado.resultado, 'VERIFICADO')
+    assert.deepEqual([o.clasificacionSES, o.estadoConciliacion], [seleccionado.clasificacionSES, seleccionado.estadoConciliacion])
+    assert.equal(o.estadoConciliacion, conciliacion(resultado))
+    // Lo devuelto es exactamente la verificación V2 de la respuesta del intento seleccionado.
+    const esperado = sinObservabilidad(await verificar({ respuesta: guion[o.intentoSeleccionado - 1] }))
+    assert.deepEqual({ ...sinObservabilidad(resultado), metadatos: null }, { ...esperado, metadatos: null })
+  }
+  const invalida = obs(await preparar({ guion: [SOLO_PRECIO(), { estado: 'RESUELTO' }] }).interpretar())
+  assert.deepEqual([invalida.respuestasRecibidas, invalida.intentosVerificados, invalida.intentos[1].resultado], [2, 1, 'RESPUESTA_INVALIDA'])
+})
+
+test('obs 11. contrato HTTP: aditivo sólo en ECONOMIA; otras etapas y errores públicos sin cambios', async () => {
+  for (const v3 of [() => true, () => false]) {
+    const resultado = await preparar({ guion: [CORRECTA()], v3 }).interpretar()
+    assert.deepEqual(Object.keys(resultado), [...CLAVES_V2, 'observabilidadEconomia'])
+    const v2 = sinObservabilidad(await verificar({ respuesta: CORRECTA() }))
+    assert.deepEqual({ ...sinObservabilidad(resultado), metadatos: null }, { ...v2, metadatos: null }, 'mismos campos, estado y propuesta que V2')
+    // Error de la primera inferencia: mismo error público, sin propuesta ni observabilidad fabricadas.
+    const conError = preparar({ guion: [errorTiempoAgotado('req_x')], v3 })
+    await assert.rejects(conError.interpretar(), (error) => error.code === 'IA_TIEMPO_AGOTADO' && !('observabilidadEconomia' in error))
+    assert.equal(conError.ciclos.length, 0, 'el error ya lo registra consultarIAConGuarda')
+  }
+  for (const etapa of ['COLUMNAS', 'CANTIDAD']) {
+    const resultado = await preparar({ guion: [{ estado: 'RESUELTO' }] }).interpretar({
+      payload: { etapa, proveedorId: 7, articulos: caso.articulos, clasificacionRenglones: [], columnas: etapa === 'COLUMNAS' ? null : payloadEconomia().columnas, cantidad: null },
+    })
+    assert.deepEqual(Object.keys(resultado), CLAVES_V2, etapa)
+  }
+})
+
+test('obs 12. frontend actual sin cambios: acepta la respuesta, ignora el campo y aplica la misma propuesta', async () => {
+  const { respuestaEtapaIAValida } = await import('../../frontend/src/services/documentosComprasService.js')
+  const { aplicarPropuestaEconomia } = await import('../../frontend/src/components/documentos/iaEtapasEstado.js')
+  const { crearEstadoRevision } = await import('../../frontend/src/components/documentos/revisionDocumentoComprasState.js')
+  const resultado = await preparar({ guion: [SOLO_PRECIO(), CORRECTA()] }).interpretar()
+  assert.equal(respuestaEtapaIAValida({ ok: true, ...resultado }, 'ECONOMIA'), true)
+  const estado = crearEstadoRevision({ documento: { id: DOC }, datos: await caso.documento(), sugerencias: { tipo: null, proveedor: null, lineas: [] } })
+  assert.deepEqual(aplicarPropuestaEconomia(estado, resultado), aplicarPropuestaEconomia(estado, sinObservabilidad(resultado)))
+  for (const archivo of ['services/documentosComprasService.js', 'components/documentos/iaEtapasEstado.js', 'components/documentos/RevisionDocumentoComprasPage.jsx']) {
+    const fuente = await readFile(new URL(`../../frontend/src/${archivo}`, import.meta.url), 'utf8')
+    assert.ok(!fuente.includes('observabilidadEconomia'), archivo)
+  }
+})
+
+test('obs 13. sin datos sensibles: lista blanca de claves, sin prompts, evidencia, respuestas, importes ni retroalimentación', async () => {
+  const p = preparar({ guion: [SOLO_PRECIO(), CORRECTA()] })
+  const o = obs(await p.interpretar())
+  assert.deepEqual(Object.keys(o), ['version', 'modo', 'inferenciasIniciadas', 'respuestasRecibidas', 'intentosVerificados', 'intentoSeleccionado', 'motivoDetencion', 'clasificacionSES', 'estadoConciliacion', 'duracionTotalMs', 'intentos'])
+  for (const intento of o.intentos) assert.deepEqual(Object.keys(intento), ['numero', 'motivoEjecucion', 'resultado', 'clasificacionSES', 'estadoConciliacion', 'duracionMs', 'error'])
+  assert.deepEqual(Object.keys(ultimoCiclo(p).intentos[0]), [...Object.keys(o.intentos[0]), 'modelo', 'inputTokens', 'outputTokens', 'totalTokens'])
+  for (const json of [JSON.stringify(o), JSON.stringify(ultimoCiclo(p))]) {
+    for (const prohibido of ['"tokens', 'precioCosto', 'impInterno', 'evidencia', 'explicacion', 'retroalimentacion', 'Producto', '1200', '6000', 'diagnosticos', 'ambiguedades']) {
+      assert.ok(!json.includes(prohibido), prohibido)
+    }
+  }
+})
+
+test('obs 14. sin persistencia: cero escrituras y la confirmación del frontend no transporta resultados de IA', async () => {
+  for (const v3 of [() => true, () => false]) {
+    const p = preparar({ guion: [SOLO_PRECIO(), CORRECTA()], v3 })
+    await p.interpretar()
+    assert.deepEqual(p.escrituras, [])
+  }
+  const fuente = await readFile(new URL('../../frontend/src/components/documentos/revisionDocumentoComprasState.js', import.meta.url), 'utf8')
+  for (const prohibido of ['iaEtapas', 'observabilidadEconomia']) assert.ok(!fuente.includes(prohibido), prohibido)
+})
+
+test('obs 15. una falla del registro no altera el resultado económico ni su observabilidad', async () => {
+  for (const v3 of [() => true, () => false]) {
+    const normal = await preparar({ guion: [SOLO_PRECIO(), CORRECTA()], v3 }).interpretar()
+    const caido = preparar({ guion: [SOLO_PRECIO(), CORRECTA()], v3, registrar: () => { throw new Error('log caído') } })
+    assert.deepEqual(await caido.interpretar(), normal)
+    assert.equal(caido.ciclos.length, 0)
+  }
 })
