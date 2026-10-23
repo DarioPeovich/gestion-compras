@@ -1,6 +1,6 @@
 import { empresaHabilitadaParaIAPieV2 } from '../config/openaiPieV2Config.js'
 import { escrituraPieV2Habilitada } from '../config/pieV2Config.js'
-import { construirEntradaPieV2 } from '../domain/interpretacionPie/entrada/entradaPieV2.js'
+import { comprobarTotalesImpresosPieV2, construirEntradaPieV2 } from '../domain/interpretacionPie/entrada/entradaPieV2.js'
 import { PieV2Error } from '../domain/interpretacionPie/erroresPieV2.js'
 import { construirEvidenciaIAPieV2 } from '../domain/interpretacionPie/evidenciaIAPieV2.js'
 import { aplicarPerfilPieV2 } from '../domain/interpretacionPie/perfilPieV2.js'
@@ -219,6 +219,10 @@ export const crearPreparacionInterpretacionPieV2 = ({
           ia,
           evaluacion,
           perfil,
+          // Comprobación diferida desde ECONOMIA: totales impresos de los renglones con el pie resuelto.
+          comprobarTotalesImpresos: (mostrado) => comprobarTotalesImpresosPieV2({
+            datos: preparada.datosFinales, maestros: preparada.maestrosPieV2, resultado: mostrado,
+          }),
         }),
       }
     } catch (error) {

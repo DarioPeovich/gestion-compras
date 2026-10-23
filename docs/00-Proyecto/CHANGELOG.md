@@ -2,6 +2,16 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Review V3 — Paso 5: totales impresos diferidos al pie — 23/10/2026
+
+- La primera prueba real de V3, con WINEROD A `0014-00097245`, mostró una segunda inferencia innecesaria: `totalesImpresos` fallaba solo porque la percepción global aún no estaba resuelta, que es una decisión del pie posterior a ECONOMIA.
+- Si la única comprobación fallida es `totalesImpresos` y la diferencia se explica por conceptos globales del pie sin resolver, ECONOMIA informa `TOTALES_IMPRESOS_DEPENDEN_DEL_PIE` en lugar de `CONCILIACION_NO_CIERRA`, y V3 no reintenta por esa diferencia.
+- La conciliación no se debilita: sigue `NO_CONCILIADA` y se completa cuando el pie está resuelto.
+- El diagnóstico diferido tiene la categoría `DIFERIDO`. No oculta errores corregibles (diagnósticos mixtos → `RECHAZADA_CORREGIBLE`) y, si es lo único que queda, da `REQUIERE_DATOS_O_OPERADOR` (`COMPROBACION_DIFERIDA`).
+- La selección entre intentos excluye lo diferido y compara la conciliación por comprobación fallida. Una segunda que corrige la fórmula y solo conserva el pendiente del pie se selecciona; una que agrega contradicciones o falla más comprobaciones, no.
+- Con el pie v2 resuelto, la comprobación se ejecuta. `comprobarTotalesImpresosPieV2` reutiliza `conciliarEconomiaDocumentoCompras` con los tributos globales resueltos por el pie v2 y excluye solo las percepciones. Si no concilia, el pie no queda `LISTA_PARA_CONFIRMAR` (incoherencia `TOTALES_IMPRESOS_NO_CONCILIAN`) y la confirmación lo rechaza. Si el pie está incompleto, queda pendiente; sin totales impresos, nada cambia.
+- Sin lógica por proveedor ni cambios de tolerancias, prompts o contrato de IA. En el frontend solo se agregaron dos mensajes del pie. Pruebas: `backend/tests/verificacionTotalesImpresosPie.test.mjs`, `backend/tests/pieV2TotalesImpresos.test.mjs` y `frontend/tests/totalesImpresosDiferidosPie.test.mjs`.
+
 ## Review V3 — Paso 4.1: observabilidad de ECONOMIA — 22/10/2026
 
 - La respuesta de `interpretar-etapa` para `ECONOMIA` agrega el campo opcional `observabilidadEconomia` (`REVIEW_V3_OBSERVABILIDAD_1`): modo V2/V3, inferencias iniciadas, respuestas recibidas, intentos verificados, intento seleccionado, motivo de detención, clasificación SES, conciliación, duración y detalle por intento. Los campos anteriores, errores y reglas de aplicación no cambian; el frontend no se modificó.

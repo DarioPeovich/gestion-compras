@@ -116,10 +116,14 @@ const tributosResolucion = (resolucion) => [
   resolucion?.idc,
 ].filter(Boolean)
 
-const sumarPercepcionesGlobales = (datos) => sumar(
-  construirConceptosPieFactura(datos)
-    .filter(({ resolucion }) => resolucion?.tipoResolucion === 'TRIBUTO_SES'
-      && resolucion.tributosRolesID === ROL_TRIBUTARIO_PERCEPCION)
+// Percepciones globales resueltas: las de las resoluciones v1 del pie o, si se informan, los tributos
+// globales resueltos de otra fuente ({ importe, tributosRolesID }, p. ej. el pie v2 verificado), con el
+// mismo criterio de rol.
+const sumarPercepcionesGlobales = (datos, tributosGlobalesResueltos = null) => sumar(
+  (tributosGlobalesResueltos ?? construirConceptosPieFactura(datos)
+    .filter(({ resolucion }) => resolucion?.tipoResolucion === 'TRIBUTO_SES')
+    .map(({ importe, resolucion }) => ({ importe, tributosRolesID: resolucion.tributosRolesID })))
+    .filter(({ tributosRolesID }) => tributosRolesID === ROL_TRIBUTARIO_PERCEPCION)
     .map(({ importe }) => decimalDesde(importe, 'percepcionGlobal')),
 )
 
@@ -329,7 +333,7 @@ const conciliarConcepto = (linea) => {
   }
 }
 
-export const conciliarEconomiaDocumentoCompras = ({ datos, maestrosPorId }) => {
+export const conciliarEconomiaDocumentoCompras = ({ datos, maestrosPorId, tributosGlobalesResueltos = null }) => {
   if (datos?.schemaVersion !== 'compras_documento_v2') return null
   const { datos: vista, evaluacion: { absorbidos } } = aplicarVistaDerivadaDescuentos(datos)
   const lineas = vista.lineas.filter(
@@ -380,7 +384,7 @@ export const conciliarEconomiaDocumentoCompras = ({ datos, maestrosPorId }) => {
   const sumaTotalesImpresos = totalesImpresos.every((valor) => valor !== null)
     ? sumar(totalesImpresos)
     : null
-  const conceptosGlobalesExcluidosDeLineas = sumarPercepcionesGlobales(datos)
+  const conceptosGlobalesExcluidosDeLineas = sumarPercepcionesGlobales(datos, tributosGlobalesResueltos)
   const totalEsperadoLineas = totalDocumental.minus(conceptosGlobalesExcluidosDeLineas)
   const diferenciaTotalesImpresos = sumaTotalesImpresos === null
     ? null
@@ -438,6 +442,33 @@ export const conciliarEconomiaDocumentoCompras = ({ datos, maestrosPorId }) => {
       : decimalAString6(diferenciaTotalesImpresos),
     comprobaciones,
   }
+}
+
+// Alcance de la comprobación `totalesImpresos` (Review V3, Paso 5). Esa comprobación sólo es
+// concluyente cuando se sabe qué conceptos globales del pie quedan fuera de los renglones (hoy, las
+// percepciones resueltas). Devuelve true cuando la ÚNICA comprobación fallida es `totalesImpresos`
+// y la diferencia se explica, dentro de la misma tolerancia, excluyendo algún subconjunto de
+// conceptos globales del pie todavía SIN resolver: entonces la conclusión depende de decisiones del
+// pie que aún no existen. No excluye nada ni cambia la conciliación (sigue NO_CONCILIADA): sólo
+// informa que la discrepancia no puede atribuirse todavía a la economía de los renglones. Por
+// documento, sin supuestos sobre el tipo de concepto ni sobre el proveedor.
+const MAXIMO_CONCEPTOS_PIE_PENDIENTES = 10
+export const totalesImpresosDependenDelPie = ({ datos, conciliacion }) => {
+  if (conciliacion?.estado !== 'NO_CONCILIADA' || conciliacion.motivo !== 'DIFERENCIA_DOCUMENTAL') return false
+  const { totalesImpresos, ...otras } = conciliacion.comprobaciones ?? {}
+  if (totalesImpresos !== false || !Object.values(otras).every((valor) => valor === true)) return false
+  const diferencia = decimalOpcional(conciliacion.diferenciaTotalesImpresos)
+  if (diferencia === null) return false
+  const pendientes = construirConceptosPieFactura(datos)
+    .filter(({ claveConcepto, resolucion }) => !claveConcepto.startsWith('ESTRUCTURAL:') && resolucion == null)
+    .map(({ importe }) => decimalOpcional(importe))
+    .filter((importe) => importe !== null && !importe.isZero())
+  if (pendientes.length === 0 || pendientes.length > MAXIMO_CONCEPTOS_PIE_PENDIENTES) return false
+  for (let mascara = 1; mascara < 2 ** pendientes.length; mascara += 1) {
+    const excluidos = sumar(pendientes.filter((_, indice) => Math.floor(mascara / 2 ** indice) % 2 === 1))
+    if (estaDentroDeTolerancia(diferencia.plus(excluidos), 0, TOLERANCIA_IMPORTE_DOCUMENTAL)) return true
+  }
+  return false
 }
 
 export const leerReglasEconomicasActivas = async ({ db, proveedorId }) => {

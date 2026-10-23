@@ -52,6 +52,7 @@ const sumar = (valores) => valores.reduce((total, valor) => total.plus(valor), c
 const decimalOpcional = (valor) => {
   try { return valor == null ? null : decimalDesde(valor) } catch { return null }
 }
+const maestrosParaConciliacion = (maestros) => new Map(maestros.map(({ articuloId, alicuotaIva }) => [articuloId, { alicuota_iva: alicuotaIva }]))
 // Orden total y estable para listas de objetos serializables.
 const ordenarPorJson = (lista) => [...lista].sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : JSON.stringify(a) > JSON.stringify(b) ? 1 : 0))
 
@@ -243,7 +244,7 @@ export const construirEntradaPieV2 = ({
   }
 
   // Equivalencia con la conciliación vigente: mismos totales, exactos a 6 decimales.
-  const maestrosConciliacion = new Map(maestros.map(({ articuloId, alicuotaIva }) => [articuloId, { alicuota_iva: alicuotaIva }]))
+  const maestrosConciliacion = maestrosParaConciliacion(maestros)
   const conciliacion = conciliarEconomiaDocumentoCompras({ datos, maestrosPorId: maestrosConciliacion })
   if (conciliacion?.netoCalculado != null) {
     const propios = {
@@ -332,4 +333,50 @@ export const construirEntradaPieV2 = ({
     return noConstruible()
   }
   return { construible: true, entrada, advertencias }
+}
+
+// ── Totales impresos de los renglones con el pie resuelto (Review V3, Paso 5) ──
+// ECONOMIA difiere la comprobación `totalesImpresos` cuando la diferencia la explican conceptos globales
+// del pie todavía sin resolver (TOTALES_IMPRESOS_DEPENDEN_DEL_PIE). Acá se completa con la MISMA
+// conciliación vigente, con los tributos globales que el resultado v2 verificado resolvió (su rol
+// tributario confirmado). La proyección v1 no interviene: es sólo informativa. Del total esperado de los
+// renglones sólo se excluye lo que esa conciliación excluye (las percepciones), nunca todos los tributos
+// globales. Estados:
+//   SIN_TOTALES_IMPRESOS  el documento no informa el total impreso de todos los renglones: no hay nada
+//                         que comprobar y el flujo sigue igual
+//   NO_VERIFICABLE        hay totales impresos, pero la conciliación no tiene los datos para
+//                         comprobarlos: no se da por aprobado
+//   PIE_NO_VERIFICADO     el pie todavía no está verificado: la comprobación queda pendiente
+//   CONCILIA / NO_CONCILIA
+export const ESTADOS_TOTALES_IMPRESOS_PIE_V2 = Object.freeze({
+  SIN_TOTALES_IMPRESOS: 'SIN_TOTALES_IMPRESOS',
+  NO_VERIFICABLE: 'NO_VERIFICABLE',
+  PIE_NO_VERIFICADO: 'PIE_NO_VERIFICADO',
+  CONCILIA: 'CONCILIA',
+  NO_CONCILIA: 'NO_CONCILIA',
+})
+
+export const comprobarTotalesImpresosPieV2 = ({ datos, maestros = [], resultado }) => {
+  const E = ESTADOS_TOTALES_IMPRESOS_PIE_V2
+  const maestrosPorId = maestrosParaConciliacion(arreglo(maestros))
+  const conciliar = (tributosGlobalesResueltos) => conciliarEconomiaDocumentoCompras({ datos, maestrosPorId, tributosGlobalesResueltos })
+  const sinPie = conciliar([])
+  if (sinPie == null) return { estado: E.SIN_TOTALES_IMPRESOS }
+  if (sinPie.motivo === 'DATOS_INSUFICIENTES') {
+    const conTotales = arreglo(datos.lineas).some(({ tipoLinea, extraido }) => ['ARTICULO', 'CONCEPTO'].includes(tipoLinea)
+      && extraido?.importeTotalLinea != null)
+    return conTotales ? { estado: E.NO_VERIFICABLE, motivo: 'DATOS_INSUFICIENTES' } : { estado: E.SIN_TOTALES_IMPRESOS }
+  }
+  if (sinPie.sumaTotalesImpresos == null) return { estado: E.SIN_TOTALES_IMPRESOS }
+  if (resultado?.apto !== true || resultado.verificacionV2?.estado !== 'VERIFICADA') return { estado: E.PIE_NO_VERIFICADO }
+  const conciliacion = conciliar(arreglo(resultado.tributosGlobales)
+    .filter(({ estado }) => estado === 'RESUELTO')
+    .map(({ importe, tributosRolesID }) => ({ importe, tributosRolesID })))
+  return {
+    estado: conciliacion.comprobaciones.totalesImpresos ? E.CONCILIA : E.NO_CONCILIA,
+    sumaTotalesImpresos: conciliacion.sumaTotalesImpresos,
+    conceptosGlobalesExcluidosDeLineas: conciliacion.conceptosGlobalesExcluidosDeLineas,
+    totalEsperadoLineas: conciliacion.totalEsperadoLineas,
+    diferenciaTotalesImpresos: conciliacion.diferenciaTotalesImpresos,
+  }
 }

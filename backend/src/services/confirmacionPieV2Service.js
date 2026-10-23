@@ -1,7 +1,11 @@
 import Ajv2020 from 'ajv/dist/2020.js'
 
 import { DESTINO_LINEA_POR_CLASE_PORTABLE, ESQUEMA_DECISION_PIE_V2, PATRON_ID_OBSERVACION } from '../domain/interpretacionPie/contratoPieV2.js'
-import { construirEntradaPieV2 } from '../domain/interpretacionPie/entrada/entradaPieV2.js'
+import {
+  ESTADOS_TOTALES_IMPRESOS_PIE_V2,
+  comprobarTotalesImpresosPieV2,
+  construirEntradaPieV2,
+} from '../domain/interpretacionPie/entrada/entradaPieV2.js'
 import { PieV2Error } from '../domain/interpretacionPie/erroresPieV2.js'
 import { jsonCanonico } from '../domain/interpretacionPie/observacionesPieV2.js'
 import { aplicarPerfilPieV2 } from '../domain/interpretacionPie/perfilPieV2.js'
@@ -181,6 +185,11 @@ export const confirmarInterpretacionPieV2 = ({
   if (resultado.apto !== true) throw new PieV2Error('PIE_V2_NO_CONFIRMABLE')
   if (resultado.huellaInsumos !== solicitud.huellaInsumos) throw new PieV2Error('PIE_V2_HUELLA_CAMBIO')
   if (!validarResultadoConfirmablePieV2(resultado).valido) throw new PieV2Error('PIE_V2_NO_CONFIRMABLE')
+  // Misma comprobación que la preparación: con el pie resuelto, los totales impresos de los renglones
+  // deben conciliar con el total del comprobante (sin las percepciones resueltas).
+  if (comprobarTotalesImpresosPieV2({ datos, maestros, resultado }).estado === ESTADOS_TOTALES_IMPRESOS_PIE_V2.NO_CONCILIA) {
+    throw new PieV2Error('PIE_V2_NO_CONFIRMABLE')
+  }
   return {
     resultado,
     // Un vigente anterior pasa completo a la historia (RECONFIRMACION_V2); nunca se trunca. El pie v2

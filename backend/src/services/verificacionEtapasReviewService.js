@@ -18,6 +18,7 @@ import {
   conciliarEconomiaDocumentoCompras,
   materializarPropuestaEconomicaInequivoca,
   prepararResolucionesEconomicasConMaestros,
+  totalesImpresosDependenDelPie,
 } from './resolucionEconomicaRevisionDocumentoComprasService.js'
 import { documentoBaseInterpretacionIntegral } from './verificacionInterpretacionIntegralService.js'
 
@@ -619,7 +620,13 @@ const verificarEconomia = ({ base, entrada, respuesta, metadatos, maestrosPorId,
         }),
       }
       conciliacionEconomica = conciliarEconomiaDocumentoCompras({ datos: conciliable, maestrosPorId })
-      if (conciliacionEconomica?.estado !== 'CONCILIADA') {
+      // ECONOMIA se verifica antes del pie (sin resolucionesPieFactura): si sólo falla la suma de
+      // los totales impresos y la explican conceptos globales todavía sin resolver, la comprobación
+      // queda diferida al pie y no se atribuye a la propuesta económica.
+      if (totalesImpresosDependenDelPie({ datos: conciliable, conciliacion: conciliacionEconomica })) {
+        diagnosticos.pendiente('ECONOMIA', 'TOTALES_IMPRESOS_DEPENDEN_DEL_PIE',
+          'La suma de los totales impresos de los renglones se podrá comprobar cuando se resuelvan los conceptos globales del pie')
+      } else if (conciliacionEconomica?.estado !== 'CONCILIADA') {
         diagnosticos.pendiente('ECONOMIA', 'CONCILIACION_NO_CIERRA',
           'Los importes calculados por SES no concilian con los netos, el IVA o el total del documento')
       }

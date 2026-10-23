@@ -1,5 +1,6 @@
 export { obtenerCicloEconomiaV3Config, obtenerReviewV3EconomiaHabilitado } from '../config/openaiEtapasConfig.js'
 import {
+  CATEGORIAS_DIAGNOSTICO_ECONOMIA,
   CLASIFICACIONES_VERIFICACION_ECONOMIA,
   clasificarVerificacionEconomia,
 } from './clasificacionVerificacionEconomiaService.js'
@@ -38,25 +39,41 @@ export const DETENCIONES_CICLO_ECONOMIA = Object.freeze({
   SEGUNDA_INCOMPARABLE: 'SEGUNDA_INCOMPARABLE',
 })
 const D = DETENCIONES_CICLO_ECONOMIA
-const { ACEPTADA_DETERMINISTICAMENTE, RECHAZADA_CORREGIBLE } = CLASIFICACIONES_VERIFICACION_ECONOMIA
+const { ACEPTADA_DETERMINISTICAMENTE, RECHAZADA_CORREGIBLE, REQUIERE_DATOS_O_OPERADOR } = CLASIFICACIONES_VERIFICACION_ECONOMIA
+const { DIFERIDO } = CATEGORIAS_DIAGNOSTICO_ECONOMIA
 
 // Identidad de un diagnóstico SES para comparar intentos: código y alcance (renglones y columnas).
+// La conciliación global se descompone en sus comprobaciones fallidas (neto, IVA, tributos de línea,
+// total, totales impresos) para comparar dimensiones verificables y no sólo el código agregado.
+// Los diagnósticos DIFERIDOS (dependen de una etapa posterior, p. ej. el pie) no son atribuibles a
+// la propuesta económica: no cuentan como bloqueo de ningún intento.
 const claveDiagnostico = ({ origen, codigo, renglones }, columnas) => `${origen}|${codigo}|${renglones.join(',')}|${columnas.join(',')}`
 const clavesDiagnosticos = (resultado, clasificacion) => {
   const originales = [...resultado.incoherencias, ...resultado.pendientes, ...resultado.contradicciones]
-  return new Set(clasificacion.diagnosticos.map((diagnostico, indice) => claveDiagnostico(
-    diagnostico, Array.isArray(originales[indice]?.columnas) ? originales[indice].columnas : [],
-  )))
+  const comprobaciones = resultado.calculos?.conciliacionEconomica?.comprobaciones ?? {}
+  return new Set(clasificacion.diagnosticos.flatMap((diagnostico, indice) => {
+    if (diagnostico.categoria === DIFERIDO) return []
+    const clave = claveDiagnostico(diagnostico, Array.isArray(originales[indice]?.columnas) ? originales[indice].columnas : [])
+    if (diagnostico.codigo !== 'CONCILIACION_NO_CIERRA') return [clave]
+    const fallidas = Object.keys(comprobaciones).filter((nombre) => comprobaciones[nombre] === false).sort()
+    return fallidas.length === 0 ? [clave] : fallidas.map((nombre) => `${clave}|${nombre}`)
+  }))
 }
 const incluido = (a, b) => [...a].every((clave) => b.has(clave))
+// Comparable: todo lo atribuible a la propuesta es corregible. Una segunda cuyo único bloqueo es
+// una comprobación diferida (REQUIERE_DATOS_O_OPERADOR por COMPROBACION_DIFERIDA) también lo es.
+const comparable = ({ clasificacion }) => clasificacion.clasificacion === RECHAZADA_CORREGIBLE
+  || (clasificacion.clasificacion === REQUIERE_DATOS_O_OPERADOR && clasificacion.motivo === 'COMPROBACION_DIFERIDA')
 
 // Política de selección (determinística, sólo con resultados SES; nunca con la narrativa de la IA):
-// aceptada → segunda; no corregible → primera (peor); corregible → segunda sólo si sus diagnósticos
-// son un subconjunto ESTRICTO de los del primero (reduce bloqueos sin introducir ninguno nuevo);
-// mismos diagnósticos → empate; superconjunto → peor; cualquier otra combinación → incomparable.
+// aceptada → segunda; con bloqueos no corregibles atribuibles → primera (peor); si no, se comparan
+// los bloqueos atribuibles (sin lo diferido): segunda sólo si son un subconjunto ESTRICTO de los del
+// primero (reduce bloqueos sin introducir ninguno nuevo ni fallar otra comprobación); mismos →
+// empate; superconjunto → peor; cualquier otra combinación → incomparable. Lo diferido sigue en el
+// resultado devuelto como pendiente.
 export const compararIntentosEconomia = ({ primero, segundo }) => {
   if (segundo.clasificacion.clasificacion === ACEPTADA_DETERMINISTICAMENTE) return D.SEGUNDA_ACEPTADA
-  if (segundo.clasificacion.clasificacion !== RECHAZADA_CORREGIBLE) return D.SEGUNDA_PEOR
+  if (!comparable(segundo)) return D.SEGUNDA_PEOR
   const a = clavesDiagnosticos(primero.resultado, primero.clasificacion)
   const b = clavesDiagnosticos(segundo.resultado, segundo.clasificacion)
   if (incluido(b, a)) return b.size < a.size ? D.SEGUNDA_MEJORA_ESTRICTA : D.SEGUNDA_EMPATE

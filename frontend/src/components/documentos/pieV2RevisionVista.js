@@ -195,6 +195,9 @@ const MOTIVOS_GLOBALES = Object.freeze({
   PROYECCION_DISCREPANTE: 'Los importes interpretados no coinciden con los totales leídos del comprobante.',
   IA_RESPUESTA_PARCIAL: 'El análisis automático no pudo interpretar todo el pie.',
   IA_REQUIERE_OPERADOR: 'El análisis automático necesita tu decisión.',
+  // Comprobación diferida desde el paso de economía (Review V3, Paso 5).
+  TOTALES_IMPRESOS_NO_CONCILIAN: 'La suma de los totales impresos de los renglones no coincide con el total del comprobante menos las percepciones del pie: revisá los conceptos del pie o los totales de los renglones.',
+  TOTALES_IMPRESOS_PENDIENTES_DEL_PIE: 'La suma de los totales impresos de los renglones se comprobará cuando el pie esté completo.',
 })
 export const pendientesGlobalesPieV2 = (preparacion) => {
   if (preparacion == null) return []

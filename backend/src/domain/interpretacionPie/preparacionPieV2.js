@@ -1,3 +1,4 @@
+import { decimalDesde } from '../../utils/decimalCompras.js'
 import { validarResultadoConfirmablePieV2 } from './persistenciaPieV2.js'
 import { residuoPieV2 } from './propuestaIAPieV2.js'
 
@@ -13,6 +14,11 @@ import { residuoPieV2 } from './propuestaIAPieV2.js'
 //   REQUIERE_OPERADOR     cualquier otro resultado apto (pendientes, incoherencias, contradicciones,
 //                         ambigüedades, selecciones tributarias o una falla de la IA)
 //   NO_APLICABLE          P2 no construible o resultado no apto (huella null si P2 no construyó)
+//
+// Totales impresos de los renglones (Review V3, Paso 5): `comprobarTotalesImpresos` recibe el resultado
+// mostrado y devuelve la comprobación de comprobarTotalesImpresosPieV2 (o null). NO_CONCILIA es una
+// incoherencia: el pie no queda confirmable ni aplicable automáticamente. PIE_NO_VERIFICADO es un
+// pendiente y NO_VERIFICABLE una advertencia; ninguno se da por aprobado.
 //
 // perfil (PIE_V2_PREPARACION_2): qué aportó el pie aprendido del proveedor, sin exponer la sección
 // portable ni el perfil:
@@ -74,6 +80,32 @@ const iaPublica = (ia) => ({
 const diagnosticos = (lista) => lista.map(({ codigo, mensaje, ids }) => ({ codigo, mensaje, ids: [...ids] }))
 const sinOrigen = ({ origen: _origen, ...decision }) => structuredClone(decision)
 
+const importe2 = (valor) => decimalDesde(valor).toFixed(2)
+const diagnosticoTotalesImpresos = (comprobacion) => {
+  if (comprobacion?.estado === 'NO_CONCILIA') {
+    return ['incoherencias', {
+      codigo: 'TOTALES_IMPRESOS_NO_CONCILIAN',
+      mensaje: `La suma de los totales impresos de los renglones (${importe2(comprobacion.sumaTotalesImpresos)}) no coincide con el total del comprobante menos las percepciones resueltas del pie (${importe2(comprobacion.totalEsperadoLineas)}): difiere en ${importe2(comprobacion.diferenciaTotalesImpresos)}`,
+      ids: [],
+    }]
+  }
+  if (comprobacion?.estado === 'PIE_NO_VERIFICADO') {
+    return ['pendientes', {
+      codigo: 'TOTALES_IMPRESOS_PENDIENTES_DEL_PIE',
+      mensaje: 'La suma de los totales impresos de los renglones se comprobará cuando el pie esté completo y verificado',
+      ids: [],
+    }]
+  }
+  if (comprobacion?.estado === 'NO_VERIFICABLE') {
+    return ['advertencias', {
+      codigo: 'TOTALES_IMPRESOS_NO_VERIFICABLES',
+      mensaje: 'No se pudo comprobar la suma de los totales impresos de los renglones contra el total del comprobante',
+      ids: [],
+    }]
+  }
+  return null
+}
+
 const base = ({ documento, huellaInsumos, estado, ia, perfil }) => ({
   version: VERSION_PREPARACION_PIE_V2,
   persistido: false,
@@ -114,6 +146,7 @@ const motivosPorObservacion = (resultado) => {
 // decisiones del operador siguen prevaleciendo.
 export const proyectarPreparacionPieV2 = ({
   documento, construccion, resultado = null, ia = IA_SIN_CONSULTA, evaluacion = null, perfil = PERFIL_PREPARACION_SIN_PERFIL,
+  comprobarTotalesImpresos = () => null,
 }) => {
   if (!construccion.construible) {
     const vistos = new Set()
@@ -159,8 +192,15 @@ export const proyectarPreparacionPieV2 = ({
       motivos: motivosObservacion,
     }
   })
-  const confirmable = validarResultadoConfirmablePieV2(mostrado).valido
-  const confirmableAlAceptar = conIA ? evaluacion.confirmableAlAceptar === true : confirmable
+  const totalesImpresos = diagnosticoTotalesImpresos(comprobarTotalesImpresos(mostrado))
+  const totalesNoConcilian = totalesImpresos?.[0] === 'incoherencias'
+  const verificacionV2 = totalesImpresos == null ? mostrado.verificacionV2 : {
+    ...mostrado.verificacionV2,
+    ...(totalesNoConcilian ? { estado: 'NO_APLICABLE' } : {}),
+    [totalesImpresos[0]]: [...mostrado.verificacionV2[totalesImpresos[0]], totalesImpresos[1]],
+  }
+  const confirmable = validarResultadoConfirmablePieV2(mostrado).valido && !totalesNoConcilian
+  const confirmableAlAceptar = (conIA ? evaluacion.confirmableAlAceptar === true : confirmable) && !totalesNoConcilian
   const estado = conIA
     ? (confirmableAlAceptar ? 'PROPUESTA_VERIFICADA' : 'REQUIERE_OPERADOR')
     : (confirmable ? 'LISTA_PARA_CONFIRMAR' : 'REQUIERE_OPERADOR')
@@ -179,11 +219,11 @@ export const proyectarPreparacionPieV2 = ({
       .filter(({ estado: estadoTributo, fuente }) => estadoTributo === 'RESUELTO' && fuente === 'CONFIGURACION')
       .map(({ id, tributoSesId, tributosRolesID }) => ({ id, tributoSesId, tributosRolesID, confirmada: false })),
     verificacion: {
-      estado: mostrado.verificacionV2.estado,
-      incoherencias: diagnosticos(mostrado.verificacionV2.incoherencias),
-      pendientes: diagnosticos(mostrado.verificacionV2.pendientes),
-      contradicciones: diagnosticos(mostrado.verificacionV2.contradicciones),
-      advertencias: diagnosticos(mostrado.verificacionV2.advertencias),
+      estado: verificacionV2.estado,
+      incoherencias: diagnosticos(verificacionV2.incoherencias),
+      pendientes: diagnosticos(verificacionV2.pendientes),
+      contradicciones: diagnosticos(verificacionV2.contradicciones),
+      advertencias: diagnosticos(verificacionV2.advertencias),
     },
     ambiguedades: mostrado.ambiguedades.map(({ ids, descripcion }) => ({ ids: [...ids], descripcion })),
     compatibilidadV1: {
@@ -191,7 +231,10 @@ export const proyectarPreparacionPieV2 = ({
       motivos: mostrado.compatibilidadV1.motivos.map(({ codigo, claveConcepto, id }) => ({ codigo, claveConcepto, id })),
     },
     aplicacionAutomatica: conIA
-      ? { aplicable: evaluacion.aplicacionAutomatica.aplicable === true, motivos: [...evaluacion.aplicacionAutomatica.motivos] }
+      ? {
+          aplicable: evaluacion.aplicacionAutomatica.aplicable === true && !totalesNoConcilian,
+          motivos: [...evaluacion.aplicacionAutomatica.motivos, ...(totalesNoConcilian ? ['TOTALES_IMPRESOS_NO_CONCILIAN'] : [])],
+        }
       : { aplicable: false, motivos: [] },
     confirmable,
     confirmableAlAceptar,

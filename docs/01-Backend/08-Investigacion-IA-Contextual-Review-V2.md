@@ -455,7 +455,7 @@ Sólo con resultados SES (nunca con la confianza, la explicación o las ambigüe
 | Segunda no corregible, o con superconjunto de diagnósticos | `SEGUNDA_PEOR` | primera |
 | Cualquier otra combinación | `SEGUNDA_INCOMPARABLE` | primera |
 
-La hipótesis canónica es la proyección del Paso 2 (`proyectarHipotesisEconomica`): fórmula, tributos y renglones no artículo, sin explicación, ambigüedades, estado ni pedido de operador. Un diagnóstico se identifica por origen, código, renglones y columnas. No hay puntaje: si no puede demostrarse una mejora estricta, se conserva la primera.
+La hipótesis canónica es la proyección del Paso 2 (`proyectarHipotesisEconomica`): fórmula, tributos y renglones no artículo, sin explicación, ambigüedades, estado ni pedido de operador. Un diagnóstico se identifica por origen, código, renglones y columnas. No hay puntaje: si no puede demostrarse una mejora estricta, se conserva la primera. Desde el Paso 5, la comparación excluye los diagnósticos diferidos y descompone la conciliación por comprobación fallida (sección 17.4).
 
 ### 15.3 Límites de intentos y tiempo
 
@@ -590,3 +590,101 @@ En V2 el mismo pedido devuelve `"modo": "V2"`, `inferenciasIniciadas: 1`, `motiv
 - No se informa cuánto presupuesto quedaba cuando se descartó la segunda inferencia.
 - El frontend todavía no muestra estos datos (Paso 4.2).
 
+## 17. Review V3 — Paso 5: comprobación de totales impresos diferida al pie (23/10/2026)
+
+**Estado:** implementado y probado con respuestas simuladas. No cambia prompts, contrato de IA, gramática, tolerancias ni máximo de inferencias. En el frontend solo se agregaron dos mensajes del pie (sección 17.5). No hay lógica por proveedor.
+
+### 17.1 Primera prueba real de V3
+
+Primera ejecución real del ciclo, en DEV, con WINEROD A `0014-00097245`:
+
+- dos inferencias, ambas `RECHAZADA_CORREGIBLE`;
+- la segunda repitió la hipótesis, así que el ciclo terminó en `HIPOTESIS_REPETIDA` y conservó el intento 1.
+
+La IA usó `PRECIO` como costo unitario con el descuento ya incorporado. Con esa hipótesis:
+
+- neto (199.637,16 contra 199.637,01), IVA, impuesto interno y total quedaron dentro de tolerancia;
+- solo falló `totalesImpresos`: los renglones suman 247.695,46 y el total del comprobante es 253.382,47.
+
+La diferencia es la percepción de IVA global de 5.687,01.
+
+### 17.2 Hallazgo
+
+- **La causa:** `ECONOMIA` se verifica sobre un documento base sin `resolucionesPieFactura`, porque el pie todavía no se interpretó. `conciliarEconomiaDocumentoCompras` solo excluye del total esperado de renglones las percepciones **resueltas**. Por lo tanto, una percepción global pendiente hacía fallar `totalesImpresos`.
+- **El efecto en V3:** el clasificador trataba cualquier `DIFERENCIA_DOCUMENTAL` como `CORREGIBLE`, y V3 pedía a la IA corregir una hipótesis por una diferencia que la economía de los renglones no puede resolver.
+
+### 17.3 Criterio adoptado
+
+`totalesImpresosDependenDelPie`, en `resolucionEconomicaRevisionDocumentoComprasService.js`, decide si la discrepancia de `totalesImpresos` depende del pie. Considera que sí cuando se cumplen las tres condiciones:
+
+1. la conciliación es `NO_CONCILIADA` por `DIFERENCIA_DOCUMENTAL`;
+2. la **única** comprobación fallida es `totalesImpresos`;
+3. la diferencia se explica, con la misma tolerancia (0,01), excluyendo algún subconjunto de los conceptos globales del pie **todavía sin resolver**: concepto no estructural, sin resolución y con importe distinto de cero, hasta 10 conceptos.
+
+En ese caso, `verificarEconomia` emite el pendiente `TOTALES_IMPRESOS_DEPENDEN_DEL_PIE` en lugar de `CONCILIACION_NO_CIERRA`, y el clasificador le asigna la categoría `DIFERIDO`. Fuera de este caso todo sigue igual.
+
+- **La comprobación no se elimina:** la conciliación sigue `NO_CONCILIADA`, la comprobación sigue en `false` y ningún concepto se excluye mientras no esté resuelto.
+- **Se completa al resolver el pie:** la conciliación se vuelve a ejecutar con los tributos globales resueltos y excluye solo las percepciones (`totalEsperadoLineas = total − percepciones`). Los conceptos resueltos con otro rol siguen dentro del total de los renglones. Ver la sección 17.5.
+- **No se asume la naturaleza del concepto:** un concepto global pendiente que no es percepción no se excluye. Solo hace que la comprobación quede diferida hasta conocer su semántica.
+
+### 17.4 Clasificación de lo diferido y selección entre intentos
+
+**Clasificación (Paso 1).** `DIFERIDO` es una categoría de diagnóstico para una comprobación que depende de una etapa posterior. El diagnóstico se conserva completo en la clasificación, la respuesta y la retroalimentación, pero no decide la clasificación:
+
+- **Solo hay diferidos:** `REQUIERE_DATOS_O_OPERADOR` con motivo `COMPROBACION_DIFERIDA`. Sin segunda inferencia.
+- **Hay además diagnósticos atribuibles a la propuesta:** se clasifica solo por ellos, con las reglas de siempre. Si no hay `NO_EVALUABLE` ni `REQUIERE`, queda `RECHAZADA_CORREGIBLE`. Así una contradicción o un error de fórmula no queda oculto por lo diferido, y en la retroalimentación el diferido viaja con categoría `DIFERIDO`.
+- **Lo que realmente requiere datos u operador** sigue prevaleciendo sobre lo corregible. No se agregó una prioridad global.
+
+**Selección (Paso 3).** Para comparar los dos intentos:
+
+- **Qué cuenta:** solo los diagnósticos atribuibles a la propuesta. Los diferidos no cuentan como bloqueo ni como mejora.
+- **Conciliación por dimensión:** `CONCILIACION_NO_CIERRA` se descompone en sus comprobaciones fallidas (neto, IVA, tributos de línea, total y totales impresos), así se comparan dimensiones verificables y no solo el código agregado.
+- **Cuándo se compara:** la segunda es comparable si todo lo atribuible es corregible. Incluye el caso `REQUIERE_DATOS_O_OPERADOR` por `COMPROBACION_DIFERIDA`. Una segunda con bloqueos reales no corregibles sigue siendo `SEGUNDA_PEOR`.
+- **Regla de subconjunto, sin cambios:**
+  - si los bloqueos de la segunda son un subconjunto estricto de los del primero, se elige la segunda (`SEGUNDA_MEJORA_ESTRICTA`);
+  - si son los mismos, empate;
+  - si son un superconjunto, la segunda es peor;
+  - cualquier otro caso es incomparable, y se conserva la primera.
+
+  Una segunda que agrega una contradicción o falla otra comprobación nunca se elige.
+
+**Ejemplo:** si el primer intento tiene un error de fórmula y el segundo solo conserva `TOTALES_IMPRESOS_DEPENDEN_DEL_PIE`, se elige el segundo y el pendiente del pie sigue explícito en el resultado.
+
+Sin cambios: máximo de dos inferencias, `HIPOTESIS_REPETIDA`, protección de decisiones confirmadas, ausencia de persistencia, prompts, contrato de IA, tolerancias y frontend.
+
+### 17.5 Comprobación final con el pie resuelto
+
+Lo que ECONOMIA difiere se ejecuta en el pie v2, antes de que pueda quedar `LISTA_PARA_CONFIRMAR`.
+
+- **Qué se reutiliza:** `comprobarTotalesImpresosPieV2`, en el adaptador `entradaPieV2.js`, llama a la misma `conciliarEconomiaDocumentoCompras`. La ecuación no se duplica en `identidadEconomicaPieV2`.
+- **Qué se excluye:** la conciliación recibe un parámetro opcional, `tributosGlobalesResueltos`, con los tributos globales que el resultado v2 verificado resolvió, cada uno con su importe y su rol tributario confirmado. Se excluyen de los renglones solo los que tienen rol percepción, con el mismo criterio que con las resoluciones v1. No se usa la proyección v1, porque es solo informativa y en documentos reales muchas veces no se materializa.
+- **Sin dependencia circular:** el adaptador ya dependía de la conciliación, y el verificador puro del pie no cambia.
+
+Resultados de la comprobación:
+
+| Estado | Cuándo | Efecto |
+|---|---|---|
+| `SIN_TOTALES_IMPRESOS` | algún renglón no tiene total impreso | nada cambia |
+| `PIE_NO_VERIFICADO` | el pie todavía no está verificado | pendiente `TOTALES_IMPRESOS_PENDIENTES_DEL_PIE`; no se aprueba |
+| `NO_VERIFICABLE` | hay totales impresos, pero la conciliación no tiene datos suficientes | advertencia `TOTALES_IMPRESOS_NO_VERIFICABLES`; no se aprueba |
+| `CONCILIA` | la suma cierra con el total sin las percepciones | nada cambia |
+| `NO_CONCILIA` | la suma no cierra con el pie resuelto | incoherencia `TOTALES_IMPRESOS_NO_CONCILIAN` con los importes |
+
+Con `NO_CONCILIA`:
+
+- **Preparación:** queda `REQUIERE_OPERADOR`, sin `confirmable` ni `confirmableAlAceptar`, y la propuesta de la IA no se aplica sola.
+- **Confirmación:** `confirmarInterpretacionPieV2` rechaza con `PIE_V2_NO_CONFIRMABLE`.
+- **Frontend:** muestra el motivo entre los pendientes globales del pie. El contrato público de la preparación no cambia.
+
+El paso de ECONOMIA sigue permitiendo avanzar: aplicar acepta `CON_PENDIENTES`, y `precioCostoPuedeAvanzar` no consulta la conciliación.
+
+### 17.6 Riesgos y pendientes
+
+- **Coincidencia accidental:** un concepto global pendiente cuyo importe coincide por azar con la diferencia difiere la comprobación. Igual se vuelve a comprobar con el pie resuelto.
+- **Límite de conceptos:** con más de 10 conceptos globales pendientes no se difiere.
+- **Comparación por subconjunto:** sigue siendo conservadora. Si la segunda cambia un bloqueo por otro, es incomparable aunque pueda ser mejor.
+- **Selección por menos bloqueos:** una segunda que solo conserva lo diferido se elige por tener menos bloqueos atribuibles, no porque su conciliación esté completa.
+- **Alcance general:** la comprobación del pie corre en todo documento v2 con totales impresos en todos los renglones, no solo cuando ECONOMIA la difirió. Un documento cuyos totales impresos no cierran con el total menos las percepciones ahora queda bloqueado en el pie.
+- **Subtotales impresos con otra composición:** algunos proveedores pueden imprimir totales o subtotales de renglón con otra composición (por ejemplo, incluyendo o excluyendo otros conceptos). En esos casos la comprobación puede no conciliar. Deben investigarse desde la interpretación contextual de la IA, sin incorporar automáticamente reglas particulares al evaluador.
+- **Pie v1:** el camino de pie v1 no cambia. Ahí la conciliación de la confirmación final sigue siendo informativa.
+- **Validación pendiente:** falta repetir la prueba real.

@@ -20,10 +20,14 @@ export const CATEGORIAS_DIAGNOSTICO_ECONOMIA = Object.freeze({
   CORREGIBLE: 'CORREGIBLE',
   REQUIERE_DATOS_O_OPERADOR: 'REQUIERE_DATOS_O_OPERADOR',
   NO_EVALUABLE: 'NO_EVALUABLE',
+  // Comprobación que depende de una etapa posterior (hoy, el pie): no es atribuible a la propuesta
+  // económica ni la invalida; se informa y se completa cuando esa etapa esté resuelta.
+  DIFERIDO: 'DIFERIDO',
 })
 const CORREGIBLE = CATEGORIAS_DIAGNOSTICO_ECONOMIA.CORREGIBLE
 const REQUIERE = CATEGORIAS_DIAGNOSTICO_ECONOMIA.REQUIERE_DATOS_O_OPERADOR
 const NO_EVALUABLE = CATEGORIAS_DIAGNOSTICO_ECONOMIA.NO_EVALUABLE
+const DIFERIDO = CATEGORIAS_DIAGNOSTICO_ECONOMIA.DIFERIDO
 
 // Lista CERRADA de los códigos que emite hoy la verificación económica (verificarEconomia y los
 // proyectores que invoca). Un código ausente se trata como desconocido: NO_EVALUABLE.
@@ -53,6 +57,8 @@ export const CATEGORIA_POR_CODIGO_ECONOMIA = Object.freeze({
   ICL_NO_DETERMINADO: REQUIERE,
   IDC_NO_DETERMINADO: REQUIERE,
   REGLA_VIGENTE_NO_CONTEMPLADA: REQUIERE,
+  // Comprobación diferida: depende de conceptos del pie aún sin resolver, no de la propuesta.
+  TOTALES_IMPRESOS_DEPENDEN_DEL_PIE: DIFERIDO,
   // Contradicciones.
   CONTRADICE_ARTICULO_ASOCIADO: CORREGIBLE,
   CONTRADICE_TRIBUTO_CONFIRMADO: CORREGIBLE,
@@ -101,6 +107,8 @@ export const CATEGORIA_POR_MOTIVO_CONCILIACION = Object.freeze({
   DIFERENCIA_DOCUMENTAL: CORREGIBLE,
   DATOS_INSUFICIENTES: REQUIERE,
 })
+
+const DIAGNOSTICOS_CONCILIACION = new Set(['CONCILIACION_NO_CIERRA', 'TOTALES_IMPRESOS_DEPENDEN_DEL_PIE'])
 
 const objetoPlano = (valor) => valor != null && typeof valor === 'object' && !Array.isArray(valor)
 const codigoValido = (item) => objetoPlano(item) && typeof item.codigo === 'string' && item.codigo !== ''
@@ -167,15 +175,22 @@ export const clasificarVerificacionEconomia = (resultado) => {
     }
     return noEvaluable(conciliacion === null ? 'CONCILIACION_AUSENTE' : 'CONCILIACION_INCONSISTENTE', diagnosticos, conciliacion)
   }
-  // Una conciliación no satisfecha siempre debe estar diagnosticada.
+  // Una conciliación no satisfecha siempre debe estar diagnosticada (o diferida al pie).
   if (conciliacion !== null && conciliacion.estado !== 'CONCILIADA'
-    && !diagnosticos.some((diagnostico) => diagnostico.codigo === 'CONCILIACION_NO_CIERRA')) {
+    && !diagnosticos.some((diagnostico) => DIAGNOSTICOS_CONCILIACION.has(diagnostico.codigo))) {
     return noEvaluable('CONCILIACION_INCONSISTENTE', diagnosticos, conciliacion)
   }
 
+  // Lo diferido no decide la clasificación: se conserva en `diagnosticos` pero no oculta errores de la
+  // propuesta ni los agrava. Si es lo único que queda, la propuesta no puede aceptarse todavía y otra
+  // inferencia no lo resolvería: requiere la etapa posterior (motivo COMPROBACION_DIFERIDA).
+  const atribuibles = diagnosticos.filter((diagnostico) => diagnostico.categoria !== DIFERIDO)
+  if (atribuibles.length === 0) {
+    return { clasificacion: C.REQUIERE_DATOS_O_OPERADOR, motivo: 'COMPROBACION_DIFERIDA', diagnosticos, conciliacion }
+  }
   // Casos mixtos: lo no evaluable prevalece sobre lo que requiere datos u operador, y esto sobre lo
   // corregible. Un bloqueo no corregible impide saber si otra inferencia sería útil.
-  const categorias = new Set(diagnosticos.map((diagnostico) => diagnostico.categoria))
+  const categorias = new Set(atribuibles.map((diagnostico) => diagnostico.categoria))
   if (categorias.has(NO_EVALUABLE)) return noEvaluable('DIAGNOSTICO_NO_CLASIFICABLE', diagnosticos, conciliacion)
   if (categorias.has(REQUIERE)) return { clasificacion: C.REQUIERE_DATOS_O_OPERADOR, motivo: null, diagnosticos, conciliacion }
   return { clasificacion: C.RECHAZADA_CORREGIBLE, motivo: null, diagnosticos, conciliacion }
