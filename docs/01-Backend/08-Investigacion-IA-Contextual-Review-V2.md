@@ -688,3 +688,51 @@ El paso de ECONOMIA sigue permitiendo avanzar: aplicar acepta `CON_PENDIENTES`, 
 - **Subtotales impresos con otra composición:** algunos proveedores pueden imprimir totales o subtotales de renglón con otra composición (por ejemplo, incluyendo o excluyendo otros conceptos). En esos casos la comprobación puede no conciliar. Deben investigarse desde la interpretación contextual de la IA, sin incorporar automáticamente reglas particulares al evaluador.
 - **Pie v1:** el camino de pie v1 no cambia. Ahí la conciliación de la confirmación final sigue siendo informativa.
 - **Validación pendiente:** falta repetir la prueba real.
+
+## 18. Laboratorio IA — Etapa 1: contexto documental y matching (24/10/2026)
+
+**Estado:** implementado y validado funcionalmente por el operador en DEV. Es experimental y de solo lectura. No llama a OpenAI, no tiene prompt ni contrato de respuesta, no calcula costos, no verifica economía, no persiste ejecuciones y no aprende. No cambia Review V2/V3.
+
+### 18.1 Objetivo
+
+Preparar el terreno para experimentar con una interpretación integral de facturas en una sola consulta a la IA, después del matching de artículos SES. Esta etapa solo permite que el operador elija una factura real y revise el contexto que la IA recibiría: el documento original, la evidencia OCR y los artículos SES asociados. La interpretación integral queda para etapas posteriores.
+
+### 18.2 Alcance
+
+- **Acceso:** botón «Laboratorio IA» en Documentos de Compras, solo con el laboratorio habilitado (sección 18.5). Las demás acciones de la bandeja no cambian, y la bandeja sigue listando solo documentos `PENDIENTE`.
+- **Selector:** `/documentos-compras/laboratorio-ia` lista documentos `PENDIENTE` y `PROCESADO` de la empresa (hasta 200), con filtro por estado.
+- **Pantalla:** `/documentos-compras/:documentoId/laboratorio-ia`, en cuatro secciones:
+  - **A. Documento original:** PDF embebido y ampliable, proveedor SES e impreso, tipo y número, estado, contrato OCR y datos del OCR.
+  - **B. Evidencia OCR:** columnas con encabezados y grupo, renglones con valor impreso y normalizado, unidades y cantidades, conceptos del pie en orden, totales e IVA.
+  - **C. Matching de artículos SES:** por renglón, descripción y código documentales, artículo SES, estado y origen del matching, y datos maestros (IVA, combustible, rubro y subrubro, PackVenta, PackCompra y relación con el proveedor). Lo que falta se muestra como «Desconocido». No se exige Cantidad SES confirmada y no se muestra el precio de costo.
+  - **D. Corrección local:** asociar o cambiar el artículo SES de un renglón con el buscador existente, y deshacer. La corrección vive solo en el estado de la pantalla y se pierde al salir. No modifica el documento, mappings, resoluciones ni artículos.
+
+### 18.3 Arquitectura mínima
+
+- **Backend:** `laboratorioIaService.js` (solo `findMany` y `findUnique` sobre `compras_documentos` con su proveedor local), su controlador y `laboratorioIa.routes.js`, montado en `/api/laboratorio-ia`. La evidencia OCR se arma con `construirEvidenciaIntegral()`, que solo lee lo impreso. El matching es la `resolucionArticulo` de cada renglón, tal como está en el documento.
+- **No usa `GET /revision`:** ese endpoint exige estado `PENDIENTE` y puede sincronizar con escritura. El laboratorio no sincroniza, no confirma, no aprende, no ejecuta OCR ni llama a la IA.
+- **Reutiliza lectores existentes:** el PDF con `GET /api/documentos-compras/:id/pdf` (cualquier estado), los datos maestros con la ficha de WinDev (`/api/articulos/por-id`) y la búsqueda con `BuscadorArticulos` (`mostrarCosto={false}`). Visualmente reutiliza `PdfPreviewDialog` y los componentes SES.
+- **Frontend:** `components/laboratorioIa/` (selector, pantalla, estado local puro y presentación) y `services/laboratorioIaService.js` (solo GET). No importa la página de Review ni sus efectos.
+- **Multiempresa:** la misma cadena que Documentos (`autenticarRequest`, `resolverContextoEmpresa`, `resolverPrismaEmpresa`). Solo se lee la base de la empresa autenticada.
+- **Sin cambios de esquema** ni tablas nuevas.
+
+### 18.4 Pruebas
+
+- **Backend** (`backend/tests/laboratorioIa.test.mjs`): base simulada que falla ante cualquier escritura u otra tabla. Cubre pendiente y procesado, documento sin OCR, inexistente, de otro estado o con ID inválido, aislamiento por empresa, bandera apagada (404) e importaciones solo de lectores.
+- **Frontend** (`frontend/tests/laboratorioIa.test.mjs`): habilitación, corrección local sin mutar el documento, datos maestros desconocidos y sin costo, cliente solo GET, y bandeja con sus acciones intactas.
+- **Datos reales de DEV** (servicio directo, solo lectura, base sin cambios): WINEROD A 14-97245 `PENDIENTE`, OCR V2, 11 artículos sin matching; BAI-EXPORT A 13-44198 `PROCESADO`, OCR V2, 5 artículos con matching.
+- **Validación funcional del operador:** acceso, selector, PDF, OCR V2, matching de BAI-EXPORT con corrección local y Deshacer, asociación desde cero en WINEROD y datos maestros al cambiar o asociar.
+
+### 18.5 Habilitación en DEV
+
+- **Backend:** `SES_LABORATORIO_IA_HABILITADO=true` en `backend/.env` y reinicio del proceso Node. Solo el valor exacto `true` lo habilita; sin él, los endpoints responden 404 antes de autenticar o leer.
+- **Frontend:** el acceso aparece en el servidor de desarrollo de Vite. En un build hace falta `VITE_LABORATORIO_IA_HABILITADO=true`.
+- **Producción:** no se habilita.
+
+### 18.6 Limitaciones
+
+- **Matching de pendientes:** una factura pendiente solo trae matching si su revisión ya se confirmó (WINEROD no tiene ninguno). La corrección local permite completarlo para experimentar.
+- **Datos maestros:** dependen de lo que informe la ficha de WinDev. Rubro y subrubro pueden no venir, y entonces se muestran como «Desconocido». Si el proveedor no tiene ID HFSQL, la ficha devuelve error y se muestra en la fila.
+- **Búsquedas de WinDev:** son GET existentes. No se verificó del lado de WinDev que no tengan efectos.
+- **Documentos anteriores a V2:** se muestran con aviso y pueden carecer de evidencia de columnas y pie.
+- **Correcciones:** no se conservan entre visitas. Persistir ejecuciones experimentales queda para una etapa posterior.

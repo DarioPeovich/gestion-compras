@@ -13,6 +13,9 @@ import UsuariosEmpresaPage from '../components/usuarios/UsuariosEmpresaPage.jsx'
 import DocumentosComprasPage from '../components/documentos/DocumentosComprasPage.jsx'
 import RevisionDocumentoComprasPage from '../components/documentos/RevisionDocumentoComprasPage.jsx'
 import IngresoDocumentoComprasPage from '../components/documentos/IngresoDocumentoComprasPage.jsx'
+import LaboratorioIaPage from '../components/laboratorioIa/LaboratorioIaPage.jsx'
+import LaboratorioIaSelectorPage from '../components/laboratorioIa/LaboratorioIaSelectorPage.jsx'
+import { laboratorioIaHabilitado } from '../components/laboratorioIa/laboratorioIaEstado.js'
 import ProveedoresList from '../components/proveedores/ProveedoresList.jsx'
 import ArticulosList from '../components/articulos/ArticulosList.jsx'
 import NuevoComprobante from '../components/comprobantes/NuevoComprobante.jsx'
@@ -472,6 +475,29 @@ export default function AppRouter() {
             </SESLayout>
           }
         />
+
+        {/* Laboratorio IA: experimental y de sólo lectura; sólo en desarrollo o con su bandera. */}
+        {laboratorioIaHabilitado() && (
+          <Route
+            path="/documentos-compras/laboratorio-ia"
+            element={
+              <SESLayout>
+                <LaboratorioIaSelectorPage />
+              </SESLayout>
+            }
+          />
+        )}
+
+        {laboratorioIaHabilitado() && (
+          <Route
+            path="/documentos-compras/:documentoId/laboratorio-ia"
+            element={
+              <SESLayout>
+                <LaboratorioIaPage />
+              </SESLayout>
+            }
+          />
+        )}
 
         <Route
           path="/captura"

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, Eye, FileText, LoaderCircle, Trash2, Upload } from 'lucide-react'
+import { ArrowLeft, Eye, FileText, FlaskConical, LoaderCircle, Trash2, Upload } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import SESBadge from '../ui/feedback/SESBadge'
 import SESButton from '../ui/actions/SESButton'
@@ -15,6 +15,7 @@ import {
   subirDocumento,
 } from '../../services/documentosComprasService'
 import PdfPreviewDialog from './PdfPreviewDialog'
+import { laboratorioIaHabilitado } from '../laboratorioIa/laboratorioIaEstado'
 import {
   etiquetaOrigen,
   formatearBytes,
@@ -228,6 +229,12 @@ export default function DocumentosComprasPage() {
             disabled={subiendo}
             onChange={(event) => setArchivo(event.target.files?.[0] ?? null)}
           />
+          {laboratorioIaHabilitado() && (
+            <SESButton variant="secondary" onClick={() => navigate('/documentos-compras/laboratorio-ia')}>
+              <FlaskConical className="h-4 w-4" aria-hidden="true" />
+              Laboratorio IA
+            </SESButton>
+          )}
           <SESButton onClick={() => inputArchivoRef.current?.click()} disabled={subiendo}>
             <Upload className="h-4 w-4" />
             Subir documento

@@ -533,6 +533,15 @@ El manejador de errores sólo expone `code` y mensaje en 5xx para estos cinco c�
 
 `columnas` es obligatorio desde `CANTIDAD` y `cantidad` en `ECONOMIA` (decisiones del operador de las etapas anteriores). Todo artículo debe estar asociado; un renglón reclasificado por el operador (artículo → concepto o concepto → artículo) declara su tipo y la huella de su evidencia vigente, que el backend emite en `huellasEvidencia` (`GET revision` y respuesta de `PATCH verificacion-documental`) y revalida. En `ECONOMIA`, `propuesta.ivaConceptos` lista sólo las alícuotas de IVA de conceptos que SES verificó; el operador las aplica y viajan como `ivaConceptos: [{ numeroLinea, alicuota }]` (6 decimales) en `evaluar-economia-revision`, y se persisten con origen `OPERADOR` al confirmar. Hasta ahora validado sólo con respuestas simuladas. La IA no recibe IDs locales. Respuesta: `etapa`, `estado` (`VERIFICADA`, `CON_PENDIENTES`, `NO_APLICABLE`), `propuesta`, `calculos` (Cantidad SES por renglón o propuestas económicas y conciliación calculadas por SES), `explicaciones` y `ambiguedades` de la IA (texto breve, no se persiste), `incoherencias`, `pendientes` y `contradicciones` con lo confirmado. En `ECONOMIA` agrega el campo opcional `observabilidadEconomia` (`REVIEW_V3_OBSERVABILIDAD_1`: modo V2/V3, intentos, motivo de detención, selección, clasificación y duración), que no es una decisión económica ni se confirma: [contrato](08-Investigacion-IA-Contextual-Review-V2.md#16-review-v3--paso-41-observabilidad-de-economia-22102026). No escribe en la base.
 
+## Laboratorio IA (experimental)
+
+Solo lectura y deshabilitado por defecto: sin `SES_LABORATORIO_IA_HABILITADO=true`, responde 404 antes de autenticar. Usa la cadena empresarial de Documentos y lee solo la base de la empresa autenticada.
+
+- `GET /api/laboratorio-ia/documentos`: documentos `PENDIENTE` y `PROCESADO` (hasta 200), con estado, versión OCR, proveedor (SES e impreso) y comprobante.
+- `GET /api/laboratorio-ia/documentos/:id/contexto`: `documento`, `evidencia` (de `construirEvidenciaIntegral`, o `null` sin OCR), `ocrV2` y `matching` (la `resolucionArticulo` de cada renglón). 404 para otra empresa, otro estado o un documento inexistente.
+
+El PDF y los datos maestros usan los endpoints existentes `GET /api/documentos-compras/:id/pdf` y `/api/articulos`. Alcance y límites: [Laboratorio IA](08-Investigacion-IA-Contextual-Review-V2.md#18-laboratorio-ia--etapa-1-contexto-documental-y-matching-24102026).
+
 ## IA contextual integral para Facturas
 
 > Retirada del recorrido activo de Review el 14/10/2026 en favor de la IA por etapas; los endpoints se conservan.

@@ -2,6 +2,13 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Laboratorio IA — Etapa 1 — 24/10/2026
+
+- Nueva pantalla experimental de solo lectura para revisar el contexto que recibiría una interpretación integral con IA: PDF, evidencia OCR (`construirEvidenciaIntegral`) y matching de artículos SES con datos maestros. Acceso «Laboratorio IA» desde Documentos de Compras; selector propio con documentos pendientes y procesados, sin cambiar la bandeja.
+- Endpoints `GET /api/laboratorio-ia/documentos` y `GET /api/laboratorio-ia/documentos/:id/contexto`: solo lecturas, cadena multiempresa existente y 404 sin `SES_LABORATORIO_IA_HABILITADO=true`. No usa `GET /revision`.
+- Corrección del matching solo en el estado de la pantalla, con el buscador existente y sin costos. No modifica documentos, mappings, resoluciones ni artículos.
+- Sin llamadas a OpenAI, prompt, esquema de resultados, verificación económica, aprendizaje, persistencia ni cambios de esquema. Pruebas: `backend/tests/laboratorioIa.test.mjs` y `frontend/tests/laboratorioIa.test.mjs`.
+
 ## Review V3 — Paso 5: totales impresos diferidos al pie — 23/10/2026
 
 - La primera prueba real de V3, con WINEROD A `0014-00097245`, mostró una segunda inferencia innecesaria: `totalesImpresos` fallaba solo porque la percepción global aún no estaba resuelta, que es una decisión del pie posterior a ECONOMIA.

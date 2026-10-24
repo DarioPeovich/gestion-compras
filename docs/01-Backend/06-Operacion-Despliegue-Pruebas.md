@@ -172,3 +172,14 @@ Con el interruptor encendido, `POST /interpretar-etapa` con etapa `ECONOMIA` pue
 - **Concurrencia:** el ciclo completo ocupa una sola entrada de la guarda por proceso.
 - **Log:** además de `ia_contextual` por llamada, una línea `ia_review_economia` por pedido de `ECONOMIA` resuelto (V2 o V3) con modo, inferencias, motivo de detención, intento elegido, clasificación, conciliación, duración, modelo y tokens.
 - **Observabilidad en DEV:** la respuesta de `interpretar-etapa` para `ECONOMIA` incluye `observabilidadEconomia` (DevTools → Red → Respuesta). Contrato: [Investigación de IA contextual en Review V2](08-Investigacion-IA-Contextual-Review-V2.md#16-review-v3--paso-41-observabilidad-de-economia-22102026).
+
+## 7. Laboratorio IA (experimental)
+
+Pantalla de solo lectura para revisar el contexto documental y el matching de una factura ([Laboratorio IA](08-Investigacion-IA-Contextual-Review-V2.md#18-laboratorio-ia--etapa-1-contexto-documental-y-matching-24102026)).
+
+- **Bandera del backend:** `SES_LABORATORIO_IA_HABILITADO`. Apagada por omisión; solo el valor exacto `true` la enciende. Sin ella, `/api/laboratorio-ia` responde 404.
+- **Activar en DEV:** agregar `SES_LABORATORIO_IA_HABILITADO=true` en `backend/.env` y reiniciar el proceso Node (`nodemon` no reinicia por cambios en `.env`).
+- **Frontend:** el acceso aparece en el servidor de desarrollo de Vite. En un build hace falta `VITE_LABORATORIO_IA_HABILITADO=true`.
+- **Producción:** no habilitar.
+- **Uso:** Documentos de Compras → «Laboratorio IA» → elegir una factura pendiente o procesada → «Abrir laboratorio». Las correcciones de matching son locales y se pierden al salir.
+
