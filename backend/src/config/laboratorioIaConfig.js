@@ -1,6 +1,62 @@
+import { homedir } from 'node:os'
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
 // Laboratorio IA (experimental, sólo lectura). Deshabilitado salvo SES_LABORATORIO_IA_HABILITADO=true:
 // sin la bandera, sus endpoints responden 404 como si no existieran.
 
 export const ENV_LABORATORIO_IA_HABILITADO = 'SES_LABORATORIO_IA_HABILITADO'
 
 export const laboratorioIaHabilitado = (env = process.env) => env[ENV_LABORATORIO_IA_HABILITADO] === 'true'
+
+// Etapa 2: la consulta REAL a OpenAI tiene su propia bandera, también apagada por omisión. Con el
+// laboratorio habilitado y esta bandera apagada se puede revisar la entrada, pero no consultar.
+export const ENV_LABORATORIO_IA_CONSULTA_HABILITADA = 'SES_LABORATORIO_IA_CONSULTA_HABILITADA'
+
+export const consultaLaboratorioIaHabilitada = (env = process.env) => env[ENV_LABORATORIO_IA_CONSULTA_HABILITADA] === 'true'
+
+// Costo estimado (opcional): precios en USD por millón de tokens. Sin ambos valores válidos, el costo
+// no se estima (null); nunca se inventa.
+export const ENV_LABORATORIO_IA_PRECIO_ENTRADA = 'SES_LABORATORIO_IA_USD_MILLON_TOKENS_ENTRADA'
+export const ENV_LABORATORIO_IA_PRECIO_SALIDA = 'SES_LABORATORIO_IA_USD_MILLON_TOKENS_SALIDA'
+
+const precio = (valor) => {
+  const numero = Number(valor)
+  return typeof valor === 'string' && valor.trim() !== '' && Number.isFinite(numero) && numero >= 0 ? numero : null
+}
+
+export const preciosLaboratorioIa = (env = process.env) => {
+  const entrada = precio(env[ENV_LABORATORIO_IA_PRECIO_ENTRADA])
+  const salida = precio(env[ENV_LABORATORIO_IA_PRECIO_SALIDA])
+  return entrada == null || salida == null ? null : { entrada, salida }
+}
+
+// Resultados experimentales: un archivo JSON por ejecución, fuera de PostgreSQL. Directorio absoluto
+// en SES_LAB_RESULTADOS_DIR o, sin ella, ~/.ses-compras/laboratorio-ia. Nunca dentro del repositorio ni
+// del almacenamiento operativo de documentos (SES_DOCUMENT_STORAGE_ROOT).
+export const ENV_LABORATORIO_IA_RESULTADOS_DIR = 'SES_LAB_RESULTADOS_DIR'
+const REPOSITORIO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
+
+const contiene = (base, ruta) => {
+  const relativa = relative(resolve(base), resolve(ruta))
+  return relativa === '' || (!relativa.startsWith('..') && !isAbsolute(relativa))
+}
+
+export class ConfiguracionLaboratorioIaError extends Error {
+  constructor(mensaje) {
+    super(mensaje)
+    this.name = 'ConfiguracionLaboratorioIaError'
+    this.status = 500
+  }
+}
+
+export const directorioResultadosLaboratorioIa = (env = process.env) => {
+  const configurado = env[ENV_LABORATORIO_IA_RESULTADOS_DIR]?.trim()
+  const directorio = configurado ? configurado : join(homedir(), '.ses-compras', 'laboratorio-ia')
+  if (!isAbsolute(directorio)) throw new ConfiguracionLaboratorioIaError(`${ENV_LABORATORIO_IA_RESULTADOS_DIR} debe ser una ruta absoluta`)
+  const almacenamiento = env.SES_DOCUMENT_STORAGE_ROOT?.trim()
+  if (contiene(REPOSITORIO, directorio) || (almacenamiento && (contiene(almacenamiento, directorio) || contiene(directorio, almacenamiento)))) {
+    throw new ConfiguracionLaboratorioIaError('Los resultados del laboratorio deben estar fuera del repositorio y del almacenamiento de documentos')
+  }
+  return resolve(directorio)
+}

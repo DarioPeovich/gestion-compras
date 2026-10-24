@@ -1,12 +1,22 @@
 import { Router } from 'express'
 
 import { laboratorioIaHabilitado } from '../config/laboratorioIaConfig.js'
-import { listarDocumentos, obtenerContexto } from '../controllers/laboratorioIa.controller.js'
+import {
+  guardarDecisiones,
+  interpretarIntegral,
+  listarEjecuciones,
+  listarDocumentos,
+  obtenerContexto,
+  obtenerEjecucion,
+  prepararEntradaIntegral,
+  reverificarEjecucion,
+} from '../controllers/laboratorioIa.controller.js'
 import autenticarRequest from '../middleware/autenticarRequest.js'
 import resolverContextoEmpresa from '../middleware/resolverContextoEmpresa.js'
 import resolverPrismaEmpresa from '../middleware/resolverPrismaEmpresa.js'
 
 // Laboratorio IA (experimental, sólo lectura). Sin la bandera, 404 antes de autenticar o leer nada.
+// La interpretación integral exige además su propia bandera (laboratorioIaConfig.js).
 // El PDF se abre con GET /api/documentos-compras/:id/pdf y los datos maestros de artículos con
 // /api/articulos (ambos de lectura, existentes).
 export const exigirLaboratorioIaHabilitado = ({ habilitado = laboratorioIaHabilitado } = {}) => (req, res, next) => (
@@ -18,5 +28,14 @@ const router = Router()
 router.use(exigirLaboratorioIaHabilitado(), autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa)
 router.get('/documentos', listarDocumentos)
 router.get('/documentos/:id/contexto', obtenerContexto)
+// Etapa 2: POST porque reciben el matching elegido en la pantalla; no escriben datos productivos.
+router.post('/documentos/:id/entrada-integral', prepararEntradaIntegral)
+router.post('/documentos/:id/interpretacion-integral', interpretarIntegral)
+// Ejecuciones experimentales guardadas en archivos JSON (fuera de PostgreSQL).
+router.get('/documentos/:id/ejecuciones', listarEjecuciones)
+router.get('/documentos/:id/ejecuciones/:ejecucionId', obtenerEjecucion)
+router.put('/documentos/:id/ejecuciones/:ejecucionId/decisiones', guardarDecisiones)
+// Reverificación con el verificador SES actual: no consulta a la IA y no escribe (ni el archivo).
+router.post('/documentos/:id/ejecuciones/:ejecucionId/reverificacion', reverificarEjecucion)
 
 export default router

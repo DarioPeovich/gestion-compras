@@ -428,7 +428,7 @@ Pendientes evolutivos:
 - diseñar la fuente global de perfiles portables manteniendo resolución local de IDs;
 - distribuir la guarda de concurrencia y cancelar inferencias al desconectarse el cliente.
 
-Laboratorio IA: la **Etapa 1** (pantalla de solo lectura con el contexto documental y el matching de una factura) está implementada y validada en DEV (24/10/2026). Las etapas siguientes experimentarán con una interpretación integral en una sola consulta, después del matching de artículos SES. Detalle: [Laboratorio IA](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md#18-laboratorio-ia--etapa-1-contexto-documental-y-matching-24102026).
+Laboratorio IA: la **Etapa 1** (pantalla de solo lectura con el contexto documental y el matching de una factura) está implementada y validada en DEV (24/10/2026). La **Etapa 2** (interpretación integral en una sola consulta con PDF, OCR V2 y matching, verificación SES v2 y reverificación sin OpenAI) está implementada y validada con dos facturas reales (24/10/2026); el siguiente paso es probar una factura de estructura distinta. Detalle: [Etapa 1](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md#18-laboratorio-ia--etapa-1-contexto-documental-y-matching-24102026) y [Etapa 2](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md#19-laboratorio-ia--etapa-2-interpretación-integral-y-verificación-documental-v2-24102026).
 
 ---
 

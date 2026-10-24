@@ -180,6 +180,7 @@ Pantalla de solo lectura para revisar el contexto documental y el matching de un
 - **Bandera del backend:** `SES_LABORATORIO_IA_HABILITADO`. Apagada por omisión; solo el valor exacto `true` la enciende. Sin ella, `/api/laboratorio-ia` responde 404.
 - **Activar en DEV:** agregar `SES_LABORATORIO_IA_HABILITADO=true` en `backend/.env` y reiniciar el proceso Node (`nodemon` no reinicia por cambios en `.env`).
 - **Frontend:** el acceso aparece en el servidor de desarrollo de Vite. En un build hace falta `VITE_LABORATORIO_IA_HABILITADO=true`.
+- **Consulta real (Etapa 2):** `SES_LABORATORIO_IA_CONSULTA_HABILITADA=true` en `backend/.env` (apagada por omisión) y reinicio. Usa la configuración de la IA integral; cada consulta tiene costo y la inicia el operador. Los resultados se guardan en `SES_LAB_RESULTADOS_DIR` (o `~/.ses-compras/laboratorio-ia`), fuera del repositorio y del almacenamiento de documentos; no se versionan.
 - **Producción:** no habilitar.
 - **Uso:** Documentos de Compras → «Laboratorio IA» → elegir una factura pendiente o procesada → «Abrir laboratorio». Las correcciones de matching son locales y se pierden al salir.
 

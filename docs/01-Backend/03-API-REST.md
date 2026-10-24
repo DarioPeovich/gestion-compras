@@ -540,6 +540,12 @@ Solo lectura y deshabilitado por defecto: sin `SES_LABORATORIO_IA_HABILITADO=tru
 - `GET /api/laboratorio-ia/documentos`: documentos `PENDIENTE` y `PROCESADO` (hasta 200), con estado, versión OCR, proveedor (SES e impreso) y comprobante.
 - `GET /api/laboratorio-ia/documentos/:id/contexto`: `documento`, `evidencia` (de `construirEvidenciaIntegral`, o `null` sin OCR), `ocrV2` y `matching` (la `resolucionArticulo` de cada renglón). 404 para otra empresa, otro estado o un documento inexistente.
 
+Etapa 2 (la consulta real exige además `SES_LABORATORIO_IA_CONSULTA_HABILITADA=true`):
+
+- `POST /api/laboratorio-ia/documentos/:id/entrada-integral` y `POST …/interpretacion-integral`: reciben `{ matching: [{ numeroLinea, articuloId }] }`; devuelven la entrada o consultan a la IA una sola vez y guardan la ejecución.
+- `GET …/ejecuciones`, `GET …/ejecuciones/:ejecucionId` y `PUT …/ejecuciones/:ejecucionId/decisiones`: ejecuciones guardadas (archivos JSON) y decisiones del operador.
+- `POST …/ejecuciones/:ejecucionId/reverificacion`: recalcula la verificación SES con la entrada y la respuesta guardadas; no consulta a la IA ni escribe. Devuelve `verificacion`, `verificacionHistorica`, `comparacion` y `persistida: false`.
+
 El PDF y los datos maestros usan los endpoints existentes `GET /api/documentos-compras/:id/pdf` y `/api/articulos`. Alcance y límites: [Laboratorio IA](08-Investigacion-IA-Contextual-Review-V2.md#18-laboratorio-ia--etapa-1-contexto-documental-y-matching-24102026).
 
 ## IA contextual integral para Facturas

@@ -144,7 +144,7 @@ test('bandera: deshabilitado por defecto; sin ella los endpoints responden 404 s
   assert.equal(siguio, true)
 })
 
-test('rutas: cadena empresarial completa, sólo GET y sin servicios de escritura', async () => {
+test('rutas: cadena empresarial completa, lecturas y sin servicios de escritura', async () => {
   const [rutas, indice, servicioFuente, controlador] = await Promise.all([
     readFile(new URL('../src/routes/laboratorioIa.routes.js', import.meta.url), 'utf8'),
     readFile(new URL('../index.js', import.meta.url), 'utf8'),
@@ -152,7 +152,10 @@ test('rutas: cadena empresarial completa, sólo GET y sin servicios de escritura
     readFile(new URL('../src/controllers/laboratorioIa.controller.js', import.meta.url), 'utf8'),
   ])
   assert.match(rutas, /router\.use\(exigirLaboratorioIaHabilitado\(\), autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa\)/)
-  assert.deepEqual([...rutas.matchAll(/router\.(\w+)\(/g)].map(([, metodo]) => metodo), ['use', 'get', 'get'])
+  // Etapa 2: los POST reciben el matching elegido en pantalla y el PUT las decisiones; sólo escriben los
+  // archivos JSON experimentales del laboratorio, nunca datos productivos. El último POST reverifica una
+  // ejecución guardada sin escribir nada.
+  assert.deepEqual([...rutas.matchAll(/router\.(\w+)\(/g)].map(([, metodo]) => metodo), ['use', 'get', 'get', 'post', 'post', 'get', 'get', 'put', 'post'])
   assert.match(indice, /app\.use\('\/api\/laboratorio-ia', laboratorioIaRouter\)/)
   for (const fuente of [servicioFuente, controlador]) {
     assert.doesNotMatch(fuente, /\.(create|update|upsert|delete|createMany|updateMany|deleteMany)\(|\$transaction|\$executeRaw|\$queryRaw/)
@@ -160,8 +163,11 @@ test('rutas: cadena empresarial completa, sólo GET y sin servicios de escritura
   // Sólo depende de lectores: ni Review, ni confirmación, aprendizaje, sincronización, OCR o IA.
   const importados = (fuente) => [...fuente.matchAll(/^import .* from '(.+)'$/gm)].map(([, modulo]) => modulo)
   assert.deepEqual(importados(servicioFuente), [
-    '../schemas/comprasDocumentoV2.schema.js', './documentosComprasService.js', './interpretacionIntegralFacturaService.js',
+    'node:crypto', '../schemas/comprasDocumentoV2.schema.js', './documentStorage.js', './documentosComprasService.js', './interpretacionIntegralFacturaService.js',
   ])
-  assert.deepEqual(importados(controlador), ['../services/laboratorioIaService.js'])
+  // Del almacenamiento documental (Etapa 2, PDF original) sólo la lectura.
+  assert.deepEqual([...servicioFuente.matchAll(/crearStorage\(\)\.(\w+)/g)].map(([, operacion]) => operacion), ['openReadStream'])
+  assert.doesNotMatch(servicioFuente, /\.(put|moveToTrash|restoreFromTrash|deleteTrash)\(/)
+  assert.deepEqual(importados(controlador), ['../services/laboratorioIaInterpretacionService.js', '../services/laboratorioIaService.js'])
   assert.doesNotMatch(servicioFuente, /consultarIA|crearServicio|extraerDocumento|crearDocumento|eliminar/)
 })

@@ -2,6 +2,13 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Laboratorio IA — Etapa 2 — 24/10/2026
+
+- Interpretación integral experimental: una consulta a OpenAI con el PDF original, el JSON OCR V2 y el matching SES (`PDF_JSON`), solo por acción explícita del operador y detrás de `SES_LABORATORIO_IA_CONSULTA_HABILITADA` (apagada por omisión). Contratos `LABORATORIO_IA_ENTRADA_1` e `LABORATORIO_IA_INTEGRAL_1`; el PDF se lee del almacenamiento de la empresa autenticada y no se copia.
+- Verificador SES determinístico: la v2 corrige los falsos positivos de la v1 (multiplicador del precio según su magnitud, tolerancias derivadas de la precisión impresa) y contrasta cantidades, precios, impuestos y subtotales con las celdas OCR.
+- Ejecuciones y decisiones del operador en archivos JSON experimentales (fuera de PostgreSQL); abrirlas no consulta a la IA. Nueva reverificación «Reverificar con SES» (`POST …/ejecuciones/:ejecucionId/reverificacion`), de solo lectura y sin OpenAI.
+- Validada con WINEROD (21 discrepancias en v1, 0 en v2) y BAI-EXPORT (5 en v1, 0 en v2; estado `PARCIAL`). Sin cambios en Review V2/V3, matching, NuevoComprobante ni esquema. Pruebas: `backend/tests/laboratorioIa*.test.mjs` y `frontend/tests/laboratorioIaInterpretacion.test.mjs`. Detalle y límites: [Laboratorio IA — Etapa 2](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md#19-laboratorio-ia--etapa-2-interpretación-integral-y-verificación-documental-v2-24102026).
+
 ## Laboratorio IA — Etapa 1 — 24/10/2026
 
 - Nueva pantalla experimental de solo lectura para revisar el contexto que recibiría una interpretación integral con IA: PDF, evidencia OCR (`construirEvidenciaIntegral`) y matching de artículos SES con datos maestros. Acceso «Laboratorio IA» desde Documentos de Compras; selector propio con documentos pendientes y procesados, sin cambiar la bandeja.

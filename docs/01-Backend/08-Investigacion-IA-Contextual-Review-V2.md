@@ -736,3 +736,97 @@ Preparar el terreno para experimentar con una interpretación integral de factur
 - **Búsquedas de WinDev:** son GET existentes. No se verificó del lado de WinDev que no tengan efectos.
 - **Documentos anteriores a V2:** se muestran con aviso y pueden carecer de evidencia de columnas y pie.
 - **Correcciones:** no se conservan entre visitas. Persistir ejecuciones experimentales queda para una etapa posterior.
+
+## 19. Laboratorio IA — Etapa 2: interpretación integral y verificación documental v2 (24/10/2026)
+
+**Estado:** implementada y validada por el operador en DEV con dos facturas reales (WINEROD y BAI-EXPORT). Es experimental y está aislada del circuito operativo OCR → Review → NuevoComprobante. No modifica Review V2/V3, el Wizard, el matching, los documentos ni la base de datos.
+
+### 19.1 Objetivo y alcance del experimento
+
+Probar la arquitectura **la IA interpreta → SES verifica de forma independiente → el operador decide**, con una única consulta por factura. La IA recibe en una misma solicitud el PDF original, el JSON OCR V2 completo y el matching de artículos SES con sus datos maestros. No se sustituye el JSON por el PDF.
+
+Dentro del alcance: columnas, cantidades, precios, descuentos, impuestos y pie fiscal; verificación económica de SES; persistencia experimental de ejecuciones y decisiones; recuperación y reverificación sin nuevas consultas. Fuera del alcance: aplicar resultados a documentos, confirmar, aprender de proveedores o reemplazar Review.
+
+### 19.2 Arquitectura implementada
+
+- **Entrada (`LABORATORIO_IA_ENTRADA_1`):** separa `observadoEnDocumento` (OCR V2: columnas, celdas impresas y pie) de `conocidoPorSes` (artículo asociado a cada renglón y datos maestros). Excluye costos históricos, perfiles, fórmulas aprendidas, IDs internos y credenciales.
+- **Consulta multimodal (`PDF_JSON`):** una sola llamada a la Responses API, sin reintentos y con `store: false`. El PDF viaja como `input_file` en base64 (`detail: high`), junto al JSON. Modelo y razonamiento: los de la IA integral (`gpt-6-astra`, `xhigh`). Instrucciones `LABORATORIO_IA_PROMPT_2`.
+- **Seguridad del PDF:** se lee del almacenamiento documental de la empresa autenticada (solo lectura), nunca de rutas del navegador. Se exige el hash registrado y la cabecera `%PDF-`. Si el PDF no está disponible o no coincide, la consulta no se ejecuta (`PDF_NO_DISPONIBLE`). El PDF no se copia ni se registra en logs.
+- **Banderas:** `SES_LABORATORIO_IA_HABILITADO` (acceso) y `SES_LABORATORIO_IA_CONSULTA_HABILITADA` (consulta real). Ambas apagadas por omisión; solo el valor exacto `true` las enciende. La consulta la inicia y confirma el operador desde la interfaz.
+- **Interfaz (sección D de la pantalla):** columnas interpretadas, tabla de renglones con las cantidades y los importes propuestos, verificación SES por renglón y global, pie fiscal interpretado, conciliación y decisiones del operador (aceptar o corregir cada valor).
+
+### 19.3 Contratos y componentes principales
+
+- **Respuesta (`LABORATORIO_IA_INTEGRAL_1`):** esquema estricto (Structured Outputs). Cada componente económico es `DETERMINADO`, `NO_APLICA` o `NO_DETERMINABLE`; un desconocido nunca se convierte en cero. Incluye la clasificación semántica de cada columna (semántica, magnitud y componentes que incluye), la semántica de cantidad y la magnitud de precio de cada renglón, descuentos, impuestos, pie y conciliación.
+- **Backend:** `backend/src/domain/laboratorioIa/` (contrato, entrada y verificador, puros), `laboratorioIaInterpretacionService.js`, `laboratorioIaEjecucionesStore.js`, `laboratorioIaService.js`, controlador y rutas.
+- **Endpoints nuevos** (bajo `/api/laboratorio-ia/documentos/:id`): `POST /entrada-integral`, `POST /interpretacion-integral`, `GET /ejecuciones`, `GET /ejecuciones/:ejecucionId`, `PUT /ejecuciones/:ejecucionId/decisiones` y `POST /ejecuciones/:ejecucionId/reverificacion`.
+- **Frontend:** `InterpretacionIntegralIa.jsx`, `laboratorioIaInterpretacion.js` y el cliente `laboratorioIaService.js`.
+
+### 19.4 Persistencia y recuperación de ejecuciones
+
+- Un archivo JSON por ejecución: `<directorio>/<empresaId>/<documentoId>/<ejecucionId>.json`. Directorio: `SES_LAB_RESULTADOS_DIR` o `~/.ses-compras/laboratorio-ia`; la configuración rechaza ubicaciones dentro del repositorio o del almacenamiento de documentos. Las tres partes de la ruta son UUID validados en el servidor.
+- La ejecución se crea `INICIADA` antes de consultar, pasa a `COMPLETADA` con la respuesta original (texto y JSON), validación, verificación y métricas, o a `FALLIDA` con un error sin detalles del proveedor. Una consulta pagada queda guardada aunque se cierre el navegador. Cuando el operador decide algún valor, pasa a `REVISADA`.
+- Guarda la modalidad `PDF_JSON` y el nombre, hash y páginas del PDF (no el PDF), la entrada exacta enviada, las versiones y el hash de instrucciones y esquema, el modelo, tokens y costo estimado (si hay precios configurados). Nunca guarda la API key.
+- Escritura atómica; la creación nunca sobrescribe otra ejecución. Abrir una ejecución guardada no consulta a OpenAI. El contenido de cada archivo debe corresponder a la empresa y al documento de su ruta; si no, responde 404.
+
+### 19.5 Verificador v1 y causa de los falsos positivos
+
+La v1 (`LABORATORIO_IA_VERIFICACION_1`) recalculaba con la evidencia del documento y los valores de la IA, y clasificaba cada comprobación como `OK`, `REDONDEO`, `DISCREPANCIA`, `NO_VERIFICABLE` o `ADVERTENCIA`. Las dos primeras facturas reales mostraron falsos positivos:
+
+- **Multiplicador del precio documental:** multiplicaba el precio por `cantidadDocumental` (en WINEROD, 1 bulto) aunque el precio fuera unitario. HEINEKEN calculaba `1 × 2.171,25` y no `24 × 2.171,25`, y generaba una discrepancia falsa de $49.938,75. Las 11 discrepancias de precio documental de WINEROD tenían esa causa.
+- **Tolerancia fija de $0,01:** el IVA unitario impreso a dos decimales, multiplicado por la cantidad, se aparta del `neto × alícuota` más que un centavo (HEINEKEN: $0,06). Las sumas y los totales tenían el mismo problema.
+- **Cantidad no contrastada:** solo se comprobaba `cantidadSes × costo = neto`, que valida la coherencia interna de la propuesta, no la cantidad contra las celdas OCR.
+
+### 19.6 Verificador v2 y sus controles independientes
+
+`LABORATORIO_IA_VERIFICACION_2`. Las columnas se ubican por la clasificación documental de columnas de la respuesta (semántica y magnitud), nunca por el texto del encabezado ni por proveedor.
+
+- **Multiplicador por magnitud:** `UNITARIO` → unidades; `POR_BULTO` → bultos; `POR_PRESENTACION` → presentaciones; `TOTAL_LINEA` → 1. Si la magnitud es `OTRA` o `NO_DETERMINABLE`, o la semántica es insuficiente o contradictoria, el resultado es `NO_VERIFICABLE`: nunca se asume una conversión.
+- **Cantidades contra las celdas OCR:** `CANTIDAD_DOCUMENTAL`, `UNIDADES_POR_BULTO` y `CANTIDAD_SES`. Las unidades salen de las celdas (por ejemplo, `BULT × UxB + UND`) según las columnas clasificadas, no del neto propuesto por la IA.
+- **Precio impreso:** `PRECIO_IMPRESO` exige que el precio de la IA coincida con la celda impresa y que los componentes que el renglón dice que el precio incluye coincidan con los que la columna declara. Un descuento ya incluido en el precio no se vuelve a aplicar.
+- **Impuestos documentales:** `IVA_DOCUMENTAL`, `IMPUESTO_INTERNO_DOCUMENTAL`, `ICL_DOCUMENTAL` e `IDC_DOCUMENTAL` (multiplicador según la magnitud de la columna × celda). El `IVA` fiscal (`neto × alícuota`) es una comprobación separada.
+- **Subtotal impreso:** `SUBTOTAL_IMPRESO` = neto más los componentes que la columna declara incluir.
+- **Pie:** el importe de cada concepto debe ser el impreso. Una percepción es global: declararla distribuida es una discrepancia (`PERCEPCION_GLOBAL`) y nunca se reparte entre artículos ni integra el costo SES. Un impuesto del pie no distribuido que los renglones también informan genera una advertencia por duplicación.
+- **Importes impresos:** nunca se reemplazan por los calculados.
+
+**Tolerancias (determinísticas, visibles en `tolerancia` y `criterio` de cada resultado).** Todo valor impreso tiene una incertidumbre de media unidad de su último decimal, con un máximo de $0,005. Un importe reconstruido como multiplicador × valor impreso tolera el multiplicador × esa incertidumbre; una suma tolera la suma de las incertidumbres de sus términos más la del importe impreso; el IVA fiscal suma, además, alícuota × la incertidumbre del neto. Ninguna tolerancia es un porcentaje del importe: los totales derivan de las precisiones de los renglones y las diferencias reales siguen visibles. Una diferencia dentro de la tolerancia se clasifica como `REDONDEO`, no como error.
+
+### 19.7 Reverificación sin consumir tokens de OpenAI
+
+- Botón «Reverificar con SES» en una ejecución abierta de la sección D. El backend (`POST …/ejecuciones/:ejecucionId/reverificacion`) toma la entrada y la respuesta originales del archivo, vuelve a validar el contrato y la versión de la entrada, y ejecuta el verificador actual.
+- **Solo lectura:** no llama a OpenAI, no ejecuta OCR, no lee el PDF ni WinDev, no modifica el matching, la respuesta original, las decisiones ni el archivo histórico, y no persiste el resultado nuevo (`persistida: false`). Devuelve la verificación nueva junto a la histórica y un resumen comparable.
+- Solo admite ejecuciones completadas o revisadas con respuesta válida (409 en otro estado; 422 con entrada de otra versión o respuesta fuera de contrato). Respeta la cadena empresarial: la ejecución se busca por la empresa autenticada y otra empresa recibe 404.
+- La interfaz muestra una tabla histórica contra nueva (estado y conteos) y permite alternar el detalle por renglón entre ambas verificaciones.
+
+### 19.8 Resultados de WINEROD y BAI-EXPORT
+
+Las reverificaciones se ejecutaron sobre las ejecuciones guardadas, sin consultar a OpenAI, y fueron comprobadas visualmente por el operador en el navegador.
+
+| Factura | Verificador v1 | Verificador v2 | Estado v2 |
+|---|---|---|---|
+| WINEROD A 0014-00097245 (11 artículos; bultos × unidades por bulto; descuentos ya incluidos en el precio; IVA unitario; impuesto interno de un renglón; percepción de IVA global) | 21 discrepancias | 105 correctas, 25 redondeos, 0 discrepancias | `SIN_DISCREPANCIAS` |
+| BAI-EXPORT A 0013-00044198 (5 artículos y 1 concepto de servicios logísticos; precio con impuesto interno incluido; costo SES = precio − impuesto interno) | 5 discrepancias | 58 correctas, 14 redondeos, 0 discrepancias, 1 no verificable | `PARCIAL` |
+
+- **WINEROD:** total documental $253.382,47; la reconstrucción con los unitarios impresos difiere en −$0,26 (neto +$0,15, IVA −$0,41), dentro de la tolerancia derivada de las precisiones de los renglones. La percepción de IVA ($5.687,01) queda en el pie.
+- **BAI-EXPORT:** total documental $280.667,88; diferencia de reconstrucción −$0,10. El estado `PARCIAL` se debe a la comprobación `NETO_DESDE_COSTO` del concepto de servicios logísticos, que no tiene cantidad SES.
+
+Estos resultados describen dos facturas de estructura similar (columnas BULT, UxB, UND, PRECIO, IVA, DTO, IMP INT y total). No garantizan exactitud universal ni validan a todos los proveedores.
+
+### 19.9 Limitaciones y decisiones funcionales pendientes
+
+- **Clasificación de columnas:** las clasificaciones semánticas provienen de la IA. SES verifica su coherencia documental (celdas, magnitudes y componentes incluidos), pero no puede demostrar por sí solo el significado de un encabezado.
+- **Bultos y unidades simultáneos:** cuando un renglón tiene bultos y unidades distintos de cero sin semántica suficiente para saber si las unidades son sueltas o el total, el resultado es `NO_VERIFICABLE`.
+- **Cantidad SES distinta de la documental:** sin una conversión verificable en el documento (por ejemplo, un pack de SES), sigue siendo `DISCREPANCIA`. Queda pendiente decidir si ese caso debe ser una `ADVERTENCIA`.
+- **Redondeos:** se aceptan solo dentro de las tolerancias determinísticas de 19.6.
+- **Sin sustituto del operador:** la verificación económica no reemplaza la confirmación del operador.
+- **Aislamiento:** el laboratorio no se integra con OCR → Review → NuevoComprobante y no aplica resultados.
+- **Sin aprendizaje:** no se utiliza aprendizaje histórico de proveedores en estas pruebas.
+- **Persistencia:** archivos JSON locales, fuera de PostgreSQL y de los respaldos habituales; la reverificación no guarda su resultado.
+- **Tamaño del PDF:** el límite documentado de OpenAI es de 50 MB por archivo y por solicitud.
+
+### 19.10 Criterios para continuar con nuevas facturas
+
+- Probar una tercera factura real con una estructura distinta (otro orden de columnas, precio por bulto, descuentos en un renglón separado, ICL/IDC o varias alícuotas) sin cambiar prompts ni verificador antes de ver el resultado.
+- Evaluar por separado a la IA y al verificador: antes de ajustar el verificador, comprobar contra el PDF si la discrepancia es real. Los falsos positivos se corrigen con semántica y tolerancias genéricas, nunca con reglas por proveedor.
+- Reverificar las ejecuciones guardadas con cada cambio del verificador, sin consumir tokens, y comparar con la verificación histórica.
+- No avanzar a aplicar resultados ni a integrar Review hasta decidir los pendientes de 19.9 y contar con facturas de estructuras variadas.

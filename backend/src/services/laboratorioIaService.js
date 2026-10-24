@@ -1,4 +1,7 @@
+import { hash } from 'node:crypto'
+
 import { COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION } from '../schemas/comprasDocumentoV2.schema.js'
+import { crearDocumentStorage } from './documentStorage.js'
 import { DocumentosComprasError, validarDocumentoId } from './documentosComprasService.js'
 import { construirEvidenciaIntegral } from './interpretacionIntegralFacturaService.js'
 
@@ -7,6 +10,7 @@ import { construirEvidenciaIntegral } from './interpretacionIntegralFacturaServi
 // findMany/findUnique sobre compras_documentos (con su proveedor local), en la base de la empresa
 // autenticada. No sincroniza, no confirma, no aprende, no llama a la IA ni ejecuta OCR, y no exige
 // estado PENDIENTE (a diferencia de GET /revision). No expone precios de costo históricos.
+// La Etapa 2 lee además el PDF original del almacenamiento documental de la empresa (sólo lectura).
 
 export const ESTADOS_LABORATORIO_IA = Object.freeze(['PENDIENTE', 'PROCESADO'])
 const MAXIMO_LISTADO = 200
@@ -16,6 +20,7 @@ const SELECT_DOCUMENTO = {
   estado: true,
   pdf_nombre_original: true,
   pdf_page_count: true,
+  pdf_sha256: true,
   json_schema_version: true,
   datos_json: true,
   ocr_fecha: true,
@@ -24,6 +29,27 @@ const SELECT_DOCUMENTO = {
   created_at: true,
   procesado_at: true,
   proveedor: { select: { id: true, razon_social: true, cuit: true } },
+}
+
+// Límite de OpenAI para un archivo enviado en una solicitud de la Responses API (50 MB).
+export const MAXIMO_BYTES_PDF_LABORATORIO = 50 * 1024 * 1024
+const CABECERA_PDF = Buffer.from('%PDF-')
+const MENSAJE_PDF_NO_DISPONIBLE = 'El PDF original del documento no está disponible; la consulta PDF + JSON no se ejecutó'
+const pdfNoDisponible = (detalle) => new DocumentosComprasError(`${MENSAJE_PDF_NO_DISPONIBLE} (${detalle})`, 422, 'PDF_NO_DISPONIBLE')
+
+const leerHasta = async (stream, maximo) => {
+  const partes = []
+  let total = 0
+  try {
+    for await (const parte of stream) {
+      total += parte.length
+      if (total > maximo) throw pdfNoDisponible('supera los 50 MB que admite la IA')
+      partes.push(parte)
+    }
+  } finally {
+    stream.destroy?.()
+  }
+  return Buffer.concat(partes, total)
 }
 
 const objeto = (valor) => (valor != null && typeof valor === 'object' && !Array.isArray(valor) ? valor : null)
@@ -83,7 +109,7 @@ const matchingDe = (datos) => arreglo(datos?.lineas).map((linea) => {
   }
 })
 
-export const crearLaboratorioIaService = () => ({
+export const crearLaboratorioIaService = ({ crearStorage = () => crearDocumentStorage() } = {}) => ({
   listarDocumentos: async ({ db }) => {
     const documentos = await db.compras_documentos.findMany({
       where: { estado: { in: [...ESTADOS_LABORATORIO_IA] } },
@@ -105,12 +131,53 @@ export const crearLaboratorioIaService = () => ({
       documento: {
         ...resumen(documento),
         pdfPaginas: documento.pdf_page_count ?? null,
+        pdfSha256: documento.pdf_sha256 ?? null,
         ocr: { fecha: documento.ocr_fecha ?? null, proveedor: documento.ocr_proveedor ?? null, modelo: documento.ocr_modelo ?? null },
       },
       // Sin OCR no hay evidencia ni matching: el laboratorio lo informa, nunca lo reconstruye.
       evidencia: datos == null ? null : construirEvidenciaIntegral(datos).evidenciaDocumental,
       ocrV2: documento.json_schema_version === COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION,
       matching: datos == null ? [] : matchingDe(datos),
+    }
+  },
+
+  // PDF original del documento, tal como está en el almacenamiento documental de la empresa
+  // autenticada (la clave sale de la base de esa empresa; el navegador no aporta rutas ni nombres).
+  // Sólo lectura: no se mueve, modifica ni borra. Debe ser un PDF y su sha256 debe coincidir con el
+  // registrado al subirlo; si no, la consulta multimodal no se ejecuta.
+  leerPdfOriginal: async ({ db, empresaId, id }) => {
+    const documentoId = validarDocumentoId(id)
+    const documento = await db.compras_documentos.findUnique({
+      where: { id: documentoId },
+      select: { id: true, estado: true, pdf_storage_key: true, pdf_nombre_original: true, pdf_page_count: true, pdf_sha256: true },
+    })
+    if (!documento || !ESTADOS_LABORATORIO_IA.includes(documento.estado)) {
+      throw new DocumentosComprasError('Documento no encontrado', 404)
+    }
+    if (typeof documento.pdf_sha256 !== 'string' || !/^[0-9a-f]{64}$/i.test(documento.pdf_sha256)) {
+      throw pdfNoDisponible('el documento no tiene registrado el hash del PDF')
+    }
+    let bytes
+    try {
+      bytes = await leerHasta(await crearStorage().openReadStream({ empresaId, storageKey: documento.pdf_storage_key }), MAXIMO_BYTES_PDF_LABORATORIO)
+    } catch (error) {
+      if (error instanceof DocumentosComprasError) throw error
+      throw pdfNoDisponible(error?.code === 'FILE_NOT_FOUND' ? 'el archivo no existe en el almacenamiento' : 'no se pudo leer del almacenamiento')
+    }
+    if (bytes.length === 0 || !bytes.subarray(0, CABECERA_PDF.length).equals(CABECERA_PDF)) {
+      throw pdfNoDisponible('el archivo almacenado no es un PDF')
+    }
+    const sha256 = hash('sha256', bytes)
+    if (sha256 !== documento.pdf_sha256.toLowerCase()) {
+      throw pdfNoDisponible('el archivo almacenado no coincide con el hash registrado')
+    }
+    return {
+      documentoId: documento.id,
+      bytes,
+      nombre: documento.pdf_nombre_original ?? null,
+      sha256,
+      paginas: documento.pdf_page_count ?? null,
+      tamanoBytes: bytes.length,
     }
   },
 })

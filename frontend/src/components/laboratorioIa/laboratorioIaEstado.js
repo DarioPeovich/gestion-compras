@@ -53,7 +53,7 @@ export const datosMaestrosDesdeFicha = (respuesta) => {
     alicuotaIva: primero(ficha.alicuota_iva),
     esCombustible: booleano(ficha.es_combustible),
     rubro: primero(ficha.rubro, ficha.rubro_descripcion, ficha.rubros_descripcion),
-    subrubro: primero(ficha.subrubro, ficha.subrubro_descripcion, ficha.subrubros_descripcion),
+    subrubro: primero(ficha.sub_rubro, ficha.subrubro, ficha.subrubro_descripcion, ficha.subrubros_descripcion),
     packVenta: primero(ficha.pack_cantidad),
     packCompra: primero(ficha.pack_compra),
     relacionProveedor: booleano(ficha.relacion_existe),

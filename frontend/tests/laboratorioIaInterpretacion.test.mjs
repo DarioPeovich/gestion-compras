@@ -1,0 +1,165 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import test from 'node:test'
+
+import { respuestaCorrecta } from '../../backend/tests/helpers/laboratorioIaFactura.mjs'
+import { datosMaestrosDesdeFicha } from '../src/components/laboratorioIa/laboratorioIaEstado.js'
+import {
+  aceptarRenglon,
+  aceptarValor,
+  corregirValor,
+  decisionDe,
+  descartarDecision,
+  firmaMatching,
+  matchingParaConsulta,
+  normalizarDecimalOperador,
+  peorResultado,
+  resumenDecisiones,
+} from '../src/components/laboratorioIa/laboratorioIaInterpretacion.js'
+import { interpretarIntegral, obtenerEntradaIntegral } from '../src/services/laboratorioIaService.js'
+
+// Laboratorio IA — Etapa 2 (frontend): matching enviado, decisiones locales del operador y cliente.
+// Respuestas simuladas; ninguna llamada real.
+
+const DOC = '494518be-e219-4cf8-b7bd-a7c4c2ae442c'
+const matching = [
+  { numeroLinea: 1, resolucionArticulo: { estado: 'NO_APLICA', articuloId: null } },
+  { numeroLinea: 2, resolucionArticulo: { estado: 'RESUELTO', articuloId: 7703, codigoSes: '7703', descripcionSes: 'A' } },
+  { numeroLinea: 3, resolucionArticulo: { estado: 'PENDIENTE', articuloId: null } },
+]
+
+test('matching enviado: el del documento más las correcciones locales', () => {
+  const correcciones = { 3: { articuloId: 900, codigoSes: '900', descripcionSes: 'B' }, 2: { articuloId: 901, codigoSes: '901', descripcionSes: 'C' } }
+  assert.deepEqual(matchingParaConsulta(matching, {}), [{ numeroLinea: 1, articuloId: null }, { numeroLinea: 2, articuloId: 7703 }, { numeroLinea: 3, articuloId: null }])
+  const corregido = matchingParaConsulta(matching, correcciones)
+  assert.deepEqual(corregido.map(({ articuloId }) => articuloId), [null, 901, 900])
+  assert.notEqual(firmaMatching(corregido), firmaMatching(matchingParaConsulta(matching, {})), 'un cambio de matching invalida la firma')
+})
+
+test('decisiones: aceptar, corregir, deshacer y aceptar el renglón sin pisar correcciones', () => {
+  const [, renglon] = respuestaCorrecta().renglones
+  let decisiones = {}
+  decisiones = aceptarValor(decisiones, renglon, 'netoLinea')
+  assert.deepEqual(decisionDe(decisiones, 2, 'netoLinea'), { estado: 'ACEPTADO', valor: '10408.70', estadoComponente: 'DETERMINADO' })
+  decisiones = corregirValor(decisiones, 2, 'precioCostoUnitarioSes', ' 1040,874 ')
+  assert.deepEqual(decisionDe(decisiones, 2, 'precioCostoUnitarioSes'), { estado: 'CORREGIDO', valor: '1040.874', estadoComponente: 'DETERMINADO' })
+  assert.equal(corregirValor(decisiones, 2, 'icl', 'abc'), decisiones, 'un valor inválido no se registra')
+  decisiones = aceptarRenglon(decisiones, renglon)
+  assert.equal(decisionDe(decisiones, 2, 'precioCostoUnitarioSes').estado, 'CORREGIDO')
+  assert.deepEqual(decisionDe(decisiones, 2, 'icl'), { estado: 'ACEPTADO', valor: null, estadoComponente: 'NO_APLICA' })
+  decisiones = descartarDecision(decisiones, 2, 'netoLinea')
+  assert.equal(decisionDe(decisiones, 2, 'netoLinea'), null)
+  assert.deepEqual(resumenDecisiones(respuestaCorrecta(), decisiones), { aceptados: 6, corregidos: 1, pendientes: 41 })
+  assert.equal(renglon.precioCostoUnitarioSes.valor, '1040.87', 'la respuesta de la IA no cambia')
+  assert.deepEqual([normalizarDecimalOperador('-3,5'), normalizarDecimalOperador('1.000,00'), normalizarDecimalOperador('')], ['-3.5', null, null])
+})
+
+test('verificación: el resultado más grave de un renglón', () => {
+  assert.equal(peorResultado([{ resultado: 'OK' }, { resultado: 'REDONDEO' }]), 'REDONDEO')
+  assert.equal(peorResultado([{ resultado: 'OK' }, { resultado: 'DISCREPANCIA' }, { resultado: 'NO_VERIFICABLE' }]), 'DISCREPANCIA')
+  assert.equal(peorResultado([]), null)
+})
+
+test('datos maestros: el subrubro de la ficha de WinDev (sub_rubro)', () => {
+  assert.equal(datosMaestrosDesdeFicha({ rubro: 'Minimercado', sub_rubro: 'Cigarrillos' }).subrubro, 'Cigarrillos')
+})
+
+test('cliente: POST con sólo el matching; la consulta no se dispara sola', async () => {
+  const anterior = globalThis.fetch
+  const solicitudes = []
+  try {
+    globalThis.fetch = async (url, opciones = {}) => {
+      solicitudes.push({ url: String(url).replace(/^.*\/api/, ''), metodo: opciones.method, cuerpo: JSON.parse(opciones.body) })
+      return new Response(JSON.stringify(String(url).endsWith('/entrada-integral')
+        ? { ok: true, entrada: { version: 'LABORATORIO_IA_ENTRADA_1' } }
+        : { ok: true, entrada: {}, ejecucion: { modelo: 'm' }, validacion: { valida: true, errores: [] }, respuesta: {}, verificacion: null }), { status: 200 })
+    }
+    const consulta = [{ numeroLinea: 2, articuloId: 7703 }]
+    assert.deepEqual(await obtenerEntradaIntegral(DOC, consulta), { version: 'LABORATORIO_IA_ENTRADA_1' })
+    assert.equal((await interpretarIntegral(DOC, consulta)).ejecucion.modelo, 'm')
+    assert.deepEqual(solicitudes, [
+      { url: `/laboratorio-ia/documentos/${DOC}/entrada-integral`, metodo: 'POST', cuerpo: { matching: consulta } },
+      { url: `/laboratorio-ia/documentos/${DOC}/interpretacion-integral`, metodo: 'POST', cuerpo: { matching: consulta } },
+    ])
+    globalThis.fetch = async () => new Response(JSON.stringify({ ok: false, error: 'La consulta a la IA del laboratorio no está habilitada en el servidor' }), { status: 403 })
+    await assert.rejects(interpretarIntegral(DOC, consulta), /no está habilitada/)
+  } finally {
+    globalThis.fetch = anterior
+  }
+  const componente = await readFile(new URL('../src/components/laboratorioIa/InterpretacionIntegralIa.jsx', import.meta.url), 'utf8')
+  // Sólo un botón dispara la consulta, tras confirmación. El único efecto lista las ejecuciones guardadas:
+  // nunca consulta a la IA al montar ni al cambiar el matching.
+  const efectos = componente.split('useEffect(').slice(1).map((resto) => resto.split('}, [')[0])
+  assert.equal(efectos.length, 1)
+  assert.match(efectos[0], /listarEjecucionesLaboratorio/)
+  assert.doesNotMatch(efectos[0], /interpretarIntegral|obtenerEntradaIntegral/)
+  assert.equal([...componente.matchAll(/interpretarIntegral\(/g)].length, 1)
+  assert.match(componente, /onConfirm=\{\(\) => void ejecutar\(\)\}/)
+  // La sección D anuncia la entrada multimodal y la lista identifica la modalidad de cada ejecución.
+  assert.match(componente, /<strong>PDF original<\/strong> \+ <strong>JSON OCR V2<\/strong> \+ <strong>matching SES<\/strong>/)
+  assert.match(componente, /ejecucion\.modalidadEntrada \?\? 'Sólo JSON'/)
+  assert.doesNotMatch(componente, /confirmarRevision|obtenerRevision|evaluarEconomiaRevision|interpretarEtapaIA/)
+})
+
+test('ejecuciones guardadas: listar y abrir son GET; las decisiones se guardan con PUT en la ejecución', async () => {
+  const { guardarDecisionesLaboratorio, listarEjecucionesLaboratorio, obtenerEjecucionLaboratorio } = await import('../src/services/laboratorioIaService.js')
+  const anterior = globalThis.fetch
+  const solicitudes = []
+  const EJECUCION = '33333333-3333-4333-8333-333333333333'
+  try {
+    globalThis.fetch = async (url, opciones = {}) => {
+      solicitudes.push([String(url).replace(/^.*\/api/, ''), opciones.method ?? 'GET', opciones.body ? JSON.parse(opciones.body) : null])
+      const cuerpo = String(url).endsWith('/ejecuciones')
+        ? { ok: true, ejecuciones: [{ ejecucionId: EJECUCION, estado: 'COMPLETADA' }] }
+        : { ok: true, ejecucionId: EJECUCION, estadoEjecucion: 'REVISADA', creadaEn: 'x', modalidadEntrada: 'PDF_JSON', pdfEnviado: { sha256: 'f'.repeat(64), paginas: 1 }, entrada: {}, ejecucion: {}, validacion: { valida: true, errores: [] }, respuesta: {}, verificacion: null, decisiones: { 2: {} } }
+      return new Response(JSON.stringify(cuerpo), { status: 200 })
+    }
+    assert.equal((await listarEjecucionesLaboratorio(DOC))[0].ejecucionId, EJECUCION)
+    const guardada = await obtenerEjecucionLaboratorio(DOC, EJECUCION)
+    assert.deepEqual(guardada.decisiones, { 2: {} })
+    assert.deepEqual([guardada.modalidadEntrada, guardada.pdfEnviado.paginas], ['PDF_JSON', 1], 'cada ejecución identifica su modalidad')
+    const decisiones = { 2: { netoLinea: { estado: 'ACEPTADO', valor: '1', estadoComponente: 'DETERMINADO' } } }
+    assert.equal((await guardarDecisionesLaboratorio(DOC, EJECUCION, decisiones)).estadoEjecucion, 'REVISADA')
+    assert.deepEqual(solicitudes, [
+      [`/laboratorio-ia/documentos/${DOC}/ejecuciones`, 'GET', null],
+      [`/laboratorio-ia/documentos/${DOC}/ejecuciones/${EJECUCION}`, 'GET', null],
+      [`/laboratorio-ia/documentos/${DOC}/ejecuciones/${EJECUCION}/decisiones`, 'PUT', { decisiones }],
+    ])
+  } finally {
+    globalThis.fetch = anterior
+  }
+})
+
+test('reverificación: POST sin cuerpo útil a la ejecución abierta; sólo por botón, nunca al montar', async () => {
+  const { reverificarEjecucionLaboratorio } = await import('../src/services/laboratorioIaService.js')
+  const anterior = globalThis.fetch
+  const solicitudes = []
+  const EJECUCION = '44444444-4444-4444-8444-444444444444'
+  try {
+    globalThis.fetch = async (url, opciones = {}) => {
+      solicitudes.push([String(url).replace(/^.*\/api/, ''), opciones.method, JSON.parse(opciones.body)])
+      return new Response(JSON.stringify({
+        ok: true, ejecucionId: EJECUCION, persistida: false,
+        verificacion: { version: 'LABORATORIO_IA_VERIFICACION_2', estado: 'SIN_DISCREPANCIAS', resumen: { ok: 1, redondeo: 0, discrepancias: 0, noVerificables: 0, advertencias: 0 }, global: [], renglones: [] },
+        verificacionHistorica: { version: 'LABORATORIO_IA_VERIFICACION_1' },
+        comparacion: { historica: { version: 'LABORATORIO_IA_VERIFICACION_1', estado: 'CON_DISCREPANCIAS', resumen: {} }, nueva: { version: 'LABORATORIO_IA_VERIFICACION_2', estado: 'SIN_DISCREPANCIAS', resumen: {} } },
+      }), { status: 200 })
+    }
+    const resultado = await reverificarEjecucionLaboratorio(DOC, EJECUCION)
+    assert.deepEqual([resultado.verificacion.version, resultado.comparacion.historica.estado], ['LABORATORIO_IA_VERIFICACION_2', 'CON_DISCREPANCIAS'])
+    assert.deepEqual(solicitudes, [[`/laboratorio-ia/documentos/${DOC}/ejecuciones/${EJECUCION}/reverificacion`, 'POST', {}]])
+    globalThis.fetch = async () => new Response(JSON.stringify({ ok: false, error: 'La respuesta guardada no cumple el contrato del laboratorio: x' }), { status: 422 })
+    await assert.rejects(reverificarEjecucionLaboratorio(DOC, EJECUCION), /no cumple el contrato/)
+  } finally {
+    globalThis.fetch = anterior
+  }
+  const componente = await readFile(new URL('../src/components/laboratorioIa/InterpretacionIntegralIa.jsx', import.meta.url), 'utf8')
+  const efectos = componente.split('useEffect(').slice(1).map((resto) => resto.split('}, [')[0])
+  assert.doesNotMatch(efectos.join('\n'), /reverificar/i, 'abrir una ejecución no la reverifica')
+  assert.equal([...componente.matchAll(/reverificarEjecucionLaboratorio\(/g)].length, 1)
+  assert.match(componente, /onClick=\{\(\) => void reverificar\(\)\}/)
+  assert.match(componente, /Reverificar con SES/)
+  // La comparación muestra ambas verificaciones y el detalle puede alternar entre ellas.
+  assert.match(componente, /Histórica \(\{historica\?\.version/)
+  assert.match(componente, /vistaVerificacion === 'nueva' \? \{ \.\.\.resultado, verificacion: reverificacion\.verificacion \} : resultado/)
+})

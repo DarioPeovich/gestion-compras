@@ -1,8 +1,10 @@
 import apiClient from './apiClient.js'
 import { DocumentosComprasServiceError } from './documentosComprasService.js'
 
-// Laboratorio IA (experimental): sólo lecturas. El PDF se obtiene con obtenerPdf (documentos) y los
-// datos maestros de artículos con articulosService.buscarPorId (WinDev, lectura).
+// Laboratorio IA (experimental). Sobre los datos productivos sólo hay lecturas: el PDF se obtiene con
+// obtenerPdf (documentos) y los datos maestros de artículos con articulosService.buscarPorId (WinDev).
+// Las ejecuciones de la interpretación integral y sus decisiones se guardan en archivos JSON del
+// laboratorio, en el servidor.
 
 const leer = async (ruta, mensaje) => {
   const response = await apiClient(ruta)
@@ -21,6 +23,84 @@ const leer = async (ruta, mensaje) => {
   return data
 }
 
+const enviar = async (ruta, cuerpo, mensaje, method = 'POST') => {
+  const response = await apiClient(ruta, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(cuerpo),
+  })
+  let data = null
+  try {
+    data = await response.json()
+  } catch {
+    // Sin JSON: mensaje seguro.
+  }
+  if (!response.ok || data?.ok !== true) {
+    throw new DocumentosComprasServiceError(
+      typeof data?.error === 'string' && data.error.trim() ? data.error : mensaje, response.status, data?.code ?? null,
+    )
+  }
+  return data
+}
+
+const rutaDocumento = (documentoId) => `/laboratorio-ia/documentos/${encodeURIComponent(documentoId)}`
+
+// Forma pública de una ejecución (nueva o guardada).
+const ejecucionDesde = (data) => ({
+  ejecucionId: data.ejecucionId,
+  estadoEjecucion: data.estadoEjecucion,
+  creadaEn: data.creadaEn,
+  modalidadEntrada: data.modalidadEntrada ?? null,
+  pdfEnviado: data.pdfEnviado ?? null,
+  entrada: data.entrada,
+  ejecucion: data.ejecucion,
+  validacion: data.validacion,
+  respuesta: data.respuesta,
+  respuestaTexto: data.respuestaTexto ?? null,
+  verificacion: data.verificacion,
+  error: data.error ?? null,
+  decisiones: data.decisiones ?? {},
+  revision: data.revision ?? null,
+  ...(Object.hasOwn(data, 'guardada') ? { guardada: data.guardada } : {}),
+})
+
+// Etapa 2. Entrada exacta que recibiría la IA (no la consulta).
+export const obtenerEntradaIntegral = async (documentoId, matching) => (await enviar(
+  `${rutaDocumento(documentoId)}/entrada-integral`, { matching }, 'No se pudo preparar la entrada para la IA.',
+)).entrada
+
+// Etapa 2. UNA consulta real a la IA (sólo por acción explícita del operador). El servidor la guarda
+// automáticamente como ejecución experimental.
+export const interpretarIntegral = async (documentoId, matching) => ejecucionDesde(await enviar(
+  `${rutaDocumento(documentoId)}/interpretacion-integral`, { matching }, 'No se pudo completar la interpretación con IA.',
+))
+
+// Ejecuciones guardadas del documento (abrirlas no consulta a la IA).
+export const listarEjecucionesLaboratorio = async (documentoId) => {
+  const data = await leer(`${rutaDocumento(documentoId)}/ejecuciones`, 'No se pudieron cargar las ejecuciones guardadas.')
+  if (!Array.isArray(data.ejecuciones)) throw new DocumentosComprasServiceError('La respuesta del laboratorio no es válida.')
+  return data.ejecuciones
+}
+
+export const obtenerEjecucionLaboratorio = async (documentoId, ejecucionId) => ejecucionDesde(await leer(
+  `${rutaDocumento(documentoId)}/ejecuciones/${encodeURIComponent(ejecucionId)}`, 'No se pudo abrir la ejecución guardada.',
+))
+
+// Reverificación SES de una ejecución guardada: el servidor recalcula la verificación con la entrada y
+// la respuesta originales. No consulta a la IA y no guarda nada.
+export const reverificarEjecucionLaboratorio = async (documentoId, ejecucionId) => {
+  const data = await enviar(
+    `${rutaDocumento(documentoId)}/ejecuciones/${encodeURIComponent(ejecucionId)}/reverificacion`, {}, 'No se pudo reverificar la ejecución.',
+  )
+  if (data.verificacion == null || data.comparacion == null) throw new DocumentosComprasServiceError('La respuesta del laboratorio no es válida.')
+  return { verificacion: data.verificacion, verificacionHistorica: data.verificacionHistorica ?? null, comparacion: data.comparacion }
+}
+
+// Decisiones del operador: se guardan en el archivo de la ejecución, nunca en el documento.
+export const guardarDecisionesLaboratorio = async (documentoId, ejecucionId, decisiones) => ejecucionDesde(await enviar(
+  `${rutaDocumento(documentoId)}/ejecuciones/${encodeURIComponent(ejecucionId)}/decisiones`, { decisiones }, 'No se pudieron guardar las decisiones.', 'PUT',
+))
+
 export const listarDocumentosLaboratorio = async () => {
   const data = await leer('/laboratorio-ia/documentos', 'No se pudieron cargar los documentos del laboratorio.')
   if (!Array.isArray(data.documentos)) throw new DocumentosComprasServiceError('La respuesta del laboratorio no es válida.')
@@ -28,10 +108,7 @@ export const listarDocumentosLaboratorio = async () => {
 }
 
 export const obtenerContextoLaboratorio = async (documentoId) => {
-  const data = await leer(
-    `/laboratorio-ia/documentos/${encodeURIComponent(documentoId)}/contexto`,
-    'No se pudo cargar el contexto del documento.',
-  )
+  const data = await leer(`${rutaDocumento(documentoId)}/contexto`, 'No se pudo cargar el contexto del documento.')
   if (data.documento == null || !Array.isArray(data.matching)) {
     throw new DocumentosComprasServiceError('La respuesta del laboratorio no es válida.')
   }

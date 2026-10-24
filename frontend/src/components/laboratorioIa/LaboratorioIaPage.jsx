@@ -20,10 +20,12 @@ import {
   descartarCorreccionLocal,
 } from './laboratorioIaEstado'
 import { DESCONOCIDO, etiquetaComprobante, etiquetaProveedor, siNo, valorOVacio } from './laboratorioIaPresentacion'
+import InterpretacionIntegralIa from './InterpretacionIntegralIa'
 
-// Laboratorio IA (Etapa 1, experimental): muestra el documento original, la evidencia OCR y el
-// matching de artículos SES que recibiría una interpretación integral. Sólo lecturas: las correcciones
-// de matching viven en el estado de esta pantalla y se pierden al salir.
+// Laboratorio IA (experimental): muestra el documento original, la evidencia OCR y el matching de
+// artículos SES (Etapa 1) y permite una interpretación integral con IA bajo acción explícita del
+// operador (Etapa 2). Las correcciones de matching y las decisiones sobre la interpretación viven en el
+// estado de esta pantalla y se pierden al salir: nada se guarda.
 
 function Dato({ etiqueta, children }) {
   return (
@@ -216,7 +218,7 @@ function MatchingArticulos({ matching, proveedorId, correcciones, maestros, onCo
             <th className="px-3 py-2 font-semibold">Artículo SES</th>
             <th className="px-3 py-2 font-semibold">Matching</th>
             <th className="px-3 py-2 font-semibold">Datos maestros</th>
-            <th className="px-3 py-2 text-right font-semibold">D. Corrección local</th>
+            <th className="px-3 py-2 text-right font-semibold">Corrección local</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
@@ -347,7 +349,7 @@ export default function LaboratorioIaPage() {
     <div className="space-y-5">
       <SESSection
         title="Laboratorio IA"
-        subtitle="Experimental y de sólo lectura: contexto documental y artículos SES que recibiría la IA. No se envía nada a la IA y nada se guarda."
+        subtitle="Experimental y de sólo lectura: contexto documental, artículos SES e interpretación integral con IA. La IA sólo se consulta con el botón de la sección D y nada se guarda."
         icon={FlaskConical}
         actions={(
           <SESButton variant="secondary" onClick={() => navigate('/documentos-compras/laboratorio-ia')}>
@@ -380,6 +382,12 @@ export default function LaboratorioIaPage() {
             maestros={maestros}
             onCorregir={(numeroLinea, articulo) => setCorrecciones((actual) => corregirMatchingLocal(actual, numeroLinea, articulo))}
             onDeshacer={(numeroLinea) => setCorrecciones((actual) => descartarCorreccionLocal(actual, numeroLinea))}
+          />
+          <InterpretacionIntegralIa
+            documentoId={documentoId}
+            matching={contexto.matching}
+            correcciones={correcciones}
+            onVerPdf={() => setPdfAmpliado(true)}
           />
           <PdfPreviewDialog
             open={pdfAmpliado}
