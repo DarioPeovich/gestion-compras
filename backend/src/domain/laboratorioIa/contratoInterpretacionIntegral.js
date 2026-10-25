@@ -9,8 +9,11 @@ import Ajv2020 from 'ajv/dist/2020.js'
 // (ambos sin valor). Un desconocido nunca se convierte en cero.
 
 export const VERSION_ENTRADA_LABORATORIO_IA = 'LABORATORIO_IA_ENTRADA_1'
-export const VERSION_RESPUESTA_LABORATORIO_IA = 'LABORATORIO_IA_INTEGRAL_2'
+export const VERSION_RESPUESTA_LABORATORIO_IA = 'LABORATORIO_IA_INTEGRAL_3'
+export const VERSION_RESPUESTA_LABORATORIO_IA_PIE_SEPARADO = 'LABORATORIO_IA_INTEGRAL_2'
 export const VERSION_RESPUESTA_LABORATORIO_IA_ANTERIOR = 'LABORATORIO_IA_INTEGRAL_1'
+// Contratos cuyo pie trae conceptos y apariciones separados (INTEGRAL_3 sólo agrega derivaciones).
+export const VERSIONES_PIE_SEPARADO = Object.freeze([VERSION_RESPUESTA_LABORATORIO_IA_PIE_SEPARADO, VERSION_RESPUESTA_LABORATORIO_IA])
 export const NOMBRE_ESQUEMA_LABORATORIO_IA = 'laboratorio_ia_interpretacion_integral'
 
 export const PATRON_DECIMAL_LABORATORIO = '^-?[0-9]+(\\.[0-9]+)?$'
@@ -48,6 +51,28 @@ export const COMPONENTES_RENGLON = Object.freeze([
   'ivaAlicuota', 'ivaImporte', 'impuestoInterno', 'icl', 'idc',
 ])
 
+// Derivaciones (INTEGRAL_3): cómo obtuvo la IA cada valor económico. Son información adicional: no
+// cambian los valores ni la verificación SES. La reutilización declarada es una hipótesis de la IA.
+//  - VALOR_DOCUMENTAL: el valor se toma tal cual del documento (la fórmula es su único operando).
+//  - FORMULA: expresión con identificadores de operandos; ningún importe del documento va incrustado.
+//  - NO_DETERMINADA: la IA no encontró una fórmula confiable (sin fórmula, con su motivo).
+export const TIPOS_DERIVACION = Object.freeze(['VALOR_DOCUMENTAL', 'FORMULA', 'NO_DETERMINADA'])
+export const ORIGENES_OPERANDO = Object.freeze([
+  'COLUMNA_DOCUMENTAL', 'DESCRIPCION_DOCUMENTAL', 'CONCEPTO_PIE', 'APARICION_PIE', 'DATO_MAESTRO_SES', 'VALOR_DERIVADO', 'CONSTANTE', 'OTRA',
+])
+export const MAGNITUDES_OPERANDO = Object.freeze([
+  'CANTIDAD_DOCUMENTAL', 'CANTIDAD_SES', 'UNIDADES_POR_BULTO', 'UNITARIO_DOCUMENTAL', 'POR_BULTO', 'POR_PRESENTACION', 'UNITARIO_SES',
+  'TOTAL_LINEA', 'IMPORTE_PIE', 'PORCENTAJE', 'FACTOR', 'TEXTO', 'OTRA',
+])
+export const TIPOS_CONDICION = Object.freeze(['ESTRUCTURAL', 'SEMANTICA', 'SUPUESTO'])
+export const REUTILIZACIONES_DERIVACION = Object.freeze(['POTENCIALMENTE_REUTILIZABLE', 'SOLO_DOCUMENTO_ACTUAL', 'NO_DETERMINADA'])
+// Valores del renglón que llevan derivación: los componentes y cada descuento (por ordenDescuento).
+export const COMPONENTES_DERIVABLES = Object.freeze([...COMPONENTES_RENGLON, 'descuento'])
+// Campos de conocidoPorSes.articulosPorRenglon[].maestro que un operando puede citar.
+export const CAMPOS_MAESTRO = Object.freeze([
+  'descripcion', 'rubro', 'subrubro', 'esCombustible', 'alicuotaIva', 'unidadesPorPackVenta', 'unidadesPorPackCompra', 'codigoProveedorEnMaestro',
+])
+
 const objeto = (properties) => ({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties })
 const enumerado = (valores) => ({ type: 'string', enum: [...valores] })
 const arreglo = (items) => ({ type: 'array', items })
@@ -57,11 +82,12 @@ const entero = { type: 'integer' }
 const enteroNulo = { type: ['integer', 'null'] }
 const decimalNulo = { type: ['string', 'null'], pattern: PATRON_DECIMAL_LABORATORIO }
 const decimal = { type: 'string', pattern: PATRON_DECIMAL_LABORATORIO }
+const enumeradoNulo = (valores) => ({ type: ['string', 'null'], enum: [...valores, null] })
 
 // Valor económico con su estado y el cálculo reproducible que lo produjo (o null).
 const componente = objeto({ estado: enumerado(ESTADOS_COMPONENTE), valor: decimalNulo, calculo: textoNulo })
 
-const renglon = objeto({
+const propiedadesRenglon = {
   numeroLinea: entero,
   rol: enumerado(ROLES_RENGLON),
   articuloSesId: enteroNulo,
@@ -93,10 +119,43 @@ const renglon = objeto({
   discrepanciasConMaestro: arreglo(texto),
   estadoRenglon: enumerado(ESTADOS_RENGLON),
   incertidumbres: arreglo(texto),
+}
+const renglon = objeto(propiedadesRenglon)
+
+// Derivación de un valor (INTEGRAL_3). Cada operando dice de dónde sale su dato con una referencia
+// estructurada (nunca sólo por el texto de un encabezado) y el valor usado en esta factura.
+const derivacion = {
+  tipo: enumerado(TIPOS_DERIVACION),
+  formula: textoNulo,
+  operandos: arreglo(objeto({
+    identificador: texto,
+    origen: enumerado(ORIGENES_OPERANDO),
+    referencia: objeto({
+      numeroLinea: enteroNulo,
+      ordenColumna: enteroNulo,
+      claveConcepto: textoNulo,
+      ordenAparicion: enteroNulo,
+      campoMaestro: enumeradoNulo(CAMPOS_MAESTRO),
+      componente: enumeradoNulo(COMPONENTES_DERIVABLES),
+      ordenDescuento: enteroNulo,
+      textoImpreso: textoNulo,
+    }),
+    magnitud: enumerado(MAGNITUDES_OPERANDO),
+    valor: decimalNulo,
+    unidad: textoNulo,
+    descripcion: texto,
+  })),
+  condiciones: arreglo(objeto({ tipo: enumerado(TIPOS_CONDICION), descripcion: texto })),
+  reutilizacion: enumerado(REUTILIZACIONES_DERIVACION),
+  motivo: texto,
+}
+const renglonConDerivaciones = objeto({
+  ...propiedadesRenglon,
+  derivaciones: arreglo(objeto({ componente: enumerado(COMPONENTES_DERIVABLES), ordenDescuento: enteroNulo, ...derivacion })),
 })
 
-// Cuerpo común de las dos versiones del contrato de respuesta; sólo difiere el pie fiscal.
-const esquemaRespuesta = (version, pie) => objeto({
+// Cuerpo común de las versiones del contrato de respuesta; difieren el pie fiscal y las derivaciones.
+const esquemaRespuesta = (version, pie, renglones = renglon) => objeto({
   version: enumerado([version]),
   estado: enumerado(ESTADOS_INTERPRETACION),
   interpretacionGeneral: objeto({
@@ -110,7 +169,7 @@ const esquemaRespuesta = (version, pie) => objeto({
     })),
     ambiguedades: arreglo(texto),
   }),
-  renglones: arreglo(renglon),
+  renglones: arreglo(renglones),
   pie,
   conciliacion: objeto({
     sumaNetoRenglones: decimalNulo,
@@ -142,7 +201,7 @@ export const ESQUEMA_RESPUESTA_LABORATORIO_IA_ANTERIOR = esquemaRespuesta(VERSIO
   })),
 }))
 
-// Contrato vigente (INTEGRAL_2): dos identidades fiscales separadas.
+// Pie de INTEGRAL_2 (y de INTEGRAL_3): dos identidades fiscales separadas.
 //  - conceptos: la identidad económica/fiscal de cada tributo, por claveConcepto (la del OCR), sin orden.
 //  - apariciones: cada línea observada del pie, por orden, con su etiqueta e importe. Puede vincularse a
 //    un concepto (claveConcepto) y entonces lo REPRESENTA: no es otro cargo.
@@ -155,7 +214,7 @@ const pieDeConcepto = {
   resumeConceptos: arreglo(texto),
   explicacion: texto,
 }
-export const ESQUEMA_RESPUESTA_LABORATORIO_IA = esquemaRespuesta(VERSION_RESPUESTA_LABORATORIO_IA, objeto({
+const propiedadesPieSeparado = {
   conceptos: arreglo(objeto({
     claveConcepto: texto,
     ...pieDeConcepto,
@@ -168,18 +227,28 @@ export const ESQUEMA_RESPUESTA_LABORATORIO_IA = esquemaRespuesta(VERSION_RESPUES
     tratamiento: enumerado(TRATAMIENTOS_APARICION),
   })),
   informacionAdicional: arreglo(objeto({ texto, explicacion: texto })),
-}))
+}
+// INTEGRAL_2 sólo se conserva para validar y reverificar las ejecuciones ya guardadas.
+export const ESQUEMA_RESPUESTA_LABORATORIO_IA_PIE_SEPARADO = esquemaRespuesta(VERSION_RESPUESTA_LABORATORIO_IA_PIE_SEPARADO, objeto(propiedadesPieSeparado))
+
+// Contrato vigente (INTEGRAL_3): el de INTEGRAL_2 más las derivaciones de cada renglón
+// (renglones[].derivaciones, por componente) y de cada concepto del pie (pie.derivaciones, por claveConcepto).
+export const ESQUEMA_RESPUESTA_LABORATORIO_IA = esquemaRespuesta(VERSION_RESPUESTA_LABORATORIO_IA, objeto({
+  ...propiedadesPieSeparado,
+  derivaciones: arreglo(objeto({ claveConcepto: texto, ...derivacion })),
+}), renglonConDerivaciones)
 
 const ajv = new Ajv2020({ allErrors: true, strict: true })
 const validadores = new Map([
   [VERSION_RESPUESTA_LABORATORIO_IA, ajv.compile(ESQUEMA_RESPUESTA_LABORATORIO_IA)],
+  [VERSION_RESPUESTA_LABORATORIO_IA_PIE_SEPARADO, ajv.compile(ESQUEMA_RESPUESTA_LABORATORIO_IA_PIE_SEPARADO)],
   [VERSION_RESPUESTA_LABORATORIO_IA_ANTERIOR, ajv.compile(ESQUEMA_RESPUESTA_LABORATORIO_IA_ANTERIOR)],
 ])
 export const VERSIONES_RESPUESTA_ADMITIDAS = Object.freeze([...validadores.keys()])
 
 // Sólo la forma. La coherencia de cada componente (estado y valor) la informa el verificador SES como
 // discrepancia: una respuesta bien formada nunca se descarta por eso.
-// Valida contra el esquema de la versión que declara la respuesta (la vigente o la anterior, esta última
+// Valida contra el esquema de la versión que declara la respuesta (la vigente o una anterior, éstas
 // sólo para reverificar ejecuciones históricas). Una versión desconocida es una respuesta fuera de contrato.
 export const validarRespuestaLaboratorioIa = (respuesta) => {
   const validador = validadores.get(respuesta?.version)

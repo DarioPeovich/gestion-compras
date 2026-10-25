@@ -15,6 +15,7 @@ import {
   VERSION_RESPUESTA_LABORATORIO_IA,
   validarRespuestaLaboratorioIa,
 } from '../domain/laboratorioIa/contratoInterpretacionIntegral.js'
+import { analizarDerivacionesLaboratorioIa } from '../domain/laboratorioIa/analizadorDerivaciones.js'
 import { construirEntradaLaboratorioIa } from '../domain/laboratorioIa/entradaInterpretacionIntegral.js'
 import { verificarInterpretacionLaboratorioIa } from '../domain/laboratorioIa/verificadorInterpretacionIntegral.js'
 import { crearClienteOpenAIContextual } from './clienteOpenAIContextual.js'
@@ -52,6 +53,7 @@ Interpretá en este orden:
 5. Precio de costo unitario SES: costo por unidad SES, con descuentos aplicados, sin IVA y sin los impuestos que se registran aparte (impuesto interno, ICL, IDC).
 6. Por renglón: neto, alícuota e importe de IVA, impuesto interno, ICL e IDC (importes totales del renglón), cuando correspondan.
 7. Pie fiscal y conciliación: interpretá por separado las dos colecciones del pie (ver Reglas) y compará la suma de los renglones con los totales.
+8. Derivaciones: cómo se obtiene matemáticamente cada valor determinado (ver Derivaciones).
 
 Reglas:
 - Contrastá con el PDF las columnas, cantidades, precios, descuentos, impuestos y totales del JSON. Si el PDF y el OCR difieren, prevalece lo que muestra el PDF y la diferencia se informa, con el valor del OCR y el del PDF: en incertidumbres del renglón o, si no corresponde a un renglón, en interpretacionGeneral.ambiguedades. Si el PDF no se lee con seguridad en ese punto, no elijas un valor: informalo.
@@ -68,10 +70,20 @@ Reglas:
 - Las percepciones globales del pie no se distribuyen entre los renglones.
 - No ajustes importes individuales para forzar la conciliación. Si no cierra, informá la diferencia y las hipótesis que la explicarían.
 - Importes y cantidades como texto decimal con punto, sin separador de miles y con hasta 6 decimales.
-- Explicaciones breves y concretas. Las ambigüedades e incertidumbres se informan; no se ocultan.`
+- Explicaciones breves y concretas. Las ambigüedades e incertidumbres se informan; no se ocultan.
+
+Derivaciones (información adicional: no cambian ningún valor):
+- Cada valor DETERMINADO del renglón lleva una derivación en renglones[].derivaciones, con su componente; cada descuento, una con componente descuento y ordenDescuento (su posición en descuentos, desde 1). Cada concepto del pie con importe lleva una en pie.derivaciones, por claveConcepto.
+- tipo VALOR_DOCUMENTAL: el valor se toma tal cual del documento; la fórmula es el identificador de su único operando. FORMULA: expresión con identificadores de operandos, + - * /, paréntesis y redondear(x, decimales). NO_DETERMINADA: no hay una fórmula confiable; formula null y el motivo lo explica. No fabriques una fórmula.
+- La fórmula nunca contiene importes ni cantidades: cada número es un operando. Un factor fijo (por ejemplo, 100 de un porcentaje o un factor de conversión de unidades) es un operando CONSTANTE.
+- Cada operando declara su identificador en la fórmula, su origen, una referencia estructurada al dato (numeroLinea y ordenColumna de una celda; claveConcepto; ordenAparicion; campoMaestro de conocidoPorSes; componente y ordenDescuento de otro valor derivado; textoImpreso con el fragmento exacto cuando el dato sale de un texto, como la descripción), su magnitud, el valor usado en esta factura y su unidad. No identifiques un operando sólo por el texto de un encabezado.
+- condiciones: cuándo vale la fórmula. ESTRUCTURAL: comprobable con datos estructurados (la semántica de una columna, el formato o rango de un valor, un dato del maestro). SEMANTICA: requiere interpretar el documento. SUPUESTO: una hipótesis o ambigüedad no demostrada. No generalices condiciones a partir de una sola factura.
+- Si una misma columna o notación representa cosas distintas según el renglón, la condición que distingue los casos debe ser explícita; si no hay una condición estructural segura, declarala como SUPUESTO.
+- reutilizacion: POTENCIALMENTE_REUTILIZABLE si las condiciones estructurales bastarían para aplicar la misma fórmula a otra factura del mismo formato; SOLO_DOCUMENTO_ACTUAL si depende de algo propio de este documento; NO_DETERMINADA si la evidencia no alcanza. Es una hipótesis que SES evaluará; motivo explica la elección.
+- Una derivación no reaplica un descuento ya incluido en el precio documental ni convierte un cargo global del pie en costo del artículo.`
 
 // Versión de las instrucciones: cambiarla cada vez que cambie su texto (el hash lo delata igual).
-export const VERSION_INSTRUCCIONES_LABORATORIO_IA = 'LABORATORIO_IA_PROMPT_4'
+export const VERSION_INSTRUCCIONES_LABORATORIO_IA = 'LABORATORIO_IA_PROMPT_5'
 
 // Modalidad de entrada de la consulta: PDF original + JSON (OCR V2 y matching SES) en una solicitud.
 export const MODALIDAD_ENTRADA_LABORATORIO_IA = 'PDF_JSON'
@@ -260,6 +272,12 @@ export const crearLaboratorioIaInterpretacionService = ({
     return { modelo: modelo ?? null, razonamiento: razonamiento ?? null, duracionMs: duracionMs ?? null, tokens, costoEstimadoUsd: estimarCostoUsd(tokens, precios()) }
   }
 
+  // Análisis SES de las derivaciones (contrato INTEGRAL_3): se calcula al leer, desde la entrada y la
+  // respuesta originales; no se persiste ni participa de la verificación. null sin derivaciones.
+  const derivacionesDe = (registro) => (registro.validacion?.valida === true && registro.respuestaOriginal?.json != null
+    ? analizarDerivacionesLaboratorioIa({ entrada: registro.entrada, respuesta: registro.respuestaOriginal.json })
+    : null)
+
   // Forma pública de una ejecución (la misma al consultar y al recuperar una guardada).
   const resultadoPublico = (registro) => ({
     ejecucionId: registro.ejecucionId,
@@ -274,6 +292,7 @@ export const crearLaboratorioIaInterpretacionService = ({
     // El texto original sólo cuando no cumple el contrato (para revisarlo).
     respuestaTexto: registro.validacion?.valida === false ? registro.respuestaOriginal?.texto ?? null : null,
     verificacion: registro.verificacion,
+    derivaciones: derivacionesDe(registro),
     error: registro.error,
     decisiones: registro.decisiones ?? {},
     revision: registro.revision,

@@ -15,7 +15,10 @@ import {
 } from '../../services/laboratorioIaService'
 import {
   CAMPOS_DECISION,
+  ETIQUETAS_CONDICION,
   ETIQUETAS_ESTADO_COMPONENTE,
+  ETIQUETAS_ESTADO_DERIVACION,
+  ETIQUETAS_REUTILIZACION,
   ETIQUETAS_RESULTADO,
   ETIQUETAS_TRATAMIENTO,
   ETIQUETAS_VINCULO,
@@ -24,7 +27,10 @@ import {
   aceptarValor,
   corregirValor,
   decisionDe,
+  derivacionesDeRenglon,
   descartarDecision,
+  etiquetaObjetivo,
+  etiquetaSinDerivacion,
   firmaMatching,
   importesDifieren,
   lecturaDePie,
@@ -32,7 +38,9 @@ import {
   matchingParaConsulta,
   normalizarDecimalOperador,
   peorResultado,
+  referenciaOperando,
   resumenDecisiones,
+  resumenDerivaciones,
 } from './laboratorioIaInterpretacion'
 import { DESCONOCIDO } from './laboratorioIaPresentacion'
 
@@ -118,7 +126,60 @@ function EditorDecisiones({ renglon, decisiones, onCambiar }) {
   )
 }
 
-function DetalleRenglon({ renglon, documental, verificacion, decisiones, onCambiar }) {
+// Derivaciones de la IA (contrato INTEGRAL_3) con el análisis estructural de SES. Plegadas por defecto: los
+// valores económicos siguen siendo lo principal. SES no ejecuta las fórmulas ni aprueba su reutilización.
+function Derivacion({ item }) {
+  const [etiqueta, variante] = ETIQUETAS_ESTADO_DERIVACION[item.analisis.estado] ?? [item.analisis.estado, 'default']
+  return (
+    <details className="rounded border border-slate-200 bg-white p-2" data-derivacion={etiquetaObjetivo(item.objetivo)}>
+      <summary className="flex cursor-pointer flex-wrap items-center gap-2">
+        <span className="font-medium text-slate-800">{etiquetaObjetivo(item.objetivo)}</span>
+        <span className="text-slate-500">= {item.valorInterpretado ?? '—'}</span>
+        <code className="rounded bg-slate-100 px-1 text-slate-800">{item.formula ?? 'sin fórmula'}</code>
+        <SESBadge variant={variante} size="sm">{etiqueta}</SESBadge>
+        <span className="text-slate-500">{ETIQUETAS_REUTILIZACION[item.reutilizacionPropuesta] ?? item.reutilizacionPropuesta}</span>
+        {item.analisis.requiereInterpretacionHumana && <SESBadge variant="warning" size="sm">Requiere interpretación humana</SESBadge>}
+      </summary>
+      <div className="mt-2 space-y-2">
+        {item.operandos.length > 0 && (
+          <table className="w-full text-left">
+            <thead className="text-slate-500"><tr><th className="pr-2">Operando</th><th className="pr-2">Origen</th><th className="pr-2">Magnitud</th><th className="pr-2 text-right">Valor</th><th>SES</th></tr></thead>
+            <tbody>
+              {item.operandos.map((operando) => (
+                <tr key={operando.identificador} className="align-top">
+                  <td className="pr-2 font-mono">{operando.identificador}</td>
+                  <td className="pr-2">{referenciaOperando(operando)}</td>
+                  <td className="pr-2">{operando.magnitud}{operando.unidad ? ` · ${operando.unidad}` : ''}</td>
+                  <td className="pr-2 text-right">{operando.valor ?? '—'}</td>
+                  <td>{operando.contraste.estado}{operando.contraste.estado === 'DIFIERE' ? ` (fuente ${operando.contraste.valorFuente})` : ''}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {item.condiciones.length > 0 && <ul className="list-disc pl-4">{item.condiciones.map((condicion, indice) => <li key={indice}><strong>{ETIQUETAS_CONDICION[condicion.tipo] ?? condicion.tipo}:</strong> {condicion.descripcion}</li>)}</ul>}
+        <p className="text-slate-600">Motivo de la IA: {item.motivo}</p>
+        {item.analisis.observaciones.length > 0 && <ul className="list-disc pl-4 text-amber-800">{item.analisis.observaciones.map((observacion, indice) => <li key={indice}>{observacion}</li>)}</ul>}
+      </div>
+    </details>
+  )
+}
+
+function Derivaciones({ derivaciones, sinDerivacion = [], titulo = 'Derivaciones matemáticas de la IA' }) {
+  const resumen = resumenDerivaciones(derivaciones)
+  return (
+    <details data-derivaciones>
+      <summary className="cursor-pointer font-semibold">
+        {titulo} ({resumen.total}): {resumen.completas} con estructura completa, {resumen.conObservaciones} con observaciones, {resumen.noDeterminadas} no determinadas, {resumen.requierenInterpretacion} requieren interpretación humana
+      </summary>
+      <p className="mt-1 text-slate-500">SES comprueba la estructura y los operandos; no ejecuta las fórmulas. La reutilización es una propuesta de la IA, no una aprobación.</p>
+      {sinDerivacion.length > 0 && <p className="mt-1 text-amber-800">Sin derivación: {sinDerivacion.map(etiquetaSinDerivacion).join(', ')}</p>}
+      <div className="mt-2 space-y-1">{derivaciones.map((item, indice) => <Derivacion key={indice} item={item} />)}</div>
+    </details>
+  )
+}
+
+function DetalleRenglon({ renglon, documental, verificacion, decisiones, onCambiar, derivaciones, contrato }) {
   return (
     <div className="space-y-3 bg-slate-50 p-3 text-xs text-slate-700">
       <div className="grid gap-3 lg:grid-cols-2">
@@ -146,6 +207,9 @@ function DetalleRenglon({ renglon, documental, verificacion, decisiones, onCambi
         <p className="mb-1 font-semibold">Verificación SES</p>
         <Comprobaciones items={verificacion?.comprobaciones ?? []} />
       </div>
+      {derivaciones
+        ? <Derivaciones derivaciones={derivaciones.derivaciones} sinDerivacion={derivaciones.sinDerivacion} />
+        : <p className="text-slate-500">Esta ejecución usa el contrato {contrato ?? 'sin versión'}: no incluye derivaciones.</p>}
       <EditorDecisiones renglon={renglon} decisiones={decisiones} onCambiar={onCambiar} />
     </div>
   )
@@ -317,6 +381,11 @@ export function ResultadoInterpretacion({ resultado, matchingCambiado = false, d
         <>
           <div className="text-sm">
             <p><strong>Estado de la interpretación:</strong> {respuesta.estado} · <strong>Modalidad:</strong> {respuesta.interpretacionGeneral.modalidadFacturacion}</p>
+            {resultado.derivaciones && (
+              <p className="text-xs text-slate-600" data-resumen-derivaciones>
+                Derivaciones de la IA: {resultado.derivaciones.resumen.derivaciones} ({resultado.derivaciones.resumen.completas} con estructura completa, {resultado.derivaciones.resumen.conObservaciones} con observaciones, {resultado.derivaciones.resumen.noDeterminadas} no determinadas, {resultado.derivaciones.resumen.requierenInterpretacionHumana} requieren interpretación humana); {resultado.derivaciones.resumen.valoresSinDerivacion} valores sin derivación. SES no ejecuta las fórmulas.
+              </p>
+            )}
             {verificacion && <p className="text-xs text-slate-600">SES: {verificacion.resumen.ok} correctas, {verificacion.resumen.redondeo} por redondeo, {verificacion.resumen.discrepancias} discrepancias, {verificacion.resumen.noVerificables} no verificables, {verificacion.resumen.advertencias} advertencias.</p>}
             {respuesta.interpretacionGeneral.ambiguedades.length > 0 && <ul className="mt-1 list-disc pl-5 text-amber-800">{respuesta.interpretacionGeneral.ambiguedades.map((item, indice) => <li key={indice}>{item}</li>)}</ul>}
           </div>
@@ -378,6 +447,8 @@ export function ResultadoInterpretacion({ resultado, matchingCambiado = false, d
                             verificacion={verificado}
                             decisiones={decisiones}
                             onCambiar={onCambiarDecisiones}
+                            derivaciones={derivacionesDeRenglon(resultado?.derivaciones, renglon.numeroLinea)}
+                            contrato={respuesta.version}
                           />
                         </td>
                       </tr>
@@ -389,7 +460,15 @@ export function ResultadoInterpretacion({ resultado, matchingCambiado = false, d
           </SESTable>
 
           <div className="grid gap-4 lg:grid-cols-2">
-            <PieFiscalInterpretado respuesta={respuesta} verificacion={verificacion} entrada={resultado?.entrada} />
+            <div className="space-y-2">
+              <PieFiscalInterpretado respuesta={respuesta} verificacion={verificacion} entrada={resultado?.entrada} />
+              {resultado?.derivaciones && (
+                <div className="text-xs text-slate-700">
+                  <Derivaciones derivaciones={resultado.derivaciones.pie.derivaciones} sinDerivacion={[]} titulo="Derivaciones del pie" />
+                  {resultado.derivaciones.pie.sinDerivacion.length > 0 && <p className="text-amber-800">Conceptos sin derivación: {resultado.derivaciones.pie.sinDerivacion.join(', ')}</p>}
+                </div>
+              )}
+            </div>
             <div className="space-y-2 text-sm">
               <h4 className="text-sm font-semibold text-slate-800">Conciliación</h4>
               <p className="text-xs text-slate-600">Según la IA: total calculado {respuesta.conciliacion.totalCalculado ?? '—'}, total documental {respuesta.conciliacion.totalDocumental ?? '—'}, diferencia {respuesta.conciliacion.diferencia ?? '—'}.</p>

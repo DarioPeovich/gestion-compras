@@ -7,19 +7,26 @@ import { verificarInterpretacionLaboratorioIa } from '../../backend/src/domain/l
 import { K, entradaPieFiscal, respuestaPieFiscal, respuestaPieFiscalAnterior } from '../../backend/tests/helpers/laboratorioIaPieFiscal.mjs'
 import { datosMaestrosDesdeFicha } from '../src/components/laboratorioIa/laboratorioIaEstado.js'
 import {
+  ETIQUETAS_ESTADO_DERIVACION,
+  ETIQUETAS_REUTILIZACION,
   MODOS_PIE,
   aceptarRenglon,
   aceptarValor,
   corregirValor,
   decisionDe,
+  derivacionesDeRenglon,
   descartarDecision,
+  etiquetaObjetivo,
+  etiquetaSinDerivacion,
   firmaMatching,
   importesDifieren,
   lecturaDePie,
   matchingParaConsulta,
   normalizarDecimalOperador,
   peorResultado,
+  referenciaOperando,
   resumenDecisiones,
+  resumenDerivaciones,
 } from '../src/components/laboratorioIa/laboratorioIaInterpretacion.js'
 import { interpretarIntegral, obtenerEntradaIntegral } from '../src/services/laboratorioIaService.js'
 
@@ -245,4 +252,70 @@ test('pie fiscal: las referencias parciales del total se muestran como observaci
   assert.match(pie.observaciones[0].detalle, /control TOTAL/)
   assert.equal(pie.apariciones.find(({ orden }) => orden === 7).resultado, 'OK')
   assert.deepEqual(lecturaDePie({ respuesta, verificacion: null, entrada }).observaciones, [])
+})
+
+// ── Derivaciones (contrato INTEGRAL_3) ──
+
+test('derivaciones: etiquetas, referencias de operandos y resumen sin presentar nada como validado', async () => {
+  const { analizarDerivacionesLaboratorioIa } = await import('../../backend/src/domain/laboratorioIa/analizadorDerivaciones.js')
+  const { entradaBebidas, respuestaBebidas } = await import('../../backend/tests/helpers/laboratorioIaDerivaciones.mjs')
+  const analisis = analizarDerivacionesLaboratorioIa({ entrada: entradaBebidas(), respuesta: respuestaBebidas() })
+  const renglon = derivacionesDeRenglon(analisis, 3)
+  const cantidad = renglon.derivaciones.find(({ objetivo }) => objetivo.componente === 'cantidadSes')
+  assert.equal(etiquetaObjetivo(cantidad.objetivo), 'Cantidad SES')
+  assert.deepEqual(cantidad.operandos.map(referenciaOperando), ['columna 2', 'constante'])
+  assert.equal(etiquetaObjetivo({ componente: 'descuento', ordenDescuento: 1 }), 'Descuento 1')
+  assert.equal(etiquetaSinDerivacion('descuento:2'), 'Descuento 2')
+  assert.deepEqual(resumenDerivaciones(renglon.derivaciones), { total: 10, completas: 10, conObservaciones: 0, noDeterminadas: 0, requierenInterpretacion: 1 })
+  assert.equal(derivacionesDeRenglon(null, 3), null, 'una ejecución sin derivaciones')
+  assert.match(ETIQUETAS_ESTADO_DERIVACION.COMPLETA[0], /no ejecutada/)
+  assert.match(ETIQUETAS_REUTILIZACION.POTENCIALMENTE_REUTILIZABLE, /hipótesis/)
+})
+
+test('derivaciones: render del detalle del renglón y del pie; una ejecución anterior lo indica', async () => {
+  const { fileURLToPath } = await import('node:url')
+  const { createServer } = await import('vite')
+  const { default: React } = await import('react')
+  const { renderToStaticMarkup } = await import('react-dom/server')
+  const { default: react } = await import('@vitejs/plugin-react')
+  const { analizarDerivacionesLaboratorioIa } = await import('../../backend/src/domain/laboratorioIa/analizadorDerivaciones.js')
+  const { entradaBebidas, respuestaBebidas } = await import('../../backend/tests/helpers/laboratorioIaDerivaciones.mjs')
+  const servidor = await createServer({
+    root: fileURLToPath(new URL('../', import.meta.url)),
+    configFile: false, envDir: false, appType: 'custom', logLevel: 'silent',
+    server: { middlewareMode: true, hmr: false, watch: null },
+    plugins: [react()],
+    resolve: { alias: { '@': fileURLToPath(new URL('../src', import.meta.url)) } },
+    ssr: { external: true },
+    optimizeDeps: { noDiscovery: true, include: [] },
+  })
+  try {
+    const { ResultadoInterpretacion } = await servidor.ssrLoadModule('/src/components/laboratorioIa/InterpretacionIntegralIa.jsx')
+    const ejecucion = { modelo: 'modelo', razonamiento: 'alto', duracionMs: 1000, tokens: null, costoEstimadoUsd: null }
+    const render = (resultado, abiertoInicial) => renderToStaticMarkup(React.createElement(ResultadoInterpretacion, {
+      resultado: { validacion: { valida: true, errores: [] }, ejecucion, ...resultado }, decisiones: {}, onCambiarDecisiones() {}, abiertoInicial,
+    }))
+    const entrada = entradaBebidas()
+    const respuesta = respuestaBebidas()
+    const html = render({
+      entrada, respuesta,
+      verificacion: verificarInterpretacionLaboratorioIa({ entrada, respuesta }),
+      derivaciones: analizarDerivacionesLaboratorioIa({ entrada, respuesta }),
+    }, 3)
+    assert.match(html, /data-resumen-derivaciones/)
+    assert.match(html, /CANTIDAD \* MIL/)
+    assert.match(html, /Requiere interpretación humana/)
+    assert.match(html, /Reutilización no determinada/)
+    assert.match(html, /Estructura completa \(no ejecutada\)/)
+    assert.match(html, /Supuesto:<\/strong> ninguna leyenda confirma la notación/)
+    assert.match(html, /Derivaciones del pie/)
+    assert.match(html, /Sólo este documento, según la IA/)
+    assert.doesNotMatch(html, /<details[^>]* open/, 'las derivaciones se muestran plegadas')
+    // Ejecución del contrato anterior: sin derivaciones, sin sección de derivaciones.
+    const anterior = render({ entrada: null, respuesta: respuestaCorrecta(), verificacion: null, derivaciones: null }, 2)
+    assert.match(anterior, /usa el contrato LABORATORIO_IA_INTEGRAL_2: no incluye derivaciones/)
+    assert.doesNotMatch(anterior, /data-derivaciones|data-resumen-derivaciones/)
+  } finally {
+    await servidor.close()
+  }
 })

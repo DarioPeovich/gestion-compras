@@ -1,5 +1,5 @@
 import { decimalDesde } from '../../utils/decimalCompras.js'
-import { VERSION_RESPUESTA_LABORATORIO_IA, VERSION_RESPUESTA_LABORATORIO_IA_ANTERIOR } from './contratoInterpretacionIntegral.js'
+import { VERSIONES_PIE_SEPARADO, VERSION_RESPUESTA_LABORATORIO_IA_ANTERIOR } from './contratoInterpretacionIntegral.js'
 
 // Laboratorio IA — lectura versionada del pie fiscal interpretado (pura, sin I/O). Lleva las dos
 // versiones del contrato de respuesta a UNA misma estructura de lectura para el verificador:
@@ -8,7 +8,7 @@ import { VERSION_RESPUESTA_LABORATORIO_IA, VERSION_RESPUESTA_LABORATORIO_IA_ANTE
 //   informacionAdicional leyendas del PDF sin orden ni importe;
 //   noResueltos         ítems de una respuesta anterior cuya referencia no se pudo demostrar.
 //
-// INTEGRAL_2 se lee tal cual. INTEGRAL_1 usaba una sola colección identificada por `orden`, ambigua entre
+// INTEGRAL_2 e INTEGRAL_3 (mismo pie) se leen tal cual. INTEGRAL_1 usaba una sola colección identificada por `orden`, ambigua entre
 // aparición y concepto: sólo se la lee por evidencia exacta, nunca por posición. Un ítem queda vinculado
 // únicamente si (a) su orden y su importe coinciden con los de una aparición, o (b) su etiqueta y su
 // importe coinciden con los de una única aparición, o (c) con los de un único concepto del OCR. Si no hay
@@ -121,7 +121,7 @@ export const leerPieFiscal = ({ entrada, respuesta }) => {
       ...leerRespuestaAnterior(entrada, respuesta),
     }
   }
-  if (respuesta.version === VERSION_RESPUESTA_LABORATORIO_IA) {
+  if (VERSIONES_PIE_SEPARADO.includes(respuesta.version)) {
     return { contrato: respuesta.version, compatibilidad: null, ...leerRespuestaVigente(respuesta) }
   }
   return { contrato: respuesta.version ?? null, compatibilidad: null, conceptos: [], apariciones: [], informacionAdicional: [], noResueltos: [], vinculos: [] }

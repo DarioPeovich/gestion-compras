@@ -881,3 +881,66 @@ Los renglones de las cuatro son idénticos comprobación por comprobación; en e
 La primera ejecución real con el contrato 2 (Trafigura) dio 72 correctas, 9 redondeos y 1 discrepancia. La IA reconstruyó bien el total de 88.248.777,70, pero listó en `resumeConceptos` del TOTAL sólo los tributos con `claveConcepto`; el neto de los renglones no tiene clave, y `PIE_RESUMEN` comparó esa suma parcial con el total (diferencia igual al neto). Es un falso positivo del contrato, no de la factura.
 
 Corrección mínima: `resumeConceptos` queda reservado a relaciones entre conceptos fiscales. En una línea clasificada `TOTAL`, sus referencias se siguen validando (existencia, ciclos) pero no se usan como fórmula: se conservan en `lecturaPie.observaciones` y el total lo verifica sólo el control `TOTAL` (renglones + cargos independientes). Los resúmenes fiscales (IVA, ICL + IDC, percepciones), las duplicaciones y las tolerancias no cambian. El prompt (`LABORATORIO_IA_PROMPT_4`) aclara que el total va con `resumeConceptos` vacío y que se sigue informando su importe y su conciliación; el esquema no cambia. Con el verificador `LABORATORIO_IA_VERIFICACION_4`, la ejecución de Trafigura queda `SIN_DISCREPANCIAS` (72 correctas, 9 redondeos) y BAI-EXPORT, WINEROD, Lincoln y la ejecución anterior de Trafigura no cambian en ninguna comprobación.
+
+## 21. Laboratorio IA — derivaciones económicas por valor interpretado (25/10/2026)
+
+Ampliación aditiva y experimental del contrato del laboratorio: además de cada valor económico, la IA declara cómo lo obtuvo (valor + fórmula + operandos documentales + condiciones de aplicación + reutilización propuesta). Es información adicional: no cambia ningún valor, ni el verificador, ni las tolerancias, ni el total documental. No toca Review V2/V3, el Wizard, NuevoComprobante, el matching, el aprendizaje ni la base de datos, y no construye un motor de fórmulas: SES no ejecuta las derivaciones en esta etapa. La etapa siguiente comprobará si alcanzan para reconstruir una factura compatible sin consultar a la IA.
+
+### 21.1 Contrato `LABORATORIO_IA_INTEGRAL_3`
+
+- Igual a `INTEGRAL_2` (mismos componentes `{estado, valor, calculo}`, mismo pie) más dos colecciones:
+  - `renglones[].derivaciones`: una por valor `DETERMINADO` del renglón (`componente`: cantidad documental, unidades por bulto, cantidad SES, precio documental, costo unitario SES, neto, alícuota e importe de IVA, impuesto interno, ICL, IDC) y una por cada descuento (`componente: descuento`, `ordenDescuento` desde 1).
+  - `pie.derivaciones`: una por concepto del pie con importe, por `claveConcepto`.
+- Cada derivación: `tipo` (`VALOR_DOCUMENTAL`: el valor se toma tal cual y la fórmula es su único operando; `FORMULA`; `NO_DETERMINADA`: sin fórmula y con motivo), `formula` (identificadores, `+ - * /`, paréntesis y `redondear(x, decimales)`), `operandos`, `condiciones`, `reutilizacion` y `motivo`.
+- Operando: `identificador`, `origen` (`COLUMNA_DOCUMENTAL`, `DESCRIPCION_DOCUMENTAL`, `CONCEPTO_PIE`, `APARICION_PIE`, `DATO_MAESTRO_SES`, `VALOR_DERIVADO`, `CONSTANTE`, `OTRA`), `referencia` estructurada (`numeroLinea`, `ordenColumna`, `claveConcepto`, `ordenAparicion`, `campoMaestro`, `componente`, `ordenDescuento`, `textoImpreso`; `null` lo que no aplica), `magnitud`, `valor` usado en esta factura y `unidad`. Ningún importe va incrustado en la fórmula: un factor fijo (100 de un porcentaje, un factor de conversión) es un operando `CONSTANTE`.
+- Condición: `ESTRUCTURAL` (comprobable con datos estructurados), `SEMANTICA` (requiere interpretar el documento) o `SUPUESTO` (hipótesis o ambigüedad no demostrada).
+- Reutilización: `POTENCIALMENTE_REUTILIZABLE`, `SOLO_DOCUMENTO_ACTUAL` o `NO_DETERMINADA`. Es una hipótesis de la IA, nunca una aprobación de SES.
+- Prompt `LABORATORIO_IA_PROMPT_5`: agrega sólo la sección «Derivaciones», sin proveedores, importes ni facturas probadas. Esquema nuevo `eb2819cb…`; los esquemas `INTEGRAL_2` (`ea8e9849…`) e `INTEGRAL_1` (`8570380f…`) se conservan idénticos para validar las ejecuciones guardadas. La entrada `LABORATORIO_IA_ENTRADA_1` y el verificador `LABORATORIO_IA_VERIFICACION_4` no cambian; la lectura del pie trata `INTEGRAL_3` igual que `INTEGRAL_2`.
+
+### 21.2 Análisis SES de las derivaciones (`LABORATORIO_IA_DERIVACIONES_1`)
+
+`analizadorDerivaciones.js` (puro) informa, sin ejecutar fórmulas:
+
+- Estructura: identificadores usados y no declarados (o declarados y no usados), números incrustados (salvo la escala de `redondear`), funciones no previstas, un valor documental que no es un único operando o no coincide con el valor interpretado, una no determinada con fórmula o sin motivo, derivaciones duplicadas o de valores inexistentes.
+- Contraste de cada operando con el dato al que remite: celda OCR (`valorNumerico`), texto impreso en la descripción o en la celda, concepto o aparición del pie, campo del maestro SES u otro valor interpretado de la respuesta. Resultado `COINCIDE`, `DIFIERE`, `CONSTANTE`, `SIN_VALOR_FUENTE`, `REFERENCIA_INEXISTENTE` o `NO_VERIFICABLE`. Un operando de renglón sin `numeroLinea` se refiere a su propio renglón.
+- Un costo o neto del renglón construido con un importe del pie se señala: un cargo global no es costo del artículo.
+- Estado por derivación: `COMPLETA` (estructura completa y operandos coincidentes; no significa validada), `CON_OBSERVACIONES` o `NO_DETERMINADA`. `requiereInterpretacionHumana` si es no determinada, si su reutilización no está determinada o si declara una condición semántica o un supuesto. Cobertura: valores determinados y descuentos sin derivación.
+
+El análisis se calcula al leer cada ejecución (`resultado.derivaciones`, al consultar, recuperar o reverificar) desde la entrada y la respuesta originales guardadas; no se persiste y es `null` para los contratos anteriores.
+
+### 21.3 Interfaz
+
+El detalle de cada renglón agrega un bloque plegado «Derivaciones matemáticas de la IA». Cada derivación muestra en una línea el valor, la fórmula, el estado SES («Estructura completa (no ejecutada)», «Con observaciones», «No determinada por la IA»), la reutilización propuesta («… según la IA (hipótesis)») y, si corresponde, «Requiere interpretación humana»; al desplegarla, los operandos con su origen, magnitud, valor y contraste, las condiciones, el motivo y las observaciones. El pie tiene su propio bloque y el encabezado del resultado un resumen. Una ejecución anterior indica que su contrato no incluye derivaciones. Los valores económicos, las decisiones del operador y la verificación se muestran igual que antes.
+
+### 21.4 Ejemplo: cantidad en notación bultos.unidades (factura de bebidas sintética de las pruebas)
+
+```json
+{
+  "componente": "cantidadSes", "ordenDescuento": null, "tipo": "FORMULA", "formula": "CANTIDAD * MIL",
+  "operandos": [
+    { "identificador": "CANTIDAD", "origen": "COLUMNA_DOCUMENTAL", "referencia": { "ordenColumna": 2 },
+      "magnitud": "CANTIDAD_DOCUMENTAL", "valor": "0.018", "unidad": null },
+    { "identificador": "MIL", "origen": "CONSTANTE", "referencia": {}, "magnitud": "FACTOR", "valor": "1000", "unidad": null }
+  ],
+  "condiciones": [
+    { "tipo": "ESTRUCTURAL", "descripcion": "la cantidad impresa es menor que 1 y tiene tres decimales" },
+    { "tipo": "SEMANTICA", "descripcion": "la parte decimal de tres cifras expresa unidades sueltas del bulto" },
+    { "tipo": "SUPUESTO", "descripcion": "ninguna leyenda confirma la notación bultos.unidades" }
+  ],
+  "reutilizacion": "NO_DETERMINADA",
+  "motivo": "Una sola factura no demuestra que la notación se use siempre igual ni distingue con seguridad unidades sueltas de bultos."
+}
+```
+
+(Las claves `null` de `referencia` se omiten en el ejemplo; el contrato las exige todas.) SES la informa con estructura completa —el operando `CANTIDAD` coincide con la celda OCR— y «Requiere interpretación humana». Los bultos completos del mismo artículo tienen su propia derivación (`BULTOS * UXB`, con `UXB = PACKS * UNIDADES_POR_PACK` desde el texto impreso «4X6»). La bonificación del 100 % deriva un costo cero sin anular la cantidad recibida. La percepción global se deriva en el pie (`redondear(SUBTOTAL * ALICUOTA / CIEN, 2)`, `SOLO_DOCUMENTO_ACTUAL`, alícuota como supuesto) y nunca en el costo del artículo.
+
+### 21.5 Regresión (sin OpenAI, archivos intactos)
+
+Las nueve ejecuciones completadas guardadas (contratos 1 y 2) siguen validando y su verificación con el código nuevo es idéntica, byte a byte, a la del commit anterior (`c1bf639`); su análisis de derivaciones es `null`. Los hashes de los diez archivos, incluida la ejecución fallida, no cambiaron. Con fixtures, una respuesta `INTEGRAL_2` y la misma con derivaciones (`INTEGRAL_3`) producen la misma verificación y los mismos valores.
+
+### 21.6 Límites
+
+- SES no ejecuta las fórmulas: «estructura completa» sólo dice que la fórmula y sus operandos están bien formados y remiten a datos existentes con el mismo valor. Comprobar que reproducen el valor —con el motor existente o con una extensión— es la etapa siguiente.
+- La conciliación del comprobante no lleva derivaciones: el total lo reconstruye el verificador desde los renglones y los cargos independientes.
+- Las derivaciones aumentan la salida de la IA. Las ejecuciones previas usaron entre 14.570 y 27.360 tokens de salida (razonamiento incluido) con un límite de 60.000; una factura con muchos renglones podría acercarse al límite. No se cambió la configuración del modelo: debe observarse en la primera prueba real.
+- Todavía no hay una ejecución real con `INTEGRAL_3`; la primera prueba real queda a la espera de autorización del operador.

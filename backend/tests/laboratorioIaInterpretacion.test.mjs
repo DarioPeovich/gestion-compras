@@ -43,7 +43,8 @@ test('contrato: esquema estricto (todo objeto cierra y exige sus propiedades) y 
     if (nodo?.items) revisar(nodo.items, `${ruta}[]`)
   }
   revisar(ESQUEMA_RESPUESTA_LABORATORIO_IA, '$')
-  assert.deepEqual(ESQUEMA_RESPUESTA_LABORATORIO_IA.properties.version.enum, ['LABORATORIO_IA_INTEGRAL_2'])
+  assert.deepEqual(ESQUEMA_RESPUESTA_LABORATORIO_IA.properties.version.enum, ['LABORATORIO_IA_INTEGRAL_3'])
+  // Una respuesta INTEGRAL_2 (ejecuciones guardadas) se sigue validando con su propio esquema.
   assert.deepEqual(validarRespuestaLaboratorioIa(respuestaCorrecta()), { valida: true, errores: [] })
   const conNumero = respuestaCorrecta()
   conNumero.renglones[1].netoLinea.valor = 10408.7

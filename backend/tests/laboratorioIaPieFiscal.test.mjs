@@ -238,7 +238,7 @@ test('ICL/IDC duplicados: un cargo independiente cuando los renglones ya los lle
 // ── Compatibilidad con respuestas del contrato anterior (INTEGRAL_1) ──
 
 test('compatibilidad: una respuesta anterior inequívoca se lee por evidencia exacta, con su procedencia', () => {
-  assert.deepEqual(VERSIONES_RESPUESTA_ADMITIDAS, ['LABORATORIO_IA_INTEGRAL_2', 'LABORATORIO_IA_INTEGRAL_1'])
+  assert.deepEqual(VERSIONES_RESPUESTA_ADMITIDAS, ['LABORATORIO_IA_INTEGRAL_3', 'LABORATORIO_IA_INTEGRAL_2', 'LABORATORIO_IA_INTEGRAL_1'])
   const anterior = respuestaWinerodAnterior()
   assert.deepEqual(validarRespuestaLaboratorioIa(anterior), { valida: true, errores: [] })
   const copia = structuredClone(anterior)

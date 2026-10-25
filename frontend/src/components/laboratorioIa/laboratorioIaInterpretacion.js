@@ -176,3 +176,64 @@ export const lecturaDePie = ({ respuesta, verificacion, entrada }) => {
 
 // Una diferencia entre el importe interpretado y el documental se resalta; ninguno reemplaza al otro.
 export const importesDifieren = (ia, evidencia) => ia != null && evidencia != null && Number(ia) !== Number(evidencia)
+
+// ── Derivaciones (contrato INTEGRAL_3) ──
+// Cómo dice la IA que obtuvo cada valor, con el análisis estructural de SES (resultado.derivaciones). SES no
+// ejecuta las fórmulas: «estructura completa» no es una validación, y la reutilización es una hipótesis de la IA.
+export const ETIQUETAS_ESTADO_DERIVACION = Object.freeze({
+  COMPLETA: ['Estructura completa (no ejecutada)', 'info'],
+  CON_OBSERVACIONES: ['Con observaciones', 'warning'],
+  NO_DETERMINADA: ['No determinada por la IA', 'default'],
+})
+export const ETIQUETAS_REUTILIZACION = Object.freeze({
+  POTENCIALMENTE_REUTILIZABLE: 'Reutilizable según la IA (hipótesis)',
+  SOLO_DOCUMENTO_ACTUAL: 'Sólo este documento, según la IA',
+  NO_DETERMINADA: 'Reutilización no determinada',
+})
+export const ETIQUETAS_CONDICION = Object.freeze({ ESTRUCTURAL: 'Estructural', SEMANTICA: 'Semántica', SUPUESTO: 'Supuesto' })
+const ETIQUETAS_OBJETIVO = Object.freeze({
+  ...Object.fromEntries(CAMPOS_DECISION),
+  cantidadDocumental: 'Cantidad documental',
+  unidadesPorBulto: 'Unidades por bulto',
+  precioDocumental: 'Precio documental',
+})
+export const etiquetaObjetivo = ({ componente, ordenDescuento, claveConcepto }) => {
+  if (claveConcepto != null) return claveConcepto
+  if (componente === 'descuento') return `Descuento ${ordenDescuento ?? '?'}`
+  return ETIQUETAS_OBJETIVO[componente] ?? componente
+}
+
+// Dónde está el dato de un operando, en palabras (sólo lo que declaró la IA).
+export const referenciaOperando = ({ origen, referencia }) => {
+  const r = referencia ?? {}
+  const renglon = r.numeroLinea == null ? '' : `renglón ${r.numeroLinea} · `
+  switch (origen) {
+    case 'COLUMNA_DOCUMENTAL': return `${renglon}columna ${r.ordenColumna ?? '?'}`
+    case 'DESCRIPCION_DOCUMENTAL': return `${renglon}texto «${r.textoImpreso ?? '?'}»`
+    case 'CONCEPTO_PIE': return `concepto del pie ${r.claveConcepto ?? '?'}`
+    case 'APARICION_PIE': return `aparición ${r.ordenAparicion ?? '?'} del pie`
+    case 'DATO_MAESTRO_SES': return `${renglon}maestro SES: ${r.campoMaestro ?? '?'}`
+    case 'VALOR_DERIVADO': return r.componente == null
+      ? `concepto interpretado ${r.claveConcepto ?? '?'}`
+      : `${renglon}${etiquetaObjetivo({ componente: r.componente, ordenDescuento: r.ordenDescuento })} interpretado`
+    case 'CONSTANTE': return 'constante'
+    default: return 'otra fuente'
+  }
+}
+
+// Derivaciones de un renglón: null si la ejecución no las tiene (contratos anteriores).
+export const derivacionesDeRenglon = (analisis, numeroLinea) => {
+  if (analisis == null) return null
+  return analisis.renglones.find((renglon) => renglon.numeroLinea === numeroLinea) ?? { numeroLinea, derivaciones: [], sinDerivacion: [] }
+}
+export const resumenDerivaciones = (derivaciones = []) => ({
+  total: derivaciones.length,
+  completas: derivaciones.filter(({ analisis }) => analisis.estado === 'COMPLETA').length,
+  conObservaciones: derivaciones.filter(({ analisis }) => analisis.estado === 'CON_OBSERVACIONES').length,
+  noDeterminadas: derivaciones.filter(({ analisis }) => analisis.estado === 'NO_DETERMINADA').length,
+  requierenInterpretacion: derivaciones.filter(({ analisis }) => analisis.requiereInterpretacionHumana).length,
+})
+// Claves de valores sin derivación del análisis SES ('netoLinea', 'descuento:1').
+export const etiquetaSinDerivacion = (clave) => (clave.startsWith('descuento:')
+  ? etiquetaObjetivo({ componente: 'descuento', ordenDescuento: clave.split(':')[1] })
+  : etiquetaObjetivo({ componente: clave }))

@@ -8,6 +8,7 @@ import test from 'node:test'
 import {
   ESQUEMA_RESPUESTA_LABORATORIO_IA,
   ESQUEMA_RESPUESTA_LABORATORIO_IA_ANTERIOR,
+  ESQUEMA_RESPUESTA_LABORATORIO_IA_PIE_SEPARADO,
   NOMBRE_ESQUEMA_LABORATORIO_IA,
 } from '../src/domain/laboratorioIa/contratoInterpretacionIntegral.js'
 import { construirEntradaLaboratorioIa } from '../src/domain/laboratorioIa/entradaInterpretacionIntegral.js'
@@ -173,7 +174,7 @@ test('3. el PDF y el JSON forman parte de una sola solicitud', async () => {
     'aprendizajes económicos']) {
     assert.ok(INSTRUCCIONES_LABORATORIO_IA.includes(regla), regla)
   }
-  assert.equal(VERSIONES_LABORATORIO_IA.instrucciones, 'LABORATORIO_IA_PROMPT_4')
+  assert.equal(VERSIONES_LABORATORIO_IA.instrucciones, 'LABORATORIO_IA_PROMPT_5')
 })
 
 test('4. un PDF faltante o inválido bloquea la consulta: ni llamada a la IA ni ejecución guardada', async () => {
@@ -266,14 +267,17 @@ test('7. el contrato económico y el verificador no cambian', async () => {
     format: { type: 'json_schema', name: NOMBRE_ESQUEMA_LABORATORIO_IA, strict: true, schema: ESQUEMA_RESPUESTA_LABORATORIO_IA },
   })
   assert.deepEqual([VERSIONES_LABORATORIO_IA.entrada, VERSIONES_LABORATORIO_IA.respuesta, VERSIONES_LABORATORIO_IA.esquema],
-    ['LABORATORIO_IA_ENTRADA_1', 'LABORATORIO_IA_INTEGRAL_2', 'laboratorio_ia_interpretacion_integral'])
-  // Hash del esquema vigente (INTEGRAL_2: pie con conceptos y apariciones) y del anterior (INTEGRAL_1), que se
-  // conserva idéntico al que usaron las ejecuciones históricas.
-  assert.equal(VERSIONES_LABORATORIO_IA.esquemaSha256, 'ea8e9849076228899363087f52a568292b5ede4b972c9983eb8218d829ff7440')
+    ['LABORATORIO_IA_ENTRADA_1', 'LABORATORIO_IA_INTEGRAL_3', 'laboratorio_ia_interpretacion_integral'])
+  // Hash del esquema vigente (INTEGRAL_3: INTEGRAL_2 más derivaciones) y de los anteriores (INTEGRAL_2 e
+  // INTEGRAL_1), que se conservan idénticos a los que usaron las ejecuciones históricas.
+  assert.equal(VERSIONES_LABORATORIO_IA.esquemaSha256, 'eb2819cb3617c286ff44e85fb963bba2dd8ab722272faa0cc82417fa98cbdfc6')
+  assert.equal(createHash('sha256').update(JSON.stringify(ESQUEMA_RESPUESTA_LABORATORIO_IA_PIE_SEPARADO)).digest('hex'),
+    'ea8e9849076228899363087f52a568292b5ede4b972c9983eb8218d829ff7440')
   assert.equal(createHash('sha256').update(JSON.stringify(ESQUEMA_RESPUESTA_LABORATORIO_IA_ANTERIOR)).digest('hex'),
     '8570380f5a7bc368dbf0a47f191939faae1694aabf815ccafd036188b9ede939')
   assert.doesNotMatch(JSON.stringify(ESQUEMA_RESPUESTA_LABORATORIO_IA), /pdf/i)
   // La verificación SES es la misma función, sobre la misma entrada JSON y sin ver el PDF.
   assert.deepEqual(resultado.verificacion, verificarInterpretacionLaboratorioIa({ entrada: resultado.entrada, respuesta: respuestaCorrecta() }))
   assert.equal(resultado.verificacion.estado, 'SIN_DISCREPANCIAS')
+  assert.equal(resultado.derivaciones, null, 'una respuesta sin derivaciones no tiene análisis')
 })
