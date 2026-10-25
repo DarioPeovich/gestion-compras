@@ -944,3 +944,109 @@ Las nueve ejecuciones completadas guardadas (contratos 1 y 2) siguen validando y
 - La conciliación del comprobante no lleva derivaciones: el total lo reconstruye el verificador desde los renglones y los cargos independientes.
 - Las derivaciones aumentan la salida de la IA. Las ejecuciones previas usaron entre 14.570 y 27.360 tokens de salida (razonamiento incluido) con un límite de 60.000; una factura con muchos renglones podría acercarse al límite. No se cambió la configuración del modelo: debe observarse en la primera prueba real.
 - Todavía no hay una ejecución real con `INTEGRAL_3`; la primera prueba real queda a la espera de autorización del operador.
+
+## 22. Laboratorio IA — ejecución determinística de derivaciones (experimento, 25/10/2026)
+
+Experimento aislado para comprobar si las derivaciones del contrato `LABORATORIO_IA_INTEGRAL_3` reproducen matemáticamente los valores interpretados. Es sólo matemática: no aprende, no persiste perfiles, no reutiliza fórmulas en otras facturas y no participa del circuito operativo ni de la pantalla del laboratorio. No llama a OpenAI y no modifica las ejecuciones guardadas.
+
+### 22.1 Ejecutor `LABORATORIO_IA_EJECUCION_DERIVACIONES_1`
+
+`backend/src/domain/laboratorioIa/ejecutorDerivaciones.js` es puro y trabaja en memoria. Ningún servicio lo usa.
+
+- **Gramática mínima**, la que aparece en las derivaciones guardadas: identificadores, `+ - * /`, paréntesis y `redondear(x, decimales)`. La escala es un entero de 0 a 20, escrito o como operando. Un número fuera de esa escala, el signo menos unario, otras funciones y cualquier otro símbolo se rechazan con `EXPRESION_NO_ADMITIDA`. La fórmula se analiza con un analizador descendente y se evalúa nodo a nodo; nunca con `eval`, `Function` ni código generado.
+- **Aritmética:** `decimalCompras` (Decimal con 40 dígitos significativos y `ROUND_HALF_UP`). No hay redondeos intermedios: sólo redondea `redondear()`, con `ROUND_HALF_UP`.
+- **Sin comprobaciones circulares.** Ningún operando toma el valor que la IA dice haber usado:
+  - celda OCR (`valorNumerico`), aparición o concepto del pie y campo del maestro SES se leen de la entrada (`FUENTE_DOCUMENTAL`, `FUENTE_MAESTRO`);
+  - un `VALOR_DERIVADO` se obtiene ejecutando la derivación del valor al que remite (`CALCULADO`). Si ese valor no tiene derivación, no se reproduce: su valor declarado nunca reemplaza el cálculo.
+  - el valor declarado del objetivo sólo se usa para comparar.
+- **Supuestos.** Lo que sólo afirma la IA se usa, pero se informa como supuesto:
+  - `INTERPRETADO_DE_TEXTO`: un número leído dentro de un texto impreso, como `4` y `6` de «4X6». SES comprueba que el texto figura en el renglón y que el número aparece en él, pero no su significado.
+  - `CONSTANTE_IA`: una constante propuesta por la IA, como el factor `1000` de la notación bultos.unidades.
+  - `DECLARADO_IA`: un origen `OTRA`.
+  - La escala de `redondear` y el `100` de una fórmula con un operando `PORCENTAJE` son `CONVENCION`, no supuestos.
+- **Rechazos:** referencias inexistentes (renglón, celda, aparición, concepto, campo del maestro, texto, valor derivado), dependencias circulares (con el recorrido del ciclo), identificadores no declarados o duplicados, división por cero, celdas sin valor numérico y magnitudes incompatibles. La magnitud se contrasta sólo cuando el valor referenciado tiene una inequívoca: cantidades, unidades por bulto, costo SES, neto, alícuota e importe de IVA, y alícuota o unidades por pack del maestro.
+- **Estados:**
+  - `REPRODUCIDO_DESDE_FUENTE`: todos los operandos, propios y de sus dependencias, salen de fuentes comprobables;
+  - `REPRODUCIDO_CON_SUPUESTOS`: el valor se reproduce, pero algún supuesto interviene, directo o heredado;
+  - `NO_REPRODUCIBLE`: no pudo ejecutarse;
+  - `DIFERENCIA`: el resultado difiere del valor declarado más allá de la tolerancia.
+- **Tolerancia explícita:**
+  - `EXACTO`: diferencia cero;
+  - `PRECISION_INTERMEDIA`: diferencia de hasta 1e-30, residuo de dividir con 40 dígitos;
+  - `POR_REDONDEO`: hasta media unidad del último decimal del valor declarado;
+  - cualquier otra diferencia es `DIFERENCIA`.
+- **Prueba cruzada** (`cruzarDerivacionesRenglones`): traslada las referencias de una derivación al otro renglón y la ejecuta allí. Conserva la fórmula y los identificadores; los valores se leen de las fuentes del destino, y los valores derivados, de las derivaciones del propio destino. No sustituye números.
+
+Reproducir un valor no aprueba su reutilización.
+
+### 22.2 Script e informe
+
+`backend/scripts/experimentos/ejecutarDerivacionesLaboratorioIa.mjs <ejecución.json> [--detalle 10,11] [--cruzar 10:11] [--salida informe.md]`
+
+El script lee una ejecución guardada, imprime un informe Markdown y comprueba que el SHA-256 del archivo no cambie. El informe incluye:
+
+- el resumen;
+- cada derivación con su valor declarado, valor reconstruido, diferencia, estado, operandos con su procedencia, dependencias y supuestos;
+- el detalle por operando de los renglones pedidos;
+- los cruces;
+- los impedimentos para la reutilización automática.
+
+El informe contiene datos de una factura real y no se versiona.
+
+### 22.3 Resultado sobre Lincoln A 0004-00254179
+
+Ejecución `562fdb8f-6709-4224-a07d-73102beccc0f`: 107 derivaciones de renglones y 3 del pie.
+
+| Evaluadas | Desde fuente | Con supuestos | No reproducibles | Con diferencia | Exactas | Precisión intermedia |
+|---:|---:|---:|---:|---:|---:|---:|
+| 110 | 53 | 57 | 0 | 0 | 109 | 1 |
+
+Los dos grupos no son equivalentes:
+
+- **53 reproducidas desde fuentes:** todos sus operandos, propios y de sus dependencias, salen del OCR, del pie o del maestro SES.
+- **57 reproducidas con supuestos:** reproducen el valor, pero usan al menos un valor que sólo afirma la IA, directamente o a través de sus dependencias: un número leído en un texto impreso o una constante propuesta.
+
+Ningún grupo queda aprobado para reutilizarse.
+
+- **Renglón 10** (0.018 de un bulto 4X6):
+  - `q * escala` = 18;
+  - `a * b` = 24, desde «4X6»;
+  - cantidad SES = 18;
+  - `redondear(p / u - d / q, dec)` = 772.372917;
+  - `redondear(q * c, dec)` = 13902.71;
+  - `redondear(n * t / cien, dec)` = 2919.57.
+
+  Todo es exacto. El precio, la bonificación, la alícuota y el impuesto interno salen de fuentes. La cantidad, las unidades por bulto y todo lo que depende de ellas llevan tres supuestos: la constante `escala` y los dos números leídos en «4X6».
+- **Renglón 11** (0.006): reproduce 6, 24, 715.655, 4293.93 y 901.73 de la misma forma.
+- **Precisión intermedia (renglón 9):** el costo `p / u - d / q` da 929.2349…97 frente a 929.235. Es el residuo de dividir con 40 dígitos, no un redondeo declarado.
+- **Cruce entre los renglones 10 y 11:**
+  - la fórmula del costo del 10, ejecutada con las fuentes del 11, da 715.655 exacto;
+  - la del 11 (sin `redondear`), ejecutada con las del 10, da 772.37291666… y difiere en −0.000000333… por el redondeo a 6 decimales;
+  - el neto `q * c` del 11, ejecutado en el 10, da 13902.712506 (diferencia de 0.0025 por redondeo).
+- **Cruce con un bulto completo (renglón 7, «1.000»):** `q * escala` da 1000 frente a 1 y la cantidad SES `q` da 1 frente a 24. El costo del 10 no se puede ejecutar porque el renglón 7 no tiene bonificación. La fórmula de la notación bultos.unidades sólo vale bajo su condición de aplicación.
+- **Impedimentos para reutilizarlas automáticamente:**
+  - 33 derivaciones declaran condiciones semánticas o supuestos, y todas las condiciones, incluso las estructurales, son texto libre que SES no puede evaluar en otra factura;
+  - la IA marca 33 como `SOLO_DOCUMENTO_ACTUAL`;
+  - 16 operandos sólo los afirma la IA (14 leídos de un texto y 2 constantes);
+  - 44 derivaciones heredan algún supuesto por sus dependencias.
+
+### 22.4 Pruebas y límites
+
+`backend/tests/laboratorioIaEjecutorDerivaciones.test.mjs` tiene 13 pruebas. No usan OpenAI, base de datos ni red. Cubren:
+
+- las operaciones y la precedencia;
+- el redondeo Decimal, la precisión intermedia y la ausencia de redondeos intermedios;
+- las referencias entre derivaciones, incluido que los valores declarados no se usan como entrada;
+- los ciclos y las autorreferencias;
+- las referencias inexistentes, la división por cero y los identificadores no declarados o duplicados;
+- el rechazo de expresiones no admitidas, incluido que el código no use `eval` ni `Function`;
+- las magnitudes incompatibles;
+- la cadena del renglón de latas sueltas y la prueba cruzada, con una factura de latas que copia la forma y las fórmulas de la ejecución Lincoln;
+- la factura de bebidas sintética (bonificación del 100 % y percepción del pie);
+- los contratos anteriores.
+
+Límites:
+
+- Las condiciones de aplicación siguen siendo texto libre. Para reutilizar una fórmula en otra factura hace falta expresarlas de forma estructurada y evaluable.
+- El ejecutor no interpreta textos: `4X6` → 4 y 6 sigue siendo un supuesto de la IA.
+- Se probó con una sola ejecución real.

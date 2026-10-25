@@ -20,3 +20,4 @@ backend/scripts/experimentos/*
 !backend/scripts/experimentos/autocorreccionEconomiaBaidist.js
 !backend/scripts/experimentos/autocorreccionEconomiaBaidist.test.mjs
 !backend/scripts/experimentos/README-autocorreccion-baidist.md
+!backend/scripts/experimentos/ejecutarDerivacionesLaboratorioIa.mjs
