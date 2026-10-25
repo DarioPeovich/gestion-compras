@@ -85,3 +85,94 @@ export const ETIQUETAS_RESULTADO = Object.freeze({
 // Matching con el que se ejecutó una interpretación guardada (tal como figura en su entrada).
 export const matchingDeEntrada = (entrada) => (entrada?.conocidoPorSes?.articulosPorRenglon ?? [])
   .map(({ numeroLinea, articuloSesId }) => ({ numeroLinea, articuloId: articuloSesId ?? null }))
+
+// ── Pie fiscal (sección D) ──
+// Tres capas por línea —evidencia documental (OCR), interpretación de la IA y resultado de la verificación
+// SES— unidas sólo por identidad (claveConcepto, orden o vínculo declarado), nunca por posición numérica.
+// Con la verificación vigente la lectura la entrega SES (verificacion.lecturaPie). Sin ella, una respuesta
+// del contrato vigente se une por sus propias claves; una del contrato anterior no se puede unir sin
+// ambigüedad, así que sólo se muestra lo que la IA declaró y se pide reverificar.
+export const ETIQUETAS_TRATAMIENTO = Object.freeze({
+  CARGO_INDEPENDIENTE: 'cargo independiente',
+  DISTRIBUIDO_EN_RENGLONES: 'distribuido en renglones',
+  RESUMEN_DE_CONCEPTOS: 'resumen de conceptos',
+  INFORMATIVO: 'informativo',
+  REPRESENTA_CONCEPTO: 'representa un concepto',
+})
+export const ETIQUETAS_VINCULO = Object.freeze({
+  APARICION: 'Aparición',
+  CONCEPTO: 'Concepto',
+  INFORMACION_ADICIONAL: 'Información adicional (sólo PDF)',
+  SIN_VINCULO: 'Sin vínculo demostrable',
+})
+export const MODOS_PIE = Object.freeze({
+  VERIFICADA: 'VERIFICADA',
+  IDENTIDAD_DECLARADA: 'IDENTIDAD_DECLARADA',
+  ANTERIOR_SIN_LECTURA: 'ANTERIOR_SIN_LECTURA',
+})
+
+const resultadoDe = (verificacion, referencia) => peorResultado((verificacion?.global ?? []).filter((item) => item.referencias?.includes(referencia)))
+const evidenciaConcepto = (entrada, clave) => {
+  const concepto = (entrada?.observadoEnDocumento?.pie?.conceptos ?? []).find((item) => item.claveConcepto === clave)
+  return concepto == null ? null : { etiquetaImpresa: concepto.descripcionImpresa ?? concepto.codigoImpreso ?? clave, importe: concepto.importe ?? null }
+}
+const evidenciaAparicion = (entrada, orden) => {
+  const aparicion = (entrada?.observadoEnDocumento?.pie?.apariciones ?? []).find((item) => item.orden === orden)
+  return aparicion == null ? null : { etiquetaImpresa: aparicion.etiquetaImpresa ?? null, importe: aparicion.valorNumerico ?? null }
+}
+const representadoPor = (apariciones) => (clave) => apariciones.filter((item) => item.claveConcepto === clave).map(({ orden }) => orden)
+
+export const lecturaDePie = ({ respuesta, verificacion, entrada }) => {
+  const lectura = verificacion?.lecturaPie ?? null
+  if (lectura != null) {
+    const representantes = representadoPor(lectura.apariciones)
+    return {
+      modo: MODOS_PIE.VERIFICADA,
+      contrato: lectura.contrato,
+      compatibilidad: lectura.compatibilidad,
+      apariciones: lectura.apariciones.map((item) => ({ ...item, resultado: resultadoDe(verificacion, `aparicion:${item.orden}`) })),
+      conceptos: lectura.conceptos.map((item) => ({
+        ...item, representadoPor: representantes(item.claveConcepto), resultado: resultadoDe(verificacion, `concepto:${item.claveConcepto}`),
+      })),
+      informacionAdicional: lectura.informacionAdicional,
+      observaciones: lectura.observaciones ?? [],
+      vinculos: lectura.vinculos,
+      noResueltos: lectura.noResueltos,
+      items: [],
+    }
+  }
+  const pie = respuesta?.pie
+  if (pie?.apariciones != null) {
+    const representantes = representadoPor(pie.apariciones)
+    return {
+      modo: MODOS_PIE.IDENTIDAD_DECLARADA,
+      contrato: respuesta.version,
+      compatibilidad: null,
+      apariciones: pie.apariciones.map((item) => ({ ...item, evidencia: evidenciaAparicion(entrada, item.orden), resultado: null })),
+      conceptos: pie.conceptos.map((item) => ({ ...item, evidencia: evidenciaConcepto(entrada, item.claveConcepto), representadoPor: representantes(item.claveConcepto), resultado: null })),
+      informacionAdicional: pie.informacionAdicional ?? [],
+      observaciones: [],
+      vinculos: [],
+      noResueltos: [],
+      items: [],
+    }
+  }
+  return {
+    modo: MODOS_PIE.ANTERIOR_SIN_LECTURA,
+    contrato: respuesta?.version ?? null,
+    compatibilidad: null,
+    apariciones: [],
+    conceptos: [],
+    informacionAdicional: [],
+    observaciones: [],
+    vinculos: [],
+    noResueltos: [],
+    // Lo que declaró la IA, con sus propias etiquetas e importes: ninguno se toma del OCR por su número.
+    items: (pie?.conceptos ?? []).map((item) => ({
+      ordenRespuesta: item.orden, etiquetaImpresa: item.etiquetaImpresa, importe: item.importe, clasificacion: item.clasificacion, distribuidoEnRenglones: item.distribuidoEnRenglones,
+    })),
+  }
+}
+
+// Una diferencia entre el importe interpretado y el documental se resalta; ninguno reemplaza al otro.
+export const importesDifieren = (ia, evidencia) => ia != null && evidencia != null && Number(ia) !== Number(evidencia)

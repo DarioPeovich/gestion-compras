@@ -17,12 +17,17 @@ import {
   CAMPOS_DECISION,
   ETIQUETAS_ESTADO_COMPONENTE,
   ETIQUETAS_RESULTADO,
+  ETIQUETAS_TRATAMIENTO,
+  ETIQUETAS_VINCULO,
+  MODOS_PIE,
   aceptarRenglon,
   aceptarValor,
   corregirValor,
   decisionDe,
   descartarDecision,
   firmaMatching,
+  importesDifieren,
+  lecturaDePie,
   matchingDeEntrada,
   matchingParaConsulta,
   normalizarDecimalOperador,
@@ -146,6 +151,136 @@ function DetalleRenglon({ renglon, documental, verificacion, decisiones, onCambi
   )
 }
 
+// Pie fiscal: evidencia documental (OCR), interpretación de la IA, su relación y el resultado de SES, en
+// columnas separadas. Las líneas se unen por identidad (claveConcepto, orden o vínculo declarado); nunca se
+// reemplaza una etiqueta o un importe de la IA por el del OCR de la misma posición.
+const celdaEvidencia = (evidencia) => (evidencia == null
+  ? <span className="text-slate-400">Sin evidencia</span>
+  : <>{evidencia.etiquetaImpresa ?? '—'} · <strong>{evidencia.importe ?? '—'}</strong></>)
+const celdaIa = (item, evidencia) => (
+  <>
+    {item.etiquetaImpresa ?? '—'} · <strong className={importesDifieren(item.importe, evidencia?.importe) ? 'text-red-700' : ''}>{item.importe ?? '—'}</strong>
+  </>
+)
+const tratamientoDe = (item) => `${item.clasificacion} · ${ETIQUETAS_TRATAMIENTO[item.tratamiento] ?? item.tratamiento}`
+
+function PieFiscalInterpretado({ respuesta, verificacion, entrada }) {
+  const pie = lecturaDePie({ respuesta, verificacion, entrada })
+  const encabezado = (columnas) => (
+    <thead className="bg-slate-50 text-left text-xs text-slate-500"><tr>{columnas.map((titulo) => <th key={titulo} className="px-3 py-2">{titulo}</th>)}</tr></thead>
+  )
+  return (
+    <div className="space-y-3" data-pie-fiscal={pie.modo}>
+      <h4 className="text-sm font-semibold text-slate-800">Pie fiscal interpretado</h4>
+      <p className="text-xs text-slate-500">Contrato de la respuesta: {pie.contrato ?? DESCONOCIDO}. Las columnas «Documento (OCR)» e «Interpretación IA» son independientes: se relacionan sólo por identidad.</p>
+
+      {pie.modo === MODOS_PIE.ANTERIOR_SIN_LECTURA && (
+        <>
+          <p className="rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
+            Respuesta del contrato anterior: una sola lista por «orden» que no distinguía apariciones de conceptos. Se muestra lo que declaró la IA, con sus propios textos e importes, sin cruzarlo con el documento. Usá «Reverificar con SES» para ver cómo se vincula cada ítem con la evidencia.
+          </p>
+          <SESTable>
+            {encabezado(['Orden en la respuesta', 'Etiqueta (IA)', 'Importe (IA)', 'Clasificación (IA)'])}
+            <tbody className="divide-y divide-slate-100 text-xs">
+              {pie.items.map((item) => (
+                <tr key={item.ordenRespuesta} className="text-slate-700">
+                  <td className="px-3 py-1.5 text-slate-400">{item.ordenRespuesta}</td>
+                  <td className="px-3 py-1.5">{item.etiquetaImpresa ?? '—'}</td>
+                  <td className="px-3 py-1.5 text-right">{item.importe ?? '—'}</td>
+                  <td className="px-3 py-1.5">{item.clasificacion}{item.distribuidoEnRenglones ? ' · en renglones' : ''}</td>
+                </tr>
+              ))}
+            </tbody>
+          </SESTable>
+        </>
+      )}
+
+      {pie.compatibilidad && (
+        <div className="space-y-2">
+          <p className="rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
+            Lectura de compatibilidad ({pie.compatibilidad.adaptador}): la respuesta es del contrato anterior y no se reinterpretó con el nuevo. {pie.compatibilidad.criterio}
+          </p>
+          <SESTable>
+            {encabezado(['Ítem de la respuesta (IA)', 'Vínculo', 'Referencia', 'Criterio', 'SES'])}
+            <tbody className="divide-y divide-slate-100 text-xs">
+              {pie.vinculos.map((item) => (
+                <tr key={item.ordenRespuesta} className={item.vinculo === 'SIN_VINCULO' ? 'bg-amber-50 text-slate-700' : 'text-slate-700'} data-vinculo={item.vinculo}>
+                  <td className="px-3 py-1.5">{item.ordenRespuesta}. {item.etiquetaImpresa ?? '—'} · <strong>{item.importe ?? '—'}</strong></td>
+                  <td className="px-3 py-1.5">{ETIQUETAS_VINCULO[item.vinculo] ?? item.vinculo}</td>
+                  <td className="px-3 py-1.5">{item.referencia ?? '—'}</td>
+                  <td className="px-3 py-1.5">{item.criterio}</td>
+                  <td className="px-3 py-1.5"><Resultado resultado={item.vinculo === 'SIN_VINCULO' ? 'NO_VERIFICABLE' : null} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </SESTable>
+        </div>
+      )}
+
+      {pie.apariciones.length > 0 && (
+        <div>
+          <p className="mb-1 text-xs font-semibold text-slate-700">Apariciones impresas (identificadas por orden)</p>
+          <SESTable>
+            {encabezado(['Orden', 'Documento (OCR)', 'Interpretación IA', 'Clasificación · tratamiento', 'Concepto que representa', 'SES'])}
+            <tbody className="divide-y divide-slate-100 text-xs">
+              {pie.apariciones.map((item) => (
+                <tr key={item.orden} className="align-top text-slate-700" data-aparicion={item.orden}>
+                  <td className="px-3 py-1.5 text-slate-400">{item.orden}</td>
+                  <td className="px-3 py-1.5">{celdaEvidencia(item.evidencia)}</td>
+                  <td className="px-3 py-1.5">{celdaIa(item, item.evidencia)}</td>
+                  <td className="px-3 py-1.5">{tratamientoDe(item)}</td>
+                  <td className="px-3 py-1.5">{item.claveConcepto ?? '—'}</td>
+                  <td className="px-3 py-1.5"><Resultado resultado={item.resultado} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </SESTable>
+        </div>
+      )}
+
+      {pie.conceptos.length > 0 && (
+        <div>
+          <p className="mb-1 text-xs font-semibold text-slate-700">Conceptos fiscales (identificados por claveConcepto)</p>
+          <SESTable>
+            {encabezado(['Concepto', 'Documento (OCR)', 'Interpretación IA', 'Clasificación · tratamiento', 'Resume / representado por', 'SES'])}
+            <tbody className="divide-y divide-slate-100 text-xs">
+              {pie.conceptos.map((item) => (
+                <tr key={item.claveConcepto} className="align-top text-slate-700" data-concepto={item.claveConcepto}>
+                  <td className="px-3 py-1.5 text-slate-400">{item.claveConcepto}</td>
+                  <td className="px-3 py-1.5">{celdaEvidencia(item.evidencia)}</td>
+                  <td className="px-3 py-1.5">{celdaIa(item, item.evidencia)}</td>
+                  <td className="px-3 py-1.5">{tratamientoDe(item)}</td>
+                  <td className="px-3 py-1.5">
+                    {(item.resumeConceptos ?? []).length > 0 && <p>Resume: {item.resumeConceptos.join(', ')}</p>}
+                    {(item.representadoPor ?? []).length > 0 && <p>Aparición {item.representadoPor.join(', ')}</p>}
+                    {(item.resumeConceptos ?? []).length === 0 && (item.representadoPor ?? []).length === 0 && '—'}
+                  </td>
+                  <td className="px-3 py-1.5"><Resultado resultado={item.resultado} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </SESTable>
+        </div>
+      )}
+
+      {pie.observaciones.length > 0 && (
+        <ul className="list-disc pl-5 text-xs text-slate-600" data-observaciones-pie>
+          {pie.observaciones.map((item, indice) => <li key={indice}>{item.detalle}</li>)}
+        </ul>
+      )}
+
+      {pie.informacionAdicional.length > 0 && (
+        <div>
+          <p className="mb-1 text-xs font-semibold text-slate-700">Información adicional presente sólo en el PDF (sin orden ni importe del OCR)</p>
+          <ul className="list-disc pl-5 text-xs text-slate-700">
+            {pie.informacionAdicional.map((item, indice) => <li key={indice}>{item.texto}{item.explicacion ? ` — ${item.explicacion}` : ''}</li>)}
+          </ul>
+        </div>
+      )}
+    </div>
+  )
+}
+
 // Presentación del resultado de una ejecución (sin consultas): interpretación de la IA, verificación
 // SES y decisiones del operador.
 export function ResultadoInterpretacion({ resultado, matchingCambiado = false, decisiones, onCambiarDecisiones, abiertoInicial = null }) {
@@ -155,7 +290,6 @@ export function ResultadoInterpretacion({ resultado, matchingCambiado = false, d
   const documentales = new Map((resultado?.entrada?.observadoEnDocumento?.renglones ?? []).map((renglon) => [renglon.numeroLinea, renglon]))
   const encabezados = new Map((resultado?.entrada?.observadoEnDocumento?.columnas ?? []).map((columna) => [columna.ordenColumna, columna.encabezadoImpreso]))
   const verificacionPorRenglon = new Map((verificacion?.renglones ?? []).map((item) => [item.numeroLinea, item]))
-  const impresos = new Map((resultado?.entrada?.observadoEnDocumento?.pie?.apariciones ?? []).map((item) => [item.orden, item]))
   const resumen = resumenDecisiones(respuesta, decisiones)
   const { ejecucion } = resultado ?? {}
 
@@ -255,22 +389,7 @@ export function ResultadoInterpretacion({ resultado, matchingCambiado = false, d
           </SESTable>
 
           <div className="grid gap-4 lg:grid-cols-2">
-            <div>
-              <h4 className="mb-2 text-sm font-semibold text-slate-800">Pie fiscal interpretado</h4>
-              <SESTable>
-                <tbody className="divide-y divide-slate-100 text-xs">
-                  {respuesta.pie.conceptos.map((concepto) => (
-                    <tr key={concepto.orden} className="text-slate-700">
-                      <td className="px-3 py-1.5 text-slate-400">{concepto.orden}</td>
-                      <td className="px-3 py-1.5">{impresos.get(concepto.orden)?.etiquetaImpresa ?? concepto.etiquetaImpresa ?? '—'}</td>
-                      <td className="px-3 py-1.5 text-right">{impresos.get(concepto.orden)?.valorNumerico ?? '—'}</td>
-                      <td className="px-3 py-1.5">{concepto.clasificacion}{concepto.distribuidoEnRenglones ? ' · en renglones' : ''}</td>
-                      <td className="px-3 py-1.5">{concepto.explicacion}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </SESTable>
-            </div>
+            <PieFiscalInterpretado respuesta={respuesta} verificacion={verificacion} entrada={resultado?.entrada} />
             <div className="space-y-2 text-sm">
               <h4 className="text-sm font-semibold text-slate-800">Conciliación</h4>
               <p className="text-xs text-slate-600">Según la IA: total calculado {respuesta.conciliacion.totalCalculado ?? '—'}, total documental {respuesta.conciliacion.totalDocumental ?? '—'}, diferencia {respuesta.conciliacion.diferencia ?? '—'}.</p>

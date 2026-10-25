@@ -2,6 +2,10 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Laboratorio IA — contrato fiscal del pie — 24/10/2026
+
+- El contrato de respuesta pasa a `LABORATORIO_IA_INTEGRAL_2`: el pie separa conceptos fiscales (por `claveConcepto`), apariciones impresas (por `orden`, vinculables a un concepto) e información adicional sólo del PDF, con un `tratamiento` explícito (cargo independiente, distribuido, resumen de conceptos o informativo) que evita sumar dos veces un tributo. Verificador `LABORATORIO_IA_VERIFICACION_4` y prompt `LABORATORIO_IA_PROMPT_4` (en `resumeConceptos`, una línea `TOTAL` no se usa como fórmula: el total lo verifica sólo el control `TOTAL`). Validado manualmente con Trafigura A 1111-00203266: 72 correctas, 9 redondeos, 0 discrepancias, total $ 88.248.777,70; BAI-EXPORT, WINEROD y Lincoln sin cambios. El Laboratorio IA sigue en etapa experimental. Las ejecuciones guardadas con el contrato anterior no se modifican y se reverifican con una lectura de compatibilidad sin llamadas a OpenAI. Motivo: 17 discrepancias falsas en Trafigura por emparejar dos colecciones distintas por posición. Detalle y regresión con cuatro facturas reales: [Laboratorio IA — contrato fiscal del pie](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md#20-laboratorio-ia--contrato-fiscal-del-pie-y-regresión-multiproveedor-24102026).
+
 ## Laboratorio IA — Etapa 2 — 24/10/2026
 
 - Interpretación integral experimental: una consulta a OpenAI con el PDF original, el JSON OCR V2 y el matching SES (`PDF_JSON`), solo por acción explícita del operador y detrás de `SES_LABORATORIO_IA_CONSULTA_HABILITADA` (apagada por omisión). Contratos `LABORATORIO_IA_ENTRADA_1` e `LABORATORIO_IA_INTEGRAL_1`; el PDF se lee del almacenamiento de la empresa autenticada y no se copia.

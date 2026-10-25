@@ -40,7 +40,7 @@ export const INSTRUCCIONES_LABORATORIO_IA = `Interpretás integralmente una fact
 Recibís en la misma solicitud:
 - El PDF original de la factura. Es la evidencia primaria: analizalo completo, todas sus páginas.
 - Un JSON con dos bloques:
-  - observadoEnDocumento: lo que un OCR leyó de ese mismo PDF (columnas con su encabezado, renglones con sus celdas impresas y su valor numérico normalizado, y el pie fiscal con sus conceptos en el orden impreso). Es una transcripción y puede tener errores: ningún valor normalizado se da por correcto sin contrastarlo con el PDF.
+  - observadoEnDocumento: lo que un OCR leyó de ese mismo PDF (columnas con su encabezado, renglones con sus celdas impresas y su valor numérico normalizado, y el pie fiscal en dos colecciones: conceptos, identificados por claveConcepto, y apariciones, las líneas impresas del pie identificadas por orden). Es una transcripción y puede tener errores: ningún valor normalizado se da por correcto sin contrastarlo con el PDF.
   - conocidoPorSes: el artículo SES que el operador asoció a cada renglón (matching confirmado) y sus datos maestros. Es contexto operacional: puede estar incompleto o desactualizado. Si contradice la factura, prevalece la factura y la contradicción se informa en discrepanciasConMaestro.
 null significa desconocido. No inventes valores: lo que no puedas determinar con la evidencia es NO_DETERMINABLE con valor null; lo que no corresponde es NO_APLICA con valor null. Nunca uses 0 para un valor desconocido.
 
@@ -51,7 +51,7 @@ Interpretá en este orden:
 4. Descuentos y bonificaciones: en columnas, en la descripción o en renglones separados. Un descuento en otro renglón se relaciona con renglonesRelacionados y numeroLineaOrigen.
 5. Precio de costo unitario SES: costo por unidad SES, con descuentos aplicados, sin IVA y sin los impuestos que se registran aparte (impuesto interno, ICL, IDC).
 6. Por renglón: neto, alícuota e importe de IVA, impuesto interno, ICL e IDC (importes totales del renglón), cuando correspondan.
-7. Pie fiscal y conciliación: clasificá cada concepto impreso del pie (mismo orden e importe impreso) y compará la suma de los renglones con los totales.
+7. Pie fiscal y conciliación: interpretá por separado las dos colecciones del pie (ver Reglas) y compará la suma de los renglones con los totales.
 
 Reglas:
 - Contrastá con el PDF las columnas, cantidades, precios, descuentos, impuestos y totales del JSON. Si el PDF y el OCR difieren, prevalece lo que muestra el PDF y la diferencia se informa, con el valor del OCR y el del PDF: en incertidumbres del renglón o, si no corresponde a un renglón, en interpretacionGeneral.ambiguedades. Si el PDF no se lee con seguridad en ese punto, no elijas un valor: informalo.
@@ -60,13 +60,18 @@ Reglas:
 - Interpretá todos los renglones del documento, con su rol (artículo, concepto, descuento, bonificación o informativo). articuloSesId es exactamente el que informa SES para ese renglón, o null. No propongas otro artículo; si parece incorrecto, decilo en incertidumbres.
 - No hay una fórmula única para toda la factura: cada renglón puede requerir su propio cálculo. Cada valor determinado lleva su cálculo reproducible con los números usados, y las celdas impresas que lo sustentan van en evidencia.
 - netoLinea debe ser cantidadSes × precioCostoUnitarioSes; si un redondeo documental lo impide, explicalo.
-- Las percepciones y los conceptos informativos del pie no se distribuyen entre los renglones. distribuidoEnRenglones es true sólo si el concepto del pie es la suma de importes ya incluidos en los renglones (por ejemplo, el total de impuestos internos de los renglones).
+- El pie fiscal tiene dos identidades distintas que no se mezclan:
+  - pie.conceptos: un elemento por cada concepto de observadoEnDocumento.pie.conceptos, identificado por su claveConcepto exacta (nunca por su posición). Es la identidad fiscal del tributo; su etiquetaImpresa es la impresa (código y descripción separados por « — » cuando hay ambos).
+  - pie.apariciones: un elemento por cada aparición de observadoEnDocumento.pie.apariciones, identificado por su orden exacto, con su etiqueta e importe impresos. Si la aparición es otra forma impresa de un concepto, indicá su claveConcepto y el tratamiento REPRESENTA_CONCEPTO: no es otro cargo. Si no corresponde a ningún concepto, claveConcepto es null.
+  - pie.informacionAdicional: leyendas del PDF que el OCR no capturó. No tienen orden ni importe: no inventes una aparición para ellas.
+- Cada concepto y cada aparición sin concepto lleva un tratamiento: CARGO_INDEPENDIENTE (cargo propio del pie que se suma una vez al total), DISTRIBUIDO_EN_RENGLONES (su importe ya está incluido en los renglones), RESUMEN_DE_CONCEPTOS (total o resumen de otros conceptos ya registrados; no es un cargo) o INFORMATIVO (no participa de la registración). resumeConceptos sólo relaciona conceptos fiscales del pie entre sí, por claveConcepto. El total general del comprobante va con resumeConceptos vacío: SES lo reconstruye desde los renglones y los cargos independientes; igual informá su importe impreso y explicalo en la conciliación. Antes de tratar un importe del pie como CARGO_INDEPENDIENTE, comprobá que no repita ni resuma importes ya incluidos en los renglones o en otros conceptos del pie: un mismo tributo no se registra dos veces.
+- Las percepciones globales del pie no se distribuyen entre los renglones.
 - No ajustes importes individuales para forzar la conciliación. Si no cierra, informá la diferencia y las hipótesis que la explicarían.
 - Importes y cantidades como texto decimal con punto, sin separador de miles y con hasta 6 decimales.
 - Explicaciones breves y concretas. Las ambigüedades e incertidumbres se informan; no se ocultan.`
 
 // Versión de las instrucciones: cambiarla cada vez que cambie su texto (el hash lo delata igual).
-export const VERSION_INSTRUCCIONES_LABORATORIO_IA = 'LABORATORIO_IA_PROMPT_2'
+export const VERSION_INSTRUCCIONES_LABORATORIO_IA = 'LABORATORIO_IA_PROMPT_4'
 
 // Modalidad de entrada de la consulta: PDF original + JSON (OCR V2 y matching SES) en una solicitud.
 export const MODALIDAD_ENTRADA_LABORATORIO_IA = 'PDF_JSON'
@@ -419,6 +424,7 @@ export const crearLaboratorioIaInterpretacionService = ({
       const sintesis = (item) => (item == null ? null : { version: item.version ?? null, estado: item.estado, resumen: item.resumen })
       return {
         ejecucionId: registro.ejecucionId,
+        contratoRespuesta: json.version,
         persistida: false,
         verificacion,
         verificacionHistorica: registro.verificacion ?? null,

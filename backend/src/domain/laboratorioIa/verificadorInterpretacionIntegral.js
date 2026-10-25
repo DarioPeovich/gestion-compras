@@ -1,5 +1,6 @@
 import { decimalAString6, decimalDesde } from '../../utils/decimalCompras.js'
 import { COMPONENTES_RENGLON } from './contratoInterpretacionIntegral.js'
+import { etiquetasDeConcepto, leerPieFiscal, normalizarEtiqueta } from './lecturaPieFiscal.js'
 
 // Laboratorio IA — Etapa 2: verificador SES determinístico e independiente de la IA (puro). Recalcula
 // con la evidencia del documento y los valores que propuso la IA; nunca corrige la respuesta: informa
@@ -13,7 +14,7 @@ import { COMPONENTES_RENGLON } from './contratoInterpretacionIntegral.js'
 // importe sale de su magnitud (UNITARIO → unidades, POR_BULTO → bultos, POR_PRESENTACION →
 // presentaciones, TOTAL_LINEA → 1); si la semántica no alcanza o se contradice, NO_VERIFICABLE.
 
-export const VERSION_VERIFICACION_LABORATORIO_IA = 'LABORATORIO_IA_VERIFICACION_2'
+export const VERSION_VERIFICACION_LABORATORIO_IA = 'LABORATORIO_IA_VERIFICACION_4'
 export const RESULTADOS_COMPROBACION = Object.freeze(['OK', 'REDONDEO', 'DISCREPANCIA', 'NO_VERIFICABLE', 'ADVERTENCIA'])
 
 // Modelo de tolerancias (visible en cada resultado). Todo valor impreso es el redondeo de un valor
@@ -29,8 +30,10 @@ export const CRITERIO_TOLERANCIAS = 'Cada valor impreso tiene una incertidumbre 
 const TOLERANCIA_IMPORTE = decimalDesde('0.01')
 const MEDIO_CENTAVO = decimalDesde('0.005')
 const ROLES_ECONOMICOS = new Set(['ARTICULO', 'CONCEPTO', 'DESCUENTO', 'BONIFICACION'])
-// Conceptos del pie que, si no están distribuidos en los renglones, integran el total por sí mismos.
-const GLOBALES_DEL_TOTAL = new Set(['PERCEPCION', 'OTRO_TRIBUTO', 'IMPUESTO_INTERNO', 'ICL', 'IDC'])
+// Clasificaciones estructurales del pie: nunca son un cargo adicional (se derivan de los renglones).
+const ESTRUCTURALES_DEL_PIE = new Set(['TOTAL', 'SUBTOTAL_NETO', 'NETO_GRAVADO', 'NETO_NO_GRAVADO', 'EXENTO', 'IVA'])
+// Clasificaciones del pie para las que los renglones no traen un importe con que comprobar una distribución.
+const SIN_COLUMNA_POR_RENGLON = new Set(['OTRO_TRIBUTO', 'DESCUENTO_GLOBAL'])
 const COMPONENTE_INCLUIDO = Object.freeze({ IVA: 'ivaImporte', IMPUESTO_INTERNO: 'impuestoInterno', ICL: 'icl', IDC: 'idc' })
 // Columnas documentales de impuestos del renglón: [semántica, campo, código, nombre].
 const IMPUESTOS_DOCUMENTALES = Object.freeze([
@@ -495,31 +498,181 @@ export const verificarInterpretacionLaboratorioIa = ({ entrada, respuesta }) => 
   }))
   const renglones = verificados.map(({ renglon, comprobaciones }) => ({ numeroLinea: renglon.numeroLinea, comprobaciones }))
 
-  // Pie: cada concepto interpretado corresponde a una aparición impresa con el mismo importe.
-  const apariciones = new Map(pie.apariciones.map((aparicion) => [aparicion.orden, aparicion]))
-  for (const concepto of respuesta.pie.conceptos) {
-    const impreso = apariciones.get(concepto.orden)
-    if (impreso == null) {
-      global.push(comprobacion('PIE_CONCEPTO', 'DISCREPANCIA', `No hay un concepto impreso con orden ${concepto.orden}`))
-    } else if (concepto.importe != null && impreso.valorNumerico != null) {
-      global.push(comparar('PIE_CONCEPTO', `Importe de «${impreso.etiquetaImpresa ?? concepto.orden}» igual al impreso`, D(impreso.valorNumerico), D(concepto.importe), cero()))
+  // ── Pie fiscal ──
+  // Dos identidades: el concepto (claveConcepto) y la aparición impresa (orden). Cada línea del pie se
+  // compara con SU evidencia; una aparición vinculada a un concepto lo representa y no es otro cargo.
+  // Sólo cuentan en la registración los conceptos y las apariciones sin vínculo, según su tratamiento.
+  const lectura = leerPieFiscal({ entrada, respuesta })
+  const vigente = lectura.compatibilidad == null
+  const aparicionesOcr = new Map(pie.apariciones.map((aparicion) => [aparicion.orden, aparicion]))
+  const conceptosOcr = new Map((pie.conceptos ?? []).map((concepto) => [concepto.claveConcepto, concepto]))
+  let pieIncierto = false
+  // `referencias` ('concepto:<clave>' / 'aparicion:<orden>') liga una comprobación con las líneas del pie que juzga.
+  const empujar = (item, ...referencias) => global.push(referencias.length > 0 ? { ...item, referencias } : item)
+  const refConcepto = (clave) => `concepto:${clave}`
+  const refAparicion = (orden) => `aparicion:${orden}`
+  const refDe = (entidad) => (entidad.tipo === 'CONCEPTO' ? refConcepto(entidad.id) : entidad.tipo === 'APARICION' ? refAparicion(entidad.id) : null)
+  const romper = (codigo, detalle, ...referencias) => {
+    pieIncierto = true
+    empujar(comprobacion(codigo, 'DISCREPANCIA', detalle), ...referencias)
+  }
+  const nombreOcr = (concepto) => concepto.descripcionImpresa ?? concepto.codigoImpreso ?? concepto.claveConcepto
+  const verEtiqueta = (codigo, nombre, etiquetaIa, etiquetasValidas, referencia) => {
+    if (etiquetaIa != null && !etiquetasValidas.includes(normalizarEtiqueta(etiquetaIa))) {
+      empujar(comprobacion(codigo, 'ADVERTENCIA', `La etiqueta «${etiquetaIa}» de la IA no es la impresa para «${nombre}»`), referencia)
     }
   }
-  const importeImpreso = (concepto) => {
-    const impreso = apariciones.get(concepto.orden)?.valorNumerico
-    return impreso == null ? null : D(impreso)
-  }
-  const precisionImpresa = (concepto) => {
-    const impreso = apariciones.get(concepto.orden)?.valorNumerico
-    return impreso == null ? MEDIO_CENTAVO : precision(impreso)
+
+  for (const item of lectura.noResueltos) {
+    pieIncierto = true
+    empujar(noVerificable('PIE_COMPATIBILIDAD', `Contrato anterior: «${item.etiquetaImpresa ?? item.ordenRespuesta}» (${item.importe ?? 'sin importe'}) no se vinculó con una aparición ni con un concepto del OCR: ${item.motivo}`), `anterior:${item.ordenRespuesta}`)
   }
 
+  const entidades = []
+  const conceptosValidos = new Map()
+  for (const concepto of lectura.conceptos) {
+    const evidencia = conceptosOcr.get(concepto.claveConcepto)
+    if (evidencia == null) {
+      romper('PIE_CONCEPTO_REFERENCIA', `El concepto «${concepto.claveConcepto}» no existe en la evidencia del documento`, refConcepto(concepto.claveConcepto))
+      continue
+    }
+    if (conceptosValidos.has(concepto.claveConcepto)) {
+      romper('PIE_CONCEPTO_DUPLICADO', `El concepto «${nombreOcr(evidencia)}» (${concepto.claveConcepto}) figura más de una vez`, refConcepto(concepto.claveConcepto))
+      continue
+    }
+    conceptosValidos.set(concepto.claveConcepto, { concepto, evidencia })
+    if (concepto.importe != null && evidencia.importe != null) {
+      empujar(comparar('PIE_CONCEPTO', `Importe del concepto «${nombreOcr(evidencia)}» igual al impreso`, D(evidencia.importe), D(concepto.importe), cero()), refConcepto(concepto.claveConcepto))
+    }
+    verEtiqueta('PIE_ETIQUETA', nombreOcr(evidencia), concepto.etiquetaImpresa, etiquetasDeConcepto(evidencia), refConcepto(concepto.claveConcepto))
+    entidades.push({
+      tipo: 'CONCEPTO', id: concepto.claveConcepto, nombre: nombreOcr(evidencia), importe: evidencia.importe ?? null,
+      clasificacion: concepto.clasificacion, tratamiento: concepto.tratamiento, resume: concepto.resumeConceptos,
+    })
+  }
+
+  const aparicionesValidas = new Map()
+  for (const aparicion of lectura.apariciones) {
+    const evidencia = aparicionesOcr.get(aparicion.orden)
+    if (evidencia == null) {
+      romper('PIE_APARICION_REFERENCIA', `No hay una aparición impresa con orden ${aparicion.orden}`, refAparicion(aparicion.orden))
+      continue
+    }
+    if (aparicionesValidas.has(aparicion.orden)) {
+      romper('PIE_APARICION_DUPLICADA', `La aparición ${aparicion.orden} («${evidencia.etiquetaImpresa ?? aparicion.orden}») figura más de una vez`, refAparicion(aparicion.orden))
+      continue
+    }
+    aparicionesValidas.set(aparicion.orden, aparicion)
+    const nombre = evidencia.etiquetaImpresa ?? String(aparicion.orden)
+    if (aparicion.importe != null && evidencia.valorNumerico != null) {
+      empujar(comparar('PIE_APARICION', `Importe de «${nombre}» igual al impreso`, D(evidencia.valorNumerico), D(aparicion.importe), cero()), refAparicion(aparicion.orden))
+    }
+    if (vigente) verEtiqueta('PIE_ETIQUETA', nombre, aparicion.etiquetaImpresa, [normalizarEtiqueta(evidencia.etiquetaImpresa)], refAparicion(aparicion.orden))
+    if ((aparicion.claveConcepto != null) !== (aparicion.tratamiento === 'REPRESENTA_CONCEPTO')) {
+      romper('PIE_VINCULO_CONTRADICTORIO', `La aparición «${nombre}» ${aparicion.claveConcepto == null ? 'declara representar un concepto sin indicar cuál' : 'indica un concepto pero no declara representarlo'}`, refAparicion(aparicion.orden))
+      continue
+    }
+    if (aparicion.claveConcepto == null) {
+      entidades.push({
+        tipo: 'APARICION', id: String(aparicion.orden), nombre, importe: evidencia.valorNumerico ?? null,
+        clasificacion: aparicion.clasificacion, tratamiento: aparicion.tratamiento, resume: aparicion.resumeConceptos,
+      })
+      continue
+    }
+    const destino = conceptosValidos.get(aparicion.claveConcepto)
+    if (destino == null) {
+      romper('PIE_VINCULO_REFERENCIA', `La aparición «${nombre}» representa al concepto «${aparicion.claveConcepto}», que no figura entre los conceptos interpretados`, refAparicion(aparicion.orden))
+      continue
+    }
+    if (evidencia.valorNumerico != null && destino.evidencia.importe != null) {
+      empujar(comparar('PIE_VINCULO', `La aparición «${nombre}» y el concepto «${nombreOcr(destino.evidencia)}» que representa tienen el mismo importe`,
+        D(destino.evidencia.importe), D(evidencia.valorNumerico), precision(evidencia.valorNumerico).plus(precision(destino.evidencia.importe)),
+        'media unidad del último decimal de cada importe impreso'), refAparicion(aparicion.orden), refConcepto(aparicion.claveConcepto))
+    }
+    if (aparicion.clasificacion !== destino.concepto.clasificacion) {
+      empujar(comprobacion('PIE_VINCULO_CLASIFICACION', 'DISCREPANCIA', `La aparición «${nombre}» se clasifica ${aparicion.clasificacion} y el concepto que representa, ${destino.concepto.clasificacion}`), refAparicion(aparicion.orden), refConcepto(aparicion.claveConcepto))
+    }
+  }
+
+  if (vigente) {
+    for (const [clave, evidencia] of conceptosOcr) {
+      if (!conceptosValidos.has(clave)) empujar(comprobacion('PIE_CONCEPTO_OMITIDO', 'ADVERTENCIA', `La IA no interpretó el concepto «${nombreOcr(evidencia)}» (${evidencia.importe ?? 'sin importe'})`), refConcepto(clave))
+    }
+    for (const [orden, evidencia] of aparicionesOcr) {
+      if (!aparicionesValidas.has(orden)) empujar(comprobacion('PIE_APARICION_OMITIDA', 'ADVERTENCIA', `La IA no interpretó la aparición «${evidencia.etiquetaImpresa ?? orden}»`), refAparicion(orden))
+    }
+  }
+
+  // Tratamiento coherente con la clasificación.
+  for (const entidad of entidades) {
+    if (ESTRUCTURALES_DEL_PIE.has(entidad.clasificacion) && entidad.tratamiento === 'CARGO_INDEPENDIENTE') {
+      empujar(comprobacion('PIE_TRATAMIENTO', 'DISCREPANCIA', `«${entidad.nombre}» es ${entidad.clasificacion} y la IA lo trata como cargo independiente`), refDe(entidad))
+    } else if (entidad.clasificacion === 'INFORMATIVO' && entidad.tratamiento !== 'INFORMATIVO') {
+      empujar(comprobacion('PIE_TRATAMIENTO', 'DISCREPANCIA', `«${entidad.nombre}» se clasifica INFORMATIVO pero su tratamiento es ${entidad.tratamiento}`), refDe(entidad))
+    } else if (entidad.tratamiento === 'DISTRIBUIDO_EN_RENGLONES' && SIN_COLUMNA_POR_RENGLON.has(entidad.clasificacion)) {
+      empujar(noVerificable('PIE_DISTRIBUIDO', `«${entidad.nombre}» se declara distribuido en los renglones y SES no tiene un importe por renglón para ${entidad.clasificacion}`), refDe(entidad))
+    }
+  }
+
+  // Resúmenes: lo que resumen debe existir, no formar un ciclo, estar registrado y sumar su importe.
+  const resumidos = new Map([...conceptosValidos].map(([clave, { concepto }]) => [clave, concepto.resumeConceptos ?? []]))
+  const alcanza = (desde, objetivo, visitados = new Set()) => (resumidos.get(desde) ?? []).some((clave) => clave === objetivo
+    || (!visitados.has(clave) && alcanza(clave, objetivo, visitados.add(clave))))
+  const observacionesPie = []
+  for (const entidad of entidades) {
+    const resume = entidad.resume ?? []
+    if (entidad.tratamiento !== 'RESUMEN_DE_CONCEPTOS') {
+      if (resume.length > 0) empujar(comprobacion('PIE_RESUMEN', 'DISCREPANCIA', `«${entidad.nombre}» indica conceptos resumidos pero su tratamiento es ${entidad.tratamiento}`), refDe(entidad))
+      continue
+    }
+    if (resume.length === 0) {
+      if (!ESTRUCTURALES_DEL_PIE.has(entidad.clasificacion)) {
+        empujar(noVerificable('PIE_RESUMEN', `«${entidad.nombre}» se declara resumen de otros conceptos pero no indica cuáles: no se puede comprobar que no sea un cargo`), refDe(entidad))
+      }
+      continue
+    }
+    const inexistentes = resume.filter((clave) => !conceptosValidos.has(clave))
+    if (inexistentes.length > 0) {
+      romper('PIE_RESUMEN_REFERENCIA', `«${entidad.nombre}» resume conceptos que no figuran entre los interpretados: ${inexistentes.join(', ')}`, refDe(entidad))
+      continue
+    }
+    if (entidad.tipo === 'CONCEPTO' && (resume.includes(entidad.id) || alcanza(entidad.id, entidad.id))) {
+      romper('PIE_RESUMEN_CICLO', `«${entidad.nombre}» se resume a sí mismo, directa o indirectamente`, refDe(entidad))
+      continue
+    }
+    // resumeConceptos relaciona conceptos fiscales entre sí. El total del comprobante incluye importes sin
+    // claveConcepto (netos de los renglones): su conciliación la hace el control TOTAL; esas referencias se
+    // conservan como observación y nunca se usan como fórmula del total.
+    if (entidad.clasificacion === 'TOTAL') {
+      observacionesPie.push({
+        referencias: [refDe(entidad)],
+        detalle: `«${entidad.nombre}» indica ${resume.length} conceptos resumidos; no son una descomposición completa del total (los netos de los renglones no tienen claveConcepto). El total se verifica con el control TOTAL.`,
+        resumeConceptos: [...resume],
+      })
+      continue
+    }
+    const origenes = resume.map((clave) => conceptosValidos.get(clave))
+    for (const { concepto, evidencia } of origenes.filter(({ concepto: origen }) => origen.tratamiento === 'INFORMATIVO')) {
+      empujar(comprobacion('PIE_RESUMEN', 'ADVERTENCIA', `«${entidad.nombre}» resume «${nombreOcr(evidencia)}», que la IA trata como informativo (${concepto.clasificacion})`), refDe(entidad))
+    }
+    const importes = origenes.map(({ evidencia }) => evidencia.importe)
+    if (entidad.importe == null || importes.some((importe) => importe == null)) {
+      empujar(noVerificable('PIE_RESUMEN', `Falta el importe de «${entidad.nombre}» o de algún concepto que resume`), refDe(entidad))
+    } else {
+      empujar(comparar('PIE_RESUMEN', `«${entidad.nombre}» = suma de los conceptos que resume (${resume.length})`, sumar(importes.map(D)), D(entidad.importe),
+        sumar([entidad.importe, ...importes].map(precision)), 'suma de las incertidumbres de los importes impresos'), refDe(entidad))
+    }
+  }
+
+  const importeDe = (entidad) => (entidad.importe == null ? null : D(entidad.importe))
+  const precisionDe = (entidad) => (entidad.importe == null ? MEDIO_CENTAVO : precision(entidad.importe))
+  const tratadas = (clasificacion, tratamiento) => entidades.filter((entidad) => entidad.clasificacion === clasificacion && entidad.tratamiento === tratamiento)
+
   // Las percepciones son globales: no se distribuyen entre los renglones ni integran el costo.
-  for (const concepto of respuesta.pie.conceptos.filter(({ clasificacion: tipo }) => tipo === 'PERCEPCION')) {
-    const etiqueta = apariciones.get(concepto.orden)?.etiquetaImpresa ?? concepto.etiquetaImpresa ?? concepto.orden
-    global.push(concepto.distribuidoEnRenglones
-      ? comprobacion('PERCEPCION_GLOBAL', 'DISCREPANCIA', `«${etiqueta}» es una percepción global y la IA la declara distribuida en los renglones`)
-      : comprobacion('PERCEPCION_GLOBAL', 'OK', `«${etiqueta}» queda en el pie, sin distribuirse entre los renglones`))
+  for (const entidad of entidades.filter(({ clasificacion: tipo }) => tipo === 'PERCEPCION')) {
+    empujar(entidad.tratamiento === 'DISTRIBUIDO_EN_RENGLONES'
+      ? comprobacion('PERCEPCION_GLOBAL', 'DISCREPANCIA', `«${entidad.nombre}» es una percepción global y la IA la declara distribuida en los renglones`)
+      : comprobacion('PERCEPCION_GLOBAL', 'OK', `«${entidad.nombre}» queda en el pie, sin distribuirse entre los renglones`), refDe(entidad))
   }
 
   // Sumas de los renglones económicos, con la tolerancia derivada de la incertidumbre de cada renglón.
@@ -544,36 +697,66 @@ export const verificarInterpretacionLaboratorioIa = ({ entrada, respuesta }) => 
       incertidumbreDe('ivaImporte').plus(precision(pie.totales.iva)), criterioSuma('ivaImporte')))
   }
   for (const [tipo, campo] of [['IMPUESTO_INTERNO', 'impuestoInterno'], ['ICL', 'icl'], ['IDC', 'idc']]) {
-    const conceptos = respuesta.pie.conceptos.filter((concepto) => concepto.clasificacion === tipo)
-    const distribuidos = conceptos.filter((concepto) => concepto.distribuidoEnRenglones)
-    // Un concepto no distribuido se suma aparte al total: si los renglones también lo llevan, se duplica.
-    if (conceptos.length > distribuidos.length && sumas[campo] != null && !sumas[campo].isZero()) {
-      global.push(comprobacion(`PIE_${tipo}_DUPLICADO`, 'ADVERTENCIA', `El pie tiene ${tipo} no distribuido y los renglones también informan ${campo}: se sumaría dos veces`))
+    const independientes = tratadas(tipo, 'CARGO_INDEPENDIENTE')
+    const distribuidos = tratadas(tipo, 'DISTRIBUIDO_EN_RENGLONES')
+    // Un cargo independiente se suma aparte al total: si los renglones también lo llevan, se duplica.
+    if (independientes.length > 0 && sumas[campo] != null && !sumas[campo].isZero()) {
+      global.push(comprobacion(`PIE_${tipo}_DUPLICADO`, 'ADVERTENCIA', `El pie tiene ${tipo} como cargo independiente y los renglones también informan ${campo}: se sumaría dos veces`))
     }
     if (distribuidos.length === 0) continue
-    const impreso = totalDe(distribuidos.map(importeImpreso))
+    const impreso = totalDe(distribuidos.map(importeDe))
     if (impreso == null || sumas[campo] == null) global.push(noVerificable(`SUMA_${tipo}`, `Falta el importe impreso o algún ${campo} de renglón`))
     else {
       global.push(comparar(`SUMA_${tipo}`, `Suma de ${campo} de renglones = ${tipo} impreso en el pie`, impreso, sumas[campo],
-        incertidumbreDe(campo).plus(sumar(distribuidos.map(precisionImpresa))), criterioSuma(campo)))
+        incertidumbreDe(campo).plus(sumar(distribuidos.map(precisionDe))), criterioSuma(campo)))
     }
   }
 
-  // Total: renglones completos + conceptos globales no distribuidos (importes impresos).
-  const globales = respuesta.pie.conceptos.filter((concepto) => !concepto.distribuidoEnRenglones
-    && (GLOBALES_DEL_TOTAL.has(concepto.clasificacion) || concepto.clasificacion === 'DESCUENTO_GLOBAL'))
-  const importesGlobales = globales.map((concepto) => {
-    const importe = importeImpreso(concepto)
-    return importe == null ? null : concepto.clasificacion === 'DESCUENTO_GLOBAL' ? importe.abs().negated() : importe
+  // Doble contabilización: un cargo independiente que ya está registrado por otra vía.
+  // Un ítem sin resolver de una respuesta anterior también cuenta como sospechoso (con el importe que declaró la IA).
+  const sinResolver = lectura.noResueltos
+    .map((item) => ({ nombre: `${item.etiquetaImpresa ?? item.ordenRespuesta} (referencia sin resolver)`, importe: item.importe, clasificacion: item.clasificacion, tratamiento: item.tratamiento }))
+  const cargos = [...entidades, ...sinResolver]
+    .filter((entidad) => entidad.tratamiento === 'CARGO_INDEPENDIENTE' && entidad.importe != null && !D(entidad.importe).isZero())
+  for (let i = 0; i < cargos.length; i += 1) {
+    for (const otro of cargos.slice(i + 1)) {
+      if (cargos[i].clasificacion === otro.clasificacion && D(cargos[i].importe).minus(otro.importe).abs().lte(precisionDe(cargos[i]).plus(precisionDe(otro)))) {
+        global.push(comprobacion('PIE_DUPLICADO_POSIBLE', 'ADVERTENCIA', `«${cargos[i].nombre}» y «${otro.nombre}» son cargos independientes con la misma clasificación e igual importe: si representan el mismo tributo se sumaría dos veces`))
+      }
+    }
+  }
+  const familias = [['IVA', 'ivaImporte'], ['IMPUESTO_INTERNO', 'impuestoInterno'], ['ICL', 'icl'], ['IDC', 'idc']]
+    .filter(([, campo]) => sumas[campo] != null && !sumas[campo].isZero())
+  for (const cargo of cargos.filter(({ clasificacion: tipo }) => tipo !== 'DESCUENTO_GLOBAL')) {
+    for (let mascara = 1; mascara < 2 ** familias.length; mascara += 1) {
+      const elegidas = familias.filter((_, indice) => mascara & (2 ** indice))
+      if (elegidas.length === 1 && elegidas[0][0] === cargo.clasificacion) continue
+      const suma = sumar(elegidas.map(([, campo]) => sumas[campo]))
+      const tolerancia = precisionDe(cargo).plus(sumar(elegidas.map(([, campo]) => incertidumbreDe(campo))))
+      if (D(cargo.importe).minus(suma).abs().lte(tolerancia)) {
+        global.push(comprobacion('PIE_RESUMEN_COMO_CARGO', 'ADVERTENCIA',
+          `«${cargo.nombre}» (${cargo.importe}) coincide con la suma de ${elegidas.map(([tipo]) => tipo).join(' + ')} de los renglones: podría ser un resumen de tributos ya registrados y no un cargo adicional`))
+        break
+      }
+    }
+  }
+
+  // Total: renglones completos + cargos independientes del pie (con su importe impreso).
+  const independientes = entidades.filter((entidad) => entidad.tratamiento === 'CARGO_INDEPENDIENTE')
+  const importesGlobales = independientes.map((entidad) => {
+    const importe = importeDe(entidad)
+    return importe == null ? null : entidad.clasificacion === 'DESCUENTO_GLOBAL' ? importe.abs().negated() : importe
   })
   const sumaGlobales = totalDe(importesGlobales)
   const renglonesTotal = totalDe(Object.values(sumas))
-  if (renglonesTotal == null || sumaGlobales == null || pie.totales.total == null) {
-    global.push(noVerificable('TOTAL', 'Falta algún importe de renglón, de un concepto global o el total del documento'))
+  if (pieIncierto) {
+    global.push(noVerificable('TOTAL', 'El pie tiene referencias o conceptos sin resolver: no se puede determinar qué cargos integran el total'))
+  } else if (renglonesTotal == null || sumaGlobales == null || pie.totales.total == null) {
+    global.push(noVerificable('TOTAL', 'Falta algún importe de renglón, de un cargo independiente del pie o el total del documento'))
   } else {
-    global.push(comparar('TOTAL', 'Renglones (neto + IVA + impuestos) + conceptos globales no distribuidos = total del documento',
+    global.push(comparar('TOTAL', 'Renglones (neto + IVA + impuestos) + cargos independientes del pie = total del documento',
       D(pie.totales.total), renglonesTotal.plus(sumaGlobales), incertidumbreDe('total').plus(precision(pie.totales.total)),
-      `suma de las incertidumbres de ${economicos.length} renglones completos + la del total impreso (los conceptos globales entran con su importe impreso)`))
+      `suma de las incertidumbres de ${economicos.length} renglones completos + la del total impreso (los cargos independientes entran con su importe impreso)`))
   }
 
   // Aritmética declarada por la IA en su conciliación.
@@ -602,5 +785,22 @@ export const verificarInterpretacionLaboratorioIa = ({ entrada, respuesta }) => 
     resumen,
     global,
     renglones,
+    // Cómo se leyó el pie: cada línea interpretada junto a SU evidencia documental y su vínculo.
+    lecturaPie: {
+      contrato: lectura.contrato,
+      compatibilidad: lectura.compatibilidad,
+      conceptos: lectura.conceptos.map((concepto) => {
+        const evidencia = conceptosOcr.get(concepto.claveConcepto)
+        return { ...concepto, evidencia: evidencia == null ? null : { etiquetaImpresa: nombreOcr(evidencia), importe: evidencia.importe ?? null } }
+      }),
+      apariciones: lectura.apariciones.map((aparicion) => {
+        const evidencia = aparicionesOcr.get(aparicion.orden)
+        return { ...aparicion, evidencia: evidencia == null ? null : { etiquetaImpresa: evidencia.etiquetaImpresa ?? null, importe: evidencia.valorNumerico ?? null } }
+      }),
+      informacionAdicional: lectura.informacionAdicional,
+      observaciones: observacionesPie,
+      noResueltos: lectura.noResueltos,
+      vinculos: lectura.vinculos,
+    },
   }
 }

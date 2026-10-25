@@ -3,14 +3,19 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 
 import { respuestaCorrecta } from '../../backend/tests/helpers/laboratorioIaFactura.mjs'
+import { verificarInterpretacionLaboratorioIa } from '../../backend/src/domain/laboratorioIa/verificadorInterpretacionIntegral.js'
+import { K, entradaPieFiscal, respuestaPieFiscal, respuestaPieFiscalAnterior } from '../../backend/tests/helpers/laboratorioIaPieFiscal.mjs'
 import { datosMaestrosDesdeFicha } from '../src/components/laboratorioIa/laboratorioIaEstado.js'
 import {
+  MODOS_PIE,
   aceptarRenglon,
   aceptarValor,
   corregirValor,
   decisionDe,
   descartarDecision,
   firmaMatching,
+  importesDifieren,
+  lecturaDePie,
   matchingParaConsulta,
   normalizarDecimalOperador,
   peorResultado,
@@ -162,4 +167,82 @@ test('reverificación: POST sin cuerpo útil a la ejecución abierta; sólo por 
   // La comparación muestra ambas verificaciones y el detalle puede alternar entre ellas.
   assert.match(componente, /Histórica \(\{historica\?\.version/)
   assert.match(componente, /vistaVerificacion === 'nueva' \? \{ \.\.\.resultado, verificacion: reverificacion\.verificacion \} : resultado/)
+})
+
+// ── Pie fiscal: tres capas unidas por identidad ──
+
+const verificar = (respuesta, entrada) => verificarInterpretacionLaboratorioIa({ entrada, respuesta })
+
+test('pie fiscal (contrato vigente): evidencia, interpretación y resultado SES por identidad, sin cruces por posición', () => {
+  const entrada = entradaPieFiscal()
+  const respuesta = respuestaPieFiscal()
+  const pie = lecturaDePie({ respuesta, verificacion: verificar(respuesta, entrada), entrada })
+  assert.equal(pie.modo, MODOS_PIE.VERIFICADA)
+  assert.equal(pie.apariciones.length, 7)
+  assert.equal(pie.conceptos.length, 8)
+  // La aparición 5 (orden) y el concepto «otras percepciones» (clave) son líneas distintas que se relacionan por vínculo.
+  const aparicion = pie.apariciones.find(({ orden }) => orden === 5)
+  assert.deepEqual([aparicion.evidencia.etiquetaImpresa, aparicion.evidencia.importe, aparicion.claveConcepto], ['Importe total de otras percepciones:', '12000.00', K.otrasPercepciones])
+  const resumen = pie.conceptos.find(({ claveConcepto }) => claveConcepto === K.otrasPercepciones)
+  assert.deepEqual([resumen.evidencia.importe, resumen.tratamiento, resumen.resumeConceptos, resumen.representadoPor], ['12000.00', 'RESUMEN_DE_CONCEPTOS', [K.icl1, K.icl2, K.idc], [5]])
+  assert.equal(resumen.resultado, 'OK')
+  // El concepto 1 (ICL) no se confunde con la aparición 1 (neto gravado), que tiene otro orden documental.
+  const icl = pie.conceptos.find(({ claveConcepto }) => claveConcepto === K.icl1)
+  assert.deepEqual([icl.evidencia.importe, icl.importe], ['6000.00', '6000.00'])
+  assert.equal(pie.apariciones.find(({ orden }) => orden === 1).evidencia.importe, '100000.00')
+})
+
+test('pie fiscal: una diferencia entre la IA y el documento no reemplaza ningún valor y se señala', () => {
+  const entrada = entradaPieFiscal()
+  const respuesta = respuestaPieFiscal()
+  respuesta.pie.conceptos.find(({ claveConcepto }) => claveConcepto === K.percepcion).importe = '3100.00'
+  const pie = lecturaDePie({ respuesta, verificacion: verificar(respuesta, entrada), entrada })
+  const percepcion = pie.conceptos.find(({ claveConcepto }) => claveConcepto === K.percepcion)
+  assert.deepEqual([percepcion.importe, percepcion.evidencia.importe, percepcion.resultado], ['3100.00', '3000.00', 'DISCREPANCIA'])
+  assert.equal(importesDifieren(percepcion.importe, percepcion.evidencia.importe), true)
+  assert.equal(importesDifieren('3000.00', '3000'), false)
+  assert.equal(importesDifieren(null, '3000'), false)
+})
+
+test('pie fiscal (contrato anterior) con verificación vigente: vínculos demostrados y sin resolver', () => {
+  const entrada = entradaPieFiscal()
+  const respuesta = respuestaPieFiscalAnterior()
+  const pie = lecturaDePie({ respuesta, verificacion: verificar(respuesta, entrada), entrada })
+  assert.equal(pie.modo, MODOS_PIE.VERIFICADA)
+  assert.equal(pie.compatibilidad.adaptador, 'LECTURA_PIE_INTEGRAL_1')
+  assert.deepEqual(pie.noResueltos.map(({ ordenRespuesta }) => ordenRespuesta), [9, 10, 11])
+  assert.equal(pie.vinculos.filter(({ vinculo }) => vinculo === 'SIN_VINCULO').length, 3)
+  assert.deepEqual(pie.informacionAdicional.map(({ texto }) => texto), ['Leyenda impresa sólo en el PDF'])
+})
+
+test('pie fiscal (contrato anterior) sin verificación vigente: se muestra lo que declaró la IA, sin cruzarlo con el OCR', () => {
+  const entrada = entradaPieFiscal()
+  const respuesta = respuestaPieFiscalAnterior()
+  const pie = lecturaDePie({ respuesta, verificacion: { version: 'LABORATORIO_IA_VERIFICACION_2', global: [], renglones: [] }, entrada })
+  assert.equal(pie.modo, MODOS_PIE.ANTERIOR_SIN_LECTURA)
+  assert.equal(pie.apariciones.length + pie.conceptos.length, 0)
+  assert.equal(pie.items.length, respuesta.pie.conceptos.length)
+  // El ítem 1 de la IA es el concepto ICL de 6.000: no se le asigna la etiqueta ni el importe de la aparición 1 del OCR.
+  assert.deepEqual([pie.items[0].etiquetaImpresa, pie.items[0].importe], ['ICL — Impuesto a los Combustibles Liquidos', '6000.00'])
+  assert.ok(pie.items.every((item) => !('evidencia' in item)))
+})
+
+test('pie fiscal (contrato vigente) sin verificación: se une por claveConcepto y orden declarados', () => {
+  const entrada = entradaPieFiscal()
+  const pie = lecturaDePie({ respuesta: respuestaPieFiscal(), verificacion: null, entrada })
+  assert.equal(pie.modo, MODOS_PIE.IDENTIDAD_DECLARADA)
+  assert.equal(pie.conceptos.find(({ claveConcepto }) => claveConcepto === K.idc).evidencia.importe, '2000.00')
+  assert.equal(pie.apariciones.find(({ orden }) => orden === 7).evidencia.importe, '136000.00')
+  assert.ok([...pie.conceptos, ...pie.apariciones].every(({ resultado }) => resultado === null))
+})
+
+test('pie fiscal: las referencias parciales del total se muestran como observación, sin resultado SES propio', () => {
+  const entrada = entradaPieFiscal()
+  const respuesta = respuestaPieFiscal()
+  respuesta.pie.apariciones.find(({ orden }) => orden === 7).resumeConceptos = [K.iva, K.percepcion]
+  const pie = lecturaDePie({ respuesta, verificacion: verificar(respuesta, entrada), entrada })
+  assert.equal(pie.observaciones.length, 1)
+  assert.match(pie.observaciones[0].detalle, /control TOTAL/)
+  assert.equal(pie.apariciones.find(({ orden }) => orden === 7).resultado, 'OK')
+  assert.deepEqual(lecturaDePie({ respuesta, verificacion: null, entrada }).observaciones, [])
 })

@@ -9,7 +9,8 @@ import Ajv2020 from 'ajv/dist/2020.js'
 // (ambos sin valor). Un desconocido nunca se convierte en cero.
 
 export const VERSION_ENTRADA_LABORATORIO_IA = 'LABORATORIO_IA_ENTRADA_1'
-export const VERSION_RESPUESTA_LABORATORIO_IA = 'LABORATORIO_IA_INTEGRAL_1'
+export const VERSION_RESPUESTA_LABORATORIO_IA = 'LABORATORIO_IA_INTEGRAL_2'
+export const VERSION_RESPUESTA_LABORATORIO_IA_ANTERIOR = 'LABORATORIO_IA_INTEGRAL_1'
 export const NOMBRE_ESQUEMA_LABORATORIO_IA = 'laboratorio_ia_interpretacion_integral'
 
 export const PATRON_DECIMAL_LABORATORIO = '^-?[0-9]+(\\.[0-9]+)?$'
@@ -33,6 +34,14 @@ export const CLASIFICACIONES_PIE = Object.freeze([
   'SUBTOTAL_NETO', 'NETO_GRAVADO', 'NETO_NO_GRAVADO', 'EXENTO', 'IVA', 'IMPUESTO_INTERNO', 'ICL', 'IDC', 'PERCEPCION',
   'OTRO_TRIBUTO', 'DESCUENTO_GLOBAL', 'TOTAL', 'INFORMATIVO', 'NO_DETERMINABLE',
 ])
+// Tratamiento de un concepto del pie en la registración (qué hace con el total):
+//  - CARGO_INDEPENDIENTE: cargo propio del pie, no incluido en los renglones; se suma una vez al total.
+//  - DISTRIBUIDO_EN_RENGLONES: ya está incluido en los importes de los renglones; no se suma otra vez.
+//  - RESUMEN_DE_CONCEPTOS: total o resumen de otros conceptos ya registrados (resumeConceptos); no es un cargo.
+//  - INFORMATIVO: no participa de la registración.
+// Una aparición, además, puede REPRESENTA_CONCEPTO: es otra forma impresa de un concepto (claveConcepto).
+export const TRATAMIENTOS_PIE = Object.freeze(['CARGO_INDEPENDIENTE', 'DISTRIBUIDO_EN_RENGLONES', 'RESUMEN_DE_CONCEPTOS', 'INFORMATIVO'])
+export const TRATAMIENTOS_APARICION = Object.freeze([...TRATAMIENTOS_PIE, 'REPRESENTA_CONCEPTO'])
 // Componentes económicos por renglón que el operador puede aceptar o corregir.
 export const COMPONENTES_RENGLON = Object.freeze([
   'cantidadDocumental', 'unidadesPorBulto', 'cantidadSes', 'precioDocumental', 'precioCostoUnitarioSes', 'netoLinea',
@@ -86,8 +95,9 @@ const renglon = objeto({
   incertidumbres: arreglo(texto),
 })
 
-export const ESQUEMA_RESPUESTA_LABORATORIO_IA = objeto({
-  version: enumerado([VERSION_RESPUESTA_LABORATORIO_IA]),
+// Cuerpo común de las dos versiones del contrato de respuesta; sólo difiere el pie fiscal.
+const esquemaRespuesta = (version, pie) => objeto({
+  version: enumerado([version]),
   estado: enumerado(ESTADOS_INTERPRETACION),
   interpretacionGeneral: objeto({
     modalidadFacturacion: texto,
@@ -101,17 +111,7 @@ export const ESQUEMA_RESPUESTA_LABORATORIO_IA = objeto({
     ambiguedades: arreglo(texto),
   }),
   renglones: arreglo(renglon),
-  pie: objeto({
-    conceptos: arreglo(objeto({
-      orden: entero,
-      etiquetaImpresa: textoNulo,
-      importe: decimalNulo,
-      clasificacion: enumerado(CLASIFICACIONES_PIE),
-      alicuotaIva: decimalNulo,
-      distribuidoEnRenglones: { type: 'boolean' },
-      explicacion: texto,
-    })),
-  }),
+  pie,
   conciliacion: objeto({
     sumaNetoRenglones: decimalNulo,
     sumaIvaRenglones: decimalNulo,
@@ -127,11 +127,64 @@ export const ESQUEMA_RESPUESTA_LABORATORIO_IA = objeto({
   }),
 })
 
+// Contrato anterior (INTEGRAL_1): una sola colección pie.conceptos identificada por orden, que podía
+// referirse tanto a una aparición impresa como a un concepto fiscal. Sólo se conserva para validar y
+// reverificar las ejecuciones ya guardadas (lectura versionada en lecturaPieFiscal.js); la IA ya no lo recibe.
+export const ESQUEMA_RESPUESTA_LABORATORIO_IA_ANTERIOR = esquemaRespuesta(VERSION_RESPUESTA_LABORATORIO_IA_ANTERIOR, objeto({
+  conceptos: arreglo(objeto({
+    orden: entero,
+    etiquetaImpresa: textoNulo,
+    importe: decimalNulo,
+    clasificacion: enumerado(CLASIFICACIONES_PIE),
+    alicuotaIva: decimalNulo,
+    distribuidoEnRenglones: { type: 'boolean' },
+    explicacion: texto,
+  })),
+}))
+
+// Contrato vigente (INTEGRAL_2): dos identidades fiscales separadas.
+//  - conceptos: la identidad económica/fiscal de cada tributo, por claveConcepto (la del OCR), sin orden.
+//  - apariciones: cada línea observada del pie, por orden, con su etiqueta e importe. Puede vincularse a
+//    un concepto (claveConcepto) y entonces lo REPRESENTA: no es otro cargo.
+//  - informacionAdicional: leyendas del PDF que el OCR no capturó; no tienen orden ni importe.
+const pieDeConcepto = {
+  etiquetaImpresa: textoNulo,
+  importe: decimalNulo,
+  clasificacion: enumerado(CLASIFICACIONES_PIE),
+  tratamiento: enumerado(TRATAMIENTOS_PIE),
+  resumeConceptos: arreglo(texto),
+  explicacion: texto,
+}
+export const ESQUEMA_RESPUESTA_LABORATORIO_IA = esquemaRespuesta(VERSION_RESPUESTA_LABORATORIO_IA, objeto({
+  conceptos: arreglo(objeto({
+    claveConcepto: texto,
+    ...pieDeConcepto,
+    alicuotaIva: decimalNulo,
+  })),
+  apariciones: arreglo(objeto({
+    orden: entero,
+    claveConcepto: textoNulo,
+    ...pieDeConcepto,
+    tratamiento: enumerado(TRATAMIENTOS_APARICION),
+  })),
+  informacionAdicional: arreglo(objeto({ texto, explicacion: texto })),
+}))
+
 const ajv = new Ajv2020({ allErrors: true, strict: true })
-const validador = ajv.compile(ESQUEMA_RESPUESTA_LABORATORIO_IA)
+const validadores = new Map([
+  [VERSION_RESPUESTA_LABORATORIO_IA, ajv.compile(ESQUEMA_RESPUESTA_LABORATORIO_IA)],
+  [VERSION_RESPUESTA_LABORATORIO_IA_ANTERIOR, ajv.compile(ESQUEMA_RESPUESTA_LABORATORIO_IA_ANTERIOR)],
+])
+export const VERSIONES_RESPUESTA_ADMITIDAS = Object.freeze([...validadores.keys()])
 
 // Sólo la forma. La coherencia de cada componente (estado y valor) la informa el verificador SES como
 // discrepancia: una respuesta bien formada nunca se descarta por eso.
-export const validarRespuestaLaboratorioIa = (respuesta) => (validador(respuesta)
-  ? { valida: true, errores: [] }
-  : { valida: false, errores: validador.errors.map(({ instancePath, message }) => `${instancePath || '/'} ${message}`).slice(0, 20) })
+// Valida contra el esquema de la versión que declara la respuesta (la vigente o la anterior, esta última
+// sólo para reverificar ejecuciones históricas). Una versión desconocida es una respuesta fuera de contrato.
+export const validarRespuestaLaboratorioIa = (respuesta) => {
+  const validador = validadores.get(respuesta?.version)
+  if (validador == null) return { valida: false, errores: ['/version versión de contrato no admitida'] }
+  return validador(respuesta)
+    ? { valida: true, errores: [] }
+    : { valida: false, errores: validador.errors.map(({ instancePath, message }) => `${instancePath || '/'} ${message}`).slice(0, 20) }
+}

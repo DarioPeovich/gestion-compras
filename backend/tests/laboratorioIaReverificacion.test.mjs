@@ -9,7 +9,7 @@ import { crearLaboratorioIaController } from '../src/controllers/laboratorioIa.c
 import { crearEjecucionesLaboratorioIaStore } from '../src/services/laboratorioIaEjecucionesStore.js'
 import { crearLaboratorioIaInterpretacionService } from '../src/services/laboratorioIaInterpretacionService.js'
 import { DOCUMENTO_ID, contextoFactura } from './helpers/laboratorioIaFactura.mjs'
-import { entradaWinerod, respuestaWinerod } from './helpers/laboratorioIaWinerod.mjs'
+import { entradaWinerod, respuestaWinerod as respuestaWinerodVigente, respuestaWinerodAnterior as respuestaWinerod } from './helpers/laboratorioIaWinerod.mjs'
 
 // Laboratorio IA — reverificación de ejecuciones guardadas con el verificador SES actual. Archivos en
 // directorios temporales con la forma de una ejecución histórica (verificador versión 1). Ninguna
@@ -74,10 +74,12 @@ test('reverificación de una ejecución histórica: verificación nueva junto a 
   const resultado = await servicio.reverificarEjecucion(parametros())
   assert.deepEqual(llamadas, [], 'no consulta a la IA, no lee el PDF ni WinDev')
   assert.equal(resultado.persistida, false)
-  assert.equal(resultado.verificacion.version, 'LABORATORIO_IA_VERIFICACION_2')
+  assert.equal(resultado.contratoRespuesta, 'LABORATORIO_IA_INTEGRAL_1', 'se informa el contrato con que se guardó la respuesta')
+  assert.equal(resultado.verificacion.lecturaPie.compatibilidad.adaptador, 'LECTURA_PIE_INTEGRAL_1')
+  assert.equal(resultado.verificacion.version, 'LABORATORIO_IA_VERIFICACION_4')
   assert.deepEqual(resultado.comparacion, {
     historica: { version: 'LABORATORIO_IA_VERIFICACION_1', estado: 'CON_DISCREPANCIAS', resumen: { ok: 26, redondeo: 4, discrepancias: 21, noVerificables: 0, advertencias: 0 } },
-    nueva: { version: 'LABORATORIO_IA_VERIFICACION_2', estado: 'SIN_DISCREPANCIAS', resumen: resultado.verificacion.resumen },
+    nueva: { version: 'LABORATORIO_IA_VERIFICACION_4', estado: 'SIN_DISCREPANCIAS', resumen: resultado.verificacion.resumen },
   })
   assert.equal(resultado.verificacion.resumen.discrepancias, 0)
   assert.equal(resultado.verificacionHistorica.version, 'LABORATORIO_IA_VERIFICACION_1')
@@ -127,4 +129,32 @@ test('reverificación: sólo ejecuciones completadas, con entrada vigente y resp
     await assert.rejects(servicio.reverificarEjecucion(parametros()), { status })
     assert.deepEqual([llamadas, huella()], [[], antes])
   }
+})
+
+test('reverificación de una ejecución con el contrato vigente: sin escritura, sin IA y aislada por empresa', async () => {
+  const registro = historica({
+    respuestaOriginal: { texto: JSON.stringify(respuestaWinerodVigente()), json: respuestaWinerodVigente() },
+    verificacion: { version: 'LABORATORIO_IA_VERIFICACION_3', estado: 'SIN_DISCREPANCIAS', resumen: { ok: 1, redondeo: 0, discrepancias: 0, noVerificables: 0, advertencias: 0 }, global: [], renglones: [] },
+  })
+  const { servicio, llamadas, huella } = preparar(registro)
+  const antes = huella()
+  const resultado = await servicio.reverificarEjecucion(parametros())
+  assert.deepEqual(llamadas, [])
+  assert.equal(resultado.contratoRespuesta, 'LABORATORIO_IA_INTEGRAL_2')
+  assert.equal(resultado.verificacion.lecturaPie.compatibilidad, null)
+  assert.equal(resultado.verificacion.resumen.discrepancias, 0)
+  assert.deepEqual(huella(), antes)
+  const otra = preparar(registro, EMPRESA_B)
+  await assert.rejects(otra.servicio.reverificarEjecucion(parametros(EMPRESA_B)), { status: 404 })
+})
+
+test('reverificación: la respuesta guardada no se reinterpreta ni se modifica con el contrato nuevo', async () => {
+  const { servicio, huella } = preparar()
+  const antes = huella()
+  const resultado = await servicio.reverificarEjecucion(parametros())
+  const guardada = await servicio.obtenerEjecucion(parametros())
+  assert.deepEqual(guardada.respuesta, respuestaWinerod(), 'la respuesta original conserva su contrato y su pie')
+  assert.equal(guardada.respuesta.version, 'LABORATORIO_IA_INTEGRAL_1')
+  assert.equal(resultado.verificacionHistorica.version, 'LABORATORIO_IA_VERIFICACION_1')
+  assert.deepEqual(huella(), antes)
 })

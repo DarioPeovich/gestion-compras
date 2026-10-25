@@ -6,7 +6,7 @@ import { verificarInterpretacionLaboratorioIa } from '../src/domain/laboratorioI
 import { contextoFactura, matchingFactura, respuestaCorrecta } from './helpers/laboratorioIaFactura.mjs'
 import { entradaWinerod, respuestaWinerod } from './helpers/laboratorioIaWinerod.mjs'
 
-// Laboratorio IA — verificador SES (versión 2): regresiones de los falsos positivos de las ejecuciones
+// Laboratorio IA — verificador SES (versión 4): regresiones de los falsos positivos de las ejecuciones
 // reales de WINEROD y BAI-EXPORT, magnitudes del precio y semántica insuficiente o contradictoria.
 // Puro: sin IA, sin archivos.
 
@@ -24,9 +24,9 @@ const unico = (verificacion, codigo, numeroLinea = null) => {
 const discrepancias = (verificacion) => [...verificacion.global, ...verificacion.renglones.flatMap(({ comprobaciones }) => comprobaciones)]
   .filter(({ resultado }) => resultado === 'DISCREPANCIA')
 
-test('WINEROD: la interpretación real queda sin discrepancias; el verificador es la versión 2', () => {
+test('WINEROD: la interpretación real queda sin discrepancias; el verificador es la versión 4', () => {
   const verificacion = verificar(respuestaWinerod())
-  assert.equal(verificacion.version, 'LABORATORIO_IA_VERIFICACION_2')
+  assert.equal(verificacion.version, 'LABORATORIO_IA_VERIFICACION_4')
   assert.deepEqual(discrepancias(verificacion), [])
   assert.equal(verificacion.estado, 'SIN_DISCREPANCIAS')
   for (let numeroLinea = 1; numeroLinea <= 11; numeroLinea++) {
@@ -121,7 +121,7 @@ test('WINEROD: errores genuinos se conservan (bultos como unidades, IVA equivoca
 
   // La percepción de IVA es global: no se distribuye ni integra el costo.
   const distribuida = respuestaWinerod()
-  distribuida.pie.conceptos[2].distribuidoEnRenglones = true
+  distribuida.pie.conceptos[1].tratamiento = 'DISTRIBUIDO_EN_RENGLONES'
   assert.deepEqual(resultados(verificar(distribuida), 'PERCEPCION_GLOBAL'), ['OK', 'DISCREPANCIA'])
   const enCosto = respuestaWinerod()
   enCosto.renglones[0].netoLinea.valor = '57797.01'
@@ -183,7 +183,7 @@ const facturaDeUnRenglon = (columnas, renglon) => {
     ivaAlicuota: noAplica(), ivaImporte: noAplica(), impuestoInterno: noAplica(),
     ...renglon,
   }]
-  respuesta.pie.conceptos = []
+  respuesta.pie = { conceptos: [], apariciones: [], informacionAdicional: [] }
   return verificarInterpretacionLaboratorioIa({ entrada, respuesta })
 }
 const precioDe = (verificacion) => unico(verificacion, 'PRECIO_DOCUMENTAL', 1)

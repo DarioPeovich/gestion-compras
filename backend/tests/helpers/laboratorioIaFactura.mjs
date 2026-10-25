@@ -7,6 +7,8 @@
 
 import { createHash } from 'node:crypto'
 
+import { pieImpuestoInterno } from './laboratorioIaPieVigente.mjs'
+
 export const DOCUMENTO_ID = '494518be-e219-4cf8-b7bd-a7c4c2ae442c'
 
 export const PDF_FACTURA = Buffer.from('%PDF-1.4\n% factura de prueba del laboratorio\n%%EOF\n')
@@ -107,7 +109,9 @@ const noAplica = () => ({ estado: 'NO_APLICA', valor: null, calculo: null })
 const redondear2 = (valor) => (Math.round(Number(valor) * 100) / 100).toFixed(2)
 
 // Interpretación coherente: costo = precio impreso − impuesto interno unitario; IVA 21 % del neto.
-export const respuestaCorrecta = () => ({
+// Con el pie del contrato anterior (INTEGRAL_1): una sola colección por orden. Representa lo que quedó guardado
+// en las ejecuciones históricas; la IA ya no responde con esta forma.
+export const respuestaCorrectaAnterior = () => ({
   version: 'LABORATORIO_IA_INTEGRAL_1',
   estado: 'COMPLETA',
   interpretacionGeneral: {
@@ -167,4 +171,11 @@ export const respuestaCorrecta = () => ({
     sumaNetoRenglones: null, sumaIvaRenglones: null, sumaImpuestoInternoRenglones: null, sumaIclRenglones: null, sumaIdcRenglones: null,
     conceptosGlobalesNoDistribuidos: null, totalCalculado: null, totalDocumental: '280667.88', diferencia: null, explicacion: 'sintético', hipotesis: [],
   },
+})
+
+// La misma interpretación con el pie del contrato vigente (INTEGRAL_2).
+export const respuestaCorrecta = () => ({
+  ...respuestaCorrectaAnterior(),
+  version: 'LABORATORIO_IA_INTEGRAL_2',
+  pie: pieImpuestoInterno({ subtotal: '60775.38', percIibb: '0.00', percIva: '0.00', impuestoInterno: '207129.67', iva: '12762.83', total: '280667.88' }),
 })

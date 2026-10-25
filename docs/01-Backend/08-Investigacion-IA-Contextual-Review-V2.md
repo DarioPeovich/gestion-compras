@@ -830,3 +830,54 @@ Estos resultados describen dos facturas de estructura similar (columnas BULT, Ux
 - Evaluar por separado a la IA y al verificador: antes de ajustar el verificador, comprobar contra el PDF si la discrepancia es real. Los falsos positivos se corrigen con semántica y tolerancias genéricas, nunca con reglas por proveedor.
 - Reverificar las ejecuciones guardadas con cada cambio del verificador, sin consumir tokens, y comparar con la verificación histórica.
 - No avanzar a aplicar resultados ni a integrar Review hasta decidir los pendientes de 19.9 y contar con facturas de estructuras variadas.
+
+## 20. Laboratorio IA — contrato fiscal del pie y regresión multiproveedor (24/10/2026)
+
+Corrección general, sin reglas por proveedor, a un defecto de identidad del pie fiscal detectado con la factura Trafigura A 1111-00203266 (17 discrepancias, casi todas falsas). Mantiene el principio: la IA interpreta, SES verifica de forma independiente y el operador confirma. No toca Review V3, NuevoComprobante, el matching, el OCR V2 operativo ni las bases de datos.
+
+### 20.1 Causa raíz
+
+El OCR entrega dos representaciones del pie: `pie.conceptos` (tributos identificados por `claveConcepto`, sin orden documental) y `pie.apariciones` (líneas impresas identificadas por `orden`). El contrato `LABORATORIO_IA_INTEGRAL_1` admitía una sola lista `pie.conceptos` identificada por `orden`. En Trafigura la entrada tenía 10 conceptos y 8 apariciones; la IA devolvió 15 ítems mezclando ambos, y el verificador comparó esos 15 órdenes contra las 8 apariciones: 8 comparaciones contra apariciones equivocadas, 7 órdenes inexistentes y 2 sumas derivadas (ICL e IDC). Ningún importe fue alterado por una normalización intermedia: el defecto nace del contrato ambiguo y del emparejamiento posterior. Además, el resumen «Importe total de otras percepciones» (ICL + IDC ya detallados en los renglones) quedó clasificado como `OTRO_TRIBUTO` no distribuido, lo que lo habría sumado dos veces.
+
+### 20.2 Contrato `LABORATORIO_IA_INTEGRAL_2`
+
+- `pie.conceptos`: identidad fiscal por `claveConcepto` (la del OCR); clasificación, `tratamiento`, `resumeConceptos` y alícuota.
+- `pie.apariciones`: líneas observadas por `orden`, con etiqueta e importe impresos; `claveConcepto` las vincula a un concepto (tratamiento `REPRESENTA_CONCEPTO`: otra forma impresa del mismo tributo, no un cargo nuevo).
+- `pie.informacionAdicional`: leyendas presentes sólo en el PDF; sin orden ni importe OCR.
+- `tratamiento`: `CARGO_INDEPENDIENTE` (se suma una vez al total), `DISTRIBUIDO_EN_RENGLONES` (ya está en los renglones), `RESUMEN_DE_CONCEPTOS` (total o resumen de otros conceptos, que se listan en `resumeConceptos`; no es un cargo) e `INFORMATIVO`. Una percepción global no es un resumen por defecto: en WINEROD la percepción IVA es un cargo independiente.
+- La entrada (`LABORATORIO_IA_ENTRADA_1`) ya traía ambas colecciones y no cambió. Prompt `LABORATORIO_IA_PROMPT_3`: sólo explica las dos identidades y los tratamientos; no menciona proveedores, importes ni facturas probadas. El modelo, el razonamiento y los renglones no cambiaron.
+
+### 20.3 Compatibilidad con ejecuciones históricas
+
+Las ejecuciones guardadas (contrato 1) no se modifican: `respuestaOriginal`, decisiones y archivos quedan intactos. `lecturaPieFiscal.js` es una lectura versionada (`LECTURA_PIE_INTEGRAL_1`) que sólo se usa al verificar: vincula cada ítem anterior únicamente por evidencia exacta (orden e importe de una aparición; etiqueta e importe de una única aparición o de un único concepto). Si hay más de una opción o ninguna, el ítem queda «sin resolver», se informa como `NO_VERIFICABLE` y el total también; nunca se asocia por posición. El resultado declara el contrato de la respuesta, el adaptador y el criterio. El esquema anterior se conserva idéntico (mismo hash) para validar esas respuestas; la IA ya sólo recibe el vigente.
+
+### 20.4 Verificador `LABORATORIO_IA_VERIFICACION_3`
+
+Cada línea del pie se compara con su propia evidencia (`PIE_CONCEPTO` por clave, `PIE_APARICION` por orden, `PIE_VINCULO` entre una aparición y el concepto que representa). Además: referencias inexistentes, duplicadas o contradictorias; coherencia entre clasificación y tratamiento; resúmenes (suma de los conceptos que resumen, ciclos, origen faltante); sumas de ICL, IDC e impuesto interno distribuidos contra los renglones; doble contabilización (`PIE_DUPLICADO_POSIBLE`, `PIE_RESUMEN_COMO_CARGO`, `PIE_*_DUPLICADO`); y total = renglones + cargos independientes. Las comprobaciones llevan `referencias` a las líneas que juzgan y el resultado incluye `lecturaPie`. Las tolerancias son las de la sección 19.6; no se debilitó ningún control. La reverificación («Reverificar con SES») sigue sin llamar a OpenAI ni escribir archivos.
+
+### 20.5 Interfaz (sección D)
+
+El pie fiscal se muestra en tablas separadas —apariciones por orden, conceptos por clave, información adicional sólo del PDF— con columnas independientes para la evidencia (OCR), la interpretación de la IA, el vínculo y el resultado SES. Ninguna etiqueta o importe de la IA se reemplaza por el del OCR de la misma posición; una diferencia se resalta. Una respuesta del contrato anterior sin reverificar sólo muestra lo declarado por la IA y pide reverificar; reverificada, muestra la tabla de vínculos con los ítems sin resolver.
+
+### 20.6 Regresión con las cuatro ejecuciones reales (sin OpenAI, archivos intactos)
+
+| Factura | Verificador anterior | Verificador 3 |
+| --- | --- | --- |
+| Trafigura A 1111-00203266 | 44 correctas, 7 redondeos, 17 discrepancias, 1 no verificable | 56 correctas, 7 redondeos, 0 discrepancias, 5 no verificables, 2 advertencias |
+| Lincoln A 0004-00257592 | 53, 15, 8 discrepancias, 16 no verificables | idéntico (renglones sin cambios) |
+| BAI-EXPORT A 0013-00044198 | 58, 14, 0, 1 no verificable | idéntico |
+| WINEROD A 0014-00097245 | 105, 25, 0, 0 | idéntico |
+
+Los renglones de las cuatro son idénticos comprobación por comprobación; en el pie sólo cambia el nombre del código y su texto (`PIE_CONCEPTO` → `PIE_APARICION`), con los mismos importes. En Trafigura, la respuesta original admite dos lecturas para cuatro líneas (el mismo texto e importe figura como aparición y como concepto), por lo que queda `NO_VERIFICABLE` y el total no se determina; SES advierte además que «otras percepciones» (13.792.110,53) coincide con ICL + IDC de los renglones y que el IIBB aparece dos veces como cargo. Con una respuesta del contrato nuevo (simulada con las filas reales y un pie construido a mano, no producida por la IA) el resultado es `SIN_DISCREPANCIAS`: ICL 12.630.893,49 y IDC 1.161.217,05 contra los renglones, IIBB 2.491.104,59 una sola vez, «otras percepciones» como resumen con diferencia de $0,01 (redondeo) y total 88.248.777,70. Lincoln conserva sus ocho discrepancias por renglón: no se corrigió.
+
+### 20.7 Límites
+
+- Los resultados no son exactitud universal: valen para las cuatro facturas probadas. Ninguna ejecución real usa aún el contrato 2; falta una consulta real para comprobar que la IA distingue conceptos, apariciones y tratamientos con el prompt nuevo.
+- La IA decide el tratamiento de cada línea; SES comprueba su coherencia aritmética y documental, no su significado.
+- Lincoln y la hipótesis sobre la columna `PRECIO` quedan para otra tarea.
+
+### 20.8 Alcance de resumeConceptos y total del comprobante (verificador 4, prompt 4)
+
+La primera ejecución real con el contrato 2 (Trafigura) dio 72 correctas, 9 redondeos y 1 discrepancia. La IA reconstruyó bien el total de 88.248.777,70, pero listó en `resumeConceptos` del TOTAL sólo los tributos con `claveConcepto`; el neto de los renglones no tiene clave, y `PIE_RESUMEN` comparó esa suma parcial con el total (diferencia igual al neto). Es un falso positivo del contrato, no de la factura.
+
+Corrección mínima: `resumeConceptos` queda reservado a relaciones entre conceptos fiscales. En una línea clasificada `TOTAL`, sus referencias se siguen validando (existencia, ciclos) pero no se usan como fórmula: se conservan en `lecturaPie.observaciones` y el total lo verifica sólo el control `TOTAL` (renglones + cargos independientes). Los resúmenes fiscales (IVA, ICL + IDC, percepciones), las duplicaciones y las tolerancias no cambian. El prompt (`LABORATORIO_IA_PROMPT_4`) aclara que el total va con `resumeConceptos` vacío y que se sigue informando su importe y su conciliación; el esquema no cambia. Con el verificador `LABORATORIO_IA_VERIFICACION_4`, la ejecución de Trafigura queda `SIN_DISCREPANCIAS` (72 correctas, 9 redondeos) y BAI-EXPORT, WINEROD, Lincoln y la ejecución anterior de Trafigura no cambian en ninguna comprobación.

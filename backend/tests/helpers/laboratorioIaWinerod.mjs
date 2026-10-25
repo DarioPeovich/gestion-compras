@@ -5,6 +5,8 @@
 // `respuestaWinerod()` es la interpretación que propuso la IA en la ejecución real (renglón 1 = HEINEKEN,
 // 2 = VILLAVICENCIO 500 ml, 10 = FULL SPORT).
 
+import { pieImpuestoInterno } from './laboratorioIaPieVigente.mjs'
+
 const COLUMNAS = [
   ['Codigo', 'CODIGO', 'TEXTO', []],
   ['DESCRIPCION', 'DESCRIPCION', 'TEXTO', []],
@@ -87,7 +89,8 @@ const det = (valor, calculo = null) => ({ estado: 'DETERMINADO', valor, calculo 
 const noAplica = () => ({ estado: 'NO_APLICA', valor: null, calculo: null })
 const multiplicar = (a, b) => (Math.round(Number(a) * Number(b) * 100) / 100).toFixed(2)
 
-export const respuestaWinerod = () => ({
+// Respuesta con el pie del contrato anterior (INTEGRAL_1), como la guardó la ejecución histórica real.
+export const respuestaWinerodAnterior = () => ({
   version: 'LABORATORIO_IA_INTEGRAL_1',
   estado: 'COMPLETA',
   interpretacionGeneral: {
@@ -135,4 +138,11 @@ export const respuestaWinerod = () => ({
     conceptosGlobalesNoDistribuidos: '5687.01', totalCalculado: '253382.21', totalDocumental: '253382.47', diferencia: '-0.26',
     explicacion: 'Reconstrucción con unitarios impresos, sin reaplicar DTO.', hipotesis: [],
   },
+})
+
+// La misma interpretación con el pie del contrato vigente (INTEGRAL_2).
+export const respuestaWinerod = () => ({
+  ...respuestaWinerodAnterior(),
+  version: 'LABORATORIO_IA_INTEGRAL_2',
+  pie: pieImpuestoInterno({ subtotal: '199637.01', percIibb: '0.00', percIva: '5687.01', impuestoInterno: '6134.68', iva: '41923.77', total: '253382.47' }),
 })

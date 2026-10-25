@@ -43,7 +43,7 @@ test('contrato: esquema estricto (todo objeto cierra y exige sus propiedades) y 
     if (nodo?.items) revisar(nodo.items, `${ruta}[]`)
   }
   revisar(ESQUEMA_RESPUESTA_LABORATORIO_IA, '$')
-  assert.deepEqual(ESQUEMA_RESPUESTA_LABORATORIO_IA.properties.version.enum, ['LABORATORIO_IA_INTEGRAL_1'])
+  assert.deepEqual(ESQUEMA_RESPUESTA_LABORATORIO_IA.properties.version.enum, ['LABORATORIO_IA_INTEGRAL_2'])
   assert.deepEqual(validarRespuestaLaboratorioIa(respuestaCorrecta()), { valida: true, errores: [] })
   const conNumero = respuestaCorrecta()
   conNumero.renglones[1].netoLinea.valor = 10408.7
@@ -123,7 +123,7 @@ test('verificador: inconsistencias → discrepancias, sin corregir la respuesta'
   respuesta.renglones[2].ivaImporte.valor = '9999.00' // no es el 21 % del neto
   respuesta.renglones[3].articuloSesId = 1 // otro artículo que el enviado por SES
   respuesta.renglones[4].icl = { estado: 'DETERMINADO', valor: null, calculo: null } // determinado sin valor
-  respuesta.pie.conceptos[3].importe = '1.00' // importe distinto del impreso
+  respuesta.pie.conceptos[2].importe = '1.00' // importe distinto del impreso
   respuesta.conciliacion.sumaNetoRenglones = '1.00' // aritmética declarada errónea
   const copia = structuredClone(respuesta)
   const verificacion = verificar(respuesta)
@@ -149,10 +149,12 @@ test('verificador: descuentos, percepciones globales, renglones omitidos y contr
 
   // Una percepción global no distribuida integra el total por su importe impreso.
   const entrada = entradaFactura()
+  entrada.observadoEnDocumento.pie.conceptos[0].importe = '100.00'
   entrada.observadoEnDocumento.pie.apariciones[1].valorNumerico = '100.00'
   entrada.observadoEnDocumento.pie.totales.total = '280767.88'
   const conPercepcion = respuestaCorrecta()
-  conPercepcion.pie.conceptos[1].importe = '100.00'
+  conPercepcion.pie.conceptos[0].importe = '100.00'
+  conPercepcion.pie.apariciones[1].importe = '100.00'
   assert.deepEqual(resultados(verificar(conPercepcion, entrada), 'TOTAL'), ['REDONDEO'])
 
   const omitido = respuestaCorrecta()
