@@ -58,6 +58,8 @@ const ejecucionDesde = (data) => ({
   respuesta: data.respuesta,
   respuestaTexto: data.respuestaTexto ?? null,
   verificacion: data.verificacion,
+  // Análisis SES de las derivaciones (contrato INTEGRAL_3); null en las ejecuciones anteriores.
+  derivaciones: data.derivaciones ?? null,
   error: data.error ?? null,
   decisiones: data.decisiones ?? {},
   revision: data.revision ?? null,

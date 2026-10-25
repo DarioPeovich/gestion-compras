@@ -142,6 +142,32 @@ test('ejecuciones guardadas: listar y abrir son GET; las decisiones se guardan c
   }
 })
 
+test('el cliente conserva el análisis de derivaciones al interpretar, abrir y guardar decisiones', async () => {
+  const { guardarDecisionesLaboratorio, obtenerEjecucionLaboratorio } = await import('../src/services/laboratorioIaService.js')
+  const anterior = globalThis.fetch
+  const EJECUCION = '44444444-4444-4444-8444-444444444444'
+  const derivaciones = {
+    version: 'LABORATORIO_IA_DERIVACIONES_1',
+    resumen: { derivaciones: 1, completas: 1, conObservaciones: 0, noDeterminadas: 0, requierenInterpretacionHumana: 0, reutilizablesSegunIa: 0, valoresSinDerivacion: 0 },
+    renglones: [{ numeroLinea: 10, derivaciones: [{ objetivo: { componente: 'cantidadSes' }, tipo: 'FORMULA', formula: 'q', analisis: { estado: 'COMPLETA' } }], sinDerivacion: [] }],
+    pie: { derivaciones: [], sinDerivacion: [] },
+  }
+  let conDerivaciones = true
+  const base = { ok: true, ejecucionId: EJECUCION, estadoEjecucion: 'COMPLETADA', entrada: {}, ejecucion: {}, validacion: { valida: true, errores: [] }, respuesta: { version: 'LABORATORIO_IA_INTEGRAL_3' }, verificacion: null }
+  try {
+    globalThis.fetch = async () => new Response(JSON.stringify(conDerivaciones ? { ...base, derivaciones } : base), { status: 200 })
+    assert.deepEqual((await interpretarIntegral(DOC, [])).derivaciones, derivaciones)
+    assert.deepEqual((await obtenerEjecucionLaboratorio(DOC, EJECUCION)).derivaciones, derivaciones)
+    assert.deepEqual((await guardarDecisionesLaboratorio(DOC, EJECUCION, {})).derivaciones, derivaciones)
+    assert.equal(derivacionesDeRenglon((await obtenerEjecucionLaboratorio(DOC, EJECUCION)).derivaciones, 10).derivaciones[0].formula, 'q')
+    // Ejecución histórica (contratos 1 y 2): el servidor no envía análisis.
+    conDerivaciones = false
+    assert.equal((await obtenerEjecucionLaboratorio(DOC, EJECUCION)).derivaciones, null)
+  } finally {
+    globalThis.fetch = anterior
+  }
+})
+
 test('reverificación: POST sin cuerpo útil a la ejecución abierta; sólo por botón, nunca al montar', async () => {
   const { reverificarEjecucionLaboratorio } = await import('../src/services/laboratorioIaService.js')
   const anterior = globalThis.fetch
