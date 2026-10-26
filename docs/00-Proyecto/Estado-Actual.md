@@ -524,6 +524,19 @@ Límites comprobados: el perfil se aplica sólo cuando la estructura es compatib
 
 **Laboratorio IA — Etapa 1 (24/10/2026):** pantalla experimental y de solo lectura, accesible desde Documentos de Compras solo en DEV o con su bandera (`SES_LABORATORIO_IA_HABILITADO`, apagada por omisión). Permite elegir una factura pendiente o procesada y revisar el PDF, la evidencia OCR y el matching de artículos SES con sus datos maestros, y corregir el matching solo en la pantalla. No llama a la IA, no persiste nada y no usa `GET /revision`. Validada funcionalmente con WINEROD (pendiente) y BAI-EXPORT (procesada). Alcance, arquitectura y límites: [Laboratorio IA](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md#18-laboratorio-ia--etapa-1-contexto-documental-y-matching-24102026).
 
+**Laboratorio IA — continuidad V3 → Review V2 → NuevoComprobante (experimento 3, 26/10/2026):** un experimento aislado proyecta la economía reutilizada de la factura Lincoln A 0004-00257592 hacia los contratos de Review V2. Sus fórmulas V3 se traducen a la regla `PRECIO_COSTO` `P.UNIT − BONIF.` y a la regla de impuesto interno, y el validador vigente las acepta. En una simulación con matching y maestro de prueba:
+- el evaluador de Review reproduce los 8 costos;
+- el control del Total SES queda en banda automática;
+- la conciliación sólo advierte en los totales impresos, porque la columna PRECIO incluye la percepción.
+
+Lo que el experimento no resuelve:
+- Las presentaciones requieren validación contra el maestro SES.
+- «PET6» sigue siendo condicional.
+- La economía operativa SES depende del matching.
+- La procedencia, las condiciones y las dependencias V3 no se representan en el contrato vigente.
+
+**No se implementó la integración productiva ni la persistencia de fórmulas V3.** Próximo paso: diseñar la integración operativa V3 → Review. Detalle: [Laboratorio IA — continuidad V3 → Review](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md#24-laboratorio-ia--continuidad-v3--review-v2--nuevocomprobante-experimento-3-26102026).
+
 **Laboratorio IA — reutilización de fórmulas entre facturas (experimento 2, 25/10/2026):** un experimento aislado aplica las fórmulas de la ejecución Lincoln A 0004-00254179 a la factura A 0004-00257592 (OCR V2 leído de PostgreSQL), sin OpenAI y sin matching. Elige cada fórmula por rasgos documentales del renglón: cantidad entera o no, bonificación impresa o no y presentación respaldada por el origen. El resultado:
 - los 8 renglones tienen neto de línea;
 - 7 tienen además cantidad física y costo por unidad física;

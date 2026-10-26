@@ -2,6 +2,20 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Laboratorio IA — continuidad V3 → Review V2 → NuevoComprobante (experimento 3) — 26/10/2026
+
+- **Componentes nuevos:** módulo puro `scripts/experimentos/proyeccionReviewLaboratorioIa.js` y script de sólo lectura `scripts/experimentos/proyectarReviewLaboratorioIa.mjs`. Proyectan la economía que la reutilización de fórmulas obtiene para otra factura hacia los contratos vigentes de Review V2.
+  - Por valor: evidencia, fórmula, dependencias, condiciones, matching, intervención del operador y clasificación `VERIFICADO`, `REQUIERE_OPERADOR` o `NO_REPRESENTABLE_EN_V2`.
+  - Separan la economía documental de la operativa SES, que sin matching queda pendiente.
+  - Traducen las plantillas V3 a reglas V2 (`PRECIO_COSTO` e `IMP_INTERNO`) y las validan con el validador vigente.
+  - Con `--simular`, recorren el camino hasta los ítems de NuevoComprobante y el control del Total SES con datos de prueba.
+- **Resultado:** sobre Lincoln A 0004-00254179 → A 0004-00257592, la regla `P.UNIT [UNITARIO_DOCUMENTAL] − BONIF. [TOTAL_LINEA]` reproduce con el evaluador de Review los 8 costos V3. El Total SES queda en banda automática (0.00728).
+  - Los costos no quedan verificados: dependen de la presentación, que sólo el maestro corrobora.
+  - «PET6» queda como decisión del operador.
+  - La conciliación de Review advierte en los totales impresos porque la columna PRECIO incluye la percepción.
+  - La procedencia, las condiciones y las dependencias V3 no se representan en el contrato vigente.
+- **Límites y pruebas:** no se implementó la integración productiva ni la persistencia de fórmulas V3. Sin cambios en Review, Wizard V2, NuevoComprobante, contratos ni esquema. Pruebas: `backend/tests/laboratorioIaProyeccionReview.test.mjs`. Detalle: [Laboratorio IA — continuidad V3 → Review](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md#24-laboratorio-ia--continuidad-v3--review-v2--nuevocomprobante-experimento-3-26102026).
+
 ## Laboratorio IA — reutilización de fórmulas entre facturas (experimento 2) — 25/10/2026
 
 - **Componentes nuevos:** módulo puro `scripts/experimentos/reutilizacionFormulasLaboratorioIa.js` y script de sólo lectura `scripts/experimentos/reutilizarFormulasLaboratorioIa.mjs`. Aplican las derivaciones `INTEGRAL_3` de una ejecución guardada a otra factura del mismo formato, sin OpenAI y sin matching.

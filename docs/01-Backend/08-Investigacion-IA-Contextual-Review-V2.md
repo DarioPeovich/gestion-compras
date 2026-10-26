@@ -1189,3 +1189,133 @@ Límites:
 - Las cantidades no enteras sólo tienen `q * escala`, con una constante que afirma la IA.
 - La alícuota por artículo y los valores SES requieren matching.
 - Se probó con un solo par real de facturas.
+
+## 24. Laboratorio IA — continuidad V3 → Review V2 → NuevoComprobante (experimento 3, 26/10/2026)
+
+Experimento aislado. Comprueba si la economía que la reutilización de fórmulas (sección 23) obtiene para otra factura puede proyectarse hacia los contratos vigentes de Review V2 y, con los datos completos, llegar hasta NuevoComprobante.
+
+**No se implementó la integración productiva ni la persistencia reutilizable de fórmulas V3.** No se modificó Review, Wizard V2, NuevoComprobante, contratos, Prisma ni el aprendizaje V2. No hubo consultas a OpenAI, escrituras en PostgreSQL, confirmación de Review ni registración.
+
+### 24.1 Facturas y reproducción
+
+- **Origen:** Lincoln Refrescos A 0004-00254179, documento `b4c39069-840f-4af7-b1aa-cd7dc8c20d51`, ejecución V3 `562fdb8f-6709-4224-a07d-73102beccc0f`.
+- **Destino:** Lincoln Refrescos A 0004-00257592, documento `add5ad16-2259-4b1a-b2df-41210e7e95a0`. Tiene OCR V2 leído de PostgreSQL con `findUnique`, sin proveedor ni artículos resueltos y sin Review.
+
+El reutilizador de la sección 23, sin cambios y sin nueva consulta a OpenAI, reproduce los resultados conocidos:
+
+- 8 netos de línea;
+- 7 costos por unidad física con presentación respaldada;
+- el renglón «PET6» condicional;
+- la suma de netos, 104305.13, frente al SUBTOTAL de 104305.12.
+
+### 24.2 Proyección hacia Review
+
+`backend/scripts/experimentos/proyeccionReviewLaboratorioIa.js` es puro y trabaja en memoria sobre copias. Para cada valor del destino informa:
+
+- valor, magnitud y evidencia documental;
+- fórmula, plantilla y derivación de origen;
+- dependencias directas y transitivas;
+- condiciones: los rasgos que verificó SES y las de la IA, como texto no evaluado;
+- verificación, necesidad de matching e intervención del operador (`CONFIRMAR` o `DECIDIR`);
+- campo de destino en Review V2.
+
+Cada valor se clasifica como `VERIFICADO`, `REQUIERE_OPERADOR` o `NO_REPRESENTABLE_EN_V2`. `VERIFICADO` significa economía documental reproducible, no un costo SES confirmado. Una interpretación semántica no se marca verificada sólo porque su fórmula se ejecute.
+
+- **Economía documental:** cantidad documental, precio, bonificación e impuesto interno son lecturas del OCR y quedan `VERIFICADO`.
+- **Presentación:** los 7 costos, la cantidad física y las unidades por bulto quedan `REQUIERE_OPERADOR` (`CONFIRMAR`). Dependen de leer «X6» o «X12» como unidades por bulto, y ninguna conciliación lo verifica, porque el neto no depende de esas unidades.
+  - Si el pack de compra del maestro coincide con la presentación leída, el costo pasa a `VERIFICADO`.
+  - Si difiere, queda como discrepancia que decide el operador.
+- **Neto de línea:** queda como control (`NO_REPRESENTABLE_EN_V2`). Review no tiene un campo para él, porque el ajuste de precisión necesita un neto impreso y Lincoln no lo imprime.
+- **PET6 (renglón 7):** unidades por bulto, cantidad física y costo quedan como decisión del operador (`DECIDIR`). El neto, 15645.07, no depende de la presentación.
+- **Economía operativa SES:** sin matching, el artículo, el pack de venta y de compra, la Cantidad SES, el costo SES, el IVA del maestro y el destino de los tributos de línea quedan `PENDIENTE_MATCHING`. No se completan con datos inventados.
+  - La cantidad física V3 coincide con la Cantidad SES sólo si el pack de venta es 1. Con pack de venta 6, una cantidad física de 6 es 1 unidad SES.
+- **IVA:** la alícuota por artículo (8 renglones) y, por arrastre, el IVA de línea requieren matching. Con alícuotas del maestro, `discrepanciasIvaMaestro` compara el IVA que darían sobre los netos con el IVA del pie; el destino no tiene esos datos.
+
+### 24.3 Traducción de fórmulas V3 a reglas V2
+
+Las plantillas aplicadas se traducen por la estructura de su fórmula, no por su texto.
+
+- **Costo:** `p / u − d / q`, con `q = b · u`, precio por bulto y bonificación por total de línea, equivale a `costo · q = p · b − d`.
+  - Su regla `PRECIO_COSTO` (`EXPRESION` V1) es `P.UNIT [UNITARIO_DOCUMENTAL] − BONIF. [TOTAL_LINEA]`, que el evaluador V2 divide por la Cantidad SES confirmada.
+  - `p / u` (sin bonificación) se unifica con esa regla porque BONIF. tiene semántica `DESCUENTO_IMPORTE` y el evaluador toma su celda vacía como cero. Sin esa semántica, las dos reglas quedan en conflicto y no se elige ninguna.
+- **Impuesto interno:** `IMP_INTERNO` tipo `COLUMNA` sobre IMP INT con magnitud `TOTAL_LINEA`.
+
+`validarDocumentoCompras` acepta las dos reglas sobre una copia del documento real, como `interpretacionEconomicaConfirmada = { version: 2, reglas }`.
+
+### 24.4 Simulación hasta NuevoComprobante
+
+`backend/scripts/experimentos/proyectarReviewLaboratorioIa.mjs --simular` recorre el camino sobre una copia en memoria del documento real. Usa las funciones vigentes:
+
+- `evaluarCantidadDocumentoCompras` con semántica `PACK`;
+- `prepararResolucionesEconomicasConMaestros` y `materializarPropuestaEconomicaInequivoca`;
+- `validarDocumentoCompras` y `conciliarEconomiaDocumentoCompras`;
+- `crearItemsDocumento`, el adaptador del frontend;
+- `calcularComprobanteCompras`, con el mismo cálculo de control de la registración;
+- `clasificarDiferenciaTotal`.
+
+Los datos son de **prueba**:
+
+- artículos ficticios, no combustibles, con pack de venta 1 y alícuota 21 %;
+- pack de compra igual a la presentación leída;
+- «PET6» resuelto como 6 por decisión simulada del operador;
+- la percepción con un tributo ficticio.
+
+| Paso | Resultado |
+|---|---|
+| Cantidad SES | 8/8, iguales a la cantidad física |
+| Evaluador de Review con la regla traducida | 8/8 costos iguales a los V3 al sexto decimal; 8 propuestas materializadas |
+| Línea de Review (cantidad × costo) frente al neto V3 | diferencia de hasta −0.000004: sin neto impreso no hay ajuste de precisión |
+| Validador del documento | acepta las resoluciones |
+| Conciliación de Review | `NO_CONCILIADA`: neto, IVA, tributos de línea y total cierran; fallan los totales impresos |
+| Control de registración | Total SES 133549.797280 frente a 133549.79: diferencia 0.00728, banda `AUTOMATICA` |
+| Cálculo fiscal con el pie informado | total 133549.79, exacto |
+
+**Percepción incluida en PRECIO.** La columna PRECIO del destino es el total del renglón con IVA, impuesto interno y la percepción PER. 5329 (`neto × 1,24 + impuesto interno`).
+
+- Con la percepción resuelta como global, la comprobación de totales impresos de Review difiere en 3129.13.
+- Sin excluirla, la diferencia es de 0.02 y tampoco cabe en la tolerancia de un centavo.
+- Review la trata como advertencia y no bloquea.
+
+**Sin decisión del operador para «PET6»**, el renglón no obtiene Cantidad SES y la simulación no llega a NuevoComprobante: no se fabrica un dato.
+
+### 24.5 Incompatibilidades con el contrato vigente
+
+- **Procedencia V3:** el precio de costo sólo admite los orígenes `REGLA_PROVEEDOR` u `OPERADOR`. Una regla V3 aplicada quedaría rotulada `REGLA_PROVEEDOR` y la trazabilidad a la ejecución, la plantilla y los supuestos se perdería. Representarla requiere ampliar el contrato.
+- **Condiciones de la IA:** son texto libre; Review no las representa ni las evalúa.
+- **Presentación leída en la descripción:** V2 toma las unidades por bulto del maestro o de una columna del documento. La lectura V3 sólo puede llegar como propuesta que el operador confirma.
+- **Dependencias:** Review reabre sus propias resoluciones, pero no conoce el grafo de una propuesta V3.
+  - Un cambio de presentación debe invalidar unidades por bulto, cantidad, costo, neto e IVA de línea.
+  - Un cambio de cantidad, la cantidad, el costo, el neto y el IVA.
+  - Un cambio de artículo, toda la economía operativa SES.
+- **Neto con presentación pendiente:** Review exige Cantidad SES confirmada antes de evaluar la economía del artículo.
+- **Tributos del pie:** el importe está verificado, pero cada concepto necesita la identidad tributaria local de la empresa (`tributoSesId`, `tributosRolesID`).
+
+### 24.6 Pruebas y límites
+
+`backend/tests/laboratorioIaProyeccionReview.test.mjs` tiene 11 pruebas. No usan OpenAI, base de datos ni red. Usan `tests/helpers/laboratorioIaLincolnSintetico.mjs`, un par de facturas con los importes, cantidades y presentaciones de las dos Lincoln, y proveedor, CUIT, códigos y descripciones inventados. Cubren:
+
+- los 8 netos;
+- los 7 costos sin marcarlos verificados;
+- «PET6» pendiente, también sin decisión del operador;
+- fórmulas, operandos, dependencias, evidencia y condiciones;
+- la separación entre economía documental y operativa;
+- la ausencia de artículos asignados;
+- discrepancias de IVA y de presentación contra un maestro de prueba;
+- la traducción de reglas y los campos no representables;
+- la simulación completa;
+- la no modificación de entradas y archivos;
+- la ausencia de escrituras y de llamadas a OpenAI.
+
+Límites:
+
+- La compatibilidad con NuevoComprobante se demostró con datos de prueba, no con matching, maestro, pie V2 ni identidades tributarias reales.
+- No se armó la precarga completa (tipo, proveedor, pie), ni se registró el comprobante, ni se probaron los efectos en WinDev.
+- La equivalencia de la regla se mostró para este formato y con pack de venta 1.
+- Las plantillas no se guardan, y las fórmulas V3 no tienen persistencia ni selección automática.
+
+**Próximo paso:** diseñar la integración operativa V3 → Review.
+
+- **Reglas:** traducir las plantillas V3 a reglas V2 y ofrecerlas como reglas transitorias del paso económico de Review, que ya admite `reglasEconomicasTransitorias`, para que Review las evalúe con su evaluador sin copiar valores V3.
+- **Presentación:** precargar la presentación leída como pack de compra que el operador confirma, contrastado con el maestro.
+- **Renglones condicionales:** dejarlos como decisión del operador.
+- **Procedencia:** decidir aparte si se amplía el contrato para conservarla.
