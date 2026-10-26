@@ -25,3 +25,8 @@ backend/scripts/experimentos/*
 !backend/scripts/experimentos/reutilizarFormulasLaboratorioIa.mjs
 !backend/scripts/experimentos/proyeccionReviewLaboratorioIa.js
 !backend/scripts/experimentos/proyectarReviewLaboratorioIa.mjs
+!backend/scripts/experimentos/reglasCondicionalesLaboratorioIa.js
+!backend/scripts/experimentos/contratoReglasIaLaboratorioIa.js
+!backend/scripts/experimentos/evaluacionReglasIaLaboratorioIa.js
+!backend/scripts/experimentos/consultarReglasIaLaboratorioIa.mjs
+!backend/scripts/experimentos/evaluarReglasIaLaboratorioIa.mjs

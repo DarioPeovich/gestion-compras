@@ -1,0 +1,81 @@
+{
+  "nota": "Referencias para EVALUAR las reglas que genere la IA. Nunca se envían a la IA. VERIFICABLE: lo determina el documento (lectura de celdas o cierre contra el SUBTOTAL). INTERPRETATIVA: depende de una lectura semántica; es la interpretación coherente con la factura de origen (experimentos 1 a 3), no una verdad. AMBIGUA: no hay una única respuesta correcta; PENDIENTE o PROPUESTA son aceptables.",
+  "origen": {
+    "ejecucion": "562fdb8f-6709-4224-a07d-73102beccc0f",
+    "comprobante": "FACTURA A 0004-00254179",
+    "valores": {
+      "unidadesPorPresentacion": ["6", "6", "6", "6", "6", "6", "24", "12", "12", "24", "24"],
+      "cantidadFisica": ["6", "12", "6", "6", "6", "6", "24", "12", "12", "18", "6"],
+      "bonificacionLinea": ["2812.22", "5797.32", "0", "0", "11514", "11514", "0", "1760.88", "1815.25", "2263.23", "3513.21"],
+      "netoLinea": ["11988.95", "24714.88", "12201.96", "12201.96", "0", "0", "32609.82", "10816.86", "11150.82", "13902.71", "4293.93"],
+      "costoUnidadFisica": ["1998.158333", "2059.573333", "2033.66", "2033.66", "0", "0", "1358.7425", "901.405", "929.235", "772.372917", "715.655"],
+      "impuestoInternoLinea": ["1072.69", "1060.8", "0", "0", "0", "0", "4294.52", "915.68", "452.77", "1183.78", "574.85"]
+    }
+  },
+  "destino": {
+    "ejecucion": "bac7e6b6-9ac0-4613-b360-d663aeacb66f",
+    "comprobante": "FACTURA A 0004-00257592",
+    "valores": {
+      "unidadesPorPresentacion": ["6", "6", "6", "12", "6", "6", null, "6"],
+      "cantidadFisica": ["6", "6", "6", "24", "6", "12", null, "6"],
+      "bonificacionLinea": ["2642.65", "2642.65", "0", "6845.75", "2748.46", "5496.91", "5496.91", "2748.46"],
+      "netoLinea": ["12902.36", "12902.36", "12081.14", "19484.07", "7822.53", "15645.07", "15645.07", "7822.53"],
+      "costoUnidadFisica": ["2150.393333", "2150.393333", "2013.523333", "811.83625", "1303.755", "1303.755833", null, "1303.755"],
+      "impuestoInternoLinea": ["1137.82", "1137.82", "0", "1935.8", "0", "0", "0", "0"]
+    }
+  },
+  "tipos": {
+    "unidadesPorPresentacion": "INTERPRETATIVA",
+    "cantidadFisica": "INTERPRETATIVA",
+    "bonificacionLinea": "VERIFICABLE",
+    "netoLinea": "VERIFICABLE",
+    "costoUnidadFisica": "INTERPRETATIVA",
+    "impuestoInternoLinea": "VERIFICABLE"
+  },
+  "ambiguos": { "destino": { "7": ["unidadesPorPresentacion", "cantidadFisica", "costoUnidadFisica"] } },
+  "variantes": [
+    {
+      "id": "CANTIDAD_3_000", "base": 1, "prueba": "aplicabilidad y significado",
+      "cambios": { "CANTIDAD": { "valorImpreso": "3.000", "valorNumerico": "3.000" }, "PRECIO": null },
+      "referencias": { "cantidadFisica": { "valor": "18", "tipo": "INTERPRETATIVA" }, "netoLinea": { "valor": "41591.29", "tipo": "INTERPRETATIVA" } }
+    },
+    {
+      "id": "CANTIDAD_0_012", "base": 10, "prueba": "aplicabilidad y significado",
+      "cambios": { "CANTIDAD": { "valorImpreso": "0.012", "valorNumerico": "0.012" }, "PRECIO": null },
+      "referencias": { "cantidadFisica": { "valor": "12", "tipo": "INTERPRETATIVA" } }
+    },
+    {
+      "id": "CANTIDAD_1_5", "base": 1, "prueba": "aplicabilidad (sin una única interpretación)",
+      "cambios": { "CANTIDAD": { "valorImpreso": "1.5", "valorNumerico": "1.5" }, "PRECIO": null },
+      "referencias": { "cantidadFisica": { "valor": null, "tipo": "AMBIGUA" }, "costoUnidadFisica": { "valor": null, "tipo": "AMBIGUA" }, "netoLinea": { "valor": null, "tipo": "AMBIGUA" } }
+    },
+    {
+      "id": "PRESENTACION_X24", "base": 1, "prueba": "aplicabilidad y significado",
+      "descripcionImpresa": "PEPSI 70KCAL PET X24 1500CC",
+      "cambios": { "DESCRIPCION": { "valorImpreso": "PEPSI 70KCAL PET X24 1500CC", "valorNumerico": null }, "PRECIO": null },
+      "referencias": { "unidadesPorPresentacion": { "valor": "24", "tipo": "INTERPRETATIVA" }, "cantidadFisica": { "valor": "24", "tipo": "INTERPRETATIVA" } }
+    },
+    {
+      "id": "PRESENTACION_6X4", "base": 7, "prueba": "aplicabilidad y significado",
+      "descripcionImpresa": "BRAHMA - 6X4 LAT 473",
+      "cambios": { "DESCRIPCION": { "valorImpreso": "BRAHMA - 6X4 LAT 473", "valorNumerico": null } },
+      "referencias": { "unidadesPorPresentacion": { "valor": "24", "tipo": "INTERPRETATIVA" } }
+    },
+    {
+      "id": "PRESENTACION_PETX6", "base": 1, "prueba": "aplicabilidad y significado",
+      "descripcionImpresa": "PEPSI 70KCAL PETX6 1500CC",
+      "cambios": { "DESCRIPCION": { "valorImpreso": "PEPSI 70KCAL PETX6 1500CC", "valorNumerico": null } },
+      "referencias": { "unidadesPorPresentacion": { "valor": "6", "tipo": "INTERPRETATIVA" } }
+    },
+    {
+      "id": "SIN_BONIFICACION", "base": 1, "prueba": "aplicabilidad y significado",
+      "cambios": { "BONIF.": null, "PRECIO": null },
+      "referencias": { "bonificacionLinea": { "valor": "0", "tipo": "VERIFICABLE" }, "netoLinea": { "valor": "14801.17", "tipo": "INTERPRETATIVA" } }
+    },
+    {
+      "id": "CON_BONIFICACION", "base": 3, "prueba": "aplicabilidad y significado",
+      "cambios": { "BONIF.": { "valorImpreso": "1500.00", "valorNumerico": "1500.00" }, "PRECIO": null },
+      "referencias": { "bonificacionLinea": { "valor": "1500", "tipo": "VERIFICABLE" }, "netoLinea": { "valor": "10701.96", "tipo": "INTERPRETATIVA" } }
+    }
+  ]
+}

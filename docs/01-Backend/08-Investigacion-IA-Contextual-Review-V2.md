@@ -1319,3 +1319,151 @@ Límites:
 - **Presentación:** precargar la presentación leída como pack de compra que el operador confirma, contrastado con el maestro.
 - **Renglones condicionales:** dejarlos como decisión del operador.
 - **Procedencia:** decidir aparte si se amplía el contrato para conservarla.
+
+## 25. Laboratorio IA — reglas condicionales generadas por IA (experimento 4, 26/10/2026)
+
+Experimento aislado. Comprueba si la IA puede escribir, a partir de una sola factura, **reglas** ejecutables (cuándo aplica cada fórmula, qué supone y cómo se controla) que SES ejecute sin corregirlas ni completarlas, y si esas reglas generalizan a otra factura del mismo formato.
+
+**Primera prueba cerrada.** Hubo una única consulta real a OpenAI, autorizada. Su respuesta queda congelada como evidencia: no se modificaron sus fórmulas, condiciones, patrones, supuestos ni controles, ni se corrigieron sus resultados. No se modificó producción, Review, Wizard V2, NuevoComprobante, contratos, Prisma ni la base de datos; ningún servicio usa estos componentes.
+
+### 25.1 Arquitectura experimental
+
+```text
+OCR de la factura de origen + PDF
+        │  (contrato JSON + instrucciones; una consulta)
+        ▼
+IA ── respuesta LABORATORIO_IA_REGLAS_CONDICIONALES_1 (reglas, constantes, incertidumbres)
+        │  respuestaAConjunto (autoría «IA» la fija SES)
+        ▼
+Ejecutor determinístico ── por renglón: operandos → condiciones → una alternativa → fórmula → supuestos y controles
+        │
+        ▼
+Evaluador ── origen, factura no vista y variantes sintéticas, contra referencias que la IA nunca ve
+```
+
+**Ejecutor (`ejecutorDerivaciones.js` y `scripts/experimentos/reglasCondicionalesLaboratorioIa.js`).** Extiende la gramática de la sección 22, sin `eval` y con Decimal:
+
+- fórmulas: además, `parteEntera(x)` y `parteDecimal(x)`;
+- condiciones (`analizarCondicion`): comparadores `= != < <= > >=`, conectores `y`, `o`, `no` y `existe(x)`, con lógica de tres valores (`VERDADERA`, `FALSA`, `INDETERMINADA`): un operando sin valor no hace verdadera ni falsa la comparación;
+- una fórmula nunca admite comparaciones ni conectores.
+
+Cada regla tiene un destino, una magnitud, operandos, alternativas y controles:
+
+- **Operandos:** `CELDA` (por encabezado de columna), `TEXTO` (número capturado por un patrón de la descripción), `PIE` (por etiqueta) y `DERIVADO` (valor de otro destino del mismo renglón). Los patrones admiten sólo un subconjunto seguro: sin retroreferencias, búsquedas alrededor ni cuantificadores anidados, hasta 100 caracteres, sobre textos de hasta 200.
+- **Alternativas:** condición, fórmula y supuestos (`CONTROL`, `MAESTRO` u `OPERADOR`). Si exactamente una condición es verdadera, se aplica; si ninguna, el valor queda `PENDIENTE`; si más de una, `CONTRADICCION`, sin elegir. El resultado no depende del orden.
+- **Verificación:** separa condición (cuándo aplica), supuesto (qué afirma sin probar) y control (qué lo corrobora). Un valor es `VERIFICADO` sin supuestos, `PROPUESTA` con supuestos sin corroborar y `REFUTADO` si un control falla. Los supuestos se heredan por los operandos `DERIVADO`.
+- **Constantes:** deben justificarse; se advierte si una coincide con un valor impreso del documento.
+
+El motor no conoce el documento: todo está en los datos de la regla. Las reglas manuales de prueba (`tests/fixtures/laboratorioIaReglasCondicionalesManuales.json`) llevan la autoría `MANUAL_PRUEBA_EJECUTOR` y sólo prueban el ejecutor.
+
+**Contrato (`scripts/experimentos/contratoReglasIaLaboratorioIa.js`).** Esquema estricto de Structured Outputs `laboratorio_ia_reglas_condicionales` (todas las propiedades obligatorias, sin propiedades adicionales, operandos y constantes como listas) e instrucciones `LABORATORIO_IA_PROMPT_REGLAS_2`.
+
+- Seis destinos con definiciones genéricas: `unidadesPorPresentacion` (`UNIDADES_POR_PRESENTACION`), `cantidadFisica`, `bonificacionLinea`, `netoLinea` (2 decimales), `costoUnidadFisica` (6 decimales) e `impuestoInternoLinea`. La definición de cantidad física no da por supuesto que la cantidad impresa exprese presentaciones completas ni unidades físicas.
+- El ejemplo de sintaxis es una factura de servicios de otra estructura. Las instrucciones no contienen las reglas manuales, las fórmulas esperadas, la segunda factura ni resultados anteriores; una prueba lo comprueba.
+- La consulta envía el PDF (`input_file`) y el OCR de la factura de origen (comprobante, columnas, renglones y pie).
+
+**Scripts.**
+
+- `consultarReglasIaLaboratorioIa.mjs`: por omisión sólo escribe la solicitud (el PDF reemplazado por su huella). Con `--ejecutar --salida-respuesta` hace una única consulta, se niega a sobrescribir y guarda la respuesta sin modificar, con modelo, duración, uso y huellas de instrucciones, esquema y OCR.
+- `evaluarReglasIaLaboratorioIa.mjs --respuesta --origen-ejecucion [--destino-ejecucion] [--referencias] [--salida]`: evalúa sin escribir sobre lo que lee y comprueba sus SHA-256.
+
+**Evaluador (`scripts/experimentos/evaluacionReglasIaLaboratorioIa.js`).** Ejecuta las reglas sobre el origen, la factura no vista y ocho variantes sintéticas del origen (cantidades 3.000, 0.012 y 1.5; presentaciones X24, 6X4 y PETX6; sin y con bonificación). Compara con `tests/fixtures/laboratorioIaReferenciasReglasIaLincoln.json`, que tipifica cada destino como `VERIFICABLE` (lo determina el documento), `INTERPRETATIVA` (lectura coherente con el origen, no una verdad) o `AMBIGUA`. Criterios:
+
+- contrato válido y expresiones admitidas;
+- reproduce los valores verificables del origen y la suma de netos cierra con el neto gravado;
+- sin contradicciones;
+- constantes justificadas y no copiadas del documento;
+- supuestos declarados para los operandos de texto;
+- los controles no convierten hipótesis en certeza (sensibilidad, más abajo).
+
+Veredictos por valor: `CORRECTO`, `DISTINTO`, `NO_OBTENIDO`, `ACEPTABLE` (ambiguo pendiente o propuesto) y `CERTEZA_NO_JUSTIFICADA`.
+
+**Sensibilidad de los controles (corrección posterior a la consulta).** Para cada supuesto corroborado por un control, en cada renglón, el evaluador perturba la fórmula del valor (×2 y ×0,5; si ninguna lo cambia, +1) y comprueba si el control deja de corroborarlo.
+
+- Una perturbación que deja el valor idéntico o lo vuelve negativo no cuenta.
+- Resultado por renglón: `DISCRIMINA`, `NO_DISCRIMINA` o `NO_EVALUABLE`; el resumen por documento se arma después.
+- Un valor queda corroborado sólo si todos sus supuestos discriminan en ese renglón, con alcance `COHERENCIA_NUMERICA`: que un control discrimine no demuestra que la interpretación sea la única.
+
+La primera versión perturbaba sólo en forma multiplicativa (un valor cero no cambia) y acumulaba los supuestos no sensibles por documento; marcaba 14 corroboraciones falsamente insensibles. La corrección no cambió referencias, redondeos ni la respuesta.
+
+### 25.2 Consulta y respuesta
+
+| Dato | Valor |
+|---|---|
+| Factura de origen | Lincoln A 0004-00254179, ejecución `562fdb8f-6709-4224-a07d-73102beccc0f` |
+| Modelo y razonamiento | `gpt-6-astra`, `xhigh`, `store: false` |
+| Duración | 432 974 ms |
+| Tokens | 10 650 de entrada, 19 517 de salida (12 854 de razonamiento) |
+| Instrucciones | `LABORATORIO_IA_PROMPT_REGLAS_2`, SHA-256 `a4e5e4b8ecca27867b342896772a51f1621c2ddd78b2530641a9bdc8c9d169ba` |
+| Esquema | SHA-256 `6ec6473aab8fb95fba7ec2ade3460cd8c26f1a9d60572d19f10740aef48d7662` |
+| OCR enviado | SHA-256 `0841c25df3539edebda52aa9763fd96fa95d06cf59ca7e336c515a44d96ee97c` |
+| PDF enviado | SHA-256 `7c96866b2fc9d980186068f11ba143adfd6c8dfec40598d67bb3c6f800af1b36` |
+| Respuesta original | `respuesta-reglas-ia-1.json`, SHA-256 `d75e0b2a50b3b72bd68889faffeb1f7f37d1fcba2afda7413e3df8224e400c5c` |
+
+Las huellas de instrucciones y esquema del código actual coinciden con las de la consulta.
+
+**Evidencia conservada fuera del repositorio** (contiene datos de una factura real y no se versiona), en `~/.ses-compras/experimentos/reglas-ia-1/`, con `SHA256SUMS`:
+
+- `respuesta-reglas-ia-1.json`: la respuesta original;
+- `solicitud-reglas-ia-1.json`: la solicitud enviada, con el PDF reemplazado por su huella (SHA-256 `e2baf29e…5549`);
+- `prompt-instrucciones.txt` y `prompt-ocr.txt`: el texto de las instrucciones y el OCR enviados;
+- `consulta-reglas-ia-1.log`;
+- `informe-evaluacion-reglas-ia-1.md` y `evaluacion-antes.json`: evaluación con el evaluador original (SHA-256 `448b8f1f…f5c2` y `3986ec75…c2d8`);
+- `informe-evaluacion-reglas-ia-1-corregido.md` y `evaluacion-despues.json`: evaluación con el evaluador corregido (SHA-256 `4bb01413…2fdb` y `030a34c9…1060`).
+
+**Reglas generadas.** Estado `COMPLETO`, seis reglas y tres constantes justificadas (`cero`, `mil` como escala de los tres decimales de la cantidad y `tol = 0.01`).
+
+- **Unidades por presentación:** marcador compuesto `m×n` (`m · n`) o simple `Xn` (`n`) leídos de la descripción, con supuesto `MAESTRO`.
+- **Cantidad física:** `q · u` si la cantidad no tiene decimales; `parteEntera(q) · u + parteDecimal(q) · mil` si la parte decimal en milésimas es entera y menor que `u`. La IA descubrió sola la notación presentaciones.unidades sueltas (0.018) y no la dio por supuesta: quedó como supuesto corroborable por control.
+- **Controles:** reconstruyen la columna PRECIO del renglón con el factor del pie (total sin impuesto interno sobre subtotal) más el impuesto interno.
+- **Bonificación** e **impuesto interno:** la celda impresa; la bonificación vacía vale cero y el impuesto interno vacío queda pendiente.
+- **Neto:** `redondear(p · f / u − b, 2)`. **Costo por unidad física:** `redondear(n / f, 6)`.
+
+### 25.3 Resultados finales
+
+Con el evaluador corregido, sobre la respuesta original sin cambios:
+
+| Medida | Resultado |
+|---|---|
+| Valores | 162: 135 calculados, 27 pendientes, 0 contradicciones |
+| Frente a referencias | **103 correctos, 1 distinto (orden de redondeo), 18 no obtenidos**, 6 ambiguos aceptables, 0 certezas no justificadas |
+| Interpretación | 26 corroborados (todos por coherencia numérica), 109 propuestas, 0 refutados |
+| Sensibilidad de los controles | **104 corroboraciones sensibles**, 0 no sensibles, 0 no evaluables |
+| Criterios | los siete se cumplen |
+
+| Documento | Calculados | Pendientes | Correctos | Distintos | No obtenidos |
+|---|---|---|---|---|---|
+| Origen (11 renglones) | 66 | 0 | 65 | 1 | 0 |
+| Factura no vista A 0004-00257592 (8 renglones) | 28 | 20 | 28 | 0 | 17 |
+| Variantes (8) | 41 | 7 | 10 | 0 | 1 |
+
+- **Origen:** la suma de netos (133881.89) cierra con el neto gravado (133881.88) dentro de la tolerancia.
+- **Factura no vista:** los renglones 1, 4 y 8 se resuelven completos. Los renglones 2, 3, 5 y 6 («PETX6») y 7 («PET6») quedan pendientes en unidades, cantidad física, neto y costo; los tres valores interpretativos del renglón 7 son ambiguos y su pendiente es aceptable.
+- **Variantes:** correctas, salvo la cantidad 1.5 (pendiente, aceptable) y «PETX6», que deja pendientes la presentación (el no obtenido), la cantidad física, el neto y el costo.
+
+**Antes y después de corregir el evaluador:** corroborados 10 → 26, propuestas 125 → 109, corroboraciones marcadas como no sensibles 14 → 0 (10 en el origen, 2 en la factura no vista y 2 en la variante 6X4) y el criterio de controles pasa de no cumplirse a cumplirse. Sólo cambiaron de `PROPUESTA` a `CORROBORADA` las bonificaciones cero y los impuestos internos; correctos, distintos y no obtenidos no cambiaron.
+
+**Pruebas:** 148/148 del Laboratorio IA (`node --test tests/laboratorioIa*.test.mjs`), entre ellas:
+
+- `backend/tests/laboratorioIaReglasCondicionales.test.mjs` (11): gramática y lógica de tres valores, patrones seguros, una alternativa por valor con 1.000, 2.000, 0.018 y 0.006, pendiente sin condición verdadera, contradicción por superposición, independencia del orden, separación condición/supuesto/control, validación estática, autoría manual, motor sin conocimiento del documento y no modificación de las ejecuciones guardadas;
+- `backend/tests/laboratorioIaReglasIa.test.mjs` (9): contrato y conversión, ejemplo de sintaxis ajeno a la factura, contenido de la consulta, evaluación de una respuesta simulada correcta y de defectos, tres regresiones de sensibilidad (valor cero, evaluación por renglón, sensibilidad frente a corroboración) y scripts que no llaman a OpenAI sin `--ejecutar` ni modifican lo que leen.
+
+Las pruebas con facturas reales leen los OCR de las ejecuciones guardadas y se omiten si no están en la máquina.
+
+### 25.4 Limitaciones observadas
+
+- **Patrones de texto demasiado estrictos.** Los patrones exigen un espacio o el comienzo del texto antes del marcador y un espacio o el final después: `(?:^|\s)[Xx]\s*(\d+)(?:\s|$)` y `(?:^|\s)(\d+)\s*[Xx]\s*(\d+)(?:\s|$)`. Reconocen «PET X6» pero no «PETX6», «PET-X6», «(X6)», «X6,», «X12U» ni «4X6/354». En la factura no vista eso deja sin presentación los renglones 2, 3, 5 y 6. «PET6» (renglón 7) es otro caso: no tiene marcador, y que quede pendiente es correcto.
+- **Dependencias matemáticas innecesarias.** El neto se calcula como `p · f / u − b`. Con cantidad sin decimales, `f = q · u` y las unidades se cancelan, pero la fórmula exige conocerlas: una presentación pendiente arrastra un neto que el documento sí determina. Los 5 netos pendientes de la factura no vista y el de la variante «PETX6» se pierden por esa dependencia (la condición del neto exige `existe(u)`).
+- **Coherencia numérica no es unicidad semántica.** Que el control de PRECIO discrimine una perturbación muestra que el valor es coherente con lo impreso, no que su interpretación sea la única. Por eso los corroborados se informan como `COHERENCIA_NUMERICA` y las presentaciones siguen dependiendo del maestro.
+- **Orden de redondeo en el costo unitario.** La IA redondea el neto a centavos y después lo divide (`redondear(n / f, 6)`); la referencia divide antes de redondear. En el renglón 10 del origen da 772.372778 frente a 772.372917. Las dos lecturas son defendibles; la definición del destino no fija el orden.
+
+### 25.5 Hipótesis para el próximo experimento
+
+Las instrucciones deberían pedir a la IA, sin reglas ni ejemplos de un proveedor:
+
+- **Fórmulas con dependencias mínimas:** cada valor que el documento determina (neto, bonificación, impuestos) debe calcularse sólo con los operandos que necesita, para que una interpretación pendiente no arrastre valores verificables.
+- **Patrones tipográficamente robustos:** límites definidos por clase de carácter (que no haya letra o dígito alrededor del marcador) en lugar de espacios, tolerantes a mayúsculas, signos y separaciones, con un supuesto corroborable que compense el mayor riesgo de falsos positivos.
+- **Cobertura declarada:** qué descripciones del documento reconoce cada patrón y cuáles no, para que SES lo compruebe contra el OCR y distinga «no hay marcador» de «hay un marcador que no se reconoció».
+- **Orden de redondeo explícito** en la definición de los destinos derivados.
+
+El evaluador podría generar por su cuenta variantes tipográficas de los textos reconocidos para medir esa tolerancia. Nada de esto se implementó: la próxima consulta requiere nueva autorización.

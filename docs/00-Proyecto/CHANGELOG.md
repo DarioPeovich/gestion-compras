@@ -2,6 +2,17 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Laboratorio IA — reglas condicionales generadas por IA (experimento 4) — 26/10/2026
+
+- **Componentes nuevos (experimentales, ningún servicio los usa):**
+  - Extensión del ejecutor `ejecutorDerivaciones.js`: `parteEntera`, `parteDecimal` y condiciones (`analizarCondicion`, `evaluarCondicion`) con comparadores, `y`, `o`, `no` y `existe`, en lógica de tres valores. Las fórmulas existentes se evalúan igual.
+  - `scripts/experimentos/reglasCondicionalesLaboratorioIa.js`: ejecuta reglas `LABORATORIO_IA_REGLAS_CONDICIONALES_1` (operandos de celda, texto, pie y derivados; alternativas con condición, fórmula y supuestos; controles). Una sola alternativa verdadera se aplica; ninguna deja el valor pendiente; más de una, contradicción.
+  - `contratoReglasIaLaboratorioIa.js` (esquema estricto y prompt `LABORATORIO_IA_PROMPT_REGLAS_2`), `consultarReglasIaLaboratorioIa.mjs` (solicitud en seco por omisión; una consulta con `--ejecutar`), `evaluacionReglasIaLaboratorioIa.js` y `evaluarReglasIaLaboratorioIa.mjs` (origen, factura no vista y ocho variantes contra referencias que la IA no ve).
+- **Primera consulta real (única, autorizada):** sobre Lincoln A 0004-00254179, la IA escribió seis reglas, incluida sin ayuda la notación presentaciones.unidades sueltas de la cantidad. La respuesta queda congelada (SHA-256 `d75e0b2a…c5c`) y su evidencia se conserva fuera del repositorio.
+- **Resultado:** 103 correctos, 1 distinto por orden de redondeo del costo unitario y 18 no obtenidos; 104 corroboraciones de control sensibles; 148/148 pruebas del Laboratorio IA. En la factura no vista, «PETX6» y «PET6» quedan pendientes.
+- **Corrección del evaluador:** la sensibilidad de los controles se mide por renglón, descarta perturbaciones que no cambian el valor o lo vuelven negativo y usa una perturbación aditiva para los ceros. La corroboración se informa como coherencia numérica, no como unicidad semántica.
+- **Limitaciones e hipótesis:** patrones de texto estrictos ante variantes tipográficas, dependencias matemáticas innecesarias (el neto exige la presentación), controles que prueban coherencia y no unicidad, y orden de redondeo no fijado. El próximo experimento debería pedir fórmulas con dependencias mínimas y patrones tipográficamente robustos. Sin cambios en producción, Review, NuevoComprobante ni la base de datos. Pruebas: `backend/tests/laboratorioIaReglasCondicionales.test.mjs` y `backend/tests/laboratorioIaReglasIa.test.mjs`. Detalle: [Laboratorio IA — reglas condicionales generadas por IA](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md#25-laboratorio-ia--reglas-condicionales-generadas-por-ia-experimento-4-26102026).
+
 ## Laboratorio IA — continuidad V3 → Review V2 → NuevoComprobante (experimento 3) — 26/10/2026
 
 - **Componentes nuevos:** módulo puro `scripts/experimentos/proyeccionReviewLaboratorioIa.js` y script de sólo lectura `scripts/experimentos/proyectarReviewLaboratorioIa.mjs`. Proyectan la economía que la reutilización de fórmulas obtiene para otra factura hacia los contratos vigentes de Review V2.

@@ -524,6 +524,18 @@ Límites comprobados: el perfil se aplica sólo cuando la estructura es compatib
 
 **Laboratorio IA — Etapa 1 (24/10/2026):** pantalla experimental y de solo lectura, accesible desde Documentos de Compras solo en DEV o con su bandera (`SES_LABORATORIO_IA_HABILITADO`, apagada por omisión). Permite elegir una factura pendiente o procesada y revisar el PDF, la evidencia OCR y el matching de artículos SES con sus datos maestros, y corregir el matching solo en la pantalla. No llama a la IA, no persiste nada y no usa `GET /revision`. Validada funcionalmente con WINEROD (pendiente) y BAI-EXPORT (procesada). Alcance, arquitectura y límites: [Laboratorio IA](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md#18-laboratorio-ia--etapa-1-contexto-documental-y-matching-24102026).
 
+**Laboratorio IA — reglas condicionales generadas por IA (experimento 4, 26/10/2026):** primera prueba cerrada de reglas escritas por la IA y ejecutadas por SES sin corregirlas. Con una única consulta autorizada sobre Lincoln A 0004-00254179, la IA produjo reglas con condiciones, supuestos y controles, y descubrió sola la notación presentaciones.unidades sueltas. Evaluadas sobre el origen, la factura no vista A 0004-00257592 y ocho variantes:
+- 103 valores correctos, 1 distinto por orden de redondeo y 18 no obtenidos;
+- 104 corroboraciones de control sensibles, que prueban coherencia numérica, no unicidad semántica;
+- 148/148 pruebas del Laboratorio IA.
+
+Lo que la prueba mostró:
+- Los patrones de texto no toleran variantes tipográficas («PETX6» frente a «PET X6»).
+- El neto depende innecesariamente de la presentación, y se pierde cuando ésta queda pendiente.
+- El orden de redondeo del costo unitario no está fijado en la definición.
+
+**La respuesta original queda congelada; no se implementó ninguna integración.** Hipótesis para el próximo experimento: pedir fórmulas con dependencias mínimas y patrones tipográficamente robustos. Detalle: [Laboratorio IA — reglas condicionales](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md#25-laboratorio-ia--reglas-condicionales-generadas-por-ia-experimento-4-26102026).
+
 **Laboratorio IA — continuidad V3 → Review V2 → NuevoComprobante (experimento 3, 26/10/2026):** un experimento aislado proyecta la economía reutilizada de la factura Lincoln A 0004-00257592 hacia los contratos de Review V2. Sus fórmulas V3 se traducen a la regla `PRECIO_COSTO` `P.UNIT − BONIF.` y a la regla de impuesto interno, y el validador vigente las acepta. En una simulación con matching y maestro de prueba:
 - el evaluador de Review reproduce los 8 costos;
 - el control del Total SES queda en banda automática;

@@ -59,12 +59,23 @@ const fallar = (codigo, mensaje) => {
 // expresion := termino (('+' | '-') termino)*
 // termino   := factor (('*' | '/') factor)*
 // factor    := identificador | '(' expresion ')' | 'redondear' '(' expresion ',' escala ')'
+//            | ('parteEntera' | 'parteDecimal') '(' expresion ')'
 // escala    := entero | identificador (cuyo valor debe ser un entero entre 0 y 20)
 // Un número sólo se admite como escala de redondear: cualquier otro valor debe ser un operando.
+//
+// Condición (analizarCondicion; una fórmula nunca admite comparaciones ni conectores):
+// condicion  := conjuncion ('o' conjuncion)*
+// conjuncion := atomo ('y' atomo)*
+// atomo      := 'no' atomo | 'existe' '(' identificador ')' | '(' condicion ')' | expresion comparador expresion
+// comparador := '=' | '!=' | '<' | '<=' | '>' | '>='
+// Se evalúa con lógica de tres valores: un operando declarado sin valor hace INDETERMINADA la comparación que lo usa.
 
 const FUNCIONES = new Set(['redondear'])
+const FUNCIONES_NUMERICAS = new Set(['parteEntera', 'parteDecimal'])
+const RESERVADAS_CONDICION = new Set(['y', 'o', 'no', 'existe'])
+const COMPARADORES = new Set(['=', '!=', '<', '<=', '>', '>='])
 const ESCALA_MAXIMA = 20
-const PATRON_TOKEN = /\s*(?:(\d+(?:\.\d+)?)|([A-Za-z_À-ſ][\wÀ-ſ]*)|([-+*/(),]))/y
+const PATRON_TOKEN = /\s*(?:(\d+(?:\.\d+)?)|([A-Za-z_À-ſ][\wÀ-ſ]*)|(<=|>=|!=|[-+*/(),=<>]))/y
 
 const tokenizar = (formula) => {
   const fuente = String(formula ?? '')
@@ -83,8 +94,12 @@ const tokenizar = (formula) => {
 }
 
 // Árbol de la fórmula, o ErrorEjecucionDerivacion EXPRESION_NO_ADMITIDA.
-export const analizarFormula = (formula) => {
-  if (formula == null || String(formula).trim() === '') fallar('EXPRESION_NO_ADMITIDA', 'La derivación no tiene fórmula')
+export const analizarFormula = (formula) => analizar(formula, { condicion: false })
+// Árbol de una condición booleana (gramática de arriba), o ErrorEjecucionDerivacion EXPRESION_NO_ADMITIDA.
+export const analizarCondicion = (condicion) => analizar(condicion, { condicion: true })
+
+const analizar = (formula, { condicion }) => {
+  if (formula == null || String(formula).trim() === '') fallar('EXPRESION_NO_ADMITIDA', condicion ? 'La condición está vacía' : 'La derivación no tiene fórmula')
   const tokens = tokenizar(formula)
   let posicion = 0
   const actual = () => tokens[posicion]
@@ -104,8 +119,15 @@ export const analizarFormula = (formula) => {
       return interior
     }
     if (token.tipo !== 'identificador') fallar('EXPRESION_NO_ADMITIDA', `Operación no admitida: «${token.texto}»`)
+    if (condicion && RESERVADAS_CONDICION.has(token.texto)) fallar('EXPRESION_NO_ADMITIDA', `«${token.texto}» es una palabra reservada de las condiciones`)
     posicion += 1
     if (!esSimbolo('(')) return { tipo: 'identificador', nombre: token.texto }
+    if (FUNCIONES_NUMERICAS.has(token.texto)) {
+      posicion += 1
+      const argumento = expresion()
+      esperar(')')
+      return { tipo: 'funcion', nombre: token.texto, argumento }
+    }
     if (!FUNCIONES.has(token.texto)) fallar('EXPRESION_NO_ADMITIDA', `Función no admitida: ${token.texto}`)
     posicion += 1
     const valor = expresion()
@@ -132,8 +154,53 @@ export const analizarFormula = (formula) => {
   }
   const termino = binaria(factor, ['*', '/'])
   const expresion = binaria(termino, ['+', '-'])
-  const arbol = expresion()
-  if (posicion < tokens.length) fallar('EXPRESION_NO_ADMITIDA', `Sobra «${actual().texto}» en la fórmula`)
+  const esPalabra = (texto) => actual()?.tipo === 'identificador' && actual().texto === texto
+  const atomo = () => {
+    if (esPalabra('no')) {
+      posicion += 1
+      return { tipo: 'no', operando: atomo() }
+    }
+    if (esPalabra('existe') && tokens[posicion + 1]?.texto === '(') {
+      posicion += 2
+      const nombre = actual()
+      if (nombre?.tipo !== 'identificador' || RESERVADAS_CONDICION.has(nombre.texto)) fallar('EXPRESION_NO_ADMITIDA', 'existe() recibe un operando')
+      posicion += 1
+      esperar(')')
+      return { tipo: 'existe', nombre: nombre.texto }
+    }
+    // Un paréntesis puede agrupar una condición o una expresión aritmética: se prueba primero la condición.
+    if (esSimbolo('(')) {
+      const inicio = posicion
+      try {
+        posicion += 1
+        const interior = disyuncion()
+        esperar(')')
+        if (!(actual()?.tipo === 'simbolo' && (COMPARADORES.has(actual().texto) || '+-*/'.includes(actual().texto)))) return interior
+      } catch (error) {
+        if (!(error instanceof ErrorEjecucionDerivacion)) throw error
+      }
+      posicion = inicio
+    }
+    const izquierda = expresion()
+    const comparador = actual()
+    if (comparador?.tipo !== 'simbolo' || !COMPARADORES.has(comparador.texto)) {
+      fallar('EXPRESION_NO_ADMITIDA', `La condición debe comparar dos expresiones${comparador ? ` y aparece «${comparador.texto}»` : ''}`)
+    }
+    posicion += 1
+    return { tipo: 'comparacion', operador: comparador.texto, izquierda, derecha: expresion() }
+  }
+  const logica = (siguiente, palabra, tipo) => () => {
+    let izquierda = siguiente()
+    while (esPalabra(palabra)) {
+      posicion += 1
+      izquierda = { tipo, izquierda, derecha: siguiente() }
+    }
+    return izquierda
+  }
+  const conjuncion = logica(atomo, 'y', 'y')
+  const disyuncion = logica(conjuncion, 'o', 'o')
+  const arbol = condicion ? disyuncion() : expresion()
+  if (posicion < tokens.length) fallar('EXPRESION_NO_ADMITIDA', `Sobra «${actual().texto}» en la ${condicion ? 'condición' : 'fórmula'}`)
   return arbol
 }
 
@@ -142,11 +209,13 @@ export const identificadoresDe = (arbol) => {
   const valores = new Set()
   const escalas = new Set()
   const recorrer = (nodo) => {
-    if (nodo.tipo === 'identificador') valores.add(nodo.nombre)
-    else if (nodo.tipo === 'binaria') {
+    if (nodo.tipo === 'identificador' || nodo.tipo === 'existe') valores.add(nodo.nombre)
+    else if (['binaria', 'comparacion', 'y', 'o'].includes(nodo.tipo)) {
       recorrer(nodo.izquierda)
       recorrer(nodo.derecha)
-    } else if (nodo.tipo === 'redondear') {
+    } else if (nodo.tipo === 'no') recorrer(nodo.operando)
+    else if (nodo.tipo === 'funcion') recorrer(nodo.argumento)
+    else if (nodo.tipo === 'redondear') {
       recorrer(nodo.valor)
       if (nodo.escala.tipo === 'identificador') escalas.add(nodo.escala.nombre)
     }
@@ -157,28 +226,35 @@ export const identificadoresDe = (arbol) => {
 
 const MODO_REDONDEO = Decimal[REDONDEO_ECONOMICO]
 
-// Evalúa el árbol con valores Decimal (Map o objeto identificador → string decimal).
-export const evaluarFormula = (arbol, valores) => {
-  const valor = (nombre) => {
-    // Sólo valores propios: un identificador como «constructor» no alcanza el prototipo.
-    const crudo = valores instanceof Map ? valores.get(nombre) : Object.hasOwn(valores, nombre) ? valores[nombre] : null
-    if (crudo == null) fallar('IDENTIFICADOR_NO_DECLARADO', `La fórmula usa «${nombre}», que no es un operando declarado`)
-    return decimalDesde(String(crudo), nombre)
-  }
+// Sólo valores propios: un identificador como «constructor» no alcanza el prototipo.
+const valorCrudo = (valores, nombre) => (valores instanceof Map
+  ? { declarado: valores.has(nombre), crudo: valores.get(nombre) ?? null }
+  : { declarado: Object.hasOwn(valores, nombre), crudo: Object.hasOwn(valores, nombre) ? valores[nombre] ?? null : null })
+
+// Evaluador aritmético. `valor(nombre)` devuelve un Decimal o null (operando declarado sin valor); null se propaga.
+const evaluadorAritmetico = (valor) => {
   const evaluar = (nodo) => {
     switch (nodo.tipo) {
       case 'identificador':
         return valor(nodo.nombre)
       case 'redondear': {
         const escala = nodo.escala.tipo === 'entero' ? decimalDesde(String(nodo.escala.valor)) : valor(nodo.escala.nombre)
+        const interior = evaluar(nodo.valor)
+        if (escala == null || interior == null) return null
         if (!escala.isInteger() || escala.isNegative() || escala.greaterThan(ESCALA_MAXIMA)) {
           fallar('EXPRESION_NO_ADMITIDA', `La escala de redondear debe ser un entero entre 0 y ${ESCALA_MAXIMA} (vale ${escala.toString()})`)
         }
-        return evaluar(nodo.valor).toDecimalPlaces(escala.toNumber(), MODO_REDONDEO)
+        return interior.toDecimalPlaces(escala.toNumber(), MODO_REDONDEO)
+      }
+      case 'funcion': {
+        const argumento = evaluar(nodo.argumento)
+        if (argumento == null) return null
+        return nodo.nombre === 'parteEntera' ? argumento.trunc() : argumento.minus(argumento.trunc())
       }
       case 'binaria': {
         const izquierda = evaluar(nodo.izquierda)
         const derecha = evaluar(nodo.derecha)
+        if (izquierda == null || derecha == null) return null
         if (nodo.operador === '+') return izquierda.plus(derecha)
         if (nodo.operador === '-') return izquierda.minus(derecha)
         if (nodo.operador === '*') return izquierda.times(derecha)
@@ -187,6 +263,56 @@ export const evaluarFormula = (arbol, valores) => {
       }
       default:
         return fallar('EXPRESION_NO_ADMITIDA', 'Nodo de fórmula desconocido')
+    }
+  }
+  return evaluar
+}
+
+// Evalúa el árbol con valores Decimal (Map o objeto identificador → string decimal).
+export const evaluarFormula = (arbol, valores) => evaluadorAritmetico((nombre) => {
+  const { crudo } = valorCrudo(valores, nombre)
+  if (crudo == null) fallar('IDENTIFICADOR_NO_DECLARADO', `La fórmula usa «${nombre}», que no es un operando declarado`)
+  return decimalDesde(String(crudo), nombre)
+})(arbol)
+
+// Resultado de una condición: VERDADERA, FALSA o INDETERMINADA (lógica de Kleene).
+export const RESULTADOS_CONDICION = Object.freeze(['VERDADERA', 'FALSA', 'INDETERMINADA'])
+
+// Evalúa una condición. `valores`: Map u objeto identificador → string decimal, o null si el operando está
+// declarado pero no tiene valor en el documento. Un identificador no declarado es un error.
+export const evaluarCondicion = (arbol, valores) => {
+  const valor = (nombre) => {
+    const { declarado, crudo } = valorCrudo(valores, nombre)
+    if (!declarado) fallar('IDENTIFICADOR_NO_DECLARADO', `La condición usa «${nombre}», que no es un operando declarado`)
+    return crudo == null ? null : decimalDesde(String(crudo), nombre)
+  }
+  const aritmetica = evaluadorAritmetico(valor)
+  const evaluar = (nodo) => {
+    switch (nodo.tipo) {
+      case 'existe':
+        return valor(nodo.nombre) == null ? 'FALSA' : 'VERDADERA'
+      case 'no': {
+        const operando = evaluar(nodo.operando)
+        return operando === 'INDETERMINADA' ? operando : operando === 'VERDADERA' ? 'FALSA' : 'VERDADERA'
+      }
+      case 'y': {
+        const resultados = [evaluar(nodo.izquierda), evaluar(nodo.derecha)]
+        return resultados.includes('FALSA') ? 'FALSA' : resultados.includes('INDETERMINADA') ? 'INDETERMINADA' : 'VERDADERA'
+      }
+      case 'o': {
+        const resultados = [evaluar(nodo.izquierda), evaluar(nodo.derecha)]
+        return resultados.includes('VERDADERA') ? 'VERDADERA' : resultados.includes('INDETERMINADA') ? 'INDETERMINADA' : 'FALSA'
+      }
+      case 'comparacion': {
+        const izquierda = aritmetica(nodo.izquierda)
+        const derecha = aritmetica(nodo.derecha)
+        if (izquierda == null || derecha == null) return 'INDETERMINADA'
+        const orden = izquierda.comparedTo(derecha)
+        const cumple = { '=': orden === 0, '!=': orden !== 0, '<': orden < 0, '<=': orden <= 0, '>': orden > 0, '>=': orden >= 0 }[nodo.operador]
+        return cumple ? 'VERDADERA' : 'FALSA'
+      }
+      default:
+        return fallar('EXPRESION_NO_ADMITIDA', 'Una condición debe ser una comparación, existe() o una combinación lógica')
     }
   }
   return evaluar(arbol)

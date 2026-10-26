@@ -1,0 +1,107 @@
+{
+  "version": "LABORATORIO_IA_REGLAS_CONDICIONALES_1",
+  "autoria": "MANUAL_PRUEBA_EJECUTOR",
+  "nota": "Reglas escritas a mano para probar el ejecutor con el formato de las facturas Lincoln. Prueban que SES ejecuta condiciones; no prueban que la IA pueda generarlas.",
+  "constantes": {
+    "cero": { "valor": "0", "justificacion": "Comparación con cero." },
+    "mil": { "valor": "1000", "justificacion": "Una cantidad con parte decimal se lee en milésimas de bulto: tres posiciones decimales." },
+    "tol": { "valor": "0.05", "justificacion": "Redondeo a centavos de los importes impresos que intervienen en el control." }
+  },
+  "reglas": [
+    {
+      "destino": "unidadesPorPresentacion",
+      "magnitud": "UNIDADES_POR_PRESENTACION",
+      "operandos": {
+        "a": { "fuente": "TEXTO", "columna": "DESCRIPCION", "patron": "(\\d+)X(\\d+)", "grupo": 1 },
+        "b": { "fuente": "TEXTO", "columna": "DESCRIPCION", "patron": "(\\d+)X(\\d+)", "grupo": 2 },
+        "n": { "fuente": "TEXTO", "columna": "DESCRIPCION", "patron": "X(\\d+)", "grupo": 1 }
+      },
+      "alternativas": [
+        {
+          "id": "PACK_COMPUESTO",
+          "condicion": "existe(a) y existe(b)",
+          "formula": "a * b",
+          "supuestos": [{ "id": "S_PACKS", "texto": "«AxB» en la descripción indica A packs de B unidades por bulto.", "corroborablePor": "MAESTRO" }]
+        },
+        {
+          "id": "PACK_SIMPLE",
+          "condicion": "existe(n) y no existe(a)",
+          "formula": "n",
+          "supuestos": [{ "id": "S_UNIDADES", "texto": "«Xn» en la descripción indica n unidades por bulto.", "corroborablePor": "MAESTRO" }]
+        }
+      ]
+    },
+    {
+      "destino": "cantidadFisica",
+      "magnitud": "UNIDADES",
+      "operandos": {
+        "q": { "fuente": "CELDA", "columna": "CANTIDAD" },
+        "u": { "fuente": "DERIVADO", "destino": "unidadesPorPresentacion" },
+        "p": { "fuente": "CELDA", "columna": "P.UNIT" },
+        "d": { "fuente": "CELDA", "columna": "BONIF." },
+        "i": { "fuente": "CELDA", "columna": "IMP INT" },
+        "precio": { "fuente": "CELDA", "columna": "PRECIO" },
+        "sub": { "fuente": "PIE", "etiqueta": "SUBTOTAL" },
+        "iva": { "fuente": "PIE", "etiqueta": "IVA INSCRIPTO" },
+        "per": { "fuente": "PIE", "etiqueta": "PER. 5329" },
+        "cf": { "fuente": "DERIVADO", "destino": "cantidadFisica" }
+      },
+      "alternativas": [
+        {
+          "id": "BULTOS_COMPLETOS",
+          "condicion": "parteDecimal(q) = cero y q > cero",
+          "formula": "q * u",
+          "supuestos": []
+        },
+        {
+          "id": "BULTOS_Y_SUELTAS",
+          "condicion": "parteDecimal(q) > cero y parteDecimal(q) * mil < u",
+          "formula": "parteEntera(q) * u + parteDecimal(q) * mil",
+          "supuestos": [{ "id": "S_SUELTAS", "texto": "La parte decimal de la cantidad codifica unidades sueltas, en milésimas.", "corroborablePor": "CONTROL" }]
+        }
+      ],
+      "controles": [
+        {
+          "id": "C_PRECIO_RENGLON",
+          "corrobora": ["S_SUELTAS"],
+          "descripcion": "El importe del renglón con IVA y percepción, reconstruido con la cantidad física, coincide con la columna PRECIO.",
+          "condicion": "(p * cf / u - d) * (sub + iva + per) / sub + i - precio <= tol y precio - ((p * cf / u - d) * (sub + iva + per) / sub + i) <= tol"
+        }
+      ]
+    },
+    {
+      "destino": "bonificacionLinea",
+      "magnitud": "TOTAL_LINEA",
+      "operandos": { "d": { "fuente": "CELDA", "columna": "BONIF." } },
+      "alternativas": [
+        { "id": "IMPORTE_IMPRESO", "condicion": "existe(d)", "formula": "d", "supuestos": [] },
+        { "id": "SIN_BONIFICACION", "condicion": "no existe(d)", "formula": "cero", "supuestos": [] }
+      ]
+    },
+    {
+      "destino": "costoUnidadFisica",
+      "magnitud": "COSTO_POR_UNIDAD_FISICA",
+      "operandos": {
+        "p": { "fuente": "CELDA", "columna": "P.UNIT" },
+        "d": { "fuente": "CELDA", "columna": "BONIF." },
+        "u": { "fuente": "DERIVADO", "destino": "unidadesPorPresentacion" },
+        "cf": { "fuente": "DERIVADO", "destino": "cantidadFisica" }
+      },
+      "alternativas": [
+        { "id": "CON_BONIFICACION", "condicion": "existe(d)", "formula": "redondear(p / u - d / cf, 6)", "supuestos": [] },
+        { "id": "SIN_BONIFICACION", "condicion": "no existe(d)", "formula": "redondear(p / u, 6)", "supuestos": [] }
+      ]
+    },
+    {
+      "destino": "netoLinea",
+      "magnitud": "TOTAL_LINEA",
+      "operandos": {
+        "cf": { "fuente": "DERIVADO", "destino": "cantidadFisica" },
+        "c": { "fuente": "DERIVADO", "destino": "costoUnidadFisica" }
+      },
+      "alternativas": [
+        { "id": "CANTIDAD_POR_COSTO", "condicion": "existe(cf) y existe(c)", "formula": "redondear(cf * c, 2)", "supuestos": [] }
+      ]
+    }
+  ]
+}
