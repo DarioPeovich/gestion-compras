@@ -1050,3 +1050,142 @@ Límites:
 - Las condiciones de aplicación siguen siendo texto libre. Para reutilizar una fórmula en otra factura hace falta expresarlas de forma estructurada y evaluable.
 - El ejecutor no interpreta textos: `4X6` → 4 y 6 sigue siendo un supuesto de la IA.
 - Se probó con una sola ejecución real.
+
+## 23. Laboratorio IA — reutilización de fórmulas entre facturas (experimento 2, 25/10/2026)
+
+Experimento aislado. Toma las derivaciones que la IA declaró en una factura de origen (contrato `LABORATORIO_IA_INTEGRAL_3`) y las aplica a otra factura del mismo proveedor y formato.
+
+- No consulta a OpenAI y no usa el matching de artículos.
+- No aprende ni guarda reglas.
+- No participa del circuito operativo ni de la pantalla del laboratorio.
+- No modifica documentos ni ejecuciones guardadas.
+
+### 23.1 Diseño
+
+`backend/scripts/experimentos/reutilizacionFormulasLaboratorioIa.js` es puro y trabaja en memoria. No hay fórmulas escritas para un proveedor: todas salen de las derivaciones del origen.
+
+1. **Compatibilidad documental.** Si falla una condición fundamental, no se aplica ninguna regla. Las condiciones fundamentales son:
+   - CUIT, tipo y letra, punto de venta y moneda;
+   - cada columna que usan las derivaciones del origen, reasociada **por encabezado impreso**, no por posición, y con el mismo carácter económico;
+   - una única magnitud por columna en todo el origen.
+
+   El pie (apariciones y conceptos) se reasocia por etiqueta normalizada.
+2. **Plantillas.** Las derivaciones del origen se agrupan por componente, fórmula y forma de sus referencias.
+   - **Convención de redondeo.** Si el origen redondea un componente a una sola escala y todos sus valores declarados la respetan, la escala se hereda: costo a 6 decimales, neto e IVA de línea a 2. Las variantes con y sin `redondear(…, escala)` final pasan a ser la misma regla, y el redondeo se agrega a la que no lo tiene.
+   - **Validación.** Cada plantilla se vuelve a ejecutar en sus renglones del origen y debe reproducir el valor declarado.
+   - **Rechazos:**
+     - `REQUIERE_MATCHING`: usa un dato del maestro;
+     - `SIN_FUENTE_EN_DESTINO`: tiene un operando sin fuente;
+     - `REMITE_A_OTRO_RENGLON`;
+     - `PRESENTACION_NO_LITERAL`;
+     - `NO_REPRODUCE_ORIGEN`.
+3. **Rasgos documentales del renglón.** Reemplazan a las condiciones de la IA, que son texto libre y no se evalúan:
+   - cantidad entera (bultos completos) o no entera;
+   - bonificación impresa o no;
+   - presentación reconocida.
+
+   Para cada valor se elige la plantilla que usan los renglones del origen con los mismos rasgos. Si esos renglones usan plantillas distintas, el valor queda en conflicto y no se elige ninguna.
+4. **Presentaciones.**
+   - **Respaldo.** Una presentación («X6», «X12», «4X6») queda respaldada sólo si la IA usó literalmente sus números en el origen. En el destino se reconoce como palabra, o al final de una palabra si empieza con letra («PETX6»). Los números se leen del texto del destino: nunca se copian los del origen.
+   - **Sin respaldo.** Una palabra con la misma forma pero otros números («X24») queda sin respaldo. Una palabra sin la forma («PET6») queda no reconocida y genera una hipótesis si sus números coinciden con los de una presentación respaldada.
+   - **Evaluación por hipótesis.** Un renglón sin presentación utilizable se calcula con cada presentación respaldada aplicable:
+     - el valor que da lo mismo con todas no depende de la presentación;
+     - el resto queda condicional (si hay hipótesis textual) o pendiente.
+5. **Ejecución.** La hace el ejecutor de la sección 22, con la gramática, el Decimal y las procedencias de siempre.
+   - **Adaptación, compatible con sus pruebas.** Se agrega la opción `compararConDeclarado: false` para calcular sin valores declarados, con los estados `CALCULADO_DESDE_FUENTE` y `CALCULADO_CON_SUPUESTOS`. Sin esa opción, el comportamiento no cambia.
+   - **Operandos.** Las plantillas aplicadas no llevan los valores que la IA declaró en el origen: sólo las constantes conservan el suyo. Del destino se usa sólo el OCR; su respuesta IA, su matching y su maestro se descartan.
+6. **Categorías:**
+   - `REPRODUCIDO_DESDE_EVIDENCIA`: lectura del OCR del destino;
+   - `CALCULADO_CON_REGLA_HEREDADA`: fórmula del origen con rasgos verificados; puede heredar la interpretación de una presentación respaldada;
+   - `CALCULADO_CONDICIONAL`: depende de una hipótesis no confirmada o de una constante que sólo afirma la IA;
+   - `NO_DETERMINABLE`.
+7. **Conciliación.** Contra los importes documentales, sin alterarlos y sin distribuir diferencias:
+   - suma de netos contra SUBTOTAL, con tolerancia de medio centavo por renglón;
+   - suma de impuestos internos contra el concepto que el origen clasificó como distribuido en renglones;
+   - cierre del pie;
+   - cierre desde los renglones;
+   - tasas globales implícitas de IVA y percepciones, sólo como control del pie;
+   - contraste de la bonificación como importe total de línea.
+
+Los resultados se denominan de forma documental o física: cantidad documental, unidades físicas por bulto, cantidad física propuesta, costo neto por unidad física, neto de línea e impuesto interno documental. Sin matching no son el artículo SES, la unidad de stock, el pack del maestro ni la cantidad y el costo SES confirmados.
+
+### 23.2 Script
+
+```text
+node scripts/experimentos/reutilizarFormulasLaboratorioIa.mjs --origen <ejecución.json> --destino <ocr.json> [--salida informe.md]
+node scripts/experimentos/reutilizarFormulasLaboratorioIa.mjs --origen <ejecución.json> --destino-documento <empresaId>/<documentoId> [--salida informe.md]
+```
+
+- **Lectura del destino.** `--destino-documento` lee el OCR V2 desde PostgreSQL con `obtenerContexto` (sólo `findUnique`) y arma la entrada del laboratorio con matching vacío.
+- **Integridad.** El script comprueba el SHA-256 de los archivos leídos antes y después, y rechaza un `--salida` igual a una entrada.
+- **Informe.** Tiene cinco secciones:
+  - A: compatibilidad;
+  - B: reutilización por renglón;
+  - C: resultados;
+  - D: conciliación;
+  - E: conclusión.
+
+  Contiene datos de facturas reales y no se versiona.
+
+### 23.3 Resultado: Lincoln A 0004-00254179 → A 0004-00257592
+
+- **Origen:** ejecución `562fdb8f-6709-4224-a07d-73102beccc0f`.
+- **Destino:** documento `add5ad16-2259-4b1a-b2df-41210e7e95a0`, con OCR V2 leído de PostgreSQL. Tiene 8 renglones, no tiene artículos asociados y no tuvo consulta IA.
+- **Captura histórica.** El OCR coincide con la captura de la misma factura en otro documento en comprobante, columnas y renglones. En el pie difieren sólo la base del IVA y la posición del código de una percepción. Con esa captura, cuyo matching y respuesta IA se descartan, el resultado es idéntico.
+
+La compatibilidad cumple todas las condiciones. CODIGO y PRECIO no tienen derivación en el origen, por lo que no se interpretan.
+
+| Renglón | Descripción | Cantidad física propuesta | Costo neto por unidad física | Neto de línea |
+|---:|---|---:|---:|---:|
+| 1 | PEPSI PET X6 1500CC TITAN | 6 | 2150.393333 | 12902.36 |
+| 2 | PDT POM PETX6 1.5L | 6 | 2150.393333 | 12902.36 |
+| 3 | H2O LIMO PETX6 1500 | 6 | 2013.523333 | 12081.14 |
+| 4 | MIRINDA NAR PET X12 500CC | 24 | 811.83625 | 19484.07 |
+| 5 | GATOR NRJ PETX6 500 | 6 | 1303.755 | 7822.53 |
+| 6 | GATOR MZN PETX6 500 | 12 | 1303.755833 | 15645.07 |
+| 7 | GATOR CBLUE PET6 500 | 12 (condicional) | 1303.755833 (condicional) | 15645.07 |
+| 8 | GATOR FIE UVA X6 500 | 6 | 1303.755 | 7822.53 |
+
+Coinciden con las referencias del diagnóstico previo; no se codificaron como resultados.
+
+- **Valores (79):** 31 reproducidos desde evidencia, 29 calculados con regla heredada, 3 condicionales y 16 no determinables. Los 16 son las 8 alícuotas de IVA por artículo, que requieren matching, y los 8 IVA de línea que dependen de ellas.
+- **Ningún operando sale del maestro.**
+- **Renglón 7.** «PET6» no es una presentación respaldada. Las unidades por bulto, la cantidad física y el costo quedan condicionales («vale si PET6 equivale a X6»). El neto, 15645.07, da lo mismo con X6 y con X12 y se acepta.
+- **Reglas.**
+  - Reutilizadas: cantidad `q`, unidades `u` («X6», «X12»), cantidad física `b * u`, precio `p`, bonificación `d`, costo `redondear(p / u - d / q, dec)` y `redondear(p / u, 6)`, neto `redondear(q * c, dec)` e impuesto interno `i`.
+  - No aplicadas, porque ningún renglón del destino tiene sus rasgos: `a * b` («4X6»), `q * escala` y la cantidad física `q` de las latas sueltas.
+- **Conciliación:**
+  - suma de netos 104305.13 frente a SUBTOTAL 104305.12: diferencia de redondeo de 0.01, que no se distribuye;
+  - impuestos internos 4211.44: exacto;
+  - cierre del pie 133549.79: exacto;
+  - cierre desde renglones 133549.80: la misma diferencia de 0.01;
+  - IVA global compatible con 21 % del SUBTOTAL y PER. 5329 con 3 %, sólo como control;
+  - si la bonificación fuera por bulto, el subtotal se alejaría 17839.57.
+
+La reutilización funcionó sin OpenAI y sin matching para lo demostrable. No aprueba los valores para el circuito operativo: siguen siendo documentales o físicos.
+
+### 23.4 Pruebas y límites
+
+`backend/tests/laboratorioIaReutilizacionFormulas.test.mjs` tiene 13 pruebas. Usan facturas sintéticas con la forma de la Lincoln y no usan OpenAI, base de datos ni red. Cubren:
+
+- compatibilidad y rechazo por CUIT o columna;
+- reasociación de columnas reordenadas;
+- selección de plantillas y convención de redondeo;
+- presentaciones conocidas, pegadas, no reconocidas, sin respaldo y ambiguas;
+- bultos completos frente a unidades sueltas;
+- bonificaciones;
+- impuestos internos;
+- conciliación con diferencia de centavo;
+- maestro del destino descartado;
+- respuesta IA del destino y valores declarados del origen ignorados;
+- el modo `compararConDeclarado: false` del ejecutor;
+- no modificación de entradas y archivos (SHA-256 y `--salida` sobre una entrada).
+
+Límites:
+
+- Las plantillas no se guardan: cada corrida las vuelve a extraer del origen.
+- Los rasgos son tres y mínimos. Las condiciones de la IA siguen sin evaluarse.
+- Una presentación nueva («PET6», «X24») necesita confirmación antes de respaldarse.
+- Las cantidades no enteras sólo tienen `q * escala`, con una constante que afirma la IA.
+- La alícuota por artículo y los valores SES requieren matching.
+- Se probó con un solo par real de facturas.

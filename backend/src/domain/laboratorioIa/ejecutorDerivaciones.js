@@ -30,6 +30,9 @@ const RESIDUO_PRECISION = '1e-30'
 //  - NO_REPRODUCIBLE: no pudo ejecutarse (ver errores).
 //  - DIFERENCIA: se ejecutó y el resultado difiere del declarado más allá de la tolerancia.
 export const ESTADOS_EJECUCION = Object.freeze(['REPRODUCIDO_DESDE_FUENTE', 'REPRODUCIDO_CON_SUPUESTOS', 'NO_REPRODUCIBLE', 'DIFERENCIA'])
+// Estados sin valor declarado con que comparar (compararConDeclarado: false, p. ej. fórmulas aplicadas a otro
+// documento): sólo se calcula, nada se reproduce.
+export const ESTADOS_CALCULO = Object.freeze(['CALCULADO_DESDE_FUENTE', 'CALCULADO_CON_SUPUESTOS', 'NO_REPRODUCIBLE'])
 // Procedencia del valor usado para cada operando.
 export const PROCEDENCIAS_OPERANDO = Object.freeze({
   FUENTE_DOCUMENTAL: 'FUENTE_DOCUMENTAL', // celda OCR, aparición o concepto del pie de la entrada
@@ -272,7 +275,7 @@ const clave = (objetivo) => (objetivo.claveConcepto != null
   ? clavePie(objetivo.claveConcepto)
   : claveRenglon(objetivo.numeroLinea, objetivo.componente, objetivo.ordenDescuento))
 
-const compararConDeclarado = (reconstruido, declarado) => {
+const compararConValorDeclarado = (reconstruido, declarado) => {
   const valorDeclaradoDecimal = decimalONulo(declarado)
   if (valorDeclaradoDecimal == null) return { resultado: 'SIN_VALOR_DECLARADO', diferencia: null, tolerancia: null }
   const diferencia = reconstruido.minus(valorDeclaradoDecimal)
@@ -290,7 +293,8 @@ const compararConDeclarado = (reconstruido, declarado) => {
 }
 
 // Ejecutor de una respuesta: ejecuta cada derivación una sola vez (memoria) y detecta ciclos.
-export const crearEjecutorDerivaciones = ({ entrada, respuesta }) => {
+// compararConDeclarado: false ejecuta sin valores declarados (estados ESTADOS_CALCULO, sin comparación).
+export const crearEjecutorDerivaciones = ({ entrada, respuesta, compararConDeclarado = true }) => {
   const idx = indices({ entrada, respuesta })
   const resultados = new Map()
   const enCurso = []
@@ -398,7 +402,7 @@ export const crearEjecutorDerivaciones = ({ entrada, respuesta }) => {
       reutilizacionPropuesta: derivacion.reutilizacion ?? null,
       condiciones: derivacion.condiciones ?? [],
     }
-    const declarado = valorDeclarado(idx, objetivo)
+    const declarado = compararConDeclarado ? valorDeclarado(idx, objetivo) : { existe: true, valor: null }
     const terminar = (extra) => ({
       ...base,
       valorDeclarado: declarado.valor ?? null,
@@ -484,7 +488,10 @@ export const crearEjecutorDerivaciones = ({ entrada, respuesta }) => {
       errores.push({ codigo: error.codigo, mensaje: error.message })
       return noReproducible()
     }
-    const comparacion = compararConDeclarado(reconstruido, declarado.valor)
+    if (!compararConDeclarado) {
+      return terminar({ estado: supuestos.length > 0 ? 'CALCULADO_CON_SUPUESTOS' : 'CALCULADO_DESDE_FUENTE', valorReconstruido: textoDecimal(reconstruido), comparacion: null })
+    }
+    const comparacion = compararConValorDeclarado(reconstruido, declarado.valor)
     if (comparacion.resultado === 'SIN_VALOR_DECLARADO') {
       errores.push({ codigo: 'SIN_VALOR_DECLARADO', mensaje: `${base.clave} no tiene un valor declarado con que comparar` })
       return terminar({ estado: 'NO_REPRODUCIBLE', valorReconstruido: textoDecimal(reconstruido), comparacion })
@@ -508,6 +515,7 @@ export const crearEjecutorDerivaciones = ({ entrada, respuesta }) => {
       return sinEjecutar('DEPENDENCIA_CIRCULAR', `Dependencia circular: ${ciclo.join(' → ')}`)
     }
     const candidatas = idx.derivaciones.get(claveObjetivo) ?? []
+    if (candidatas.length === 0 && !compararConDeclarado) return sinEjecutar('DEPENDENCIA_SIN_DERIVACION', `${claveObjetivo} no tiene derivación`)
     if (candidatas.length === 0) {
       const declarado = valorDeclarado(idx, objetivo)
       return sinEjecutar(declarado.existe ? 'DEPENDENCIA_SIN_DERIVACION' : 'REFERENCIA_INEXISTENTE', declarado.existe

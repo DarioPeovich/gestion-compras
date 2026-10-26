@@ -2,6 +2,17 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Laboratorio IA — reutilización de fórmulas entre facturas (experimento 2) — 25/10/2026
+
+- **Componentes nuevos:** módulo puro `scripts/experimentos/reutilizacionFormulasLaboratorioIa.js` y script de sólo lectura `scripts/experimentos/reutilizarFormulasLaboratorioIa.mjs`. Aplican las derivaciones `INTEGRAL_3` de una ejecución guardada a otra factura del mismo formato, sin OpenAI y sin matching.
+  - Del destino usa sólo el OCR, leído de un archivo o de PostgreSQL con `findUnique`.
+  - Verifica la compatibilidad documental (CUIT, tipo, punto de venta, columnas reasociadas por encabezado y pie).
+  - Agrupa las fórmulas del origen en plantillas validadas contra el origen y las elige por rasgos documentales del renglón.
+  - Ejecuta con el ejecutor de derivaciones y concilia contra el pie sin distribuir diferencias.
+- **Cambio en el ejecutor:** nueva opción `compararConDeclarado: false` para calcular sin valores declarados. Su comportamiento por defecto no cambia.
+- **Resultado:** sobre Lincoln A 0004-00254179 → A 0004-00257592, los 8 renglones tienen neto, y 7 tienen además cantidad física y costo por unidad física. La presentación «PET6» queda condicional. La suma de netos difiere en 0.01 del SUBTOTAL.
+- **Límites y pruebas:** sin persistencia de reglas ni cambios en Review, matching, contratos ni esquema. Pruebas: `backend/tests/laboratorioIaReutilizacionFormulas.test.mjs`. Detalle: [Laboratorio IA — reutilización de fórmulas](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md#23-laboratorio-ia--reutilización-de-fórmulas-entre-facturas-experimento-2-25102026).
+
 ## Laboratorio IA — ejecución determinística de derivaciones (experimento) — 25/10/2026
 
 - Ejecutor experimental `LABORATORIO_IA_EJECUCION_DERIVACIONES_1` (`ejecutorDerivaciones.js`, puro y aislado; ningún servicio lo usa) y script de sólo lectura `scripts/experimentos/ejecutarDerivacionesLaboratorioIa.mjs`. Ejecuta las fórmulas del contrato `INTEGRAL_3` con una gramática mínima (`+ - * /`, paréntesis, `redondear`), sin `eval` y con Decimal `ROUND_HALF_UP`. Los operandos salen de las fuentes (OCR, pie, maestro) o de ejecutar la derivación referenciada, nunca del valor declarado; lo que sólo afirma la IA (números leídos en un texto, constantes propuestas) se informa como supuesto. Rechaza referencias inexistentes, ciclos, identificadores no declarados, división por cero, expresiones no admitidas y magnitudes incompatibles. Sobre Lincoln A 0004-00254179: 110 derivaciones reproducidas (53 desde fuentes, 57 con supuestos), sin diferencias. La reproducción no aprueba la reutilización. Detalle: [Laboratorio IA — ejecución de derivaciones](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md#22-laboratorio-ia--ejecución-determinística-de-derivaciones-experimento-25102026).
