@@ -2,6 +2,15 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Laboratorio IA — instrucciones _5: interpretar antes de formalizar — 27/10/2026
+
+- **Instrucciones `_5`:** piden interpretar antes de formalizar (observar, interpretar, contrastar, formalizar y comprobar), con `interpretacionesSemanticas` y vínculos `interpretacionesIds` por alternativa.
+  - Se integran como versión seleccionable con su propio esquema estricto; `_2`, `_3`, `_4`, su esquema y su ejemplo no cambian, y la vigente por omisión sigue siendo `_4`.
+  - SES conserva la justificación y verifica su estructura (ids, referencias, lecturas sin interpretación, contradicciones, lecturas abiertas sin supuesto) sin lógica económica.
+  - `respuestaAConjunto`, la gramática y el ejecutor no cambian.
+  - El `_5` todavía no se consultó.
+- Sin cambios en producción, Review, NuevoComprobante ni la base de datos. Pruebas: `backend/tests/laboratorioIaReglasIaV5.test.mjs`. Detalle: [Laboratorio IA — instrucciones _5](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md#27-laboratorio-ia--instrucciones-_5-interpretar-antes-de-formalizar-27102026).
+
 ## Laboratorio IA — reglas IA: consultas 2 y 3 y evaluador ampliado — 27/10/2026
 
 - **Consultas 2 y 3 (prompts `_3` y `_4`):** cada una con una única llamada autorizada; las respuestas quedan congeladas sin corregir.

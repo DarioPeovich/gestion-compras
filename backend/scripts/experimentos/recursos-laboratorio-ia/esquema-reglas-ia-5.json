@@ -1,0 +1,379 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "estado",
+    "constantes",
+    "interpretacionesSemanticas",
+    "reglas",
+    "incertidumbres"
+  ],
+  "properties": {
+    "version": {
+      "type": "string",
+      "enum": [
+        "LABORATORIO_IA_REGLAS_CONDICIONALES_1"
+      ]
+    },
+    "estado": {
+      "type": "string",
+      "enum": [
+        "COMPLETO",
+        "PARCIAL",
+        "NO_INTERPRETABLE"
+      ]
+    },
+    "constantes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "nombre",
+          "valor",
+          "justificacion"
+        ],
+        "properties": {
+          "nombre": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "valor": {
+            "type": "string",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "justificacion": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "interpretacionesSemanticas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "datoObservado",
+          "fuenteDocumental",
+          "significadoEconomico",
+          "evidencia",
+          "alternativasConsideradas",
+          "contrastes",
+          "condicionesValidez",
+          "generalizacionNoObservada",
+          "incertidumbre"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "datoObservado": {
+            "type": "string"
+          },
+          "fuenteDocumental": {
+            "type": "string"
+          },
+          "significadoEconomico": {
+            "type": "string"
+          },
+          "evidencia": {
+            "type": "string"
+          },
+          "alternativasConsideradas": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "lectura",
+                "estado",
+                "fundamento"
+              ],
+              "properties": {
+                "lectura": {
+                  "type": "string"
+                },
+                "estado": {
+                  "type": "string",
+                  "enum": [
+                    "DESCARTADA",
+                    "ABIERTA"
+                  ]
+                },
+                "fundamento": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "contrastes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "evidencia",
+                "resultado",
+                "explicacion"
+              ],
+              "properties": {
+                "evidencia": {
+                  "type": "string"
+                },
+                "resultado": {
+                  "type": "string",
+                  "enum": [
+                    "CONFIRMA",
+                    "CONTRADICE",
+                    "NO_DECIDE"
+                  ]
+                },
+                "explicacion": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "condicionesValidez": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "generalizacionNoObservada": {
+            "type": "boolean"
+          },
+          "incertidumbre": {
+            "type": "string"
+          }
+        }
+      },
+      "description": "Justificaciones económicas documentales vinculadas por ID a alternativas; no son instrucciones ejecutables."
+    },
+    "reglas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "destino",
+          "magnitud",
+          "operandos",
+          "alternativas",
+          "controles",
+          "observaciones"
+        ],
+        "properties": {
+          "destino": {
+            "type": "string",
+            "enum": [
+              "unidadesPorPresentacion",
+              "cantidadFisica",
+              "bonificacionLinea",
+              "netoLinea",
+              "costoUnidadFisica",
+              "impuestoInternoLinea"
+            ]
+          },
+          "magnitud": {
+            "type": "string",
+            "enum": [
+              "UNIDADES_POR_PRESENTACION",
+              "UNIDADES",
+              "TOTAL_LINEA",
+              "COSTO_POR_UNIDAD_FISICA"
+            ]
+          },
+          "operandos": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "nombre",
+                "fuente",
+                "columna",
+                "patron",
+                "grupo",
+                "etiqueta",
+                "destino",
+                "descripcion"
+              ],
+              "properties": {
+                "nombre": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                },
+                "fuente": {
+                  "type": "string",
+                  "enum": [
+                    "CELDA",
+                    "TEXTO",
+                    "PIE",
+                    "DERIVADO"
+                  ]
+                },
+                "columna": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "patron": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "grupo": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "etiqueta": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "destino": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "unidadesPorPresentacion",
+                    "cantidadFisica",
+                    "bonificacionLinea",
+                    "netoLinea",
+                    "costoUnidadFisica",
+                    "impuestoInternoLinea",
+                    null
+                  ]
+                },
+                "descripcion": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "alternativas": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "condicion",
+                "formula",
+                "interpretacionesIds",
+                "supuestos",
+                "evidencia"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                },
+                "condicion": {
+                  "type": "string"
+                },
+                "formula": {
+                  "type": "string"
+                },
+                "interpretacionesIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "IDs existentes y sin duplicados de las interpretaciones que sustentan la alternativa."
+                },
+                "supuestos": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "id",
+                      "texto",
+                      "corroborablePor"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                      },
+                      "texto": {
+                        "type": "string"
+                      },
+                      "corroborablePor": {
+                        "type": "string",
+                        "enum": [
+                          "CONTROL",
+                          "MAESTRO",
+                          "OPERADOR"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "evidencia": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "controles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "condicion",
+                "corrobora",
+                "descripcion",
+                "evidencia"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                },
+                "condicion": {
+                  "type": "string"
+                },
+                "corrobora": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "descripcion": {
+                  "type": "string"
+                },
+                "evidencia": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "observaciones": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "incertidumbres": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

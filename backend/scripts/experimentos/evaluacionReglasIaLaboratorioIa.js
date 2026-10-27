@@ -233,9 +233,57 @@ const dimensiones = (valores) => {
   }
 }
 
+// Verificación estructural de la justificación semántica que piden las instrucciones _5 (interpretacionesSemanticas e
+// interpretacionesIds). Diagnóstico, no criterio: no interpreta la economía del documento ni juzga si una
+// interpretación es correcta; sólo comprueba identificadores, referencias y relaciones declaradas entre las
+// interpretaciones y las alternativas. La respuesta original, con toda su justificación, se conserva aparte.
+const verificarSemantica = (respuesta) => {
+  const interpretaciones = respuesta.interpretacionesSemanticas ?? []
+  const porId = new Map()
+  const duplicados = new Set()
+  for (const interpretacion of interpretaciones) {
+    if (porId.has(interpretacion.id)) duplicados.add(interpretacion.id)
+    else porId.set(interpretacion.id, interpretacion)
+  }
+  const vinculos = (respuesta.reglas ?? []).flatMap((regla) => {
+    // Los derivados heredan sus supuestos de la regla de origen: sólo se exige vínculo para celda, texto y pie.
+    const impresos = new Set((regla.operandos ?? []).filter(({ fuente }) => fuente !== 'DERIVADO').map(({ nombre }) => nombre))
+    return (regla.alternativas ?? []).map((alternativa) => {
+      let leeImpresos = null
+      try {
+        leeImpresos = [...new Set([...identificadoresDe(analizarCondicion(alternativa.condicion)).todos, ...identificadoresDe(analizarFormula(alternativa.formula)).todos])].filter((nombre) => impresos.has(nombre))
+      } catch {
+        // Una expresión inválida ya la informa la validación de las reglas.
+      }
+      return { destino: regla.destino, alternativa: alternativa.id, interpretacionesIds: alternativa.interpretacionesIds ?? [], supuestos: alternativa.supuestos ?? [], leeImpresos }
+    })
+  })
+  const referidas = new Set(vinculos.flatMap(({ interpretacionesIds }) => interpretacionesIds))
+  const existentes = (vinculo) => vinculo.interpretacionesIds.filter((id) => porId.has(id)).map((id) => porId.get(id))
+  const donde = ({ destino, alternativa }) => ({ destino, alternativa })
+  const abierta = (interpretacion) => interpretacion.alternativasConsideradas.some(({ estado }) => estado === 'ABIERTA')
+  return {
+    interpretaciones,
+    vinculos: vinculos.map(({ destino, alternativa, interpretacionesIds }) => ({ destino, alternativa, interpretacionesIds })),
+    diagnosticos: {
+      idsDuplicados: [...duplicados],
+      referenciasInexistentes: vinculos.flatMap((vinculo) => vinculo.interpretacionesIds.filter((id) => !porId.has(id)).map((id) => ({ ...donde(vinculo), id }))),
+      referenciasRepetidas: vinculos.filter(({ interpretacionesIds }) => new Set(interpretacionesIds).size !== interpretacionesIds.length).map(donde),
+      lecturasSinInterpretacion: vinculos.filter(({ leeImpresos, interpretacionesIds }) => leeImpresos?.length > 0 && interpretacionesIds.length === 0).map((vinculo) => ({ ...donde(vinculo), operandos: vinculo.leeImpresos })),
+      // Puede ser válido si la condición excluye el caso contradicho: se informa para revisión, no se rechaza.
+      apoyadasEnContrastesContradictorios: vinculos.flatMap((vinculo) => existentes(vinculo).filter(({ contrastes }) => contrastes.some(({ resultado }) => resultado === 'CONTRADICE')).map(({ id }) => ({ ...donde(vinculo), id }))),
+      abiertasSinSupuestoDeMaestroUOperador: vinculos.filter((vinculo) => existentes(vinculo).some(abierta) && !vinculo.supuestos.some(({ corroborablePor }) => corroborablePor === 'MAESTRO' || corroborablePor === 'OPERADOR'))
+        .map((vinculo) => ({ ...donde(vinculo), ids: existentes(vinculo).filter(abierta).map(({ id }) => id) })),
+      generalizacionesNoObservadas: vinculos.flatMap((vinculo) => existentes(vinculo).filter(({ generalizacionNoObservada }) => generalizacionNoObservada).map(({ id }) => ({ ...donde(vinculo), id }))),
+      interpretacionesSinUso: [...porId.keys()].filter((id) => !referidas.has(id)),
+    },
+  }
+}
+
 // documentos: [{ id, rol: ORIGEN | GENERALIZACION | VARIANTE, conjunto?, entrada, referencias: { [numeroLinea]: { [destino]: { valor, tipo } } } }]
-export const evaluarRespuestaReglasIa = ({ respuesta, documentos }) => {
-  const contrato = validarRespuestaReglasIa(respuesta)
+// versionInstrucciones: con qué instrucciones se consultó; elige el esquema de la validación (por omisión, el vigente).
+export const evaluarRespuestaReglasIa = ({ respuesta, documentos, versionInstrucciones }) => {
+  const contrato = validarRespuestaReglasIa(respuesta, versionInstrucciones == null ? undefined : { versionInstrucciones })
   if (!contrato.valida) return { contrato, ejecutable: false, documentos: [], criterios: null }
   const { conjunto, errores: erroresConversion } = respuestaAConjunto(respuesta)
   const destinosConRegla = new Set(conjunto.reglas.map(({ destino }) => destino))
@@ -347,6 +395,8 @@ export const evaluarRespuestaReglasIa = ({ respuesta, documentos }) => {
       return delGrupo.length === 0 ? [] : [[grupo, { documentos: delGrupo.map(({ id }) => id), ...dimensiones(delGrupo.flatMap(({ valores }) => valores)) }]]
     })),
     criterios,
+    // Justificación semántica (instrucciones _5): conservada y verificada en estructura, separada de los criterios.
+    semantica: Array.isArray(respuesta.interpretacionesSemanticas) ? verificarSemantica(respuesta) : null,
   }
 }
 
@@ -429,6 +479,36 @@ export const informeEvaluacionReglasIa = (evaluacion, meta = {}) => {
     '',
     ...evaluacion.reglas.constantes.map(({ nombre, valor, justificacion }) => `- ${nombre} = ${valor}: ${justificacion}`),
   )
+  if (evaluacion.semantica) {
+    const { interpretaciones, vinculos, diagnosticos } = evaluacion.semantica
+    const listar = (items, formato) => items.map(formato).join('; ') || 'ninguno'
+    const lugar = ({ destino, alternativa }) => `${destino}.${alternativa}`
+    lineas.push(
+      '',
+      '## Justificación semántica (instrucciones _5; diagnósticos, no criterios)',
+      '',
+      `- Ids de interpretación duplicados: ${listar(diagnosticos.idsDuplicados, (id) => id)}`,
+      `- Referencias a interpretaciones inexistentes: ${listar(diagnosticos.referenciasInexistentes, (item) => `${lugar(item)} → ${item.id}`)}`,
+      `- Referencias repetidas en una alternativa: ${listar(diagnosticos.referenciasRepetidas, lugar)}`,
+      `- Alternativas que leen datos impresos sin interpretación: ${listar(diagnosticos.lecturasSinInterpretacion, (item) => `${lugar(item)} (${item.operandos.join(', ')})`)}`,
+      `- Alternativas apoyadas en interpretaciones con contrastes CONTRADICE (revisar que la condición excluya el caso): ${listar(diagnosticos.apoyadasEnContrastesContradictorios, (item) => `${lugar(item)} → ${item.id}`)}`,
+      `- Alternativas con lecturas ABIERTAS sin supuesto de MAESTRO u OPERADOR: ${listar(diagnosticos.abiertasSinSupuestoDeMaestroUOperador, (item) => `${lugar(item)} → ${item.ids.join(', ')}`)}`,
+      `- Generalizaciones no observadas en uso: ${listar(diagnosticos.generalizacionesNoObservadas, (item) => `${lugar(item)} → ${item.id}`)}`,
+      `- Interpretaciones sin uso: ${listar(diagnosticos.interpretacionesSinUso, (id) => id)}`,
+      '',
+      '| Interpretación | Dato observado | Significado económico | Lecturas abiertas / descartadas | Contrastes (confirma · contradice · no decide) | Generalización no observada |',
+      '|---|---|---|---|---|---|',
+      ...interpretaciones.map((interpretacion) => {
+        const contraste = (resultado) => interpretacion.contrastes.filter((item) => item.resultado === resultado).length
+        const lecturas = (estado) => interpretacion.alternativasConsideradas.filter((item) => item.estado === estado).length
+        return `| ${interpretacion.id} | ${celda(interpretacion.datoObservado)} | ${celda(interpretacion.significadoEconomico)} | ${lecturas('ABIERTA')} / ${lecturas('DESCARTADA')} | ${contraste('CONFIRMA')} · ${contraste('CONTRADICE')} · ${contraste('NO_DECIDE')} | ${interpretacion.generalizacionNoObservada ? 'sí' : 'no'} |`
+      }),
+      '',
+      '| Alternativa | Interpretaciones |',
+      '|---|---|',
+      ...vinculos.map((vinculo) => `| ${lugar(vinculo)} | ${vinculo.interpretacionesIds.join(', ') || '—'} |`),
+    )
+  }
   for (const documento of evaluacion.documentos) {
     lineas.push('', `## ${documento.id} (${documento.rol}, ${documento.conjunto})`, '')
     if (documento.cierreNeto) lineas.push(`Cierre de netos: ${JSON.stringify(documento.cierreNeto)}`, '')

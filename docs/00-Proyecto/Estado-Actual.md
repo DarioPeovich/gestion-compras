@@ -524,6 +524,10 @@ Límites comprobados: el perfil se aplica sólo cuando la estructura es compatib
 
 **Laboratorio IA — Etapa 1 (24/10/2026):** pantalla experimental y de solo lectura, accesible desde Documentos de Compras solo en DEV o con su bandera (`SES_LABORATORIO_IA_HABILITADO`, apagada por omisión). Permite elegir una factura pendiente o procesada y revisar el PDF, la evidencia OCR y el matching de artículos SES con sus datos maestros, y corregir el matching solo en la pantalla. No llama a la IA, no persiste nada y no usa `GET /revision`. Validada funcionalmente con WINEROD (pendiente) y BAI-EXPORT (procesada). Alcance, arquitectura y límites: [Laboratorio IA](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md#18-laboratorio-ia--etapa-1-contexto-documental-y-matching-24102026).
 
+**Laboratorio IA — instrucciones _5 (27/10/2026):** las instrucciones `_5` piden a la IA interpretar, contrastar y justificar antes de formalizar, con una justificación semántica estructurada que se vincula con cada alternativa. Están integradas como versión seleccionable con su propio esquema. SES las conserva y verifica en estructura, sin lógica económica; el ejecutor no cambia.
+
+**El `_5` todavía no se consultó.** Sus criterios de éxito deben congelarse antes. Detalle: [Laboratorio IA — instrucciones _5](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md#27-laboratorio-ia--instrucciones-_5-interpretar-antes-de-formalizar-27102026).
+
 **Laboratorio IA — reglas IA: consultas 2 y 3 (27/10/2026):** dos consultas más, con los prompts `_3` y `_4`, mejoraron la cobertura y la validez de las reglas, pero las dos dan FRACASO según sus criterios congelados.
 - Los códigos se siguen leyendo como presentación.
 - En la consulta 3, el neto se extrae de un total redondeado y tiene un centavo de diferencia.

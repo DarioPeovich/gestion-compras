@@ -1549,3 +1549,53 @@ Las evaluaciones congeladas de las tres respuestas se reproducen idénticas.
 - las líneas de base de las consultas anteriores.
 
 **Evidencia (fuera del repositorio):** `~/.ses-compras/experimentos/reglas-ia-2/` y `reglas-ia-3/`, con `SHA256SUMS`: solicitudes, respuestas, preparación congelada, líneas de base, criterios y comparaciones.
+
+## 27. Laboratorio IA — instrucciones _5: interpretar antes de formalizar (27/10/2026)
+
+Después de las consultas 2 y 3 (sección 26) se integró una nueva versión de instrucciones, `_5`, que todavía **no se consultó**. No se modificó producción, Review, Wizard V2, NuevoComprobante, la gramática, el ejecutor ni la base de datos.
+
+### 27.1 Por qué y qué pide
+
+**Por qué una versión nueva.** El diagnóstico de las consultas 2 y 3 mostró dos problemas:
+- La IA enunciaba su interpretación en los supuestos, pero la formalización omitía condiciones que esa misma interpretación contenía. Por ejemplo, en la consulta 2 el supuesto hablaba de «tres posiciones decimales» y de «unidades sueltas», pero la condición no comprobaba ninguna de las dos.
+- La explicación sólo quedaba como texto libre.
+
+**Qué pide el `_5`.** Una secuencia obligatoria: observar, interpretar, contrastar, formalizar y comprobar la coherencia. Y una justificación estructurada:
+- **`interpretacionesSemanticas`:** para cada interpretación, el dato observado y su fuente, el significado económico, la evidencia, las lecturas consideradas (DESCARTADA o ABIERTA), los contrastes (CONFIRMA, CONTRADICE o NO_DECIDE), las condiciones de validez, si es una generalización no observada y la incertidumbre.
+- **`interpretacionesIds`** en cada alternativa, que la vincula con las interpretaciones que la sustentan. El vínculo es obligatorio para las alternativas que leen CELDA, TEXTO o PIE. Los DERIVADO no lo necesitan, porque heredan los supuestos de su regla de origen.
+- **PROPUESTA** sólo cuando el documento respalda una única interpretación y queda una propiedad que confirma el maestro o el operador. Con varias lecturas que dan resultados distintos, el caso queda PENDIENTE.
+- Una diferencia de redondeo se registra como NO_DECIDE.
+
+Conserva todas las restricciones técnicas del `_4`. Sólo reformula tres líneas: la introducción, la del PDF y el OCR, y la de «evidencia y observaciones».
+
+### 27.2 Integración en el laboratorio
+
+- **Recursos aprobados, versionados tal cual:** `scripts/experimentos/recursos-laboratorio-ia/prompt-reglas-ia-5.txt` y `esquema-reglas-ia-5.json`. Se leen con los saltos de línea normalizados y sin el salto final, para que su huella no dependa de cómo el repositorio guarde los finales de línea.
+  - Huella del `_5`: `714c4793…fbec5`.
+  - Huella del esquema `_5`: `0c8e159b…b688`.
+- **Selección por versión:** `LABORATORIO_IA_PROMPT_REGLAS_5` se elige explícitamente. La versión vigente por omisión sigue siendo `_4`. `construirSolicitudReglasIa` y `validarRespuestaReglasIa` usan el esquema de cada versión: `_2`, `_3` y `_4` comparten el actual (`6ec6473a…`) y `_5` usa el suyo. Las huellas de `_2`, `_3`, `_4`, del esquema actual y de su ejemplo no cambian.
+- **Esquema `_5`:** es el actual más los dos campos semánticos. Cumple el modo estricto de Structured Outputs. `respuestaAConjunto`, la gramática y el ejecutor no cambian: la justificación no agrega operaciones.
+- **Conservación:** la respuesta original se guarda completa, como antes. La evaluación incluye `semantica` (interpretaciones y vínculos por alternativa), que vale `null` en las respuestas de las versiones anteriores.
+- **Verificación estructural** (diagnósticos separados de los criterios, sin lógica económica):
+  - ids duplicados;
+  - referencias inexistentes o repetidas;
+  - alternativas que leen datos impresos sin interpretación;
+  - alternativas apoyadas en interpretaciones con contrastes CONTRADICE;
+  - lecturas ABIERTAS sin supuesto de maestro u operador;
+  - generalizaciones no observadas en uso;
+  - interpretaciones sin uso.
+- **Línea de comandos:** el informe agrega una sección de justificación semántica. `evaluarReglasIaLaboratorioIa.mjs` toma la versión de las huellas de la respuesta o de `--instrucciones`.
+
+### 27.3 Pruebas y límites
+
+**Pruebas:** `backend/tests/laboratorioIaReglasIaV5.test.mjs` cubre:
+- la huella del `_5` y la conservación de las restricciones del `_4`;
+- la ausencia de términos de las facturas;
+- el esquema estricto y su equivalencia con el actual;
+- el ejemplo, que valida sólo con su esquema y se ejecuta sin cambios;
+- la selección por versión, incluido el script de consulta en seco;
+- los diagnósticos semánticos.
+
+**Límites:**
+- Los diagnósticos comprueban la estructura de la justificación, no su verdad. Que las `condicionesValidez` (texto) estén en la condición ejecutable sigue dependiendo de la revisión y de los casos de evaluación.
+- El `_5` todavía no se consultó, y sus criterios de éxito deben fijarse y congelarse antes de hacerlo.

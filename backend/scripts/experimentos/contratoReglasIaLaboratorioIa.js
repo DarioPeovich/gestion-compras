@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 
 import Ajv2020 from 'ajv/dist/2020.js'
 
@@ -13,11 +14,13 @@ import { VERSION_REGLAS_CONDICIONALES } from './reglasCondicionalesLaboratorioIa
 // condiciones, al conjunto que ejecuta reglasCondicionalesLaboratorioIa.js. La autoría la fija SES (IA).
 
 export const NOMBRE_ESQUEMA_REGLAS_IA = 'laboratorio_ia_reglas_condicionales'
-// Instrucciones vigentes: _4 (experimento 3). _2 (experimento 1) y _3 (experimento 2) se conservan idénticos para
-// reproducir sus consultas.
+// Instrucciones vigentes por omisión: _4 (experimento 3). _2 (experimento 1) y _3 (experimento 2) se conservan
+// idénticos para reproducir sus consultas. _5 (interpretación semántica antes de formalizar) se elige explícitamente y
+// usa su propio esquema; las demás versiones comparten ESQUEMA_REGLAS_IA.
 export const VERSION_INSTRUCCIONES_REGLAS_IA_2 = 'LABORATORIO_IA_PROMPT_REGLAS_2'
 export const VERSION_INSTRUCCIONES_REGLAS_IA_3 = 'LABORATORIO_IA_PROMPT_REGLAS_3'
 export const VERSION_INSTRUCCIONES_REGLAS_IA_4 = 'LABORATORIO_IA_PROMPT_REGLAS_4'
+export const VERSION_INSTRUCCIONES_REGLAS_IA_5 = 'LABORATORIO_IA_PROMPT_REGLAS_5'
 export const VERSION_INSTRUCCIONES_REGLAS_IA = VERSION_INSTRUCCIONES_REGLAS_IA_4
 export const ESTADOS_RESPUESTA_REGLAS = Object.freeze(['COMPLETO', 'PARCIAL', 'NO_INTERPRETABLE'])
 export const FUENTES_OPERANDO_IA = Object.freeze(['CELDA', 'TEXTO', 'PIE', 'DERIVADO'])
@@ -108,8 +111,13 @@ export const ESQUEMA_REGLAS_IA = objeto({
 })
 
 const ajv = new Ajv2020({ allErrors: true, strict: false })
-const validarEsquema = ajv.compile(ESQUEMA_REGLAS_IA)
-export const validarRespuestaReglasIa = (respuesta) => {
+const validadores = new Map()
+// Valida la respuesta contra el esquema de la versión de instrucciones con la que se consultó.
+export const validarRespuestaReglasIa = (respuesta, { versionInstrucciones = VERSION_INSTRUCCIONES_REGLAS_IA } = {}) => {
+  const esquema = ESQUEMA_REGLAS_IA_POR_VERSION[versionInstrucciones]
+  if (esquema == null) throw new Error(`Versión de instrucciones desconocida: ${versionInstrucciones}`)
+  if (!validadores.has(esquema)) validadores.set(esquema, ajv.compile(esquema))
+  const validarEsquema = validadores.get(esquema)
   const valida = validarEsquema(respuesta)
   return { valida, errores: valida ? [] : validarEsquema.errors.map(({ instancePath, message }) => `${instancePath || '/'} ${message}`) }
 }
@@ -269,10 +277,27 @@ ${JSON.stringify(EJEMPLO_SINTAXIS_REGLAS_IA)}`
 export const INSTRUCCIONES_REGLAS_IA_2 = textoInstrucciones({ v3: false })
 export const INSTRUCCIONES_REGLAS_IA_3 = textoInstrucciones({ v3: true })
 export const INSTRUCCIONES_REGLAS_IA_4 = textoInstrucciones({ v3: true, v4: true })
+
+// _5 y su esquema son recursos aprobados y versionados tal cual (recursos-laboratorio-ia/). Se leen con los saltos de
+// línea normalizados y sin el salto final, para que su huella no dependa de cómo el repositorio guarde los finales de
+// línea. El esquema _5 es el actual más la justificación semántica (interpretacionesSemanticas e interpretacionesIds),
+// que SES conserva y verifica en estructura pero no ejecuta.
+const recurso = (nombre) => readFileSync(new URL(`./recursos-laboratorio-ia/${nombre}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n').replace(/\n$/, '')
+export const INSTRUCCIONES_REGLAS_IA_5 = recurso('prompt-reglas-ia-5.txt')
+export const ESQUEMA_REGLAS_IA_5 = JSON.parse(recurso('esquema-reglas-ia-5.json'))
+export const EJEMPLO_SINTAXIS_REGLAS_IA_5 = JSON.parse(INSTRUCCIONES_REGLAS_IA_5.split('no es la solución de este documento):\n')[1])
+
 export const INSTRUCCIONES_REGLAS_IA_POR_VERSION = Object.freeze({
   [VERSION_INSTRUCCIONES_REGLAS_IA_2]: INSTRUCCIONES_REGLAS_IA_2,
   [VERSION_INSTRUCCIONES_REGLAS_IA_3]: INSTRUCCIONES_REGLAS_IA_3,
   [VERSION_INSTRUCCIONES_REGLAS_IA_4]: INSTRUCCIONES_REGLAS_IA_4,
+  [VERSION_INSTRUCCIONES_REGLAS_IA_5]: INSTRUCCIONES_REGLAS_IA_5,
+})
+export const ESQUEMA_REGLAS_IA_POR_VERSION = Object.freeze({
+  [VERSION_INSTRUCCIONES_REGLAS_IA_2]: ESQUEMA_REGLAS_IA,
+  [VERSION_INSTRUCCIONES_REGLAS_IA_3]: ESQUEMA_REGLAS_IA,
+  [VERSION_INSTRUCCIONES_REGLAS_IA_4]: ESQUEMA_REGLAS_IA,
+  [VERSION_INSTRUCCIONES_REGLAS_IA_5]: ESQUEMA_REGLAS_IA_5,
 })
 export const INSTRUCCIONES_REGLAS_IA = INSTRUCCIONES_REGLAS_IA_POR_VERSION[VERSION_INSTRUCCIONES_REGLAS_IA]
 
@@ -298,7 +323,7 @@ export const construirSolicitudReglasIa = ({ observado, pdf = null, config, vers
     reasoning: { effort: config.reasoningEffort },
     instructions,
     input: [{ role: 'user', content: contenidoConsultaReglasIa({ observado, pdf }) }],
-    text: { format: { type: 'json_schema', name: NOMBRE_ESQUEMA_REGLAS_IA, strict: true, schema: ESQUEMA_REGLAS_IA } },
+    text: { format: { type: 'json_schema', name: NOMBRE_ESQUEMA_REGLAS_IA, strict: true, schema: ESQUEMA_REGLAS_IA_POR_VERSION[versionInstrucciones] } },
     max_output_tokens: config.maxOutputTokens,
     store: false,
   }

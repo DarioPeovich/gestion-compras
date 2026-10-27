@@ -7,7 +7,8 @@
 //   node consultarReglasIaLaboratorioIa.mjs --origen-ejecucion <ejecucion.json> --salida-solicitud <solicitud.json> [--sin-pdf] [--instrucciones <versión>]
 //   node consultarReglasIaLaboratorioIa.mjs --origen-ejecucion <ejecucion.json> --salida-solicitud <solicitud.json> --ejecutar --salida-respuesta <respuesta.json>
 //
-// --instrucciones elige la versión del prompt (por omisión, VERSION_INSTRUCCIONES_REGLAS_IA).
+// --instrucciones elige la versión del prompt (por omisión, VERSION_INSTRUCCIONES_REGLAS_IA); el esquema de la respuesta
+// es el de esa versión (LABORATORIO_IA_PROMPT_REGLAS_5 usa el esquema con la justificación semántica).
 // Los archivos de salida contienen datos de una factura real: no se versionan.
 import { createHash } from 'node:crypto'
 import { access, readFile, writeFile } from 'node:fs/promises'
