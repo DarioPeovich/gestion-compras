@@ -1599,3 +1599,85 @@ Conserva todas las restricciones técnicas del `_4`. Sólo reformula tres línea
 **Límites:**
 - Los diagnósticos comprueban la estructura de la justificación, no su verdad. Que las `condicionesValidez` (texto) estén en la condición ejecutable sigue dependiendo de la revisión y de los casos de evaluación.
 - El `_5` todavía no se consultó, y sus criterios de éxito deben fijarse y congelarse antes de hacerlo.
+
+## 28. Laboratorio IA — experimento 4: criterios congelados (preparación, sin ejecutar, 27/10/2026)
+
+Preparación del experimento 4, que todavía **no se ejecutó**: no hubo consulta a OpenAI.
+
+**Objetivo del experimento:** comprobar si las instrucciones `_5` (sección 27) permiten a la IA traducir su interpretación económica en reglas ejecutables más fieles a esa interpretación.
+
+No se modificó el ejecutor, su gramática, `respuestaAConjunto`, el evaluador, producción, Review, NuevoComprobante ni la base de datos. La versión por omisión sigue siendo `_4`.
+
+### 28.1 Protocolo
+
+- **Una única llamada** con `LABORATORIO_IA_PROMPT_REGLAS_5` (`714c4793…`) y su esquema (`0c8e159b…`), pedida explícitamente con `--instrucciones`. El OCR, el PDF, el modelo y los parámetros son los de los experimentos anteriores. La solicitud en seco es idéntica a la del experimento 3 salvo las instrucciones y el esquema.
+- **Evaluación sobre los mismos seis conjuntos** y sus 193 valores de referencia, sin cambios. Las huellas canónicas son `26515b8a…` (experimentos 1 y 2) y `5404c9af…` (experimento 3); el script se niega a evaluar si no coinciden.
+
+### 28.2 Criterios y resultado
+
+- **Criterios económicos:** F1–F5 y E1–E7 se mantienen idénticos a los criterios v2 del experimento 3. Incluyen la regla de constantes v2 y la única excepción histórica de redondeo (ORIGEN R10).
+- **Criterios semánticos nuevos.** Son estructurales: se leen de los diagnósticos del evaluador y no interpretan la economía del documento.
+  - **F6 (fracaso):** sin ids duplicados, sin referencias inexistentes y sin referencias repetidas.
+  - **E8:** ninguna alternativa lee datos impresos sin estar vinculada a una interpretación.
+  - **E10:** ninguna lectura ABIERTA queda sin supuesto de maestro u operador.
+- **E9, diagnóstico informativo:** alternativas apoyadas en interpretaciones con contrastes CONTRADICE. Sigue visible, pero **no participa del veredicto**.
+  - **Motivo:** el `_5` admite ese apoyo si la condición excluye los casos contradichos, y decidir si la exclusión es válida no se automatiza.
+  - Se revisa a mano en RM2 y RM5.
+- **Respuestas sin justificación semántica** (`_2` a `_4`): F6, E8, E10 y el diagnóstico E9 valen `NO_APLICA`. No son fracaso, pero tampoco cuentan como cumplidos.
+- **Precedencia del resultado:**
+  1. FRACASO, si se activa cualquiera de F1–F6.
+  2. ÉXITO, si se cumplen E1–E8 y E10.
+  3. ÉXITO PARCIAL, si se cumplen E5–E8 y E10 y falta alguna de E1–E4.
+  4. SIN MEJORA, en cualquier otro caso.
+
+  Extiende la precedencia del experimento 3 sin cambiarla.
+- **E11 (generalizaciones no observadas):** queda como revisión manual.
+
+### 28.3 Revisión manual informativa
+
+`aplicarCriteriosExperimento4ReglasIa.mjs --revision` escribe una hoja por regla y alternativa: condición, fórmula, supuestos e interpretaciones referidas, con sus condiciones de validez, contrastes, lecturas y si son una generalización. Si la alternativa tiene el diagnóstico E9, la hoja lo señala.
+
+Cada alternativa se valora con la rúbrica RM1–RM7:
+- **RM1:** respaldo documental de la interpretación.
+- **RM2:** que la condición respete las condiciones de validez y, ante el diagnóstico E9, que excluya los casos contradichos.
+- **RM3:** que los supuestos reflejen las incertidumbres.
+- **RM4:** coherencia de la fórmula con la interpretación.
+- **RM5:** justificación de los contrastes, incluidos los CONTRADICE que señala el diagnóstico E9.
+- **RM6:** generalizaciones no observadas (E11).
+- **RM7:** inversión de totales redondeados existiendo una fórmula directa.
+
+Es **informativa**: no modifica el resultado automático.
+
+### 28.4 Instrumentación, línea de base y pruebas
+
+- **Instrumentación:**
+  - `scripts/experimentos/criteriosExperimento4ReglasIa.js`: aplica los criterios y arma la hoja de revisión.
+  - `scripts/experimentos/aplicarCriteriosExperimento4ReglasIa.mjs`: línea de comandos. Toma la versión de las huellas de la respuesta y valida con el esquema `_5`; con el esquema `_4`, una respuesta `_5` fallaría en F1.
+- **Línea de base:** aplicados a las respuestas congeladas de los experimentos 1–3, los criterios reproducen exactamente sus resultados históricos de F1–F5 y E1–E7. Las tres dan FRACASO, con los criterios semánticos en `NO_APLICA`.
+- **Pruebas:** `backend/tests/laboratorioIaCriteriosExperimento4.test.mjs` cubre:
+  - la precedencia;
+  - que un diagnóstico E9 desfavorable, por sí solo, no impide el éxito;
+  - F6, E8 y E10;
+  - el esquema según la versión;
+  - la hoja de revisión;
+  - las huellas de los conjuntos;
+  - la compatibilidad con las respuestas históricas.
+
+**Preparación congelada (fuera del repositorio):** `~/.ses-compras/experimentos/reglas-ia-4/preparacion/`, con `SHA256SUMS`. Contiene:
+- los criterios, **versión 2**: `criterios-exito-experimento-4.md`, SHA-256 `e2e597254b9cdbf90af2725beec65802855fa7b99995161b87d198a75b7dd56e`;
+- la línea de base aplicada a los experimentos 1–3;
+- la tabla comparativa de los experimentos 2, 3 y 4 (`55e48adb…021b`), con el 4 vacío;
+- el prompt, el esquema, las referencias y la solicitud en seco;
+- copias de los dos scripts: `criteriosExperimento4ReglasIa.js` (`e44e30fc…ac63`, criterios `LABORATORIO_IA_CRITERIOS_EXPERIMENTO_4_2`) y `aplicarCriteriosExperimento4ReglasIa.mjs` (`6fe3fde8…`).
+
+**Versión 1 de los criterios.** Se conserva en `preparacion-v1/`. La revisión que llevó a la versión 2 (E9 pasa a ser informativo) se aprobó **antes de la primera consulta**, sin ninguna respuesta del experimento 4. F1–F6, E1–E8 y E10, el prompt, el esquema, los conjuntos y los resultados históricos de la línea de base no cambiaron.
+
+**Límites declarados antes de consultar:**
+- Hay una sola consulta (n = 1).
+- No se mide automáticamente:
+  - si una exclusión de casos contradichos es válida (diagnóstico E9);
+  - la correspondencia entre las condiciones de validez (texto) y la condición ejecutable;
+  - la justificación de los contrastes;
+  - la inversión de totales, que sólo se detecta por sus efectos (F5).
+
+  Todo eso queda en la revisión manual informativa.

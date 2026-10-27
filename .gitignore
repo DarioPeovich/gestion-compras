@@ -31,3 +31,5 @@ backend/scripts/experimentos/*
 !backend/scripts/experimentos/consultarReglasIaLaboratorioIa.mjs
 !backend/scripts/experimentos/evaluarReglasIaLaboratorioIa.mjs
 !backend/scripts/experimentos/recursos-laboratorio-ia/
+!backend/scripts/experimentos/criteriosExperimento4ReglasIa.js
+!backend/scripts/experimentos/aplicarCriteriosExperimento4ReglasIa.mjs

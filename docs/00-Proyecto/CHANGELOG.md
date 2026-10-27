@@ -2,6 +2,18 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Laboratorio IA — experimento 4: criterios congelados (sin ejecutar) — 27/10/2026
+
+- **Criterios del experimento 4** (versión 2), congelados antes de consultar: F1–F5 y E1–E7 idénticos al experimento 3, más los nuevos criterios estructurales sobre la justificación semántica del `_5`.
+  - **F6:** ids y referencias íntegros.
+  - **E8:** las lecturas de datos impresos están vinculadas a una interpretación.
+  - **E10:** las lecturas abiertas tienen un supuesto de maestro u operador.
+  - **Precedencia:** FRACASO > ÉXITO (E1–E8 y E10) > ÉXITO PARCIAL > SIN MEJORA.
+- **E9 es un diagnóstico informativo:** alternativas apoyadas en contrastes CONTRADICE. Se revisó antes de la primera consulta: el `_5` admite ese apoyo si la condición excluye los casos contradichos, y eso se revisa a mano.
+- **Revisión manual informativa** con la rúbrica RM1–RM7 (incluye E9 en RM2 y RM5, y E11 en RM6). No modifica el resultado.
+- **Instrumentación:** `criteriosExperimento4ReglasIa.js` y `aplicarCriteriosExperimento4ReglasIa.mjs`, que validan con el esquema `_5`. La línea de base reproduce exactamente los resultados históricos de las respuestas 1–3, con los criterios semánticos en NO_APLICA.
+- **El experimento 4 todavía no se ejecutó.** Sin cambios en el ejecutor, el evaluador, producción ni la base de datos, y la versión por omisión sigue siendo `_4`. Pruebas: `backend/tests/laboratorioIaCriteriosExperimento4.test.mjs`. Detalle: [Laboratorio IA — experimento 4: criterios](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md#28-laboratorio-ia--experimento-4-criterios-congelados-preparación-sin-ejecutar-27102026).
+
 ## Laboratorio IA — instrucciones _5: interpretar antes de formalizar — 27/10/2026
 
 - **Instrucciones `_5`:** piden interpretar antes de formalizar (observar, interpretar, contrastar, formalizar y comprobar), con `interpretacionesSemanticas` y vínculos `interpretacionesIds` por alternativa.
