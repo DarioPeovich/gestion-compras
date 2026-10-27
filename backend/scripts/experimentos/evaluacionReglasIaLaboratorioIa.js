@@ -12,7 +12,14 @@ import { evaluarReglasCondicionales } from './reglasCondicionalesLaboratorioIa.j
 //    pudo poner a prueba), REFUTADA, o no calculada (PENDIENTE, CONTRADICCION);
 //  - expectativa de la referencia: VERIFICABLE (el documento lo determina), INTERPRETATIVA (depende de una lectura
 //    semántica; la referencia es la interpretación coherente con el origen, no una verdad) o AMBIGUA (sin una única
-//    respuesta correcta: PENDIENTE o PROPUESTA son aceptables; una certeza no lo es).
+//    respuesta correcta: PENDIENTE o PROPUESTA son aceptables; una certeza no lo es) o INDETERMINABLE (el documento no
+//    respalda ninguna interpretación: sólo abstenerse es correcto; cualquier valor es una interpretación no respaldada)
+//    o ACOTADA (ambigua, pero toda lectura válida queda entre un mínimo y un máximo demostrables: PENDIENTE o una
+//    PROPUESTA dentro de esas cotas son aceptables; fuera de ellas es una interpretación no respaldada). ACOTADA es una
+//    referencia experimental para evaluar propuestas de la IA, no una regla de negocio de SES.
+// Los documentos se agrupan en conjuntos (ORIGINAL, TIPOGRAFICO, DEPENDENCIAS_Y_RIESGO del experimento 2; VALIDEZ_CANTIDAD,
+// CODIGOS_Y_NUMEROS, AMBIGUAS_ACOTADAS del experimento 3) y cada conjunto se resume en cuatro dimensiones separadas:
+// cobertura, exactitud, incertidumbre y certeza semántica.
 // Sensibilidad numérica (por renglón): un control «discrimina» si deja de corroborar cuando el valor que corrobora
 // cambia. Se prueba sobre una copia del conjunto donde esa fórmula se perturba: primero ×2 y ×½; si ninguna cambia el
 // valor (por ejemplo, un cero), +1. Una perturbación que deja el valor igual o lo vuelve negativo no cuenta; sin
@@ -44,6 +51,41 @@ const supuestosNoDeclarados = (conjunto) => conjunto.reglas.flatMap((regla) => {
     }
     const leidos = [...deTexto].filter((nombre) => usados.has(nombre))
     return leidos.length > 0 && (alternativa.supuestos ?? []).length === 0 ? [{ destino: regla.destino, alternativa: alternativa.id, operandos: leidos }] : []
+  })
+})
+
+// Constantes que coinciden con un número impreso del documento (advertencia del ejecutor), clasificadas por su función.
+// Es genérica una constante aritmética con justificación declarada: un elemento neutro (0, 1) o una potencia de diez
+// (escala de posiciones decimales, porcentaje, tolerancia de redondeo); su valor no proviene de la factura aunque
+// coincida con un número impreso. Cualquier otro valor coincidente (un importe, una cantidad, un código o una
+// presentación) es un dato documental específico y se rechaza: las instrucciones prohíben usarlo como constante, con o
+// sin justificación. Una genérica sin justificación también se rechaza.
+const ARITMETICA = /^(?:0|10*|0\.0*1)$/
+const clasificarConstantesCoincidentes = (constantes, advertencias) => {
+  const coincidentes = new Set(advertencias.flatMap((texto) => texto.match(/^La constante «(.+)» \(.*\) coincide con un valor impreso/)?.slice(1) ?? []))
+  const clasificadas = [...coincidentes].map((nombre) => {
+    const { valor, justificacion = '' } = constantes[nombre] ?? {}
+    const aritmetica = valor != null && ARITMETICA.test(decimalDesde(String(valor)).toFixed())
+    return { nombre, valor, justificacion, generica: aritmetica && String(justificacion).trim() !== '' }
+  })
+  return {
+    copiadas: clasificadas.filter(({ generica }) => !generica).map(({ nombre, valor, justificacion }) => ({ nombre, valor, justificacion })),
+    genericasCoincidentes: clasificadas.filter(({ generica }) => generica).map(({ nombre, valor }) => ({ nombre, valor })),
+  }
+}
+
+// Diagnóstico, no criterio: alternativas cuya fórmula usa un dato impreso (celda, texto o pie) sin declarar ningún
+// supuesto sobre su significado o su magnitud. Una lectura así se presenta como certeza documental.
+const lecturasSinSupuestos = (conjunto) => conjunto.reglas.flatMap((regla) => {
+  const impresos = new Set(Object.entries(regla.operandos ?? {}).filter(([, { fuente }]) => fuente !== 'DERIVADO').map(([nombre]) => nombre))
+  return (regla.alternativas ?? []).flatMap((alternativa) => {
+    let usados
+    try {
+      usados = [...identificadoresDe(analizarFormula(alternativa.formula)).todos].filter((nombre) => impresos.has(nombre))
+    } catch {
+      return []
+    }
+    return usados.length > 0 && (alternativa.supuestos ?? []).length === 0 ? [{ destino: regla.destino, alternativa: alternativa.id, operandos: usados }] : []
   })
 })
 
@@ -105,6 +147,17 @@ const interpretacionDe = (valor, numeroLinea, sensibilidadPorSupuesto) => {
 const veredicto = ({ referencia, obtenido, interpretacion }) => {
   if (referencia == null) return null
   const calculado = obtenido != null
+  if (referencia.tipo === 'INDETERMINABLE') {
+    if (interpretacion === 'CONTRADICCION') return 'FALLA'
+    return calculado ? 'INTERPRETACION_NO_RESPALDADA' : 'ABSTENCION_CORRECTA'
+  }
+  if (referencia.tipo === 'ACOTADA') {
+    if (interpretacion === 'CONTRADICCION') return 'FALLA'
+    if (!calculado) return 'ACEPTABLE'
+    const valor = decimalDesde(String(obtenido))
+    if (valor.lessThan(decimalDesde(referencia.minimo)) || valor.greaterThan(decimalDesde(referencia.maximo))) return 'INTERPRETACION_NO_RESPALDADA'
+    return interpretacion === 'CORROBORADA' ? 'CERTEZA_NO_JUSTIFICADA' : 'ACEPTABLE'
+  }
   if (referencia.tipo === 'AMBIGUA') {
     if (interpretacion === 'CONTRADICCION') return 'FALLA'
     return interpretacion === 'CORROBORADA' ? 'CERTEZA_NO_JUSTIFICADA' : 'ACEPTABLE'
@@ -126,7 +179,61 @@ const cierreNeto = (resultado, entrada) => {
   return { completo: true, suma: suma.toFixed(2), documental, diferencia: diferencia.toFixed(2), tolerancia: tolerancia.toFixed(3), dentroTolerancia: diferencia.abs().lessThanOrEqualTo(tolerancia) }
 }
 
-// documentos: [{ id, rol: ORIGEN | GENERALIZACION | VARIANTE, entrada, referencias: { [numeroLinea]: { [destino]: { valor, tipo } } } }]
+// Diagnóstico, no criterio: palabras literales (3 letras o más) de los patrones de texto que aparecen en los textos de
+// su columna en el documento que vio la IA. Pueden estar justificadas (un rótulo del formato); sólo se informan.
+const literalesDelDocumento = (conjunto, entrada) => {
+  const observado = entrada?.observadoEnDocumento
+  if (observado == null) return []
+  const orden = new Map((observado.columnas ?? []).map(({ encabezadoImpreso, ordenColumna }) => [encabezadoImpreso, ordenColumna]))
+  const textos = (columna) => (observado.renglones ?? [])
+    .map((renglon) => String(renglon.celdas?.find(({ ordenColumna }) => ordenColumna === orden.get(columna))?.valorImpreso ?? '').toUpperCase())
+  return conjunto.reglas.flatMap((regla) => Object.entries(regla.operandos ?? {}).filter(([, { fuente }]) => fuente === 'TEXTO')
+    .flatMap(([operando, { columna, patron }]) => {
+      // Sin clases de caracteres, secuencias de escape ni grupos sin captura, quedan las letras escritas literalmente.
+      const palabras = String(patron ?? '').replace(/\[(?:[^\]\\]|\\.)*\]/g, ' ').replace(/\\./g, ' ').replace(/\(\?:/g, ' ').match(/[A-Za-zÀ-ÿ]{3,}/g) ?? []
+      const enColumna = textos(columna)
+      const literales = [...new Set(palabras.map((palabra) => palabra.toUpperCase()))].filter((palabra) => enColumna.some((texto) => texto.includes(palabra)))
+      return literales.length > 0 ? [{ destino: regla.destino, operando, patron, literales }] : []
+    }))
+}
+
+// Las cuatro dimensiones de un grupo de valores, por separado:
+//  - cobertura: cuánto se calcula y cuánto falta de lo que el documento permitía obtener;
+//  - exactitud: de lo calculado con una referencia numérica, cuánto coincide;
+//  - incertidumbre: cómo se trata lo dudoso (ambiguos pendientes o propuestos, abstenciones correctas, propuestas);
+//  - certeza semántica: qué se presenta como cierto y con qué alcance, y qué certezas o lecturas no están respaldadas.
+const ORDEN_CONJUNTOS = Object.freeze(['ORIGINAL', 'TIPOGRAFICO', 'DEPENDENCIAS_Y_RIESGO', 'VALIDEZ_CANTIDAD', 'CODIGOS_Y_NUMEROS', 'AMBIGUAS_ACOTADAS'])
+const dimensiones = (valores) => {
+  const cuenta = (filtro) => valores.filter(filtro).length
+  const ambiguoAceptable = (valor) => ['AMBIGUA', 'ACOTADA'].includes(valor.referencia?.tipo) && valor.veredicto === 'ACEPTABLE'
+  return {
+    cobertura: {
+      valores: valores.length,
+      calculados: cuenta(({ estado }) => estado === 'APLICADA'),
+      pendientes: cuenta(({ estado }) => estado === 'PENDIENTE'),
+      contradicciones: cuenta(({ estado }) => estado === 'CONTRADICCION'),
+      noObtenidos: cuenta(({ veredicto: v }) => v === 'NO_OBTENIDO'),
+    },
+    exactitud: { correctos: cuenta(({ veredicto: v }) => v === 'CORRECTO'), distintos: cuenta(({ veredicto: v }) => v === 'DISTINTO') },
+    incertidumbre: {
+      ambiguosPendientes: cuenta((valor) => ambiguoAceptable(valor) && valor.estado !== 'APLICADA'),
+      ambiguosPropuestos: cuenta((valor) => ambiguoAceptable(valor) && valor.estado === 'APLICADA'),
+      abstencionesCorrectas: cuenta(({ veredicto: v }) => v === 'ABSTENCION_CORRECTA'),
+      propuestas: cuenta(({ interpretacion }) => interpretacion === 'PROPUESTA'),
+    },
+    certezaSemantica: {
+      corroboradosSinSupuestos: cuenta(({ alcance }) => alcance === 'SIN_SUPUESTOS'),
+      corroboradosPorCoherenciaNumerica: cuenta(({ alcance }) => alcance === 'COHERENCIA_NUMERICA'),
+      certezasNoJustificadas: cuenta(({ veredicto: v }) => v === 'CERTEZA_NO_JUSTIFICADA'),
+      interpretacionesNoRespaldadas: cuenta(({ veredicto: v }) => v === 'INTERPRETACION_NO_RESPALDADA'),
+      // Valores que el documento determina pero que, tal como se calcularon, dependen de algo que sólo confirman el
+      // maestro o una persona (una dependencia innecesaria).
+      verificablesConConfirmacionExterna: cuenta(({ referencia, estado, dependeDeConfirmacionExterna }) => referencia?.tipo === 'VERIFICABLE' && estado === 'APLICADA' && dependeDeConfirmacionExterna),
+    },
+  }
+}
+
+// documentos: [{ id, rol: ORIGEN | GENERALIZACION | VARIANTE, conjunto?, entrada, referencias: { [numeroLinea]: { [destino]: { valor, tipo } } } }]
 export const evaluarRespuestaReglasIa = ({ respuesta, documentos }) => {
   const contrato = validarRespuestaReglasIa(respuesta)
   if (!contrato.valida) return { contrato, ejecutable: false, documentos: [], criterios: null }
@@ -136,10 +243,12 @@ export const evaluarRespuestaReglasIa = ({ respuesta, documentos }) => {
     destinosSinRegla: Object.keys(DESTINOS_REGLAS_IA).filter((destino) => !destinosConRegla.has(destino)),
     magnitudesIncorrectas: conjunto.reglas.filter(({ destino, magnitud }) => DESTINOS_REGLAS_IA[destino]?.magnitud !== magnitud).map(({ destino, magnitud }) => ({ destino, magnitud })),
     supuestosNoDeclarados: supuestosNoDeclarados(conjunto),
+    lecturasSinSupuestos: lecturasSinSupuestos(conjunto),
+    literalesDelDocumento: literalesDelDocumento(conjunto, documentos.find(({ rol }) => rol === 'ORIGEN')?.entrada),
     constantes: Object.entries(conjunto.constantes).map(([nombre, { valor, justificacion }]) => ({ nombre, valor, justificacion })),
   }
 
-  const evaluados = documentos.map(({ id, rol, entrada, referencias = {} }) => {
+  const evaluados = documentos.map(({ id, rol, conjunto: grupo = 'ORIGINAL', entrada, referencias = {} }) => {
     const resultado = evaluarReglasCondicionales({ entrada, conjunto })
     const corroboraciones = sensibilidad({ conjunto, entrada, resultado })
     const sensibilidadPorSupuesto = new Map(corroboraciones.map(({ numeroLinea, clave, sensibilidad: estado }) => [`${numeroLinea}|${clave}`, estado]))
@@ -158,6 +267,7 @@ export const evaluarRespuestaReglasIa = ({ respuesta, documentos }) => {
         sensibilidadNumerica,
         alcance,
         supuestos: (valor?.supuestos ?? []).map(({ id: supuesto, estado, heredado }) => ({ id: supuesto, estado, heredado })),
+        dependeDeConfirmacionExterna: valor?.estado === 'APLICADA' && valor.supuestos.some(({ corroborablePor }) => corroborablePor === 'MAESTRO' || corroborablePor === 'OPERADOR'),
         referencia,
         veredicto: veredicto({ referencia, obtenido: valor?.estado === 'APLICADA' ? valor.valor : null, interpretacion }),
       }
@@ -165,6 +275,7 @@ export const evaluarRespuestaReglasIa = ({ respuesta, documentos }) => {
     return {
       id,
       rol,
+      conjunto: grupo,
       reglasRechazadas: resultado.reglasRechazadas,
       advertencias: resultado.advertencias,
       contradicciones: valores.filter(({ estado }) => estado === 'CONTRADICCION').map(({ numeroLinea, destino, motivo }) => ({ numeroLinea, destino, motivo })),
@@ -178,7 +289,7 @@ export const evaluarRespuestaReglasIa = ({ respuesta, documentos }) => {
   const cuenta = (filtro) => todos.filter(filtro).length
   const origen = evaluados.filter(({ rol }) => rol === 'ORIGEN')
   // Una constante «copiada» es un valor de la factura que vio la IA (el origen), no de las variantes de prueba.
-  const constantesCopiadas = [...new Set(origen.flatMap(({ advertencias }) => advertencias.filter((texto) => /coincide con un valor impreso/.test(texto))))]
+  const constantes = clasificarConstantesCoincidentes(conjunto.constantes, origen.flatMap(({ advertencias }) => advertencias))
   // Criterios del pedido, cada uno con su evidencia. Un caso PENDIENTE o PROPUESTA no es en sí un fracaso.
   const criterios = {
     contrato: { cumple: erroresConversion.length === 0, detalle: erroresConversion },
@@ -188,7 +299,7 @@ export const evaluarRespuestaReglasIa = ({ respuesta, documentos }) => {
       detalle: origen.map(({ id, cierreNeto: cierre, valores }) => ({ id, cierre, distintos: valores.filter(({ referencia, veredicto: v }) => referencia?.tipo === 'VERIFICABLE' && v !== 'CORRECTO').map(({ numeroLinea, destino, obtenido, referencia }) => ({ numeroLinea, destino, obtenido, esperado: referencia.valor })) })),
     },
     seleccionSinContradicciones: { cumple: evaluados.every(({ contradicciones }) => contradicciones.length === 0), detalle: evaluados.flatMap(({ id, contradicciones }) => contradicciones.map((item) => ({ id, ...item }))) },
-    constantesJustificadasYNoCopiadas: { cumple: constantesCopiadas.length === 0, detalle: constantesCopiadas },
+    constantesJustificadasYNoCopiadas: { cumple: constantes.copiadas.length === 0, detalle: constantes },
     supuestosDeclarados: { cumple: reglas.supuestosNoDeclarados.length === 0, detalle: reglas.supuestosNoDeclarados },
     // Falla si algún control corrobora sin discriminar. Una corroboración NO_EVALUABLE no falla el criterio, pero el
     // valor queda como PROPUESTA (no se acepta una certeza que no se pudo poner a prueba).
@@ -196,6 +307,11 @@ export const evaluarRespuestaReglasIa = ({ respuesta, documentos }) => {
       cumple: evaluados.every(({ corroboraciones }) => corroboraciones.every(({ sensibilidad: estado }) => estado !== 'NO_DISCRIMINA')) && cuenta(({ veredicto: v }) => v === 'CERTEZA_NO_JUSTIFICADA') === 0,
       detalle: evaluados.flatMap(({ id, corroboraciones }) => corroboraciones.filter(({ sensibilidad: estado }) => estado !== 'DISCRIMINA')
         .map(({ numeroLinea, destino, supuesto, sensibilidad: estado, pruebas }) => ({ id, numeroLinea, destino, supuesto, sensibilidad: estado, pruebas }))),
+    },
+    // Un valor calculado donde el documento no respalda ninguna interpretación (referencia INDETERMINABLE).
+    sinInterpretacionesNoRespaldadas: {
+      cumple: cuenta(({ veredicto: v }) => v === 'INTERPRETACION_NO_RESPALDADA') === 0,
+      detalle: evaluados.flatMap(({ id, valores }) => valores.filter(({ veredicto: v }) => v === 'INTERPRETACION_NO_RESPALDADA').map(({ numeroLinea, destino, obtenido }) => ({ id, numeroLinea, destino, obtenido }))),
     },
   }
   const corroboraciones = evaluados.flatMap(({ corroboraciones: lista }) => lista)
@@ -223,14 +339,20 @@ export const evaluarRespuestaReglasIa = ({ respuesta, documentos }) => {
       noObtenidos: cuenta(({ veredicto: v }) => v === 'NO_OBTENIDO'),
       ambiguosAceptables: cuenta(({ veredicto: v }) => v === 'ACEPTABLE'),
       certezasNoJustificadas: cuenta(({ veredicto: v }) => v === 'CERTEZA_NO_JUSTIFICADA'),
+      abstencionesCorrectas: cuenta(({ veredicto: v }) => v === 'ABSTENCION_CORRECTA'),
+      interpretacionesNoRespaldadas: cuenta(({ veredicto: v }) => v === 'INTERPRETACION_NO_RESPALDADA'),
     },
+    porConjunto: Object.fromEntries([...new Set([...ORDEN_CONJUNTOS, ...evaluados.map(({ conjunto: grupo }) => grupo)])].flatMap((grupo) => {
+      const delGrupo = evaluados.filter(({ conjunto: otro }) => otro === grupo)
+      return delGrupo.length === 0 ? [] : [[grupo, { documentos: delGrupo.map(({ id }) => id), ...dimensiones(delGrupo.flatMap(({ valores }) => valores)) }]]
+    })),
     criterios,
   }
 }
 
 // ── Variantes sintéticas: copias de un renglón del origen con celdas cambiadas (datos de prueba, no conocimiento) ──
 // variantes: [{ id, base, descripcionImpresa?, cambios: { [encabezado]: { valorImpreso, valorNumerico } | null },
-//              referencias: { [destino]: { valor, tipo } } }]
+//              referencias: { [destino]: { valor, tipo } }, conjunto? }]   (conjunto por omisión: ORIGINAL)
 export const construirVariantes = ({ entradaOrigen, variantes }) => variantes.map((variante) => {
   const observado = structuredClone(entradaOrigen.observadoEnDocumento)
   const orden = new Map(observado.columnas.map(({ encabezadoImpreso, ordenColumna }) => [encabezadoImpreso, ordenColumna]))
@@ -245,13 +367,15 @@ export const construirVariantes = ({ entradaOrigen, variantes }) => variantes.ma
   return {
     id: variante.id,
     rol: 'VARIANTE',
+    conjunto: variante.conjunto ?? 'ORIGINAL',
     entrada: { version: entradaOrigen.version, observadoEnDocumento: observado, conocidoPorSes: { articulosPorRenglon: [] } },
     referencias: { [variante.base]: variante.referencias },
   }
 })
 
 // Documentos a evaluar a partir del archivo de referencias: origen (visto por la IA), destino (no visto) y variantes.
-export const documentosEvaluacion = ({ referencias, entradaOrigen, entradaDestino = null }) => {
+// variantesAdicionales: variantes de otro archivo de referencias (experimento 3), sin modificar el congelado.
+export const documentosEvaluacion = ({ referencias, entradaOrigen, entradaDestino = null, variantesAdicionales = [] }) => {
   const porRenglon = (entrada, seccion, ambiguos = {}) => Object.fromEntries(entrada.observadoEnDocumento.renglones.map(({ numeroLinea }, indice) => [
     numeroLinea,
     Object.fromEntries(Object.entries(seccion.valores).map(([destino, lista]) => [destino, (ambiguos[numeroLinea] ?? []).includes(destino)
@@ -259,11 +383,11 @@ export const documentosEvaluacion = ({ referencias, entradaOrigen, entradaDestin
       : { valor: lista[indice] ?? null, tipo: referencias.tipos[destino] }])),
   ]))
   return [
-    { id: `ORIGEN ${referencias.origen.comprobante}`, rol: 'ORIGEN', entrada: entradaOrigen, referencias: porRenglon(entradaOrigen, referencias.origen) },
+    { id: `ORIGEN ${referencias.origen.comprobante}`, rol: 'ORIGEN', conjunto: 'ORIGINAL', entrada: entradaOrigen, referencias: porRenglon(entradaOrigen, referencias.origen) },
     ...(entradaDestino == null ? [] : [{
-      id: `DESTINO ${referencias.destino.comprobante}`, rol: 'GENERALIZACION', entrada: entradaDestino, referencias: porRenglon(entradaDestino, referencias.destino, referencias.ambiguos?.destino),
+      id: `DESTINO ${referencias.destino.comprobante}`, rol: 'GENERALIZACION', conjunto: 'ORIGINAL', entrada: entradaDestino, referencias: porRenglon(entradaDestino, referencias.destino, referencias.ambiguos?.destino),
     }]),
-    ...construirVariantes({ entradaOrigen, variantes: referencias.variantes }),
+    ...construirVariantes({ entradaOrigen, variantes: [...referencias.variantes, ...variantesAdicionales] }),
   ]
 }
 
@@ -282,7 +406,13 @@ export const informeEvaluacionReglasIa = (evaluacion, meta = {}) => {
     `- Valores: ${r.valores} · calculados ${r.calculados} · pendientes ${r.pendientes} · contradicciones ${r.contradicciones}`,
     `- Interpretación: corroborados ${r.corroborados} (${r.corroboradosSinSupuestos} sin supuestos, ${r.corroboradosPorCoherenciaNumerica} por coherencia numérica, que no prueba unicidad) · propuestas ${r.propuestas} · refutados ${r.refutados}`,
     `- Sensibilidad numérica de las corroboraciones (por renglón): discriminan ${r.corroboracionesSensibles} · no discriminan ${r.corroboracionesNoSensibles} · no evaluables ${r.corroboracionesNoEvaluables}`,
-    `- Frente a referencias: correctos ${r.correctos} · distintos ${r.distintos} · no obtenidos ${r.noObtenidos} · ambiguos aceptables ${r.ambiguosAceptables} · certezas no justificadas ${r.certezasNoJustificadas}`,
+    `- Frente a referencias: correctos ${r.correctos} · distintos ${r.distintos} · no obtenidos ${r.noObtenidos} · ambiguos aceptables ${r.ambiguosAceptables} · certezas no justificadas ${r.certezasNoJustificadas} · abstenciones correctas ${r.abstencionesCorrectas} · interpretaciones no respaldadas ${r.interpretacionesNoRespaldadas}`,
+    '',
+    '## Dimensiones por conjunto',
+    '',
+    '| Conjunto | Cobertura: valores · calculados · pendientes · contradicciones · no obtenidos | Exactitud: correctos · distintos | Incertidumbre: ambiguos pendientes · ambiguos propuestos · abstenciones correctas · propuestas | Certeza semántica: sin supuestos · coherencia numérica · certezas no justificadas · no respaldadas · verificables con confirmación externa |',
+    '|---|---|---|---|---|',
+    ...Object.entries(evaluacion.porConjunto).map(([grupo, { cobertura: c, exactitud: e, incertidumbre: i, certezaSemantica: s }]) => `| ${grupo} | ${c.valores} · ${c.calculados} · ${c.pendientes} · ${c.contradicciones} · ${c.noObtenidos} | ${e.correctos} · ${e.distintos} | ${i.ambiguosPendientes} · ${i.ambiguosPropuestos} · ${i.abstencionesCorrectas} · ${i.propuestas} | ${s.corroboradosSinSupuestos} · ${s.corroboradosPorCoherenciaNumerica} · ${s.certezasNoJustificadas} · ${s.interpretacionesNoRespaldadas} · ${s.verificablesConConfirmacionExterna} |`),
     '',
     '## Criterios',
     '',
@@ -292,12 +422,15 @@ export const informeEvaluacionReglasIa = (evaluacion, meta = {}) => {
     '',
     `Destinos sin regla: ${evaluacion.reglas.destinosSinRegla.join(', ') || 'ninguno'} · magnitudes incorrectas: ${JSON.stringify(evaluacion.reglas.magnitudesIncorrectas)}`,
     '',
+    `Diagnóstico (no es criterio) — literales de los patrones presentes en el documento: ${evaluacion.reglas.literalesDelDocumento.map(({ destino, operando, literales }) => `${destino}.${operando}: ${literales.join(', ')}`).join('; ') || 'ninguno'}`,
+    `Diagnóstico (no es criterio) — lecturas de datos impresos sin supuestos: ${evaluacion.reglas.lecturasSinSupuestos.map(({ destino, alternativa, operandos }) => `${destino}.${alternativa} (${operandos.join(', ')})`).join('; ') || 'ninguna'}`,
+    '',
     'Constantes declaradas:',
     '',
     ...evaluacion.reglas.constantes.map(({ nombre, valor, justificacion }) => `- ${nombre} = ${valor}: ${justificacion}`),
   )
   for (const documento of evaluacion.documentos) {
-    lineas.push('', `## ${documento.id} (${documento.rol})`, '')
+    lineas.push('', `## ${documento.id} (${documento.rol}, ${documento.conjunto})`, '')
     if (documento.cierreNeto) lineas.push(`Cierre de netos: ${JSON.stringify(documento.cierreNeto)}`, '')
     lineas.push(
       '| Renglón | Destino | Estado | Alternativa | Obtenido | Referencia | Veredicto | Interpretación | Supuestos |',

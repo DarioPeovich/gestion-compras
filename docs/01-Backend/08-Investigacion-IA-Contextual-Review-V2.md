@@ -1467,3 +1467,85 @@ Las instrucciones deberían pedir a la IA, sin reglas ni ejemplos de un proveedo
 - **Orden de redondeo explícito** en la definición de los destinos derivados.
 
 El evaluador podría generar por su cuenta variantes tipográficas de los textos reconocidos para medir esa tolerancia. Nada de esto se implementó: la próxima consulta requiere nueva autorización.
+
+## 26. Laboratorio IA — reglas IA: consultas 2 y 3 y evaluador ampliado (26–27/10/2026)
+
+Continúa la sección 25 (primera consulta, prompt `_2`). Hubo dos consultas más, cada una única y autorizada, que dentro del laboratorio se llamaron experimentos 2 y 3.
+
+Las respuestas quedan congeladas y no se corrigió ninguna regla. No se modificó producción, Review, Wizard V2, NuevoComprobante, la gramática, el ejecutor ni la base de datos.
+
+### 26.1 Consulta 2 (prompt `_3`)
+
+**Cambios del `_3` respecto del `_2`:** el `_3` es el `_2` más cinco agregados:
+- cómo se heredan los supuestos de los derivados;
+- dependencias mínimas;
+- que un valor sólo quede pendiente por un dato que necesita;
+- cómo aplica SES los patrones (sin banderas, primera coincidencia);
+- patrones tolerantes pero respaldados por el documento.
+
+El ejemplo de sintaxis no cambió.
+
+**Conjuntos de evaluación nuevos**, congelados antes de consultar, que se suman al ORIGINAL de la sección 25:
+- **TIPOGRAFICO:** guion, espacio interno, paréntesis, minúsculas y presentación compuesta pegada.
+- **DEPENDENCIAS_Y_RIESGO:** sin marca con cantidad entera, sin marca con unidades sueltas, y dos marcas en el mismo texto.
+
+**Datos de la consulta:** respuesta `01edbf08…751f`; 647 s; 11 047 tokens de entrada y 27 077 de salida. Un primer intento fue rechazado por falta de crédito (HTTP 429) y no produjo respuesta.
+
+**Resultado frente a la consulta 1:**
+- ORIGINAL: 121 correctos (antes 103), 1 distinto (por redondeo) y 0 no obtenidos (antes 18).
+- TIPOGRAFICO: 20 de 20 correctos (antes 8).
+- El neto ya no depende de la presentación, y la IA se abstiene cuando hay dos marcas.
+
+**Veredicto de los criterios congelados: FRACASO.** Dos interpretaciones no respaldadas (18 unidades sueltas sin presentación) y una constante `uno = 1` que coincidía con una cantidad impresa.
+
+**Defectos que esos criterios no detectaban:**
+- `1.5` se leyó como 506 unidades, porque la condición perdió la cota «unidades sueltas < presentación».
+- El patrón de presentación no tenía límite izquierdo y leía códigos (`MAX500` → 500).
+
+### 26.2 Consulta 3 (prompt `_4`)
+
+**Cambios del `_4` respecto del `_3`:** tres ediciones:
+- la herencia de DERIVADO, descrita como la ejecuta SES;
+- los operandos necesarios «para el resultado y su validez»;
+- condiciones de validez y supuestos semánticos explícitos: un control no reemplaza una condición, y usar menos operandos no permite omitir supuestos.
+
+**Conjuntos nuevos**, en un fixture propio:
+- **VALIDEZ_CANTIDAD:** `0.030` con presentación de 24, `1.007` con presentación de 6 y el control positivo `2.003`.
+- **CODIGOS_Y_NUMEROS:** `MAX500`, `LOTE X2026`, `SKU-X100`, y una marca más un código en el mismo texto.
+- **AMBIGUAS_ACOTADAS:** `1.5` con presentaciones de 6 y de 24.
+
+**Datos de la consulta:** respuesta `b6278089…1949`; 605 s; 11 231 tokens de entrada y 25 133 de salida.
+
+**Resultado:**
+- **Validez:** las lecturas inválidas desaparecieron. `1.5`, `0.030`, `1.007` y las sueltas sin marca quedan pendientes, y `2.003` da 15. La IA leyó la forma impresa de la cantidad (tres decimales) y acotó las sueltas contra la presentación.
+- **Supuestos:** volvieron a declararse (14 en total).
+- **Códigos:** se siguieron leyendo como presentación (9 interpretaciones no respaldadas).
+- **Neto:** la IA eligió extraerlo invirtiendo PRECIO con el factor fiscal del pie. Eso da diferencias de un centavo en 6 netos, que su control con tolerancia 0.01 acepta como corroborados.
+
+**Veredicto de los criterios congelados: FRACASO.**
+
+### 26.3 Evaluador experimental
+
+`evaluacionReglasIaLaboratorioIa.js` sigue ejecutando la respuesta sin corregirla. Se amplió así:
+
+- **Conjuntos y dimensiones:** cada conjunto se resume por separado en cobertura, exactitud, incertidumbre y certeza semántica.
+- **Referencias `INDETERMINABLE`:** el documento no respalda ninguna lectura, así que sólo abstenerse es correcto.
+- **Referencias `ACOTADA`:** toda lectura válida queda entre un mínimo y un máximo. Es una **referencia experimental para evaluar propuestas, no una regla de negocio de SES**.
+- **Criterio nuevo:** `sinInterpretacionesNoRespaldadas`.
+- **Constantes coincidentes con un número impreso:** se juzgan por su función. Un elemento neutro (0, 1) o una potencia de diez, con justificación, se acepta. Cualquier otro valor documental se rechaza.
+- **Diagnósticos, que no son criterios:**
+  - literales del documento en los patrones;
+  - alternativas que leen datos impresos sin supuestos;
+  - netos verificables que dependen de lo que sólo confirman el maestro o el operador.
+- `evaluarReglasIaLaboratorioIa.mjs` admite `--referencias-adicionales`.
+
+Las evaluaciones congeladas de las tres respuestas se reproducen idénticas.
+
+### 26.4 Pruebas y evidencia
+
+`laboratorioIaReglasIa.test.mjs` congela:
+- los prompts `_2` a `_4`;
+- los conjuntos de evaluación;
+- las líneas de base de las consultas anteriores.
+
+**Evidencia (fuera del repositorio):** `~/.ses-compras/experimentos/reglas-ia-2/` y `reglas-ia-3/`, con `SHA256SUMS`: solicitudes, respuestas, preparación congelada, líneas de base, criterios y comparaciones.

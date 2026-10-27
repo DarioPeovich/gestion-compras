@@ -2,6 +2,19 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Laboratorio IA — reglas IA: consultas 2 y 3 y evaluador ampliado — 27/10/2026
+
+- **Consultas 2 y 3 (prompts `_3` y `_4`):** cada una con una única llamada autorizada; las respuestas quedan congeladas sin corregir.
+  - **Consulta 2:** el neto deja de depender de la presentación y la robustez tipográfica llega a 20/20. Pero se pierden condiciones de validez: `1.5` se lee como 506 unidades y algunos códigos como presentación.
+  - **Consulta 3:** las cantidades inválidas quedan pendientes y los supuestos vuelven a declararse. Siguen los códigos leídos como presentación, y aparece un neto extraído de PRECIO con un centavo de diferencia.
+  - Ambas dan FRACASO según los criterios congelados de cada una.
+- **Evaluador experimental:**
+  - conjuntos nuevos (tipográfico, dependencias y riesgo, validez de cantidad, códigos y números, ambiguas acotadas) con dimensiones de cobertura, exactitud, incertidumbre y certeza semántica;
+  - referencias `INDETERMINABLE` y `ACOTADA` (referencia experimental, no regla de negocio de SES);
+  - constantes juzgadas por su función;
+  - diagnósticos que no cuentan como criterios.
+- Sin cambios en producción, Review, NuevoComprobante ni la base de datos. Pruebas: `backend/tests/laboratorioIaReglasIa.test.mjs`. Detalle: [Laboratorio IA — consultas 2 y 3](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md#26-laboratorio-ia--reglas-ia-consultas-2-y-3-y-evaluador-ampliado-2627102026).
+
 ## Laboratorio IA — reglas condicionales generadas por IA (experimento 4) — 26/10/2026
 
 - **Componentes nuevos (experimentales, ningún servicio los usa):**

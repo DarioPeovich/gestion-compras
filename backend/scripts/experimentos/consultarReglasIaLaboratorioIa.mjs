@@ -4,9 +4,10 @@
 // reintentos y con store: false, y guarda la respuesta. Lee la ejecución del laboratorio (OCR que se envía) y, salvo
 // --sin-pdf, el PDF original del documento desde el almacenamiento (findUnique, sin escribir).
 //
-//   node consultarReglasIaLaboratorioIa.mjs --origen-ejecucion <ejecucion.json> --salida-solicitud <solicitud.json> [--sin-pdf]
+//   node consultarReglasIaLaboratorioIa.mjs --origen-ejecucion <ejecucion.json> --salida-solicitud <solicitud.json> [--sin-pdf] [--instrucciones <versión>]
 //   node consultarReglasIaLaboratorioIa.mjs --origen-ejecucion <ejecucion.json> --salida-solicitud <solicitud.json> --ejecutar --salida-respuesta <respuesta.json>
 //
+// --instrucciones elige la versión del prompt (por omisión, VERSION_INSTRUCCIONES_REGLAS_IA).
 // Los archivos de salida contienen datos de una factura real: no se versionan.
 import { createHash } from 'node:crypto'
 import { access, readFile, writeFile } from 'node:fs/promises'
@@ -14,7 +15,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { obtenerOpenAIIntegralConfig } from '../../src/config/openaiIntegralConfig.js'
-import { construirSolicitudReglasIa, huellasSolicitudReglasIa } from './contratoReglasIaLaboratorioIa.js'
+import { construirSolicitudReglasIa, huellasSolicitudReglasIa, VERSION_INSTRUCCIONES_REGLAS_IA } from './contratoReglasIaLaboratorioIa.js'
 
 const argumentos = process.argv.slice(2)
 const opcion = (nombre) => {
@@ -26,8 +27,9 @@ const salidaSolicitud = opcion('--salida-solicitud')
 const salidaRespuesta = opcion('--salida-respuesta')
 const ejecutar = argumentos.includes('--ejecutar')
 const sinPdf = argumentos.includes('--sin-pdf')
+const versionInstrucciones = opcion('--instrucciones') ?? VERSION_INSTRUCCIONES_REGLAS_IA
 if (rutaEjecucion == null || salidaSolicitud == null || (ejecutar && salidaRespuesta == null)) {
-  console.error('Uso: node consultarReglasIaLaboratorioIa.mjs --origen-ejecucion <ejecucion.json> --salida-solicitud <solicitud.json> [--sin-pdf] [--ejecutar --salida-respuesta <respuesta.json>]')
+  console.error('Uso: node consultarReglasIaLaboratorioIa.mjs --origen-ejecucion <ejecucion.json> --salida-solicitud <solicitud.json> [--sin-pdf] [--instrucciones <versión>] [--ejecutar --salida-respuesta <respuesta.json>]')
   process.exit(2)
 }
 const existe = async (ruta) => access(ruta).then(() => true, () => false)
@@ -64,7 +66,7 @@ const leerPdf = async () => {
 }
 const pdf = sinPdf ? null : await leerPdf()
 const config = obtenerOpenAIIntegralConfig()
-const solicitud = construirSolicitudReglasIa({ observado, pdf, config })
+const solicitud = construirSolicitudReglasIa({ observado, pdf, config, versionInstrucciones })
 const huellas = huellasSolicitudReglasIa(solicitud)
 
 // Solicitud revisable: idéntica a la que se enviaría, con el PDF reemplazado por su huella.
@@ -79,7 +81,7 @@ await writeFile(salidaSolicitud, JSON.stringify({
   huellas,
   solicitud: revisable,
 }, null, 2))
-console.log(`Solicitud escrita en ${salidaSolicitud} (modelo ${config.model}, razonamiento ${config.reasoningEffort}, PDF ${pdf == null ? 'no' : 'sí'}).`)
+console.log(`Solicitud escrita en ${salidaSolicitud} (instrucciones ${huellas.instrucciones}, modelo ${config.model}, razonamiento ${config.reasoningEffort}, PDF ${pdf == null ? 'no' : 'sí'}).`)
 
 if (ejecutar) {
   if (sinPdf) cargarEntorno()

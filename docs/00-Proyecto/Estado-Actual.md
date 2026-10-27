@@ -524,6 +524,12 @@ Límites comprobados: el perfil se aplica sólo cuando la estructura es compatib
 
 **Laboratorio IA — Etapa 1 (24/10/2026):** pantalla experimental y de solo lectura, accesible desde Documentos de Compras solo en DEV o con su bandera (`SES_LABORATORIO_IA_HABILITADO`, apagada por omisión). Permite elegir una factura pendiente o procesada y revisar el PDF, la evidencia OCR y el matching de artículos SES con sus datos maestros, y corregir el matching solo en la pantalla. No llama a la IA, no persiste nada y no usa `GET /revision`. Validada funcionalmente con WINEROD (pendiente) y BAI-EXPORT (procesada). Alcance, arquitectura y límites: [Laboratorio IA](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md#18-laboratorio-ia--etapa-1-contexto-documental-y-matching-24102026).
 
+**Laboratorio IA — reglas IA: consultas 2 y 3 (27/10/2026):** dos consultas más, con los prompts `_3` y `_4`, mejoraron la cobertura y la validez de las reglas, pero las dos dan FRACASO según sus criterios congelados.
+- Los códigos se siguen leyendo como presentación.
+- En la consulta 3, el neto se extrae de un total redondeado y tiene un centavo de diferencia.
+
+El evaluador experimental se amplió con conjuntos de riesgo y dimensiones separadas de cobertura, exactitud, incertidumbre y certeza semántica. Detalle: [Laboratorio IA — consultas 2 y 3](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md#26-laboratorio-ia--reglas-ia-consultas-2-y-3-y-evaluador-ampliado-2627102026).
+
 **Laboratorio IA — reglas condicionales generadas por IA (experimento 4, 26/10/2026):** primera prueba cerrada de reglas escritas por la IA y ejecutadas por SES sin corregirlas. Con una única consulta autorizada sobre Lincoln A 0004-00254179, la IA produjo reglas con condiciones, supuestos y controles, y descubrió sola la notación presentaciones.unidades sueltas. Evaluadas sobre el origen, la factura no vista A 0004-00257592 y ocho variantes:
 - 103 valores correctos, 1 distinto por orden de redondeo y 18 no obtenidos;
 - 104 corroboraciones de control sensibles, que prueban coherencia numérica, no unicidad semántica;

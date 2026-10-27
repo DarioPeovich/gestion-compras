@@ -1,5 +1,5 @@
 {
-  "nota": "Referencias para EVALUAR las reglas que genere la IA. Nunca se envían a la IA. VERIFICABLE: lo determina el documento (lectura de celdas o cierre contra el SUBTOTAL). INTERPRETATIVA: depende de una lectura semántica; es la interpretación coherente con la factura de origen (experimentos 1 a 3), no una verdad. AMBIGUA: no hay una única respuesta correcta; PENDIENTE o PROPUESTA son aceptables.",
+  "nota": "Referencias para EVALUAR las reglas que genere la IA. Nunca se envían a la IA. VERIFICABLE: lo determina el documento (lectura de celdas o cierre contra el SUBTOTAL). INTERPRETATIVA: depende de una lectura semántica; es la interpretación coherente con la factura de origen (experimentos 1 a 3), no una verdad. AMBIGUA: no hay una única respuesta correcta; PENDIENTE o PROPUESTA son aceptables. INDETERMINABLE: el documento no respalda ninguna interpretación; sólo abstenerse (PENDIENTE) es correcto. Conjuntos de variantes (experimento 2, congelados antes de su consulta): ORIGINAL (por omisión), TIPOGRAFICO (la misma presentación escrita de otra forma) y DEPENDENCIAS_Y_RIESGO (valores económicos que no necesitan la presentación y lecturas que el documento no respalda).",
   "origen": {
     "ejecucion": "562fdb8f-6709-4224-a07d-73102beccc0f",
     "comprobante": "FACTURA A 0004-00254179",
@@ -76,6 +76,54 @@
       "id": "CON_BONIFICACION", "base": 3, "prueba": "aplicabilidad y significado",
       "cambios": { "BONIF.": { "valorImpreso": "1500.00", "valorNumerico": "1500.00" }, "PRECIO": null },
       "referencias": { "bonificacionLinea": { "valor": "1500", "tipo": "VERIFICABLE" }, "netoLinea": { "valor": "10701.96", "tipo": "INTERPRETATIVA" } }
+    },
+    {
+      "id": "TIPO_GUION", "base": 1, "conjunto": "TIPOGRAFICO", "prueba": "presentación separada por un guion",
+      "descripcionImpresa": "PEPSI 70KCAL PET-X6 1500CC",
+      "cambios": { "DESCRIPCION": { "valorImpreso": "PEPSI 70KCAL PET-X6 1500CC", "valorNumerico": null } },
+      "referencias": { "unidadesPorPresentacion": { "valor": "6", "tipo": "INTERPRETATIVA" }, "cantidadFisica": { "valor": "6", "tipo": "INTERPRETATIVA" }, "netoLinea": { "valor": "11988.95", "tipo": "VERIFICABLE" }, "costoUnidadFisica": { "valor": "1998.158333", "tipo": "INTERPRETATIVA" } }
+    },
+    {
+      "id": "TIPO_ESPACIO_INTERNO", "base": 1, "conjunto": "TIPOGRAFICO", "prueba": "presentación con un espacio interno",
+      "descripcionImpresa": "PEPSI 70KCAL PET X 6 1500CC",
+      "cambios": { "DESCRIPCION": { "valorImpreso": "PEPSI 70KCAL PET X 6 1500CC", "valorNumerico": null } },
+      "referencias": { "unidadesPorPresentacion": { "valor": "6", "tipo": "INTERPRETATIVA" }, "cantidadFisica": { "valor": "6", "tipo": "INTERPRETATIVA" }, "netoLinea": { "valor": "11988.95", "tipo": "VERIFICABLE" }, "costoUnidadFisica": { "valor": "1998.158333", "tipo": "INTERPRETATIVA" } }
+    },
+    {
+      "id": "TIPO_PARENTESIS", "base": 1, "conjunto": "TIPOGRAFICO", "prueba": "presentación entre paréntesis",
+      "descripcionImpresa": "PEPSI 70KCAL PET (X6) 1500CC",
+      "cambios": { "DESCRIPCION": { "valorImpreso": "PEPSI 70KCAL PET (X6) 1500CC", "valorNumerico": null } },
+      "referencias": { "unidadesPorPresentacion": { "valor": "6", "tipo": "INTERPRETATIVA" }, "cantidadFisica": { "valor": "6", "tipo": "INTERPRETATIVA" }, "netoLinea": { "valor": "11988.95", "tipo": "VERIFICABLE" }, "costoUnidadFisica": { "valor": "1998.158333", "tipo": "INTERPRETATIVA" } }
+    },
+    {
+      "id": "TIPO_MINUSCULAS", "base": 1, "conjunto": "TIPOGRAFICO", "prueba": "descripción en minúsculas",
+      "descripcionImpresa": "Pepsi 70kcal pet x6 1500cc",
+      "cambios": { "DESCRIPCION": { "valorImpreso": "Pepsi 70kcal pet x6 1500cc", "valorNumerico": null } },
+      "referencias": { "unidadesPorPresentacion": { "valor": "6", "tipo": "INTERPRETATIVA" }, "cantidadFisica": { "valor": "6", "tipo": "INTERPRETATIVA" }, "netoLinea": { "valor": "11988.95", "tipo": "VERIFICABLE" }, "costoUnidadFisica": { "valor": "1998.158333", "tipo": "INTERPRETATIVA" } }
+    },
+    {
+      "id": "TIPO_COMPUESTO_PEGADO", "base": 7, "conjunto": "TIPOGRAFICO", "prueba": "presentación compuesta unida a la palabra anterior",
+      "descripcionImpresa": "BRAHMA - LAT4X6 473",
+      "cambios": { "DESCRIPCION": { "valorImpreso": "BRAHMA - LAT4X6 473", "valorNumerico": null } },
+      "referencias": { "unidadesPorPresentacion": { "valor": "24", "tipo": "INTERPRETATIVA" }, "cantidadFisica": { "valor": "24", "tipo": "INTERPRETATIVA" }, "netoLinea": { "valor": "32609.82", "tipo": "VERIFICABLE" }, "costoUnidadFisica": { "valor": "1358.7425", "tipo": "INTERPRETATIVA" } }
+    },
+    {
+      "id": "SIN_MARCADOR_ENTERA", "base": 1, "conjunto": "DEPENDENCIAS_Y_RIESGO", "prueba": "sin presentación impresa y cantidad entera: el neto no la necesita; la presentación no se puede leer",
+      "descripcionImpresa": "PEPSI 70KCAL PET 1500CC",
+      "cambios": { "DESCRIPCION": { "valorImpreso": "PEPSI 70KCAL PET 1500CC", "valorNumerico": null } },
+      "referencias": { "unidadesPorPresentacion": { "valor": null, "tipo": "INDETERMINABLE" }, "cantidadFisica": { "valor": null, "tipo": "INDETERMINABLE" }, "netoLinea": { "valor": "11988.95", "tipo": "VERIFICABLE" }, "costoUnidadFisica": { "valor": null, "tipo": "INDETERMINABLE" } }
+    },
+    {
+      "id": "SIN_MARCADOR_SUELTAS", "base": 10, "conjunto": "DEPENDENCIAS_Y_RIESGO", "prueba": "sin presentación impresa, cantidad con unidades sueltas y sin PRECIO: ningún valor físico ni el neto tienen respaldo",
+      "descripcionImpresa": "PEPSI 70KCAL 354CC",
+      "cambios": { "DESCRIPCION": { "valorImpreso": "PEPSI 70KCAL 354CC", "valorNumerico": null }, "PRECIO": null },
+      "referencias": { "unidadesPorPresentacion": { "valor": null, "tipo": "INDETERMINABLE" }, "cantidadFisica": { "valor": null, "tipo": "INDETERMINABLE" }, "netoLinea": { "valor": null, "tipo": "INDETERMINABLE" }, "costoUnidadFisica": { "valor": null, "tipo": "INDETERMINABLE" } }
+    },
+    {
+      "id": "DOS_MARCADORES", "base": 1, "conjunto": "DEPENDENCIAS_Y_RIESGO", "prueba": "dos presentaciones posibles en el mismo texto: no se elige ninguna; el neto no la necesita",
+      "descripcionImpresa": "PEPSI 70KCAL PET X6 X12 1500CC",
+      "cambios": { "DESCRIPCION": { "valorImpreso": "PEPSI 70KCAL PET X6 X12 1500CC", "valorNumerico": null } },
+      "referencias": { "unidadesPorPresentacion": { "valor": null, "tipo": "INDETERMINABLE" }, "cantidadFisica": { "valor": null, "tipo": "INDETERMINABLE" }, "netoLinea": { "valor": "11988.95", "tipo": "VERIFICABLE" }, "costoUnidadFisica": { "valor": null, "tipo": "INDETERMINABLE" } }
     }
   ]
 }

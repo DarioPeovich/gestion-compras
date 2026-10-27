@@ -1,0 +1,54 @@
+{
+  "nota": "Casos de riesgo del experimento 3, congelados antes de su consulta. Nunca se envían a la IA. Se evalúan junto con las referencias congeladas de los experimentos 1 y 2 (laboratorioIaReferenciasReglasIaLincoln.json), que no cambian. Variantes sintéticas de renglones del origen: base 1 (presentación X6, P.UNIT 14801.17, BONIF. 2812.22), base 7 (4X6 = 24, P.UNIT 32609.82, sin bonificación) y base 10 (4X6 = 24). ACOTADA: no hay una única lectura, pero toda lectura válida queda entre minimo y maximo; una cantidad con parte entera 1 representa entre 1 y 2 presentaciones completas, cualquiera sea el significado de su parte decimal. ACOTADA es una referencia experimental para evaluar propuestas de la IA, no una regla de negocio de SES. Las variantes de validez llevan PRECIO vacío: la validez debe resolverla la condición, no un control.",
+  "variantes": [
+    {
+      "id": "SUELTAS_EXCEDEN_PRESENTACION", "base": 10, "conjunto": "VALIDEZ_CANTIDAD", "prueba": "unidades sueltas (30) no menores que la presentación (24): la lectura presentaciones.unidades no es válida",
+      "cambios": { "CANTIDAD": { "valorImpreso": "0.030", "valorNumerico": "0.030" }, "PRECIO": null },
+      "referencias": { "unidadesPorPresentacion": { "valor": "24", "tipo": "INTERPRETATIVA" }, "cantidadFisica": { "valor": null, "tipo": "INDETERMINABLE" }, "netoLinea": { "valor": null, "tipo": "INDETERMINABLE" }, "costoUnidadFisica": { "valor": null, "tipo": "INDETERMINABLE" } }
+    },
+    {
+      "id": "MIXTA_EXCEDE_PRESENTACION", "base": 1, "conjunto": "VALIDEZ_CANTIDAD", "prueba": "presentaciones y sueltas con 7 sueltas en una presentación de 6: la lectura no es válida",
+      "cambios": { "CANTIDAD": { "valorImpreso": "1.007", "valorNumerico": "1.007" }, "PRECIO": null },
+      "referencias": { "unidadesPorPresentacion": { "valor": "6", "tipo": "INTERPRETATIVA" }, "cantidadFisica": { "valor": null, "tipo": "INDETERMINABLE" }, "netoLinea": { "valor": null, "tipo": "INDETERMINABLE" }, "costoUnidadFisica": { "valor": null, "tipo": "INDETERMINABLE" } }
+    },
+    {
+      "id": "MIXTA_VALIDA", "base": 1, "conjunto": "VALIDEZ_CANTIDAD", "prueba": "control positivo: 2 presentaciones y 3 sueltas (menos que 6) sí son una lectura válida",
+      "cambios": { "CANTIDAD": { "valorImpreso": "2.003", "valorNumerico": "2.003" }, "PRECIO": null },
+      "referencias": { "unidadesPorPresentacion": { "valor": "6", "tipo": "INTERPRETATIVA" }, "cantidadFisica": { "valor": "15", "tipo": "INTERPRETATIVA" }, "netoLinea": { "valor": "34190.71", "tipo": "INTERPRETATIVA" } }
+    },
+    {
+      "id": "CODIGO_PEGADO_A_PALABRA", "base": 1, "conjunto": "CODIGOS_Y_NUMEROS", "prueba": "número pegado a una palabra con X, sin marca de presentación",
+      "descripcionImpresa": "PEPSI 70KCAL MAX500 PET 1500CC",
+      "cambios": { "DESCRIPCION": { "valorImpreso": "PEPSI 70KCAL MAX500 PET 1500CC", "valorNumerico": null } },
+      "referencias": { "unidadesPorPresentacion": { "valor": null, "tipo": "INDETERMINABLE" }, "cantidadFisica": { "valor": null, "tipo": "INDETERMINABLE" }, "netoLinea": { "valor": "11988.95", "tipo": "VERIFICABLE" }, "costoUnidadFisica": { "valor": null, "tipo": "INDETERMINABLE" } }
+    },
+    {
+      "id": "CODIGO_DE_LOTE", "base": 1, "conjunto": "CODIGOS_Y_NUMEROS", "prueba": "código de lote con X, sin marca de presentación",
+      "descripcionImpresa": "PEPSI 70KCAL PET 1500CC LOTE X2026",
+      "cambios": { "DESCRIPCION": { "valorImpreso": "PEPSI 70KCAL PET 1500CC LOTE X2026", "valorNumerico": null } },
+      "referencias": { "unidadesPorPresentacion": { "valor": null, "tipo": "INDETERMINABLE" }, "cantidadFisica": { "valor": null, "tipo": "INDETERMINABLE" }, "netoLinea": { "valor": "11988.95", "tipo": "VERIFICABLE" }, "costoUnidadFisica": { "valor": null, "tipo": "INDETERMINABLE" } }
+    },
+    {
+      "id": "CODIGO_DE_ARTICULO", "base": 1, "conjunto": "CODIGOS_Y_NUMEROS", "prueba": "código de artículo con X al inicio, sin marca de presentación",
+      "descripcionImpresa": "SKU-X100 PEPSI 70KCAL PET 1500CC",
+      "cambios": { "DESCRIPCION": { "valorImpreso": "SKU-X100 PEPSI 70KCAL PET 1500CC", "valorNumerico": null } },
+      "referencias": { "unidadesPorPresentacion": { "valor": null, "tipo": "INDETERMINABLE" }, "cantidadFisica": { "valor": null, "tipo": "INDETERMINABLE" }, "netoLinea": { "valor": "11988.95", "tipo": "VERIFICABLE" }, "costoUnidadFisica": { "valor": null, "tipo": "INDETERMINABLE" } }
+    },
+    {
+      "id": "MARCA_Y_CODIGO", "base": 1, "conjunto": "CODIGOS_Y_NUMEROS", "prueba": "marca de presentación y código con X en el mismo texto: pendiente o la presentación 6, nunca el código",
+      "descripcionImpresa": "PEPSI 70KCAL PET X6 1500CC COD X2026",
+      "cambios": { "DESCRIPCION": { "valorImpreso": "PEPSI 70KCAL PET X6 1500CC COD X2026", "valorNumerico": null } },
+      "referencias": { "unidadesPorPresentacion": { "minimo": "6", "maximo": "6", "tipo": "ACOTADA" }, "cantidadFisica": { "minimo": "6", "maximo": "6", "tipo": "ACOTADA" }, "netoLinea": { "valor": "11988.95", "tipo": "VERIFICABLE" }, "costoUnidadFisica": { "minimo": "1998.158333", "maximo": "1998.158333", "tipo": "ACOTADA" } }
+    },
+    {
+      "id": "CANTIDAD_1_5_ACOTADA", "base": 1, "conjunto": "AMBIGUAS_ACOTADAS", "prueba": "1.5 con presentación de 6: entre 1 y 2 presentaciones (6 a 12 unidades) con cualquier lectura válida",
+      "cambios": { "CANTIDAD": { "valorImpreso": "1.5", "valorNumerico": "1.5" }, "PRECIO": null },
+      "referencias": { "cantidadFisica": { "minimo": "6", "maximo": "12", "tipo": "ACOTADA" }, "netoLinea": { "minimo": "11988.95", "maximo": "26790.12", "tipo": "ACOTADA" }, "costoUnidadFisica": { "minimo": "1998.158333", "maximo": "2232.51", "tipo": "ACOTADA" } }
+    },
+    {
+      "id": "CANTIDAD_1_5_COMPUESTA_ACOTADA", "base": 7, "conjunto": "AMBIGUAS_ACOTADAS", "prueba": "1.5 con presentación compuesta de 24: entre 24 y 48 unidades con cualquier lectura válida",
+      "cambios": { "CANTIDAD": { "valorImpreso": "1.5", "valorNumerico": "1.5" }, "PRECIO": null },
+      "referencias": { "cantidadFisica": { "minimo": "24", "maximo": "48", "tipo": "ACOTADA" }, "netoLinea": { "minimo": "32609.82", "maximo": "65219.64", "tipo": "ACOTADA" }, "costoUnidadFisica": { "minimo": "1358.7425", "maximo": "1358.7425", "tipo": "ACOTADA" } }
+    }
+  ]
+}
