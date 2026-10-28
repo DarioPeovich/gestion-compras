@@ -1681,3 +1681,100 @@ Es **informativa**: no modifica el resultado automático.
   - la inversión de totales, que sólo se detecta por sus efectos (F5).
 
   Todo eso queda en la revisión manual informativa.
+
+## 29. Laboratorio IA — INTEGRAL_3 preparado para condiciones ejecutables (28/10/2026)
+
+Conexión técnica mínima entre dos capacidades que existían por separado:
+
+- las **110 derivaciones** de `INTEGRAL_3` (Lincoln A 0004-00254179), cuyas fórmulas SES ejecuta correctamente pero cuyas condiciones son lenguaje natural;
+- el **intérprete de condiciones** de las reglas IA (lógica de tres valores, exactamente una condición verdadera).
+
+Es una **preparación**. No consulta a OpenAI, no genera condiciones con la IA, no usa la segunda factura y no toma ninguna decisión económica: SES sólo evalúa las condiciones que se le entregan. No modifica la gramática, el ejecutor de derivaciones, el intérprete de reglas, el flujo productivo (OCR, Review, Wizard), la base de datos ni las evaluaciones históricas.
+
+### 29.1 Componentes (`backend/scripts/experimentos`)
+
+- **`catalogoDerivacionesIntegral3.js`** (`LABORATORIO_IA_CATALOGO_DERIVACIONES_1`):
+  - extrae cada derivación con un identificador estable: `R10.netoLinea`, `R3.descuento.1`, `PIE.tributosGlobalesExtraidos:0`. Depende sólo del renglón y del componente, no del orden de la respuesta;
+  - calcula una huella SHA-256 por derivación sobre su núcleo (objetivo, tipo, fórmula y operandos completos) y una del conjunto;
+  - el catálogo queda congelado (`Object.freeze` profundo). `verificarCatalogo` detecta una fórmula, un operando, un identificador o un conjunto modificados, y `verificarCatalogoContraRespuesta` lo compara con la respuesta de origen;
+  - **vinculación obligatoria:** las condiciones sólo se aceptan sobre un catálogo vinculado a la respuesta INTEGRAL_3 histórica (`{ respuestaOriginal }`) o a una huella externa congelada (`{ huellaCongelada }`). Las huellas internas no bastan: un catálogo alterado puede recalcularlas, y la huella que trae la respuesta de condiciones tampoco, porque se calcula sobre ese mismo catálogo;
+  - las condiciones en lenguaje natural se conservan como información pero no integran la huella: son lo que una consulta posterior reemplaza.
+- **`contratoCondicionesDerivaciones.js`** (`LABORATORIO_IA_CONDICIONES_EJECUTABLES_1`):
+  - **entrada:** `construirEntradaCondiciones` entrega las derivaciones originales con sus operandos y sus condiciones en lenguaje natural;
+  - **salida:** esquema estricto que devuelve *sólo condiciones*. No tiene campo de fórmula ni de reutilización, y cada condición se asocia a una derivación por su identificador. Hash del esquema: `5de57dd0…cac7`;
+  - **qué puede nombrar una condición:** los operandos que la derivación ya declara, `operandosCondicion` (columna, aparición o concepto del pie, campo del maestro, otro valor derivado o `TEXTO_DOCUMENTAL`) y constantes comunes con justificación;
+  - **`TEXTO_DOCUMENTAL`:** un número capturado en el texto impreso de una celda (o de la descripción) con un patrón seguro. Reutiliza `validarPatron` de las reglas IA (sin retroreferencias, lookarounds ni cuantificadores anidados, hasta 100 caracteres, grupo existente) y su forma de aplicación (sin banderas, primeros 200 caracteres, primera coincidencia). Así una condición puede distinguir `X6` de `4X6` sin patrones de proveedor en el código ni cambios en la gramática;
+  - **validación con el intérprete existente:** sintaxis, identificadores declarados, números sólo como constantes, colisiones de nombres, referencias completas, autodependencia, identificadores reservados y versión del catálogo. Una condición defectuosa se rechaza sola y su derivación queda sin condición ejecutable;
+  - **autoría:** la fija SES (`FIXTURE_TECNICO` o `IA`), nunca la respuesta.
+- **`adaptadorCondicionesDerivaciones.js`:**
+  - para un renglón o para el pie, evalúa **todas** las condiciones de cada destino y aplica la regla de las reglas IA por **alternativa**: una alternativa verdadera → esa fórmula; ninguna → `PENDIENTE`; varias alternativas distintas → `CONTRADICCION` (abstención). No depende del orden ni de ningún proveedor;
+  - **alternativas e instancias equivalentes:** dos derivaciones del mismo destino son la misma alternativa si, trasladadas al renglón evaluado, el ejecutor leería exactamente los mismos datos con la misma fórmula (`claveEquivalencia`: tipo, fórmula, identificadores, origen, magnitud, los campos de la referencia que el ejecutor usa según el origen y el valor declarado sólo donde el ejecutor lo usa como dato). Es una comparación estructural, no económica: una fórmula distinta, otra columna u otra constante son otra alternativa aunque den el mismo número. Si una sola alternativa tiene condiciones verdaderas, se ejecutan **todas** sus instancias y deben producir el mismo valor y los mismos supuestos (si no, `CONTRADICCION`); el resultado informa `derivacionesEquivalentes`;
+  - **no reimplementa** la lectura de operandos ni la aritmética: delega en el ejecutor de derivaciones;
+    - cada operando se lee con una derivación de sondeo cuya fórmula es su propio identificador;
+    - la fórmula original se ejecuta tal cual, trasladada al renglón evaluado con `trasladarDerivacion`;
+    - los valores derivados salen de las alternativas ya seleccionadas en ese renglón (respuesta sintética), con detección de ciclos;
+  - cubre los destinos y las fuentes de INTEGRAL_3: cantidades, presentación, precio, descuentos, costo, neto, IVA (alícuota del maestro e importe), impuesto interno y pie fiscal; operandos de columna, descripción, aparición y concepto del pie, maestro SES, valor derivado y constante.
+- **`prepararCondicionesDerivacionesLaboratorioIa.mjs`:** lee una ejecución guardada (sólo lectura), extrae el catálogo, verifica su integridad, opcionalmente escribe el catálogo y la entrada para la IA (sin sobrescribir) y comprueba la ejecución literal contra el ejecutor existente. Verifica que el SHA-256 de la ejecución no cambie.
+
+### 29.2 Resultado sobre Lincoln A 0004-00254179
+
+Ejecución `562fdb8f-6709-4224-a07d-73102beccc0f` (SHA-256 `006d82f1…652f`, sin cambios después de la lectura):
+
+- 110 derivaciones: 107 de renglones y 3 del pie; 50 `VALOR_DOCUMENTAL` y 60 `FORMULA`.
+- **Huella del catálogo original (referencia externa de integridad):** `51e7560960edffb9dddfe0ea5ad57d4d2687e12f234a3fc9adc1e4435cf6b04b`.
+  - Se recalculó sobre la ejecución guardada y coincide con la que se obtiene de su respuesta `INTEGRAL_3`, cuyo SHA-256 es `006d82f1d45018263699a144ca1f35a0c9f6f860db814cc3fae206d3423b652f`.
+  - Es el valor que debe pasarse como `{ huellaCongelada }` al vincular el catálogo. Cualquier otro catálogo, aunque sus huellas internas sean consistentes, se rechaza.
+- Orígenes de operandos: columna 41, descripción 14, valor derivado 102, constante 28, maestro 11, aparición del pie 3.
+- Condiciones en lenguaje natural: 79 estructurales, 31 semánticas y 2 supuestos.
+- Alternativas estructuralmente distintas por destino:
+  - una en precio documental, descuento, impuesto interno y alícuota de IVA;
+  - dos en cantidad documental, cantidad SES, neto e importe de IVA;
+  - tres en unidades por bulto y costo unitario SES.
+
+  Las 11 instancias de cada destino (8 en el descuento) se reducen a esas alternativas. Las de unidades por bulto difieren por el texto impreso y el número que afirma la IA (`X6`, `X12`, `4X6`).
+- **Ejecución literal:** con una condición técnica verdadera y cada derivación en su propio renglón, el adaptador reproduce los 110 valores del ejecutor existente (0 diferencias). Eso no es una validación económica: sólo prueba que la conexión no altera las fórmulas.
+
+### 29.3 Pruebas
+
+`backend/tests/laboratorioIaCondicionesDerivaciones.test.mjs` (18 pruebas, sin OpenAI, base de datos ni red). Las condiciones son **fixtures técnicos**, no de la IA. Cubren:
+
+- identificadores estables, independientes del orden;
+- conservación de fórmulas y operandos, y detección de cualquier modificación por la huella;
+- el esquema sin fórmulas, y la validación y el rechazo individual de condiciones defectuosas;
+- condiciones verdaderas, falsas e indeterminadas;
+- abstención ante ninguna alternativa verdadera o varias alternativas distintas, y resultado independiente del orden;
+- dos instancias equivalentes verdaderas sin contradicción, y la clave de equivalencia (texto anotado ignorado; columna, identificador y constante distinguidos);
+- discriminación entre `X6` y `4X6` con patrones seguros, y rechazo de patrones inseguros;
+- rechazo de un catálogo alterado aunque sus huellas internas sean consistentes, y de cualquier catálogo sin vinculación;
+- operandos adicionales de columna, pie, maestro y valor derivado;
+- el pie fiscal, y la derivación no determinada, el operando inexistente y la dependencia circular;
+- la ejecución literal de todos los destinos y orígenes de la factura sintética, igual a la del ejecutor.
+
+Estas pruebas no son una validación económica ni una demostración de reutilización entre facturas.
+
+### 29.4 Incompatibilidades encontradas
+
+1. **Granularidad (resuelta por equivalencia estructural).** INTEGRAL_3 declara una derivación por valor y por renglón; las reglas IA, una regla por destino con alternativas. Las instancias equivalentes forman una alternativa y no producen `CONTRADICCION`.
+   - **Límite:** la equivalencia es literal. Dos fórmulas matemáticamente iguales escritas distinto (`q * u` y `u * q`, o con otros identificadores) son alternativas distintas y, si ambas son verdaderas, el resultado es `CONTRADICCION`. Unificarlas exigiría razonar sobre álgebra, y no se hizo.
+2. **Direccionamiento por posición.** Las columnas se citan por `ordenColumna` y las derivaciones por `numeroLinea`. Dentro de un documento se resuelve con `trasladarDerivacion`; entre facturas hace falta reasociar por encabezado, como ya hace la reutilización de fórmulas.
+3. **Textos impresos (resuelto para las condiciones).** Una condición puede leer un texto impreso con `TEXTO_DOCUMENTAL` y un patrón seguro de las reglas IA. Las **fórmulas** originales siguen leyendo los 14 operandos `DESCRIPCION_DOCUMENTAL` como el texto y el número que afirmó la IA: si el texto no figura en el renglón, la fórmula no se ejecuta y el valor queda pendiente aunque la condición sea verdadera. Extraer ese número en otra factura sigue pendiente.
+4. **El ejecutor no expone su lectura de operandos.** Se usó una derivación de sondeo para no tocarlo. Exportar esa función simplificaría el adaptador, pero modificaría el ejecutor y no se hizo.
+5. **Valores derivados.** El ejecutor los resuelve desde las derivaciones de la propia respuesta. El adaptador arma una respuesta sintética con lo ya seleccionado, por ámbito: un valor del pie no puede depender de uno de renglón.
+6. **Constantes y supuestos.** Las constantes de INTEGRAL_3 (1000, 3, 100) son `CONSTANTE_IA` y se informan como supuestos. No hay controles ni estado de verificación; las condiciones `SEMANTICA` y `SUPUESTO` (33 derivaciones) no tienen equivalente ejecutable automático.
+7. **Gramática.** Una condición no admite números escritos: deben ser constantes con justificación. Los valores salen del Decimal normalizado (`1800`, no `1800.00`).
+
+### 29.5 Qué queda preparado y qué falta
+
+**Preparado para la consulta real:** catálogo con huella, entrada para la IA, esquema de salida, validador y adaptador. Falta todavía:
+
+- las instrucciones para la IA y el armado de la solicitud;
+- los criterios de éxito, que se congelan antes de consultar;
+- la huella del catálogo de la ejecución real está registrada en 29.2; conviene guardarla también junto con la evidencia externa antes de consultar.
+
+**Para probar la segunda factura Lincoln:**
+
+- reasociar columnas y pie por encabezado en lugar de por posición;
+- resolver los números que las fórmulas leen de la descripción (incompatibilidad 3);
+- no construir condiciones con esa factura: sólo con la de origen.
+
+Detalle de los límites: el adaptador no valida la economía de las condiciones ni su alcance fuera de la factura de origen.

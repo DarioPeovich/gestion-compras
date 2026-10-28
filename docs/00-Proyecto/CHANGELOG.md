@@ -2,6 +2,18 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Laboratorio IA — INTEGRAL_3 preparado para condiciones ejecutables — 28/10/2026
+
+- **Catálogo de derivaciones** de `INTEGRAL_3` con identificadores estables (`R10.netoLinea`, `PIE.…`) y huella de integridad por derivación y del conjunto. Las fórmulas y los operandos se conservan sin cambios y el catálogo detecta cualquier modificación.
+- **Contrato de entrada y salida** para que una consulta posterior a la IA devuelva sólo condiciones ejecutables asociadas a esas derivaciones, validadas con el intérprete existente.
+- **Adaptador experimental** que evalúa las condiciones y selecciona la fórmula original aplicable (una alternativa verdadera → aplica; ninguna → pendiente; varias alternativas distintas → abstención) delegando la lectura de operandos y el cálculo en el ejecutor de derivaciones.
+  - Las instancias estructuralmente equivalentes de una misma fórmula forman una sola alternativa: no producen contradicción y todas deben dar el mismo resultado.
+  - Las condiciones pueden leer textos impresos con los patrones seguros de las reglas IA (`validarPatron`), por ejemplo para distinguir `X6` de `4X6`.
+  - El catálogo debe estar vinculado a la respuesta histórica o a una huella congelada externa: uno alterado y rehuellado se rechaza.
+  - Huella del catálogo original de Lincoln A 0004-00254179 (referencia externa): `51e7560960edffb9dddfe0ea5ad57d4d2687e12f234a3fc9adc1e4435cf6b04b`.
+- Sobre la ejecución real de Lincoln A 0004-00254179, las 110 derivaciones se ejecutan literalmente igual que con el ejecutor existente (0 diferencias). No es una validación económica.
+- No se consultó a OpenAI ni se usó la segunda factura. Sin cambios en la gramática, el ejecutor, el intérprete, producción, Review, NuevoComprobante ni la base de datos. Pruebas: `backend/tests/laboratorioIaCondicionesDerivaciones.test.mjs` (18, con fixtures técnicos). Detalle: [Laboratorio IA — INTEGRAL_3 y condiciones ejecutables](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md#29-laboratorio-ia--integral_3-preparado-para-condiciones-ejecutables-28102026).
+
 ## Laboratorio IA — experimento 4: criterios congelados (sin ejecutar) — 27/10/2026
 
 - **Criterios del experimento 4** (versión 2), congelados antes de consultar: F1–F5 y E1–E7 idénticos al experimento 3, más los nuevos criterios estructurales sobre la justificación semántica del `_5`.

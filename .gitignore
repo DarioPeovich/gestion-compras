@@ -33,3 +33,7 @@ backend/scripts/experimentos/*
 !backend/scripts/experimentos/recursos-laboratorio-ia/
 !backend/scripts/experimentos/criteriosExperimento4ReglasIa.js
 !backend/scripts/experimentos/aplicarCriteriosExperimento4ReglasIa.mjs
+!backend/scripts/experimentos/catalogoDerivacionesIntegral3.js
+!backend/scripts/experimentos/contratoCondicionesDerivaciones.js
+!backend/scripts/experimentos/adaptadorCondicionesDerivaciones.js
+!backend/scripts/experimentos/prepararCondicionesDerivacionesLaboratorioIa.mjs
