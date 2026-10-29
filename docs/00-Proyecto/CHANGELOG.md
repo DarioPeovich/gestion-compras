@@ -2,6 +2,12 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Laboratorio IA — INTEGRAL_5: contrato y preparación (sin ejecutar) — 29/10/2026
+
+- **Entrada, prompt y contrato** de INTEGRAL_5: la IA recibe la presentación confirmada por el operador y devuelve cantidad y costo en unidades físicas con fórmulas y condiciones reutilizables; SES convierte a magnitudes SES con PackVenta (null = 1, sólo para PackVenta). El prompt de INTEGRAL_4 se adaptó sin contradicciones y los históricos no se modificaron.
+- **Infraestructura experimental:** resolución del origen `PRESENTACION_CONFIRMADA`, evaluación aislada de condiciones, detección de contradicciones y conversión a magnitudes SES, con un informe comparable con el de INTEGRAL_4. Verificación local previa de los 11 artículos confirmados, del PDF, del OCR y de la evidencia de INTEGRAL_4.
+- No se llamó a la API ni se ejecutó el experimento; no se modificó Review V2 ni los experimentos anteriores. Detalle: [Laboratorio IA — INTEGRAL_5: contrato y preparación](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md#32-laboratorio-ia--integral_5-contrato-y-preparación-sin-ejecutar-29102026).
+
 ## Laboratorio IA — INTEGRAL_5: pantalla de matching y presentación confirmada — 29/10/2026
 
 - **Pantalla local del laboratorio** para confirmar, por artículo, la correspondencia con SES y la presentación facturada (UNIDAD o PACK y unidades por pack). Lee los datos de la ejecución original usada por INTEGRAL_4 y guarda las confirmaciones en un JSON fuera del repositorio, sin PostgreSQL ni HFSQL.

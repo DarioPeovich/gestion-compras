@@ -39,3 +39,9 @@ backend/scripts/experimentos/*
 !backend/scripts/experimentos/prepararCondicionesDerivacionesLaboratorioIa.mjs
 !backend/scripts/experimentos/matchingPresentacionesIntegral5.js
 !backend/scripts/experimentos/abrirMatchingPresentacionesIntegral5.mjs
+!backend/scripts/experimentos/contratoIntegral5LaboratorioIa.js
+!backend/scripts/experimentos/conversionSesIntegral5.js
+!backend/scripts/experimentos/preparacionIntegral5.js
+!backend/scripts/experimentos/prepararIntegral5LaboratorioIa.mjs
+!backend/scripts/experimentos/evaluacionIntegral5LaboratorioIa.js
+!backend/scripts/experimentos/evaluarIntegral5LaboratorioIa.mjs

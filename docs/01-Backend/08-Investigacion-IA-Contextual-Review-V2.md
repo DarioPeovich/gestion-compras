@@ -1819,3 +1819,57 @@ PACK exige unidades enteras mayores que cero (se rechazan 0, negativos, decimale
 - `backend/scripts/experimentos/matchingPresentacionesIntegral5.js` (lógica, persistencia y API HTTP), `abrirMatchingPresentacionesIntegral5.mjs` (arranque) y `recursos-laboratorio-ia/matching-presentaciones-integral-5.html` (pantalla).
 - `backend/tests/laboratorioIaMatchingPresentacionesIntegral5.test.mjs`: 6 pruebas (renglones, validaciones, persistencia, API, reinicio y host ajeno).
 - Probada con Lincoln Refrescos A 0004-00254179: el operador confirmó los 11 artículos y, tras recargar con F5, las 11 confirmaciones se conservaron.
+
+## 32. Laboratorio IA — INTEGRAL_5: contrato y preparación, sin ejecutar (29/10/2026)
+
+Experimento para comprobar si la IA descubre fórmulas económicas y condiciones JavaScript **reutilizables** cuando recibe, además del PDF, el OCR y el matching de INTEGRAL_4, la presentación comercial que el operador confirmó por renglón (§31). **No se llamó a la API**: la consulta requiere autorización expresa. No modifica Review V2, PostgreSQL, HFSQL, el matching confirmado ni los experimentos anteriores.
+
+### 32.1 Qué conserva y qué cambia respecto de INTEGRAL_4
+
+- **Se conserva:** el mismo PDF, la misma evidencia OCR, el mismo matching artículo–SES con sus datos maestros, el modelo, el razonamiento, el límite de tokens y los tiempos de espera. Los bloques `observadoEnDocumento` y `conocidoPorSes` de la entrada son idénticos a los de la solicitud real de INTEGRAL_4 (se verifica antes de preparar).
+- **Entrada `LABORATORIO_IA_ENTRADA_2`:** la original más `confirmadoPorOperador.renglones` (`numeroLinea`, `articuloSesId`, `modoFacturacion`, `unidadesPorPackConfirmadas`). Nada de lo que INTEGRAL_4 devolvió forma parte de lo que recibe la IA; se comprueba que ninguna fórmula, condición, cálculo o explicación de su respuesta aparezca en la solicitud.
+- **Contrato `LABORATORIO_IA_INTEGRAL_5`:** el de INTEGRAL_4 con tres diferencias, derivadas al cargar (no se copia ni se altera el anterior):
+  1. `cantidadFisica` y `costoUnitarioFisico` reemplazan a `cantidadSes` y `precioCostoUnitarioSes` (también en los componentes derivables y en las magnitudes `CANTIDAD_FISICA` y `UNITARIO_FISICO`);
+  2. un origen nuevo, `PRESENTACION_CONFIRMADA`, para operandos y datos de condición (no para los descuentos);
+  3. `referencia.campoPresentacion` (`modoFacturacion` o `unidadesPorPackConfirmadas`) en toda referencia estructurada.
+- **Prompt `LABORATORIO_IA_PROMPT_7`:** el de INTEGRAL_4 con cuatro frases reemplazadas por texto exacto (las que hablaban de cantidad y precio SES, y del «factor de conversión de unidades» como constante), más una sección propia. Si alguna frase base no se encuentra exactamente una vez, el módulo no carga; el prompt histórico no se modifica. El texto final no contiene `cantidadSes` ni `precioCostoUnitarioSes`.
+
+### 32.2 Separación de responsabilidades
+
+| La IA | SES |
+|---|---|
+| Descubre la cantidad física del producto y el costo por unidad física, con fórmulas reutilizables | Ejecuta y verifica las fórmulas |
+| Devuelve la condición JavaScript que determina cuándo aplica cada fórmula | Evalúa las condiciones JavaScript |
+| Interpreta las cantidades documentales, incluso las no convencionales, con el PDF, las columnas y la evidencia económica | Detecta ambigüedades y contradicciones (varias fórmulas aplicables a la vez, ninguna aplicable) |
+| Considera descuentos, bonificaciones e impuestos según su significado económico | Convierte a magnitudes SES con PackVenta |
+| Usa la presentación confirmada como variable (`PRESENTACION_CONFIRMADA`), nunca como constante | Concilia con la factura |
+
+La IA no recibe fórmulas de INTEGRAL_4 ni ejemplos de una factura concreta, y el prompt no extrae packs de las descripciones: la presentación es un dato confirmado. El contrato la vuelve estructural: su esquema no tiene campos en unidades SES.
+
+### 32.3 Conversión a magnitudes SES (la hace SES)
+
+`cantidadSes = cantidadFisica / packVentaEfectivo` y `costoUnitarioSes = costoUnitarioFisico × packVentaEfectivo`, donde `packVentaEfectivo` es `unidadesPorPackVenta` del maestro y **un PackVenta null equivale a 1** (regla funcional de SES, confirmada por el usuario). La regla es exclusiva de PackVenta: no se aplica a `unidadesPorPackCompra` ni a `unidadesPorPackConfirmadas`, y no modifica el maestro. Un PackVenta presente pero no positivo o no numérico no convierte (`PACK_VENTA_INVALIDO`); sin artículo de maestro no se convierte (`MAESTRO_NO_DISPONIBLE`).
+
+### 32.4 Cómo se ejecuta y evalúa (sin cambiar los módulos de INTEGRAL_3 y 4)
+
+- **Origen `PRESENTACION_CONFIRMADA`:** en una *copia* de la entrada de evaluación, el maestro de cada renglón recibe `modoFacturacion` y `unidadesPorPackConfirmadas` (sólo si la confirmación es del mismo artículo SES), y los operandos y datos de condición de ese origen se leen como un campo de ese maestro. El dato se vuelve a leer en el renglón evaluado, así que la fórmula se reutiliza en otros renglones con su propia presentación. Sin presentación llega `null` a la condición.
+- **Condiciones y selección:** las mismas que INTEGRAL_4 (proceso aislado). Por destino y renglón: una fórmula aplicable (`APLICADA`), ninguna (`PENDIENTE`) o varias distintas a la vez (`CONTRADICCION`); SES informa y no elige.
+- **Informe** (`evaluarIntegral5LaboratorioIa.mjs`): el de INTEGRAL_4 (conciliación documental, diferencias matemáticas, condiciones, selección) más la presentación confirmada (derivaciones y condiciones que la usan; diagnóstico de la presentación escrita como constante) y la conversión a magnitudes SES con su conciliación (`cantidadSes × costo SES` frente al neto informado, a un centavo). Informa hechos: **los criterios de éxito no están congelados** y deben fijarse antes de consultar.
+
+### 32.5 Verificación local previa (`prepararIntegral5LaboratorioIa.mjs`)
+
+Antes de escribir nada comprueba: la ejecución y el PDF son los de INTEGRAL_4; la evidencia de INTEGRAL_4 coincide con sus sumas de control; las 11 confirmaciones corresponden a los 11 renglones y artículos (documento, código impreso, artículo SES, estado, modalidad y unidades); OCR, matching y maestros idénticos a los de INTEGRAL_4; ninguna salida de INTEGRAL_4 en la solicitud; esquema sin campos en unidades SES. Si algo falla se detiene sin escribir. Salida fuera del repositorio, en un directorio nuevo (no sobrescribe).
+
+- Huella de la solicitud: `2cf089f88a81bb6b0b09d25e418b9500dd64790f8977317d2d80748618d3bd82`; instrucciones `7419b471bc80afc023b1c0f3059d680cf768aa0270c267d46cc6e7730eccf1cd`; esquema `223cd69ed19ccd4d0c4e4ff532a0eaa3600be513330e15f4963df0e6bf3635b1`; entrada `bc009c1339a0792cd9817a171755a57d66cf3c8f39faac0124a9c3ba674f59b5`.
+- Archivos: `~/.ses-compras/experimentos/integral-5-preparacion-2/`.
+
+### 32.6 Componentes y pruebas
+
+- `backend/scripts/experimentos`: `contratoIntegral5LaboratorioIa.js`, `conversionSesIntegral5.js`, `preparacionIntegral5.js`, `prepararIntegral5LaboratorioIa.mjs`, `evaluacionIntegral5LaboratorioIa.js`, `evaluarIntegral5LaboratorioIa.mjs` y `recursos-laboratorio-ia/prompt-integral-5-presentacion-confirmada.txt`.
+- `backend/tests/laboratorioIaIntegral5.test.mjs` y `laboratorioIaIntegral5Evaluacion.test.mjs`: contrato, prompt, entrada, verificaciones, conversión (PackVenta null, 1 y mayores que 1) y evaluación con una factura **sintética** (fixtures técnicos: prueban las conexiones, no la capacidad de la IA ni éxito económico alguno).
+
+### 32.7 Dependencias y pendientes
+
+- Depende de módulos de INTEGRAL_3 (paso 2) e INTEGRAL_4 que, al registrarse este documento, no están en un commit: `contratoIntegral4LaboratorioIa.js`, `condicionesJsLaboratorioIa.js`, `ejecutorCondicionesJs.mjs`, `evaluacionCondicionesDerivaciones.js`, `evaluacionIntegral4LaboratorioIa.js` y los cambios de `adaptadorCondicionesDerivaciones.js`. Hasta que se registren, las pruebas de INTEGRAL_5 sólo pasan en un árbol que los tenga.
+- Falta el script de consulta de INTEGRAL_5 (verifica el PDF original antes de llamar) y congelar los criterios de éxito.
+- Riesgos: un PackVenta null es un supuesto de SES (queda marcado en el informe como asumido); la IA debe interpretar sin ayuda las cantidades documentales con notación no convencional; el prompt histórico se reescribe en cuatro frases, y sólo la respuesta real mostrará si queda alguna ambigüedad.
