@@ -49,3 +49,9 @@ backend/scripts/experimentos/*
 !backend/scripts/experimentos/consultarCondicionesDerivacionesLaboratorioIa.mjs
 !backend/scripts/experimentos/evaluacionCondicionesDerivaciones.js
 !backend/scripts/experimentos/evaluarCondicionesDerivacionesLaboratorioIa.mjs
+!backend/scripts/experimentos/contratoIntegral4LaboratorioIa.js
+!backend/scripts/experimentos/condicionesJsLaboratorioIa.js
+!backend/scripts/experimentos/ejecutorCondicionesJs.mjs
+!backend/scripts/experimentos/evaluacionIntegral4LaboratorioIa.js
+!backend/scripts/experimentos/consultarIntegral4LaboratorioIa.mjs
+!backend/scripts/experimentos/evaluarIntegral4LaboratorioIa.mjs

@@ -1,0 +1,11 @@
+Condiciones de aplicación ejecutables (JavaScript):
+- Además de sus condiciones narrativas, cada derivación de renglón y del pie declara en condicionJs cuándo corresponde aplicar su fórmula. Descubrila junto con la fórmula, a partir de la misma evidencia: el PDF, el JSON y el contexto SES.
+- condicionJs es una única expresión JavaScript que devuelve true o false. SES la evalúa en el renglón donde quiere aplicar la fórmula, que puede ser otro renglón de esta factura o un renglón de otra factura del mismo formato. Debe ser true cuando la fórmula es la que corresponde a ese renglón y false cuando corresponde otra. Derivaciones de un mismo componente con la misma fórmula pueden tener la misma condición.
+- La expresión sólo usa los datos declarados en datosCondicion, por su identificador, y operaciones estándar de JavaScript sobre números, textos y expresiones regulares. No usa variables globales, funciones de entrada o salida, eval ni sentencias.
+- Cada dato de datosCondicion declara: identificador (nombre JavaScript válido), origen y referencia con el mismo criterio que los operandos (numeroLinea null para referirse al renglón evaluado), tipo y descripcion.
+  - TEXTO: SES entrega el texto impreso tal cual: el de una celda, la descripción del renglón, la etiqueta de una aparición o la descripción de un concepto del pie, o un campo del maestro.
+  - NUMERO: SES entrega el valor numérico: el de una celda, el importe de una aparición o concepto del pie, un campo numérico del maestro u otro valor derivado del mismo renglón.
+  - Un dato que falta llega como null; la condición debe contemplarlo.
+- La condición describe el formato del documento, no los valores particulares de esta factura: no escribas en ella importes, cantidades, códigos ni descripciones de renglones concretos.
+- Si no podés determinar una condición ejecutable confiable, condicionJs es null, datosCondicion queda vacío y explicacionCondicionJs explica por qué. En los demás casos, explicacionCondicionJs resume qué distingue la condición.
+- La condición no cambia la fórmula, los operandos ni ningún valor interpretado.

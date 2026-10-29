@@ -32,6 +32,11 @@ import { destinoDeReferencia, operandoDeCondicion, validarCondicionesContraCatal
 //  - Un operando TEXTO_DOCUMENTAL de una condición se lee como en las reglas IA: patrón seguro (validarPatron), sin
 //    banderas, sobre los primeros 200 caracteres del texto impreso, primera coincidencia, grupo numérico.
 // Las condiciones del ejemplo de pruebas locales son fixtures técnicos (autoria FIXTURE_TECNICO): no son de la IA.
+//
+// Otras formas de condición (por ejemplo, JavaScript) usan el mismo recorrido: el preparado declara `evaluarLote`, que
+// recibe las condiciones de un destino con los datos ya leídos y devuelve VERDADERA, FALSA o ERROR por derivación. Cada
+// condición declara `nombres` (los datos que necesita) y `extras` (de dónde salen); un extra con tipo TEXTO se lee como
+// texto impreso, sin convertirlo en número.
 
 export const VERSION_ADAPTADOR_CONDICIONES = 'LABORATORIO_IA_ADAPTADOR_CONDICIONES_1'
 export const ESTADOS_SELECCION_DERIVACION = Object.freeze(['APLICADA', 'PENDIENTE', 'CONTRADICCION', 'SIN_CANDIDATAS'])
@@ -121,7 +126,7 @@ export const evaluarAmbito = ({ preparado, entrada, ambito, candidatas = () => t
     const condicion = validacion.condiciones.get(item.id)
     return {
       derivacion: trasladarDerivacion(item.derivacion, { desde, hacia }),
-      extras: trasladarDerivacion({ operandos: (condicion?.extras ?? []).map(operandoDeCondicion) }, { desde, hacia }).operandos,
+      extras: trasladarDerivacion({ operandos: (condicion?.extras ?? []).map((extra) => ({ ...operandoDeCondicion(extra), ...(extra.tipo == null ? {} : { tipo: extra.tipo }) })) }, { desde, hacia }).operandos,
     }
   }
   const objetivoDe = (item) => (enPie ? { claveConcepto: item.objetivo.claveConcepto } : { ...item.objetivo, numeroLinea })
@@ -136,11 +141,31 @@ export const evaluarAmbito = ({ preparado, entrada, ambito, candidatas = () => t
       : (renglon.celdas ?? []).find((celda) => celda.ordenColumna === referencia.ordenColumna)?.valorImpreso
     return decimalONulo(new RegExp(patron).exec(String(texto ?? '').slice(0, LARGO_MAXIMO_TEXTO))?.[grupo])
   }
+  // Texto impreso tal cual (dato de tipo TEXTO): celda, descripción, etiqueta del pie o campo del maestro.
+  const leerTextoImpreso = ({ origen, referencia }) => {
+    const observado = entrada?.observadoEnDocumento ?? {}
+    const linea = referencia.numeroLinea ?? numeroLinea
+    const renglon = (observado.renglones ?? []).find((item) => item.numeroLinea === linea)
+    const celda = () => (renglon?.celdas ?? []).find((item) => item.ordenColumna === referencia.ordenColumna)?.valorImpreso ?? null
+    if (origen === 'COLUMNA_DOCUMENTAL') return celda()
+    if (origen === 'DESCRIPCION_DOCUMENTAL') return referencia.ordenColumna == null ? renglon?.descripcionImpresa ?? null : celda()
+    if (origen === 'APARICION_PIE') return (observado.pie?.apariciones ?? []).find((item) => item.orden === referencia.ordenAparicion)?.etiquetaImpresa ?? null
+    if (origen === 'CONCEPTO_PIE') return (observado.pie?.conceptos ?? []).find((item) => item.claveConcepto === referencia.claveConcepto)?.descripcionImpresa ?? null
+    if (origen === 'DATO_MAESTRO_SES') {
+      const maestro = (entrada?.conocidoPorSes?.articulosPorRenglon ?? []).find((item) => item.numeroLinea === linea)?.maestro
+      const valor = maestro?.disponible === true ? maestro[referencia.campoMaestro] : null
+      return valor == null ? null : String(valor)
+    }
+    return null
+  }
   // Lee un operando con el ejecutor (derivación de sondeo cuya fórmula es el propio identificador).
-  const leerOperando = (ejecutor, item, derivacionTrasladada, extras, identificador) => {
+  // Con `soloExtras` (condiciones que declaran sus propios datos) no se leen los operandos de la fórmula.
+  const leerOperando = (ejecutor, item, derivacionTrasladada, extras, identificador, soloExtras = false) => {
     const textual = extras.find((operando) => operando.identificador === identificador && operando.origen === 'TEXTO_DOCUMENTAL')
     if (textual) return leerTexto(textual)
-    const sondeo = { tipo: 'FORMULA', formula: identificador, operandos: [...derivacionTrasladada.operandos, ...extras], condiciones: [], reutilizacion: 'NO_DETERMINADA', motivo: 'lectura de un operando' }
+    const impreso = extras.find((operando) => operando.identificador === identificador && operando.tipo === 'TEXTO')
+    if (impreso) return leerTextoImpreso(impreso)
+    const sondeo = { tipo: 'FORMULA', formula: identificador, operandos: soloExtras ? extras : [...derivacionTrasladada.operandos, ...extras], condiciones: [], reutilizacion: 'NO_DETERMINADA', motivo: 'lectura de un operando' }
     const lectura = ejecutor.ejecutarDerivacion(sondeo, objetivoDe(item))
     return lectura.estado === 'NO_REPRODUCIBLE' ? null : lectura.valorReconstruido
   }
@@ -165,12 +190,18 @@ export const evaluarAmbito = ({ preparado, entrada, ambito, candidatas = () => t
     const ejecutor = nuevoEjecutor()
     const condiciones = {}
     const lecturas = {}
+    const lote = []
     for (const item of evaluables) {
       const condicion = validacion.condiciones.get(item.id)
       const { derivacion, extras } = traslados.get(item.id)
       const valores = new Map(Object.entries(validacion.constantes))
-      for (const nombre of identificadoresDe(condicion.arbol).todos) {
-        if (!valores.has(nombre)) valores.set(nombre, leerOperando(ejecutor, item, derivacion, extras, nombre))
+      for (const nombre of condicion.nombres ?? identificadoresDe(condicion.arbol).todos) {
+        if (!valores.has(nombre)) valores.set(nombre, leerOperando(ejecutor, item, derivacion, extras, nombre, condicion.nombres != null))
+      }
+      lecturas[item.id] = Object.fromEntries([...valores].filter(([nombre]) => !Object.hasOwn(validacion.constantes, nombre)))
+      if (preparado.evaluarLote) {
+        lote.push({ id: item.id, condicion, valores: lecturas[item.id], objetivo: objetivoDe(item) })
+        continue
       }
       try {
         condiciones[item.id] = evaluarCondicion(condicion.arbol, valores)
@@ -178,8 +209,8 @@ export const evaluarAmbito = ({ preparado, entrada, ambito, candidatas = () => t
         if (!(error instanceof ErrorEjecucionDerivacion)) throw error
         condiciones[item.id] = 'ERROR'
       }
-      lecturas[item.id] = Object.fromEntries([...valores].filter(([nombre]) => !Object.hasOwn(validacion.constantes, nombre)))
     }
+    if (lote.length > 0) Object.assign(condiciones, preparado.evaluarLote(lote))
     enCurso.pop()
     const completo = { ...base, condiciones, descartadas }
     let resultado
