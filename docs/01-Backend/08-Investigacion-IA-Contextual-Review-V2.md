@@ -1973,4 +1973,91 @@ node scripts/experimentos/evaluarIntegral5LaboratorioIa.mjs --solicitud <solicit
 ### 33.5 Estado y pendientes
 
 - Las dependencias de INTEGRAL_3 (paso 2) e INTEGRAL_4 quedaron registradas en commits propios; INTEGRAL_4 aún no tiene su sección documental.
-- Pendiente de autorización: la inferencia. Riesgos: la IA debe interpretar sin ayuda las cantidades documentales no convencionales; el prompt histórico se adaptó en cuatro frases y sólo la respuesta real mostrará si queda alguna ambigüedad; la resolución de la presentación depende de que el renglón tenga un maestro disponible (hoy los 11 lo tienen).
+- Este apartado conserva el estado previo a la inferencia. La consulta fue autorizada y ejecutada después; su resultado congelado se registra en §34. Los criterios y sus huellas no se modificaron retrospectivamente.
+
+## 34. Laboratorio IA — INTEGRAL_5: ejecución real y resultado congelado (29/10/2026)
+
+Se realizó la única consulta preparada en §33 sobre Lincoln Refrescos A 0004-00254179. La evidencia se conserva fuera del repositorio en `~/.ses-compras/experimentos/integral-5-ejecucion-1/`.
+
+- Respuesta: `resp_0593ab9993503da0016ae2c940710887d188d6a3189be2b5a5`.
+- SHA-256 del archivo de respuesta: `9ea0d2922d042aee3e9b0408c164ad933017897c34f9c2fd0db86f6e69164a74`.
+- Fórmulas: 110/110 exactas (100 desde fuentes y 10 con supuestos); 0 diferencias y 0 no reproducibles.
+- Condiciones: 110 declaradas, 99 ejecutables, 11 abstenciones de `ivaAlicuota`, 0 rechazadas y 0 errores.
+- Selección: 88 correctas, 0 incorrectas, 0 aplicaciones indebidas, 0 contradicciones y 22 pendientes (`ivaAlicuota` y su `ivaImporte` dependiente en cada renglón).
+- Conversión: los 11 renglones se convirtieron a magnitudes SES y `cantidadSes × costoSes` concilió con el neto informado en los 11.
+- Veredicto histórico congelado: `NO_CUMPLE_TODOS_LOS_OBJETIVOS` (I2, I3, I5 e I6). I6 también marcó la constante `d = 6` usada como escala de redondeo porque coincide numéricamente con una presentación de 6; se conserva el resultado histórico sin recalificarlo.
+
+La alícuota individual de IVA es un dato del maestro SES y la IA se abstuvo de proponer una condición documental para reutilizarla. La ejecución demuestra fórmula, condición y selección sobre la factura de origen; no demuestra reutilización sobre otra factura real.
+
+## 35. Laboratorio IA — repositorio y reutilización experimental de reglas de INTEGRAL_5 (29/10/2026)
+
+Implementación mínima, aislada de Review V2, PostgreSQL, HFSQL y matching productivo. No llamó a la IA ni modificó la respuesta, los criterios o la evaluación histórica.
+
+### 35.1 Catálogo y ciclo experimental
+
+El cierre de dependencias necesario para obtener cantidad física y costo unitario físico contiene 44 instancias históricas: `cantidadDocumental`, `cantidadFisica`, `netoLinea` y `costoUnitarioFisico`. Agrupadas por fórmula, operandos, condición JavaScript y referencias ejecutables equivalentes, forman **8 candidatas**:
+
+| Magnitud | Alternativas |
+|---|---:|
+| `cantidadDocumental` | 2 |
+| `cantidadFisica` | 2 |
+| `netoLinea` | 3 |
+| `costoUnitarioFisico` | 1 |
+
+No se conservaron como reglas la alícuota maestra de IVA, IVA derivado, impuesto interno, pie ni las lecturas auxiliares que no forman parte del cierre. La evaluación fiscal histórica sigue vinculada como control de procedencia.
+
+Cada regla conserva identificador, experimento y factura de origen, proveedor y huella del formato, fórmula y condición JavaScript originales, operandos, datos de condición, dependencias, instancias históricas, versión, huella y estados separados. El archivo local se creó con escritura exclusiva en `~/.ses-compras/experimentos/integral-5-reutilizacion-1/repositorio-reglas-integral-5.json`; huella del catálogo: `89c64978f126bd6920a6f7b0d2891e322d768e292e06d04056a49261097a6e0b`. Sus ocho reglas están `CANDIDATAS_VERIFICADAS_NO_CONFIRMADAS`: ninguna figura confirmada o habilitada para producción.
+
+El ciclo probado es:
+
+```text
+propuesta IA conservada
+    → verificación histórica SES
+    → confirmación separada
+    → habilitación experimental
+    → evaluación de condiciones
+    → APLICADO / PENDIENTE / CONTRADICCION
+```
+
+La única confirmación usada en las pruebas es `FIXTURE_SINTETICO`, lleva la huella del repositorio y de cada regla y declara expresamente que no representa una confirmación humana. Sin esa confirmación, ninguna candidata se evalúa. Otro proveedor, tipo/letra o estructura de columnas queda pendiente antes de evaluar reglas.
+
+### 35.2 Selección y ejecución
+
+`reutilizacionReglasIntegral5.js` reconstruye un catálogo reducido con las derivaciones originales, usa `prepararCondicionesJs` para evaluar las expresiones en el proceso aislado existente y delega en `evaluarAmbito` y `crearEjecutorDerivaciones` la selección, resolución de dependencias y aritmética. No reescribe fórmulas ni condiciones:
+
+- una alternativa estructural verdadera: se aplica;
+- ninguna verdadera o un dato/dependencia ausente: queda pendiente;
+- varias alternativas estructuralmente distintas verdaderas: contradicción, sin selección automática;
+- después del costo físico, `convertirASes` aplica únicamente la regla SES de PackVenta efectivo (`null = 1`).
+
+El resultado registra reglas seleccionadas y descartadas, pendientes, contradicciones, datos no disponibles, valores económicos y conversión SES.
+
+### 35.3 Resultados sintéticos
+
+| Caso | Resultado |
+|---|---|
+| PACK 6, `2.000`, bonificación | 12 físicas; neto 108; costo físico 9; PackVenta `null` → 12 SES a costo 9 |
+| PACK 12, `3.000`, sin bonificación | 36 físicas; neto 360; costo físico 10; PackVenta 6 → 6 SES a costo 60 |
+| PACK 24, `0.018` | 18 físicas; neto 180; costo físico 10; PackVenta 3 → 6 SES a costo 30 |
+| PACK 12, `0.006` | 6 físicas; neto 60; costo físico 10; PackVenta 12 → 0,5 SES a costo 120 |
+| PACK 24, `1.006` | cantidad y costo pendientes; ninguna fórmula de cantidad aplicable |
+| PACK 6, `1.500` | cantidad y costo pendientes; ninguna fórmula de cantidad aplicable |
+| Modo UNIDAD | no aplica las reglas de cantidad exclusivas de PACK |
+| Presentación sin confirmar | cantidad y costo pendientes; no inventa modalidad ni unidades por pack |
+| Dos alternativas distintas verdaderas | contradicción; no selecciona ni calcula cantidad |
+| Precio documental ausente | conserva la cantidad verificable; neto y costo quedan pendientes |
+
+Pruebas: `backend/tests/laboratorioIaReutilizacionIntegral5.test.mjs` (15/15) y suite completa del laboratorio (264/264). El preparador local verifica `SHA256SUMS`, exige una salida fuera de Git y usa creación exclusiva; una segunda ejecución falla con `EEXIST` y no sobrescribe la evidencia.
+
+### 35.4 Alcance demostrado y límites
+
+| Estado | Demostrado |
+|---|---|
+| Técnicamente ejecutable | Sí, 8/8 candidatas |
+| Verificada sobre la factura original | Sí, 8/8 candidatas (todas sus instancias cumplen N1, N2 y N3) |
+| Confirmada en fixture sintético | Sí, sólo para probar el ciclo |
+| Reutilizada sobre nuevas entradas sintéticas | Sí, en los casos de la tabla |
+| Confirmada por un operador real | No |
+| Validada sobre otra factura real | No |
+
+Por lo tanto, el laboratorio prueba que las reglas reales pueden conservarse, seleccionarse y ejecutarse sin reinferencia bajo variaciones sintéticas del mismo origen y formato. No prueba todavía que las ocho candidatas sean aprendizaje válido para una factura real posterior, ni implementa persistencia productiva, identificación de variantes de formato o integración con Review V2.

@@ -2,6 +2,14 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Laboratorio IA — INTEGRAL_5: ejecución real y reutilización experimental — 29/10/2026
+
+- La consulta real preparada para INTEGRAL_5 se ejecutó una sola vez sobre Lincoln A 0004-00254179. SES reprodujo 110/110 derivaciones exactamente; 99 condiciones fueron ejecutables, 88 selecciones correctas y 22 quedaron pendientes por la abstención de `ivaAlicuota`. Los 11 renglones convirtieron a magnitudes SES y conciliaron su neto. El veredicto congelado permanece `NO_CUMPLE_TODOS_LOS_OBJETIVOS`; no se recalificaron criterios históricos.
+- Se agregó un repositorio experimental, fuera de Git y sin persistencia productiva, que agrupa 44 instancias históricas en 8 candidatas necesarias para cantidad física y costo físico. Conserva fórmulas y condiciones JavaScript originales, procedencia, dependencias, estados y huellas; excluye la alícuota maestra de IVA como regla IA.
+- La reutilización delega en el evaluador JavaScript aislado, el selector y el ejecutor existentes; exige confirmación separada, verifica proveedor/formato y se abstiene ante datos faltantes, ninguna condición o contradicción. Las pruebas sólo usan una confirmación marcada como fixture sintético.
+- Los casos PACK 6/12/24, cantidades enteras y no convencionales, bonificaciones, costo físico y PackVenta (`null = 1` y valores mayores) dieron los resultados esperados. `1.006`, `1.500`, UNIDAD, presentación no confirmada y precio faltante quedaron pendientes; dos alternativas verdaderas produjeron contradicción sin selección.
+- Sin cambios en Review V2, PostgreSQL, HFSQL, matching, respuesta histórica o criterios congelados. No se llamó a la API durante este bloque y no se realizó commit. Detalle: [ejecución y reutilización experimental de INTEGRAL_5](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md#34-laboratorio-ia--integral_5-ejecución-real-y-resultado-congelado-29102026).
+
 ## Laboratorio IA — INTEGRAL_5: criterios congelados y script de consulta (sin ejecutar) — 29/10/2026
 
 - **Criterios de éxito congelados** antes de consultar (I1 a I7 obligatorios, I8 informativo), con los cuatro niveles que no se confunden (fórmula exacta, condición ejecutable, condición que selecciona bien, regla potencialmente reutilizable) y una línea de base de INTEGRAL_4. La reutilización nunca se da por demostrada con la factura original.

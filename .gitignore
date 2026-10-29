@@ -59,3 +59,5 @@ backend/scripts/experimentos/*
 !backend/scripts/experimentos/consultaIntegral5.js
 !backend/scripts/experimentos/consultarIntegral5LaboratorioIa.mjs
 !backend/scripts/experimentos/criteriosIntegral5LaboratorioIa.js
+!backend/scripts/experimentos/reutilizacionReglasIntegral5.js
+!backend/scripts/experimentos/prepararRepositorioReglasIntegral5.mjs
