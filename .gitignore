@@ -37,3 +37,5 @@ backend/scripts/experimentos/*
 !backend/scripts/experimentos/contratoCondicionesDerivaciones.js
 !backend/scripts/experimentos/adaptadorCondicionesDerivaciones.js
 !backend/scripts/experimentos/prepararCondicionesDerivacionesLaboratorioIa.mjs
+!backend/scripts/experimentos/matchingPresentacionesIntegral5.js
+!backend/scripts/experimentos/abrirMatchingPresentacionesIntegral5.mjs

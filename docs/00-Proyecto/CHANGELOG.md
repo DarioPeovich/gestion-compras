@@ -2,6 +2,12 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Laboratorio IA — INTEGRAL_5: pantalla de matching y presentación confirmada — 29/10/2026
+
+- **Pantalla local del laboratorio** para confirmar, por artículo, la correspondencia con SES y la presentación facturada (UNIDAD o PACK y unidades por pack). Lee los datos de la ejecución original usada por INTEGRAL_4 y guarda las confirmaciones en un JSON fuera del repositorio, sin PostgreSQL ni HFSQL.
+- Nada se precarga ni se deduce de las descripciones; PACK exige unidades enteras mayores que cero y un renglón sin artículo SES no se confirma.
+- Es exclusiva del laboratorio: no modifica el circuito productivo Review V2 ni llama a la IA. Detalle: [Laboratorio IA — INTEGRAL_5: pantalla de matching](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md#31-laboratorio-ia--integral_5-pantalla-de-matching-y-presentación-confirmada-29102026).
+
 ## Laboratorio IA — INTEGRAL_3 preparado para condiciones ejecutables — 28/10/2026
 
 - **Catálogo de derivaciones** de `INTEGRAL_3` con identificadores estables (`R10.netoLinea`, `PIE.…`) y huella de integridad por derivación y del conjunto. Las fórmulas y los operandos se conservan sin cambios y el catálogo detecta cualquier modificación.

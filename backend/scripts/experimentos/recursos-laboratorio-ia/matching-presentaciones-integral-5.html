@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>INTEGRAL_5 · Presentaciones confirmadas</title>
+<style>
+  :root { --fondo:#f1f5f9; --tarjeta:#fff; --texto:#0f172a; --suave:#64748b; --borde:#cbd5e1; --azul:#1d4ed8; --verde:#15803d; --ambar:#b45309; --rojo:#b91c1c; }
+  @media (prefers-color-scheme: dark) { :root { --fondo:#0f172a; --tarjeta:#1e293b; --texto:#f1f5f9; --suave:#94a3b8; --borde:#475569; --azul:#60a5fa; --verde:#4ade80; --ambar:#fbbf24; --rojo:#f87171; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--fondo); color:var(--texto); font:15px/1.4 system-ui, sans-serif; }
+  main { max-width:1200px; margin:0 auto; padding:16px; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  .suave { color:var(--suave); font-size:13px; }
+  .resumen { display:flex; gap:12px; flex-wrap:wrap; margin:16px 0; }
+  .resumen div { background:var(--tarjeta); border:1px solid var(--borde); border-radius:10px; padding:10px 16px; }
+  .resumen b { font-size:22px; display:block; }
+  table { width:100%; border-collapse:collapse; background:var(--tarjeta); border:1px solid var(--borde); border-radius:10px; overflow:hidden; }
+  th, td { text-align:left; padding:10px; border-bottom:1px solid var(--borde); vertical-align:top; }
+  th { font-size:12px; text-transform:uppercase; color:var(--suave); }
+  tr.confirmado td:first-child { box-shadow: inset 4px 0 var(--verde); }
+  tr.pendiente td:first-child { box-shadow: inset 4px 0 var(--ambar); }
+  select, input[type=number] { font:inherit; padding:6px 8px; border:1px solid var(--borde); border-radius:6px; background:var(--tarjeta); color:var(--texto); }
+  input[type=number] { width:90px; }
+  label.check { display:flex; gap:6px; align-items:center; }
+  button { font:inherit; padding:7px 14px; border:0; border-radius:6px; background:var(--azul); color:#fff; cursor:pointer; }
+  button.secundario { background:transparent; color:var(--azul); border:1px solid var(--azul); }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .estado { font-weight:600; }
+  .estado.confirmado { color:var(--verde); }
+  .estado.pendiente { color:var(--ambar); }
+  .error { color:var(--rojo); font-size:13px; margin-top:4px; }
+  .aviso { color:var(--ambar); font-size:13px; margin-top:4px; }
+  #banner { margin:12px 0; padding:10px 14px; border-radius:8px; background:var(--tarjeta); border:1px solid var(--rojo); color:var(--rojo); }
+  #banner[hidden] { display:none; }
+  @media (max-width: 800px) { table, tbody, tr, td { display:block; } thead { display:none; } td { border:0; padding:4px 10px; } tr { border-bottom:1px solid var(--borde); padding:8px 0; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Presentaciones confirmadas — <span id="documento">…</span></h1>
+  <p class="suave">Para cada artículo del documento: confirmá que el artículo SES corresponde y cómo lo factura el proveedor (UNIDAD o PACK, y cuántas unidades físicas trae cada pack). Nada se precarga: lo que no confirmaste figura como pendiente.</p>
+  <div id="banner" hidden></div>
+  <section class="resumen" aria-live="polite">
+    <div><b id="n-total">–</b> artículos</div>
+    <div><b id="n-confirmados">–</b> confirmados</div>
+    <div><b id="n-pendientes">–</b> pendientes <span id="lista-pendientes" class="suave"></span></div>
+  </section>
+  <table>
+    <thead><tr><th>Renglón</th><th>Documento</th><th>Artículo SES</th><th>Facturación</th><th>Unid. por pack</th><th>Estado</th><th></th></tr></thead>
+    <tbody id="filas"></tbody>
+  </table>
+  <p class="suave" id="archivo"></p>
+</main>
+<script>
+const $ = (id) => document.getElementById(id)
+const banner = (texto) => { $('banner').textContent = texto ?? ''; $('banner').hidden = !texto }
+const el = (etiqueta, props = {}, ...hijos) => {
+  const nodo = Object.assign(document.createElement(etiqueta), props)
+  nodo.append(...hijos)
+  return nodo
+}
+
+async function pedir(ruta, opciones) {
+  const respuesta = await fetch(ruta, opciones)
+  const datos = await respuesta.json().catch(() => null)
+  if (!respuesta.ok || datos?.ok !== true) throw new Error(datos?.error ?? `Error ${respuesta.status}`)
+  return datos
+}
+
+function filaDe(renglon) {
+  const confirmado = renglon.estado === 'CONFIRMADO'
+  const tr = el('tr', { className: confirmado ? 'confirmado' : 'pendiente' })
+  const sinMatching = renglon.matching == null
+
+  const matching = el('input', { type: 'checkbox', checked: renglon.matchingCorrecto, disabled: sinMatching })
+  const modo = el('select')
+  for (const [valor, texto] of [['', '— elegir —'], ['UNIDAD', 'UNIDAD'], ['PACK', 'PACK']]) modo.append(el('option', { value: valor, textContent: texto }))
+  modo.value = renglon.modoFacturacion ?? ''
+  const unidades = el('input', { type: 'number', min: '1', step: '1', value: renglon.unidadesPorPack ?? '', ariaLabel: `Unidades por pack del renglón ${renglon.numeroLinea}` })
+  const celdaUnidades = el('td', {}, unidades)
+  const error = el('div', { className: 'error' })
+  const sincronizar = () => {
+    unidades.hidden = modo.value !== 'PACK'
+    if (modo.value !== 'PACK') unidades.value = ''
+  }
+  modo.addEventListener('change', sincronizar)
+  sincronizar()
+
+  const enviar = async (confirmar, boton) => {
+    error.textContent = ''
+    boton.disabled = true
+    try {
+      const cuerpo = {
+        confirmado: confirmar,
+        matchingCorrecto: matching.checked,
+        modoFacturacion: modo.value || null,
+        unidadesPorPack: modo.value === 'PACK' && unidades.value !== '' ? Number(unidades.value) : null,
+      }
+      pintar(await pedir(`/api/renglones/${renglon.numeroLinea}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) }))
+    } catch (e) {
+      error.textContent = e.message
+      boton.disabled = false
+    }
+  }
+  const confirmarBtn = el('button', { type: 'button', textContent: confirmado ? 'Reconfirmar' : 'Confirmar', disabled: sinMatching })
+  confirmarBtn.addEventListener('click', () => enviar(true, confirmarBtn))
+  const borradorBtn = el('button', { type: 'button', className: 'secundario', textContent: confirmado ? 'Pasar a pendiente' : 'Guardar borrador', disabled: sinMatching })
+  borradorBtn.addEventListener('click', () => enviar(false, borradorBtn))
+
+  const celdaSes = sinMatching
+    ? el('td', {}, el('span', { className: 'estado pendiente', textContent: 'Sin artículo SES vinculado' }))
+    : el('td', {}, el('div', { textContent: renglon.matching.descripcionSes ?? '(sin descripción en el maestro)' }),
+        el('div', { className: 'suave', textContent: `Artículo #${renglon.matching.articuloSesId} · ${renglon.matching.origenAsociacion ?? 'origen desconocido'}` }),
+        el('label', { className: 'check' }, matching, 'Corresponde'))
+  const celdaEstado = el('td', {}, el('span', { className: `estado ${confirmado ? 'confirmado' : 'pendiente'}`, textContent: confirmado ? 'Confirmado' : 'Pendiente' }))
+  if (renglon.advertencia) celdaEstado.append(el('div', { className: 'aviso', textContent: renglon.advertencia }))
+  celdaEstado.append(error)
+
+  tr.append(
+    el('td', { textContent: String(renglon.numeroLinea) }),
+    el('td', {}, el('div', { textContent: renglon.descripcionImpresa ?? '' }), el('div', { className: 'suave', textContent: `Código ${renglon.codigoImpreso ?? '—'} · cant. ${renglon.cantidadImpresa ?? '—'}` })),
+    celdaSes,
+    el('td', {}, modo),
+    celdaUnidades,
+    celdaEstado,
+    el('td', {}, confirmarBtn, ' ', borradorBtn),
+  )
+  return tr
+}
+
+function pintar(datos) {
+  $('documento').textContent = datos.documento.descripcion
+  $('n-total').textContent = datos.resumen.total
+  $('n-confirmados').textContent = datos.resumen.confirmados
+  $('n-pendientes').textContent = datos.resumen.pendientes
+  $('lista-pendientes').textContent = datos.resumen.pendientes ? `(renglones ${datos.resumen.numerosPendientes.join(', ')})` : ''
+  $('archivo').textContent = `Se guarda en: ${datos.archivo}`
+  $('filas').replaceChildren(...datos.renglones.map(filaDe))
+  banner('')
+}
+
+pedir('/api/estado').then(pintar).catch((e) => banner(`No se pudo cargar: ${e.message}`))
+</script>
+</body>
+</html>

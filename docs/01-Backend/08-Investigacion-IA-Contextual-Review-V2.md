@@ -1778,3 +1778,44 @@ Estas pruebas no son una validación económica ni una demostración de reutiliz
 - no construir condiciones con esa factura: sólo con la de origen.
 
 Detalle de los límites: el adaptador no valida la economía de las condiciones ni su alcance fuera de la factura de origen.
+
+## 31. Laboratorio IA — INTEGRAL_5: pantalla de matching y presentación confirmada (29/10/2026)
+
+Pantalla **local y exclusiva del laboratorio** para que el operador confirme, por cada artículo de una factura, la correspondencia con el artículo SES y la presentación con que el proveedor lo factura. Sirve de entrada al experimento INTEGRAL_5. **No pertenece al circuito productivo Review V2**: no usa sus rutas, su contrato ni su persistencia, y no llama a la IA, a PostgreSQL ni a HFSQL.
+
+### 31.1 Cómo abrirla
+
+Desde `backend/`, con la ejecución original y la solicitud de INTEGRAL_4 (la huella de la ejecución debe coincidir con la que registra la solicitud; si no, no abre):
+
+```
+node scripts/experimentos/abrirMatchingPresentacionesIntegral5.mjs --ejecucion <ejecucion.json> --solicitud-integral4 <solicitud-integral-4-1.json> [--puerto 4175] [--archivo <json>]
+```
+
+Después se abre `http://127.0.0.1:<puerto>/`. El servidor sólo atiende a `127.0.0.1`/`localhost`; si el puerto está ocupado, usar `--puerto`. Si el servidor se detiene, la pantalla abierta muestra `Failed to fetch`: se vuelve a lanzar el comando y se recarga con F5.
+
+### 31.2 Cómo confirmar
+
+Los renglones y el matching salen de la ejecución original (los mismos que recibió INTEGRAL_4). Por renglón:
+
+1. Marcar **Corresponde** si el artículo SES vinculado es el correcto.
+2. Elegir **UNIDAD** o **PACK**; en PACK, cargar las **unidades por pack** (entero mayor que cero).
+3. **Confirmar**. *Guardar borrador* conserva lo parcial sin confirmar; un renglón confirmado puede reconfirmarse o pasarse a pendiente.
+
+Nada se precarga ni se deduce de las descripciones: lo que no se confirmó figura como pendiente. Un renglón sin artículo SES no puede confirmarse. Si el artículo SES vinculado cambia después de confirmar, la confirmación deja de valer y se avisa. El resumen muestra confirmados y pendientes.
+
+### 31.3 Dónde se guardan y cómo se recuperan
+
+- Archivo por omisión, **fuera del repositorio**: `~/.ses-compras/experimentos/integral-5-presentaciones/matching-presentaciones.json` (se cambia con `--archivo`). No se versiona: son datos del operador.
+- Cada registro identifica documento (`documentoId`) y renglón (`numeroLinea`, `codigoImpreso`) y guarda `articuloSesId`, `matchingCorrecto`, `modoFacturacion`, `unidadesPorPack`, `estado` y `confirmadoEn`. El archivo lleva la huella del PDF y de la ejecución.
+- Escritura atómica (archivo temporal y renombrado). Un archivo de otro documento o de una versión desconocida se rechaza al abrir.
+- Recuperación: al volver a lanzar el comando con el mismo archivo, o al recargar la página, se leen las confirmaciones guardadas. No hay otro estado.
+
+### 31.4 Validaciones
+
+PACK exige unidades enteras mayores que cero (se rechazan 0, negativos, decimales y textos); UNIDAD no admite unidades por pack; confirmar exige matching válido, «Corresponde» marcado y modalidad elegida. El servidor exige `Content-Type: application/json`, valida el host, limita el cuerpo a 8 KB y serializa las escrituras.
+
+### 31.5 Componentes y pruebas
+
+- `backend/scripts/experimentos/matchingPresentacionesIntegral5.js` (lógica, persistencia y API HTTP), `abrirMatchingPresentacionesIntegral5.mjs` (arranque) y `recursos-laboratorio-ia/matching-presentaciones-integral-5.html` (pantalla).
+- `backend/tests/laboratorioIaMatchingPresentacionesIntegral5.test.mjs`: 6 pruebas (renglones, validaciones, persistencia, API, reinicio y host ajeno).
+- Probada con Lincoln Refrescos A 0004-00254179: el operador confirmó los 11 artículos y, tras recargar con F5, las 11 confirmaciones se conservaron.
