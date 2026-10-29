@@ -2,6 +2,13 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Laboratorio IA — INTEGRAL_5: criterios congelados y script de consulta (sin ejecutar) — 29/10/2026
+
+- **Criterios de éxito congelados** antes de consultar (I1 a I7 obligatorios, I8 informativo), con los cuatro niveles que no se confunden (fórmula exacta, condición ejecutable, condición que selecciona bien, regla potencialmente reutilizable) y una línea de base de INTEGRAL_4. La reutilización nunca se da por demostrada con la factura original.
+- **Script de consulta** de una sola inferencia, con verificación previa del PDF, de las huellas y de las 11 presentaciones; sin reintentos. Pruebas sintéticas de variación de packs.
+- **PackVenta null = 1** documentado como regla del sistema (no se extiende a PackCompra ni a la presentación confirmada).
+- Las dependencias de INTEGRAL_3 (paso 2) e INTEGRAL_4 se registraron en commits propios. No se llamó a la API. Detalle: [Laboratorio IA — INTEGRAL_5: criterios y consulta](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md#33-laboratorio-ia--integral_5-criterios-de-éxito-congelados-y-consulta-29102026).
+
 ## Laboratorio IA — INTEGRAL_5: contrato y preparación (sin ejecutar) — 29/10/2026
 
 - **Entrada, prompt y contrato** de INTEGRAL_5: la IA recibe la presentación confirmada por el operador y devuelve cantidad y costo en unidades físicas con fórmulas y condiciones reutilizables; SES convierte a magnitudes SES con PackVenta (null = 1, sólo para PackVenta). El prompt de INTEGRAL_4 se adaptó sin contradicciones y los históricos no se modificaron.

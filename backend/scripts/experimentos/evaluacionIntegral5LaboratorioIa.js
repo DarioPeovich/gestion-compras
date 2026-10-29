@@ -78,14 +78,22 @@ const decimalONulo = (valor) => {
 
 // Diagnósticos sobre el uso de la presentación confirmada (informativos: no cambian ningún valor ni la selección).
 const diagnosticarPresentacion = ({ entrada, respuesta }) => {
-  const unidades = new Map((entrada?.confirmadoPorOperador?.renglones ?? []).map((item) => [item.numeroLinea, item.unidadesPorPackConfirmadas]))
+  const confirmadas = entrada?.confirmadoPorOperador?.renglones ?? []
+  // Presentaciones confirmadas de TODO el documento: una constante igual a cualquiera de ellas es una presentación escrita
+  // como número fijo, aunque se haya usado en otro renglón.
+  const packsDelDocumento = confirmadas.map(({ unidadesPorPackConfirmadas }) => unidadesPorPackConfirmadas).filter((valor) => valor != null)
   const derivaciones = (respuesta.renglones ?? []).flatMap((renglon) => (renglon.derivaciones ?? []).map((derivacion) => ({ renglon: renglon.numeroLinea, derivacion })))
   const usanPresentacion = derivaciones.filter(({ derivacion }) => [...derivacion.operandos, ...(derivacion.datosCondicion ?? [])].some(({ origen }) => origen === ORIGEN_PRESENTACION_CONFIRMADA))
   const presentacionComoConstante = derivaciones.flatMap(({ renglon, derivacion }) => derivacion.operandos
-    .filter(({ origen, valor }) => origen === 'CONSTANTE' && unidades.get(renglon) != null && decimalONulo(valor)?.equals(unidades.get(renglon)))
+    .filter(({ origen, valor }) => origen === 'CONSTANTE' && packsDelDocumento.some((pack) => decimalONulo(valor)?.equals(pack)))
     .map(({ identificador, valor }) => ({ renglon, componente: derivacion.componente, identificador, valor })))
   const condicionesConPresentacion = derivaciones.filter(({ derivacion }) => (derivacion.datosCondicion ?? []).some(({ origen }) => origen === ORIGEN_PRESENTACION_CONFIRMADA)).length
+  // Renglones PACK cuya fórmula de cantidad física lee la presentación (informativo: depende de cómo se exprese la cantidad impresa).
+  const renglonesPack = confirmadas.filter(({ modoFacturacion }) => modoFacturacion === 'PACK').map(({ numeroLinea }) => numeroLinea)
+  const usanEnCantidad = renglonesPack.filter((numeroLinea) => derivaciones.some(({ renglon, derivacion }) => renglon === numeroLinea && derivacion.componente === 'cantidadFisica'
+    && derivacion.operandos.some(({ origen }) => origen === ORIGEN_PRESENTACION_CONFIRMADA)))
   return {
+    renglonesPack: { total: renglonesPack.length, cantidadFisicaUsaLaPresentacion: usanEnCantidad },
     derivacionesQueUsanLaPresentacion: usanPresentacion.length,
     porComponente: contar(usanPresentacion.map(({ derivacion }) => ({ componente: derivacion.componente })), 'componente'),
     condicionesQueLeenLaPresentacion: condicionesConPresentacion,
@@ -107,7 +115,7 @@ const convertirAplicados = ({ casos, entrada }) => {
     const costoUnitarioFisico = aplicado(ambito, 'precioCostoUnitarioSes')
     if (maestro?.disponible !== true) {
       const sinMaestro = { estado: 'NO_CONVERTIBLE', motivo: 'MAESTRO_NO_DISPONIBLE', valor: null }
-      return { numeroLinea, cantidadFisica, costoUnitarioFisico, unidadesPorPackVenta: null, packVentaEfectivo: null, packVentaAsumido: false, cantidadSes: sinMaestro, precioCostoUnitarioSes: { ...sinMaestro } }
+      return { numeroLinea, cantidadFisica, costoUnitarioFisico, unidadesPorPackVenta: null, packVentaEfectivo: null, packVentaNullComoUno: false, cantidadSes: sinMaestro, precioCostoUnitarioSes: { ...sinMaestro } }
     }
     return { numeroLinea, cantidadFisica, costoUnitarioFisico, ...convertirASes({ cantidadFisica, costoUnitarioFisico, unidadesPorPackVenta: maestro.unidadesPorPackVenta }) }
   })
@@ -166,6 +174,8 @@ export const evaluarRespuestaIntegral5 = ({ entrada, respuesta }) => {
         .map(({ clave, estado, valorDeclarado, valorReconstruido, errores }) => ({ clave, estado, valorDeclarado, valorReconstruido, error: errores?.[0]?.mensaje ?? null })),
     }),
     catalogo: { total: catalogo.total, huella: catalogo.huella, porTipo: contar(catalogo.derivaciones.map(({ derivacion }) => derivacion), 'tipo') },
+    // Cada derivación del catálogo, para los criterios (nivel de reutilización por derivación).
+    derivaciones: conNombresIntegral5(catalogo.derivaciones.map(({ id, destino, objetivo, derivacion }) => ({ id, destino, numeroLinea: objetivo.numeroLinea ?? null, claveConcepto: objetivo.claveConcepto ?? null, tipo: derivacion.tipo, reutilizacion: derivacion.reutilizacion }))),
     condiciones: conNombresIntegral5({
       declaradas: preparado.declaradas.length,
       ejecutables: preparado.validacion.condiciones.size,
@@ -214,12 +224,13 @@ export const informeIntegral5 = (evaluacion, { respuesta = null } = {}) => {
     '',
     `- Derivaciones que usan la presentación confirmada: ${presentacion.derivacionesQueUsanLaPresentacion} · condiciones que la leen: ${presentacion.condicionesQueLeenLaPresentacion}`,
     `- Por componente: ${Object.entries(presentacion.porComponente).map(([componente, n]) => `${componente} ${n}`).join(' · ') || 'ninguno'}`,
+    `- Renglones PACK cuya cantidad física lee la presentación: ${presentacion.renglonesPack.cantidadFisicaUsaLaPresentacion.length} de ${presentacion.renglonesPack.total}`,
     `- Presentación escrita como constante (diagnóstico): ${presentacion.presentacionComoConstante.length === 0 ? 'ninguna' : presentacion.presentacionComoConstante.map(({ renglon, componente, identificador, valor }) => `R${renglon} ${componente} ${identificador}=${valor}`).join(', ')}`,
     '',
     '## Conversión a magnitudes SES (la hace SES)',
     '',
     `- Regla: ${conversionSes.regla}`,
-    `- Renglones convertidos con los valores aplicados: ${conversionSes.aplicados.length - noConvertidos.length} de ${conversionSes.aplicados.length}; PackVenta efectivo asumido (null = 1) en ${conversionSes.aplicados.filter(({ packVentaAsumido }) => packVentaAsumido).length}`,
+    `- Renglones convertidos con los valores aplicados: ${conversionSes.aplicados.length - noConvertidos.length} de ${conversionSes.aplicados.length}; PackVenta null tratado como 1 (regla de SES) en ${conversionSes.aplicados.filter(({ packVentaNullComoUno }) => packVentaNullComoUno).length}`,
     ...noConvertidos.map(({ numeroLinea, cantidadSes, precioCostoUnitarioSes }) => `  - R${numeroLinea} sin convertir: cantidad ${cantidadSes.motivo ?? cantidadSes.estado}, costo ${precioCostoUnitarioSes.motivo ?? precioCostoUnitarioSes.estado}`),
     `- Conciliación neto = cantidadSes × costo SES: ${Object.entries(contar(conciliacion, 'resultado')).map(([resultado, n]) => `${resultado} ${n}`).join(' · ')}`,
     ...conciliacion.filter(({ resultado }) => resultado === 'DIFERENCIA').map(({ numeroLinea, netoSes, netoInformado, diferencia }) => `  - R${numeroLinea}: neto SES ${netoSes} · informado ${netoInformado} · diferencia ${diferencia}`),

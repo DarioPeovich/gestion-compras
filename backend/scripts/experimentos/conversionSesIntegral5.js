@@ -37,7 +37,7 @@ export function convertirASes({ cantidadFisica, costoUnitarioFisico, unidadesPor
   return {
     unidadesPorPackVenta: informado ? String(unidadesPorPackVenta) : null,
     packVentaEfectivo: motivoPack == null ? pack.toFixed() : null,
-    packVentaAsumido: motivoPack == null && !informado,
+    packVentaNullComoUno: motivoPack == null && !informado,
     cantidadSes: convertir(cantidadFisica, (fisico, divisor) => fisico.div(divisor)),
     precioCostoUnitarioSes: convertir(costoUnitarioFisico, (fisico, factor) => fisico.times(factor)),
   }
@@ -51,7 +51,7 @@ export function convertirRenglonesASes({ entrada, respuesta }) {
     // Sin artículo del maestro no hay PackVenta que leer: no se aplica la regla de PackVenta null.
     if (maestro?.disponible !== true) {
       const sinMaestro = { estado: 'NO_CONVERTIBLE', motivo: 'MAESTRO_NO_DISPONIBLE', valor: null }
-      return { numeroLinea: renglon.numeroLinea, unidadesPorPackVenta: null, packVentaEfectivo: null, packVentaAsumido: false, cantidadSes: sinMaestro, precioCostoUnitarioSes: { ...sinMaestro } }
+      return { numeroLinea: renglon.numeroLinea, unidadesPorPackVenta: null, packVentaEfectivo: null, packVentaNullComoUno: false, cantidadSes: sinMaestro, precioCostoUnitarioSes: { ...sinMaestro } }
     }
     return {
       numeroLinea: renglon.numeroLinea,

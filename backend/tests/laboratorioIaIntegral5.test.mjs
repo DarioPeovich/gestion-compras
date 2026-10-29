@@ -187,13 +187,13 @@ test('la solicitud tiene el PDF reemplazado por su huella y huellas estables', (
 
 test('PackVenta: null equivale a 1; 1 y los mayores que 1 convierten; los inválidos no convierten', () => {
   const ok = convertirASes({ cantidadFisica: '12', costoUnitarioFisico: '10.5', unidadesPorPackVenta: '6' })
-  assert.deepEqual([ok.cantidadSes.valor, ok.precioCostoUnitarioSes.valor, ok.packVentaEfectivo, ok.packVentaAsumido], ['2', '63', '6', false])
+  assert.deepEqual([ok.cantidadSes.valor, ok.precioCostoUnitarioSes.valor, ok.packVentaEfectivo, ok.packVentaNullComoUno], ['2', '63', '6', false])
   const uno = convertirASes({ cantidadFisica: '6', costoUnitarioFisico: '2.5', unidadesPorPackVenta: 1 })
-  assert.deepEqual([uno.cantidadSes.valor, uno.precioCostoUnitarioSes.valor, uno.packVentaEfectivo, uno.packVentaAsumido], ['6', '2.5', '1', false])
-  // null (y undefined) = PackVenta efectivo 1, marcado como asumido; el valor informado se conserva como null.
+  assert.deepEqual([uno.cantidadSes.valor, uno.precioCostoUnitarioSes.valor, uno.packVentaEfectivo, uno.packVentaNullComoUno], ['6', '2.5', '1', false])
+  // null (y undefined) = PackVenta efectivo 1, informado como regla de SES; el valor informado se conserva como null.
   for (const ausente of [null, undefined]) {
     const r = convertirASes({ cantidadFisica: '6', costoUnitarioFisico: '2.5', unidadesPorPackVenta: ausente })
-    assert.deepEqual([r.cantidadSes.valor, r.precioCostoUnitarioSes.valor, r.packVentaEfectivo, r.packVentaAsumido, r.unidadesPorPackVenta], ['6', '2.5', '1', true, null])
+    assert.deepEqual([r.cantidadSes.valor, r.precioCostoUnitarioSes.valor, r.packVentaEfectivo, r.packVentaNullComoUno, r.unidadesPorPackVenta], ['6', '2.5', '1', true, null])
   }
   assert.equal(convertirASes({ cantidadFisica: '1', costoUnitarioFisico: '1', unidadesPorPackVenta: '3' }).cantidadSes.valor, '0.3333333333333333333333333333')
   assert.equal(convertirASes({ cantidadFisica: '7', costoUnitarioFisico: '1', unidadesPorPackVenta: '2.5' }).cantidadSes.valor, '2.8')
@@ -212,10 +212,10 @@ test('la regla de PackVenta null no se aplica a PackCompra ni a la presentación
   const respuesta = { renglones: [{ numeroLinea: 1, cantidadFisica: { estado: 'DETERMINADO', valor: '12' }, costoUnitarioFisico: { estado: 'DETERMINADO', valor: '2' } }] }
   const [r] = convertirRenglonesASes({ entrada, respuesta })
   // PackCompra = 12 no interviene: con PackVenta null se convierte con 1, no con 12.
-  assert.deepEqual([r.packVentaEfectivo, r.cantidadSes.valor, r.precioCostoUnitarioSes.valor, r.packVentaAsumido], ['1', '12', '2', true])
+  assert.deepEqual([r.packVentaEfectivo, r.cantidadSes.valor, r.precioCostoUnitarioSes.valor, r.packVentaNullComoUno], ['1', '12', '2', true])
   // La función sólo recibe PackVenta: no existe un camino para pasarle la presentación confirmada.
   assert.deepEqual(Object.keys(convertirASes({ cantidadFisica: '1', costoUnitarioFisico: '1', unidadesPorPackVenta: null })).sort(),
-    ['cantidadSes', 'packVentaAsumido', 'packVentaEfectivo', 'precioCostoUnitarioSes', 'unidadesPorPackVenta'])
+    ['cantidadSes', 'packVentaEfectivo', 'packVentaNullComoUno', 'precioCostoUnitarioSes', 'unidadesPorPackVenta'])
 })
 
 test('convertirRenglonesASes usa el maestro de la entrada, sólo valores determinados y no inventa un maestro', () => {
@@ -227,7 +227,7 @@ test('convertirRenglonesASes usa el maestro de la entrada, sólo valores determi
   const copia = structuredClone(respuesta)
   const [r1, r2, r9] = convertirRenglonesASes({ entrada: registro.entrada, respuesta })
   assert.deepEqual([r1.cantidadSes.valor, r1.precioCostoUnitarioSes.valor, r1.packVentaEfectivo], ['6', '2', '1'])
-  assert.deepEqual([r2.cantidadSes.motivo, r2.precioCostoUnitarioSes.valor, r2.packVentaAsumido], ['VALOR_FISICO_NO_DISPONIBLE', '2', true])
-  assert.deepEqual([r9.cantidadSes.motivo, r9.packVentaAsumido], ['MAESTRO_NO_DISPONIBLE', false])
+  assert.deepEqual([r2.cantidadSes.motivo, r2.precioCostoUnitarioSes.valor, r2.packVentaNullComoUno], ['VALOR_FISICO_NO_DISPONIBLE', '2', true])
+  assert.deepEqual([r9.cantidadSes.motivo, r9.packVentaNullComoUno], ['MAESTRO_NO_DISPONIBLE', false])
   assert.deepEqual(respuesta, copia)
 })

@@ -55,3 +55,7 @@ backend/scripts/experimentos/*
 !backend/scripts/experimentos/evaluacionIntegral4LaboratorioIa.js
 !backend/scripts/experimentos/consultarIntegral4LaboratorioIa.mjs
 !backend/scripts/experimentos/evaluarIntegral4LaboratorioIa.mjs
+!backend/scripts/experimentos/verificacionPreparacionIntegral5.js
+!backend/scripts/experimentos/consultaIntegral5.js
+!backend/scripts/experimentos/consultarIntegral5LaboratorioIa.mjs
+!backend/scripts/experimentos/criteriosIntegral5LaboratorioIa.js

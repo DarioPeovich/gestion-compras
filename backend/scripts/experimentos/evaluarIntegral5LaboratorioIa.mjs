@@ -11,6 +11,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { sha256 } from './catalogoDerivacionesIntegral3.js'
+import { aplicarCriteriosIntegral5, informeCriteriosIntegral5 } from './criteriosIntegral5LaboratorioIa.js'
 import { evaluarRespuestaIntegral5, informeIntegral5 } from './evaluacionIntegral5LaboratorioIa.js'
 import { esRutaFueraDelRepositorio, extraerEntradaEnviada } from './preparacionIntegral5.js'
 
@@ -39,8 +40,11 @@ const leer = async (ruta) => {
 const solicitud = await leer(rutaSolicitud)
 const archivoRespuesta = await leer(rutaRespuesta)
 const evaluacion = evaluarRespuestaIntegral5({ entrada: extraerEntradaEnviada(solicitud.json), respuesta: archivoRespuesta.json.json ?? null })
-const informe = informeIntegral5(evaluacion, { respuesta: path.basename(rutaRespuesta) })
-await writeFile(salidaJson, JSON.stringify({ solicitudSha256: solicitud.hash, respuestaSha256: archivoRespuesta.hash, ...evaluacion }, null, 2), { flag: 'wx' })
+// Criterios de éxito congelados antes de consultar (criteriosIntegral5LaboratorioIa.js): sólo informan, no corrigen.
+const criterios = aplicarCriteriosIntegral5({ evaluacion })
+const informe = `${informeIntegral5(evaluacion, { respuesta: path.basename(rutaRespuesta) })}
+${informeCriteriosIntegral5(criterios)}`
+await writeFile(salidaJson, JSON.stringify({ solicitudSha256: solicitud.hash, respuestaSha256: archivoRespuesta.hash, ...evaluacion, criterios }, null, 2), { flag: 'wx' })
 await writeFile(salidaInforme, informe, { flag: 'wx' })
 for (const [ruta, { hash }] of [[rutaSolicitud, solicitud], [rutaRespuesta, archivoRespuesta]]) {
   if (sha256(await readFile(ruta)) !== hash) throw new Error(`${ruta} cambió durante la evaluación`)

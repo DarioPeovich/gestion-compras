@@ -1894,7 +1894,7 @@ La IA no recibe fórmulas de INTEGRAL_4 ni ejemplos de una factura concreta, y e
 
 ### 32.3 Conversión a magnitudes SES (la hace SES)
 
-`cantidadSes = cantidadFisica / packVentaEfectivo` y `costoUnitarioSes = costoUnitarioFisico × packVentaEfectivo`, donde `packVentaEfectivo` es `unidadesPorPackVenta` del maestro y **un PackVenta null equivale a 1** (regla funcional de SES, confirmada por el usuario). La regla es exclusiva de PackVenta: no se aplica a `unidadesPorPackCompra` ni a `unidadesPorPackConfirmadas`, y no modifica el maestro. Un PackVenta presente pero no positivo o no numérico no convierte (`PACK_VENTA_INVALIDO`); sin artículo de maestro no se convierte (`MAESTRO_NO_DISPONIBLE`).
+`cantidadSes = cantidadFisica / packVentaEfectivo` y `costoUnitarioSes = costoUnitarioFisico × packVentaEfectivo`, donde `packVentaEfectivo` es `unidadesPorPackVenta` del maestro y **un PackVenta null equivale a 1** (regla del sistema SES, no una hipótesis experimental). La regla es exclusiva de PackVenta: no se aplica a `unidadesPorPackCompra` ni a `unidadesPorPackConfirmadas`, y no modifica el maestro. Un PackVenta presente pero no positivo o no numérico no convierte (`PACK_VENTA_INVALIDO`); sin artículo de maestro no se convierte (`MAESTRO_NO_DISPONIBLE`).
 
 ### 32.4 Cómo se ejecuta y evalúa (sin cambiar los módulos de INTEGRAL_3 y 4)
 
@@ -1907,7 +1907,7 @@ La IA no recibe fórmulas de INTEGRAL_4 ni ejemplos de una factura concreta, y e
 Antes de escribir nada comprueba: la ejecución y el PDF son los de INTEGRAL_4; la evidencia de INTEGRAL_4 coincide con sus sumas de control; las 11 confirmaciones corresponden a los 11 renglones y artículos (documento, código impreso, artículo SES, estado, modalidad y unidades); OCR, matching y maestros idénticos a los de INTEGRAL_4; ninguna salida de INTEGRAL_4 en la solicitud; esquema sin campos en unidades SES. Si algo falla se detiene sin escribir. Salida fuera del repositorio, en un directorio nuevo (no sobrescribe).
 
 - Huella de la solicitud: `2cf089f88a81bb6b0b09d25e418b9500dd64790f8977317d2d80748618d3bd82`; instrucciones `7419b471bc80afc023b1c0f3059d680cf768aa0270c267d46cc6e7730eccf1cd`; esquema `223cd69ed19ccd4d0c4e4ff532a0eaa3600be513330e15f4963df0e6bf3635b1`; entrada `bc009c1339a0792cd9817a171755a57d66cf3c8f39faac0124a9c3ba674f59b5`.
-- Archivos: `~/.ses-compras/experimentos/integral-5-preparacion-2/`.
+- Archivos: `~/.ses-compras/experimentos/integral-5-preparacion-3/`.
 
 ### 32.6 Componentes y pruebas
 
@@ -1916,6 +1916,61 @@ Antes de escribir nada comprueba: la ejecución y el PDF son los de INTEGRAL_4; 
 
 ### 32.7 Dependencias y pendientes
 
-- Depende de módulos de INTEGRAL_3 (paso 2) e INTEGRAL_4 que, al registrarse este documento, no están en un commit: `contratoIntegral4LaboratorioIa.js`, `condicionesJsLaboratorioIa.js`, `ejecutorCondicionesJs.mjs`, `evaluacionCondicionesDerivaciones.js`, `evaluacionIntegral4LaboratorioIa.js` y los cambios de `adaptadorCondicionesDerivaciones.js`. Hasta que se registren, las pruebas de INTEGRAL_5 sólo pasan en un árbol que los tenga.
-- Falta el script de consulta de INTEGRAL_5 (verifica el PDF original antes de llamar) y congelar los criterios de éxito.
-- Riesgos: un PackVenta null es un supuesto de SES (queda marcado en el informe como asumido); la IA debe interpretar sin ayuda las cantidades documentales con notación no convencional; el prompt histórico se reescribe en cuatro frases, y sólo la respuesta real mostrará si queda alguna ambigüedad.
+- Depende de módulos de INTEGRAL_3 (paso 2) e INTEGRAL_4 (`contratoIntegral4LaboratorioIa.js`, `condicionesJsLaboratorioIa.js`, `ejecutorCondicionesJs.mjs`, `evaluacionCondicionesDerivaciones.js`, `evaluacionIntegral4LaboratorioIa.js` y los cambios de `adaptadorCondicionesDerivaciones.js`), registrados en commits propios. En el historial local esos commits quedaron después del de esta preparación: a partir de ellos el árbol es autosuficiente (ver 33.5).
+- El script de consulta y los criterios de éxito congelados están en la sección 33.
+- Riesgos: la IA debe interpretar sin ayuda las cantidades documentales con notación no convencional; el prompt histórico se reescribe en cuatro frases, y sólo la respuesta real mostrará si queda alguna ambigüedad.
+
+## 33. Laboratorio IA — INTEGRAL_5: criterios de éxito congelados y consulta (29/10/2026)
+
+Cierre previo a la inferencia. **No se llamó a la API.** Los criterios se fijaron antes de consultar y no se ajustan a la vista del resultado.
+
+### 33.1 Cuatro cosas que no se confunden
+
+| Nivel | Qué significa | Qué no significa |
+|---|---|---|
+| N1 Fórmula matemáticamente correcta | El ejecutor de SES reproduce **exactamente** el valor que la IA declaró (no «por redondeo» ni «precisión intermedia») | Que el valor sea verdad documental: eso lo mide la conciliación (I8) |
+| N2 Condición ejecutable | La condición JavaScript existe, es válida y se evalúa sin error | Que elija bien |
+| N3 Condición que selecciona correctamente | En su renglón SES la elige a ella y sólo a ella | Que sirva en otra factura |
+| N4 Regla potencialmente reutilizable | Cumple N1, N2 y N3, no escribe una presentación confirmada como constante y la IA no la declaró `SOLO_DOCUMENTO_ACTUAL` | Reutilización **demostrada**: es una hipótesis |
+
+Una fórmula que funciona sobre la factura original **no demuestra reutilización futura**; haría falta evaluarla sobre una factura independiente del mismo formato. La evaluación informa siempre `reutilizacionDemostrada: false`.
+
+### 33.2 Indicadores y objetivos (obligatorios I1 a I7)
+
+| | Indicador | Objetivo | Comparable con INTEGRAL_4 |
+|---|---|---|---|
+| I1 | Exactitud matemática | 100 % de las derivaciones `VALOR_DOCUMENTAL` y `FORMULA` exactas (las `NO_DETERMINADA` se informan aparte) | Con reservas: cambian el universo y los componentes |
+| I2 | Condiciones ejecutables | 100 %: ninguna sin condición (`null`), ninguna rechazada, ninguna con error | Directa |
+| I3 | Selección correcta | 100 % `SELECCION_CORRECTA`, 0 incorrectas, 0 aplicaciones indebidas | Directa (se compara la proporción) |
+| I4 | Contradicciones | 0 | Directa |
+| I5 | Casos sin fórmula aplicable | 0 | Directa |
+| I6 | Presentación confirmada como variable | Ninguna constante igual a una presentación confirmada de cualquier renglón del documento | No comparable: INTEGRAL_4 no recibía la presentación |
+| I7 | Conversión a magnitudes SES | Todos los renglones convertidos y `cantidadSes × costoSes` reproduce el neto informado (a un centavo) | No comparable: responsabilidad nueva de SES. Con PackVenta efectivo 1 en todos los renglones, los valores físicos coinciden con los SES de INTEGRAL_4 |
+| I8 | Conciliación económica y fiscal | Sin objetivo: se informa estado y conteos | Directa (mismo verificador) |
+
+Se informan además, sin objetivo, las derivaciones que leen `PRESENTACION_CONFIRMADA` y los renglones PACK cuya cantidad física la lee (depende de cómo se exprese la cantidad impresa). **Veredicto:** `CUMPLE_TODOS_LOS_OBJETIVOS` sólo si I1 a I7 cumplen.
+
+**Línea de base de INTEGRAL_4** (`evaluacion-integral-4-1.json`): matemática 110/110 exactas; condiciones 99 de 110 ejecutables (11 abstenciones, 0 rechazadas, 0 errores); selección 54 correctas de 110, 0 incorrectas, 10 contradicciones y 46 pendientes; conciliación `CON_DISCREPANCIAS` (74 ok, 14 redondeo, 13 discrepancias, 22 no verificables).
+
+- Código: `criteriosIntegral5LaboratorioIa.js` (congelado y con huella: `2d59892818fecec71076e650324deac1b042ea1e7a9b4c0f036239edafd9e501`); cualquier cambio altera la huella y la prueba lo detecta. El evaluador los aplica y los agrega a su informe.
+- Pruebas sintéticas de **variación de packs** (`laboratorioIaIntegral5Criterios.test.mjs`): las mismas fórmulas y condiciones, sin ninguna presentación fija, dan valores correctos con otras presentaciones, PackVenta variados y un renglón por unidad; una presentación escrita como constante se marca (I6) y, con otra presentación, da un valor equivocado; dos constantes distintas producen una contradicción. Son fixtures técnicos sobre una factura sintética: no demuestran capacidad de la IA ni éxito económico alguno.
+
+### 33.3 Regla de PackVenta (regla del sistema)
+
+`PackVenta = null` equivale funcionalmente a `PackVenta = 1` en SES. Es una regla del sistema, no una hipótesis experimental. `cantidadSes = cantidadFisica / packVentaEfectivo` y `costoUnitarioSes = costoUnitarioFisico × packVentaEfectivo`. La regla no se extiende a `unidadesPorPackCompra` ni a la presentación confirmada, y un PackVenta presente pero no positivo o no numérico sigue sin convertir. El informe lo indica como «PackVenta null tratado como 1 (regla de SES)».
+
+### 33.4 Consulta (`consultarIntegral5LaboratorioIa.mjs`) — no ejecutar sin autorización expresa
+
+Hace **una única** inferencia, con el modelo y la configuración de INTEGRAL_4 (guardados en la preparación) y `store: false`. El cliente no reintenta y el script no tiene bucles ni esperas. Por omisión no llama: repite las comprobaciones, lee de sólo lectura el PDF original y muestra la huella de la solicitud. Para llamar exige `--ejecutar` y `--confirmar-solicitud <huella>` con la huella revisada (`2cf089f88a81bb6b0b09d25e418b9500dd64790f8977317d2d80748618d3bd82`).
+
+Antes de llamar verifica: las sumas de control de la preparación; que la ejecución original y las confirmaciones del operador no cambiaron desde que se preparó; que el PDF almacenado tenga la huella del que recibió la ejecución original; las 8 comprobaciones de la preparación (11 presentaciones contra el documento y el matching, OCR y maestros iguales a los de INTEGRAL_4, integridad de INTEGRAL_4, ninguna salida suya en la solicitud, esquema sin campos SES); y que entrada, instrucciones, esquema, PDF y solicitud tengan las huellas preparadas. Reserva la respuesta con escritura exclusiva (fuera del repositorio, sin sobrescribir) y la conserva íntegra, con `usage`, texto y JSON, para evaluarla después sin repetir la llamada.
+
+```
+node scripts/experimentos/consultarIntegral5LaboratorioIa.mjs --preparacion <integral-5-preparacion-3> --ejecucion <ejecucion.json> --solicitud-integral4 <solicitud-integral-4-1.json> --respuesta-integral4 <respuesta-integral-4-1.json> --matching <matching-presentaciones.json> [--ejecutar --confirmar-solicitud <huella> --salida-respuesta <respuesta-integral-5-1.json>]
+node scripts/experimentos/evaluarIntegral5LaboratorioIa.mjs --solicitud <solicitud-integral-5-1.json> --respuesta <respuesta-integral-5-1.json> --salida-json <evaluacion.json> --salida-informe <evaluacion.md>
+```
+
+### 33.5 Estado y pendientes
+
+- Las dependencias de INTEGRAL_3 (paso 2) e INTEGRAL_4 quedaron registradas en commits propios; INTEGRAL_4 aún no tiene su sección documental.
+- Pendiente de autorización: la inferencia. Riesgos: la IA debe interpretar sin ayuda las cantidades documentales no convencionales; el prompt histórico se adaptó en cuatro frases y sólo la respuesta real mostrará si queda alguna ambigüedad; la resolución de la presentación depende de que el renglón tenga un maestro disponible (hoy los 11 lo tienen).
