@@ -1701,7 +1701,7 @@ Es una **preparación**. No consulta a OpenAI, no genera condiciones con la IA, 
   - las condiciones en lenguaje natural se conservan como información pero no integran la huella: son lo que una consulta posterior reemplaza.
 - **`contratoCondicionesDerivaciones.js`** (`LABORATORIO_IA_CONDICIONES_EJECUTABLES_1`):
   - **entrada:** `construirEntradaCondiciones` entrega las derivaciones originales con sus operandos y sus condiciones en lenguaje natural;
-  - **salida:** esquema estricto que devuelve *sólo condiciones*. No tiene campo de fórmula ni de reutilización, y cada condición se asocia a una derivación por su identificador. Hash del esquema: `5de57dd0…cac7`;
+  - **salida:** esquema estricto que devuelve *sólo condiciones*. No tiene campo de fórmula ni de reutilización, y cada condición se asocia a una derivación por su identificador. Hash del esquema: `f491f28b5937aee214d9e44160abc902c86a870a40e2426be9d9af65175a787a` (vigente; el valor `5de57dd0…cac7` de la primera redacción se calculó antes de agregar `TEXTO_DOCUMENTAL`, `patron` y `grupo`);
   - **qué puede nombrar una condición:** los operandos que la derivación ya declara, `operandosCondicion` (columna, aparición o concepto del pie, campo del maestro, otro valor derivado o `TEXTO_DOCUMENTAL`) y constantes comunes con justificación;
   - **`TEXTO_DOCUMENTAL`:** un número capturado en el texto impreso de una celda (o de la descripción) con un patrón seguro. Reutiliza `validarPatron` de las reglas IA (sin retroreferencias, lookarounds ni cuantificadores anidados, hasta 100 caracteres, grupo existente) y su forma de aplicación (sin banderas, primeros 200 caracteres, primera coincidencia). Así una condición puede distinguir `X6` de `4X6` sin patrones de proveedor en el código ni cambios en la gramática;
   - **validación con el intérprete existente:** sintaxis, identificadores declarados, números sólo como constantes, colisiones de nombres, referencias completas, autodependencia, identificadores reservados y versión del catálogo. Una condición defectuosa se rechaza sola y su derivación queda sin condición ejecutable;
@@ -1778,6 +1778,52 @@ Estas pruebas no son una validación económica ni una demostración de reutiliz
 - no construir condiciones con esa factura: sólo con la de origen.
 
 Detalle de los límites: el adaptador no valida la economía de las condiciones ni su alcance fuera de la factura de origen.
+
+## 30. Laboratorio IA — consulta de condiciones de INTEGRAL_3 preparada, sin ejecutar (28/10/2026)
+
+Mecanismo experimental para pedir **una** consulta a la IA que traduzca las condiciones narrativas de las 110 derivaciones a condiciones ejecutables, y para evaluar su selección. **No se llamó a la API** y la ejecución real requiere autorización explícita posterior. No modifica el intérprete, la gramática, las fórmulas originales, producción ni los resultados históricos.
+
+### 30.1 Componentes (`backend/scripts/experimentos`)
+
+- **`consultaCondicionesDerivaciones.js`:** arma la solicitud sobre un catálogo vinculado **a la vez** a la respuesta histórica y a la huella congelada.
+  - Instrucciones: `LABORATORIO_IA_PROMPT_CONDICIONES_DERIVACIONES_1` (propuesto por Codex, versionado sin cambios en `recursos-laboratorio-ia/`).
+  - Entrada: dos `input_text`, el catálogo y la evidencia documental (30.2).
+  - Esquema: el estricto de `LABORATORIO_IA_CONDICIONES_EJECUTABLES_1` (`f491f28b5937aee214d9e44160abc902c86a870a40e2426be9d9af65175a787a`), sin cambios.
+  - Modelo, razonamiento y límite de tokens: los de la configuración integral existente (`gpt-6-astra`, `xhigh`, 60 000), con `store: false`.
+- **`consultarCondicionesDerivacionesLaboratorioIa.mjs`:** por omisión sólo escribe la solicitud revisable y su huella. Para llamar exige `--ejecutar` y `--confirmar-solicitud` con la huella revisada en seco.
+- **`evaluacionCondicionesDerivaciones.js` y `evaluarCondicionesDerivacionesLaboratorioIa.mjs`:** evalúan la respuesta sobre la factura de origen en un informe separado, con los criterios C1–C7:
+  - JSON válido y catálogo vinculado;
+  - cobertura exacta de las 110 derivaciones;
+  - ninguna condición rechazada y abstenciones bien formadas;
+  - fórmulas intactas;
+  - selección con la misma `claveEquivalencia` que la derivación histórica;
+  - ninguna aplicación en destinos que el renglón no tenía;
+  - valores comparados sólo después de validar la selección.
+
+  Las abstenciones `NO_TRADUCIBLE` se informan aparte: con todo lo demás cumplido el resultado es `EXITO_PARCIAL_CON_NO_TRADUCIBLES`, nunca éxito completo.
+
+### 30.2 Correcciones de la auditoría de Codex (dictamen «bloqueado para consultar»)
+
+1. **Evidencia documental original.** La solicitud sólo llevaba el catálogo, que cita fragmentos (`X6`, `4X6`) y no los textos completos, de modo que la IA no podía fundar un patrón `TEXTO_DOCUMENTAL`. Se agregó un segundo `input_text` con:
+   - el encabezado y el orden de la columna de descripción, que declara la respuesta histórica (`semantica: DESCRIPCION`; si no hay exactamente una, no se arma);
+   - por renglón, `numeroLinea`, `descripcionImpresa` y el `valorImpreso` de esa columna, tal como figuran en la ejecución histórica.
+
+   Sin importes, PDF, otra factura, interpretaciones ni fórmulas. Cambió la huella de la solicitud.
+2. **Persistencia antes de llamar.** Antes de cualquier llamada se comprueba que la solicitud y la respuesta sean rutas distintas (sin distinguir mayúsculas), que ninguna sea una evidencia de origen ni esté dentro del repositorio, que no existan y que su directorio exista, sea un directorio y sea escribible. La respuesta se **reserva** con escritura exclusiva antes de llamar; si algo falla se aborta sin llamar. Se hace exactamente una llamada, sin reintentos, y un error técnico queda registrado en la propia reserva.
+
+Pruebas: `backend/tests/laboratorioIaConsultaCondicionesDerivaciones.test.mjs` (13, con respuestas simuladas como fixtures técnicos).
+
+### 30.3 Solicitud revisada en seco
+
+- Huella de la solicitud: `0a43762f5af6f9d6233ff7811debc8aabd02cfad46099f91463ac61785bbc17b`.
+- Evidencia documental: `5eaa2cfa…154f`; instrucciones: `a30d9299…18e2`.
+- Catálogo: 110 derivaciones, huella `51e7560960edffb9dddfe0ea5ad57d4d2687e12f234a3fc9adc1e4435cf6b04b`.
+- Archivos, fuera del repositorio: `~/.ses-compras/experimentos/condiciones-integral3-1/preparacion-v2/`.
+
+### 30.4 Límites
+
+- La IA ve únicamente la columna de descripción: cualquier condición que dependa de otra columna sólo puede usar los operandos del catálogo o los `operandosCondicion` por referencia estructurada.
+- La evaluación se hace sobre la misma factura de la que salen las derivaciones: no demuestra reutilización entre facturas.
 
 ## 31. Laboratorio IA — INTEGRAL_5: pantalla de matching y presentación confirmada (29/10/2026)
 

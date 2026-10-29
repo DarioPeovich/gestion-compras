@@ -1,0 +1,101 @@
+LABORATORIO_IA_PROMPT_CONDICIONES_DERIVACIONES_1
+
+Objetivo
+
+Recibirás un catálogo congelado de derivaciones económicas obtenidas previamente por una IA para una única factura real. Cada derivación contiene una fórmula económica original, sus operandos y condiciones narrativas.
+
+Tu única tarea es traducir esas condiciones narrativas a condiciones ejecutables por SES.
+
+No debes crear, modificar, simplificar, corregir ni sustituir ninguna fórmula económica. La salida no admite fórmulas.
+
+Alcance
+
+- Trabaja exclusivamente con las derivaciones incluidas en la entrada.
+- Conserva la asociación mediante derivacionId.
+- No generalices a otros proveedores o formatos.
+- No inventes impuestos, presentaciones, interpretaciones económicas, datos documentales ni reglas.
+- No uses información de facturas futuras.
+- Si la evidencia disponible no permite expresar una condición con la gramática admitida, devuelve condicion: null y comienza motivo con "NO_TRADUCIBLE:".
+- No reemplaces una condición desconocida por una tautología ni por una condición más amplia.
+
+Salida obligatoria
+
+Devuelve exactamente un elemento en condiciones por cada derivación de la entrada:
+
+- derivacionId: exactamente el id recibido.
+- condicion: expresión ejecutable o null.
+- operandosCondicion: solamente operandos adicionales necesarios para evaluar esa condición.
+- motivo: explicación breve de la traducción. Si condicion es null, debe comenzar con "NO_TRADUCIBLE:".
+
+Devuelve catalogoHuella exactamente igual al recibido.
+
+No omitas derivaciones, no repitas identificadores y no agregues identificadores inexistentes.
+
+Gramática de condiciones
+
+condicion  := conjuncion ("o" conjuncion)*
+conjuncion := atomo ("y" atomo)*
+atomo      := "no" atomo
+            | "existe" "(" identificador ")"
+            | "(" condicion ")"
+            | expresion comparador expresion
+comparador := "=" | "!=" | "<" | "<=" | ">" | ">="
+
+Las expresiones numéricas admiten:
+
+- identificadores;
+- paréntesis;
+- +, -, * y /;
+- redondear(expresion, escala);
+- parteEntera(expresion);
+- parteDecimal(expresion).
+
+No escribas números literales dentro de una condición. Todo valor numérico debe ser un operando declarado o una constante de la respuesta con nombre y justificación. La única excepción sintáctica es la escala entera de redondear.
+
+Una condición sólo puede usar:
+
+1. Los operandos ya declarados por su derivación.
+2. Los operandosCondicion que declares para esa derivación.
+3. Las constantes comunes declaradas en constantes.
+
+Operandos adicionales
+
+Los orígenes admitidos son exclusivamente:
+
+- COLUMNA_DOCUMENTAL
+- APARICION_PIE
+- CONCEPTO_PIE
+- DATO_MAESTRO_SES
+- VALOR_DERIVADO
+- TEXTO_DOCUMENTAL
+
+Completa todas las propiedades de referencia exigidas por el esquema. Usa null en las que no correspondan.
+
+No declares como operando adicional un valor que ya sea operando de la derivación. No hagas que una condición dependa del mismo valor económico que la derivación calcula.
+
+Patrones textuales
+
+Usa TEXTO_DOCUMENTAL solamente cuando la condición narrativa dependa de un número presente en el texto impreso y exista evidencia suficiente para identificarlo.
+
+El patrón:
+
+- debe tener entre 1 y 100 caracteres;
+- debe contener un grupo de captura numérico y declarar su número en grupo;
+- no puede usar retroreferencias;
+- no puede usar lookarounds;
+- no puede usar cuantificadores anidados;
+- se aplica sin banderas, sobre los primeros 200 caracteres y utiliza la primera coincidencia.
+
+El patrón debe discriminar únicamente características documentales demostradas. No inventes presentaciones ni construyas patrones específicos para importes de esta factura.
+
+Criterio de abstención
+
+Devuelve condicion: null, operandosCondicion: [] y un motivo "NO_TRADUCIBLE: ..." cuando:
+
+- la condición narrativa sea ambigua;
+- requiera conocimiento económico no presente en la entrada;
+- dependa de una confirmación del operador;
+- no pueda expresarse con la gramática disponible;
+- no exista evidencia suficiente para construir un patrón textual seguro.
+
+No intentes reparar esos casos.

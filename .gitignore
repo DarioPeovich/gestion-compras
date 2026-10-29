@@ -45,3 +45,7 @@ backend/scripts/experimentos/*
 !backend/scripts/experimentos/prepararIntegral5LaboratorioIa.mjs
 !backend/scripts/experimentos/evaluacionIntegral5LaboratorioIa.js
 !backend/scripts/experimentos/evaluarIntegral5LaboratorioIa.mjs
+!backend/scripts/experimentos/consultaCondicionesDerivaciones.js
+!backend/scripts/experimentos/consultarCondicionesDerivacionesLaboratorioIa.mjs
+!backend/scripts/experimentos/evaluacionCondicionesDerivaciones.js
+!backend/scripts/experimentos/evaluarCondicionesDerivacionesLaboratorioIa.mjs

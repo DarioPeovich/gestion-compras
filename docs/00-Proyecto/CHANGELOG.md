@@ -14,6 +14,14 @@ No se asigna una nueva versión de producto en esta entrada; registra el estado 
 - Nada se precarga ni se deduce de las descripciones; PACK exige unidades enteras mayores que cero y un renglón sin artículo SES no se confirma.
 - Es exclusiva del laboratorio: no modifica el circuito productivo Review V2 ni llama a la IA. Detalle: [Laboratorio IA — INTEGRAL_5: pantalla de matching](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md#31-laboratorio-ia--integral_5-pantalla-de-matching-y-presentación-confirmada-29102026).
 
+## Laboratorio IA — INTEGRAL_3: consulta de condiciones preparada (sin ejecutar) — 28/10/2026
+
+- **Solicitud, ejecutor controlado y evaluador** para una única consulta que traduzca las condiciones narrativas de las 110 derivaciones a condiciones ejecutables. No se llamó a la API; la ejecución real requiere autorización explícita y la confirmación de la huella de la solicitud revisada.
+- **Correcciones de auditoría:**
+  - la solicitud incluye la evidencia documental original (encabezado de la columna de descripción y, por renglón, `numeroLinea`, `descripcionImpresa` y `valorImpreso`) para poder fundar patrones de texto;
+  - antes de llamar se comprueba que las rutas de solicitud y respuesta sean distintas, escribibles, fuera del repositorio y no existentes, y la respuesta se reserva con escritura exclusiva; si algo falla, no se llama.
+- Se corrigió en el documento técnico el hash del esquema de la sección 29. Sin cambios en el intérprete, la gramática, las fórmulas originales ni producción. Detalle: [Laboratorio IA — consulta de condiciones de INTEGRAL_3](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md#30-laboratorio-ia--consulta-de-condiciones-de-integral_3-preparada-sin-ejecutar-28102026).
+
 ## Laboratorio IA — INTEGRAL_3 preparado para condiciones ejecutables — 28/10/2026
 
 - **Catálogo de derivaciones** de `INTEGRAL_3` con identificadores estables (`R10.netoLinea`, `PIE.…`) y huella de integridad por derivación y del conjunto. Las fórmulas y los operandos se conservan sin cambios y el catálogo detecta cualquier modificación.
