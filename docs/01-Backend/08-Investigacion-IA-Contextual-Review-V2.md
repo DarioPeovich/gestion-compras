@@ -1839,6 +1839,13 @@ node scripts/experimentos/abrirMatchingPresentacionesIntegral5.mjs --ejecucion <
 
 Después se abre `http://127.0.0.1:<puerto>/`. El servidor sólo atiende a `127.0.0.1`/`localhost`; si el puerto está ocupado, usar `--puerto`. Si el servidor se detiene, la pantalla abierta muestra `Failed to fetch`: se vuelve a lanzar el comando y se recarga con F5.
 
+**Otra factura (sin solicitud de INTEGRAL_4).** La integridad de la ejecución se exige siempre y desde **una** de dos fuentes; el lanzador compara la fuente con la huella calculada del archivo y aborta ante cualquier diferencia:
+
+- `--solicitud-integral4 <solicitud.json>`: la solicitud registra la huella de la ejecución que recibió la IA (reproduce el experimento original).
+- `--ejecucion-sha256 <huella>`: una huella SHA-256 declarada (64 caracteres hexadecimales), para una ejecución que no tiene solicitud de INTEGRAL_4. Exige `--archivo` propio: el archivo por omisión contiene las confirmaciones de la primera factura (de todos modos, un archivo de otro documento se rechaza al abrir). Ejemplo: `--ejecucion <ejecucion.json> --ejecucion-sha256 <huella> --archivo ~/.ses-compras/experimentos/integral-5-presentaciones-257592/matching-presentaciones.json --puerto 4176`.
+
+Indicar las dos fuentes, ninguna, una huella mal formada o que no coincide, o `--ejecucion-sha256` sin `--archivo` aborta antes de abrir. La interfaz y el formato del JSON no cambian: genera una fila por cada renglón recibido (se probó con ocho). Verificado en lectura con la ejecución de la factura 0004-00257592: abre sus 8 renglones y artículos SES, todos pendientes, sin escribir nada. Pruebas: `laboratorioIaMatchingPresentacionesIntegral5Lanzador.test.mjs`.
+
 ### 31.2 Cómo confirmar
 
 Los renglones y el matching salen de la ejecución original (los mismos que recibió INTEGRAL_4). Por renglón:

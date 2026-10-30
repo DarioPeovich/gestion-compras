@@ -220,3 +220,25 @@ export function crearManejadorMatching({ renglones, documento, archivo, pagina, 
     }
   }
 }
+
+// ---- Integridad de la ejecución que se abre --------------------------------------------------------------------------
+// La pantalla debe abrir exactamente la ejecución que el operador cree abrir. Hay dos fuentes de integridad y se exige UNA:
+//  - la solicitud de INTEGRAL_4, que registra la huella de la ejecución que recibió la IA (reproduce el experimento original);
+//  - una huella SHA-256 declarada (--ejecucion-sha256), para ejecuciones sin solicitud de INTEGRAL_4 (otra factura).
+// En ambos casos se compara con la huella calculada del archivo y cualquier diferencia aborta.
+export const FUENTES_INTEGRIDAD = Object.freeze({ SOLICITUD_INTEGRAL_4: 'SOLICITUD_INTEGRAL_4', HUELLA_DECLARADA: 'HUELLA_DECLARADA' })
+export function verificarIntegridadEjecucion({ hashEjecucion, solicitudIntegral4 = null, ejecucionSha256 = null }) {
+  if ((solicitudIntegral4 == null) === (ejecucionSha256 == null)) {
+    return { error: 'Hay que indicar exactamente una fuente de integridad: --solicitud-integral4 o --ejecucion-sha256' }
+  }
+  if (solicitudIntegral4 != null) {
+    return solicitudIntegral4.ejecucionSha256 === hashEjecucion
+      ? { fuente: FUENTES_INTEGRIDAD.SOLICITUD_INTEGRAL_4 }
+      : { error: 'La ejecución indicada no es la que recibió INTEGRAL_4 (la huella no coincide)' }
+  }
+  const declarada = String(ejecucionSha256).trim().toLowerCase()
+  if (!/^[0-9a-f]{64}$/.test(declarada)) return { error: '--ejecucion-sha256 debe ser una huella SHA-256 de 64 caracteres hexadecimales' }
+  return declarada === hashEjecucion
+    ? { fuente: FUENTES_INTEGRIDAD.HUELLA_DECLARADA }
+    : { error: `La huella de la ejecución (${hashEjecucion}) no coincide con la declarada (${declarada})` }
+}
