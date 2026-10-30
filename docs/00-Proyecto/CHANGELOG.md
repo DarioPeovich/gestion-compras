@@ -2,6 +2,14 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Laboratorio IA — Paso 1: matching experimental y presentaciones — 30/10/2026
+
+- Laboratorio 1 integra en su matching existente la confirmación experimental, por renglón, de la correspondencia con el artículo SES y de la presentación facturada (`UNIDAD` o `PACK` con unidades por pack). Las decisiones se guardan en `presentaciones-matching.json`, fuera de PostgreSQL y HFSQL, vinculadas a empresa, documento, PDF, renglón, artículo y huella de evidencia.
+- Los cambios de artículo se sincronizan por renglón: PUT y POST se serializan, cada mutación se reconcilia con GET y un estado incierto queda bloqueado hasta una lectura satisfactoria. Una confirmación invalidada se conserva como historial y no se reactiva al volver al artículo anterior.
+- Al reabrir o recargar, sólo se reconstruye el matching experimental respaldado por una confirmación `CONFIRMADO`, con correspondencia verificada y evidencia vigente. Los borradores, registros invalidados, evidencia desactualizada, conflictos con el matching productivo y artículos que no pueden resolverse no se restauran. Las correcciones locales sin confirmación vigente se pierden; es una limitación aceptada para cerrar este paso.
+- Validación manual con Lincoln Refrescos A `0004-00257592`: el renglón 1 recuperó tras F5 el artículo SES 526 y PACK ×6; en el renglón 2, cambiar SES 527 PACK ×6 por SES 5342 invalidó definitivamente la confirmación anterior y F5 no la reactivó. No se comprobó la recuperación visual del historial después de F5.
+- Sin cambios en «Nueva Consulta IA», Review productivo, PostgreSQL, HFSQL, datos maestros ni lógica económica de INTEGRAL_5; no hubo llamadas a la IA.
+
 ## Laboratorio IA — INTEGRAL_5: ejecución real y reutilización experimental — 29/10/2026
 
 - La consulta real preparada para INTEGRAL_5 se ejecutó una sola vez sobre Lincoln A 0004-00254179. SES reprodujo 110/110 derivaciones exactamente; 99 condiciones fueron ejecutables, 88 selecciones correctas y 22 quedaron pendientes por la abstención de `ivaAlicuota`. Los 11 renglones convirtieron a magnitudes SES y conciliaron su neto. El veredicto congelado permanece `NO_CUMPLE_TODOS_LOS_OBJETIVOS`; no se recalificaron criterios históricos.

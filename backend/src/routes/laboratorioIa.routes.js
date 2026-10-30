@@ -3,11 +3,14 @@ import { Router } from 'express'
 import { laboratorioIaHabilitado } from '../config/laboratorioIaConfig.js'
 import {
   guardarDecisiones,
+  guardarPresentacion,
   interpretarIntegral,
   listarEjecuciones,
   listarDocumentos,
   obtenerContexto,
   obtenerEjecucion,
+  obtenerPresentaciones,
+  registrarCambioArticulo,
   prepararEntradaIntegral,
   reverificarEjecucion,
 } from '../controllers/laboratorioIa.controller.js'
@@ -28,6 +31,11 @@ const router = Router()
 router.use(exigirLaboratorioIaHabilitado(), autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa)
 router.get('/documentos', listarDocumentos)
 router.get('/documentos/:id/contexto', obtenerContexto)
+// Presentación documental (UNIDAD / PACK) confirmada por el operador: se guarda en un archivo JSON del laboratorio.
+router.get('/documentos/:id/presentaciones', obtenerPresentaciones)
+router.put('/documentos/:id/presentaciones/:numeroLinea', guardarPresentacion)
+// Cambio de artículo SES de un renglón: invalida la confirmación anterior (no modifica el matching productivo).
+router.post('/documentos/:id/presentaciones/:numeroLinea/cambio-articulo', registrarCambioArticulo)
 // Etapa 2: POST porque reciben el matching elegido en la pantalla; no escriben datos productivos.
 router.post('/documentos/:id/entrada-integral', prepararEntradaIntegral)
 router.post('/documentos/:id/interpretacion-integral', interpretarIntegral)

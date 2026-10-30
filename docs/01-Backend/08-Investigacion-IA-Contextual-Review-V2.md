@@ -691,7 +691,7 @@ El paso de ECONOMIA sigue permitiendo avanzar: aplicar acepta `CON_PENDIENTES`, 
 
 ## 18. Laboratorio IA — Etapa 1: contexto documental y matching (24/10/2026)
 
-**Estado:** implementado y validado funcionalmente por el operador en DEV. Es experimental y de solo lectura. No llama a OpenAI, no tiene prompt ni contrato de respuesta, no calcula costos, no verifica economía, no persiste ejecuciones y no aprende. No cambia Review V2/V3.
+**Estado:** Paso 1 implementado y validado funcionalmente por el operador en DEV. Es experimental: sobre los datos productivos sólo lee, pero guarda matching y presentaciones confirmadas en un JSON propio del laboratorio. No llama a OpenAI, no calcula costos, no verifica economía, no aprende y no cambia Review V2/V3.
 
 ### 18.1 Objetivo
 
@@ -704,24 +704,25 @@ Preparar el terreno para experimentar con una interpretación integral de factur
 - **Pantalla:** `/documentos-compras/:documentoId/laboratorio-ia`, en cuatro secciones:
   - **A. Documento original:** PDF embebido y ampliable, proveedor SES e impreso, tipo y número, estado, contrato OCR y datos del OCR.
   - **B. Evidencia OCR:** columnas con encabezados y grupo, renglones con valor impreso y normalizado, unidades y cantidades, conceptos del pie en orden, totales e IVA.
-  - **C. Matching de artículos SES:** por renglón, descripción y código documentales, artículo SES, estado y origen del matching, y datos maestros (IVA, combustible, rubro y subrubro, PackVenta, PackCompra y relación con el proveedor). Lo que falta se muestra como «Desconocido». No se exige Cantidad SES confirmada y no se muestra el precio de costo.
-  - **D. Corrección local:** asociar o cambiar el artículo SES de un renglón con el buscador existente, y deshacer. La corrección vive solo en el estado de la pantalla y se pierde al salir. No modifica el documento, mappings, resoluciones ni artículos.
+  - **C. Matching y presentación:** por renglón, descripción y código documentales, artículo SES, estado y origen del matching, datos maestros (IVA, combustible, rubro y subrubro, PackVenta, PackCompra y relación con el proveedor) y confirmación `UNIDAD`/`PACK`; PACK exige unidades enteras mayores que cero. PackVenta y PackCompra son referencias, nunca confirmaciones automáticas. Lo que falta se muestra como «Desconocido» y no se muestra el precio de costo.
+  - **D. Corrección experimental:** asociar o cambiar el artículo SES de un renglón con el buscador existente, deshacer y confirmar que el artículo corresponde. Una asociación se recupera al reabrir únicamente cuando respalda una presentación confirmada y vigente. No modifica el documento, mappings, resoluciones ni artículos productivos.
 
 ### 18.3 Arquitectura mínima
 
-- **Backend:** `laboratorioIaService.js` (solo `findMany` y `findUnique` sobre `compras_documentos` con su proveedor local), su controlador y `laboratorioIa.routes.js`, montado en `/api/laboratorio-ia`. La evidencia OCR se arma con `construirEvidenciaIntegral()`, que solo lee lo impreso. El matching es la `resolucionArticulo` de cada renglón, tal como está en el documento.
+- **Backend:** `laboratorioIaService.js` mantiene las lecturas del documento; `laboratorioIaPresentacionesService.js` agrega GET/PUT de presentaciones y POST de cambio de artículo bajo `/api/laboratorio-ia`. Guarda `presentaciones-matching.json` fuera del repositorio y de las bases, con identidad de empresa, documento, PDF, renglón, artículo y huella de evidencia. El matching productivo sigue siendo la `resolucionArticulo` del documento y nunca se escribe.
 - **No usa `GET /revision`:** ese endpoint exige estado `PENDIENTE` y puede sincronizar con escritura. El laboratorio no sincroniza, no confirma, no aprende, no ejecuta OCR ni llama a la IA.
 - **Reutiliza lectores existentes:** el PDF con `GET /api/documentos-compras/:id/pdf` (cualquier estado), los datos maestros con la ficha de WinDev (`/api/articulos/por-id`) y la búsqueda con `BuscadorArticulos` (`mostrarCosto={false}`). Visualmente reutiliza `PdfPreviewDialog` y los componentes SES.
-- **Frontend:** `components/laboratorioIa/` (selector, pantalla, estado local puro y presentación) y `services/laboratorioIaService.js` (solo GET). No importa la página de Review ni sus efectos.
+- **Frontend:** `components/laboratorioIa/` conserva selector y pantalla y agrega presentación, sincronización por renglón e hidratación del matching experimental. PUT y POST del mismo renglón se serializan; después de cada mutación se reconcilia con GET. Si no puede conocerse el estado real, el renglón queda bloqueado hasta reintentar. No importa la página de Review ni sus efectos.
 - **Multiempresa:** la misma cadena que Documentos (`autenticarRequest`, `resolverContextoEmpresa`, `resolverPrismaEmpresa`). Solo se lee la base de la empresa autenticada.
 - **Sin cambios de esquema** ni tablas nuevas.
 
 ### 18.4 Pruebas
 
 - **Backend** (`backend/tests/laboratorioIa.test.mjs`): base simulada que falla ante cualquier escritura u otra tabla. Cubre pendiente y procesado, documento sin OCR, inexistente, de otro estado o con ID inválido, aislamiento por empresa, bandera apagada (404) e importaciones solo de lectores.
-- **Frontend** (`frontend/tests/laboratorioIa.test.mjs`): habilitación, corrección local sin mutar el documento, datos maestros desconocidos y sin costo, cliente solo GET, y bandeja con sus acciones intactas.
+- **Frontend:** además de las pruebas originales, `laboratorioIaPresentaciones.test.mjs`, `laboratorioIaSincronizacionPresentaciones.test.mjs` y `laboratorioIaHidratacionMatching.test.mjs` cubren validación de decisiones, orden y reconciliación de mutaciones, respuestas perdidas, bloqueo por estado desconocido, abandono/reapertura, restauración tras F5 y exclusión de registros pendientes, inválidos o desactualizados.
 - **Datos reales de DEV** (servicio directo, solo lectura, base sin cambios): WINEROD A 14-97245 `PENDIENTE`, OCR V2, 11 artículos sin matching; BAI-EXPORT A 13-44198 `PROCESADO`, OCR V2, 5 artículos con matching.
-- **Validación funcional del operador:** acceso, selector, PDF, OCR V2, matching de BAI-EXPORT con corrección local y Deshacer, asociación desde cero en WINEROD y datos maestros al cambiar o asociar.
+- **Validación funcional original:** acceso, selector, PDF, OCR V2, matching de BAI-EXPORT con corrección local y Deshacer, asociación desde cero en WINEROD y datos maestros al cambiar o asociar.
+- **Cierre manual del Paso 1 (Lincoln Refrescos A 0004-00257592):** renglón 1, SES 526, PACK ×6: confirmación y recuperación del artículo y la presentación después de F5 aprobadas. Renglón 2, SES 527 PACK ×6 cambiado a SES 5342: la confirmación anterior quedó invalidada, se conservó en el historial y no se reactivó tras F5. No se comprobó visualmente la recuperación del historial después de F5.
 
 ### 18.5 Habilitación en DEV
 
@@ -735,7 +736,9 @@ Preparar el terreno para experimentar con una interpretación integral de factur
 - **Datos maestros:** dependen de lo que informe la ficha de WinDev. Rubro y subrubro pueden no venir, y entonces se muestran como «Desconocido». Si el proveedor no tiene ID HFSQL, la ficha devuelve error y se muestra en la fila.
 - **Búsquedas de WinDev:** son GET existentes. No se verificó del lado de WinDev que no tengan efectos.
 - **Documentos anteriores a V2:** se muestran con aviso y pueden carecer de evidencia de columnas y pie.
-- **Correcciones:** no se conservan entre visitas. Persistir ejecuciones experimentales queda para una etapa posterior.
+- **Correcciones sin confirmación:** una asociación local que no tenga una confirmación vigente y válida no se recupera después de F5. Es una limitación funcional aceptada para cerrar el Paso 1.
+- **Restauración conservadora:** no se recuperan borradores, registros invalidados, evidencia cambiada o sin huella, artículos que ya no puedan resolverse ni asociaciones que contradigan el matching productivo. Volver a un artículo anterior no reactiva su confirmación invalidada.
+- **Historial visual:** la no reactivación después de F5 fue validada; no se validó todavía que el detalle visual del historial reaparezca después de F5.
 
 ## 19. Laboratorio IA — Etapa 2: interpretación integral y verificación documental v2 (24/10/2026)
 

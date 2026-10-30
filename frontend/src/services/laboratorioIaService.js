@@ -116,3 +116,28 @@ export const obtenerContextoLaboratorio = async (documentoId) => {
   }
   return { documento: data.documento, evidencia: data.evidencia ?? null, ocrV2: data.ocrV2 === true, matching: data.matching }
 }
+
+// Presentación documental (UNIDAD / PACK) confirmada por el operador. Se guarda en un archivo JSON del laboratorio, en el
+// servidor: no toca el documento, el matching productivo, los datos maestros ni la base.
+export const obtenerPresentacionesLaboratorio = async (documentoId) => {
+  const data = await leer(`${rutaDocumento(documentoId)}/presentaciones`, 'No se pudieron cargar las presentaciones confirmadas.')
+  if (!Array.isArray(data.renglones)) throw new DocumentosComprasServiceError('La respuesta del laboratorio no es válida.')
+  return { documento: data.documento ?? null, renglones: data.renglones, invalidadas: Array.isArray(data.invalidadas) ? data.invalidadas : [] }
+}
+
+export const guardarPresentacionLaboratorio = async (documentoId, numeroLinea, decision) => {
+  const data = await enviar(
+    `${rutaDocumento(documentoId)}/presentaciones/${encodeURIComponent(numeroLinea)}`, decision, 'No se pudo guardar la presentación.', 'PUT',
+  )
+  if (data.registro == null) throw new DocumentosComprasServiceError('La respuesta del laboratorio no es válida.')
+  return data.registro
+}
+
+// El artículo SES de un renglón cambió en la pantalla (o se deshizo la corrección): el servidor invalida la confirmación
+// anterior y la conserva como histórica. No modifica el matching productivo. null = el renglón quedó sin artículo.
+export const registrarCambioArticuloLaboratorio = async (documentoId, numeroLinea, articuloSesId) => {
+  const data = await enviar(
+    `${rutaDocumento(documentoId)}/presentaciones/${encodeURIComponent(numeroLinea)}/cambio-articulo`, { articuloSesId }, 'No se pudo registrar el cambio de artículo.',
+  )
+  return { invalidada: data.invalidada === true, invalidadas: Array.isArray(data.invalidadas) ? data.invalidadas : [] }
+}

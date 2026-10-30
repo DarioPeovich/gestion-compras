@@ -1,4 +1,5 @@
 import laboratorioIaInterpretacionService from '../services/laboratorioIaInterpretacionService.js'
+import laboratorioIaPresentacionesService from '../services/laboratorioIaPresentacionesService.js'
 import laboratorioIaService from '../services/laboratorioIaService.js'
 
 // Laboratorio IA (experimental): sólo lectura sobre la base de la empresa autenticada. La
@@ -6,6 +7,7 @@ import laboratorioIaService from '../services/laboratorioIaService.js'
 export const crearLaboratorioIaController = ({
   service = laboratorioIaService,
   interpretacionService = laboratorioIaInterpretacionService,
+  presentacionesService = laboratorioIaPresentacionesService,
 } = {}) => {
   const parametros = (req) => ({
     db: req.prismaEmpresa,
@@ -25,6 +27,42 @@ export const crearLaboratorioIaController = ({
     obtenerContexto: async (req, res, next) => {
       try {
         res.json({ ok: true, ...(await service.obtenerContexto({ db: req.prismaEmpresa, id: req.params.id })) })
+      } catch (error) {
+        next(error)
+      }
+    },
+
+    // Presentaciones (UNIDAD / PACK) confirmadas por el operador: archivo JSON del laboratorio, nunca la base.
+    obtenerPresentaciones: async (req, res, next) => {
+      try {
+        res.json({ ok: true, ...(await presentacionesService.obtener({ db: req.prismaEmpresa, id: req.params.id, empresaId: req.contextoEmpresa.empresaId })) })
+      } catch (error) {
+        next(error)
+      }
+    },
+
+    guardarPresentacion: async (req, res, next) => {
+      try {
+        res.json({
+          ok: true,
+          ...(await presentacionesService.guardar({
+            db: req.prismaEmpresa, id: req.params.id, empresaId: req.contextoEmpresa.empresaId, numeroLinea: req.params.numeroLinea, cuerpo: req.body,
+          })),
+        })
+      } catch (error) {
+        next(error)
+      }
+    },
+
+    // La pantalla informa un cambio de artículo SES: invalida la confirmación anterior (sólo archivo del laboratorio).
+    registrarCambioArticulo: async (req, res, next) => {
+      try {
+        res.json({
+          ok: true,
+          ...(await presentacionesService.registrarCambioArticulo({
+            db: req.prismaEmpresa, id: req.params.id, empresaId: req.contextoEmpresa.empresaId, numeroLinea: req.params.numeroLinea, cuerpo: req.body,
+          })),
+        })
       } catch (error) {
         next(error)
       }
@@ -114,6 +152,9 @@ export const crearLaboratorioIaController = ({
 export const {
   listarDocumentos,
   obtenerContexto,
+  obtenerPresentaciones,
+  guardarPresentacion,
+  registrarCambioArticulo,
   prepararEntradaIntegral,
   interpretarIntegral,
   listarEjecuciones,

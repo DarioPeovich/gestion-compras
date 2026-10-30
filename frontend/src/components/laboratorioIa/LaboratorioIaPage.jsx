@@ -21,11 +21,16 @@ import {
 } from './laboratorioIaEstado'
 import { DESCONOCIDO, etiquetaComprobante, etiquetaProveedor, siNo, valorOVacio } from './laboratorioIaPresentacion'
 import InterpretacionIntegralIa from './InterpretacionIntegralIa'
+import PresentacionRenglon from './PresentacionRenglon'
+import usePresentacionesLaboratorio from './usePresentacionesLaboratorio'
+import { aplicarRestauraciones, hidratarCorrecciones } from './hidratacionMatching'
+import { estadoDeLinea } from './sincronizadorPresentaciones'
 
 // Laboratorio IA (experimental): muestra el documento original, la evidencia OCR y el matching de
 // artículos SES (Etapa 1) y permite una interpretación integral con IA bajo acción explícita del
-// operador (Etapa 2). Las correcciones de matching y las decisiones sobre la interpretación viven en el
-// estado de esta pantalla y se pierden al salir: nada se guarda.
+// operador (Etapa 2). Las decisiones sobre la interpretación viven en el estado de esta pantalla. Las asociaciones
+// experimentales sólo se recuperan al reabrir cuando respaldan una presentación confirmada y vigente; las demás correcciones
+// locales se pierden al salir. Todo se guarda en archivos del laboratorio, nunca en el documento ni en el matching productivo.
 
 function Dato({ etiqueta, children }) {
   return (
@@ -195,7 +200,7 @@ function MaestroArticulo({ estado }) {
   )
 }
 
-function MatchingArticulos({ matching, proveedorId, correcciones, maestros, onCorregir, onDeshacer }) {
+function MatchingArticulos({ matching, proveedorId, correcciones, maestros, sincronizacion, onCorregir, onDeshacer }) {
   const [corrigiendo, setCorrigiendo] = useState(null)
   if (matching.length === 0) {
     return (
@@ -207,7 +212,7 @@ function MatchingArticulos({ matching, proveedorId, correcciones, maestros, onCo
   return (
     <SESSection
       title="C. Matching de artículos SES"
-      subtitle="Artículo SES de cada renglón y sus datos maestros. Las correcciones son locales: no se guardan ni modifican el documento."
+      subtitle="Artículo SES de cada renglón y sus datos maestros. Una asociación experimental se recupera al reabrir sólo si respalda una presentación UNIDAD / PACK confirmada y vigente. Nada modifica el matching productivo, el documento ni los datos maestros."
       variant="modern"
     >
       <SESTable>
@@ -218,6 +223,7 @@ function MatchingArticulos({ matching, proveedorId, correcciones, maestros, onCo
             <th className="px-3 py-2 font-semibold">Artículo SES</th>
             <th className="px-3 py-2 font-semibold">Matching</th>
             <th className="px-3 py-2 font-semibold">Datos maestros</th>
+            <th className="px-3 py-2 font-semibold">Presentación</th>
             <th className="px-3 py-2 text-right font-semibold">Corrección local</th>
           </tr>
         </thead>
@@ -226,6 +232,7 @@ function MatchingArticulos({ matching, proveedorId, correcciones, maestros, onCo
             const articulo = articuloEfectivo(renglon, correcciones)
             const [etiqueta, variante] = ETIQUETAS_ESTADO_MATCHING[renglon.resolucionArticulo?.estado] ?? [renglon.resolucionArticulo?.estado ?? DESCONOCIDO, 'default']
             const corregido = articulo?.origen === 'CORRECCION_LOCAL'
+            const linea = estadoDeLinea(sincronizacion.estado, renglon.numeroLinea)
             return (
               <tr key={renglon.numeroLinea} className="align-top text-slate-700" data-renglon={renglon.numeroLinea}>
                 <td className="px-3 py-2">{renglon.numeroLinea}</td>
@@ -251,8 +258,23 @@ function MatchingArticulos({ matching, proveedorId, correcciones, maestros, onCo
                 </td>
                 <td className="px-3 py-2">{articulo == null ? <span className="text-slate-400">—</span> : <MaestroArticulo estado={maestros[articulo.articuloId]} />}</td>
                 <td className="px-3 py-2">
+                  <PresentacionRenglon
+                    key={`${articulo?.articuloId ?? 'sin-articulo'}:${JSON.stringify(sincronizacion.estado.registros[renglon.numeroLinea] ?? null)}:${(sincronizacion.estado.invalidadas[renglon.numeroLinea] ?? []).length}`}
+                    numeroLinea={renglon.numeroLinea}
+                    articuloId={articulo?.articuloId ?? null}
+                    maestro={articulo == null ? null : maestros[articulo.articuloId]}
+                    registro={sincronizacion.estado.registros[renglon.numeroLinea] ?? null}
+                    invalidadas={sincronizacion.estado.invalidadas[renglon.numeroLinea] ?? []}
+                    bloqueado={linea.bloqueado}
+                    desconocido={linea.desconocido}
+                    errorSincronizacion={linea.error}
+                    onGuardar={sincronizacion.guardar}
+                    onReintentar={() => sincronizacion.reintentar(renglon.numeroLinea)}
+                  />
+                </td>
+                <td className="px-3 py-2">
                   <div className="flex flex-col items-end gap-2">
-                    {corrigiendo === renglon.numeroLinea
+                    {corrigiendo === renglon.numeroLinea && !linea.bloqueado
                       ? (
                         <div className="w-80 max-w-full text-left">
                           <BuscadorArticulos
@@ -267,12 +289,12 @@ function MatchingArticulos({ matching, proveedorId, correcciones, maestros, onCo
                         </div>
                       )
                       : (
-                        <SESButton variant="secondary" size="sm" onClick={() => setCorrigiendo(renglon.numeroLinea)}>
+                        <SESButton variant="secondary" size="sm" disabled={linea.bloqueado} onClick={() => setCorrigiendo(renglon.numeroLinea)}>
                           <Search className="h-4 w-4" /> {articulo == null ? 'Asociar' : 'Cambiar'}
                         </SESButton>
                       )}
                     {corregido && (
-                      <SESButton variant="ghost" size="sm" onClick={() => onDeshacer(renglon.numeroLinea)}>
+                      <SESButton variant="ghost" size="sm" disabled={linea.bloqueado} onClick={() => onDeshacer(renglon.numeroLinea)}>
                         <Undo2 className="h-4 w-4" /> Deshacer
                       </SESButton>
                     )}
@@ -299,7 +321,11 @@ export default function LaboratorioIaPage() {
   const [pdfAmpliado, setPdfAmpliado] = useState(false)
   const [correcciones, setCorrecciones] = useState({})
   const [maestros, setMaestros] = useState({})
+  const presentaciones = usePresentacionesLaboratorio(documentoId)
   const solicitadosRef = useRef(new Set())
+  // Cada cambio manual de artículo de un renglón sube su versión: una hidratación en curso no pisa lo que el operador hizo.
+  const versionesRef = useRef({})
+  const hidratadoRef = useRef(null)
 
   useEffect(() => {
     let vigente = true
@@ -328,6 +354,34 @@ export default function LaboratorioIaPage() {
   }, [documentoId])
 
   const proveedorId = contexto?.documento?.proveedor?.id ?? null
+  const presentacionesCargadas = presentaciones.estado.cargado && !presentaciones.estado.cargaFallida
+
+  // Tras F5 o al reabrir la factura: se restaura la asociación experimental de artículo SES que respalda las presentaciones
+  // confirmadas y vigentes (una sola vez por factura, después de cargar el documento y las presentaciones).
+  useEffect(() => {
+    if (contexto == null || !presentacionesCargadas || hidratadoRef.current === documentoId) return undefined
+    hidratadoRef.current = documentoId
+    let vigente = true
+    let terminado = false
+    const versionesInicio = { ...versionesRef.current }
+    hidratarCorrecciones({
+      matching: contexto.matching,
+      registros: presentaciones.estado.registros,
+      buscarPorId: articulosService.buscarPorId,
+      proveedorId,
+    }).then(({ restauradas }) => {
+      if (!vigente) return
+      const versionesActuales = { ...versionesRef.current }
+      setCorrecciones((actual) => aplicarRestauraciones(actual, restauradas, { versionesInicio, versionesActuales }))
+    }).finally(() => { terminado = true })
+    return () => {
+      vigente = false
+      // Una hidratación interrumpida (por ejemplo el doble montaje de desarrollo) se vuelve a intentar.
+      if (!terminado && hidratadoRef.current === documentoId) hidratadoRef.current = null
+    }
+    // Se dispara al completarse la carga; los registros son los recién cargados.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [documentoId, contexto, presentacionesCargadas])
 
   // Datos maestros por artículo efectivo (lectura de WinDev), una vez por artículo.
   const cargarMaestro = useCallback((articuloId) => {
@@ -349,7 +403,7 @@ export default function LaboratorioIaPage() {
     <div className="space-y-5">
       <SESSection
         title="Laboratorio IA"
-        subtitle="Experimental y de sólo lectura: contexto documental, artículos SES e interpretación integral con IA. La IA sólo se consulta con el botón de la sección D y nada se guarda."
+        subtitle="Experimental: contexto documental, artículos SES e interpretación integral con IA. La IA sólo se consulta con el botón de la sección D. El laboratorio guarda en un archivo propio la presentación confirmada y el artículo SES que la respalda; no modifica datos productivos."
         icon={FlaskConical}
         actions={(
           <SESButton variant="secondary" onClick={() => navigate('/documentos-compras/laboratorio-ia')}>
@@ -358,9 +412,15 @@ export default function LaboratorioIaPage() {
         )}
       >
         {error && <p className="text-sm text-red-700">{error}</p>}
+        {presentaciones.estado.cargaFallida && (
+          <p className="text-sm text-red-700">
+            {presentaciones.estado.errorCarga}{' '}
+            <SESButton variant="secondary" size="sm" onClick={() => presentaciones.reintentarCarga()}>Reintentar</SESButton>
+          </p>
+        )}
         {contexto && Object.keys(correcciones).length > 0 && (
           <p className="text-sm text-blue-800">
-            {Object.keys(correcciones).length} corrección(es) local(es) de matching. Se pierden al salir de esta pantalla.
+            {Object.keys(correcciones).length} asociación(es) experimental(es) en pantalla. Sólo se recuperan al reabrir las respaldadas por una confirmación vigente.
           </p>
         )}
       </SESSection>
@@ -380,8 +440,17 @@ export default function LaboratorioIaPage() {
             proveedorId={proveedorId}
             correcciones={correcciones}
             maestros={maestros}
-            onCorregir={(numeroLinea, articulo) => setCorrecciones((actual) => corregirMatchingLocal(actual, numeroLinea, articulo))}
-            onDeshacer={(numeroLinea) => setCorrecciones((actual) => descartarCorreccionLocal(actual, numeroLinea))}
+            sincronizacion={presentaciones}
+            onCorregir={(numeroLinea, articulo) => {
+              // El matching local se aplica sólo cuando el servidor confirmó el cambio de artículo.
+              if (articulo != null) versionesRef.current[numeroLinea] = (versionesRef.current[numeroLinea] ?? 0) + 1
+              if (articulo != null) presentaciones.cambiarArticulo(numeroLinea, articulo.articuloId, () => setCorrecciones((actual) => corregirMatchingLocal(actual, numeroLinea, articulo)))
+            }}
+            onDeshacer={(numeroLinea) => {
+              versionesRef.current[numeroLinea] = (versionesRef.current[numeroLinea] ?? 0) + 1
+              const original = contexto.matching.find((item) => item.numeroLinea === numeroLinea)
+              presentaciones.cambiarArticulo(numeroLinea, articuloEfectivo(original, {})?.articuloId ?? null, () => setCorrecciones((actual) => descartarCorreccionLocal(actual, numeroLinea)))
+            }}
           />
           <InterpretacionIntegralIa
             documentoId={documentoId}
