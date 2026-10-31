@@ -7,6 +7,8 @@ import SESSection from '../ui/layout/SESSection'
 import SESTable from '../ui/data/SESTable'
 import { AvisoContratoSinVisualizacion } from './ContratoEjecucion'
 import EntradaIntegral5 from './EntradaIntegral5'
+import ResultadoIntegral5 from './ResultadoIntegral5'
+import { esVisorIntegral5 } from './laboratorioIaIntegral5'
 import {
   guardarDecisionesLaboratorio,
   interpretarIntegral,
@@ -767,7 +769,8 @@ export default function InterpretacionIntegralIa({ documentoId, matching, correc
           {reverificacion && <ComparacionVerificaciones comparacion={reverificacion.comparacion} vista={vistaVerificacion} onVista={setVistaVerificacion} />}
         </div>
       )}
-      {resultado && !contratoSoporta(resultado.contrato, 'visualizacion') && (
+      {resultado && esVisorIntegral5(resultado.contrato) && <ResultadoIntegral5 resultado={resultado} />}
+      {resultado && !contratoSoporta(resultado.contrato, 'visualizacion') && !esVisorIntegral5(resultado.contrato) && (
         <AvisoContratoSinVisualizacion resultado={resultado} />
       )}
       {resultado?.ejecucion && resultado.validacion && contratoSoporta(resultado.contrato, 'visualizacion') && (

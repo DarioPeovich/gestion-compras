@@ -112,7 +112,9 @@ test('respuesta INTEGRAL_5 válida: se reconoce, se valida su estructura con el 
   const original = structuredClone(guardada.respuesta)
   const leida = await servicio.obtenerEjecucion(parametros(guardada.ejecucionId))
   assert.deepEqual([leida.contrato.nombre, leida.contrato.estado, leida.contrato.entrada], ['INTEGRAL_5', 'EXPERIMENTAL', 'LABORATORIO_IA_ENTRADA_2'])
-  assert.deepEqual(leida.contrato.soporte, { visualizacion: false, derivaciones: false, reverificacion: false, decisiones: false, validacionEstructural: true })
+  assert.deepEqual(leida.contrato.soporte, {
+    visualizacion: false, visualizacionIntegral5: true, derivaciones: false, reverificacion: false, decisiones: false, aprendizaje: false, validacionEstructural: true,
+  })
   assert.deepEqual(leida.contrato.validacionEstructural, { valida: true, errores: [] })
   assert.equal(leida.derivaciones, null, 'el análisis de derivaciones de INTEGRAL_3 no se aplica a INTEGRAL_5')
   assert.deepEqual(leida.respuesta, original, 'la respuesta de la IA se devuelve sin tocar')

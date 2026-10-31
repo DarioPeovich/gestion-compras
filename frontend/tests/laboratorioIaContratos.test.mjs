@@ -82,7 +82,8 @@ test('pantalla: INTEGRAL_5 muestra el aviso y la validación estructural; no inv
 
 test('sección D: el visor de INTEGRAL_3 sólo se usa con contratos visualizables; reverificación y consulta actual intactas', async () => {
   const fuente = await readFile(new URL('../src/components/laboratorioIa/InterpretacionIntegralIa.jsx', import.meta.url), 'utf8')
-  assert.ok(fuente.includes("{resultado && !contratoSoporta(resultado.contrato, 'visualizacion') && ("))
+  assert.ok(fuente.includes("{resultado && !contratoSoporta(resultado.contrato, 'visualizacion') && !esVisorIntegral5(resultado.contrato) && ("))
+  assert.ok(fuente.includes('{resultado && esVisorIntegral5(resultado.contrato) && <ResultadoIntegral5 resultado={resultado} />}'))
   assert.ok(fuente.includes("{resultado?.ejecucion && resultado.validacion && contratoSoporta(resultado.contrato, 'visualizacion') && ("))
   assert.ok(fuente.includes("resultado.validacion?.valida === true && contratoSoporta(resultado.contrato, 'reverificacion') && ("))
   assert.ok(fuente.includes('<AvisoContratoSinVisualizacion resultado={resultado} />'))

@@ -2,6 +2,14 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Laboratorio IA — Etapa 2.3: evaluación económica INTEGRAL_5 — 31/10/2026
+
+- El detalle de una ejecución `LABORATORIO_IA_INTEGRAL_5` integra el evaluador experimental existente `evaluarRespuestaIntegral5`. Antes de ejecutar exige una respuesta estructuralmente válida y una entrada `LABORATORIO_IA_ENTRADA_2`; trabaja exclusivamente sobre copias en memoria, sin persistir la evaluación ni realizar consultas IA.
+- El visor específico de INTEGRAL_5 muestra por renglón y en el pie fiscal las fórmulas y condiciones originales, sus operandos y datos, alternativas, valores declarados por la IA, resultados calculados por SES, verificaciones documentales y la conversión posterior por PackVenta a magnitudes SES. Las discrepancias permanecen visibles y no se corrigen silenciosamente.
+- La comparación IA–SES reutiliza los veredictos, diferencias y tolerancias del ejecutor original (`EXACTO`, `PRECISION_INTERMEDIA`, `POR_REDONDEO`, `DIFERENCIA` y `NO_COMPARABLE`). En particular, `100 / 6` declarado como `16.67` queda `POR_REDONDEO`, con tolerancia `0.005`, y no como discrepancia.
+- INTEGRAL_1/2/3 y el botón vigente «Nueva consulta IA» permanecen intactos; esta etapa no confirma ni aprende reglas. Quedan pendientes la Etapa 2.4 para cambiar la consulta activa a INTEGRAL_5, la incorporación controlada —con autorización separada— de la ejecución real del 29/10 al almacén experimental de Laboratorio 1, la prueba manual del visor y una etapa posterior de confirmación y persistencia de reglas. Incorporar aquella ejecución histórica no habilita nuevas consultas IA.
+- Para recuperar el detalle de las comparaciones se repite en memoria la ejecución aritmética determinística sobre las mismas copias; no se vuelven a evaluar `condicionJs` y no se observó inconsistencia funcional. Validación: backend **332/332**, frontend **71/71**, ESLint del alcance y `git diff --check` correctos.
+
 ## Laboratorio IA — Etapa 2.2: contratos e históricos compatibles — 31/10/2026
 
 - Laboratorio 1 reconoce por su identificador real las respuestas `LABORATORIO_IA_INTEGRAL_1`, `_2`, `_3` y `_5`. La versión declarada dentro de una respuesta JSON es autoritativa; la versión registrada en la ejecución sólo se usa cuando no existe respuesta JSON.

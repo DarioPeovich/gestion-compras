@@ -62,6 +62,8 @@ const ejecucionDesde = (data) => ({
   derivaciones: data.derivaciones ?? null,
   // Etapa 2.2: contrato (versión) de la respuesta guardada; null con un servidor anterior.
   contrato: data.contrato ?? null,
+  // Etapa 2.3: evaluación económica INTEGRAL_5 (sólo al abrir el detalle de una ejecución INTEGRAL_5); no se persiste.
+  evaluacionEconomica: data.evaluacionEconomica ?? null,
   error: data.error ?? null,
   decisiones: data.decisiones ?? {},
   revision: data.revision ?? null,

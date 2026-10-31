@@ -23,6 +23,7 @@ import { crearClienteOpenAIContextual } from './clienteOpenAIContextual.js'
 import { DocumentosComprasError } from './documentosComprasService.js'
 import { InterpretacionContextualError } from './errorInterpretacionContextual.js'
 import { validarRespuestaPorContrato } from './laboratorioIaContratosService.js'
+import { evaluarEjecucionIntegral5 } from './laboratorioIaEvaluacionEconomicaService.js'
 import { IA_ERRORES_PUBLICOS, consultarIAConGuarda, guardaIAContextualProceso, registradorIAConsola } from './iaContextualOperacion.js'
 import { obtenerTextoEstructurado, traducirErrorOpenAI } from './interpretacionEconomicaContextualService.js'
 import { crearEjecucionesLaboratorioIaStore } from './laboratorioIaEjecucionesStore.js'
@@ -189,6 +190,7 @@ export const crearLaboratorioIaInterpretacionService = ({
   precios = preciosDefault,
   ejecuciones = crearEjecucionesLaboratorioIaStore(),
   validarPorContrato = validarRespuestaPorContrato,
+  evaluarIntegral5 = evaluarEjecucionIntegral5,
   ahora = () => Date.now(),
 } = {}) => {
   // Datos maestros de WinDev (lectura) por artículo; una ficha que no se puede leer queda en null.
@@ -434,7 +436,13 @@ export const crearLaboratorioIaInterpretacionService = ({
       const publico = resultadoPublico(registro)
       // Validación estructural de la respuesta guardada contra el contrato que declara, recalculada al leer; no se persiste.
       const json = registro.respuestaOriginal?.json ?? null
-      return json == null ? publico : { ...publico, contrato: { ...publico.contrato, validacionEstructural: await validarPorContrato(structuredClone(json)) } }
+      if (json == null) return publico
+      const validacionEstructural = await validarPorContrato(structuredClone(json))
+      const detalle = { ...publico, contrato: { ...publico.contrato, validacionEstructural } }
+      // Etapa 2.3: sólo al abrir el detalle (nunca al listar) y sólo para INTEGRAL_5, se ejecuta el evaluador existente sobre copias de
+      // la entrada y la respuesta guardadas. El resultado se devuelve y no se persiste. INTEGRAL_1/2/3 no cambian.
+      if (publico.contrato.soporte.visualizacionIntegral5 !== true) return detalle
+      return { ...detalle, evaluacionEconomica: await evaluarIntegral5({ entrada: registro.entrada, respuesta: json, validacion: validacionEstructural }) }
     },
 
     // Reverificación de una ejecución guardada con el verificador SES actual: entrada y respuesta

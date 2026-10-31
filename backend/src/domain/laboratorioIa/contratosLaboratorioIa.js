@@ -24,20 +24,28 @@ export const ESTADOS_CONTRATO = Object.freeze({
 })
 
 // `soporte` indica lo que el laboratorio sabe hacer con ese contrato en esta etapa.
-const SOPORTE_CIRCUITO_ACTUAL = Object.freeze({ visualizacion: true, derivaciones: true, reverificacion: true, decisiones: true, validacionEstructural: true })
-const SOPORTE_NINGUNO = Object.freeze({ visualizacion: false, derivaciones: false, reverificacion: false, decisiones: false, validacionEstructural: false })
+const SOPORTE_CIRCUITO_ACTUAL = Object.freeze({
+  visualizacion: true, visualizacionIntegral5: false, derivaciones: true, reverificacion: true, decisiones: true, aprendizaje: false, validacionEstructural: true,
+})
+const SOPORTE_NINGUNO = Object.freeze({
+  visualizacion: false, visualizacionIntegral5: false, derivaciones: false, reverificacion: false, decisiones: false, aprendizaje: false, validacionEstructural: false,
+})
 
 const CONTRATOS = Object.freeze([
   { version: VERSION_RESPUESTA_LABORATORIO_IA_ANTERIOR, nombre: 'INTEGRAL_1', estado: ESTADOS_CONTRATO.HISTORICO, entrada: VERSION_ENTRADA_LABORATORIO_IA, soporte: SOPORTE_CIRCUITO_ACTUAL },
   { version: VERSION_RESPUESTA_LABORATORIO_IA_PIE_SEPARADO, nombre: 'INTEGRAL_2', estado: ESTADOS_CONTRATO.HISTORICO, entrada: VERSION_ENTRADA_LABORATORIO_IA, soporte: SOPORTE_CIRCUITO_ACTUAL },
   { version: VERSION_RESPUESTA_LABORATORIO_IA, nombre: 'INTEGRAL_3', estado: ESTADOS_CONTRATO.ACTIVO, entrada: VERSION_ENTRADA_LABORATORIO_IA, soporte: SOPORTE_CIRCUITO_ACTUAL },
-  // INTEGRAL_5: se lee y se valida su estructura; la visualización económica, la reverificación y las decisiones llegan después.
+  // INTEGRAL_5: se lee, se valida su estructura y su detalle se evalúa con el evaluador existente (Etapa 2.3); la reverificación,
+  // las decisiones del operador y el aprendizaje llegan después.
   {
     version: VERSION_RESPUESTA_INTEGRAL_5_LABORATORIO,
     nombre: 'INTEGRAL_5',
     estado: ESTADOS_CONTRATO.EXPERIMENTAL,
     entrada: VERSION_ENTRADA_INTEGRAL_5_LABORATORIO,
-    soporte: Object.freeze({ visualizacion: false, derivaciones: false, reverificacion: false, decisiones: false, validacionEstructural: true }),
+    // Visor propio (visualizacionIntegral5), distinto del de INTEGRAL_3; sin reverificación histórica, decisiones ni aprendizaje.
+    soporte: Object.freeze({
+      visualizacion: false, visualizacionIntegral5: true, derivaciones: false, reverificacion: false, decisiones: false, aprendizaje: false, validacionEstructural: true,
+    }),
   },
 ])
 const porVersion = new Map(CONTRATOS.map((contrato) => [contrato.version, contrato]))
