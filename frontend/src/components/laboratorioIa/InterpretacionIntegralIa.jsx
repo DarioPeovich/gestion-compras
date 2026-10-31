@@ -5,6 +5,7 @@ import SESButton from '../ui/actions/SESButton'
 import SESConfirmDialog from '../ui/feedback/SESConfirmDialog'
 import SESSection from '../ui/layout/SESSection'
 import SESTable from '../ui/data/SESTable'
+import { AvisoContratoSinVisualizacion } from './ContratoEjecucion'
 import EntradaIntegral5 from './EntradaIntegral5'
 import {
   guardarDecisionesLaboratorio,
@@ -30,6 +31,8 @@ import {
   decisionDe,
   derivacionesDeRenglon,
   descartarDecision,
+  contratoSoporta,
+  etiquetaContrato,
   etiquetaObjetivo,
   etiquetaSinDerivacion,
   firmaMatching,
@@ -536,7 +539,7 @@ function EjecucionesGuardadas({ ejecuciones, cargando, error, activa, abriendo, 
         <SESTable>
           <thead className="bg-slate-50 text-left text-xs text-slate-500">
             <tr>
-              <th className="px-3 py-2">Fecha</th><th className="px-3 py-2">Estado</th><th className="px-3 py-2">Entrada</th><th className="px-3 py-2">Modelo</th>
+              <th className="px-3 py-2">Fecha</th><th className="px-3 py-2">Estado</th><th className="px-3 py-2">Contrato</th><th className="px-3 py-2">Entrada</th><th className="px-3 py-2">Modelo</th>
               <th className="px-3 py-2">Tokens</th><th className="px-3 py-2">Costo</th><th className="px-3 py-2">Verificación SES</th>
               <th className="px-3 py-2">Decisiones</th><th className="px-3 py-2 text-right">Acción</th>
             </tr>
@@ -548,6 +551,7 @@ function EjecucionesGuardadas({ ejecuciones, cargando, error, activa, abriendo, 
                 <tr key={ejecucion.ejecucionId} className={ejecucion.ejecucionId === activa ? 'bg-blue-50' : ''}>
                   <td className="whitespace-nowrap px-3 py-1.5">{fecha(ejecucion.creadaEn)}</td>
                   <td className="px-3 py-1.5"><SESBadge variant={variante} size="sm">{etiqueta}</SESBadge>{ejecucion.error ? ` ${ejecucion.error}` : ''}</td>
+                  <td className="whitespace-nowrap px-3 py-1.5">{etiquetaContrato(ejecucion.contrato)}</td>
                   <td className="px-3 py-1.5">{ejecucion.modalidadEntrada ?? 'Sólo JSON'}</td>
                   <td className="px-3 py-1.5">{ejecucion.modelo ?? '—'}</td>
                   <td className="px-3 py-1.5">{ejecucion.tokens?.total ?? '—'}</td>
@@ -746,11 +750,12 @@ export default function InterpretacionIntegralIa({ documentoId, matching, correc
       {resultado && (
         <div className="mt-4 rounded border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-900">
           Mostrando la ejecución del {fecha(resultado.creadaEn)} ({resultado.estadoEjecucion}, {String(resultado.ejecucionId ?? '').slice(0, 8)}).
+          {' '}Contrato: {etiquetaContrato(resultado.contrato)}.
           {' '}Entrada: {resultado.modalidadEntrada ?? 'Sólo JSON'}
           {resultado.pdfEnviado ? ` · PDF ${resultado.pdfEnviado.nombre ?? ''} (${resultado.pdfEnviado.paginas ?? '?'} pág., sha256 ${String(resultado.pdfEnviado.sha256).slice(0, 12)}…)` : ''}.
           {guardado && <span className="ml-2 text-xs text-slate-600">{guardado}</span>}
           {resultado.error && <p className="text-red-700">Error de la consulta: {resultado.error.mensaje} ({resultado.error.codigo})</p>}
-          {resultado.ejecucionId && resultado.validacion?.valida === true && (
+          {resultado.ejecucionId && resultado.validacion?.valida === true && contratoSoporta(resultado.contrato, 'reverificacion') && (
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <SESButton size="sm" variant="secondary" disabled={reverificando} onClick={() => void reverificar()}>
                 <RefreshCw className="h-4 w-4" /> {reverificando ? 'Reverificando…' : 'Reverificar con SES'}
@@ -762,7 +767,10 @@ export default function InterpretacionIntegralIa({ documentoId, matching, correc
           {reverificacion && <ComparacionVerificaciones comparacion={reverificacion.comparacion} vista={vistaVerificacion} onVista={setVistaVerificacion} />}
         </div>
       )}
-      {resultado?.ejecucion && resultado.validacion && (
+      {resultado && !contratoSoporta(resultado.contrato, 'visualizacion') && (
+        <AvisoContratoSinVisualizacion resultado={resultado} />
+      )}
+      {resultado?.ejecucion && resultado.validacion && contratoSoporta(resultado.contrato, 'visualizacion') && (
         <ResultadoInterpretacion
           key={resultado.ejecucionId}
           resultado={reverificacion && vistaVerificacion === 'nueva' ? { ...resultado, verificacion: reverificacion.verificacion } : resultado}

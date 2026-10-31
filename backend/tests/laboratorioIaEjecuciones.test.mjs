@@ -130,10 +130,15 @@ test('4. recuperación: otra instancia (como al reabrir) devuelve exactamente lo
     ejecucionId: original.ejecucionId, estado: 'COMPLETADA', creadaEn: original.creadaEn, actualizadaEn: lista[0].actualizadaEn,
     usuarioId: 'usuario-1', modalidadEntrada: 'PDF_JSON', modelo: 'gpt-6-astra', tokens: { entrada: 3000, salida: 9000, razonamiento: 7000, total: 12000 },
     costoEstimadoUsd: 0.078, duracionMs: lista[0].duracionMs, respuestaValida: true, verificacion: 'SIN_DISCREPANCIAS', error: null, decisiones: 0,
+    // La respuesta simulada declara INTEGRAL_2: manda la versión de la respuesta, no la registrada al crear la ejecución.
+    contrato: { version: 'LABORATORIO_IA_INTEGRAL_2', nombre: 'INTEGRAL_2', estado: 'HISTORICO' },
   })
   const recuperada = await reabierto.obtenerEjecucion({ db: dbSoloLectura(), id: DOCUMENTO_ID, empresaId: EMPRESA_A, ejecucionId: original.ejecucionId })
   const { guardada: _guardada, ...sinMarca } = original
-  assert.deepEqual(recuperada, sinMarca)
+  // Al leer se agrega (aditivo) la validación estructural de la respuesta contra su contrato; el resto es exactamente lo guardado.
+  const { validacionEstructural, ...contratoGuardado } = recuperada.contrato
+  assert.deepEqual(validacionEstructural, { valida: true, errores: [] })
+  assert.deepEqual({ ...recuperada, contrato: contratoGuardado }, sinMarca)
   assert.equal(llamadas.length, 0, 'recuperar no consulta a la IA')
 })
 

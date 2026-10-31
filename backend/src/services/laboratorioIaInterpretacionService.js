@@ -16,11 +16,13 @@ import {
   validarRespuestaLaboratorioIa,
 } from '../domain/laboratorioIa/contratoInterpretacionIntegral.js'
 import { analizarDerivacionesLaboratorioIa } from '../domain/laboratorioIa/analizadorDerivaciones.js'
+import { identificarContratoEjecucion } from '../domain/laboratorioIa/contratosLaboratorioIa.js'
 import { construirEntradaLaboratorioIa } from '../domain/laboratorioIa/entradaInterpretacionIntegral.js'
 import { verificarInterpretacionLaboratorioIa } from '../domain/laboratorioIa/verificadorInterpretacionIntegral.js'
 import { crearClienteOpenAIContextual } from './clienteOpenAIContextual.js'
 import { DocumentosComprasError } from './documentosComprasService.js'
 import { InterpretacionContextualError } from './errorInterpretacionContextual.js'
+import { validarRespuestaPorContrato } from './laboratorioIaContratosService.js'
 import { IA_ERRORES_PUBLICOS, consultarIAConGuarda, guardaIAContextualProceso, registradorIAConsola } from './iaContextualOperacion.js'
 import { obtenerTextoEstructurado, traducirErrorOpenAI } from './interpretacionEconomicaContextualService.js'
 import { crearEjecucionesLaboratorioIaStore } from './laboratorioIaEjecucionesStore.js'
@@ -186,6 +188,7 @@ export const crearLaboratorioIaInterpretacionService = ({
   consultaHabilitada = consultaHabilitadaDefault,
   precios = preciosDefault,
   ejecuciones = crearEjecucionesLaboratorioIaStore(),
+  validarPorContrato = validarRespuestaPorContrato,
   ahora = () => Date.now(),
 } = {}) => {
   // Datos maestros de WinDev (lectura) por artículo; una ficha que no se puede leer queda en null.
@@ -274,7 +277,9 @@ export const crearLaboratorioIaInterpretacionService = ({
 
   // Análisis SES de las derivaciones (contrato INTEGRAL_3): se calcula al leer, desde la entrada y la
   // respuesta originales; no se persiste ni participa de la verificación. null sin derivaciones.
+  // Sólo para los contratos que el análisis conoce (INTEGRAL_1/2/3): una ejecución de otro contrato no se reinterpreta con él.
   const derivacionesDe = (registro) => (registro.validacion?.valida === true && registro.respuestaOriginal?.json != null
+    && identificarContratoEjecucion(registro).soporte.derivaciones
     ? analizarDerivacionesLaboratorioIa({ entrada: registro.entrada, respuesta: registro.respuestaOriginal.json })
     : null)
 
@@ -293,6 +298,8 @@ export const crearLaboratorioIaInterpretacionService = ({
     respuestaTexto: registro.validacion?.valida === false ? registro.respuestaOriginal?.texto ?? null : null,
     verificacion: registro.verificacion,
     derivaciones: derivacionesDe(registro),
+    // Contrato (versión) de la respuesta guardada y lo que el laboratorio puede hacer con él.
+    contrato: identificarContratoEjecucion(registro),
     error: registro.error,
     decisiones: registro.decisiones ?? {},
     revision: registro.revision,
@@ -309,6 +316,7 @@ export const crearLaboratorioIaInterpretacionService = ({
     costoEstimadoUsd: registro.metricas?.costoEstimadoUsd ?? null,
     duracionMs: registro.metricas?.duracionMs ?? null,
     respuestaValida: registro.validacion?.valida ?? null,
+    contrato: (({ version, nombre, estado }) => ({ version, nombre, estado }))(identificarContratoEjecucion(registro)),
     verificacion: registro.verificacion?.estado ?? null,
     error: registro.error?.codigo ?? null,
     decisiones: Object.values(registro.decisiones ?? {}).reduce((total, porCampo) => total + Object.keys(porCampo).length, 0),
@@ -422,7 +430,11 @@ export const crearLaboratorioIaInterpretacionService = ({
 
     obtenerEjecucion: async ({ db, id, empresaId, ejecucionId }) => {
       const documento = await documentoDeLaEmpresa({ db, id })
-      return resultadoPublico(await ejecuciones.obtener({ empresaId, documentoId: documento.id, ejecucionId }))
+      const registro = await ejecuciones.obtener({ empresaId, documentoId: documento.id, ejecucionId })
+      const publico = resultadoPublico(registro)
+      // Validación estructural de la respuesta guardada contra el contrato que declara, recalculada al leer; no se persiste.
+      const json = registro.respuestaOriginal?.json ?? null
+      return json == null ? publico : { ...publico, contrato: { ...publico.contrato, validacionEstructural: await validarPorContrato(structuredClone(json)) } }
     },
 
     // Reverificación de una ejecución guardada con el verificador SES actual: entrada y respuesta
@@ -434,6 +446,10 @@ export const crearLaboratorioIaInterpretacionService = ({
       const json = registro.respuestaOriginal?.json ?? null
       if (!['COMPLETADA', 'REVISADA'].includes(registro.estado) || json == null || registro.entrada == null) {
         throw new DocumentosComprasError('Sólo se pueden reverificar ejecuciones completadas con una respuesta de la IA', 409)
+      }
+      const contrato = identificarContratoEjecucion(registro)
+      if (!contrato.soporte.reverificacion) {
+        throw new DocumentosComprasError(`La reverificación SES no está disponible para el contrato ${contrato.version ?? 'sin versión'}`, 422)
       }
       if (registro.entrada.version !== VERSION_ENTRADA_LABORATORIO_IA) {
         throw new DocumentosComprasError(`La entrada guardada (${registro.entrada.version ?? 'sin versión'}) no es de la versión que verifica SES`, 422)
@@ -461,6 +477,10 @@ export const crearLaboratorioIaInterpretacionService = ({
       const actual = await ejecuciones.obtener({ empresaId, documentoId: documento.id, ejecucionId })
       if (!['COMPLETADA', 'REVISADA'].includes(actual.estado) || actual.validacion?.valida !== true) {
         throw new DocumentosComprasError('Sólo se pueden revisar ejecuciones completadas con una respuesta válida', 409)
+      }
+      const contrato = identificarContratoEjecucion(actual)
+      if (!contrato.soporte.decisiones) {
+        throw new DocumentosComprasError(`Las decisiones del operador no están disponibles para el contrato ${contrato.version ?? 'sin versión'}`, 409)
       }
       const decisiones = validarDecisionesLaboratorio(cuerpo, actual.respuestaOriginal.json)
       const revisada = await ejecuciones.actualizar({

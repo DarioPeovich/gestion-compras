@@ -2,6 +2,13 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Laboratorio IA — Etapa 2.2: contratos e históricos compatibles — 31/10/2026
+
+- Laboratorio 1 reconoce por su identificador real las respuestas `LABORATORIO_IA_INTEGRAL_1`, `_2`, `_3` y `_5`. La versión declarada dentro de una respuesta JSON es autoritativa; la versión registrada en la ejecución sólo se usa cuando no existe respuesta JSON.
+- Una respuesta JSON sin versión textual válida queda `SIN_VERSION`, y una versión textual desconocida queda `NO_ADMITIDO`; ambos estados deshabilitan visualización económica, derivaciones, reverificación, decisiones y validación estructural. Se corrigió el bloqueante que permitía que un JSON `{}` heredara incorrectamente la versión INTEGRAL_3 registrada.
+- INTEGRAL_1/2/3 conservan sus capacidades históricas. INTEGRAL_5 reutiliza literalmente `validarRespuestaIntegral5` para validar su estructura y muestra la respuesta original sin normalizarla ni pasarla por el análisis económico de INTEGRAL_3. Su visualización económica, derivaciones, reverificación y decisiones permanecen pendientes para una etapa posterior.
+- La lista y el detalle de ejecuciones muestran versión y estado del contrato. Las validaciones estructurales se recalculan sólo para lectura y no sobrescriben las validaciones ni los archivos históricos. «Nueva consulta IA» continúa usando INTEGRAL_3; no hubo consultas IA ni cambios en Review, PostgreSQL o HFSQL.
+
 ## Laboratorio IA — Etapa 2.1: preparación de entrada INTEGRAL_5 — 31/10/2026
 
 - Laboratorio 1 puede construir `LABORATORIO_IA_ENTRADA_2` desde la evidencia OCR vigente y las confirmaciones experimentales de matching y presentación del Paso 1. La sección D permite consultar el estado de preparación y, sólo cuando está completo, visualizar el JSON INTEGRAL_5; «Nueva Consulta IA» continúa usando el circuito histórico de INTEGRAL_3.

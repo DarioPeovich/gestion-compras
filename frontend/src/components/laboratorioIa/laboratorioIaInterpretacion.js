@@ -237,3 +237,12 @@ export const resumenDerivaciones = (derivaciones = []) => ({
 export const etiquetaSinDerivacion = (clave) => (clave.startsWith('descuento:')
   ? etiquetaObjetivo({ componente: 'descuento', ordenDescuento: clave.split(':')[1] })
   : etiquetaObjetivo({ componente: clave }))
+
+// Etapa 2.2: contrato (versión de la respuesta) de una ejecución guardada, informado por el servidor. Sin `contrato` (servidor
+// anterior) se asume el circuito actual, para no ocultar ejecuciones históricas.
+export const etiquetaContrato = (contrato) => {
+  if (contrato == null || contrato.version == null) return 'Sin versión'
+  const estado = { ACTIVO: 'vigente', HISTORICO: 'histórico', EXPERIMENTAL: 'experimental', NO_ADMITIDO: 'no admitido' }[contrato.estado]
+  return `${contrato.nombre ?? contrato.version}${estado ? ` (${estado})` : ''}`
+}
+export const contratoSoporta = (contrato, capacidad) => contrato == null || contrato.soporte?.[capacidad] !== false
