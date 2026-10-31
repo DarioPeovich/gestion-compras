@@ -113,7 +113,8 @@ test('pantalla: el botón «Nueva Consulta IA» y la interpretación no se tocar
     leer('../src/components/laboratorioIa/PresentacionRenglon.jsx'),
     leer('../src/components/laboratorioIa/laboratorioIaPresentaciones.js'),
   ])
-  assert.match(pagina, /<InterpretacionIntegralIa\s+documentoId=\{documentoId\}\s+matching=\{contexto\.matching\}\s+correcciones=\{correcciones\}\s+onVerPdf=/s)
+  // Etapa 2.4: la sección D recibe la firma de las confirmaciones (no el matching como autoridad de la consulta).
+  assert.match(pagina, /<InterpretacionIntegralIa\s+documentoId=\{documentoId\}\s+documento=\{contexto\.documento\}\s+matching=\{contexto\.matching\}\s+correcciones=\{correcciones\}\s+firmaConfirmaciones=\{firmaConfirmaciones\(presentaciones\.estado\)\}\s+confirmacionesPendientes=/s)
   assert.doesNotMatch(pagina, /obtenerRevision|confirmarRevision|interpretarEtapaIA|method:/)
   // PackVenta / PackCompra sólo se muestran; ningún valor inicial del formulario sale del maestro ni de la descripción.
   assert.match(componente, /Referencia del maestro SES \(no confirma nada\)/)

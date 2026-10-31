@@ -2,6 +2,15 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Laboratorio IA — Etapa 2.4: consultas activas INTEGRAL_5 — 31/10/2026
+
+- El único botón «Nueva consulta IA» de Laboratorio IA 1 usa ahora `LABORATORIO_IA_ENTRADA_2`, `LABORATORIO_IA_PROMPT_7` y la respuesta `LABORATORIO_IA_INTEGRAL_5`, mediante el constructor original `construirSolicitudIntegral5`. No queda una ruta pública para iniciar consultas INTEGRAL_3.
+- El backend reconstruye la entrada desde el documento y las confirmaciones persistidas de matching y presentación de la sección C; el navegador no aporta esos datos. Antes de crear la ejecución o llamar a la IA se vuelven a validar documento, PDF, OCR y vigencia de las confirmaciones. La entrada enviada es la misma que se conserva en la ejecución.
+- Se reutilizan el endpoint, la protección de concurrencia, el almacenamiento, el historial y el evaluador económico existentes. La protección mantiene la Opción A aprobada para DEV: una sola llamada por confirmación, sin reintentos ni idempotencia adicional. Las ejecuciones INTEGRAL_1/2/3 siguen consultables con sus visores históricos.
+- Una respuesta INTEGRAL_5 se conserva literalmente. Si su estructura es inválida, la ejecución puede quedar `COMPLETADA`, pero no se realiza evaluación económica. Los errores de API quedan registrados como `FALLIDA`. Esta etapa no incorpora confirmación ni aprendizaje de reglas.
+- No se realizaron llamadas reales a la API ni escrituras en PostgreSQL/HFSQL. Validación: backend **342/342**, frontend **80/80**, ESLint del alcance y `git diff --check` correctos.
+- Permanecen pendientes la prueba manual E2E en navegador con backend real y la primera consulta real INTEGRAL_5 desde Laboratorio IA 1, que requiere autorización expresa. Los fixtures sintéticos no tienen correspondencia económica completa con la factura; `interpretarIntegral3` se conserva sin ruta pública; y un reinicio del servidor durante una consulta puede dejar una ejecución `INICIADA`, comportamiento preexistente.
+
 ## Laboratorio IA — Etapa 2.3: evaluación económica INTEGRAL_5 — 31/10/2026
 
 - El detalle de una ejecución `LABORATORIO_IA_INTEGRAL_5` integra el evaluador experimental existente `evaluarRespuestaIntegral5`. Antes de ejecutar exige una respuesta estructuralmente válida y una entrada `LABORATORIO_IA_ENTRADA_2`; trabaja exclusivamente sobre copias en memoria, sin persistir la evaluación ni realizar consultas IA.

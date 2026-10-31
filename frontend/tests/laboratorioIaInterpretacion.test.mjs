@@ -76,7 +76,7 @@ test('datos maestros: el subrubro de la ficha de WinDev (sub_rubro)', () => {
   assert.equal(datosMaestrosDesdeFicha({ rubro: 'Minimercado', sub_rubro: 'Cigarrillos' }).subrubro, 'Cigarrillos')
 })
 
-test('cliente: POST con sólo el matching; la consulta no se dispara sola', async () => {
+test('cliente: la vista previa envía el matching histórico; la consulta (Etapa 2.4) se envía SIN matching ni presentaciones', async () => {
   const anterior = globalThis.fetch
   const solicitudes = []
   try {
@@ -88,13 +88,13 @@ test('cliente: POST con sólo el matching; la consulta no se dispara sola', asyn
     }
     const consulta = [{ numeroLinea: 2, articuloId: 7703 }]
     assert.deepEqual(await obtenerEntradaIntegral(DOC, consulta), { version: 'LABORATORIO_IA_ENTRADA_1' })
-    assert.equal((await interpretarIntegral(DOC, consulta)).ejecucion.modelo, 'm')
+    assert.equal((await interpretarIntegral(DOC)).ejecucion.modelo, 'm')
     assert.deepEqual(solicitudes, [
       { url: `/laboratorio-ia/documentos/${DOC}/entrada-integral`, metodo: 'POST', cuerpo: { matching: consulta } },
-      { url: `/laboratorio-ia/documentos/${DOC}/interpretacion-integral`, metodo: 'POST', cuerpo: { matching: consulta } },
+      { url: `/laboratorio-ia/documentos/${DOC}/interpretacion-integral`, metodo: 'POST', cuerpo: {} },
     ])
     globalThis.fetch = async () => new Response(JSON.stringify({ ok: false, error: 'La consulta a la IA del laboratorio no está habilitada en el servidor' }), { status: 403 })
-    await assert.rejects(interpretarIntegral(DOC, consulta), /no está habilitada/)
+    await assert.rejects(interpretarIntegral(DOC), /no está habilitada/)
   } finally {
     globalThis.fetch = anterior
   }
@@ -105,10 +105,14 @@ test('cliente: POST con sólo el matching; la consulta no se dispara sola', asyn
   assert.equal(efectos.length, 1)
   assert.match(efectos[0], /listarEjecucionesLaboratorio/)
   assert.doesNotMatch(efectos[0], /interpretarIntegral|obtenerEntradaIntegral/)
-  assert.equal([...componente.matchAll(/interpretarIntegral\(/g)].length, 1)
+  // La llamada a la IA vive sólo en el coordinador (una por confirmación) y el componente la pide únicamente al confirmar el diálogo.
+  assert.equal([...componente.matchAll(/interpretarIntegral\(/g)].length, 0)
+  assert.equal([...componente.matchAll(/consultaIA\.confirmar\(/g)].length, 1)
+  const coordinador = await readFile(new URL('../src/components/laboratorioIa/consultaIntegral5.js', import.meta.url), 'utf8')
+  assert.equal([...coordinador.matchAll(/api\.interpretar\(/g)].length, 1)
   assert.match(componente, /onConfirm=\{\(\) => void ejecutar\(\)\}/)
   // La sección D anuncia la entrada multimodal y la lista identifica la modalidad de cada ejecución.
-  assert.match(componente, /<strong>PDF original<\/strong> \+ <strong>JSON OCR V2<\/strong> \+ <strong>matching SES<\/strong>/)
+  assert.match(componente, /<strong>PDF original<\/strong> \+ <strong>entrada INTEGRAL_5<\/strong>/)
   assert.match(componente, /ejecucion\.modalidadEntrada \?\? 'Sólo JSON'/)
   assert.doesNotMatch(componente, /confirmarRevision|obtenerRevision|evaluarEconomiaRevision|interpretarEtapaIA/)
 })

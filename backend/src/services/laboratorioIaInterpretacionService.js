@@ -16,7 +16,9 @@ import {
   validarRespuestaLaboratorioIa,
 } from '../domain/laboratorioIa/contratoInterpretacionIntegral.js'
 import { analizarDerivacionesLaboratorioIa } from '../domain/laboratorioIa/analizadorDerivaciones.js'
-import { identificarContratoEjecucion } from '../domain/laboratorioIa/contratosLaboratorioIa.js'
+import {
+  VERSION_ENTRADA_INTEGRAL_5_LABORATORIO, VERSION_RESPUESTA_INTEGRAL_5_LABORATORIO, identificarContratoEjecucion,
+} from '../domain/laboratorioIa/contratosLaboratorioIa.js'
 import { construirEntradaLaboratorioIa } from '../domain/laboratorioIa/entradaInterpretacionIntegral.js'
 import { verificarInterpretacionLaboratorioIa } from '../domain/laboratorioIa/verificadorInterpretacionIntegral.js'
 import { crearClienteOpenAIContextual } from './clienteOpenAIContextual.js'
@@ -191,6 +193,9 @@ export const crearLaboratorioIaInterpretacionService = ({
   ejecuciones = crearEjecucionesLaboratorioIaStore(),
   validarPorContrato = validarRespuestaPorContrato,
   evaluarIntegral5 = evaluarEjecucionIntegral5,
+  // Etapa 2.4: prepara LABORATORIO_IA_ENTRADA_2 desde las confirmaciones guardadas en el servidor (laboratorioIaEntradaIntegral5Service.js).
+  // Por omisión se arma con este mismo servicio; se carga con import() porque ese módulo importa a éste.
+  entradaIntegral5 = null,
   ahora = () => Date.now(),
 } = {}) => {
   // Datos maestros de WinDev (lectura) por artículo; una ficha que no se puede leer queda en null.
@@ -227,14 +232,15 @@ export const crearLaboratorioIaInterpretacionService = ({
   }
 
   // Una única inferencia (sin reintentos, sin almacenamiento en el proveedor).
-  const consultarOpenAI = async (entrada, pdf, captura = {}) => {
+  // `solicitud`: si se indica, se envía tal cual (INTEGRAL_5: construirSolicitudIntegral5); si no, la solicitud histórica de INTEGRAL_3.
+  const consultarOpenAI = async (entrada, pdf, captura = {}, { solicitud = null, contratoVersion = VERSION_RESPUESTA_LABORATORIO_IA } = {}) => {
     let cliente = null
     try {
       const config = obtenerConfig()
       if (!config.apiKey) throw new InterpretacionContextualError('OPENAI_NOT_CONFIGURED', 'La IA no está configurada', 503)
       cliente = crearCliente({ apiKey: config.apiKey, timeoutMs: config.timeoutMs, transporteTimeoutMs: config.transporteTimeoutMs })
       const inicio = ahora()
-      const response = await cliente.responses.create({
+      const response = await cliente.responses.create(solicitud ?? {
         model: config.model,
         reasoning: { effort: config.reasoningEffort },
         instructions: INSTRUCCIONES_LABORATORIO_IA,
@@ -259,7 +265,7 @@ export const crearLaboratorioIaInterpretacionService = ({
         metadatos: {
           modelo: response.model ?? config.model,
           razonamiento: config.reasoningEffort,
-          contratoVersion: VERSION_RESPUESTA_LABORATORIO_IA,
+          contratoVersion,
           duracionMs: ahora() - inicio,
           usage: response.usage ?? null,
         },
@@ -326,17 +332,158 @@ export const crearLaboratorioIaInterpretacionService = ({
   // El documento debe existir en la base de la empresa (y ser visible para el laboratorio).
   const documentoDeLaEmpresa = async ({ db, id }) => (await contextoService.obtenerContexto({ db, id })).documento
 
-  return {
+  // Tramo común a las consultas: UNA llamada con la guarda de concurrencia, sin reintentos. Si falla, la ejecución queda FALLIDA;
+  // si responde, se valida con `validar` y, sólo si `verificar` lo pide, se verifica; la respuesta original se guarda intacta.
+  const ejecutarYGuardar = async ({ ubicacion, iniciada, entrada, pdf, config, empresaId, usuarioId, documentoId, opcionesConsulta, validar, verificar }) => {
+    const captura = {}
+    let resultado
+    try {
+      resultado = await consultarIAConGuarda({
+        interpretacionContextual: { consultarIA: ({ datos }) => consultarOpenAI(datos, pdf, captura, opcionesConsulta) },
+        guardaIA,
+        registrarIA,
+        datos: entrada,
+        empresaId,
+        usuarioId,
+        documentoId,
+      })
+    } catch (error) {
+      await ejecuciones.actualizar({
+        ...ubicacion,
+        cambios: () => ({
+          estado: 'FALLIDA',
+          error: {
+            codigo: typeof error?.code === 'string' ? error.code : 'ERROR_DESCONOCIDO',
+            mensaje: IA_ERRORES_PUBLICOS[error?.code]?.mensaje ?? 'La consulta no se completó',
+            estadoProveedor: captura.estadoProveedor ?? null,
+          },
+          respuestaOriginal: captura.texto == null ? null : { texto: captura.texto, json: null },
+          metricas: captura.usage == null && captura.modelo == null ? null : metricasDe({ ...captura, razonamiento: config.reasoningEffort }),
+        }),
+      }).catch(() => {})
+      throw error
+    }
+    const { respuesta, metadatos } = resultado
+    const validacion = respuesta.json == null
+      ? { valida: false, errores: ['La respuesta no es un JSON válido'] }
+      : await validar(respuesta.json)
+    const cambios = {
+      estado: 'COMPLETADA',
+      respuestaOriginal: respuesta,
+      metricas: metricasDe(metadatos),
+      validacion,
+      verificacion: validacion.valida ? verificar(respuesta.json) : null,
+    }
+    // La consulta ya se pagó: si el archivo no se puede actualizar, el resultado igual se devuelve y
+    // se informa que no quedó guardado.
+    try {
+      return { ...resultadoPublico(await ejecuciones.actualizar({ ...ubicacion, cambios: () => cambios })), guardada: true }
+    } catch {
+      return { ...resultadoPublico({ ...iniciada, ...cambios }), guardada: false }
+    }
+  }
+
+  const preparadorIntegral5 = entradaIntegral5 ?? {
+    prepararConContexto: async (parametros) => {
+      const { crearLaboratorioIaEntradaIntegral5Service } = await import('./laboratorioIaEntradaIntegral5Service.js')
+      return crearLaboratorioIaEntradaIntegral5Service({ contextoService, interpretacionService: servicio }).prepararConContexto(parametros)
+    },
+  }
+
+  const DATOS_DOCUMENTO = (documento) => ({
+    id: documento.id,
+    estado: documento.estado,
+    versionOcr: documento.versionOcr,
+    comprobante: documento.comprobante,
+    proveedorId: documento.proveedor.id,
+    proveedorImpreso: { razonSocial: documento.proveedor.razonSocialImpresa, cuit: documento.proveedor.cuitImpreso },
+    pdf: { nombre: documento.pdfNombreOriginal ?? null, sha256: documento.pdfSha256 ?? null, paginas: documento.pdfPaginas ?? null },
+  })
+
+  const servicio = {
     prepararEntrada: async (parametros) => ({ entrada: (await prepararEntrada(parametros)).entrada }),
 
     // Igual que prepararEntrada pero devuelve también el contexto documental con el que se armó la entrada (para que quien la usa
     // pueda comprobar la identidad exacta). No cambia la respuesta de prepararEntrada ni del endpoint existente.
     prepararEntradaConContexto: async (parametros) => prepararEntrada(parametros),
 
+    // Etapa 2.4 — Nueva consulta con INTEGRAL_5. La entrada (LABORATORIO_IA_ENTRADA_2) la arma el SERVIDOR con las confirmaciones
+    // de matching y presentación que guardó (sección C); el navegador no aporta ningún dato: el POST se rechaza si trae campos. La
+    // solicitud es la de construirSolicitudIntegral5 (PROMPT_7 y esquema INTEGRAL_5), con el PDF original exacto. Una sola llamada,
+    // sin reintentos; la respuesta se valida estructuralmente (validarRespuestaIntegral5) y NO se aplica ninguna verificación de
+    // INTEGRAL_3: las fórmulas y condiciones se evalúan después, al abrir el detalle (Etapa 2.3).
+    interpretar: async ({ db, id, cuerpo, windevApiUrl, empresaId, usuarioId }) => {
+      if (consultaHabilitada() !== true) {
+        throw new DocumentosComprasError('La consulta a la IA del laboratorio no está habilitada en el servidor', 403)
+      }
+      if (cuerpo != null && (typeof cuerpo !== 'object' || Array.isArray(cuerpo) || Object.keys(cuerpo).length > 0)) {
+        throw new DocumentosComprasError('La consulta no admite datos del navegador: la entrada sale de las confirmaciones guardadas en el servidor', 400, 'CAMPOS_NO_ADMITIDOS')
+      }
+      const { resultado: preparacion, contexto } = await preparadorIntegral5.prepararConContexto({ db, id, empresaId, windevApiUrl })
+      if (preparacion.preparada !== true) {
+        const detalle = preparacion.problemas.map(({ numeroLinea, codigo }) => `${numeroLinea == null ? 'documento' : `renglón ${numeroLinea}`}: ${codigo}`).join('; ')
+        throw new DocumentosComprasError(`La entrada INTEGRAL_5 no está preparada (${detalle}); la consulta no se ejecutó`, 422, 'ENTRADA_INTEGRAL_5_NO_PREPARADA')
+      }
+      const { entrada } = preparacion
+      const { documento } = contexto
+      const config = obtenerConfig()
+      // Sin el PDF original exacto del documento con que se armó la entrada no hay consulta (nunca se degrada a sólo JSON).
+      const pdf = await contextoService.leerPdfOriginal({ db, empresaId, id: documento.id })
+      if (pdf.documentoId !== documento.id || pdf.sha256 !== documento.pdfSha256?.toLowerCase()) {
+        throw new DocumentosComprasError('El PDF leído no corresponde al documento; la consulta PDF + JSON no se ejecutó', 422, 'PDF_NO_DISPONIBLE')
+      }
+      const integral5 = await import('../../scripts/experimentos/contratoIntegral5LaboratorioIa.js')
+      const solicitud = integral5.construirSolicitudIntegral5({ entrada, pdf, config })
+      const huellas = integral5.huellasSolicitudIntegral5(solicitud, pdf)
+      const iniciada = await ejecuciones.crear({
+        empresaId,
+        usuarioId,
+        documento: DATOS_DOCUMENTO(documento),
+        contenido: {
+          configuracion: {
+            modelo: config.model ?? null, razonamiento: config.reasoningEffort ?? null,
+            maxOutputTokens: config.maxOutputTokens ?? null, timeoutMs: config.timeoutMs ?? null,
+          },
+          versiones: {
+            entrada: VERSION_ENTRADA_INTEGRAL_5_LABORATORIO,
+            respuesta: VERSION_RESPUESTA_INTEGRAL_5_LABORATORIO,
+            instrucciones: integral5.VERSION_INSTRUCCIONES_INTEGRAL_5,
+            instruccionesSha256: huellas.instruccionesSha256,
+            esquema: NOMBRE_ESQUEMA_LABORATORIO_IA,
+            esquemaSha256: huellas.esquemaSha256,
+            entradaSha256: huellas.entradaSha256,
+            solicitudSha256: huellas.solicitud,
+          },
+          // Sólo la identificación del PDF enviado; el archivo no se copia.
+          modalidadEntrada: MODALIDAD_ENTRADA_LABORATORIO_IA,
+          pdfEnviado: {
+            nombre: pdf.nombre, sha256: pdf.sha256, paginas: pdf.paginas, tamanoBytes: pdf.tamanoBytes,
+            mecanismo: MECANISMO_PDF_LABORATORIO_IA, detalle: DETALLE_PDF_LABORATORIO_IA,
+          },
+          matching: entrada.conocidoPorSes.articulosPorRenglon.map(({ numeroLinea, articuloSesId, origenAsociacion }) => ({ numeroLinea, articuloSesId, origenAsociacion })),
+          entrada,
+        },
+      })
+      return ejecutarYGuardar({
+        ubicacion: { empresaId, documentoId: documento.id, ejecucionId: iniciada.ejecucionId },
+        iniciada,
+        entrada,
+        pdf,
+        config,
+        empresaId,
+        usuarioId,
+        documentoId: documento.id,
+        opcionesConsulta: { solicitud, contratoVersion: VERSION_RESPUESTA_INTEGRAL_5_LABORATORIO },
+        validar: (json) => integral5.validarRespuestaIntegral5(json),
+        verificar: () => null,
+      })
+    },
+
+    // Camino HISTÓRICO de INTEGRAL_3 (sin ruta ni botón desde la Etapa 2.4): se conserva para sus pruebas y como retroceso.
     // Persistencia automática: INICIADA antes de consultar; COMPLETADA con la respuesta original y sus
     // métricas apenas llega; FALLIDA con el error si la consulta falla. Una consulta pagada queda
     // guardada aunque el navegador se cierre.
-    interpretar: async ({ db, id, cuerpo, windevApiUrl, empresaId, usuarioId }) => {
+    interpretarIntegral3: async ({ db, id, cuerpo, windevApiUrl, empresaId, usuarioId }) => {
       if (consultaHabilitada() !== true) {
         throw new DocumentosComprasError('La consulta a la IA del laboratorio no está habilitada en el servidor', 403)
       }
@@ -376,53 +523,19 @@ export const crearLaboratorioIaInterpretacionService = ({
           entrada,
         },
       })
-      const ubicacion = { empresaId, documentoId: documento.id, ejecucionId: iniciada.ejecucionId }
-      const captura = {}
-      let resultado
-      try {
-        resultado = await consultarIAConGuarda({
-          interpretacionContextual: { consultarIA: ({ datos }) => consultarOpenAI(datos, pdf, captura) },
-          guardaIA,
-          registrarIA,
-          datos: entrada,
-          empresaId,
-          usuarioId,
-          documentoId: documento.id,
-        })
-      } catch (error) {
-        await ejecuciones.actualizar({
-          ...ubicacion,
-          cambios: () => ({
-            estado: 'FALLIDA',
-            error: {
-              codigo: typeof error?.code === 'string' ? error.code : 'ERROR_DESCONOCIDO',
-              mensaje: IA_ERRORES_PUBLICOS[error?.code]?.mensaje ?? 'La consulta no se completó',
-              estadoProveedor: captura.estadoProveedor ?? null,
-            },
-            respuestaOriginal: captura.texto == null ? null : { texto: captura.texto, json: null },
-            metricas: captura.usage == null && captura.modelo == null ? null : metricasDe({ ...captura, razonamiento: config.reasoningEffort }),
-          }),
-        }).catch(() => {})
-        throw error
-      }
-      const { respuesta, metadatos } = resultado
-      const validacion = respuesta.json == null
-        ? { valida: false, errores: ['La respuesta no es un JSON válido'] }
-        : validarRespuestaLaboratorioIa(respuesta.json)
-      const cambios = {
-        estado: 'COMPLETADA',
-        respuestaOriginal: respuesta,
-        metricas: metricasDe(metadatos),
-        validacion,
-        verificacion: validacion.valida ? verificarInterpretacionLaboratorioIa({ entrada, respuesta: respuesta.json }) : null,
-      }
-      // La consulta ya se pagó: si el archivo no se puede actualizar, el resultado igual se devuelve y
-      // se informa que no quedó guardado.
-      try {
-        return { ...resultadoPublico(await ejecuciones.actualizar({ ...ubicacion, cambios: () => cambios })), guardada: true }
-      } catch {
-        return { ...resultadoPublico({ ...iniciada, ...cambios }), guardada: false }
-      }
+      return ejecutarYGuardar({
+        ubicacion: { empresaId, documentoId: documento.id, ejecucionId: iniciada.ejecucionId },
+        iniciada,
+        entrada,
+        pdf,
+        config,
+        empresaId,
+        usuarioId,
+        documentoId: documento.id,
+        opcionesConsulta: undefined,
+        validar: (json) => validarRespuestaLaboratorioIa(json),
+        verificar: (json) => verificarInterpretacionLaboratorioIa({ entrada, respuesta: json }),
+      })
     },
 
     listarEjecuciones: async ({ db, id, empresaId }) => {
@@ -504,6 +617,7 @@ export const crearLaboratorioIaInterpretacionService = ({
       return resultadoPublico(revisada)
     },
   }
+  return servicio
 }
 
 const laboratorioIaInterpretacionService = crearLaboratorioIaInterpretacionService()

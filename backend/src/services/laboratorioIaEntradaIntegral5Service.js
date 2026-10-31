@@ -34,9 +34,12 @@ export const crearLaboratorioIaEntradaIntegral5Service = ({
   contextoService = laboratorioIaService,
   presentacionesService = laboratorioIaPresentacionesService,
   interpretacionService = laboratorioIaInterpretacionService,
-} = {}) => ({
-  preparar: async ({ db, id, empresaId, windevApiUrl }) => {
+} = {}) => {
+  // `captura.contexto` recibe el contexto documental con el que se hizo la validación y se armó la entrada (lo usa la consulta
+  // para comprobar que el PDF que envía es el de ese mismo documento).
+  const ejecutar = async ({ db, id, empresaId, windevApiUrl }, captura) => {
     const contexto = await contextoService.obtenerContexto({ db, id })
+    captura.contexto = contexto
     if (contexto.evidencia == null || !contexto.ocrV2) {
       throw new DocumentosComprasError('El laboratorio sólo interpreta documentos con OCR V2', 422)
     }
@@ -98,8 +101,18 @@ export const crearLaboratorioIaEntradaIntegral5Service = ({
       .filter(({ articuloSesId, maestro }) => articuloSesId != null && maestro?.disponible !== true)
       .map(({ numeroLinea }) => ({ numeroLinea, codigo: 'MAESTRO_NO_DISPONIBLE', mensaje: 'No se pudieron leer los datos maestros del artículo SES.' }))
     return { ...base, preparada: true, entrada, requeridos, confirmados, problemas: [], advertencias, referenciaMatchingProductivo }
-  },
-})
+  }
+
+  return {
+    preparar: (parametros) => ejecutar(parametros, {}),
+    // Etapa 2.4: el resultado de preparar y el contexto documental con el que se calculó.
+    prepararConContexto: async (parametros) => {
+      const captura = {}
+      const resultado = await ejecutar(parametros, captura)
+      return { resultado, contexto: captura.contexto }
+    },
+  }
+}
 
 const laboratorioIaEntradaIntegral5Service = crearLaboratorioIaEntradaIntegral5Service()
 export default laboratorioIaEntradaIntegral5Service

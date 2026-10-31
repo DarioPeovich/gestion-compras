@@ -124,8 +124,8 @@ test('1. se envía exactamente el PDF original del documento seleccionado, sin m
   const antes = huella(root)
   const solicitudes = []
   const { servicio } = servicioCon({ root, solicitudes })
-  await servicio.interpretar(parametros({ filas }))
-  await servicio.interpretar(parametros({ filas, id: OTRO_DOCUMENTO }))
+  await servicio.interpretarIntegral3(parametros({ filas }))
+  await servicio.interpretarIntegral3(parametros({ filas, id: OTRO_DOCUMENTO }))
   assert.equal(solicitudes.length, 2)
   const [archivo] = solicitudes[0].input[0].content
   assert.deepEqual(Object.keys(archivo).sort(), ['detail', 'file_data', 'filename', 'type'])
@@ -141,7 +141,7 @@ test('2. el JSON conserva toda la evidencia documental OCR V2 y el matching efec
   const solicitudes = []
   const { servicio, directorio } = servicioCon({ root, solicitudes })
   const matching = matchingFactura().map((item) => ({ 2: { numeroLinea: 2, articuloId: 9999 }, 3: { numeroLinea: 3, articuloId: null } })[item.numeroLinea] ?? item)
-  const resultado = await servicio.interpretar(parametros({ filas, matching }))
+  const resultado = await servicio.interpretarIntegral3(parametros({ filas, matching }))
   const enviado = jsonEnviado(solicitudes[0])
   const { entrada: prevista } = await servicio.prepararEntrada(parametros({ filas, matching }))
   assert.deepEqual(enviado, prevista, 'la misma entrada que muestra «Ver JSON para la IA»')
@@ -160,7 +160,7 @@ test('2. el JSON conserva toda la evidencia documental OCR V2 y el matching efec
 test('3. el PDF y el JSON forman parte de una sola solicitud', async () => {
   const { root, filas } = await almacenamiento([{ empresaId: EMPRESA_A, documentoId: DOCUMENTO_ID, bytes: PDF_A }])
   const solicitudes = []
-  await servicioCon({ root, solicitudes }).servicio.interpretar(parametros({ filas }))
+  await servicioCon({ root, solicitudes }).servicio.interpretarIntegral3(parametros({ filas }))
   assert.equal(solicitudes.length, 1, 'una única llamada, sin OCR previo ni subida a la Files API')
   const [solicitud] = solicitudes
   assert.equal(solicitud.input.length, 1)
@@ -190,7 +190,7 @@ test('4. un PDF faltante o inválido bloquea la consulta: ni llamada a la IA ni 
     const { root, filas } = await almacenamiento([{ empresaId: EMPRESA_A, documentoId: DOCUMENTO_ID, ...archivo }])
     const solicitudes = []
     const { servicio, directorio } = servicioCon({ root, solicitudes, ...(crearStorage ? { crearStorage } : {}) })
-    await assert.rejects(servicio.interpretar(parametros({ filas })), (error) => {
+    await assert.rejects(servicio.interpretarIntegral3(parametros({ filas })), (error) => {
       assert.equal(error.status, 422, caso)
       assert.equal(error.code, 'PDF_NO_DISPONIBLE', caso)
       assert.match(error.message, /El PDF original del documento no está disponible; la consulta PDF \+ JSON no se ejecutó/, caso)
@@ -211,7 +211,7 @@ test('5. aislamiento multiempresa: el PDF se lee sólo del almacenamiento de la 
   assert.ok(archivosDe(root).every((nombre) => nombre.startsWith(EMPRESA_A)), 'cada empresa en su propio directorio')
   const solicitudes = []
   const { servicio } = servicioCon({ root, solicitudes })
-  await assert.rejects(servicio.interpretar(parametros({ filas, empresaId: EMPRESA_B })), { status: 422, code: 'PDF_NO_DISPONIBLE' })
+  await assert.rejects(servicio.interpretarIntegral3(parametros({ filas, empresaId: EMPRESA_B })), { status: 422, code: 'PDF_NO_DISPONIBLE' })
   assert.equal(solicitudes.length, 0, 'B nunca recibe el PDF de A')
 
   // Cada empresa con su propio PDF para el mismo documento: cada consulta lleva el suyo.
@@ -221,13 +221,13 @@ test('5. aislamiento multiempresa: el PDF se lee sólo del almacenamiento de la 
   ])
   const otras = []
   const conPropios = servicioCon({ root: propios.root, solicitudes: otras }).servicio
-  await conPropios.interpretar(parametros({ filas: propios.filas, empresaId: EMPRESA_B }))
+  await conPropios.interpretarIntegral3(parametros({ filas: propios.filas, empresaId: EMPRESA_B }))
   assert.ok(pdfEnviado(otras[0]).equals(PDF_B))
   assert.deepEqual(await conPropios.listarEjecuciones({ db: baseDe(EMPRESA_A, propios.filas), id: DOCUMENTO_ID, empresaId: EMPRESA_A }), [],
     'las ejecuciones de B no se ven desde A')
 
   // Un documento que no existe en la base de la empresa no se lee.
-  await assert.rejects(conPropios.interpretar(parametros({ filas: propios.filas, empresaId: EMPRESA_A, id: OTRO_DOCUMENTO })), { status: 404 })
+  await assert.rejects(conPropios.interpretarIntegral3(parametros({ filas: propios.filas, empresaId: EMPRESA_A, id: OTRO_DOCUMENTO })), { status: 404 })
   assert.equal(otras.length, 1)
 })
 
@@ -235,7 +235,7 @@ test('6. la persistencia registra la modalidad PDF_JSON y el hash del PDF, sin c
   const { root, filas } = await almacenamiento([{ empresaId: EMPRESA_A, documentoId: DOCUMENTO_ID, bytes: PDF_A }])
   const registros = []
   const { servicio, directorio } = servicioCon({ root, registros })
-  const resultado = await servicio.interpretar(parametros({ filas }))
+  const resultado = await servicio.interpretarIntegral3(parametros({ filas }))
   const [archivo] = archivosDe(directorio)
   const texto = readFileSync(join(directorio, archivo), 'utf8')
   const registro = JSON.parse(texto)
@@ -262,7 +262,7 @@ test('6. la persistencia registra la modalidad PDF_JSON y el hash del PDF, sin c
 test('7. el contrato económico y el verificador no cambian', async () => {
   const { root, filas } = await almacenamiento([{ empresaId: EMPRESA_A, documentoId: DOCUMENTO_ID, bytes: PDF_A }])
   const solicitudes = []
-  const resultado = await servicioCon({ root, solicitudes }).servicio.interpretar(parametros({ filas }))
+  const resultado = await servicioCon({ root, solicitudes }).servicio.interpretarIntegral3(parametros({ filas }))
   assert.deepEqual(solicitudes[0].text, {
     format: { type: 'json_schema', name: NOMBRE_ESQUEMA_LABORATORIO_IA, strict: true, schema: ESQUEMA_RESPUESTA_LABORATORIO_IA },
   })

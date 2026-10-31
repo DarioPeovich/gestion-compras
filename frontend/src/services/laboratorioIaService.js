@@ -77,8 +77,10 @@ export const obtenerEntradaIntegral = async (documentoId, matching) => (await en
 
 // Etapa 2. UNA consulta real a la IA (sólo por acción explícita del operador). El servidor la guarda
 // automáticamente como ejecución experimental.
-export const interpretarIntegral = async (documentoId, matching) => ejecucionDesde(await enviar(
-  `${rutaDocumento(documentoId)}/interpretacion-integral`, { matching }, 'No se pudo completar la interpretación con IA.',
+// Etapa 2.4: el cuerpo va vacío. La entrada (LABORATORIO_IA_ENTRADA_2) la arma el servidor con las confirmaciones de la sección C; el
+// servidor rechaza cualquier campo que mande el navegador.
+export const interpretarIntegral = async (documentoId) => ejecucionDesde(await enviar(
+  `${rutaDocumento(documentoId)}/interpretacion-integral`, {}, 'No se pudo completar la interpretación con IA.',
 ))
 
 // Ejecuciones guardadas del documento (abrirlas no consulta a la IA).

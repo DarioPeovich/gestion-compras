@@ -220,7 +220,7 @@ test('consulta deshabilitada: 403 sin leer fichas ni llamar a la IA; preparar la
   const solicitudes = []
   const fichasLeidas = []
   const servicio = servicioCon({ consultaHabilitada: () => false, crearCliente: clienteSimulado({ solicitudes }), fetchImpl: fetchFichas(fichasLeidas) })
-  await assert.rejects(servicio.interpretar(parametros()), { status: 403 })
+  await assert.rejects(servicio.interpretarIntegral3(parametros()), { status: 403 })
   assert.deepEqual([solicitudes.length, fichasLeidas.length], [0, 0])
   const { entrada } = await servicio.prepararEntrada(parametros())
   assert.equal(entrada.version, 'LABORATORIO_IA_ENTRADA_1')
@@ -234,7 +234,7 @@ test('consulta deshabilitada: 403 sin leer fichas ni llamar a la IA; preparar la
 test('consulta: una sola llamada estricta, sin almacenamiento, con PDF y JSON; métricas, validación y verificación', async () => {
   const solicitudes = []
   const servicio = servicioCon({ crearCliente: clienteSimulado({ solicitudes }), precios: () => ({ entrada: 2, salida: 8 }) })
-  const resultado = await servicio.interpretar(parametros())
+  const resultado = await servicio.interpretarIntegral3(parametros())
   assert.equal(solicitudes.length, 1)
   const [solicitud] = solicitudes
   assert.deepEqual([solicitud.store, solicitud.text.format.strict, solicitud.text.format.type, solicitud.model], [false, true, 'json_schema', 'gpt-6-astra'])
@@ -251,17 +251,17 @@ test('consulta: una sola llamada estricta, sin almacenamiento, con PDF y JSON; m
 
 test('consulta: respuesta fuera de contrato → se informa sin verificar; un error del proveedor no se reintenta', async () => {
   const invalida = servicioCon({ crearCliente: clienteSimulado({ respuesta: { estado: 'COMPLETA' } }) })
-  const resultado = await invalida.interpretar(parametros())
+  const resultado = await invalida.interpretarIntegral3(parametros())
   assert.equal(resultado.validacion.valida, false)
   assert.equal(resultado.verificacion, null)
 
   const solicitudes = []
   const conError = servicioCon({ crearCliente: clienteSimulado({ error: Object.assign(new Error('x'), { status: 500 }), solicitudes }) })
-  await assert.rejects(conError.interpretar(parametros()), { name: 'IAContextualPublicaError', code: 'IA_NO_DISPONIBLE' })
+  await assert.rejects(conError.interpretarIntegral3(parametros()), { name: 'IAContextualPublicaError', code: 'IA_NO_DISPONIBLE' })
   assert.equal(solicitudes.length, 1, 'sin reintentos')
 
   const sinClave = servicioCon({ obtenerConfig: () => ({ apiKey: null }) })
-  await assert.rejects(sinClave.interpretar(parametros()), { code: 'IA_NO_DISPONIBLE' })
+  await assert.rejects(sinClave.interpretarIntegral3(parametros()), { code: 'IA_NO_DISPONIBLE' })
 })
 
 test('consulta: matching inválido o documento sin OCR V2 → rechazo antes de consultar', async () => {
@@ -269,13 +269,13 @@ test('consulta: matching inválido o documento sin OCR V2 → rechazo antes de c
   const servicio = servicioCon({ crearCliente: clienteSimulado({ solicitudes }) })
   for (const cuerpo of [{}, { matching: [{ numeroLinea: 99, articuloId: null }] }, { matching: [{ numeroLinea: 1, articuloId: 0 }] },
     { matching: [{ numeroLinea: 1, articuloId: null }, { numeroLinea: 1, articuloId: null }] }, { matching: [{ numeroLinea: 1, articuloId: null, extra: 1 }] }]) {
-    await assert.rejects(servicio.interpretar(parametros(cuerpo)), { status: 400 })
+    await assert.rejects(servicio.interpretarIntegral3(parametros(cuerpo)), { status: 400 })
   }
   const sinOcr = servicioCon({
     crearCliente: clienteSimulado({ solicitudes }),
     contextoService: { ...contextoService, obtenerContexto: async () => ({ ...contextoFactura(), ocrV2: false }) },
   })
-  await assert.rejects(sinOcr.interpretar(parametros()), { status: 422 })
+  await assert.rejects(sinOcr.interpretarIntegral3(parametros()), { status: 422 })
   assert.equal(solicitudes.length, 0)
 })
 

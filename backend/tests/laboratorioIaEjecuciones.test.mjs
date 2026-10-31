@@ -62,7 +62,7 @@ const parametros = (empresaId = EMPRESA_A) => ({
 test('1-2. la ejecución se crea y guarda la respuesta original, la verificación y las métricas', async () => {
   const directorio = directorioTemporal()
   const llamadas = []
-  const resultado = await servicio({ directorio, llamadas }).interpretar(parametros())
+  const resultado = await servicio({ directorio, llamadas }).interpretarIntegral3(parametros())
   assert.equal(llamadas.length, 1)
   assert.equal(resultado.guardada, true)
   assert.equal(resultado.estadoEjecucion, 'COMPLETADA')
@@ -94,7 +94,7 @@ test('1. la ejecución queda INICIADA (con la entrada) antes de que responda la 
       cerrar: async () => {},
     }),
   })
-  await assert.rejects(servicioLento.interpretar(parametros()))
+  await assert.rejects(servicioLento.interpretarIntegral3(parametros()))
   assert.equal(enCurso.length, 1)
   assert.equal(enCurso[0].estado, 'INICIADA')
   assert.equal(enCurso[0].entrada.version, 'LABORATORIO_IA_ENTRADA_1')
@@ -104,7 +104,7 @@ test('3. un error de la consulta queda guardado como FALLIDA', async () => {
   const directorio = directorioTemporal()
   const llamadas = []
   const fallido = servicio({ directorio, llamadas, crearCliente: cliente({ llamadas, error: Object.assign(new Error('x'), { status: 500 }) }) })
-  await assert.rejects(fallido.interpretar(parametros()), { code: 'IA_NO_DISPONIBLE' })
+  await assert.rejects(fallido.interpretarIntegral3(parametros()), { code: 'IA_NO_DISPONIBLE' })
   assert.equal(llamadas.length, 1, 'sin reintentos')
   const [ejecucion] = await fallido.listarEjecuciones({ db: dbSoloLectura(), id: DOCUMENTO_ID, empresaId: EMPRESA_A })
   assert.deepEqual([ejecucion.estado, ejecucion.error], ['FALLIDA', 'IA_NO_DISPONIBLE'])
@@ -113,7 +113,7 @@ test('3. un error de la consulta queda guardado como FALLIDA', async () => {
 
   // Una respuesta pagada que no es JSON se conserva tal cual (no se descarta).
   const textoRoto = servicio({ directorio, crearCliente: cliente({ llamadas, texto: '{"estado": "COMPL' }) })
-  const resultado = await textoRoto.interpretar(parametros())
+  const resultado = await textoRoto.interpretarIntegral3(parametros())
   assert.deepEqual([resultado.estadoEjecucion, resultado.validacion.valida, resultado.respuesta], ['COMPLETADA', false, null])
   const archivo = archivosJson(directorio).find((nombre) => nombre.includes(resultado.ejecucionId))
   assert.equal(JSON.parse(readFileSync(join(directorio, archivo), 'utf8')).respuestaOriginal.texto, '{"estado": "COMPL')
@@ -121,7 +121,7 @@ test('3. un error de la consulta queda guardado como FALLIDA', async () => {
 
 test('4. recuperación: otra instancia (como al reabrir) devuelve exactamente lo guardado, sin consultar', async () => {
   const directorio = directorioTemporal()
-  const original = await servicio({ directorio }).interpretar(parametros())
+  const original = await servicio({ directorio }).interpretarIntegral3(parametros())
   const llamadas = []
   const reabierto = servicio({ directorio, llamadas })
   const lista = await reabierto.listarEjecuciones({ db: dbSoloLectura(), id: DOCUMENTO_ID, empresaId: EMPRESA_A })
@@ -145,7 +145,7 @@ test('4. recuperación: otra instancia (como al reabrir) devuelve exactamente lo
 test('5. decisiones del operador: se actualizan en la misma ejecución y pasan a REVISADA', async () => {
   const directorio = directorioTemporal()
   const instancia = servicio({ directorio })
-  const { ejecucionId } = await instancia.interpretar(parametros())
+  const { ejecucionId } = await instancia.interpretarIntegral3(parametros())
   const base = { db: dbSoloLectura(), id: DOCUMENTO_ID, empresaId: EMPRESA_A, usuarioId: 'usuario-2', ejecucionId }
   const decisiones = {
     2: { netoLinea: { estado: 'ACEPTADO', valor: '10408.70', estadoComponente: 'DETERMINADO' } },
@@ -173,7 +173,7 @@ test('5. decisiones del operador: se actualizan en la misma ejecución y pasan a
 test('6. separación entre empresas: no se listan ni se leen ejecuciones de otra empresa', async () => {
   const directorio = directorioTemporal()
   const instancia = servicio({ directorio })
-  const { ejecucionId } = await instancia.interpretar(parametros(EMPRESA_A))
+  const { ejecucionId } = await instancia.interpretarIntegral3(parametros(EMPRESA_A))
   assert.deepEqual(await instancia.listarEjecuciones({ db: dbSoloLectura(), id: DOCUMENTO_ID, empresaId: EMPRESA_B }), [])
   await assert.rejects(instancia.obtenerEjecucion({ db: dbSoloLectura(), id: DOCUMENTO_ID, empresaId: EMPRESA_B, ejecucionId }), { status: 404 })
   await assert.rejects(instancia.guardarDecisiones({ db: dbSoloLectura(), id: DOCUMENTO_ID, empresaId: EMPRESA_B, ejecucionId, cuerpo: { decisiones: {} } }), { status: 404 })
@@ -194,8 +194,8 @@ test('6. separación entre empresas: no se listan ni se leen ejecuciones de otra
 test('7. sin sobrescrituras ni escrituras productivas; ubicación fuera del repositorio', async () => {
   const directorio = directorioTemporal()
   const instancia = servicio({ directorio })
-  const primera = await instancia.interpretar(parametros())
-  const segunda = await instancia.interpretar(parametros())
+  const primera = await instancia.interpretarIntegral3(parametros())
+  const segunda = await instancia.interpretarIntegral3(parametros())
   assert.notEqual(primera.ejecucionId, segunda.ejecucionId)
   assert.equal(archivosJson(directorio).length, 2, 'cada ejecución en su archivo')
   assert.deepEqual(readdirSync(join(directorio, EMPRESA_A, DOCUMENTO_ID)).filter((nombre) => nombre.endsWith('.tmp')), [], 'sin temporales')

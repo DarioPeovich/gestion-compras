@@ -56,11 +56,11 @@ const preparar = () => {
 
 test('versiones reales del repositorio: INTEGRAL_1/2/3 y 5 reconocidas; la activa es la de «Nueva consulta»', () => {
   assert.deepEqual(VERSIONES_CONTRATO_RECONOCIDAS, ['LABORATORIO_IA_INTEGRAL_1', 'LABORATORIO_IA_INTEGRAL_2', 'LABORATORIO_IA_INTEGRAL_3', 'LABORATORIO_IA_INTEGRAL_5'])
-  assert.equal(contratoActivo().version, VERSION_RESPUESTA_LABORATORIO_IA)
-  assert.equal(contratoActivo().version, VERSIONES_LABORATORIO_IA.respuesta, 'lo que guarda hoy una consulta nueva')
+  assert.equal(contratoActivo().version, 'LABORATORIO_IA_INTEGRAL_5', 'desde la Etapa 2.4 «Nueva consulta IA» usa INTEGRAL_5')
+  assert.notEqual(contratoActivo().version, VERSIONES_LABORATORIO_IA.respuesta, 'INTEGRAL_3 queda como camino histórico')
   const estados = Object.fromEntries(VERSIONES_CONTRATO_RECONOCIDAS.map((version) => [version, identificarContratoEjecucion({ respuestaOriginal: { json: { version } } }).estado]))
   assert.deepEqual(estados, {
-    LABORATORIO_IA_INTEGRAL_1: 'HISTORICO', LABORATORIO_IA_INTEGRAL_2: 'HISTORICO', LABORATORIO_IA_INTEGRAL_3: 'ACTIVO', LABORATORIO_IA_INTEGRAL_5: 'EXPERIMENTAL',
+    LABORATORIO_IA_INTEGRAL_1: 'HISTORICO', LABORATORIO_IA_INTEGRAL_2: 'HISTORICO', LABORATORIO_IA_INTEGRAL_3: 'HISTORICO', LABORATORIO_IA_INTEGRAL_5: 'ACTIVO',
   })
 })
 
@@ -68,7 +68,7 @@ test('identificación: manda la versión de la respuesta; sin respuesta, la regi
   const declarada = identificarContratoEjecucion({ respuestaOriginal: { json: { version: 'LABORATORIO_IA_INTEGRAL_1' } }, versiones: { respuesta: 'LABORATORIO_IA_INTEGRAL_3' } })
   assert.deepEqual([declarada.nombre, declarada.origen], ['INTEGRAL_1', 'RESPUESTA'])
   const registrada = identificarContratoEjecucion({ respuestaOriginal: null, versiones: { respuesta: 'LABORATORIO_IA_INTEGRAL_3' } })
-  assert.deepEqual([registrada.nombre, registrada.origen, registrada.estado], ['INTEGRAL_3', 'VERSIONES_GUARDADAS', 'ACTIVO'])
+  assert.deepEqual([registrada.nombre, registrada.origen, registrada.estado], ['INTEGRAL_3', 'VERSIONES_GUARDADAS', 'HISTORICO'])
   const desconocida = identificarContratoEjecucion({ respuestaOriginal: { json: { version: 'LABORATORIO_IA_INTEGRAL_9' } } })
   assert.deepEqual([desconocida.version, desconocida.estado], ['LABORATORIO_IA_INTEGRAL_9', ESTADOS_CONTRATO.NO_ADMITIDO])
   assert.ok(Object.values(desconocida.soporte).every((valor) => valor === false))
@@ -79,7 +79,7 @@ test('identificación: manda la versión de la respuesta; sin respuesta, la regi
 
 test('lectura histórica de cada versión: se identifica, conserva su resultado, no se reinterpreta y el archivo no cambia', async () => {
   const { servicio, guardar } = preparar()
-  const esperadas = { INTEGRAL_1: 'HISTORICO', INTEGRAL_2: 'HISTORICO', INTEGRAL_3: 'ACTIVO' }
+  const esperadas = { INTEGRAL_1: 'HISTORICO', INTEGRAL_2: 'HISTORICO', INTEGRAL_3: 'HISTORICO' }
   for (const [nombre, estado] of Object.entries(esperadas)) {
     const guardada = await guardar(nombre)
     const antes = sha(guardada.archivo)
@@ -111,7 +111,7 @@ test('respuesta INTEGRAL_5 válida: se reconoce, se valida su estructura con el 
   const antes = sha(guardada.archivo)
   const original = structuredClone(guardada.respuesta)
   const leida = await servicio.obtenerEjecucion(parametros(guardada.ejecucionId))
-  assert.deepEqual([leida.contrato.nombre, leida.contrato.estado, leida.contrato.entrada], ['INTEGRAL_5', 'EXPERIMENTAL', 'LABORATORIO_IA_ENTRADA_2'])
+  assert.deepEqual([leida.contrato.nombre, leida.contrato.estado, leida.contrato.entrada], ['INTEGRAL_5', 'ACTIVO', 'LABORATORIO_IA_ENTRADA_2'])
   assert.deepEqual(leida.contrato.soporte, {
     visualizacion: false, visualizacionIntegral5: true, derivaciones: false, reverificacion: false, decisiones: false, aprendizaje: false, validacionEstructural: true,
   })
@@ -179,10 +179,10 @@ test('sin efectos sobre el circuito actual: el contrato activo no cambió y el c
     readFile(new URL('../src/services/laboratorioIaContratosService.js', import.meta.url), 'utf8'),
   ])).map((fuente) => fuente.replace(/^\s*\/\/.*$/gm, '')).join('\n')
   assert.doesNotMatch(fuentes, /openai|crearCliente|responses\.create|writeFile|ejecutarDerivaciones|crearEjecutorDerivaciones|prepararCondicionesJs|node:vm|compras_/i)
-  // La consulta actual sigue pidiendo y guardando INTEGRAL_3 con la entrada ENTRADA_1.
+  // El camino histórico de INTEGRAL_3 conserva sus versiones; la consulta vigente es INTEGRAL_5 (Etapa 2.4).
   assert.equal(VERSIONES_LABORATORIO_IA.respuesta, 'LABORATORIO_IA_INTEGRAL_3')
   assert.equal(VERSIONES_LABORATORIO_IA.entrada, 'LABORATORIO_IA_ENTRADA_1')
-  assert.equal(identificarContratoEjecucion({ versiones: VERSIONES_LABORATORIO_IA }).estado, 'ACTIVO')
+  assert.equal(identificarContratoEjecucion({ versiones: VERSIONES_LABORATORIO_IA }).estado, 'HISTORICO')
 })
 
 test('resolución de versión: con respuesta JSON manda sólo lo que declara; la registrada es fallback únicamente sin respuesta', () => {
@@ -204,7 +204,7 @@ test('resolución de versión: con respuesta JSON manda sólo lo que declara; la
   // Sin respuesta JSON se conserva el fallback registrado.
   for (const respuestaOriginal of [undefined, null, { texto: 'no es JSON', json: null }, { texto: null }]) {
     const contrato = identificarContratoEjecucion({ respuestaOriginal, versiones: registrada })
-    assert.deepEqual([contrato.nombre, contrato.estado, contrato.origen], ['INTEGRAL_3', ESTADOS_CONTRATO.ACTIVO, 'VERSIONES_GUARDADAS'])
+    assert.deepEqual([contrato.nombre, contrato.estado, contrato.origen], ['INTEGRAL_3', ESTADOS_CONTRATO.HISTORICO, 'VERSIONES_GUARDADAS'])
   }
   assert.equal(identificarContratoEjecucion({ respuestaOriginal: null }).estado, ESTADOS_CONTRATO.SIN_VERSION)
   assert.equal(identificarContratoEjecucion({ respuestaOriginal: null, versiones: { respuesta: '' } }).estado, ESTADOS_CONTRATO.SIN_VERSION)

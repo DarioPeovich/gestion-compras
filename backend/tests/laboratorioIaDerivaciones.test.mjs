@@ -282,7 +282,7 @@ test('servicio: una ejecución INTEGRAL_3 trae el análisis de derivaciones al c
   const directorio = mkdtempSync(join(tmpdir(), 'lab-ia-derivaciones-'))
   const ejecuciones = crearEjecucionesLaboratorioIaStore({ obtenerDirectorio: () => directorio })
   const servicio = servicioCon(respuestaCorrectaConDerivaciones(), ejecuciones)
-  const resultado = await servicio.interpretar(parametros)
+  const resultado = await servicio.interpretarIntegral3(parametros)
   assert.equal(resultado.validacion.valida, true)
   assert.equal(resultado.derivaciones.version, 'LABORATORIO_IA_DERIVACIONES_1')
   assert.deepEqual(resultado.derivaciones.resumen, {

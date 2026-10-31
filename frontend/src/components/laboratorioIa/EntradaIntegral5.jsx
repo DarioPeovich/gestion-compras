@@ -1,8 +1,5 @@
-import { useState } from 'react'
-import { FileJson } from 'lucide-react'
 import SESBadge from '../ui/feedback/SESBadge'
 import SESButton from '../ui/actions/SESButton'
-import { obtenerEntradaIntegral5Laboratorio } from '../../services/laboratorioIaService'
 
 // Laboratorio IA (Paso 2.1): estado de preparación de la entrada INTEGRAL_5 (LABORATORIO_IA_ENTRADA_2) y su JSON. El servidor la
 // arma sólo con las presentaciones confirmadas que guardó (sección C); acá no se envía matching ni presentaciones. No consulta a
@@ -44,39 +41,25 @@ export function ResultadoEntradaIntegral5({ resultado, verJson, onVerJson }) {
   )
 }
 
-export default function EntradaIntegral5({ documentoId }) {
-  const [resultado, setResultado] = useState(null)
-  const [verJson, setVerJson] = useState(false)
-  const [consultando, setConsultando] = useState(false)
-  const [error, setError] = useState('')
-
-  const consultar = async () => {
-    setConsultando(true)
-    setError('')
-    try {
-      setResultado(await obtenerEntradaIntegral5Laboratorio(documentoId))
-      setVerJson(false)
-    } catch (causa) {
-      setResultado(null)
-      setError(causa?.message || 'No se pudo preparar la entrada INTEGRAL_5.')
-    } finally {
-      setConsultando(false)
-    }
-  }
-
+// Bloque de la sección D con el estado de preparación de la entrada INTEGRAL_5. Es PRESENTACIONAL: el pedido al servidor lo hacen «Ver JSON
+// para la IA» y «Nueva consulta IA» (consultaIntegral5.js). `vigente` indica si la preparación mostrada corresponde a las confirmaciones
+// actuales de la sección C; si cambiaron, se la marca como desactualizada y no se muestra su JSON.
+export default function EntradaIntegral5({ estado, vigente = true, verJson = false, onVerJson = () => {} }) {
+  const { preparacion, preparando, errorPreparacion } = estado
   return (
     <div className="mt-4 rounded border border-slate-200 px-3 py-2" data-seccion="entrada-integral-5">
       <p className="text-sm text-slate-700">
-        <strong>Entrada INTEGRAL_5</strong> (<code>LABORATORIO_IA_ENTRADA_2</code>): se arma con las presentaciones UNIDAD / PACK que confirmaste en la sección C.
-        Sólo permite revisar el JSON: no consulta a la IA ni cambia la consulta actual.
+        <strong>Entrada INTEGRAL_5</strong> (<code>LABORATORIO_IA_ENTRADA_2</code>): la arma el servidor con el matching y las presentaciones UNIDAD / PACK que confirmaste en la sección C.
+        Es la entrada que recibe «Nueva consulta a la IA». No se envía nada desde esta pantalla.
       </p>
-      <div className="mt-2">
-        <SESButton variant="secondary" size="sm" onClick={() => void consultar()} disabled={consultando}>
-          <FileJson className="h-4 w-4" /> {consultando ? 'Consultando…' : 'Consultar entrada INTEGRAL_5'}
-        </SESButton>
-      </div>
-      {error && <p className="mt-2 text-sm text-red-700">{error}</p>}
-      {resultado && <ResultadoEntradaIntegral5 resultado={resultado} verJson={verJson} onVerJson={() => setVerJson((actual) => !actual)} />}
+      {preparando && <p className="mt-2 text-sm text-slate-600">Consultando al servidor…</p>}
+      {errorPreparacion && <p className="mt-2 text-sm text-red-700">{errorPreparacion}</p>}
+      {preparacion != null && !vigente && (
+        <p className="mt-2 text-sm text-amber-800" data-preparacion-desactualizada>
+          La preparación mostrada quedó desactualizada: las confirmaciones de la sección C cambiaron. Volvé a consultarla con «Ver JSON para la IA»; «Nueva consulta a la IA» la renueva antes de pedir confirmación.
+        </p>
+      )}
+      {preparacion != null && vigente && <ResultadoEntradaIntegral5 resultado={preparacion} verJson={verJson} onVerJson={onVerJson} />}
     </div>
   )
 }

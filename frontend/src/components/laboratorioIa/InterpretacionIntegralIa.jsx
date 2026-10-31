@@ -7,14 +7,14 @@ import SESSection from '../ui/layout/SESSection'
 import SESTable from '../ui/data/SESTable'
 import { AvisoContratoSinVisualizacion } from './ContratoEjecucion'
 import EntradaIntegral5 from './EntradaIntegral5'
+import useConsultaIntegral5 from './useConsultaIntegral5'
+import { PROMPT_INTEGRAL_5, preparacionVigente, puedeConsultar } from './consultaIntegral5'
 import ResultadoIntegral5 from './ResultadoIntegral5'
 import { esVisorIntegral5 } from './laboratorioIaIntegral5'
 import {
   guardarDecisionesLaboratorio,
-  interpretarIntegral,
   listarEjecucionesLaboratorio,
   obtenerEjecucionLaboratorio,
-  obtenerEntradaIntegral,
   reverificarEjecucionLaboratorio,
 } from '../../services/laboratorioIaService'
 import {
@@ -575,12 +575,15 @@ function EjecucionesGuardadas({ ejecuciones, cargando, error, activa, abriendo, 
   )
 }
 
-export default function InterpretacionIntegralIa({ documentoId, matching, correcciones, onVerPdf }) {
-  const [entrada, setEntrada] = useState(null)
-  const [verEntrada, setVerEntrada] = useState(false)
-  const [preparando, setPreparando] = useState(false)
-  const [confirmar, setConfirmar] = useState(false)
-  const [ejecutando, setEjecutando] = useState(false)
+// `firmaConfirmaciones`: firma de las confirmaciones de la sección C; `confirmacionesPendientes`: hay una operación pendiente o un
+// estado desconocido en esa sección. El matching local (`matching`, `correcciones`) sólo se usa para los visores históricos.
+export default function InterpretacionIntegralIa({ documentoId, documento = null, matching, correcciones, firmaConfirmaciones = '', confirmacionesPendientes = false, onVerPdf }) {
+  const consultaIA = useConsultaIntegral5(documentoId)
+  const [verJson, setVerJson] = useState(false)
+  const { estado: estadoConsulta } = consultaIA
+  const ejecutando = estadoConsulta.ejecutando
+  const preparando = estadoConsulta.preparando
+  const vigente = preparacionVigente(estadoConsulta, firmaConfirmaciones)
   const [error, setError] = useState('')
   const [resultado, setResultado] = useState(null)
   const [firmaEjecutada, setFirmaEjecutada] = useState(null)
@@ -625,7 +628,6 @@ export default function InterpretacionIntegralIa({ documentoId, matching, correc
 
   const mostrar = (ejecucion) => {
     setResultado(ejecucion)
-    setEntrada(ejecucion.entrada)
     setFirmaEjecutada(ejecucion.entrada ? firmaMatching(matchingDeEntrada(ejecucion.entrada)) : null)
     setDecisiones(ejecucion.decisiones ?? {})
     setGuardado('')
@@ -634,33 +636,28 @@ export default function InterpretacionIntegralIa({ documentoId, matching, correc
     ejecucionMostrada.current = ejecucion.ejecucionId ?? null
   }
 
-  const prepararEntrada = async () => {
-    setPreparando(true)
+  // «Ver JSON para la IA»: pide al servidor la entrada INTEGRAL_5 (ENTRADA_2) con las confirmaciones actuales de la sección C.
+  const verJsonParaLaIA = async () => {
     setError('')
-    try {
-      setEntrada(await obtenerEntradaIntegral(documentoId, consulta))
-      setVerEntrada(true)
-    } catch (causa) {
-      setError(causa?.message || 'No se pudo preparar la entrada.')
-    } finally {
-      setPreparando(false)
-    }
+    setVerJson(true)
+    await consultaIA.preparar(firmaConfirmaciones)
+  }
+
+  // «Nueva consulta»: antes de abrir el diálogo se vuelve a preparar la entrada; si no está preparada no se puede confirmar.
+  const pedirConsulta = async () => {
+    setError('')
+    setVerJson(false)
+    await consultaIA.pedirConfirmacion(firmaConfirmaciones)
   }
 
   const ejecutar = async () => {
-    setConfirmar(false)
-    setEjecutando(true)
     setError('')
-    try {
-      const nueva = await interpretarIntegral(documentoId, consulta)
-      mostrar(nueva)
-      if (nueva.guardada === false) setError('La interpretación se completó, pero no se pudo guardar en el servidor.')
-    } catch (causa) {
-      setError(causa?.message || 'No se pudo completar la interpretación.')
-    } finally {
-      setEjecutando(false)
-      void cargarEjecuciones()
+    const salida = await consultaIA.confirmar(firmaConfirmaciones)
+    if (salida != null) {
+      mostrar(salida.ejecucion)
+      if (!salida.guardada) setError('La interpretación se completó, pero no se pudo guardar en el servidor.')
     }
+    void cargarEjecuciones()
   }
 
   const abrirGuardada = async (ejecucionId) => {
@@ -713,32 +710,26 @@ export default function InterpretacionIntegralIa({ documentoId, matching, correc
       variant="modern"
     >
       <p className="mb-2 text-sm text-slate-700">
-        Entrada de la consulta (PDF_JSON, una sola solicitud): <strong>PDF original</strong> + <strong>JSON OCR V2</strong> + <strong>matching SES</strong>.
-        Si el PDF original no está disponible, la consulta no se ejecuta.
+        Entrada de la consulta (PDF_JSON, una sola solicitud): <strong>PDF original</strong> + <strong>entrada INTEGRAL_5</strong> (<code>LABORATORIO_IA_ENTRADA_2</code>: evidencia OCR,
+        datos maestros SES y las presentaciones confirmadas en la sección C), con el prompt <code>{PROMPT_INTEGRAL_5}</code>. Si el PDF original no está disponible o hay renglones sin confirmar, la consulta no se ejecuta.
       </p>
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <span className="text-slate-700">
-          Matching a enviar: {conArticulo} de {consulta.length} renglones con artículo SES
-          {Object.keys(correcciones).length > 0 ? ` (${Object.keys(correcciones).length} corrección(es) local(es))` : ''}.
+          Confirmaciones de la sección C: {conArticulo} de {consulta.length} renglones con artículo SES.
         </span>
-        <SESButton variant="secondary" size="sm" onClick={() => void prepararEntrada()} disabled={preparando || ejecutando}>
+        <SESButton variant="secondary" size="sm" onClick={() => void verJsonParaLaIA()} disabled={preparando || ejecutando || confirmacionesPendientes}>
           <FileJson className="h-4 w-4" /> {preparando ? 'Preparando…' : 'Ver JSON para la IA'}
         </SESButton>
-        <SESButton size="sm" onClick={() => setConfirmar(true)} disabled={ejecutando}>
+        <SESButton size="sm" onClick={() => void pedirConsulta()} disabled={preparando || ejecutando || confirmacionesPendientes}>
           <Sparkles className="h-4 w-4" /> {ejecutando ? 'Interpretando…' : 'Nueva consulta a la IA'}
         </SESButton>
         <SESButton variant="ghost" size="sm" onClick={onVerPdf}><Eye className="h-4 w-4" /> Ver PDF</SESButton>
       </div>
       {ejecutando && <p className="mt-2 text-sm text-slate-600">Consulta en curso: puede demorar varios minutos. Queda guardada aunque cierres la pantalla. No se reintenta automáticamente.</p>}
-      {error && <p className="mt-2 text-sm text-red-700">{error}</p>}
-      {entrada && verEntrada && (
-        <div className="mt-3">
-          <SESButton variant="ghost" size="sm" onClick={() => setVerEntrada(false)}>Ocultar entrada</SESButton>
-          <pre className="max-h-96 overflow-auto rounded border border-slate-200 bg-slate-50 p-3 text-xs">{JSON.stringify(entrada, null, 2)}</pre>
-        </div>
-      )}
+      {confirmacionesPendientes && <p className="mt-2 text-sm text-amber-800">Hay confirmaciones de la sección C sincronizándose o con estado desconocido: la consulta y la vista previa se habilitan cuando terminan.</p>}
+      {(error || estadoConsulta.error) && <p className="mt-2 text-sm text-red-700">{error || estadoConsulta.error}</p>}
 
-      <EntradaIntegral5 documentoId={documentoId} />
+      <EntradaIntegral5 estado={estadoConsulta} vigente={vigente} verJson={verJson} onVerJson={() => setVerJson((actual) => !actual)} />
 
       <EjecucionesGuardadas
         ejecuciones={ejecuciones}
@@ -784,13 +775,13 @@ export default function InterpretacionIntegralIa({ documentoId, matching, correc
       )}
 
       <SESConfirmDialog
-        open={confirmar}
+        open={estadoConsulta.dialogoAbierto && puedeConsultar(estadoConsulta, firmaConfirmaciones)}
         title="Nueva consulta a la IA"
-        message="Se hará UNA consulta real a OpenAI que envía juntos el PDF original de la factura, el JSON OCR V2 y el matching SES actual. Tiene costo y puede demorar varios minutos. Queda guardada como una nueva ejecución y no modifica ningún dato. Para revisar una ejecución anterior sin pagar otra consulta, usá «Abrir resultado guardado». ¿Continuar?"
+        message={`Se hará UNA consulta real a OpenAI que envía juntos el PDF original de la factura${documento ? ` (${documento.pdfNombreOriginal ?? 'sin nombre'}, ${documento.pdfPaginas ?? '?'} pág., sha256 ${String(documento.pdfSha256 ?? '').slice(0, 12)}…)` : ''}, la entrada INTEGRAL_5 (LABORATORIO_IA_ENTRADA_2: ${estadoConsulta.preparacion?.confirmados ?? '?'} de ${estadoConsulta.preparacion?.requeridos ?? '?'} renglones con matching y presentación confirmados) y el prompt ${PROMPT_INTEGRAL_5}. Tiene costo y puede demorar varios minutos. Queda guardada como una nueva ejecución y no modifica ningún dato. Cada confirmación hace una sola consulta; si confirmás de nuevo después, se hará otra consulta con costo. Para revisar una ejecución anterior sin pagar otra consulta, usá «Abrir resultado guardado». ¿Continuar?`}
         confirmLabel="Consultar"
         cancelLabel="Cancelar"
         onConfirm={() => void ejecutar()}
-        onCancel={() => setConfirmar(false)}
+        onCancel={() => consultaIA.cancelar()}
       />
     </SESSection>
   )

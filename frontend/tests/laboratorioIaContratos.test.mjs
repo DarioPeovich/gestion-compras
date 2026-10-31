@@ -91,8 +91,9 @@ test('sección D: el visor de INTEGRAL_3 sólo se usa con contratos visualizable
   assert.ok(fuente.includes('<th className="px-3 py-2">Contrato</th>'))
   // La consulta nueva sigue siendo una sola y con el flujo existente (no hay un segundo botón de consulta IA).
   assert.equal(fuente.split('Nueva consulta a la IA').length - 1, 2, 'el botón y el título del diálogo, como antes de la etapa')
-  assert.ok(fuente.includes('interpretarIntegral(documentoId, consulta)'))
-  assert.doesNotMatch(fuente, /interpretarIntegral5|consultarIntegral5/)
+  // Etapa 2.4: la consulta pasa por el coordinador (una confirmación = un POST sin datos del navegador).
+  assert.ok(fuente.includes('consultaIA.confirmar(firmaConfirmaciones)'))
+  assert.doesNotMatch(fuente, /interpretarIntegral5|consultarIntegral5|interpretarIntegral\(documentoId, consulta\)/)
   const aviso = await readFile(new URL('../src/components/laboratorioIa/ContratoEjecucion.jsx', import.meta.url), 'utf8')
   assert.doesNotMatch(aviso.replace(/^\s*\/\/.*$/gm, ''), /method:|interpretarIntegral|fetch\(|eval\(|new Function|condicionJs/)
 })

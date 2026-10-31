@@ -233,6 +233,12 @@ export default function ResultadoIntegral5({ resultado }) {
     <SESSection title="Resultado INTEGRAL_5" subtitle="Fórmulas y condiciones originales de la IA, ejecutadas por SES sobre esta ejecución guardada." variant="modern">
       <div className="space-y-3" data-resultado-integral-5>
         <p className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-950" role="status">{AVISO_VERIFICACION_SES}</p>
+        <p className="text-xs text-slate-700" data-estado-consulta>
+          Consulta: <strong>{resultado?.estadoEjecucion ?? DESCONOCIDO}</strong> (la llamada a la IA terminó) · Estructura de la respuesta:{' '}
+          <strong>{validacionEstructural == null ? DESCONOCIDO : validacionEstructural.valida ? 'válida' : 'inválida'}</strong> · Interpretación económica:{' '}
+          <strong>{evaluacion?.evaluada === true ? 'verificada por SES, pendiente de confirmación del operador' : 'sin verificar'}</strong>.
+          Que la consulta esté completada y la estructura sea válida no significa que la interpretación económica esté validada.
+        </p>
         {(evaluacion == null || evaluacion.evaluada !== true) && (
           <div className="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900" data-sin-evaluacion>
             <p>{evaluacion?.mensaje ?? 'Esta ejecución no tiene una evaluación económica disponible.'}</p>

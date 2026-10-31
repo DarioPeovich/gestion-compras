@@ -24,6 +24,7 @@ import InterpretacionIntegralIa from './InterpretacionIntegralIa'
 import PresentacionRenglon from './PresentacionRenglon'
 import usePresentacionesLaboratorio from './usePresentacionesLaboratorio'
 import { aplicarRestauraciones, hidratarCorrecciones } from './hidratacionMatching'
+import { firmaConfirmaciones } from './consultaIntegral5'
 import { estadoDeLinea } from './sincronizadorPresentaciones'
 
 // Laboratorio IA (experimental): muestra el documento original, la evidencia OCR y el matching de
@@ -454,8 +455,11 @@ export default function LaboratorioIaPage() {
           />
           <InterpretacionIntegralIa
             documentoId={documentoId}
+            documento={contexto.documento}
             matching={contexto.matching}
             correcciones={correcciones}
+            firmaConfirmaciones={firmaConfirmaciones(presentaciones.estado)}
+            confirmacionesPendientes={!presentacionesCargadas || Object.values(presentaciones.estado.lineas).some((linea) => linea.ocupado || linea.desconocido)}
             onVerPdf={() => setPdfAmpliado(true)}
           />
           <PdfPreviewDialog

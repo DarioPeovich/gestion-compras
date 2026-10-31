@@ -7,8 +7,8 @@ import {
 
 // Laboratorio IA — Etapa 2.2: qué contrato (versión de la respuesta de la IA) tiene una ejecución guardada y qué puede hacer SES
 // con ella. Puro, sin I/O. Los identificadores son los reales del repositorio; no se inventan formatos:
-//   LABORATORIO_IA_INTEGRAL_1 / _2 / _3  → históricos y vigente de la consulta actual (entrada LABORATORIO_IA_ENTRADA_1)
-//   LABORATORIO_IA_INTEGRAL_5            → experimental (entrada LABORATORIO_IA_ENTRADA_2); sólo lectura y validación estructural
+//   LABORATORIO_IA_INTEGRAL_1 / _2 / _3  → históricos (entrada LABORATORIO_IA_ENTRADA_1); INTEGRAL_3 fue el de la consulta hasta la Etapa 2.3
+//   LABORATORIO_IA_INTEGRAL_5            → vigente desde la Etapa 2.4: es el que usa «Nueva consulta IA» (entrada LABORATORIO_IA_ENTRADA_2)
 // La versión que manda es la que declara la respuesta guardada; sólo si no hay respuesta se usa la registrada al crear la
 // ejecución. Nunca se reinterpreta una ejecución con el contrato de otra versión.
 
@@ -34,13 +34,14 @@ const SOPORTE_NINGUNO = Object.freeze({
 const CONTRATOS = Object.freeze([
   { version: VERSION_RESPUESTA_LABORATORIO_IA_ANTERIOR, nombre: 'INTEGRAL_1', estado: ESTADOS_CONTRATO.HISTORICO, entrada: VERSION_ENTRADA_LABORATORIO_IA, soporte: SOPORTE_CIRCUITO_ACTUAL },
   { version: VERSION_RESPUESTA_LABORATORIO_IA_PIE_SEPARADO, nombre: 'INTEGRAL_2', estado: ESTADOS_CONTRATO.HISTORICO, entrada: VERSION_ENTRADA_LABORATORIO_IA, soporte: SOPORTE_CIRCUITO_ACTUAL },
-  { version: VERSION_RESPUESTA_LABORATORIO_IA, nombre: 'INTEGRAL_3', estado: ESTADOS_CONTRATO.ACTIVO, entrada: VERSION_ENTRADA_LABORATORIO_IA, soporte: SOPORTE_CIRCUITO_ACTUAL },
-  // INTEGRAL_5: se lee, se valida su estructura y su detalle se evalúa con el evaluador existente (Etapa 2.3); la reverificación,
-  // las decisiones del operador y el aprendizaje llegan después.
+  { version: VERSION_RESPUESTA_LABORATORIO_IA, nombre: 'INTEGRAL_3', estado: ESTADOS_CONTRATO.HISTORICO, entrada: VERSION_ENTRADA_LABORATORIO_IA, soporte: SOPORTE_CIRCUITO_ACTUAL },
+  // INTEGRAL_5: contrato de la consulta vigente. Se valida su estructura y su detalle se evalúa con el evaluador existente (Etapa 2.3); la
+  // reverificación, las decisiones del operador y el aprendizaje llegan después. Que la ejecución esté COMPLETADA no significa que la
+  // interpretación económica esté verificada: eso lo informa la evaluación.
   {
     version: VERSION_RESPUESTA_INTEGRAL_5_LABORATORIO,
     nombre: 'INTEGRAL_5',
-    estado: ESTADOS_CONTRATO.EXPERIMENTAL,
+    estado: ESTADOS_CONTRATO.ACTIVO,
     entrada: VERSION_ENTRADA_INTEGRAL_5_LABORATORIO,
     // Visor propio (visualizacionIntegral5), distinto del de INTEGRAL_3; sin reverificación histórica, decisiones ni aprendizaje.
     soporte: Object.freeze({

@@ -58,11 +58,11 @@ test('pantalla: renglones pendientes con su motivo, sin JSON; con la entrada lis
     const { default: EntradaIntegral5, ResultadoEntradaIntegral5 } = await servidor.ssrLoadModule('/src/components/laboratorioIa/EntradaIntegral5.jsx')
     const render = (resultado, verJson = false) => renderToStaticMarkup(React.createElement(ResultadoEntradaIntegral5, { resultado, verJson, onVerJson() {} }))
 
-    const inicial = renderToStaticMarkup(React.createElement(EntradaIntegral5, { documentoId: DOC }))
+    const estadoVacio = { preparacion: null, preparando: false, errorPreparacion: '' }
+    const inicial = renderToStaticMarkup(React.createElement(EntradaIntegral5, { estado: estadoVacio }))
     assert.match(inicial, /LABORATORIO_IA_ENTRADA_2/)
-    assert.match(inicial, /Consultar entrada INTEGRAL_5/)
-    assert.match(inicial, /no consulta a la IA/)
-    assert.doesNotMatch(inicial, /Entrada preparada|Entrada no preparada/, 'no consulta nada hasta que el operador lo pide')
+    assert.match(inicial, /No se envía nada desde esta pantalla/)
+    assert.doesNotMatch(inicial, /<button|Entrada preparada|Entrada no preparada/, 'no consulta nada hasta que el operador lo pide')
 
     const pendiente = render({
       preparada: false, entrada: null, requeridos: 5, confirmados: 3, advertencias: [],
@@ -95,19 +95,18 @@ test('pantalla: renglones pendientes con su motivo, sin JSON; con la entrada lis
   }
 })
 
-test('sección D: el botón «Ver JSON para la IA» y «Nueva consulta a la IA» siguen con la entrada y el contrato activos', async () => {
+test('sección D (Etapa 2.4): «Ver JSON para la IA» y «Nueva consulta a la IA» usan la entrada INTEGRAL_5 que arma el servidor', async () => {
   const fuente = await readFile(new URL('../src/components/laboratorioIa/InterpretacionIntegralIa.jsx', import.meta.url), 'utf8')
   assert.ok(fuente.includes("import EntradaIntegral5 from './EntradaIntegral5'"))
-  assert.ok(fuente.includes('<EntradaIntegral5 documentoId={documentoId} />'))
-  // La entrada actual (matching enviado por el navegador) y la consulta real no cambian.
-  assert.ok(fuente.includes('setEntrada(await obtenerEntradaIntegral(documentoId, consulta))'))
+  assert.ok(fuente.includes('<EntradaIntegral5 estado={estadoConsulta} vigente={vigente} verJson={verJson}'))
   assert.ok(fuente.includes('Ver JSON para la IA'))
-  assert.ok(fuente.includes('Nueva consulta a la IA'))
-  assert.ok(fuente.includes('interpretarIntegral(documentoId, consulta)'))
-  assert.doesNotMatch(fuente, /entrada-integral-5|obtenerEntradaIntegral5Laboratorio/, 'la consulta real no usa la entrada INTEGRAL_5')
+  assert.equal(fuente.split('Nueva consulta a la IA').length - 1, 2, 'un único botón (y el título de su diálogo)')
+  assert.ok(fuente.includes('consultaIA.preparar(firmaConfirmaciones)'))
+  assert.ok(fuente.includes('consultaIA.pedirConfirmacion(firmaConfirmaciones)'))
+  assert.doesNotMatch(fuente, /obtenerEntradaIntegral\b|interpretarIntegral\(/, 'el navegador ya no arma ni envía el matching')
   const componente = await readFile(new URL('../src/components/laboratorioIa/EntradaIntegral5.jsx', import.meta.url), 'utf8')
-  // El único servicio que usa es la lectura de la entrada INTEGRAL_5: no consulta a la IA ni envía o guarda matching o presentaciones.
+  // El bloque es presentacional: no importa servicios, no consulta a la IA ni envía o guarda matching o presentaciones.
   const codigo = componente.replace(/^\s*\/\/.*$/gm, '')
-  assert.deepEqual([...codigo.matchAll(/import \{ (\w+) \} from '\.\.\/\.\.\/services\//g)].map(([, nombre]) => nombre), ['obtenerEntradaIntegral5Laboratorio'])
-  assert.doesNotMatch(codigo, /interpretarIntegral|method:|guardarPresentacion|obtenerEntradaIntegral\b|correcciones/)
+  assert.equal(/from '\.\.\/\.\.\/services\//.test(codigo), false)
+  assert.doesNotMatch(codigo, /interpretarIntegral|method:|guardarPresentacion|obtenerEntradaIntegral|correcciones|fetch\(/)
 })
