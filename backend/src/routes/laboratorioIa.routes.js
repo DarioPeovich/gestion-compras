@@ -10,6 +10,7 @@ import {
   obtenerContexto,
   obtenerEjecucion,
   obtenerPresentaciones,
+  prepararEntradaIntegral5,
   registrarCambioArticulo,
   prepararEntradaIntegral,
   reverificarEjecucion,
@@ -38,6 +39,8 @@ router.put('/documentos/:id/presentaciones/:numeroLinea', guardarPresentacion)
 router.post('/documentos/:id/presentaciones/:numeroLinea/cambio-articulo', registrarCambioArticulo)
 // Etapa 2: POST porque reciben el matching elegido en la pantalla; no escriben datos productivos.
 router.post('/documentos/:id/entrada-integral', prepararEntradaIntegral)
+// Paso 2.1: entrada INTEGRAL_5 a partir de las presentaciones confirmadas en el servidor (sólo lectura; no consulta a la IA).
+router.get('/documentos/:id/entrada-integral-5', prepararEntradaIntegral5)
 router.post('/documentos/:id/interpretacion-integral', interpretarIntegral)
 // Ejecuciones experimentales guardadas en archivos JSON (fuera de PostgreSQL).
 router.get('/documentos/:id/ejecuciones', listarEjecuciones)

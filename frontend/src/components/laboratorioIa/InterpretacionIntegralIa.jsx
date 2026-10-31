@@ -5,6 +5,7 @@ import SESButton from '../ui/actions/SESButton'
 import SESConfirmDialog from '../ui/feedback/SESConfirmDialog'
 import SESSection from '../ui/layout/SESSection'
 import SESTable from '../ui/data/SESTable'
+import EntradaIntegral5 from './EntradaIntegral5'
 import {
   guardarDecisionesLaboratorio,
   interpretarIntegral,
@@ -730,6 +731,8 @@ export default function InterpretacionIntegralIa({ documentoId, matching, correc
           <pre className="max-h-96 overflow-auto rounded border border-slate-200 bg-slate-50 p-3 text-xs">{JSON.stringify(entrada, null, 2)}</pre>
         </div>
       )}
+
+      <EntradaIntegral5 documentoId={documentoId} />
 
       <EjecucionesGuardadas
         ejecuciones={ejecuciones}

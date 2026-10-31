@@ -539,6 +539,8 @@ Solo lectura y deshabilitado por defecto: sin `SES_LABORATORIO_IA_HABILITADO=tru
 
 - `GET /api/laboratorio-ia/documentos`: documentos `PENDIENTE` y `PROCESADO` (hasta 200), con estado, versión OCR, proveedor (SES e impreso) y comprobante.
 - `GET /api/laboratorio-ia/documentos/:id/contexto`: `documento`, `evidencia` (de `construirEvidenciaIntegral`, o `null` sin OCR), `ocrV2` y `matching` (la `resolucionArticulo` de cada renglón). 404 para otra empresa, otro estado o un documento inexistente.
+- `GET /api/laboratorio-ia/documentos/:id/presentaciones`, `PUT …/presentaciones/:numeroLinea` y `POST …/presentaciones/:numeroLinea/cambio-articulo`: recuperan, confirman e invalidan el matching y la presentación experimentales del Paso 1 en archivos JSON del laboratorio; no modifican el matching productivo ni las bases.
+- `GET /api/laboratorio-ia/documentos/:id/entrada-integral-5`: prepara `LABORATORIO_IA_ENTRADA_2` exclusivamente desde la evidencia vigente y las confirmaciones guardadas por el servidor. Devuelve `preparada`, `entrada`, conteos, `problemas`, `advertencias` y el diagnóstico `referenciaMatchingProductivo`; no consulta a la IA, no ejecuta fórmulas y no escribe. Una entrada inconsistente o incompleta siempre vuelve con `preparada: false` y `entrada: null`.
 
 Etapa 2 (la consulta real exige además `SES_LABORATORIO_IA_CONSULTA_HABILITADA=true`):
 

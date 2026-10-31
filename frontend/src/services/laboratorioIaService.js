@@ -141,3 +141,20 @@ export const registrarCambioArticuloLaboratorio = async (documentoId, numeroLine
   )
   return { invalidada: data.invalidada === true, invalidadas: Array.isArray(data.invalidadas) ? data.invalidadas : [] }
 }
+
+// Paso 2.1: estado de preparación de la entrada INTEGRAL_5 (LABORATORIO_IA_ENTRADA_2) y, si está lista, el JSON. El servidor la arma
+// sólo con las presentaciones confirmadas que guardó; no consulta a la IA ni escribe nada.
+export const obtenerEntradaIntegral5Laboratorio = async (documentoId) => {
+  const data = await leer(`${rutaDocumento(documentoId)}/entrada-integral-5`, 'No se pudo preparar la entrada INTEGRAL_5.')
+  if (typeof data.preparada !== 'boolean' || !Array.isArray(data.problemas)) throw new DocumentosComprasServiceError('La respuesta del laboratorio no es válida.')
+  if (data.preparada && data.entrada == null) throw new DocumentosComprasServiceError('La respuesta del laboratorio no es válida.')
+  return {
+    version: data.version ?? null,
+    preparada: data.preparada,
+    entrada: data.preparada ? data.entrada : null,
+    requeridos: data.requeridos ?? null,
+    confirmados: data.confirmados ?? 0,
+    problemas: data.problemas,
+    advertencias: Array.isArray(data.advertencias) ? data.advertencias : [],
+  }
+}

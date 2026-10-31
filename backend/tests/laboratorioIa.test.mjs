@@ -157,7 +157,7 @@ test('rutas: cadena empresarial completa, lecturas y sin servicios de escritura'
   // Etapa 2: los POST reciben el matching elegido en pantalla y el PUT las decisiones; sólo escriben los
   // archivos JSON experimentales del laboratorio, nunca datos productivos. El último POST reverifica una
   // ejecución guardada sin escribir nada.
-  assert.deepEqual([...rutas.matchAll(/router\.(\w+)\(/g)].map(([, metodo]) => metodo), ['use', 'get', 'get', 'get', 'put', 'post', 'post', 'post', 'get', 'get', 'put', 'post'])
+  assert.deepEqual([...rutas.matchAll(/router\.(\w+)\(/g)].map(([, metodo]) => metodo), ['use', 'get', 'get', 'get', 'put', 'post', 'post', 'get', 'post', 'get', 'get', 'put', 'post'])
   assert.match(indice, /app\.use\('\/api\/laboratorio-ia', laboratorioIaRouter\)/)
   for (const fuente of [servicioFuente, controlador]) {
     assert.doesNotMatch(fuente, /\.(create|update|upsert|delete|createMany|updateMany|deleteMany)\(|\$transaction|\$executeRaw|\$queryRaw/)
@@ -170,10 +170,16 @@ test('rutas: cadena empresarial completa, lecturas y sin servicios de escritura'
   // Del almacenamiento documental (Etapa 2, PDF original) sólo la lectura.
   assert.deepEqual([...servicioFuente.matchAll(/crearStorage\(\)\.(\w+)/g)].map(([, operacion]) => operacion), ['openReadStream'])
   assert.doesNotMatch(servicioFuente, /\.(put|moveToTrash|restoreFromTrash|deleteTrash)\(/)
-  assert.deepEqual(importados(controlador), ['../services/laboratorioIaInterpretacionService.js', '../services/laboratorioIaPresentacionesService.js', '../services/laboratorioIaService.js'])
+  assert.deepEqual(importados(controlador), ['../services/laboratorioIaEntradaIntegral5Service.js', '../services/laboratorioIaInterpretacionService.js', '../services/laboratorioIaPresentacionesService.js', '../services/laboratorioIaService.js'])
   // El servicio de presentaciones no escribe en la base ni consulta a la IA, a HFSQL o a Review.
   const presentaciones = await readFile(new URL('../src/services/laboratorioIaPresentacionesService.js', import.meta.url), 'utf8')
   // `db` sólo se le pasa al lector de contexto; este servicio no accede a ninguna tabla.
   assert.doesNotMatch(presentaciones.replace(/^\s*\/\/.*$/gm, ''), /\bdb\.\w+|prisma|\$transaction|\$executeRaw|\$queryRaw|openai|windev|hfsql|Review/i)
   assert.doesNotMatch(servicioFuente, /consultarIA|crearServicio|extraerDocumento|crearDocumento|eliminar/)
+  // Paso 2.1: la entrada INTEGRAL_5 sólo compone lecturas; no accede a tablas, no consulta a la IA ni ejecuta fórmulas.
+  const entradaIntegral5 = (await Promise.all([
+    readFile(new URL('../src/services/laboratorioIaEntradaIntegral5Service.js', import.meta.url), 'utf8'),
+    readFile(new URL('../src/domain/laboratorioIa/preparacionEntradaIntegral5.js', import.meta.url), 'utf8'),
+  ])).map((fuente) => fuente.replace(/^\s*\/\/.*$/gm, '')).join('\n')
+  assert.doesNotMatch(entradaIntegral5, /\bdb\.\w+|prisma|\$transaction|openai|crearCliente|responses\.create|writeFile|ejecuciones\.crear|ejecutarDerivaciones|crearEjecutorDerivaciones|prepararCondicionesJs|node:vm/i)
 })

@@ -319,6 +319,10 @@ export const crearLaboratorioIaInterpretacionService = ({
   return {
     prepararEntrada: async (parametros) => ({ entrada: (await prepararEntrada(parametros)).entrada }),
 
+    // Igual que prepararEntrada pero devuelve también el contexto documental con el que se armó la entrada (para que quien la usa
+    // pueda comprobar la identidad exacta). No cambia la respuesta de prepararEntrada ni del endpoint existente.
+    prepararEntradaConContexto: async (parametros) => prepararEntrada(parametros),
+
     // Persistencia automática: INICIADA antes de consultar; COMPLETADA con la respuesta original y sus
     // métricas apenas llega; FALLIDA con el error si la consulta falla. Una consulta pagada queda
     // guardada aunque el navegador se cierre.

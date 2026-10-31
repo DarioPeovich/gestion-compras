@@ -2,6 +2,14 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Laboratorio IA — Etapa 2.1: preparación de entrada INTEGRAL_5 — 31/10/2026
+
+- Laboratorio 1 puede construir `LABORATORIO_IA_ENTRADA_2` desde la evidencia OCR vigente y las confirmaciones experimentales de matching y presentación del Paso 1. La sección D permite consultar el estado de preparación y, sólo cuando está completo, visualizar el JSON INTEGRAL_5; «Nueva Consulta IA» continúa usando el circuito histórico de INTEGRAL_3.
+- El artículo confirmado experimentalmente es autoritativo para esta entrada aunque difiera del matching productivo. Tanto `confirmadoPorOperador` como `conocidoPorSes` usan ese artículo y su ficha maestra exacta; el matching productivo queda únicamente como diagnóstico fuera del contrato. Si la ficha confirmada no está disponible, no se sustituye por la productiva.
+- La preparación rechaza confirmaciones incompletas, invalidadas o con evidencia desactualizada. También comprueba que documento, hash del PDF y evidencia OCR permanezcan iguales entre la validación inicial, la lectura de confirmaciones y el contexto que construye la entrada final; el hash se compara sin distinguir mayúsculas. Los conceptos documentales excluidos del matching obligatorio se conservan como evidencia.
+- Se corrigieron los dos bloqueantes de auditoría: autoridad del matching experimental y consistencia documental entre lecturas, incluido el hash del PDF de la entrada final. El riesgo conocido del uso de `node:vm` en el intérprete económico experimental de desarrollo permanece aceptado y fuera de esta etapa; la preparación 2.1 no ejecuta ese intérprete.
+- Sin consultas IA, ejecución de fórmulas, escrituras en PostgreSQL/HFSQL, cambios en Review, modificaciones de históricos ni alteraciones de INTEGRAL_3.
+
 ## Laboratorio IA — Paso 1: matching experimental y presentaciones — 30/10/2026
 
 - Laboratorio 1 integra en su matching existente la confirmación experimental, por renglón, de la correspondencia con el artículo SES y de la presentación facturada (`UNIDAD` o `PACK` con unidades por pack). Las decisiones se guardan en `presentaciones-matching.json`, fuera de PostgreSQL y HFSQL, vinculadas a empresa, documento, PDF, renglón, artículo y huella de evidencia.

@@ -1,3 +1,4 @@
+import laboratorioIaEntradaIntegral5Service from '../services/laboratorioIaEntradaIntegral5Service.js'
 import laboratorioIaInterpretacionService from '../services/laboratorioIaInterpretacionService.js'
 import laboratorioIaPresentacionesService from '../services/laboratorioIaPresentacionesService.js'
 import laboratorioIaService from '../services/laboratorioIaService.js'
@@ -8,6 +9,7 @@ export const crearLaboratorioIaController = ({
   service = laboratorioIaService,
   interpretacionService = laboratorioIaInterpretacionService,
   presentacionesService = laboratorioIaPresentacionesService,
+  entradaIntegral5Service = laboratorioIaEntradaIntegral5Service,
 } = {}) => {
   const parametros = (req) => ({
     db: req.prismaEmpresa,
@@ -61,6 +63,20 @@ export const crearLaboratorioIaController = ({
           ok: true,
           ...(await presentacionesService.registrarCambioArticulo({
             db: req.prismaEmpresa, id: req.params.id, empresaId: req.contextoEmpresa.empresaId, numeroLinea: req.params.numeroLinea, cuerpo: req.body,
+          })),
+        })
+      } catch (error) {
+        next(error)
+      }
+    },
+
+    // Paso 2.1: entrada INTEGRAL_5 (LABORATORIO_IA_ENTRADA_2) o los renglones que impiden prepararla. No consulta a la IA.
+    prepararEntradaIntegral5: async (req, res, next) => {
+      try {
+        res.json({
+          ok: true,
+          ...(await entradaIntegral5Service.preparar({
+            db: req.prismaEmpresa, id: req.params.id, empresaId: req.contextoEmpresa.empresaId, windevApiUrl: req.contextoEmpresa.windevApiUrl,
           })),
         })
       } catch (error) {
@@ -155,6 +171,7 @@ export const {
   obtenerPresentaciones,
   guardarPresentacion,
   registrarCambioArticulo,
+  prepararEntradaIntegral5,
   prepararEntradaIntegral,
   interpretarIntegral,
   listarEjecuciones,
