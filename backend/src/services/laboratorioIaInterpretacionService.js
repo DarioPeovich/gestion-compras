@@ -176,6 +176,26 @@ const usoTokens = (usage) => (usage == null ? null : {
   total: Number.isFinite(usage.total_tokens) ? usage.total_tokens : null,
 })
 
+// INTEGRAL_5 ya demostró necesitar más de 60 000 tokens de salida. Este límite pertenece sólo a
+// las nuevas consultas de Laboratorio IA 1; no modifica la configuración compartida por Review ni
+// el camino histórico de INTEGRAL_3.
+const MAX_OUTPUT_TOKENS_INTEGRAL_5_LABORATORIO = 128_000
+
+const copiarJson = (valor) => {
+  if (valor == null) return null
+  try { return JSON.parse(JSON.stringify(valor)) } catch { return null }
+}
+
+const textoParcialDe = (response) => {
+  if (typeof response?.output_text === 'string' && response.output_text !== '') return response.output_text
+  const partes = (response?.output ?? [])
+    .filter((item) => item?.type === 'message')
+    .flatMap((item) => item.content ?? [])
+    .filter((content) => content?.type === 'output_text' && typeof content.text === 'string')
+    .map((content) => content.text)
+  return partes.length > 0 ? partes.join('') : null
+}
+
 export const estimarCostoUsd = (tokens, precios) => {
   if (precios == null || tokens?.entrada == null || tokens?.salida == null) return null
   return Math.round(((tokens.entrada * precios.entrada + tokens.salida * precios.salida) / 1_000_000) * 10_000) / 10_000
@@ -251,6 +271,10 @@ export const crearLaboratorioIaInterpretacionService = ({
       })
       Object.assign(captura, {
         modelo: response.model ?? config.model, estadoProveedor: response.status ?? null, usage: response.usage ?? null, duracionMs: ahora() - inicio,
+        responseId: typeof response.id === 'string' ? response.id : null,
+        requestIdProveedor: typeof response._request_id === 'string' ? response._request_id : null,
+        incompleteDetails: response.status === 'incomplete' ? copiarJson(response.incomplete_details) : null,
+        textoParcial: response.status === 'incomplete' ? textoParcialDe(response) : null,
       })
       const textoSalida = obtenerTextoEstructurado(response)
       captura.texto = textoSalida
@@ -272,6 +296,7 @@ export const crearLaboratorioIaInterpretacionService = ({
         requestIdProveedor: typeof response._request_id === 'string' ? response._request_id : null,
       }
     } catch (error) {
+      captura.codigoInterno = typeof error?.code === 'string' ? error.code : null
       throw traducirErrorOpenAI(error)
     } finally {
       await cliente?.cerrar?.()?.catch?.(() => {})
@@ -348,6 +373,18 @@ export const crearLaboratorioIaInterpretacionService = ({
         documentoId,
       })
     } catch (error) {
+      const respuestaIncompleta = captura.estadoProveedor === 'incomplete'
+        ? {
+            proveedor: {
+              status: captura.estadoProveedor,
+              incomplete_details: captura.incompleteDetails ?? null,
+              id: captura.responseId ?? null,
+              _request_id: captura.requestIdProveedor ?? null,
+            },
+            textoParcial: captura.textoParcial ?? null,
+            codigoInterno: captura.codigoInterno ?? 'OPENAI_INCOMPLETE',
+          }
+        : null
       await ejecuciones.actualizar({
         ...ubicacion,
         cambios: () => ({
@@ -358,6 +395,7 @@ export const crearLaboratorioIaInterpretacionService = ({
             estadoProveedor: captura.estadoProveedor ?? null,
           },
           respuestaOriginal: captura.texto == null ? null : { texto: captura.texto, json: null },
+          ...(respuestaIncompleta == null ? {} : { respuestaIncompleta }),
           metricas: captura.usage == null && captura.modelo == null ? null : metricasDe({ ...captura, razonamiento: config.reasoningEffort }),
         }),
       }).catch(() => {})
@@ -426,7 +464,7 @@ export const crearLaboratorioIaInterpretacionService = ({
       }
       const { entrada } = preparacion
       const { documento } = contexto
-      const config = obtenerConfig()
+      const config = { ...obtenerConfig(), maxOutputTokens: MAX_OUTPUT_TOKENS_INTEGRAL_5_LABORATORIO }
       // Sin el PDF original exacto del documento con que se armó la entrada no hay consulta (nunca se degrada a sólo JSON).
       const pdf = await contextoService.leerPdfOriginal({ db, empresaId, id: documento.id })
       if (pdf.documentoId !== documento.id || pdf.sha256 !== documento.pdfSha256?.toLowerCase()) {

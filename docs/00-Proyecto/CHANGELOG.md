@@ -2,6 +2,16 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Laboratorio IA — ajuste de límite y diagnóstico INTEGRAL_5 — 01/11/2026
+
+- La primera consulta real INTEGRAL_5 iniciada desde Laboratorio IA 1 para Lincoln Refrescos A 0004-00257592 llegó correctamente a 8/8 confirmaciones de matching y presentación y al diálogo de consulta, pero finalizó `FALLIDA`: OpenAI devolvió `status: incomplete` al alcanzar exactamente 60.000 tokens de salida.
+- Como antecedente, la ejecución experimental exitosa sobre Lincoln A 0004-00254179 había utilizado 67.415 tokens de salida con un límite de 128.000.
+- Las nuevas consultas INTEGRAL_5 de Laboratorio IA 1 usan exclusivamente `max_output_tokens: 128000`; los demás circuitos conservan sus límites anteriores. No se modificaron prompt, esquema, razonamiento, timeout ni política de reintentos.
+- Las futuras respuestas `incomplete` permanecen `FALLIDA`, con `respuestaOriginal: null`, y conservan por separado el estado del proveedor, `incomplete_details`, `response.id`, `_request_id`, texto parcial y métricas disponibles. Ese contenido no se valida ni se ejecuta como respuesta económica.
+- No se incorporó recuperación, continuación ni reintento automático. La respuesta parcial de la ejecución ya fallida no pudo recuperarse porque el circuito anterior no la había persistido.
+- El límite ampliado no garantiza que una respuesta finalice y puede aumentar el costo de una consulta. La interpretación económica real integrada continúa pendiente de una ejecución `completed`.
+- Cierre verificado sin llamadas nuevas a OpenAI ni escrituras en PostgreSQL/HFSQL: backend 346/346, frontend 80/80 y `git diff --check` correcto.
+
 ## Laboratorio IA — Etapa 2.4: consultas activas INTEGRAL_5 — 31/10/2026
 
 - El único botón «Nueva consulta IA» de Laboratorio IA 1 usa ahora `LABORATORIO_IA_ENTRADA_2`, `LABORATORIO_IA_PROMPT_7` y la respuesta `LABORATORIO_IA_INTEGRAL_5`, mediante el constructor original `construirSolicitudIntegral5`. No queda una ruta pública para iniciar consultas INTEGRAL_3.

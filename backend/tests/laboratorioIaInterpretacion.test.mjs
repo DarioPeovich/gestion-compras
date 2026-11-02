@@ -238,6 +238,7 @@ test('consulta: una sola llamada estricta, sin almacenamiento, con PDF y JSON; m
   assert.equal(solicitudes.length, 1)
   const [solicitud] = solicitudes
   assert.deepEqual([solicitud.store, solicitud.text.format.strict, solicitud.text.format.type, solicitud.model], [false, true, 'json_schema', 'gpt-6-astra'])
+  assert.equal(solicitud.max_output_tokens, 60000, 'el camino histórico INTEGRAL_3 conserva la configuración compartida')
   assert.deepEqual(solicitud.input[0].content.map(({ type }) => type), ['input_file', 'input_text'], 'PDF original + JSON')
   assert.equal(solicitud.instructions, INSTRUCCIONES_LABORATORIO_IA)
   assert.deepEqual(resultado.ejecucion, {

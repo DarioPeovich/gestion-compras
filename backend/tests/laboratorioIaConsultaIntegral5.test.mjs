@@ -24,9 +24,9 @@ const dbSoloLectura = () => new Proxy({}, {
   },
 })
 const parametros = (extra = {}) => ({ db: dbSoloLectura(), id: DOCUMENTO_ID, empresaId: EMPRESA, usuarioId: 'usuario-1', windevApiUrl: 'http://windev.test', ...extra })
-const CONFIG = { apiKey: 'sk-SECRETO-NO-PERSISTIR', model: 'gpt-6-astra', reasoningEffort: 'xhigh', maxOutputTokens: 128000, timeoutMs: 1000, transporteTimeoutMs: 2000 }
+const CONFIG = { apiKey: 'sk-SECRETO-NO-PERSISTIR', model: 'gpt-6-astra', reasoningEffort: 'xhigh', maxOutputTokens: 60000, timeoutMs: 1000, transporteTimeoutMs: 2000 }
 
-const montar = ({ respuesta = respuestaSintetica(), texto = null, errorApi = null, contexto = contextoFactura, pdf = pdfFactura, config = CONFIG, guardaIA = crearGuardaConcurrenciaIA({ obtenerMaximo: () => 2 }), puerta = null } = {}) => {
+const montar = ({ respuesta = respuestaSintetica(), respuestaProveedor = null, texto = null, errorApi = null, contexto = contextoFactura, pdf = pdfFactura, config = CONFIG, guardaIA = crearGuardaConcurrenciaIA({ obtenerMaximo: () => 2 }), puerta = null, evaluarIntegral5 = undefined } = {}) => {
   const dir = mkdtempSync(join(tmpdir(), 'lab-ia-consulta5-'))
   const solicitudes = []
   const ejecuciones = crearEjecucionesLaboratorioIaStore({ obtenerDirectorio: () => dir })
@@ -42,6 +42,7 @@ const montar = ({ respuesta = respuestaSintetica(), texto = null, errorApi = nul
           solicitudes.push(solicitud)
           if (puerta) await puerta
           if (errorApi) throw errorApi
+          if (respuestaProveedor) return respuestaProveedor
           return {
             status: 'completed', model: 'gpt-6-astra',
             output: [{ type: 'message', content: [{ type: 'output_text', text: texto ?? JSON.stringify(respuesta) }] }],
@@ -57,6 +58,7 @@ const montar = ({ respuesta = respuestaSintetica(), texto = null, errorApi = nul
     consultaHabilitada: () => true,
     precios: () => ({ entrada: 2, salida: 8 }),
     ejecuciones,
+    ...(evaluarIntegral5 == null ? {} : { evaluarIntegral5 }),
     entradaIntegral5: { prepararConContexto: (p) => entradaIntegral5.prepararConContexto(p) },
   })
   entradaIntegral5 = crearLaboratorioIaEntradaIntegral5Service({ contextoService, presentacionesService: presentaciones, interpretacionService: interpretacion })
@@ -90,6 +92,7 @@ test('con la entrada preparada: UNA solicitud con PROMPT_7, el esquema INTEGRAL_
   const texto = partes.find(({ type }) => type === 'input_text').text
   const enviada = JSON.parse(texto.slice(texto.indexOf(':\n') + 2))
   const guardada = await m.ejecuciones.obtener({ empresaId: EMPRESA, documentoId: DOCUMENTO_ID, ejecucionId: resultado.ejecucionId })
+  assert.equal(guardada.configuracion.maxOutputTokens, 128000, 'la ejecución conserva el límite efectivo, no el compartido de 60 000')
   assert.deepEqual(enviada, guardada.entrada, 'la entrada enviada coincide exactamente con la guardada')
   assert.equal(enviada.version, 'LABORATORIO_IA_ENTRADA_2')
   assert.equal(JSON.stringify(m.solicitudes).includes('SECRETO'), false)
@@ -222,6 +225,71 @@ test('error de la API: ejecución FALLIDA, una sola llamada, sin reintento', asy
   assert.equal(JSON.stringify(guardada).includes('SECRETO'), false)
 })
 
+test('respuesta incomplete: conserva diagnóstico, identificadores, texto parcial y métricas sin evaluar economía', async () => {
+  let evaluaciones = 0
+  const parcial = '{"version":"LABORATORIO_IA_INTEGRAL_5","renglones":['
+  const respuestaProveedor = {
+    id: 'resp_incomplete_1',
+    _request_id: 'req_incomplete_1',
+    status: 'incomplete',
+    incomplete_details: { reason: 'max_output_tokens' },
+    model: 'gpt-6-astra',
+    output: [{ type: 'message', content: [{ type: 'output_text', text: parcial }] }],
+    usage: { input_tokens: 14995, output_tokens: 60000, total_tokens: 74995, output_tokens_details: { reasoning_tokens: 7578 } },
+  }
+  const m = montar({ respuestaProveedor, evaluarIntegral5: () => { evaluaciones += 1; throw new Error('no debe evaluarse') } })
+  await m.confirmar()
+  await assert.rejects(m.interpretacion.interpretar({ ...parametros(), cuerpo: {} }), { code: 'IA_NO_DISPONIBLE' })
+  assert.equal(m.solicitudes.length, 1, 'no se reintenta una respuesta incompleta')
+  const [archivo] = m.archivos()
+  const guardada = JSON.parse(readFileSync(join(m.dir, EMPRESA, DOCUMENTO_ID, archivo), 'utf8'))
+  assert.deepEqual([guardada.estado, guardada.error.codigo, guardada.error.estadoProveedor], ['FALLIDA', 'IA_NO_DISPONIBLE', 'incomplete'])
+  assert.equal(guardada.respuestaOriginal, null, 'la evidencia parcial no se presenta como respuesta válida')
+  assert.deepEqual(guardada.respuestaIncompleta, {
+    proveedor: {
+      status: 'incomplete',
+      incomplete_details: { reason: 'max_output_tokens' },
+      id: 'resp_incomplete_1',
+      _request_id: 'req_incomplete_1',
+    },
+    textoParcial: parcial,
+    codigoInterno: 'OPENAI_INCOMPLETE',
+  })
+  assert.deepEqual(guardada.metricas.tokens, { entrada: 14995, salida: 60000, razonamiento: 7578, total: 74995 })
+  assert.equal(Number.isFinite(guardada.metricas.duracionMs), true)
+  assert.equal(guardada.validacion, null)
+  assert.equal(guardada.verificacion, null)
+  const detalle = await m.interpretacion.obtenerEjecucion({ ...parametros(), ejecucionId: guardada.ejecucionId })
+  assert.equal('evaluacionEconomica' in detalle, false)
+  assert.equal(evaluaciones, 0)
+  assert.equal(JSON.stringify(guardada).includes('SECRETO'), false)
+})
+
+test('respuesta incomplete sin texto: conserva el diagnóstico con evidencia parcial nula', async () => {
+  const m = montar({
+    respuestaProveedor: {
+      id: 'resp_incomplete_2', status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' }, model: 'gpt-6-astra', output: [],
+      usage: { input_tokens: 10, output_tokens: 20, total_tokens: 30, output_tokens_details: { reasoning_tokens: 5 } },
+    },
+  })
+  await m.confirmar()
+  await assert.rejects(m.interpretacion.interpretar({ ...parametros(), cuerpo: {} }), { code: 'IA_NO_DISPONIBLE' })
+  const [archivo] = m.archivos()
+  const guardada = JSON.parse(readFileSync(join(m.dir, EMPRESA, DOCUMENTO_ID, archivo), 'utf8'))
+  assert.equal(guardada.estado, 'FALLIDA')
+  assert.deepEqual(guardada.respuestaIncompleta, {
+    proveedor: {
+      status: 'incomplete',
+      incomplete_details: { reason: 'max_output_tokens' },
+      id: 'resp_incomplete_2',
+      _request_id: null,
+    },
+    textoParcial: null,
+    codigoInterno: 'OPENAI_INCOMPLETE',
+  })
+  assert.deepEqual(guardada.metricas.tokens, { entrada: 10, salida: 20, razonamiento: 5, total: 30 })
+})
+
 test('la consulta sigue sujeta a la bandera del servidor y a la guarda de concurrencia por documento (una llamada por confirmación)', async () => {
   const m = montar()
   await m.confirmar()
@@ -251,4 +319,41 @@ test('el camino histórico de INTEGRAL_3 sigue disponible para sus pruebas y no 
   assert.equal(typeof m.interpretacion.interpretarIntegral3, 'function')
   assert.equal(typeof m.interpretacion.interpretar, 'function')
   assert.notEqual(m.interpretacion.interpretar, m.interpretacion.interpretarIntegral3)
+})
+
+test('el límite de 128 000 sale sólo de las consultas INTEGRAL_5 del laboratorio: la configuración compartida no cambia', async () => {
+  const { OPENAI_INTEGRAL_MAX_OUTPUT_TOKENS, obtenerOpenAIIntegralConfig } = await import('../src/config/openaiIntegralConfig.js')
+  assert.equal(OPENAI_INTEGRAL_MAX_OUTPUT_TOKENS, 60000, 'Review y los demás circuitos conservan su límite')
+  assert.equal(obtenerOpenAIIntegralConfig({ OPENAI_API_KEY: 'x' }).maxOutputTokens, 60000)
+  const m = montar()
+  await m.confirmar()
+  await m.interpretacion.interpretar({ ...parametros(), cuerpo: {} })
+  assert.equal(m.solicitudes[0].max_output_tokens, 128000, 'valor efectivo enviado a responses.create')
+  // El resto de la solicitud no cambia con el límite: mismo modelo, razonamiento y almacenamiento.
+  assert.deepEqual([m.solicitudes[0].model, m.solicitudes[0].reasoning, m.solicitudes[0].store], ['gpt-6-astra', { effort: 'xhigh' }, false])
+  assert.equal(CONFIG.maxOutputTokens, 60000, 'la configuración de entrada no se muta')
+})
+
+test('una respuesta completada no agrega el diagnóstico de incompletas y los históricos (también fallidos) se leen sin cambios', async () => {
+  const m = montar()
+  await m.confirmar()
+  const completada = await m.interpretacion.interpretar({ ...parametros(), cuerpo: {} })
+  const rutaCompletada = join(m.dir, EMPRESA, DOCUMENTO_ID, `${completada.ejecucionId}.json`)
+  assert.equal('respuestaIncompleta' in JSON.parse(readFileSync(rutaCompletada, 'utf8')), false)
+
+  // Una ejecución fallida anterior a este cambio (sin diagnóstico de incompleta) se abre igual y su archivo no se toca.
+  const historica = await m.ejecuciones.crear({ empresaId: EMPRESA, usuarioId: 'u', documento: { id: DOCUMENTO_ID }, contenido: { configuracion: { maxOutputTokens: 60000 }, versiones: { respuesta: 'LABORATORIO_IA_INTEGRAL_5' }, entrada: { version: 'LABORATORIO_IA_ENTRADA_2' } } })
+  await m.ejecuciones.actualizar({
+    empresaId: EMPRESA, documentoId: DOCUMENTO_ID, ejecucionId: historica.ejecucionId,
+    cambios: () => ({ estado: 'FALLIDA', error: { codigo: 'IA_NO_DISPONIBLE', mensaje: 'La consulta no se completó', estadoProveedor: 'incomplete' }, respuestaOriginal: null, metricas: null }),
+  })
+  const rutaHistorica = join(m.dir, EMPRESA, DOCUMENTO_ID, `${historica.ejecucionId}.json`)
+  const antes = readFileSync(rutaHistorica, 'utf8')
+  const detalle = await m.interpretacion.obtenerEjecucion({ ...parametros(), ejecucionId: historica.ejecucionId })
+  assert.deepEqual([detalle.estadoEjecucion, detalle.error.codigo, detalle.error.estadoProveedor], ['FALLIDA', 'IA_NO_DISPONIBLE', 'incomplete'])
+  assert.equal('evaluacionEconomica' in detalle, false)
+  assert.equal(readFileSync(rutaHistorica, 'utf8'), antes)
+  const lista = await m.interpretacion.listarEjecuciones({ ...parametros() })
+  assert.equal(lista.length, 2)
+  assert.equal(readFileSync(rutaHistorica, 'utf8'), antes)
 })

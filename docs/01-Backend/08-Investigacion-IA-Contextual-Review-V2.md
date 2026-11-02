@@ -792,6 +792,25 @@ Preparar el terreno para experimentar con una interpretación integral de factur
 - **Pruebas:** backend 342/342 y frontend 80/80; cubren contrato activo, reconstrucción del servidor, rechazo de entradas incompletas o cambiantes, correspondencia del PDF, una sola llamada sin reintentos, concurrencia, errores, persistencia, respuesta inválida, recuperación histórica y continuidad de INTEGRAL_1/2/3. ESLint del alcance y `git diff --check` correctos.
 - **Limitaciones pendientes:** prueba manual E2E en navegador con backend real; primera consulta real INTEGRAL_5 desde Laboratorio IA 1, sólo con autorización expresa; fixtures sintéticos sin correspondencia económica completa con la factura; `interpretarIntegral3` conservado sin ruta pública; y una ejecución que puede quedar `INICIADA` si el servidor se reinicia durante la consulta, comportamiento preexistente.
 
+### 18.11 Corrección posterior — límite y diagnóstico de respuestas `incomplete` (01/11/2026)
+
+La primera preparación manual completa del circuito activo se realizó sobre Lincoln Refrescos A 0004-00257592. Los ocho renglones alcanzaron matching y presentación confirmados, y el diálogo mostró correctamente el PDF, `LABORATORIO_IA_ENTRADA_2` y `LABORATORIO_IA_PROMPT_7`. La llamada real posterior no produjo una respuesta económica válida: OpenAI devolvió `status: incomplete` al consumir exactamente 60.000 tokens de salida y la ejecución quedó `FALLIDA`.
+
+La ejecución experimental exitosa anterior, Lincoln A 0004-00254179, había consumido 67.415 tokens de salida con `max_output_tokens: 128000`. La corrección establece ese límite únicamente para las nuevas consultas INTEGRAL_5 de Laboratorio IA 1. Los límites de INTEGRAL_3 y de los demás circuitos no cambian; tampoco se modifican prompt, esquema, nivel de razonamiento, timeout ni ausencia de reintentos automáticos.
+
+Cuando una respuesta futura resulte `incomplete`, el almacén experimental conserva, si OpenAI los entrega:
+
+- estado original del proveedor e `incomplete_details`;
+- `response.id` y `_request_id`;
+- texto parcial;
+- métricas de tokens y duración.
+
+La evidencia se guarda separada de una respuesta utilizable: la ejecución permanece `FALLIDA`, `respuestaOriginal` queda en `null` y el contenido parcial no llega a la validación estructural, al evaluador económico ni al ejecutor de fórmulas. No se incorporaron recuperación, continuación ni reintento automático. La salida parcial de la ejecución ya fallida no pudo recuperarse porque el comportamiento anterior no la persistía.
+
+El límite de 128.000 tokens evita repetir el corte conocido de 60.000, pero no garantiza la finalización y habilita un costo potencial mayor. Por lo tanto, la interpretación económica real integrada de A 0004-00257592 continúa pendiente de una ejecución `completed`.
+
+La corrección se verificó sin nuevas llamadas a OpenAI ni escrituras en PostgreSQL/HFSQL: backend 346/346, frontend 80/80 y `git diff --check` correcto. El motor económico, los contratos, Review y los históricos persistidos permanecen intactos.
+
 ## 19. Laboratorio IA — Etapa 2: interpretación integral y verificación documental v2 (24/10/2026)
 
 **Estado:** implementada y validada por el operador en DEV con dos facturas reales (WINEROD y BAI-EXPORT). Es experimental y está aislada del circuito operativo OCR → Review → NuevoComprobante. No modifica Review V2/V3, el Wizard, el matching, los documentos ni la base de datos.
