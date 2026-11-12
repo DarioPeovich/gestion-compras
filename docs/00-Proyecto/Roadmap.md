@@ -1,7 +1,7 @@
 # ROADMAP
 
 Última actualización:
-2026-10-21
+2026-11-12
 
 Versión del producto:
 Compras v1.1.0
@@ -429,6 +429,8 @@ Pendientes evolutivos:
 - distribuir la guarda de concurrencia y cancelar inferencias al desconectarse el cliente.
 
 Laboratorio IA: el **Paso 1** de la Etapa 1 está cerrado funcionalmente (30/10/2026): sobre la pantalla existente se integraron matching experimental y confirmación `UNIDAD`/`PACK`, con persistencia aislada por factura, vigencia por evidencia, invalidación histórica y recuperación tras F5 sólo de asociaciones con confirmación vigente. La limitación aceptada es que una corrección local sin confirmación vigente no se recupera. La **Etapa 2 histórica** (interpretación integral en una sola consulta con PDF, OCR V2 y matching, verificación SES v2 y reverificación sin OpenAI) sigue implementada y validada con dos facturas reales (24/10/2026); no fue modificada por este paso. Detalle: [Etapa 1](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md#18-laboratorio-ia--etapa-1-contexto-documental-y-matching-24102026) y [Etapa 2](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md#19-laboratorio-ia--etapa-2-interpretación-integral-y-verificación-documental-v2-24102026).
+
+Rumbo elegido (12/11/2026, Laboratorio 2): continuar con el circuito PDF/JPG → Luna mínimo → matching SES/PackCompra → Terra Low → revisión económica, sin reutilizar las fórmulas del Laboratorio 1. Las pruebas A/B de Lincoln, Baidist y Trafigura fueron satisfactorias para continuar investigando, con observaciones. La siguiente etapa prevista es integrar y probar desde la interfaz ese recorrido; **todavía no está integrado ni terminado**: existe una pantalla experimental de Laboratorio 2, pero el recorrido completo con Luna mínimo no está integrado al flujo operativo y la pantalla actual utiliza evidencia OCR V2. Las comparaciones terminaron `DIFIERE` y no demostraron equivalencia económica independiente ni aptitud productiva. Review V2/V3 sigue siendo el flujo operativo. Detalle: [Laboratorio 2](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md#36-laboratorio-2--circuito-luna-mínimo--matchingpackcompra--terra-low-12112026).
 
 ---
 

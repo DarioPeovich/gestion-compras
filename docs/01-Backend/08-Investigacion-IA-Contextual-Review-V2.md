@@ -1,9 +1,9 @@
 # 08 - Investigación: interpretación económica contextual con IA en Review V2
 
-**Estado:** 🔬 Investigación histórica (07/10/2026). **La asociación de descuentos comerciales con IA contextual fue implementada y probada E2E el 09/10/2026** (sección 10). Lo demás de la investigación (cantidades, presentaciones, tributos y otras decisiones económicas) sigue siendo investigación, no funcionalidad vigente.\
+**Estado:** 🔬 Investigación histórica (07/10/2026). **La asociación de descuentos comerciales con IA contextual fue implementada y probada E2E el 09/10/2026** (sección 10). Lo demás de la investigación (cantidades, presentaciones, tributos y otras decisiones económicas) sigue siendo investigación, no funcionalidad vigente. **Laboratorio 2** (sección 36, 12/11/2026): circuito experimental en evaluación, no integrado al flujo operativo.\
 **Versión:** 0.2\
-**Última actualización:** 09/10/2026\
-**Alcance:** circuito `OCR → Verificación Documental → Review V2 → NuevoComprobante`
+**Última actualización:** 12/11/2026\
+**Alcance:** circuito `OCR → Verificación Documental → Review V2 → NuevoComprobante`; desde la sección 36, también el circuito experimental del Laboratorio 2 (`Luna mínimo → matching/PackCompra → Terra Low`)
 
 > Este documento conserva los resultados, las decisiones, los problemas descubiertos y el punto de continuidad de la investigación, tal como estaban **antes** de la implementación. Las secciones 1 a 9 describen el estado al 07/10/2026 y están marcadas como históricas donde ya no rigen; la sección 10 explica cómo se resolvió lo implementado. El comportamiento vigente está en [Compras — Especificación funcional](04-Compras-Especificacion-Funcional.md), [NuevoComprobante — flujo funcional](../Frontend/NuevoComprobante-Flujo-Funcional.md), [API REST](03-API-REST.md) y [Operación, despliegue y pruebas](06-Operacion-Despliegue-Pruebas.md).
 
@@ -2142,3 +2142,44 @@ Pruebas: `backend/tests/laboratorioIaReutilizacionIntegral5.test.mjs` (15/15) y 
 | Validada sobre otra factura real | No |
 
 Por lo tanto, el laboratorio prueba que las reglas reales pueden conservarse, seleccionarse y ejecutarse sin reinferencia bajo variaciones sintéticas del mismo origen y formato. No prueba todavía que las ocho candidatas sean aprendizaje válido para una factura real posterior, ni implementa persistencia productiva, identificación de variantes de formato o integración con Review V2.
+
+## 36. Laboratorio 2 — circuito Luna mínimo → matching/PackCompra → Terra Low (12/11/2026)
+
+Esta sección continúa cronológicamente a las anteriores y no modifica el historial del Laboratorio 1.
+
+### 36.1 Circuito evaluado
+
+PDF/JPG → OCR mínimo con Luna → matching SES y PackCompra → interpretación económica con Terra Low → revisión económica.
+
+- **OCR mínimo Luna:** extrae del documento sólo lo observado, sin interpretación económica (contrato `contratoOcrMinimoLuna.js`, script `ocrMinimoLuna.mjs`).
+- **Matching y PackCompra previos a la interpretación:** la asociación de artículos SES y el Pack Compra operativo por renglón se resuelven antes de consultar a la IA, de modo que la interpretación económica los recibe como contexto (`laboratorio2Service.js`).
+- **Interpretación económica con Terra Low:** una única consulta con el prompt del Laboratorio 2 (`LABORATORIO_2_PROMPT_2`, y `LABORATORIO_2_PROMPT_3` para las ejecuciones nuevas, que agrega el contrato del impuesto interno de combustibles; ver CHANGELOG). Su respuesta se conserva íntegra y SES no la verifica en esa consulta: la verificación corresponde a la revisión económica posterior.
+
+### 36.2 Resultados A/B
+
+Se compararon Lincoln, Baidist y Trafigura mediante `abTerraLunaLincoln.mjs`, `abTerraLunaBaidist.mjs` y `abTerraLunaTrafigura.mjs`. Las tres comparaciones terminaron con veredicto `DIFIERE` y equivalencia económica declarada `NO`, con estructura válida y cobertura completa de renglones. Fueron satisfactorias para continuar investigando el circuito, pero no demostraron equivalencia económica independiente ni aptitud productiva.
+
+| Documento | Líneas | Campos iguales | Campos diferentes | Campos no evaluables |
+|---|---|---|---|---|
+| Lincoln | 11/11 | 55 | 11 | 33 |
+| Baidist | 6/6 | 20 | 16 | 18 |
+| Trafigura | 4/4 | 23 | 1 | 12 |
+
+Observaciones tomadas de los artefactos existentes de cada comparación (`comparacion.txt`; no se repitieron experimentos):
+
+- **Lincoln:** en las 11 líneas coinciden artículo SES, cantidad física, neto, costo unitario físico e impuesto interno; la única diferencia, en las 11, está en `importesDocumentales`.
+- **Baidist:** en la línea 1 el resultado B devolvió `null` en cantidad física y costo unitario físico; en las líneas 2, 3, 5 y 6 el neto y el costo unitario difieren por centésimas (por ejemplo, neto 10408.76 frente a 10408.70); la línea 4 difiere sólo en `importesDocumentales`.
+- **Trafigura:** la única diferencia está en `importesDocumentales` de la línea 1; el resto de los campos evaluables coincide.
+
+### 36.3 Observaciones y limitaciones de las comparaciones
+
+- La evidencia es de un documento por proveedor: no constituye una validación estadística ni garantiza la generalización a otros proveedores o formatos.
+- Los campos `cantidadDocumental`, `otrosImpuestos` y `conciliacionDocumental` resultaron no evaluables, y no hubo verificación matemática independiente contra el documento; por eso no se declaró equivalencia económica.
+- Antecedente verificable en Trafigura/Puma A 01111-00197635: con `LABORATORIO_2_PROMPT_2` la IA devolvió `impuestoInterno: null` aunque el documento mostraba ICL/ITC e IDC, y la auditoría lo calificó PARCIAL; `LABORATORIO_2_PROMPT_3` se creó para ese caso (ver CHANGELOG). Este documento no registra una nueva comparación con ese prompt.
+- Las comparaciones se hicieron con scripts y pruebas de laboratorio, no desde el flujo operativo de la aplicación.
+
+### 36.4 Decisión y estado
+
+- **Decisión:** continuar investigando este circuito. La reutilización de fórmulas del Laboratorio 1 no forma parte de este camino.
+- **Sin integración operativa completa:** existe una pantalla experimental de Laboratorio 2, pero el recorrido completo con Luna mínimo todavía no está integrado al flujo operativo, y la pantalla actual utiliza evidencia OCR V2. Review V2/V3 sigue siendo el flujo operativo.
+- **Próxima etapa prevista:** integrar y probar desde la interfaz el recorrido Luna mínimo → matching SES/PackCompra → Terra Low → revisión económica. No está realizada.

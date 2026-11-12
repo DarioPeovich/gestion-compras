@@ -2,6 +2,19 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## PackCompra proveedor-artículo — transporte de la decisión hacia WinDev (escritura HFSQL sin verificar)
+
+- Review vuelve a consultar la ficha con el proveedor del comprobante (la relación proveedor-artículo), no propone Pack Compra 1 por omisión: sin relación, o con Pack Compra vacío/nulo/0 (pendiente), el operador indica UNIDADES (1) o PACK (N). Se elimina la casilla «Guardar Pack Compra para este proveedor»: la escritura se deriva del valor confirmado y del maestro vigente, nunca de un flag histórico.
+- La precarga normal y CONTINGENCIA transporta la decisión confirmada; NuevoComprobante permite fijarla o corregirla en el ingreso manual y la envía (`pack_compra`, `actualizar_pack_compra`).
+- El backend la incorpora al payload unificado (`actualizarPackCompra`, `packCompra`), activa WinDev aunque sea la única actualización y rechaza valores no positivos y cualquier contradicción de Pack Compra entre renglones del mismo artículo, con o sin flag de escritura. Sin cambios en remitos, Laboratorios ni WinDev.
+- Alcance real: está implementado el transporte desde Node hacia WinDev. La escritura efectiva de PackCompra en HFSQL **no fue verificada** y requiere una prueba real; la decisión confirmada en Review se guarda en PostgreSQL.
+
+## Laboratorio 2 — LABORATORIO_2_PROMPT_3 (impuesto interno de combustibles)
+
+- Las ejecuciones nuevas del Laboratorio 2 usan `LABORATORIO_2_PROMPT_3` = `LABORATORIO_2_PROMPT_2` íntegro + una sección final con el contrato económico SES del impuesto interno de combustibles (`backend/src/domain/laboratorioIa/promptsLaboratorio2.js`). PROMPT_2 se conserva sin cambios (huella `4e29…2d77`) y puede reconstruirse; PROMPT_3 tiene huella `3366…0aa1`.
+- Motivo: PROMPT_2 pedía el impuesto interno «que el documento muestra para ese renglón»; en Trafigura/Puma A 01111-00197635 el ICL/ITC y el IDC figuran con esos nombres y la IA devolvió `impuestoInterno: null` aunque tenía los componentes (resultado PARCIAL en la auditoría). La sección es general (sin reglas de proveedor): ITC e ICL son el mismo componente (no se suman entre sí); con ICL/ITC e IDC discriminados `impuestoInterno = ICL/ITC + IDC` por renglón; un total informado se devuelve tal cual; un solo componente sin total, o sin evidencia, es `null` con la incertidumbre explicada; sin inventar valores ni tablas externas; impuestos incluidos o adicionales sin duplicarlos; IVA y percepciones aparte.
+- No cambian el esquema ni la estructura de la respuesta, SES no calcula nada del impuesto, y las ejecuciones guardadas (cada una registra su versión y huella de prompt) no se tocan.
+
 ## Laboratorio IA — ajuste de límite y diagnóstico INTEGRAL_5 — 01/11/2026
 
 - La primera consulta real INTEGRAL_5 iniciada desde Laboratorio IA 1 para Lincoln Refrescos A 0004-00257592 llegó correctamente a 8/8 confirmaciones de matching y presentación y al diálogo de consulta, pero finalizó `FALLIDA`: OpenAI devolvió `status: incomplete` al alcanzar exactamente 60.000 tokens de salida.
