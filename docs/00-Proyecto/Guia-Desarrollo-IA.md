@@ -19,6 +19,8 @@ Su propósito es:
 
 Las instrucciones específicas de cada tarea complementan esta guía. Cuando una tarea autorice un alcance determinado, el asistente debe actuar dentro de ese límite y evitar cambios colaterales.
 
+El punto de entrada de los agentes es [`AGENTS.md`](../../AGENTS.md), en la raíz del repositorio. Establece la jerarquía de autoridad (decisiones expresas del responsable, `AGENTS.md`, esta guía y la documentación técnica vigente) y las reglas de control de alcance; esta guía es la normativa detallada.
+
 ## 2. Documentación oficial y lectura obligatoria
 
 Antes de diagnosticar o modificar el proyecto, el asistente debe consultar la documentación oficial en el siguiente orden:
