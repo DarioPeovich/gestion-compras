@@ -139,7 +139,17 @@ export const prepararDatosInicialesNuevoComprobante = ({
   if (!Array.isArray(tributosAdicionales)) {
     errorPrecarga('TRIBUTOS_INVALIDOS', 'Los tributos adicionales iniciales no son válidos')
   }
-  tributosAdicionales.forEach(validarTributoAdicional)
+  if (datosIniciales.modo === 'CONTINGENCIA') {
+    tributosAdicionales.forEach((tributo, indice) => {
+      if (!tributo || typeof tributo !== 'object' || Array.isArray(tributo)
+        || !texto(tributo.claveConcepto).trim()
+        || !numeroFinito(tributo.importe) || Number(tributo.importe) <= 0) {
+        errorPrecarga('TRIBUTO_INVALIDO', `El tributo pendiente ${indice + 1} no es válido`)
+      }
+    })
+  } else {
+    tributosAdicionales.forEach(validarTributoAdicional)
+  }
 
   const fecha = texto(formulario.fecha)
   const fechaVto = resolverFechaVencimiento({

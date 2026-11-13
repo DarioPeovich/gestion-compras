@@ -15,6 +15,9 @@ import RevisionDocumentoComprasPage from '../components/documentos/RevisionDocum
 import IngresoDocumentoComprasPage from '../components/documentos/IngresoDocumentoComprasPage.jsx'
 import LaboratorioIaPage from '../components/laboratorioIa/LaboratorioIaPage.jsx'
 import LaboratorioIaSelectorPage from '../components/laboratorioIa/LaboratorioIaSelectorPage.jsx'
+import Labo2Page from '../components/labo2/Labo2Page.jsx'
+import IngresoLabo2ComprobantePage from '../components/labo2/IngresoLabo2ComprobantePage.jsx'
+import Labo2ReviewPage from '../components/labo2/Labo2ReviewPage.jsx'
 import { laboratorioIaHabilitado } from '../components/laboratorioIa/laboratorioIaEstado.js'
 import ProveedoresList from '../components/proveedores/ProveedoresList.jsx'
 import ArticulosList from '../components/articulos/ArticulosList.jsx'
@@ -494,6 +497,40 @@ export default function AppRouter() {
             element={
               <SESLayout>
                 <LaboratorioIaPage />
+              </SESLayout>
+            }
+          />
+        )}
+
+        {/* Laboratorio 2: experimental; misma bandera que el Laboratorio IA. */}
+        {laboratorioIaHabilitado() && (
+          <Route
+            path="/documentos-compras/:documentoId/labo-2"
+            element={
+              <SESLayout>
+                <Labo2Page />
+              </SESLayout>
+            }
+          />
+        )}
+
+        {laboratorioIaHabilitado() && (
+          <Route
+            path="/documentos-compras/:documentoId/labo-2/review"
+            element={
+              <SESLayout>
+                <Labo2ReviewPage />
+              </SESLayout>
+            }
+          />
+        )}
+
+        {laboratorioIaHabilitado() && (
+          <Route
+            path="/documentos-compras/:documentoId/labo-2/ingreso"
+            element={
+              <SESLayout>
+                <IngresoLabo2ComprobantePage />
               </SESLayout>
             }
           />

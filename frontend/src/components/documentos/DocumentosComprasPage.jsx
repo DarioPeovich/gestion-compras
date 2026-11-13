@@ -357,6 +357,17 @@ export default function DocumentosComprasPage() {
                         {estadoExtraccion === ESTADO_EXTRACCION.ERROR ? 'Reintentar' : 'Procesar'}
                       </SESButton>
                     )}
+                    {laboratorioIaHabilitado() && (
+                      <SESButton
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => navigate(`/documentos-compras/${documento.id}/labo-2`)}
+                        disabled={eliminando}
+                      >
+                        <FlaskConical className="h-4 w-4" aria-hidden="true" />
+                        Labo 2
+                      </SESButton>
+                    )}
                     <SESButton
                       variant="secondary"
                       size="sm"

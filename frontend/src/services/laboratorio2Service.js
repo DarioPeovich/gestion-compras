@@ -1,0 +1,41 @@
+import apiClient from './apiClient.js'
+import { DocumentosComprasServiceError } from './documentosComprasService.js'
+
+// Laboratorio 2 (experimental): preparación de la entrada, UNA consulta a la IA y ejecuciones guardadas. El matching y el Pack
+// Compra se guardan con el servicio del Laboratorio IA (laboratorioIaService.guardarPresentacionLaboratorio).
+
+const pedir = async (ruta, { method = 'GET', cuerpo } = {}, mensaje) => {
+  const response = await apiClient(`/laboratorio-2/documentos/${ruta}`, method === 'GET'
+    ? undefined
+    : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo ?? {}) })
+  let data = null
+  try { data = await response.json() } catch { /* sin JSON: mensaje seguro */ }
+  if (!response.ok || data?.ok !== true) {
+    throw new DocumentosComprasServiceError(
+      typeof data?.error === 'string' && data.error.trim() ? data.error : mensaje, response.status, data?.code ?? null,
+    )
+  }
+  return data
+}
+const id = encodeURIComponent
+
+export const prepararLabo2 = async (documentoId) => {
+  const data = await pedir(`${id(documentoId)}/entrada`, {}, 'No se pudo preparar la entrada del Laboratorio 2.')
+  if (typeof data.preparada !== 'boolean' || !Array.isArray(data.problemas)) throw new DocumentosComprasServiceError('La respuesta del laboratorio no es válida.')
+  return data
+}
+export const obtenerFuenteHidratacionLabo2 = async (documentoId) => (
+  await pedir(`${id(documentoId)}/hidratacion-compacta`, {}, 'No se pudo cargar la prueba de hidratación guardada.')
+)
+// Una sola consulta real. La entrada sale de lo guardado en el servidor: el navegador sólo aporta la selección manual de modelo y
+// razonamiento (sin selección, el servidor usa la predeterminada) y el servidor valida la combinación.
+export const consultarLabo2 = async (documentoId, seleccion = null) => (await pedir(
+  `${id(documentoId)}/consulta`,
+  { method: 'POST', cuerpo: seleccion == null ? {} : { modelo: seleccion.modelo, razonamiento: seleccion.razonamiento } },
+  'La consulta no se completó.',
+))
+export const listarEjecucionesLabo2 = async (documentoId) => (await pedir(`${id(documentoId)}/ejecuciones`, {}, 'No se pudieron cargar las ejecuciones.')).ejecuciones ?? []
+export const obtenerEjecucionLabo2 = async (documentoId, ejecucionId) => (await pedir(`${id(documentoId)}/ejecuciones/${id(ejecucionId)}`, {}, 'No se pudo cargar la ejecución.')).ejecucion
+export const evaluarEjecucionLabo2 = async (documentoId, ejecucionId, evaluacion) => (
+  await pedir(`${id(documentoId)}/ejecuciones/${id(ejecucionId)}/evaluacion`, { method: 'PUT', cuerpo: evaluacion }, 'No se pudo guardar la evaluación.')
+).ejecucion

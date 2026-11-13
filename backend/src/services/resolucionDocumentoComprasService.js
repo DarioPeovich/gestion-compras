@@ -34,7 +34,7 @@ const RESOLUCION_NO_APLICA = Object.freeze({
   estado: 'NO_APLICA',
 })
 
-const buscarProveedorUnicoPorCuit = async (db, cuit) => {
+export const buscarProveedorUnicoPorCuit = async (db, cuit) => {
   if (!esCuitArgentinoValido(cuit)) return null
   const cuitNormalizado = normalizarCuit(cuit)
 

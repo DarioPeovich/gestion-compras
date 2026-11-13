@@ -31,6 +31,17 @@ export const preciosLaboratorioIa = (env = process.env) => {
   return entrada == null || salida == null ? null : { entrada, salida }
 }
 
+// Laboratorio 2: la tarifa depende del modelo, así que se configura por modelo (nunca se supone una tarifa global ni cero).
+// SES_LAB2_USD_MILLON_TOKENS_ENTRADA_<MODELO> y SES_LAB2_USD_MILLON_TOKENS_SALIDA_<MODELO>, con <MODELO> en mayúsculas y los
+// caracteres no alfanuméricos como «_» (gpt-6-astra → GPT_6_ASTRA). Sin las dos variables no hay costo estimado.
+export const sufijoTarifaLaboratorio2 = (modelo) => String(modelo).toUpperCase().replace(/[^A-Z0-9]+/g, '_')
+export const preciosLaboratorio2 = (modelo, env = process.env) => {
+  const sufijo = sufijoTarifaLaboratorio2(modelo)
+  const entrada = precio(env[`SES_LAB2_USD_MILLON_TOKENS_ENTRADA_${sufijo}`])
+  const salida = precio(env[`SES_LAB2_USD_MILLON_TOKENS_SALIDA_${sufijo}`])
+  return entrada == null || salida == null ? null : { entrada, salida }
+}
+
 // Resultados experimentales: un archivo JSON por ejecución, fuera de PostgreSQL. Directorio absoluto
 // en SES_LAB_RESULTADOS_DIR o, sin ella, ~/.ses-compras/laboratorio-ia. Nunca dentro del repositorio ni
 // del almacenamiento operativo de documentos (SES_DOCUMENT_STORAGE_ROOT).

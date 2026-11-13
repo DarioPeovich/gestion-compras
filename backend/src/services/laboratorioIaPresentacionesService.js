@@ -27,7 +27,24 @@ export const ARCHIVO_PRESENTACIONES_LABORATORIO_IA = 'presentaciones-matching.js
 export const MOTIVOS_INVALIDACION = Object.freeze({
   ARTICULO_CAMBIADO: 'ARTICULO_CAMBIADO',
   EVIDENCIA_CAMBIADA: 'EVIDENCIA_CAMBIADA',
+  REEMPLAZADA_POR_REVISION: 'REEMPLAZADA_POR_REVISION',
 })
+
+// Traspaso desde la Revisión documental (experimental). `origen: 'REVISION'` nunca reemplaza en silencio un renglón CONFIRMADO: exige
+// `reemplazarConfirmada: true` y, si lo reemplaza, la confirmación anterior se conserva en el historial. `packCompraConfirmadoRevision`
+// es el Pack Compra que el operador confirmó en la Revisión para esta ejecución experimental; es un dato distinto del maestro HFSQL y
+// nunca se completa desde él.
+export const CODIGO_CONFIRMACION_EXISTENTE = 'CONFIRMACION_EXISTENTE'
+const PACK_COMPRA_MAXIMO = 99_999_999
+const normalizarPackCompraRevision = (valor) => {
+  if (valor === undefined) return undefined
+  if (valor === null) return null
+  if (typeof valor !== 'string' || !/^\d+(\.\d{1,6})?$/.test(valor.trim()) || !(Number(valor) > 0) || Number(valor) > PACK_COMPRA_MAXIMO) {
+    throw new DocumentosComprasError('«packCompraConfirmadoRevision» debe ser un decimal positivo', 400, 'PACK_COMPRA_REVISION_INVALIDO')
+  }
+  const [entera, fraccion = ''] = valor.trim().split('.')
+  return `${entera.replace(/^0+(?=\d)/, '')}.${fraccion.padEnd(6, '0')}`
+}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const exigirUuid = (valor, nombre) => {
@@ -166,6 +183,9 @@ export const crearLaboratorioIaPresentacionesService = ({
       const renglon = resolverRenglon(contexto, numeroLinea, cuerpo)
       const validada = validarEntradaRenglon(cuerpo, renglon)
       if (validada.error) throw new DocumentosComprasError(validada.error, 400, 'PRESENTACION_INVALIDA')
+      const packRevision = normalizarPackCompraRevision(cuerpo.packCompraConfirmadoRevision)
+      if (cuerpo.origen !== undefined && cuerpo.origen !== 'REVISION') throw new DocumentosComprasError('«origen» sólo admite REVISION', 400, 'PRESENTACION_INVALIDA')
+      const desdeRevision = cuerpo.origen === 'REVISION'
       const huella = huellaEvidenciaRenglon(contexto, renglon.numeroLinea)
 
       const archivo = rutaArchivo(empresaId, contexto.documento.id)
@@ -173,13 +193,25 @@ export const crearLaboratorioIaPresentacionesService = ({
         const actual = await leer(archivo, identidad)
         const previo = actual.renglones.find((item) => item.numeroLinea === renglon.numeroLinea)
         const articuloNuevo = renglon.matching?.articuloSesId ?? null
-        const base = previo == null || (previo.articuloSesId === articuloNuevo && previo.evidenciaRenglonSha256 === huella)
+        // Protección en el servidor: la Revisión no pisa una confirmación del laboratorio sin una orden explícita.
+        const reemplazaConfirmada = desdeRevision && previo?.estado === 'CONFIRMADO'
+        if (reemplazaConfirmada && cuerpo.reemplazarConfirmada !== true) {
+          throw new DocumentosComprasError(
+            `El renglón ${renglon.numeroLinea} ya tiene una presentación CONFIRMADA en el laboratorio: confirmá explícitamente el reemplazo para sustituirla.`,
+            409,
+            CODIGO_CONFIRMACION_EXISTENTE,
+          )
+        }
+        const base = previo == null || (!reemplazaConfirmada && previo.articuloSesId === articuloNuevo && previo.evidenciaRenglonSha256 === huella)
           ? actual
-          : archivar(actual, previo, previo.articuloSesId !== articuloNuevo ? MOTIVOS_INVALIDACION.ARTICULO_CAMBIADO : MOTIVOS_INVALIDACION.EVIDENCIA_CAMBIADA, articuloNuevo, ahora())
+          : archivar(actual, previo, reemplazaConfirmada ? MOTIVOS_INVALIDACION.REEMPLAZADA_POR_REVISION : previo.articuloSesId !== articuloNuevo ? MOTIVOS_INVALIDACION.ARTICULO_CAMBIADO : MOTIVOS_INVALIDACION.EVIDENCIA_CAMBIADA, articuloNuevo, ahora())
+        // El Pack Compra de la Revisión se conserva al reconfirmar el mismo artículo desde el laboratorio, y se pierde si el artículo cambió.
+        const packFinal = packRevision !== undefined ? packRevision
+          : (previo != null && !reemplazaConfirmada && previo.articuloSesId === articuloNuevo ? previo.packCompraConfirmadoRevision ?? null : null)
         const registrado = registrarRenglon({ guardado: base, renglon, valor: validada.valor, ahora: ahora() })
         const guardado = {
           ...registrado,
-          renglones: registrado.renglones.map((item) => (item.numeroLinea === renglon.numeroLinea ? { ...item, evidenciaRenglonSha256: huella } : item)),
+          renglones: registrado.renglones.map((item) => (item.numeroLinea === renglon.numeroLinea ? { ...item, evidenciaRenglonSha256: huella, ...(packFinal != null ? { packCompraConfirmadoRevision: packFinal } : {}) } : item)),
         }
         await escribirGuardado(archivo, guardado)
         const registro = guardado.renglones.find((item) => item.numeroLinea === renglon.numeroLinea)

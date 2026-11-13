@@ -16,8 +16,11 @@ export const MOTIVOS_OMISION = Object.freeze({
   ARTICULO_NO_RESUELTO: 'ARTICULO_NO_RESUELTO',
 })
 
+// Pack Compra confirmado en la Revisión (decimal positivo): marca de un registro PENDIENTE originado en el traspaso experimental.
+const packCompraRevisionValido = (valor) => typeof valor === 'string' && /^\d+(\.\d{1,6})?$/.test(valor.trim()) && Number(valor) > 0
+
 // Qué registros guardados pueden restaurarse. Devuelve { candidatos: [{ numeroLinea, articuloId }], omitidos: [{ numeroLinea, motivo }] }.
-// Restaura sólo si el registro está CONFIRMADO, con el matching verificado por el operador, con la evidencia del renglón vigente
+// Restaura sólo si el registro está CONFIRMADO (o es un PENDIENTE del traspaso experimental), con el matching verificado por el operador, con la evidencia del renglón vigente
 // (vigencia.vigente === true; sin huella o con evidencia cambiada no vale), con un artículo SES válido, sobre un renglón que existe,
 // sin una corrección ya hecha en pantalla y sin contradecir el matching productivo (un artículo productivo distinto no se pisa).
 // Si el artículo productivo ya es el mismo no hay nada que restaurar.
@@ -27,7 +30,10 @@ export const seleccionarRestauraciones = ({ matching, registros, correcciones = 
   for (const registro of Object.values(registros ?? {})) {
     const numeroLinea = registro?.numeroLinea
     const omitir = (motivo) => omitidos.push({ numeroLinea, motivo })
-    if (registro?.estado !== 'CONFIRMADO') { omitir(MOTIVOS_OMISION.NO_CONFIRMADA); continue }
+    // Un registro PENDIENTE sólo restaura la asociación SES si viene del traspaso experimental (Pack Compra confirmado en la
+    // Revisión). Restaurar el artículo no confirma la presentación documental: el registro sigue PENDIENTE y sin modalidad.
+    const delTraspaso = registro?.estado === 'PENDIENTE' && packCompraRevisionValido(registro.packCompraConfirmadoRevision)
+    if (registro?.estado !== 'CONFIRMADO' && !delTraspaso) { omitir(MOTIVOS_OMISION.NO_CONFIRMADA); continue }
     if (registro.matchingCorrecto !== true) { omitir(MOTIVOS_OMISION.MATCHING_NO_CONFIRMADO); continue }
     if (registro.vigencia?.vigente !== true) { omitir(MOTIVOS_OMISION.NO_VIGENTE); continue }
     if (!(Number.isSafeInteger(registro.articuloSesId) && registro.articuloSesId > 0)) { omitir(MOTIVOS_OMISION.ARTICULO_INVALIDO); continue }

@@ -1,0 +1,21 @@
+import { Router } from 'express'
+
+import { consultar, evaluar, fuenteHidratacion, listar, obtener, preparar } from '../controllers/laboratorio2.controller.js'
+import autenticarRequest from '../middleware/autenticarRequest.js'
+import resolverContextoEmpresa from '../middleware/resolverContextoEmpresa.js'
+import resolverPrismaEmpresa from '../middleware/resolverPrismaEmpresa.js'
+import { exigirLaboratorioIaHabilitado } from './laboratorioIa.routes.js'
+
+// Laboratorio 2 (experimental). Misma bandera y misma cadena empresarial que el Laboratorio IA. El contexto documental, el PDF,
+// la búsqueda de artículos y el guardado de matching / Pack Compra reutilizan las rutas existentes (/api/laboratorio-ia/...).
+const router = Router()
+
+router.use(exigirLaboratorioIaHabilitado(), autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa)
+router.get('/documentos/:id/entrada', preparar)
+router.get('/documentos/:id/hidratacion-compacta', fuenteHidratacion)
+router.post('/documentos/:id/consulta', consultar)
+router.get('/documentos/:id/ejecuciones', listar)
+router.get('/documentos/:id/ejecuciones/:ejecucionId', obtener)
+router.put('/documentos/:id/ejecuciones/:ejecucionId/evaluacion', evaluar)
+
+export default router

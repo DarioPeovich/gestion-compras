@@ -42,7 +42,7 @@ function Dato({ etiqueta, children }) {
   )
 }
 
-function DocumentoOriginal({ documento, blobUrl, cargandoPdf, errorPdf, onAmpliar }) {
+export function DocumentoOriginal({ documento, blobUrl, cargandoPdf, errorPdf, onAmpliar }) {
   const { proveedor, comprobante, ocr } = documento
   return (
     <SESSection title="A. Documento original" variant="modern">
@@ -78,7 +78,7 @@ function DocumentoOriginal({ documento, blobUrl, cargandoPdf, errorPdf, onAmplia
 
 const celda = (valor) => (valor == null || valor === '' ? <span className="text-slate-400">—</span> : valor)
 
-function EvidenciaOcr({ evidencia, ocrV2 }) {
+export function EvidenciaOcr({ evidencia, ocrV2 }) {
   if (evidencia == null) {
     return (
       <SESSection title="B. Evidencia documental OCR" variant="modern">

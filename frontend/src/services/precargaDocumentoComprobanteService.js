@@ -50,10 +50,26 @@ const normalizarFichaArticulo = (respuesta, articuloId) => {
   return coincidencias[0]
 }
 
-const cargarArticuloReal = async ({ proveedorId, articuloId }) => {
-  const respuesta = await articulosService.buscarPorId(articuloId, proveedorId)
-  return normalizarFichaArticulo(respuesta, articuloId)
+const listaDeFichas = (respuesta) => {
+  const contenido = respuesta?.data ?? respuesta
+  return Array.isArray(contenido) ? contenido : contenido ? [contenido] : []
 }
+
+// Misma regla que Review: el Pack Compra vive en la relación proveedor-artículo, que sólo aparece al consultar con el
+// proveedor del comprobante. Si esa consulta no devuelve ficha (primera vinculación) se usa la ficha general
+// (proveedor 0) declarando `relacion_existe:false` y sin Pack Compra maestro. Un error de red/servidor se propaga:
+// nunca se interpreta como relación inexistente.
+export const cargarArticuloConFallbackRelacion = async (buscarPorId, { proveedorId, articuloId }) => {
+  const especifica = await buscarPorId(articuloId, proveedorId)
+  if (listaDeFichas(especifica).length > 0) return normalizarFichaArticulo(especifica, articuloId)
+  const general = normalizarFichaArticulo(await buscarPorId(articuloId, 0), articuloId)
+  return { ...general, relacion_existe: false, pack_compra: null, artic_proveed_id: null }
+}
+
+const cargarArticuloReal = (identidad) => cargarArticuloConFallbackRelacion(
+  (articuloId, proveedorId) => articulosService.buscarPorId(articuloId, proveedorId),
+  identidad,
+)
 
 const uidRuntime = () => globalThis.crypto.randomUUID()
 
