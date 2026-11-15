@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import apiClient from "../../services/apiClient.js";
+import { seleccionaUnicoAutomaticamente } from "./resultadoBusquedaArticulos.js";
 
 export default function BuscadorArticulos({
   proveedorId,
@@ -107,7 +108,7 @@ export default function BuscadorArticulos({
           : data.data
             ? [data.data]
             : [];
-      if (lista.length === 1) {
+      if (seleccionaUnicoAutomaticamente(modo, lista.length)) {
         onSeleccionar(lista[0]);
         setTexto("");
         setResultados([]);

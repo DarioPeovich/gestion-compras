@@ -56,12 +56,40 @@ const consultarFichaGeneral = async (url, articuloId) => {
   throw ultimoError ?? new Error('Error al llamar a WinDev API')
 }
 
+// El navegador envía el ID local (PostgreSQL) del proveedor; WinDev espera el ID HFSQL. Proveedor 0 conserva la búsqueda sobre el
+// catálogo general. Devuelve el ID HFSQL, o null si ya respondió el error (la traducción usa el Prisma de la empresa autenticada).
+const traducirProveedorAHfsql = async (req, res, proveedorId) => {
+  const proveedorLocalId = Number(proveedorId)
+  if (!Number.isSafeInteger(proveedorLocalId) || proveedorLocalId < 0) {
+    res.status(400).json({ ok: false, error: 'proveedorId debe ser un entero no negativo' })
+    return null
+  }
+  if (proveedorLocalId === 0) return 0
+
+  const proveedor = await req.prismaEmpresa.compras_proveedores.findUnique({
+    where: { id: proveedorLocalId },
+    select: { hfsql_proveedores_id: true },
+  })
+  if (!proveedor) {
+    res.status(404).json({ ok: false, error: 'Proveedor no encontrado' })
+    return null
+  }
+  const proveedorHfsqlId = Number(proveedor.hfsql_proveedores_id)
+  if (!Number.isInteger(proveedorHfsqlId) || proveedorHfsqlId <= 0) {
+    res.status(422).json({ ok: false, error: 'El proveedor no tiene un ID HFSQL válido asociado' })
+    return null
+  }
+  return proveedorHfsqlId
+}
+
 export const buscarPorCodigoProveedor = async (req, res, next) => {
   try {
     const { proveedorId, codigo } = req.params
+    const proveedorHfsqlId = await traducirProveedorAHfsql(req, res, proveedorId)
+    if (proveedorHfsqlId == null) return
     const url = construirUrlArticulos(req.contextoEmpresa.windevApiUrl, [
       'por-proveedor',
-      proveedorId,
+      proveedorHfsqlId,
       codigo,
     ])
 
@@ -78,16 +106,11 @@ export const buscarPorCodigoProveedor = async (req, res, next) => {
 export const buscarPorCodigoBarras = async (req, res, next) => {
   try {
     const { proveedorId, codBarras } = req.params
-    const proveedor = await req.prismaEmpresa.compras_proveedores.findUnique({
-      where: { id: Number(proveedorId) },
-      select: { hfsql_proveedores_id: true },
-    })
-    if (!proveedor?.hfsql_proveedores_id) {
-      throw new Error('El proveedor no tiene un ID HFSQL asociado')
-    }
+    const proveedorHfsqlId = await traducirProveedorAHfsql(req, res, proveedorId)
+    if (proveedorHfsqlId == null) return
     const url = construirUrlArticulos(req.contextoEmpresa.windevApiUrl, [
       'por-codigo-barras',
-      proveedor.hfsql_proveedores_id,
+      proveedorHfsqlId,
       codBarras,
     ])
 
@@ -104,37 +127,17 @@ export const buscarPorCodigoBarras = async (req, res, next) => {
 export const buscarPorCodigoSes = async (req, res, next) => {
   try {
     const { proveedorId, articuloId } = req.params
-    const proveedorLocalId = Number(proveedorId)
     const articuloSesId = Number(articuloId)
 
-    if (
-      !Number.isSafeInteger(proveedorLocalId) || proveedorLocalId <= 0 ||
-      !Number.isSafeInteger(articuloSesId) || articuloSesId <= 0
-    ) {
+    if (!Number.isSafeInteger(articuloSesId) || articuloSesId <= 0) {
       return res.status(400).json({
         ok: false,
-        error: 'proveedorId y articuloId deben ser enteros positivos',
+        error: 'articuloId debe ser un entero positivo',
       })
     }
 
-    const proveedor = await req.prismaEmpresa.compras_proveedores.findUnique({
-      where: { id: proveedorLocalId },
-      select: { hfsql_proveedores_id: true },
-    })
-    if (!proveedor) {
-      return res.status(404).json({
-        ok: false,
-        error: 'Proveedor no encontrado',
-      })
-    }
-
-    const proveedorHfsqlId = Number(proveedor.hfsql_proveedores_id)
-    if (!Number.isInteger(proveedorHfsqlId) || proveedorHfsqlId <= 0) {
-      return res.status(422).json({
-        ok: false,
-        error: 'El proveedor no tiene un ID HFSQL válido asociado',
-      })
-    }
+    const proveedorHfsqlId = await traducirProveedorAHfsql(req, res, proveedorId)
+    if (proveedorHfsqlId == null) return
 
     const url = construirUrlArticulos(req.contextoEmpresa.windevApiUrl, [
       'por-codigo-ses',
@@ -162,9 +165,11 @@ export const buscarPorDescripcion = async (req, res, next) => {
   try {
     const { proveedorId } = req.params
     const { texto } = req.query
+    const proveedorHfsqlId = await traducirProveedorAHfsql(req, res, proveedorId)
+    if (proveedorHfsqlId == null) return
     const url = construirUrlArticulos(req.contextoEmpresa.windevApiUrl, [
       'por-descripcion',
-      proveedorId,
+      proveedorHfsqlId,
       texto,
     ])
     const response = await fetchWinDev(url)

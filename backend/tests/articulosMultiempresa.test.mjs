@@ -72,25 +72,65 @@ const reqEmpresa = ({ windevApiUrl = URL_EMPRESA_1, db = {} } = {}) => ({
   body: { windevApiUrl: URL_EMPRESA_2, postgresDatabase: 'BD_MALICIOSA', empresaId: 'otra' },
 })
 
-test('descripción y Código Proveedor usan la URL empresarial y conservan contrato', async () => {
+test('descripción y Código Proveedor usan la URL empresarial, traducen el proveedor y conservan contrato', async () => {
+  const db = { compras_proveedores: { findUnique: async () => ({ hfsql_proveedores_id: 7001 }) } }
   const casos = [
     {
       controller: buscarPorDescripcion,
       req: { params: { proveedorId: '7' }, query: { texto: 'café molido' } },
-      ruta: '/apicompras/articulos/por-descripcion/7/caf%C3%A9%20molido',
+      ruta: '/apicompras/articulos/por-descripcion/7001/caf%C3%A9%20molido',
     },
     {
       controller: buscarPorCodigoProveedor,
       req: { params: { proveedorId: '7', codigo: 'ABC/12' }, query: {} },
-      ruta: '/apicompras/articulos/por-proveedor/7/ABC%2F12',
+      ruta: '/apicompras/articulos/por-proveedor/7001/ABC%2F12',
     },
   ]
 
   for (const caso of casos) {
-    const resultado = await ejecutar(caso.controller, { ...reqEmpresa(), ...caso.req })
+    const resultado = await ejecutar(caso.controller, { ...reqEmpresa({ db }), ...caso.req })
     assert.equal(resultado.error, undefined)
     assert.deepEqual(resultado.res.body, { ok: true, data: [ARTICULO] })
     assert.equal(resultado.urls[0], `${URL_EMPRESA_1}${caso.ruta}`)
+  }
+})
+
+test('Giuseppe: descripción y Código Proveedor envían a WinDev el ID HFSQL (337), no el local (2689)', async () => {
+  const consultas = []
+  const db = { compras_proveedores: { findUnique: async (args) => { consultas.push(args); return { hfsql_proveedores_id: 337 } } } }
+  const descripcion = await ejecutar(buscarPorDescripcion, { ...reqEmpresa({ db }), params: { proveedorId: '2689' }, query: { texto: 'queso' } })
+  const codigo = await ejecutar(buscarPorCodigoProveedor, { ...reqEmpresa({ db }), params: { proveedorId: '2689', codigo: 'A1' }, query: {} })
+  assert.deepEqual(consultas, [
+    { where: { id: 2689 }, select: { hfsql_proveedores_id: true } },
+    { where: { id: 2689 }, select: { hfsql_proveedores_id: true } },
+  ])
+  assert.equal(descripcion.urls[0], `${URL_EMPRESA_1}/apicompras/articulos/por-descripcion/337/queso`)
+  assert.equal(codigo.urls[0], `${URL_EMPRESA_1}/apicompras/articulos/por-proveedor/337/A1`)
+})
+
+test('búsqueda general: proveedor 0 llega como 0 sin consultar proveedores (aunque no tenga relaciones aprendidas)', async () => {
+  const db = { compras_proveedores: { findUnique: async () => assert.fail('no debe traducir el proveedor 0') } }
+  const descripcion = await ejecutar(buscarPorDescripcion, { ...reqEmpresa({ db }), params: { proveedorId: '0' }, query: { texto: 'queso' } })
+  const codigo = await ejecutar(buscarPorCodigoProveedor, { ...reqEmpresa({ db }), params: { proveedorId: '0', codigo: 'A1' }, query: {} })
+  assert.equal(descripcion.urls[0], `${URL_EMPRESA_1}/apicompras/articulos/por-descripcion/0/queso`)
+  assert.equal(codigo.urls[0], `${URL_EMPRESA_1}/apicompras/articulos/por-proveedor/0/A1`)
+  assert.deepEqual(descripcion.res.body, { ok: true, data: [ARTICULO] })
+})
+
+test('descripción y Código Proveedor: proveedor inexistente, sin ID HFSQL o inválido no consultan a WinDev', async () => {
+  const casos = [
+    [null, '9', 404],
+    [{ hfsql_proveedores_id: null }, '9', 422],
+    [{ hfsql_proveedores_id: 5 }, 'abc', 400],
+    [{ hfsql_proveedores_id: 5 }, '-1', 400],
+  ]
+  for (const [fila, proveedorId, estado] of casos) {
+    const db = { compras_proveedores: { findUnique: async () => fila } }
+    for (const [controller, params] of [[buscarPorDescripcion, { proveedorId }], [buscarPorCodigoProveedor, { proveedorId, codigo: 'X' }]]) {
+      const resultado = await ejecutar(controller, { ...reqEmpresa({ db }), params, query: { texto: 'x' } })
+      assert.equal(resultado.res.statusCode, estado)
+      assert.equal(resultado.urls.length, 0)
+    }
   }
 })
 
@@ -338,6 +378,9 @@ test('fallo de WinDev se propaga sin consultar compras_articulos_cache', async (
       if (propiedad === 'compras_articulos_cache') {
         throw new Error('compras_articulos_cache no debe consultarse')
       }
+      if (propiedad === 'compras_proveedores') {
+        return { findUnique: async () => ({ hfsql_proveedores_id: 7001 }) }
+      }
       return target[propiedad]
     },
   })
@@ -396,4 +439,54 @@ test('rutas protegidas y flujo migrado no usan Prisma global, env, localhost ni 
   assert.doesNotMatch(controlador, /localhost\/apicompras/)
   assert.doesNotMatch(controlador, /compras_articulos_cache/)
   assert.doesNotMatch(bootstrap, /inicializarArticulos/)
+})
+
+test('Código de Barras y Código SES: proveedor 0 se envía literalmente a WinDev sin consultar proveedores', async () => {
+  const db = { compras_proveedores: { findUnique: async () => assert.fail('no debe traducir el proveedor 0') } }
+  const barras = await ejecutar(buscarPorCodigoBarras, { ...reqEmpresa({ db }), params: { proveedorId: '0', codBarras: '779/01' }, query: {} })
+  const ses = await ejecutar(buscarPorCodigoSes, { ...reqEmpresa({ db }), params: { proveedorId: '0', articuloId: '101' }, query: {} })
+  assert.equal(barras.urls[0], `${URL_EMPRESA_1}/apicompras/articulos/por-codigo-barras/0/779%2F01`)
+  assert.equal(ses.urls[0], `${URL_EMPRESA_1}/apicompras/articulos/por-codigo-ses/0/101`)
+  assert.deepEqual(barras.res.body, { ok: true, data: [ARTICULO] })
+  assert.deepEqual(ses.res.body, { ok: true, data: [ARTICULO] })
+})
+
+test('Giuseppe: Código de Barras y Código SES envían a WinDev el ID HFSQL (337), no el local (2689)', async () => {
+  const consultas = []
+  const db = { compras_proveedores: { findUnique: async (args) => { consultas.push(args); return { hfsql_proveedores_id: 337 } } } }
+  const barras = await ejecutar(buscarPorCodigoBarras, { ...reqEmpresa({ db }), params: { proveedorId: '2689', codBarras: '779' }, query: {} })
+  const ses = await ejecutar(buscarPorCodigoSes, { ...reqEmpresa({ db }), params: { proveedorId: '2689', articuloId: '101' }, query: {} })
+  assert.equal(consultas.length, 2)
+  assert.ok(consultas.every((c) => c.where.id === 2689 && c.select.hfsql_proveedores_id === true))
+  assert.match(barras.urls[0], /por-codigo-barras\/337\/779$/)
+  assert.match(ses.urls[0], /por-codigo-ses\/337\/101$/)
+})
+
+test('Código de Barras y Código SES: proveedor inexistente, sin ID HFSQL o inválido se rechaza sin llamar a WinDev', async () => {
+  const casos = [
+    [null, '9', 404],
+    [{ hfsql_proveedores_id: null }, '9', 422],
+    [{ hfsql_proveedores_id: 5 }, 'abc', 400],
+    [{ hfsql_proveedores_id: 5 }, '-1', 400],
+  ]
+  for (const [fila, proveedorId, estado] of casos) {
+    const db = { compras_proveedores: { findUnique: async () => fila } }
+    for (const [controller, params] of [[buscarPorCodigoBarras, { proveedorId, codBarras: '779' }], [buscarPorCodigoSes, { proveedorId, articuloId: '101' }]]) {
+      const resultado = await ejecutar(controller, { ...reqEmpresa({ db }), params, query: {} })
+      assert.equal(resultado.error, undefined)
+      assert.equal(resultado.res.statusCode, estado)
+      assert.equal(resultado.urls.length, 0)
+    }
+  }
+})
+
+test('Código SES conserva la validación del artículo también con proveedor 0 y la del formato de respuesta', async () => {
+  const db = { compras_proveedores: { findUnique: async () => ({ hfsql_proveedores_id: 8001 }) } }
+  for (const articuloId of ['0', '-4', 'x', '1.5']) {
+    const resultado = await ejecutar(buscarPorCodigoSes, { ...reqEmpresa({ db }), params: { proveedorId: '0', articuloId }, query: {} })
+    assert.equal(resultado.res.statusCode, 400)
+    assert.equal(resultado.urls.length, 0)
+  }
+  const formato = await ejecutar(buscarPorCodigoSes, { ...reqEmpresa({ db }), params: { proveedorId: '0', articuloId: '101' }, query: {} }, { no: 'array' })
+  assert.equal(formato.res.statusCode, 502)
 })
