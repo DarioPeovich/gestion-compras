@@ -7,7 +7,7 @@ import SESSection from '../ui/layout/SESSection'
 import SESTable from '../ui/data/SESTable'
 import BuscadorArticulos from '../comprobantes/BuscadorArticulos'
 import PdfPreviewDialog from '../documentos/PdfPreviewDialog'
-import { obtenerPdf } from '../../services/documentosComprasService'
+import { obtenerCandidatos, obtenerPdf } from '../../services/documentosComprasService'
 import { articulosService } from '../../services/articulosService'
 import { obtenerContextoLaboratorio } from '../../services/laboratorioIaService'
 import {
@@ -21,7 +21,7 @@ import { DocumentoOriginal, EvidenciaOcr } from '../laboratorioIa/LaboratorioIaP
 import usePresentacionesLaboratorio from '../laboratorioIa/usePresentacionesLaboratorio'
 import { aplicarRestauraciones, hidratarCorrecciones } from '../laboratorioIa/hidratacionMatching'
 import { estadoDeLinea } from '../laboratorioIa/sincronizadorPresentaciones'
-import { borradorPackDesdeRegistro, construirGuardadoLabo2, etiquetaPack, nivelesDe, seleccionDe } from './labo2Estado'
+import { articuloDesdeCandidato, borradorPackDesdeRegistro, construirGuardadoLabo2, etiquetaPack, nivelesDe, seleccionDe } from './labo2Estado'
 
 // Laboratorio 2 (experimental): matching de artículos SES + Pack Compra operativo por renglón y UNA consulta a la IA con el
 // prompt original LABORATORIO_2_PROMPT_2. Reutiliza el documento original, la evidencia OCR, el buscador de artículos y el
@@ -84,7 +84,36 @@ function PackRenglon({ numeroLinea, articuloId, registro, bloqueado, desconocido
   )
 }
 
-function MatchingYPack({ matching, proveedorId, correcciones, maestros, sincronizacion, onCorregir, onDeshacer }) {
+// Sugerencias del fuzzy existente de Review V2 (GET /documentos-compras/:id/lineas/:n/candidatos). Sólo lectura: elegir una es lo
+// mismo que elegir del buscador manual (guardado experimental del artículo); el Pack Compra lo confirma el operador aparte.
+function CandidatosFuzzy({ documentoId, numeroLinea, proveedorId, onElegir }) {
+  const [estado, setEstado] = useState({ cargando: true, candidatos: [], error: '' })
+  useEffect(() => {
+    let vigente = true
+    obtenerCandidatos(documentoId, numeroLinea, proveedorId)
+      .then((candidatos) => { if (vigente) setEstado({ cargando: false, candidatos, error: '' }) })
+      .catch(() => { if (vigente) setEstado({ cargando: false, candidatos: [], error: 'No se pudieron cargar las sugerencias; buscá el artículo manualmente.' }) })
+    return () => { vigente = false }
+  }, [documentoId, numeroLinea, proveedorId])
+  if (estado.cargando) return <p className="mb-2 text-xs text-slate-500">Buscando sugerencias…</p>
+  if (estado.error) return <p className="mb-2 text-xs text-amber-700">{estado.error}</p>
+  if (estado.candidatos.length === 0) return <p className="mb-2 text-xs text-slate-500">Sin sugerencias automáticas: buscá el artículo manualmente.</p>
+  return (
+    <div className="mb-2 space-y-1" data-candidatos-renglon={numeroLinea}>
+      <p className="text-xs font-semibold text-slate-600">Sugerencias (elegí una o buscá manualmente)</p>
+      <ul className="space-y-1">
+        {estado.candidatos.map((candidato) => (
+          <li key={candidato.articuloId} className="flex items-center justify-between gap-2 text-xs">
+            <span className="min-w-0 truncate">{candidato.descripcion} · SES {candidato.codigoSes}</span>
+            <SESButton variant="secondary" size="sm" onClick={() => onElegir(articuloDesdeCandidato(candidato))}>Elegir</SESButton>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+function MatchingYPack({ documentoId, matching, proveedorId, correcciones, maestros, sincronizacion, onCorregir, onDeshacer }) {
   const [corrigiendo, setCorrigiendo] = useState(null)
   return (
     <SESSection
@@ -146,6 +175,12 @@ function MatchingYPack({ matching, proveedorId, correcciones, maestros, sincroni
                     <div className="flex flex-col items-end gap-2">
                       {corrigiendo === renglon.numeroLinea && !linea.bloqueado ? (
                         <div className="w-80 max-w-full text-left">
+                          <CandidatosFuzzy
+                            documentoId={documentoId}
+                            numeroLinea={renglon.numeroLinea}
+                            proveedorId={proveedorId}
+                            onElegir={(seleccionado) => { onCorregir(renglon.numeroLinea, seleccionado); setCorrigiendo(null) }}
+                          />
                           <BuscadorArticulos
                             proveedorId={proveedorId ?? 0}
                             mostrarCosto={false}
@@ -411,6 +446,7 @@ export default function Labo2Page() {
           <DocumentoOriginal documento={contexto.documento} blobUrl={blobUrl} cargandoPdf={cargandoPdf} errorPdf={errorPdf} onAmpliar={() => setPdfAmpliado(true)} />
           <EvidenciaOcr evidencia={contexto.evidencia} ocrV2={contexto.ocrV2} />
           <MatchingYPack
+            documentoId={documentoId}
             matching={contexto.matching}
             proveedorId={proveedorId}
             correcciones={correcciones}

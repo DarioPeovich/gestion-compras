@@ -166,6 +166,8 @@ test('rutas: cadena empresarial completa, lecturas y sin servicios de escritura'
   const importados = (fuente) => [...fuente.matchAll(/^import .* from '(.+)'$/gm)].map(([, modulo]) => modulo)
   assert.deepEqual(importados(servicioFuente), [
     'node:crypto', '../schemas/comprasDocumentoV2.schema.js', './documentStorage.js', './documentosComprasService.js', './interpretacionIntegralFacturaService.js',
+    // Resolución de proveedor por CUIT exacto: el resolver único ya existente (sólo lectura).
+    './resolucionDocumentoComprasService.js',
   ])
   // Del almacenamiento documental (Etapa 2, PDF original) sólo la lectura.
   assert.deepEqual([...servicioFuente.matchAll(/crearStorage\(\)\.(\w+)/g)].map(([, operacion]) => operacion), ['openReadStream'])
@@ -182,4 +184,65 @@ test('rutas: cadena empresarial completa, lecturas y sin servicios de escritura'
     readFile(new URL('../src/domain/laboratorioIa/preparacionEntradaIntegral5.js', import.meta.url), 'utf8'),
   ])).map((fuente) => fuente.replace(/^\s*\/\/.*$/gm, '')).join('\n')
   assert.doesNotMatch(entradaIntegral5, /\bdb\.\w+|prisma|\$transaction|openai|crearCliente|responses\.create|writeFile|ejecuciones\.crear|ejecutarDerivaciones|crearEjecutorDerivaciones|prepararCondicionesJs|node:vm/i)
+})
+
+// Resolución temprana del proveedor SES por CUIT exacto (sin proveedor_id en el documento). Sólo lectura.
+const CUIT_SIN_ASOCIAR = '30710998252'
+const documentoSinProveedor = async () => {
+  const [base] = await documentosBase()
+  base.proveedor = null
+  base.datos_json.proveedorExtraido = { ...base.datos_json.proveedorExtraido, cuit: CUIT_SIN_ASOCIAR }
+  return base
+}
+// Base de empresa con proveedores locales; el SQL crudo del resolver real devuelve las coincidencias activas por CUIT.
+const baseConProveedores = (filas, proveedores, consultasSql = []) => {
+  const base = baseSoloLectura(filas)
+  return new Proxy({}, {
+    get: (_, nombre) => {
+      if (nombre === '$queryRaw') {
+        return async (consulta) => {
+          consultasSql.push(consulta)
+          return proveedores.filter(({ activo, cuit }) => activo && cuit.replace(/\D/g, '') === CUIT_SIN_ASOCIAR).map(({ id }) => ({ id }))
+        }
+      }
+      if (nombre === 'compras_proveedores') {
+        return { findUnique: async ({ where }) => structuredClone(proveedores.find(({ id }) => id === where.id) ?? null) }
+      }
+      return base[nombre]
+    },
+  })
+}
+
+test('proveedor por CUIT: una única coincidencia activa identifica al proveedor SES sin persistir nada', async () => {
+  const fila = await documentoSinProveedor()
+  const consultas = []
+  const db = baseConProveedores([fila], [{ id: 2689, razon_social: 'GIUSEPPE DE LA TOSCANA S.A.', cuit: '30-71099825-2', activo: true }], consultas)
+  const { documento } = await servicio.obtenerContexto({ db, id: ID_PENDIENTE })
+  assert.deepEqual([documento.proveedor.id, documento.proveedor.razonSocial, documento.proveedor.cuit], [2689, 'GIUSEPPE DE LA TOSCANA S.A.', '30-71099825-2'])
+  assert.equal(documento.proveedor.cuitImpreso, CUIT_SIN_ASOCIAR)
+  assert.equal(consultas.length, 1)
+})
+
+test('proveedor por CUIT: sin coincidencia única (ninguna, inactiva o duplicada) no se asocia automáticamente', async () => {
+  const fila = await documentoSinProveedor()
+  const proveedor = (id, activo) => ({ id, razon_social: `P${id}`, cuit: CUIT_SIN_ASOCIAR, activo })
+  for (const proveedores of [[], [proveedor(1, false)], [proveedor(1, true), proveedor(2, true)]]) {
+    const { documento } = await servicio.obtenerContexto({ db: baseConProveedores([fila], proveedores), id: ID_PENDIENTE })
+    assert.equal(documento.proveedor.id, null)
+    assert.equal(documento.proveedor.cuitImpreso, CUIT_SIN_ASOCIAR)
+  }
+})
+
+test('proveedor por CUIT: un proveedor ya asociado al documento no se reemplaza ni se consulta por CUIT', async () => {
+  const filas = await documentosBase()
+  const servicioEspia = crearLaboratorioIaService({ buscarProveedorPorCuit: async () => assert.fail('no debe resolver por CUIT') })
+  const { documento } = await servicioEspia.obtenerContexto({ db: baseSoloLectura(filas), id: ID_PENDIENTE })
+  assert.equal(documento.proveedor.id, 7)
+})
+
+test('proveedor por CUIT: el proveedor resuelto es el que usan el matching y la ejecución del Laboratorio 2', async () => {
+  const fuente = await readFile(new URL('../src/services/laboratorio2Service.js', import.meta.url), 'utf8')
+  assert.match(fuente, /proveedorId: documento\.proveedor\.id/)
+  const pagina = await readFile(new URL('../../frontend/src/components/laboratorioIa/LaboratorioIaPage.jsx', import.meta.url), 'utf8')
+  assert.match(pagina, /contexto\?\.documento\?\.proveedor\?\.id/)
 })

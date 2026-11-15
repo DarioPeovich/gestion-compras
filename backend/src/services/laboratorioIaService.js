@@ -4,6 +4,7 @@ import { COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION } from '../schemas/comprasDocumento
 import { crearDocumentStorage } from './documentStorage.js'
 import { DocumentosComprasError, validarDocumentoId } from './documentosComprasService.js'
 import { construirEvidenciaIntegral } from './interpretacionIntegralFacturaService.js'
+import { buscarProveedorUnicoPorCuit } from './resolucionDocumentoComprasService.js'
 
 // Laboratorio IA (Etapa 1): contexto documental y matching de artículos SES de una factura, para
 // revisar lo que más adelante recibiría una interpretación integral con IA. SÓLO LECTURA: únicamente
@@ -109,7 +110,22 @@ const matchingDe = (datos) => arreglo(datos?.lineas).map((linea) => {
   }
 })
 
-export const crearLaboratorioIaService = ({ crearStorage = () => crearDocumentStorage() } = {}) => ({
+export const crearLaboratorioIaService = ({
+  crearStorage = () => crearDocumentStorage(),
+  buscarProveedorPorCuit = buscarProveedorUnicoPorCuit,
+} = {}) => {
+  // Si el documento no tiene proveedor asociado (compras_documentos.proveedor_id nulo), se identifica por CUIT exacto
+  // con el mismo resolver que usa Review V2: sólo con UNA coincidencia activa. Sin ella queda sin proveedor (lo resuelve el
+  // operador). Sólo lectura: no persiste la asociación. La base es la de la empresa autenticada.
+  const resolverProveedorPorCuit = async ({ db, documento, datos }) => {
+    if (documento.proveedor != null) return null
+    const cuit = datos?.proveedorExtraido?.cuit ?? datos?.proveedorExtraido?.cuitObservado ?? null
+    const proveedorId = await buscarProveedorPorCuit(db, cuit)
+    if (proveedorId == null) return null
+    return db.compras_proveedores.findUnique({ where: { id: proveedorId }, select: { id: true, razon_social: true, cuit: true } })
+  }
+
+  return {
   listarDocumentos: async ({ db }) => {
     const documentos = await db.compras_documentos.findMany({
       where: { estado: { in: [...ESTADOS_LABORATORIO_IA] } },
@@ -127,9 +143,10 @@ export const crearLaboratorioIaService = ({ crearStorage = () => crearDocumentSt
       throw new DocumentosComprasError('Documento no encontrado', 404)
     }
     const datos = objeto(documento.datos_json)
+    const proveedorResuelto = await resolverProveedorPorCuit({ db, documento, datos })
     return {
       documento: {
-        ...resumen(documento),
+        ...resumen(proveedorResuelto == null ? documento : { ...documento, proveedor: proveedorResuelto }),
         pdfPaginas: documento.pdf_page_count ?? null,
         pdfSha256: documento.pdf_sha256 ?? null,
         ocr: { fecha: documento.ocr_fecha ?? null, proveedor: documento.ocr_proveedor ?? null, modelo: documento.ocr_modelo ?? null },
@@ -180,7 +197,8 @@ export const crearLaboratorioIaService = ({ crearStorage = () => crearDocumentSt
       tamanoBytes: bytes.length,
     }
   },
-})
+  }
+}
 
 const laboratorioIaService = crearLaboratorioIaService()
 export default laboratorioIaService

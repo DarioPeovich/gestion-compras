@@ -77,7 +77,7 @@ const componentesPieEstructurado = (pie) => {
   }
 }
 
-const resumenFiscal = ({ respuesta, totalDocumental, pieEstructurado = null }) => {
+const resumenFiscal = ({ respuesta, totalDocumental, pieEstructurado = null, conceptosFiscales = [] }) => {
   const observaciones = respuesta.observaciones ?? []
   const estructurado = componentesPieEstructurado(pieEstructurado)
   const sumaNetos = respuesta.renglones.reduce((total, renglon) => total.plus(renglon.netoLinea ?? 0), new Decimal(0))
@@ -117,7 +117,11 @@ const resumenFiscal = ({ respuesta, totalDocumental, pieEstructurado = null }) =
   }
   const residual = total.minus(neto).minus(iva).minus(impuestoInterno).toDecimalPlaces(2)
   if (residual.isNegative()) throw new Error('La composición fiscal supera el total documental')
-  return { neto, iva, impuestoInterno, icl, idc, total, residual, totalCalculado }
+  // Con conceptos fiscales identificados (renglones del pie como «Percepción IVA») sus importes documentales son exactos: el
+  // residual deja de ser el tributo y lo que sobre o falte respecto del total impreso queda como diferencia visible, sin absorberse.
+  const sumaFiscales = sumaImportes(conceptosFiscales.map((concepto) => concepto.importe))
+  const diferencia = conceptosFiscales.length === 0 ? new Decimal(0) : residual.minus(sumaFiscales).toDecimalPlaces(2)
+  return { neto, iva, impuestoInterno, icl, idc, total, residual, totalCalculado, conceptosFiscales, diferencia }
 }
 
 const resolverTipo = ({ documento, entrada, tiposComprobante }) => {
@@ -136,6 +140,38 @@ const resolverIva = ({ alicuota, tiposIva }) => {
     `La alícuota ${alicuota}% no tiene una coincidencia IVA SES única`,
   )
   return { iva_tipo_id: String(ficha.ivaTiposID), alicuota_iva: Number(ficha.alicuota) }
+}
+
+const CAMPOS_ECONOMICOS_ARTICULO = ['cantidadFisica', 'costoUnitarioFisico', 'netoLinea', 'impuestoInterno']
+
+// ARTICULO (con artículo SES), CONCEPTO (concepto comercial materializable con cantidad e importe propios) o FISCAL (concepto del pie,
+// p. ej. Percepción IVA: sin artículo y sin valores económicos de artículo). Lo que no encaja en ninguno se rechaza, no se supone.
+const clasificarRenglon = ({ observado, conocido, economico }) => {
+  if (observado.clasificacion === 'CONCEPTO') return 'CONCEPTO'
+  if (conocido?.articuloSesId != null) return 'ARTICULO'
+  if (observado.clasificacion === 'ARTICULO') throw new Error(`El renglón ${observado.numeroLinea} es un artículo pero no tiene artículo SES`)
+  if (CAMPOS_ECONOMICOS_ARTICULO.every((campo) => economico[campo] == null)) return 'FISCAL'
+  throw new Error(`El renglón ${observado.numeroLinea} no tiene artículo SES y trae valores económicos de artículo: no se puede clasificar como artículo ni como concepto fiscal`)
+}
+
+// Concepto fiscal del pie: importe documental exacto (todas sus columnas deben coincidir) y, si el pie estructurado lista sus
+// conceptos, correspondencia exacta con uno de ellos (que aporta la identidad). Sin esa correspondencia se rechaza.
+const conceptoFiscalDe = ({ observado, economico, pie, usados }) => {
+  const importes = economico.importesDocumentales ?? []
+  if (importes.length === 0) throw new Error(`El concepto fiscal del renglón ${observado.numeroLinea} no informa su importe documental`)
+  const valores = importes.map((item) => decimal(item.valor, `importe del renglón ${observado.numeroLinea}`))
+  if (valores.some((valor) => !valor.equals(valores[0]))) throw new Error(`El concepto fiscal del renglón ${observado.numeroLinea} informa importes contradictorios`)
+  const importe = valores[0]
+  if (!importe.greaterThan(0)) throw new Error(`El concepto fiscal del renglón ${observado.numeroLinea} no tiene un importe positivo`)
+  const conceptosPie = Array.isArray(pie?.conceptos) ? pie.conceptos : []
+  let claveConcepto = `labo2:renglon-${observado.numeroLinea}`
+  if (conceptosPie.length > 0) {
+    const indice = conceptosPie.findIndex((concepto, i) => !usados.has(i) && !esImpuestoInterno(concepto) && concepto?.importe != null && concepto.importe !== '' && decimal(concepto.importe, 'concepto del pie').equals(importe))
+    if (indice === -1) throw new Error(`El importe ${importe.toFixed(2)} del renglón ${observado.numeroLinea} no coincide con ningún concepto del pie documental`)
+    usados.add(indice)
+    claveConcepto = conceptosPie[indice].claveConcepto ?? claveConcepto
+  }
+  return { numeroLinea: observado.numeroLinea, claveConcepto, descripcion: observado.descripcionImpresa ?? null, importe }
 }
 
 const crearItem = ({ observado, conocido, confirmado, economico, ficha, tiposIva, indice }) => {
@@ -195,26 +231,41 @@ export const crearDtoNuevoComprobanteDesdeLaboratorio2 = ({
   const conocidos = new Map((entrada.conocidoPorSes?.articulosPorRenglon ?? []).map((item) => [item.numeroLinea, item]))
   const confirmados = new Map((entrada.confirmadoPorOperador?.renglones ?? []).map((item) => [item.numeroLinea, item]))
   const economicos = new Map(respuesta.renglones.map((item) => [item.numeroLinea, item]))
-  const items = observados.map((observado, indice) => {
+  const pieEntrada = entrada.observadoEnDocumento?.pie ?? null
+  const conceptosFiscales = []
+  const conceptosPieUsados = new Set()
+  const items = []
+  observados.forEach((observado, indice) => {
     const conocido = conocidos.get(observado.numeroLinea)
     const economico = economicos.get(observado.numeroLinea)
     if (economico == null || economico.articuloSesId !== (conocido?.articuloSesId ?? null)) throw new Error(`El renglón ${observado.numeroLinea} no conserva su identidad`)
+    if (clasificarRenglon({ observado, conocido, economico }) === 'FISCAL') {
+      conceptosFiscales.push(conceptoFiscalDe({ observado, economico, pie: pieEntrada, usados: conceptosPieUsados }))
+      return
+    }
     const confirmado = confirmados.get(observado.numeroLinea) ?? null
     const ficha = conocido?.articuloSesId == null ? null : articulosPorId[conocido.articuloSesId]
     if (conocido?.articuloSesId != null && (ficha == null || Number(ficha.articulos_id) !== conocido.articuloSesId || confirmado == null)) throw new Error(`El artículo o PackCompra del renglón ${observado.numeroLinea} no está disponible`)
-    return crearItem({ observado, conocido, confirmado, economico, ficha, tiposIva, indice })
+    items.push(crearItem({ observado, conocido, confirmado, economico, ficha, tiposIva, indice }))
   })
 
   const comprobante = documento?.comprobante ?? {}
   const pieEstructurado = entrada.observadoEnDocumento?.pie ?? null
   const totalDocumental = comprobante.total ?? documento?.total ?? pieEstructurado?.totales?.total ?? null
-  const fiscal = resumenFiscal({ respuesta, totalDocumental, pieEstructurado })
+  const fiscal = resumenFiscal({ respuesta, totalDocumental, pieEstructurado, conceptosFiscales })
   const ivaItem = items.find((item) => Number(item.alicuota_iva) > 0)
   if (ivaItem == null) throw new Error('No se pudo determinar el IVA del comprobante')
   const tipo = resolverTipo({ documento, entrada, tiposComprobante })
   const fecha = comprobante.fechaEmision ?? documento?.fechaEmision ?? ''
   const periodoFiscal = prepararPeriodoFiscal({ fechaEmision: fecha, ahora }).seleccionado
-  const pendienteTributario = fiscal.residual.greaterThan(0)
+  const tributoDe = (claveConcepto, importe) => ({
+    claveConcepto, origen: 'LABORATORIO_2_COMPACTA_1', tributoSesId: null,
+    tributosSubTablaID: null, tributosRolesID: null, rolNombre: '', tributoNombre: '', tributoNombreAbrev: '',
+    importe: importe.toNumber(), representadoEnLineas: false,
+  })
+  const pendienteTributario = conceptosFiscales.length > 0
+    ? conceptosFiscales.map((concepto) => tributoDe(concepto.claveConcepto, concepto.importe))
+    : fiscal.residual.greaterThan(0)
     ? [{
         claveConcepto: 'labo2:residual-pie', origen: 'LABORATORIO_2_COMPACTA_1', tributoSesId: null,
         tributosSubTablaID: null, tributosRolesID: null, rolNombre: '', tributoNombre: '', tributoNombreAbrev: '',
@@ -261,13 +312,16 @@ export const crearDtoNuevoComprobanteDesdeLaboratorio2 = ({
       ejecucionLaboratorio2: fuente.ejecucionId,
       catalogoTributario: { tributos, roles: tributosRoles },
       ...(fiscal.totalCalculado == null ? {} : { totalCalculado: fiscal.totalCalculado }),
+      // Renglones documentales que son conceptos fiscales del pie: no son ítems; conservan su identidad e importe documental exacto.
+      conceptosFiscalesLaboratorio2: conceptosFiscales.map((concepto) => ({ numeroLinea: concepto.numeroLinea, claveConcepto: concepto.claveConcepto, descripcion: concepto.descripcion, importe: concepto.importe.toFixed(2) })),
       pendientesContingencia: {
-        items: [], renglones: [], pie: pendienteTributario.map((item) => ({ claveConcepto: item.claveConcepto, descripcion: 'Concepto adicional del pie', importe: item.importe, motivo: 'TRIBUTO_SIN_ID_LOCAL' })),
+        items: [], renglones: [], pie: pendienteTributario.map((item) => ({ claveConcepto: item.claveConcepto, descripcion: conceptosFiscales.find((concepto) => concepto.claveConcepto === item.claveConcepto)?.descripcion ?? 'Concepto adicional del pie', importe: item.importe, motivo: 'TRIBUTO_SIN_ID_LOCAL' })),
       },
     },
     advertencias: [
       ...(fiscal.totalCalculado == null ? [] : [{ codigo: 'TOTAL_CALCULADO_NO_VERIFICADO', mensaje: `${fiscal.totalCalculado.etiqueta}: ${fiscal.totalCalculado.valor}. El documento no informa su total; confirmalo antes de continuar.` }]),
-      ...(pendienteTributario.length > 0 ? [{ codigo: 'TRIBUTO_REQUIERE_OPERADOR', mensaje: `Seleccioná el tributo SES y su rol para el importe documental de ${fiscal.residual.toFixed(2)}.` }] : []),
+      ...(pendienteTributario.length > 0 ? [{ codigo: 'TRIBUTO_REQUIERE_OPERADOR', mensaje: `Seleccioná el tributo SES y su rol para ${pendienteTributario.length === 1 ? 'el importe documental' : 'los importes documentales'} de ${pendienteTributario.map((item) => item.importe.toFixed(2)).join(' y ')}.` }] : []),
+      ...(fiscal.diferencia.isZero() ? [] : [{ codigo: 'DIFERENCIA_TOTAL_DOCUMENTAL', mensaje: `El total documental ${fiscal.total.toFixed(2)} difiere en ${fiscal.diferencia.toFixed(2)} de la suma del neto, el IVA, los impuestos internos y los conceptos fiscales impresos. No se distribuye ni se corrige automáticamente.` }]),
     ],
   }
 }

@@ -60,3 +60,15 @@ export const etiquetaPack =(valor) => {
   const canonico = packCanonicoLabo2(valor)
   return canonico == null ? null : (canonico === '1.000000' ? 'Unidades (1)' : `Pack ×${Number(canonico)}`)
 }
+
+// Candidato del fuzzy de Review V2 ({ articuloId, codigoSes, descripcion }) → artículo local con la forma de una selección manual.
+// Sólo adapta la forma: no confirma nada ni propone un Pack Compra.
+export const articuloDesdeCandidato = (candidato) => {
+  const articuloId = Number(candidato?.articuloId)
+  if (!Number.isSafeInteger(articuloId) || articuloId <= 0) return null
+  return {
+    articuloId,
+    codigoSes: String(candidato.codigoSes ?? articuloId),
+    descripcionSes: typeof candidato.descripcion === 'string' ? candidato.descripcion : null,
+  }
+}

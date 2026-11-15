@@ -72,7 +72,7 @@ function Renglones({ vista }) {
                 <p className="text-xs text-slate-500">Código {renglon.codigoImpreso ?? '—'} · Cant. {decimal(renglon.cantidadImpresa)}</p>
               </td>
               <td className="px-3 py-2">
-                {renglon.esConcepto ? <span className="text-slate-500">Concepto (sin artículo)</span> : (
+                {renglon.esFiscal ? <span className="text-slate-500">Concepto fiscal del pie ({decimal(renglon.importeFiscal)}): no es un ítem</span> : renglon.esConcepto ? <span className="text-slate-500">Concepto (sin artículo)</span> : (
                   <><p className="font-medium text-slate-900">{renglon.articulo?.codigo ?? '—'}</p><p className="text-xs text-slate-500">{renglon.articulo?.descripcion ?? ''}</p></>
                 )}
               </td>

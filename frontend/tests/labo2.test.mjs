@@ -4,7 +4,7 @@ import test from 'node:test'
 
 import { validarEntradaRenglon } from '../../backend/scripts/experimentos/matchingPresentacionesIntegral5.js'
 import {
-  borradorPackDesdeRegistro, construirGuardadoLabo2, etiquetaPack, packCanonicoLabo2,
+  articuloDesdeCandidato, borradorPackDesdeRegistro, construirGuardadoLabo2, etiquetaPack, packCanonicoLabo2,
 } from '../src/components/labo2/labo2Estado.js'
 import { consultarLabo2, evaluarEjecucionLabo2, listarEjecucionesLabo2, obtenerFuenteHidratacionLabo2, prepararLabo2 } from '../src/services/laboratorio2Service.js'
 
@@ -170,4 +170,37 @@ test('pantalla: selectores de modelo y razonamiento sin combinaciones fuera del 
   // El costo se rotula como estimado y nunca se muestra cero cuando no hay tarifa.
   assert.match(pantalla, /'sin tarifa'/)
   assert.match(pantalla, /no es el costo facturado/)
+})
+
+test('fuzzy: Laboratorio 2 consume el servicio de candidatos existente y no los elige ni confirma solo', async () => {
+  const pagina = await leer('../src/components/labo2/Labo2Page.jsx')
+  // Reutiliza el endpoint de Review V2 (sin otro algoritmo ni otra ruta).
+  assert.ok(pagina.includes("import { obtenerCandidatos, obtenerPdf } from '../../services/documentosComprasService'"))
+  assert.ok(pagina.includes('obtenerCandidatos(documentoId, numeroLinea, proveedorId)'))
+  // Se muestran junto al buscador manual, que sigue disponible.
+  const bloque = pagina.slice(pagina.indexOf('<CandidatosFuzzy\n') === -1 ? pagina.indexOf('<CandidatosFuzzy\r\n') : pagina.indexOf('<CandidatosFuzzy\n'))
+  assert.ok(bloque.indexOf('<BuscadorArticulos') > 0)
+  // Sólo se elige con un clic explícito: nada llama a onElegir al cargar ni toma el primer candidato.
+  const componente = pagina.slice(pagina.indexOf('function CandidatosFuzzy'), pagina.indexOf('function MatchingYPack'))
+  assert.doesNotMatch(componente, /candidatos\[0\]|\.at\(0\)/)
+  assert.equal(componente.split('onElegir(').length - 1, 1) // un único onClick explícito
+  assert.ok(componente.includes('onClick={() => onElegir(articuloDesdeCandidato(candidato))}'))
+  // La elección sigue el mecanismo existente (guardado experimental del artículo) y no toca el Pack Compra.
+  assert.ok(pagina.includes('onElegir={(seleccionado) => { onCorregir(renglon.numeroLinea, seleccionado); setCorrigiendo(null) }}'))
+  assert.doesNotMatch(componente, /guardar|packCompra|Pack/i)
+})
+
+test('fuzzy: el candidato se adapta a la forma de una selección manual, sin Pack Compra ni confirmación', () => {
+  assert.deepEqual(articuloDesdeCandidato({ articuloId: 501, codigoSes: '501', descripcion: 'QUESO', codBarras: '779' }), { articuloId: 501, codigoSes: '501', descripcionSes: 'QUESO' })
+  assert.deepEqual(articuloDesdeCandidato({ articuloId: 7, descripcion: null }), { articuloId: 7, codigoSes: '7', descripcionSes: null })
+  for (const invalido of [null, {}, { articuloId: 0 }, { articuloId: 'x' }, { articuloId: -3 }]) assert.equal(articuloDesdeCandidato(invalido), null)
+})
+
+test('buscador manual: sigue disponible con el proveedor (o 0 = catálogo general) y el navegador manda el ID local', async () => {
+  const pagina = await leer('../src/components/labo2/Labo2Page.jsx')
+  assert.match(pagina, /<BuscadorArticulos\s+proveedorId=\{proveedorId \?\? 0\}/)
+  const buscador = await leer('../src/components/comprobantes/BuscadorArticulos.jsx')
+  // La traducción a HFSQL ocurre en el servidor con el ID local: el navegador nunca envía el ID HFSQL.
+  assert.ok(buscador.includes('por-descripcion/${proveedorId}'))
+  assert.ok(buscador.includes('por-proveedor/${proveedorId}'))
 })

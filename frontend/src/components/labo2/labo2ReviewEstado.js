@@ -103,14 +103,22 @@ const numero = (valor) => (valor == null ? null : Number(valor))
 export const construirVistaReview = ({ dto, fuente }) => {
   const observados = fuente?.entrada?.observadoEnDocumento?.renglones ?? []
   const economicos = new Map((fuente?.respuesta?.renglones ?? []).map((renglon) => [renglon.numeroLinea, renglon]))
-  const items = dto.formulario.items ?? []
+  // Cada ítem materializado conserva el número de su renglón documental en su `_uid` (labo2-<renglón>-<n>): la correspondencia
+  // no depende de posiciones, porque los conceptos fiscales del pie son renglones sin ítem.
+  const itemsPorRenglon = new Map((dto.formulario.items ?? []).map((item) => [Number(/^labo2-(\d+)-/.exec(String(item?._uid ?? ''))?.[1]), item]))
+  const fiscales = new Map((dto.metadataDocumental?.conceptosFiscalesLaboratorio2 ?? []).map((concepto) => [concepto.numeroLinea, concepto]))
   const comprobante = fuente?.entrada?.observadoEnDocumento?.comprobante ?? {}
-  const renglones = observados.map((observado, indice) => {
-    const item = items[indice] ?? {}
+  const renglones = observados.map((observado) => {
+    const fiscal = fiscales.get(observado.numeroLinea) ?? null
+    const item = itemsPorRenglon.get(observado.numeroLinea) ?? {}
     const economico = economicos.get(observado.numeroLinea) ?? {}
-    const esConcepto = observado.clasificacion === 'CONCEPTO'
+    const esFiscal = fiscal != null
+    const esConcepto = esFiscal || observado.clasificacion === 'CONCEPTO'
     return {
       numeroLinea: observado.numeroLinea,
+      esFiscal,
+      importeFiscal: fiscal?.importe ?? null,
+      claveConceptoFiscal: fiscal?.claveConcepto ?? null,
       esConcepto,
       codigoImpreso: observado.codigoImpreso ?? null,
       descripcionImpresa: observado.descripcionImpresa ?? null,
