@@ -2,6 +2,16 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Laboratorio 2 — E2E experimental con Giuseppe de la Toscana S.A. A 0026-00073210 — 15/11/2026
+
+- Se completó y verificó, con auditoría independiente, el recorrido captura móvil → OCR V2 → matching SES → PackCompra confirmado por el operador → Terra Low (COMPACTA_1) → Review de Laboratorio 2 → precarga de NuevoComprobante sobre una factura real. **No se registró ningún comprobante** y no hubo escrituras productivas en PostgreSQL ni HFSQL.
+- Proveedor por CUIT: el contexto del laboratorio identifica al proveedor SES con el resolver existente (CUIT exacto, una única coincidencia activa) cuando el documento no tiene proveedor asociado; no persiste la asociación.
+- Matching: Laboratorio 2 muestra los candidatos del fuzzy existente de Review V2 antes del buscador manual; ninguno se elige ni confirma solo y el algoritmo no cambió. El endpoint exige un documento `PENDIENTE`.
+- Buscador de artículos: el servidor traduce el ID local del proveedor a HFSQL en las búsquedas por descripción, código de proveedor, código de barras y código SES; proveedor 0 se envía literalmente a WinDev (búsqueda general) y los proveedores inválidos se rechazan sin consultar a WinDev. La búsqueda por descripción ya no selecciona sola un resultado único; las búsquedas por código exacto conservan la selección automática. El componente es compartido por todos sus consumidores.
+- Puente a Review: se distinguen artículos, conceptos comerciales materializables y conceptos fiscales del pie. La Percepción IVA ($3.101,24) ya no se materializa como ítem ni se reconstruye como residual de $3.101,23; conserva su identidad e importe documental exacto y requiere la identificación del tributo por el operador. El total documental ($128.184,41) se conserva y la diferencia de $0,01 queda como advertencia visible, sin distribuirse ni corregirse. Los estados incompletos o contradictorios se rechazan.
+- Alcance y límites: una sola factura; se apoya en la evidencia OCR V2 persistida (no incorpora la evolución futura de Luna); la economía no tuvo verificación matemática independiente; la escritura de PackCompra en HFSQL sigue sin verificarse. Review V2/V3 permanece como flujo operativo.
+- Validación: frontend 1122/1122. Backend 2144 pruebas con 31 fallos ajenos (27 de PackCompra, 3 de infraestructura PostgreSQL y el blindaje de nombres de proveedor, que señala archivos de Laboratorio 2 previos a esta tarea). Detalle: [Laboratorio 2 — E2E Giuseppe](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md#37-laboratorio-2--e2e-experimental-con-giuseppe-de-la-toscana-sa-a-0026-00073210-15112026).
+
 ## PackCompra proveedor-artículo — transporte de la decisión hacia WinDev (escritura HFSQL sin verificar)
 
 - Review vuelve a consultar la ficha con el proveedor del comprobante (la relación proveedor-artículo), no propone Pack Compra 1 por omisión: sin relación, o con Pack Compra vacío/nulo/0 (pendiente), el operador indica UNIDADES (1) o PACK (N). Se elimina la casilla «Guardar Pack Compra para este proveedor»: la escritura se deriva del valor confirmado y del maestro vigente, nunca de un flag histórico.

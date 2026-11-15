@@ -2183,3 +2183,40 @@ Observaciones tomadas de los artefactos existentes de cada comparación (`compar
 - **Decisión:** continuar investigando este circuito. La reutilización de fórmulas del Laboratorio 1 no forma parte de este camino.
 - **Sin integración operativa completa:** existe una pantalla experimental de Laboratorio 2, pero el recorrido completo con Luna mínimo todavía no está integrado al flujo operativo, y la pantalla actual utiliza evidencia OCR V2. Review V2/V3 sigue siendo el flujo operativo.
 - **Próxima etapa prevista:** integrar y probar desde la interfaz el recorrido Luna mínimo → matching SES/PackCompra → Terra Low → revisión económica. No está realizada.
+
+## 37. Laboratorio 2 — E2E experimental con Giuseppe de la Toscana S.A. A 0026-00073210 (15/11/2026)
+
+### 37.1 Alcance real
+
+Se completó y verificó, mediante una auditoría independiente, un recorrido experimental de punta a punta sobre una factura real capturada desde un teléfono móvil: captura móvil → OCR V2 → matching de artículos SES → PackCompra confirmado por el operador → Terra Low (`LABORATORIO_2_RESPUESTA_COMPACTA_1`, ejecución completada y guardada) → Review de Laboratorio 2 → precarga de NuevoComprobante. Documento `af944676-4df9-4ef4-b614-a32d4e631213`, proveedor SES 2689 (HFSQL 337), CUIT 30710998252, 11 renglones de artículo y un renglón 12 de Percepción IVA.
+
+**No se registró ningún comprobante.** El recorrido termina en la precarga de NuevoComprobante; no hubo escrituras en PostgreSQL productivo ni en HFSQL, no se alteró el documento y no se persistieron asociaciones proveedor–artículo. Review V2/V3 sigue siendo el flujo operativo.
+
+### 37.2 Qué se corrigió o integró para cerrar el recorrido
+
+- **Proveedor por CUIT:** si el documento no tiene proveedor asociado, el contexto del laboratorio lo identifica con el resolver existente de CUIT exacto (una única coincidencia activa); sin coincidencia única queda sin proveedor y lo resuelve el operador. No persiste la asociación.
+- **Matching:** Laboratorio 2 consume los candidatos del fuzzy existente de Review V2 (`GET /documentos-compras/:id/lineas/:numeroLinea/candidatos`) y los presenta antes del buscador manual. Ningún candidato se elige ni confirma solo; el algoritmo, sus pesos y umbrales no cambiaron. Ese endpoint exige un documento `PENDIENTE`.
+- **Buscador de artículos (multiempresa):** el servidor traduce el ID local del proveedor al ID HFSQL en las cuatro modalidades (descripción, código de proveedor, código de barras y código SES); proveedor 0 se envía literalmente a WinDev para la búsqueda general, y un proveedor inexistente, sin ID HFSQL o inválido se rechaza sin consultar a WinDev. La búsqueda por descripción ya no selecciona sola un resultado único (siempre exige elección explícita); código SES, de barras y de proveedor conservan la selección automática. El componente es compartido, de modo que el cambio alcanza a todos sus consumidores.
+- **Puente a Review:** el adaptador distingue artículos, conceptos comerciales materializables y conceptos fiscales del pie. La Percepción IVA no se convierte en ítem ni recibe cantidades, costos o netos; conserva su descripción, su identidad (la del concepto del pie) y su importe documental exacto. La vista de Review relaciona renglones e ítems por el número de renglón, no por posición.
+
+### 37.3 Resultado verificado sobre la ejecución guardada
+
+- 12 renglones documentales en Review, 11 ítems materializados con sus artículos SES, cantidades y costos interpretados.
+- Percepción IVA de **$3.101,24** como tributo pendiente que el operador debe identificar (tributo y rol SES); ya no se reconstruye como residual de $3.101,23.
+- Total documental **$128.184,41**. El total impreso es $0,01 menor que la suma de neto, IVA y percepción impresos: esa diferencia queda visible como advertencia y **no se distribuye ni se corrige automáticamente**. No bloquea la continuación.
+- Casos ambiguos o inconsistentes (concepto fiscal sin importe, con importes contradictorios o sin correspondencia en el pie; renglón sin artículo con valores de artículo) se rechazan con un error explícito.
+- Sin regresiones en los casos anteriores (Lincoln, Baidist, Trafigura, Nanni).
+
+### 37.4 Evidencia OCR V2 y evolución futura de Luna
+
+Este E2E se apoya en la **evidencia OCR V2** ya persistida del documento. No incorpora ninguna evolución futura de Luna ni la integración del recorrido «Luna mínimo» al flujo operativo; ambas siguen pendientes y deben tratarse como etapas separadas.
+
+### 37.5 Limitaciones
+
+- Es la evidencia de **un documento** de un proveedor: no es una validación estadística ni garantiza la generalización.
+- La interpretación económica no tuvo verificación matemática independiente. La propia ejecución advierte diferencias entre los netos calculados con precios unitarios visibles (103374.77) y el subtotal impreso (103374.53), con totales por renglón cortados en la imagen.
+- La escritura efectiva de PackCompra en HFSQL sigue sin verificarse; esta prueba no la ejerció.
+- Que WinDev acepte proveedor 0 en las búsquedas por código de barras y por código SES fue confirmado por el responsable; las pruebas automáticas usan un WinDev simulado.
+- El endpoint fuzzy no está disponible para documentos que ya no estén `PENDIENTE`; en ese caso queda la búsqueda manual.
+- Queda pendiente decidir si la diferencia de $0,01 debe exigir una confirmación expresa del operador.
+- Validación local: frontend 1122/1122. Backend 2144 pruebas con 31 fallos ajenos a este recorrido (27 de PackCompra, 3 de infraestructura PostgreSQL y el blindaje de nombres de proveedor, que señala archivos de Laboratorio 2 anteriores a esta tarea).
