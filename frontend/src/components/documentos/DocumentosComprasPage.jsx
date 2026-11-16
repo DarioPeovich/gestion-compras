@@ -20,7 +20,7 @@ import {
   etiquetaOrigen,
   formatearBytes,
   formatearFecha,
-  nombreDocumento,
+  presentarDocumento,
 } from './documentosPresentacion'
 import {
   ESTADO_EXTRACCION,
@@ -300,10 +300,13 @@ export default function DocumentosComprasPage() {
                 estadoExtraccionPorId[documento.id],
               )
 
+              const presentacion = presentarDocumento(documento)
+
               return (
               <tr key={documento.id} className="text-sm text-slate-700">
                 <td className="px-4 py-3">
-                  <p className="max-w-xs truncate font-medium text-slate-900">{nombreDocumento(documento)}</p>
+                  <p className="max-w-xs truncate font-medium text-slate-900" title={presentacion.titulo}>{presentacion.titulo}</p>
+                  {presentacion.ocr && <p className="max-w-xs truncate text-xs text-slate-600" title={presentacion.ocr}>{presentacion.ocr}</p>}
                   <p className="text-xs text-slate-500">{formatearBytes(documento.pdfSizeBytes)}</p>
                 </td>
                 <td className="whitespace-nowrap px-4 py-3">{formatearFecha(documento.createdAt)}</td>
@@ -397,7 +400,7 @@ export default function DocumentosComprasPage() {
 
       <PdfPreviewDialog
         open={Boolean(documentoVista)}
-        titulo={nombreDocumento(documentoVista)}
+        titulo={presentarDocumento(documentoVista).titulo}
         blobUrl={blobUrl}
         loading={cargandoPdf}
         error={errorPdf}

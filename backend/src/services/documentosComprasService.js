@@ -14,6 +14,7 @@ import { clasificarDocumentoSubido, validarPdfSubido } from '../utils/pdfValidat
 import { validarDocumentoComprasOcrInicial } from '../utils/documentoComprasValidator.js'
 import { COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION } from '../schemas/comprasDocumentoV2.schema.js'
 import { estadoSalidaDocumentoCompras } from './listoParaRegistrarDocumentoComprasService.js'
+import { identificacionDocumentoOcr } from '../utils/identificacionDocumentoOcr.js'
 
 const UUID_VALIDO = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
@@ -45,6 +46,8 @@ const proyectarDocumento = (documento, { detalle = false } = {}) => ({
   pdfPageCount: documento.pdf_page_count,
   proveedorId: documento.proveedor_id,
   tieneJson: documento.json_schema_version != null,
+  // Listado: lo que leyó el OCR del comprobante (null sin OCR). No es el proveedor ni el tipo confirmados por el operador.
+  ...(detalle ? {} : { identificacionOcr: identificacionDocumentoOcr(documento.datos_json) }),
   // Estados derivados separados: listo para registrar (RESUELTO) y pendiente de completar en el
   // ingreso (CONTINGENCIA). Se calculan sin exponer datos_json.
   ...estadoSalidaDocumentoCompras({ jsonSchemaVersion: documento.json_schema_version, datos: documento.datos_json }),
@@ -189,6 +192,7 @@ const proyectarExtraccion = (documento, reutilizado) => ({
     ocrProveedor: documento.ocr_proveedor,
     ocrModelo: documento.ocr_modelo,
     ocrFecha: documento.ocr_fecha,
+    identificacionOcr: identificacionDocumentoOcr(documento.datos_json),
   },
   datos: documento.datos_json,
 })
