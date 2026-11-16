@@ -2248,6 +2248,36 @@ En una primera consulta con Mayorista López A 0006-00002169 (18 renglones) la e
 
 - **Factura A 0006-00002169 (documento `ec34a269-e398-402d-a46b-63c823795abd`), 18 renglones, modo UNIDADES, PROMPT_5.** Resultado informado por el responsable del proyecto: 18 artículos interpretados, cantidades y costos correctos, conciliación fiscal con diferencia cero y llegada a NuevoComprobante sin registrar el comprobante. Es la evidencia de una sola factura; no hay una auditoría independiente documentada de ese resultado y sigue sin haber escritura en HFSQL ni registro de comprobantes.
 - **Impuestos internos.** En esa corrida Terra Low devolvió `impuestoInterno: null` en los 18 renglones aunque la factura no presenta ese tributo. PROMPT_6 se creó para eso.
-- **Estado de PROMPT_6.** **`LABORATORIO_2_PROMPT_6` está implementado y probado técnicamente (pruebas automáticas de texto, versionado, esquema e hidratación), pero todavía NO fue validado con una consulta real a Terra Low.** Hasta esa consulta no está demostrado que la IA devuelva `0` en los renglones sin impuesto interno.
+- **Estado de PROMPT_6.** **`LABORATORIO_2_PROMPT_6` fue validado con una consulta real a Terra Low (Rojo Jorge A. Distribuciones, Factura A 0002-00086372, 16/11/2026): devolvió `0`, y no `null`, en los 18 renglones, porque el documento no presenta impuestos internos.** Es evidencia de una sola factura sin ese tributo: los demás escenarios del prompt (impuesto identificado y cuantificado, indicios sin importe, contradicciones) todavía no tienen una consulta real propia.
 - **Riesgo conocido.** El adaptador a NuevoComprobante sigue exigiendo ICL/ITC e IDC en `importesDocumentales` para los combustibles; un combustible sin esos conceptos seguiría fallando ahí aunque `impuestoInterno` sea `0`.
 - Validación local (16/11/2026): frontend 1128/1128; build correcto; backend 2165 pruebas, 2110 aprobadas y 32 fallos ajenos a este cambio (27 de PackCompra, 3 de infraestructura PostgreSQL, el blindaje de nombres de proveedor y `laboratorio2EconomicaV2.test.mjs`, de otra línea experimental, que todavía asume `LABORATORIO_2_PROMPT_3` como prompt activo).
+
+## 39. Laboratorio 2 — E2E con Rojo Jorge A. Distribuciones y validación de PROMPT_6 (16/11/2026)
+
+Esta sección continúa a la 38. Resultado informado por el responsable del proyecto; sin cambios de código, prompts ni contratos.
+
+### 39.1 Evidencia
+
+- **Documento:** Rojo Jorge A. Distribuciones, Factura A 0002-00086372, 18 renglones. Modo documental confirmado: UNIDADES. El matching de artículos SES se hizo antes de la interpretación económica.
+- **Primera ejecución:** `gpt-6.1-terra`, razonamiento `low`, PROMPT_6. Cobertura 18/18, 32,5 s, costo estimado USD 0,0262. Impuestos Internos `0` en los 18 renglones. La IA señaló dos diferencias entre las descripciones documentales y los artículos SES.
+- **Revisión del operador:** renglón 7 (Speed Energy): diferencia de 473 cc frente a 500 cc, revisada y aceptada. Renglón 12 (Baggio Durazno): matching incorrecto con el artículo SES 12928 (1,5 L); se corrigió al 7818 (Baggio Durazno 1 L) y se confirmó PackCompra operativo Unidades (1). Se decidió repetir la consulta sin desarrollar mecanismos especiales de reutilización.
+- **Segunda ejecución:** `gpt-6.1-terra` `low`, PROMPT_6. Cobertura 18/18, 31,4 s, 13.622 tokens de entrada, 2.417 de salida y 196 de razonamiento; costo estimado USD 0,0257. Incorporó correctamente el artículo 7818, mantuvo Impuestos Internos `0` en los 18 renglones y desapareció la advertencia del Baggio Durazno.
+- **Resultado en NuevoComprobante:** neto gravado $255.057,15; IVA 21 % $53.562,00; Impuestos Internos $0,00; total calculado $308.619,15; total documental $308.619,15; diferencia $0,00. **No se registró el comprobante.**
+
+### 39.2 Conclusiones
+
+1. PROMPT_6 fue validado con una consulta real en un documento sin impuestos internos (ausencia documental).
+2. La IA devolvió correctamente `0`, y no `null`, para los 18 renglones.
+3. El circuito OCR → matching → Laboratorio 2 → NuevoComprobante llegó a una conciliación fiscal exacta.
+4. La IA identificó una discrepancia real de matching que el operador corrigió.
+5. Repetir una consulta de aproximadamente USD 0,026 fue una decisión práctica frente a introducir complejidad de reutilización.
+6. La conciliación fiscal exacta no constituye por sí sola una auditoría independiente de cada costo o artículo: es la evidencia de una sola factura y no se verificó cada renglón por separado.
+
+### 39.3 Alcance y límites
+
+- Es la evidencia de una sola factura. Sólo se ejercitó el escenario «sin indicios → 0» de PROMPT_6; los de impuesto identificado y cuantificado, indicios sin importe determinable y contradicciones no tienen aún una consulta real propia.
+- El riesgo conocido de combustibles (el adaptador a NuevoComprobante exige ICL/ITC e IDC en `importesDocumentales`) sigue vigente.
+
+### 39.4 Próximo trabajo de investigación: optimización del OCR
+
+Evaluar sustituir GPT-5.6 Sol por un modelo más económico; auditar el prompt OCR actual y los campos que SES realmente consume; reducir tokens y eliminar interpretaciones económicas redundantes con Terra Low; revisar la necesidad de las consultas actuales de OCR e identificación de CUIT; conservar la evidencia documental necesaria para matching, Review y Laboratorio 2; y comparar precisión, costos y resultados antes de cambiar el OCR operativo. Referencia observada el 16/11/2026: una solicitud a GPT-5.6 Sol de 17.707 tokens totales con un gasto aproximado de USD 0,25; ese gasto no se atribuye al OCR de Rojo sin corroborarlo con el registro de ejecución. No está implementado ni decidido.
