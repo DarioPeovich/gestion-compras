@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 
+import { crearModoDocumentalStore } from '../src/services/laboratorio2ModoDocumentalStore.js'
 import { crearEjecucionesLaboratorioIaStore } from '../src/services/laboratorioIaEjecucionesStore.js'
 import { crearLaboratorioIaInterpretacionService } from '../src/services/laboratorioIaInterpretacionService.js'
 import { crearLaboratorioIaPresentacionesService } from '../src/services/laboratorioIaPresentacionesService.js'
@@ -13,6 +14,7 @@ import {
   HUELLA_ESQUEMA_LABORATORIO_2,
   HUELLA_INSTRUCCIONES_LABORATORIO_2,
   HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_3,
+  HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_6,
   construirSolicitudLaboratorio2,
   crearLaboratorio2Service,
   huellasPromptYEsquema,
@@ -74,6 +76,7 @@ const armar = ({ dir, llamadas = [], respuesta = null, habilitada = true, precio
     consultaHabilitada: () => habilitada,
     precios,
     ejecuciones,
+    modosDocumentales: crearModoDocumentalStore({ obtenerDirectorio: () => join(dir, 'laboratorio-2') }),
   })
   return { servicio, presentaciones, ejecuciones }
 }
@@ -84,7 +87,11 @@ const guardarAsociacion = (presentaciones, numeroLinea, extra = {}) => presentac
     packCompraConfirmadoRevision: numeroLinea === 3 ? '6.000000' : '1.000000', ...extra,
   },
 })
-const guardarTodas = async (presentaciones) => { for (const numeroLinea of Object.keys(ARTICULOS).map(Number)) await guardarAsociacion(presentaciones, numeroLinea) }
+// Por omisión también confirma el modo documental UNIDADES (sin esa confirmación la entrada no se prepara).
+const guardarTodas = async (presentaciones, servicio, modo = { general: 'UNIDADES' }) => {
+  for (const numeroLinea of Object.keys(ARTICULOS).map(Number)) await guardarAsociacion(presentaciones, numeroLinea)
+  if (modo != null) await servicio.guardarModoDocumental({ ...base(), cuerpo: modo })
+}
 
 test('el prompt y el esquema son literalmente los originales (huellas SHA-256 verificadas)', () => {
   assert.equal(HUELLA_INSTRUCCIONES_LABORATORIO_2, '4e29209c33c372577c07c24610e57c89ffa1ddd9c48176195955433ad0dc2d77')
@@ -108,6 +115,7 @@ test('la solicitud usa los parámetros probados y el PDF con detail high', () =>
 
 test('sin matching ni Pack Compra guardados la entrada no se prepara y se listan los renglones', async () => {
   const { servicio } = armar({ dir: mkdtempSync(join(tmpdir(), 'labo2-')) })
+  await servicio.guardarModoDocumental({ ...base(), cuerpo: { general: 'UNIDADES' } })
   const resultado = await servicio.preparar(base())
   assert.equal(resultado.preparada, false)
   assert.equal(resultado.entrada, null)
@@ -117,6 +125,7 @@ test('sin matching ni Pack Compra guardados la entrada no se prepara y se listan
 test('un artículo sin Pack Compra confirmado bloquea la preparación', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'labo2-'))
   const { servicio, presentaciones } = armar({ dir })
+  await servicio.guardarModoDocumental({ ...base(), cuerpo: { general: 'UNIDADES' } })
   for (const numeroLinea of [2, 3, 5, 6]) await guardarAsociacion(presentaciones, numeroLinea)
   await presentaciones.guardar({ ...base(), numeroLinea: 4, cuerpo: { articuloSesId: ARTICULOS[4], confirmado: false, matchingCorrecto: true, modoFacturacion: null, unidadesPorPack: null } })
   const resultado = await servicio.preparar(base())
@@ -124,27 +133,28 @@ test('un artículo sin Pack Compra confirmado bloquea la preparación', async ()
   assert.deepEqual(resultado.problemas.map(({ numeroLinea, codigo }) => [numeroLinea, codigo]), [[4, 'PACK_COMPRA_PENDIENTE']])
 })
 
-test('entrada sin interpretación documental previa: Pack Compra confirmado, modo UNIDAD/PACK desconocido y maestro HFSQL aparte', async () => {
+test('entrada con el modo documental confirmado: modoFacturacion resuelto por renglón, Pack Compra aparte y maestro HFSQL aparte', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'labo2-'))
   const { servicio, presentaciones } = armar({ dir })
-  await guardarTodas(presentaciones)
+  await guardarTodas(presentaciones, servicio)
   const resultado = await servicio.preparar(base())
   assert.equal(resultado.preparada, true)
   assert.deepEqual([resultado.requeridos, resultado.confirmados], [5, 5])
   const { entrada } = resultado
   assert.equal(entrada.version, 'LABORATORIO_IA_ENTRADA_2')
   assert.deepEqual(Object.keys(entrada).sort(), ['confirmadoPorOperador', 'conocidoPorSes', 'observadoEnDocumento', 'version'])
+  assert.equal(entrada.confirmadoPorOperador.modoFacturacionGeneral, 'UNIDADES')
   for (const renglon of entrada.confirmadoPorOperador.renglones) {
-    assert.equal(renglon.modoFacturacion, null)
-    assert.equal(renglon.unidadesPorPackConfirmadas, null)
+    assert.equal(renglon.modoFacturacion, 'UNIDAD')
+    assert.equal(renglon.unidadesPorPackConfirmadas, null, 'UNIDAD: las unidades por pack no corresponden')
   }
   const tres = entrada.confirmadoPorOperador.renglones.find(({ numeroLinea }) => numeroLinea === 3)
   assert.equal(tres.packCompraConfirmadoRevision, '6.000000')
   assert.equal(entrada.conocidoPorSes.articulosPorRenglon.find(({ numeroLinea }) => numeroLinea === 3).maestro.unidadesPorPackCompra, '12')
   assert.deepEqual(resultado.huellas, {
-    instrucciones: 'LABORATORIO_2_PROMPT_3',
+    instrucciones: 'LABORATORIO_2_PROMPT_6',
     esquema: 'LABORATORIO_2_RESPUESTA_COMPACTA_1',
-    instruccionesSha256: HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_3,
+    instruccionesSha256: HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_6,
     esquemaSha256: HUELLA_ESQUEMA_LABORATORIO_2,
   })
 })
@@ -153,7 +163,7 @@ test('consulta: una sola llamada con el prompt original, respuesta íntegra y ej
   const dir = mkdtempSync(join(tmpdir(), 'labo2-'))
   const llamadas = []
   const { servicio, presentaciones } = armar({ dir, llamadas })
-  await guardarTodas(presentaciones)
+  await guardarTodas(presentaciones, servicio)
   const ejecucion = await servicio.consultar({ ...base(), cuerpo: {}, usuarioId: 'usuario-1' })
   assert.equal(llamadas.length, 1, 'una sola consulta, sin reintentos')
   assert.equal(llamadas[0].instructions.length > 1000, true)
@@ -166,11 +176,12 @@ test('consulta: una sola llamada con el prompt original, respuesta íntegra y ej
   assert.equal(ejecucion.metricas.costoEstimadoUsd, null, 'sin tarifa configurada no se inventa un costo')
   assert.equal(ejecucion.evaluacionOperador, null, 'no se declara éxito automáticamente')
 
-  const archivos = readdirSync(join(dir, 'laboratorio-2', EMPRESA, DOCUMENTO_ID))
+  // Junto a la ejecución sólo está el archivo del modo documental (no UUID: el listado de ejecuciones lo ignora).
+  const archivos = readdirSync(join(dir, 'laboratorio-2', EMPRESA, DOCUMENTO_ID)).filter((nombre) => /^[0-9a-f-]{36}.json$/.test(nombre))
   assert.equal(archivos.length, 1)
   const guardado = JSON.parse(readFileSync(join(dir, 'laboratorio-2', EMPRESA, DOCUMENTO_ID, archivos[0]), 'utf8'))
   assert.equal(guardado.tipo, 'LABORATORIO_2')
-  assert.equal(guardado.versiones.instruccionesSha256, HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_3)
+  assert.equal(guardado.versiones.instruccionesSha256, HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_6)
   assert.equal(guardado.versiones.esquemaSha256, HUELLA_ESQUEMA_LABORATORIO_2)
   assert.deepEqual(guardado.configuracion, { model: 'gpt-6-astra', reasoningEffort: 'low', maxOutputTokens: 32000, timeoutMs: 900000, transporteTimeoutMs: 960000, store: false })
   assert.equal(guardado.documento.id, DOCUMENTO_ID)
@@ -182,7 +193,7 @@ test('consulta: una sola llamada con el prompt original, respuesta íntegra y ej
 
   // Una segunda consulta crea otra ejecución; la primera no se toca.
   await servicio.consultar({ ...base(), cuerpo: {}, usuarioId: 'usuario-1' })
-  assert.equal(readdirSync(join(dir, 'laboratorio-2', EMPRESA, DOCUMENTO_ID)).length, 2)
+  assert.equal(readdirSync(join(dir, 'laboratorio-2', EMPRESA, DOCUMENTO_ID)).filter((nombre) => /^[0-9a-f-]{36}.json$/.test(nombre)).length, 2)
   const lista = await servicio.listar({ empresaId: EMPRESA, id: DOCUMENTO_ID })
   assert.equal(lista.length, 2)
   assert.deepEqual(await servicio.obtener({ empresaId: EMPRESA, id: DOCUMENTO_ID, ejecucionId: ejecucion.ejecucionId }).then(({ respuesta }) => respuesta), ejecucion.respuesta)
@@ -195,7 +206,7 @@ test('una respuesta fuera del esquema o incompleta se conserva y se informa, sin
     output_text: JSON.stringify({ version: 'LABORATORIO_2_RESPUESTA_COMPACTA_1', renglones: [{ numeroLinea: 2, articuloSesId: 7703 }], observaciones: [] }),
   }
   const { servicio, presentaciones } = armar({ dir, respuesta: incompleta })
-  await guardarTodas(presentaciones)
+  await guardarTodas(presentaciones, servicio)
   const ejecucion = await servicio.consultar({ ...base(), cuerpo: null, usuarioId: 'u' })
   assert.equal(ejecucion.estado, 'COMPLETADA')
   assert.equal(ejecucion.estructura.valida, false)
@@ -208,7 +219,7 @@ test('un error del proveedor deja la ejecución FALLIDA, sin reintentos, y se pr
   const dir = mkdtempSync(join(tmpdir(), 'labo2-'))
   const llamadas = []
   const { servicio, presentaciones, ejecuciones } = armar({ dir, llamadas, respuesta: Object.assign(new Error('boom'), { status: 500 }) })
-  await guardarTodas(presentaciones)
+  await guardarTodas(presentaciones, servicio)
   await assert.rejects(servicio.consultar({ ...base(), cuerpo: {}, usuarioId: 'u' }))
   assert.equal(llamadas.length, 1)
   const [registro] = await ejecuciones.listar({ empresaId: EMPRESA, documentoId: DOCUMENTO_ID })
@@ -221,7 +232,7 @@ test('la consulta exige la bandera, no admite datos del navegador y no se ejecut
   const llamadas = []
   const { servicio, presentaciones } = armar({ dir, llamadas })
   await assert.rejects(servicio.consultar({ ...base(), cuerpo: {} }), (error) => error.code === 'LABO2_ENTRADA_NO_PREPARADA' && error.status === 422)
-  await guardarTodas(presentaciones)
+  await guardarTodas(presentaciones, servicio)
   await assert.rejects(servicio.consultar({ ...base(), cuerpo: { matching: [] } }), (error) => error.code === 'CAMPOS_NO_ADMITIDOS')
   const deshabilitada = armar({ dir, llamadas, habilitada: false })
   await assert.rejects(deshabilitada.servicio.consultar({ ...base(), cuerpo: {} }), (error) => error.status === 403)
@@ -231,7 +242,7 @@ test('la consulta exige la bandera, no admite datos del navegador y no se ejecut
 test('evaluación del operador: sólo EXITO, PARCIAL o FALLO, y queda guardada aparte de la respuesta', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'labo2-'))
   const { servicio, presentaciones } = armar({ dir })
-  await guardarTodas(presentaciones)
+  await guardarTodas(presentaciones, servicio)
   const ejecucion = await servicio.consultar({ ...base(), cuerpo: {}, usuarioId: 'u' })
   await assert.rejects(servicio.evaluar({ empresaId: EMPRESA, id: DOCUMENTO_ID, ejecucionId: ejecucion.ejecucionId, cuerpo: { resultado: 'GENIAL' } }), (error) => error.status === 400)
   const evaluada = await servicio.evaluar({ empresaId: EMPRESA, id: DOCUMENTO_ID, ejecucionId: ejecucion.ejecucionId, usuarioId: 'u', cuerpo: { resultado: 'PARCIAL', nota: 'renglón 3' } })
@@ -244,7 +255,7 @@ test('aislamiento: el servicio no escribe en la base ni en HFSQL ni toca registr
   // Sin accesos de escritura a la base ni llamadas a WinDev/HFSQL; la única llamada externa es la consulta a la IA.
   assert.doesNotMatch(fuente, /\.(upsert|delete|createMany|updateMany|deleteMany)\(|\$transaction|\$executeRaw|prisma|fetchWinDev|stock\/actualizar|comprobantes\.controller/)
   const rutas = readFileSync(new URL('../src/routes/laboratorio2.routes.js', import.meta.url), 'utf8')
-  assert.deepEqual([...rutas.matchAll(/router\.(\w+)\(/g)].map(([, metodo]) => metodo), ['use', 'get', 'get', 'post', 'get', 'get', 'put'])
+  assert.deepEqual([...rutas.matchAll(/router\.(\w+)\(/g)].map(([, metodo]) => metodo), ['use', 'get', 'get', 'put', 'post', 'get', 'get', 'put'])
   assert.match(rutas, /router\.use\(exigirLaboratorioIaHabilitado\(\), autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa\)/)
 })
 
@@ -289,7 +300,7 @@ test('PROMPT_3 = PROMPT_2 íntegro + la sección de impuestos internos de combus
   assert.deepEqual(Object.keys(ESQUEMA_RESPUESTA.properties.renglones.items.properties), [
     'numeroLinea', 'articuloSesId', 'cantidadFisica', 'costoUnitarioFisico', 'netoLinea', 'impuestoInterno', 'importesDocumentales', 'explicacion', 'incertidumbres',
   ])
-  assert.equal(PROMPT_ACTIVO_LABORATORIO_2, 'LABORATORIO_2_PROMPT_3')
+  assert.equal(PROMPT_ACTIVO_LABORATORIO_2, 'LABORATORIO_2_PROMPT_6', 'PROMPT_3 sigue disponible, pero las ejecuciones nuevas usan PROMPT_6')
 })
 
 test('la sección agregada recoge las ocho reglas del contrato y no nombra proveedores ni agrega fórmulas', async () => {
@@ -312,18 +323,19 @@ test('la sección agregada recoge las ocho reglas del contrato y no nombra prove
   assert.doesNotMatch(AMPLIACION_PROMPT_3, /Trafigura|Puma|Lincoln|Baidist|Maxiconsumo/i)
 })
 
-test('las ejecuciones nuevas usan PROMPT_3 (solicitud, versión y huella guardadas); PROMPT_2 sigue disponible', async () => {
+test('las ejecuciones nuevas usan PROMPT_6 (solicitud, versión y huella guardadas); PROMPT_2 y PROMPT_3 siguen disponibles', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'labo2-'))
   const llamadas = []
   const { servicio, presentaciones } = armar({ dir, llamadas })
-  await guardarTodas(presentaciones)
+  await guardarTodas(presentaciones, servicio)
   const preparada = await servicio.preparar(base())
-  assert.equal(preparada.huellas.instrucciones, 'LABORATORIO_2_PROMPT_3')
+  assert.equal(preparada.huellas.instrucciones, 'LABORATORIO_2_PROMPT_6')
   const ejecucion = await servicio.consultar({ ...base(), cuerpo: {}, usuarioId: 'u' })
   assert.equal(llamadas.length, 1)
-  assert.ok(llamadas[0].instructions.endsWith('El importe de impuestoInterno debe corresponder al artículo (renglón), no sólo al pie fiscal global.'))
-  assert.equal(ejecucion.versiones.instrucciones, 'LABORATORIO_2_PROMPT_3')
-  assert.equal(ejecucion.versiones.instruccionesSha256, HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_3)
+  assert.ok(llamadas[0].instructions.includes('El importe de impuestoInterno debe corresponder al artículo (renglón), no sólo al pie fiscal global.'), 'PROMPT_3 íntegro')
+  assert.ok(llamadas[0].instructions.endsWith('No inventes información faltante ni uses criterios propios de un proveedor.'), 'termina con la sección de PROMPT_6')
+  assert.equal(ejecucion.versiones.instrucciones, 'LABORATORIO_2_PROMPT_6')
+  assert.equal(ejecucion.versiones.instruccionesSha256, HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_6)
   // PROMPT_2 sigue construyéndose tal cual, con la huella histórica.
   const historica = construirSolicitudLaboratorio2({ entrada: { version: 'x' }, pdf: pdfFactura(), version: 'LABORATORIO_2_PROMPT_2' })
   assert.equal(createHash('sha256').update(historica.instructions).digest('hex'), HUELLA_INSTRUCCIONES_LABORATORIO_2)
@@ -347,7 +359,7 @@ test('selector: sin selección se conserva gpt-6-astra + low (comportamiento act
   const dir = mkdtempSync(join(tmpdir(), 'labo2-'))
   const llamadas = []
   const { servicio, presentaciones } = armar({ dir, llamadas })
-  await guardarTodas(presentaciones)
+  await guardarTodas(presentaciones, servicio)
   const preparada = await servicio.preparar(base())
   assert.deepEqual(preparada.seleccionPredeterminada, { modelo: 'gpt-6-astra', razonamiento: 'low' })
   assert.deepEqual(preparada.modelosDisponibles.map(({ modelo, niveles }) => [modelo, niveles]), [['gpt-6-astra', ['low', 'medium', 'high']], ['gpt-5.6-sol', ['low', 'medium', 'high']], ['gpt-6-luna', ['low', 'medium', 'high']], ['gpt-6.1-terra', ['low', 'medium', 'high']]])
@@ -363,13 +375,13 @@ test('selector: cambiar modelo o razonamiento modifica la solicitud enviada; el 
   const dir = mkdtempSync(join(tmpdir(), 'labo2-'))
   const llamadas = []
   const { servicio, presentaciones } = armar({ dir, llamadas })
-  await guardarTodas(presentaciones)
+  await guardarTodas(presentaciones, servicio)
   await servicio.consultar({ ...base(), cuerpo: { modelo: 'gpt-5.6-sol', razonamiento: 'high' }, usuarioId: 'u' })
   await servicio.consultar({ ...base(), cuerpo: { razonamiento: 'medium' }, usuarioId: 'u' })
   await servicio.consultar({ ...base(), cuerpo: { modelo: 'gpt-5.6-sol' }, usuarioId: 'u' })
   assert.deepEqual(llamadas.map((l) => [l.model, l.reasoning.effort]), [['gpt-5.6-sol', 'high'], ['gpt-6-astra', 'medium'], ['gpt-5.6-sol', 'low']])
-  assert.equal(new Set(llamadas.map((l) => l.instructions)).size, 1, 'mismo PROMPT_3 en todas')
-  assert.equal(createHash('sha256').update(llamadas[0].instructions).digest('hex'), HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_3)
+  assert.equal(new Set(llamadas.map((l) => l.instructions)).size, 1, 'mismo PROMPT_6 en todas')
+  assert.equal(createHash('sha256').update(llamadas[0].instructions).digest('hex'), HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_6)
   assert.equal(new Set(llamadas.map((l) => JSON.stringify(l.text.format.schema))).size, 1)
   assert.equal(new Set(llamadas.map((l) => JSON.stringify(l.input))).size, 1, 'misma entrada y PDF')
 })
@@ -378,7 +390,7 @@ test('selector: las combinaciones y claves inválidas se rechazan sin llamar a l
   const dir = mkdtempSync(join(tmpdir(), 'labo2-'))
   const llamadas = []
   const { servicio, presentaciones, ejecuciones } = armar({ dir, llamadas })
-  await guardarTodas(presentaciones)
+  await guardarTodas(presentaciones, servicio)
   const rechazos = [
     [{ modelo: 'gpt-4o', razonamiento: 'low' }, 'MODELO_NO_ADMITIDO'],
     [{ modelo: 'constructor', razonamiento: 'low' }, 'MODELO_NO_ADMITIDO'],
@@ -400,13 +412,13 @@ test('cada ejecución conserva su configuración solicitada y utilizada, el prom
   const dir = mkdtempSync(join(tmpdir(), 'labo2-'))
   const tarifas = { 'gpt-5.6-sol': { entrada: 2, salida: 10 } }
   const { servicio, presentaciones } = armar({ dir, precios: (modelo) => tarifas[modelo] ?? null, respuesta: respuestaCon({ modelo: 'gpt-5.6-sol-2026-10-01', esfuerzo: 'high' }) })
-  await guardarTodas(presentaciones)
+  await guardarTodas(presentaciones, servicio)
   const sol = await servicio.consultar({ ...base(), cuerpo: { modelo: 'gpt-5.6-sol', razonamiento: 'high' }, usuarioId: 'u' })
   assert.deepEqual(
     [sol.metricas.modeloSolicitado, sol.metricas.modeloUtilizado, sol.metricas.razonamientoSolicitado, sol.metricas.razonamientoUtilizado],
     ['gpt-5.6-sol', 'gpt-5.6-sol-2026-10-01', 'high', 'high'],
   )
-  assert.equal(sol.versiones.instrucciones, 'LABORATORIO_2_PROMPT_3')
+  assert.equal(sol.versiones.instrucciones, 'LABORATORIO_2_PROMPT_6')
   assert.equal(sol.configuracion.model, 'gpt-5.6-sol')
   // Costo estimado = 2000 × 2/1e6 + 1000 × 10/1e6 = 0.014; el facturado no está disponible.
   assert.equal(sol.metricas.costo.estimadoUsd, 0.014)
@@ -426,7 +438,7 @@ test('cada ejecución conserva su configuración solicitada y utilizada, el prom
   assert.equal(lista.length, 2)
   const porModelo = Object.fromEntries(lista.map((fila) => [fila.modeloSolicitado, fila]))
   const fila = porModelo['gpt-5.6-sol']
-  assert.deepEqual([fila.razonamientoSolicitado, fila.prompt, fila.tokens.total, fila.costoEstimadoUsd], ['high', 'LABORATORIO_2_PROMPT_3', 3000, 0.014])
+  assert.deepEqual([fila.razonamientoSolicitado, fila.prompt, fila.tokens.total, fila.costoEstimadoUsd], ['high', 'LABORATORIO_2_PROMPT_6', 3000, 0.014])
   assert.deepEqual([porModelo['gpt-6-astra'].razonamientoSolicitado, porModelo['gpt-6-astra'].costoEstimadoUsd], ['low', null])
 })
 
@@ -458,7 +470,7 @@ test('sin consultas adicionales: preparar, listar y obtener no llaman a la API; 
   const dir = mkdtempSync(join(tmpdir(), 'labo2-'))
   const llamadas = []
   const { servicio, presentaciones } = armar({ dir, llamadas })
-  await guardarTodas(presentaciones)
+  await guardarTodas(presentaciones, servicio)
   await servicio.preparar(base())
   await servicio.listar({ empresaId: EMPRESA, id: DOCUMENTO_ID })
   assert.equal(llamadas.length, 0)
@@ -471,7 +483,7 @@ test('GPT-6 Luna y GPT-6.1 Terra: identificadores exactos de la API, solicitud c
   const dir = mkdtempSync(join(tmpdir(), 'labo2-'))
   const llamadas = []
   const { servicio, presentaciones } = armar({ dir, llamadas })
-  await guardarTodas(presentaciones)
+  await guardarTodas(presentaciones, servicio)
   await servicio.consultar({ ...base(), cuerpo: { modelo: 'gpt-6-luna', razonamiento: 'medium' }, usuarioId: 'u' })
   await servicio.consultar({ ...base(), cuerpo: { modelo: 'gpt-6.1-terra', razonamiento: 'high' }, usuarioId: 'u' })
   assert.deepEqual(llamadas.map((l) => [l.model, l.reasoning.effort]), [['gpt-6-luna', 'medium'], ['gpt-6.1-terra', 'high']])

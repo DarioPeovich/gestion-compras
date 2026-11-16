@@ -1,6 +1,6 @@
 import { Router } from 'express'
 
-import { consultar, evaluar, fuenteHidratacion, listar, obtener, preparar } from '../controllers/laboratorio2.controller.js'
+import { consultar, evaluar, fuenteHidratacion, guardarModoDocumental, listar, obtener, preparar } from '../controllers/laboratorio2.controller.js'
 import autenticarRequest from '../middleware/autenticarRequest.js'
 import resolverContextoEmpresa from '../middleware/resolverContextoEmpresa.js'
 import resolverPrismaEmpresa from '../middleware/resolverPrismaEmpresa.js'
@@ -13,6 +13,7 @@ const router = Router()
 router.use(exigirLaboratorioIaHabilitado(), autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa)
 router.get('/documentos/:id/entrada', preparar)
 router.get('/documentos/:id/hidratacion-compacta', fuenteHidratacion)
+router.put('/documentos/:id/modo-documental', guardarModoDocumental)
 router.post('/documentos/:id/consulta', consultar)
 router.get('/documentos/:id/ejecuciones', listar)
 router.get('/documentos/:id/ejecuciones/:ejecucionId', obtener)

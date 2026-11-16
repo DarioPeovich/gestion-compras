@@ -94,8 +94,9 @@ export const cargarFuenteHidratacionLaboratorio2 = async ({ documentoId, pdfSha2
 export const CASOS_HIDRATACION_LABORATORIO_2 = CASOS
 export const CODIGO_CASO_NO_ADMITIDO = 'LABO2_HIDRATACION_CASO_NO_ADMITIDO'
 
-// Cualquier otro documento: la última ejecución COMPACTA_1 + PROMPT_3 guardada por la pantalla de Laboratorio 2 (Terra Low,
-// COMPLETADA, estructura válida, cobertura completa y mismo PDF). Reutiliza la entrada y la respuesta tal como se guardaron: no
+// Cualquier otro documento: la última ejecución COMPACTA_1 guardada por la pantalla de Laboratorio 2 con PROMPT_3, PROMPT_5 o
+// PROMPT_6 (PROMPT_2 no se acepta), con Terra Low,
+// COMPLETADA, estructura válida, cobertura completa y mismo PDF. Reutiliza la entrada y la respuesta tal como se guardaron: no
 // consulta a la IA, no prepara de nuevo y no escribe. `ejecuciones` es el almacén de ejecuciones de Laboratorio 2.
 export const cargarFuenteDesdeEjecucionesGuardadas = async ({ ejecuciones, empresaId, documentoId, pdfSha256 }) => {
   if (pdfSha256 == null) {
@@ -105,7 +106,7 @@ export const cargarFuenteDesdeEjecucionesGuardadas = async ({ ejecuciones, empre
   const esValida = (registro) => registro.estado === 'COMPLETADA'
     && registro.estructura?.valida === true
     && registro.estructura?.cobertura?.completa === true
-    && registro.versiones?.instrucciones === 'LABORATORIO_2_PROMPT_3'
+    && ['LABORATORIO_2_PROMPT_3', 'LABORATORIO_2_PROMPT_5', 'LABORATORIO_2_PROMPT_6'].includes(registro.versiones?.instrucciones)
     && registro.versiones?.esquema === VERSION_RESPUESTA
     && registro.respuestaOriginal?.json?.version === VERSION_RESPUESTA
     && registro.metricas?.modeloUtilizado === 'gpt-6.1-terra'

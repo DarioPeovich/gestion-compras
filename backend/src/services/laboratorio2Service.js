@@ -8,6 +8,7 @@ import {
 } from '../config/laboratorioIaConfig.js'
 import { obtenerOpenAIIntegralConfig } from '../config/openaiIntegralConfig.js'
 import { renglonesRequeridos } from '../domain/laboratorioIa/preparacionEntradaIntegral5.js'
+import { confirmacionDocumental, resolverModosPorRenglon, validarModoDocumental } from '../domain/laboratorioIa/modoDocumentalLaboratorio2.js'
 import { PROMPTS_LABORATORIO_2, PROMPT_ACTIVO_LABORATORIO_2 } from '../domain/laboratorioIa/promptsLaboratorio2.js'
 import { ESQUEMA_RESPUESTA, revisarEstructura } from '../../scripts/experimentos/laboratorio2Lincoln254179.mjs'
 import { crearClienteOpenAIContextual } from './clienteOpenAIContextual.js'
@@ -21,27 +22,39 @@ import laboratorioIaInterpretacionService, {
 } from './laboratorioIaInterpretacionService.js'
 import { crearEjecucionesLaboratorioIaStore } from './laboratorioIaEjecucionesStore.js'
 import { CODIGO_CASO_NO_ADMITIDO, cargarFuenteDesdeEjecucionesGuardadas, cargarFuenteHidratacionLaboratorio2 } from './laboratorio2HidratacionService.js'
+import { crearModoDocumentalStore } from './laboratorio2ModoDocumentalStore.js'
 import laboratorioIaPresentacionesService from './laboratorioIaPresentacionesService.js'
 import laboratorioIaService from './laboratorioIaService.js'
 import { buscarProveedorUnicoPorCuit } from './resolucionDocumentoComprasService.js'
 
-// Laboratorio 2 (experimental): matching de artículos SES + Pack Compra operativo por renglón, y UNA consulta a la IA con
-// LABORATORIO_2_PROMPT_3 (PROMPT_2 íntegro + el contrato de impuestos internos de combustibles; ver promptsLaboratorio2.js) y el
-// esquema compacto probado en laboratorio2Lincoln254179.mjs (se importan de ahí sin copiarlos y se comprueban sus huellas
-// SHA-256). PROMPT_2 se conserva y puede reconstruirse; las ejecuciones nuevas usan la versión activa. La respuesta de la IA se conserva íntegra; este servicio NO
+// Laboratorio 2 (experimental): matching de artículos SES + Pack Compra operativo por renglón, y UNA consulta a la IA con la
+// versión activa del prompt (LABORATORIO_2_PROMPT_6; ver promptsLaboratorio2.js) y el esquema compacto probado en
+// laboratorio2Lincoln254179.mjs (se importan de ahí sin copiarlos y se comprueban sus huellas SHA-256). Versiones: PROMPT_2 (base
+// histórica), PROMPT_3 (+ impuesto interno de combustibles), PROMPT_5 (modo de facturación documental confirmado por el operador) y
+// PROMPT_6 (PROMPT_5 + interpretación de impuestos internos: importe, 0 sin indicios, null con indicios sin importe o con
+// contradicción). Todas se conservan con su huella y pueden reconstruirse; cada ejecución guarda la versión y la huella con que se
+// hizo, y las ejecuciones nuevas usan la activa. La respuesta de la IA se conserva íntegra (el backend no completa ni convierte
+// valores: ni siquiera null en 0); este servicio NO
 // verifica la economía (eso lo hace una auditoría independiente), no ejecuta fórmulas, no escribe en HFSQL, no registra
 // comprobantes ni toca stock, costos o precios. Las ejecuciones se guardan en archivos JSON propios, sin sobrescribir.
 //
 // Matching y Pack Compra se guardan con el almacén experimental de presentaciones que ya existe (presentaciones-matching.json):
-// un registro con artículo SES, matchingCorrecto y packCompraConfirmadoRevision. La presentación documental UNIDAD / PACK NO
-// se pide ni se infiere: la entrada la declara desconocida (null) y la interpreta la IA.
+// un registro con artículo SES, matchingCorrecto y packCompraConfirmadoRevision. El modo de facturación documental (cómo expresa la
+// factura sus cantidades: UNIDADES, PACKS o MIXTO) lo confirma explícitamente el operador antes de consultar; se guarda aparte
+// (modo-documental-laboratorio-2.json), se resuelve a UNIDAD / PACK por renglón y llega a la IA en modoFacturacion y
+// unidadesPorPackConfirmadas. La decisión queda atada al hash del PDF: si el PDF es otro, no vale y vuelve a quedar pendiente. Sin esa
+// confirmación la entrada no se prepara y la consulta no se ejecuta. Nada se infiere de descripciones ni de datos maestros.
 
 // Huellas congeladas por versión: si el texto de un prompt cambia, no se consulta.
 export const HUELLA_INSTRUCCIONES_LABORATORIO_2 = '4e29209c33c372577c07c24610e57c89ffa1ddd9c48176195955433ad0dc2d77' // PROMPT_2 (histórico)
 export const HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_3 = '33661192d1e1963b11f55e3ffd74c20426a941f93e895f959860675cc8100aa1'
+export const HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_5 = '04192674094cfca11a1bd5f9e610de9cc67061fa7596f10792c6481614e5955f'
+export const HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_6 = 'eaac26e7c574441682bfe098d311725864450b2805863760c1292ff685fdc480'
 const HUELLAS_PROMPT = Object.freeze({
   LABORATORIO_2_PROMPT_2: HUELLA_INSTRUCCIONES_LABORATORIO_2,
   LABORATORIO_2_PROMPT_3: HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_3,
+  LABORATORIO_2_PROMPT_5: HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_5,
+  LABORATORIO_2_PROMPT_6: HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_6,
 })
 export const HUELLA_ESQUEMA_LABORATORIO_2 = '6fd1250177e6d3c4b3b4b9c5fa8af2e330060088608acd9a1ea48945eb67b2af'
 export const VERSION_INSTRUCCIONES_LABORATORIO_2 = PROMPT_ACTIVO_LABORATORIO_2
@@ -135,6 +148,7 @@ export const crearLaboratorio2Service = ({
   precios = preciosLaboratorio2,
   cargarFuenteHidratacion = cargarFuenteHidratacionLaboratorio2,
   ejecuciones = crearEjecucionesLaboratorioIaStore({ obtenerDirectorio: () => join(directorioResultadosLaboratorioIa(), 'laboratorio-2') }),
+  modosDocumentales = crearModoDocumentalStore({ obtenerDirectorio: () => join(directorioResultadosLaboratorioIa(), 'laboratorio-2') }),
   ahora = () => Date.now(),
 } = {}) => {
   // Entrada dinámica para cualquier factura: evidencia OCR + datos maestros del artículo confirmado de cada renglón + Pack
@@ -146,7 +160,9 @@ export const crearLaboratorio2Service = ({
     }
     const base = { documentoId: contexto.documento.id }
     const requeridos = renglonesRequeridos(contexto.matching)
-    const noPreparada = (problemas, confirmados = 0) => ({ resultado: { ...base, preparada: false, entrada: null, requeridos: requeridos.length, confirmados, problemas }, contexto })
+    let modoGuardado = null
+    const modoDocumental = () => (modoGuardado == null ? null : { general: modoGuardado.general, renglones: modoGuardado.renglones })
+    const noPreparada = (problemas, confirmados = 0) => ({ resultado: { ...base, preparada: false, entrada: null, requeridos: requeridos.length, confirmados, problemas, modoDocumental: modoDocumental() }, contexto })
 
     let guardadas
     try {
@@ -161,6 +177,10 @@ export const crearLaboratorio2Service = ({
     const problemas = []
     const confirmaciones = []
     if (requeridos.length === 0) problemas.push({ numeroLinea: null, codigo: 'SIN_RENGLONES_ECONOMICOS', mensaje: 'El documento no tiene renglones con artículo.' })
+    // Modo de facturación documental confirmado por el operador (UNIDADES / PACKS / MIXTO), resuelto a UNIDAD o PACK por renglón.
+    modoGuardado = await modosDocumentales.leer({ empresaId, documentoId: contexto.documento.id, pdfSha256: contexto.documento.pdfSha256 })
+    const { modos: modosPorRenglon, pendientes: modosPendientes } = resolverModosPorRenglon(modoGuardado, requeridos.map(({ numeroLinea }) => numeroLinea))
+    problemas.push(...modosPendientes)
     for (const { numeroLinea } of requeridos) {
       const registro = registros.get(numeroLinea)
       const problema = (codigo, mensaje) => problemas.push({ numeroLinea, codigo, mensaje })
@@ -168,13 +188,12 @@ export const crearLaboratorio2Service = ({
       else if (registro.vigencia?.vigente !== true) problema('EVIDENCIA_OCR_MODIFICADA', 'La evidencia del renglón cambió o no se puede verificar: volvé a guardar el artículo y el Pack Compra.')
       else if (!enteroPositivo(registro.articuloSesId) || registro.matchingCorrecto !== true) problema('MATCHING_PENDIENTE', 'El artículo SES del renglón no está confirmado.')
       else if (!packValido(registro.packCompraConfirmadoRevision)) problema('PACK_COMPRA_PENDIENTE', 'El Pack Compra del renglón no está confirmado.')
-      else {
+      else if (modosPorRenglon.has(numeroLinea)) {
         confirmaciones.push({
           numeroLinea,
           articuloSesId: registro.articuloSesId,
-          // La presentación documental no se pide: la interpreta la IA (null = desconocido).
-          modoFacturacion: null,
-          unidadesPorPackConfirmadas: null,
+          // Confirmados por el operador: UNIDAD o PACK (con las unidades del Pack Compra); null en unidadesPorPackConfirmadas = no corresponde.
+          ...confirmacionDocumental(modosPorRenglon.get(numeroLinea), registro.packCompraConfirmadoRevision),
           packCompraConfirmadoRevision: registro.packCompraConfirmadoRevision,
         })
       }
@@ -191,9 +210,9 @@ export const crearLaboratorio2Service = ({
     const entrada = {
       ...entradaBase,
       version: 'LABORATORIO_IA_ENTRADA_2',
-      confirmadoPorOperador: { origen: 'PANTALLA_LABORATORIO_2', documentoId: contexto.documento.id, renglones: confirmaciones },
+      confirmadoPorOperador: { origen: 'PANTALLA_LABORATORIO_2', documentoId: contexto.documento.id, modoFacturacionGeneral: modoGuardado.general, renglones: confirmaciones },
     }
-    return { resultado: { ...base, preparada: true, entrada, requeridos: requeridos.length, confirmados: confirmaciones.length, problemas: [] }, contexto }
+    return { resultado: { ...base, preparada: true, entrada, requeridos: requeridos.length, confirmados: confirmaciones.length, problemas: [], modoDocumental: modoDocumental() }, contexto }
   }
 
   const huellasPrompt = () => {
@@ -299,6 +318,19 @@ export const crearLaboratorio2Service = ({
       }
     },
 
+    // Confirmación del operador: cómo expresa la factura sus cantidades (UNIDADES, PACKS o MIXTO con UNIDAD/PACK por renglón). Sólo
+    // guarda esa decisión en el archivo del laboratorio: no consulta a la IA, no toca el matching, el Pack Compra ni la base.
+    guardarModoDocumental: async ({ db, id, empresaId, cuerpo }) => {
+      const contexto = await contextoService.obtenerContexto({ db, id })
+      if (typeof contexto.documento?.pdfSha256 !== 'string' || contexto.documento.pdfSha256 === '') {
+        throw new DocumentosComprasError('El documento no tiene registrado el hash de su PDF: no se puede vincular la confirmación a la factura exacta', 422, 'DOCUMENTO_SIN_HASH')
+      }
+      const validado = validarModoDocumental(cuerpo, renglonesRequeridos(contexto.matching).map(({ numeroLinea }) => numeroLinea))
+      if (validado.error) throw new DocumentosComprasError(validado.error, 400, 'MODO_DOCUMENTAL_INVALIDO')
+      const guardado = await modosDocumentales.guardar({ empresaId, documentoId: contexto.documento.id, pdfSha256: contexto.documento.pdfSha256, modo: validado.modo })
+      return { documentoId: contexto.documento.id, modoDocumental: guardado }
+    },
+
     // UNA consulta, sin reintentos. La ejecución se crea antes de llamar (INICIADA) y se completa con la respuesta íntegra.
     consultar: async ({ db, id, cuerpo, windevApiUrl, empresaId, usuarioId }) => {
       if (consultaHabilitada() !== true) {
@@ -345,7 +377,7 @@ export const crearLaboratorio2Service = ({
             nombre: pdf.nombre, sha256: pdf.sha256, paginas: pdf.paginas, tamanoBytes: pdf.tamanoBytes,
             mecanismo: MECANISMO_PDF_LABORATORIO_IA, detalle: DETALLE_PDF_LABORATORIO_IA,
           },
-          matching: entrada.confirmadoPorOperador.renglones.map(({ numeroLinea, articuloSesId, packCompraConfirmadoRevision }) => ({ numeroLinea, articuloSesId, packCompraConfirmadoRevision })),
+          matching: entrada.confirmadoPorOperador.renglones.map(({ numeroLinea, articuloSesId, packCompraConfirmadoRevision, modoFacturacion, unidadesPorPackConfirmadas }) => ({ numeroLinea, articuloSesId, packCompraConfirmadoRevision, modoFacturacion, unidadesPorPackConfirmadas })),
           entrada,
           estructura: null,
           evaluacionOperador: null,

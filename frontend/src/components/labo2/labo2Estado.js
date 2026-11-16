@@ -40,6 +40,33 @@ export const construirGuardadoLabo2 = ({ articuloId, modo, unidades }) => {
   }
 }
 
+// Modo de facturación documental: «¿Cómo expresa esta factura las cantidades de los artículos?». Sin valor predeterminado.
+export const OPCIONES_MODO_DOCUMENTAL = Object.freeze([
+  { valor: 'UNIDADES', etiqueta: 'Unidades', ayuda: 'Las cantidades impresas representan unidades físicas.' },
+  { valor: 'PACKS', etiqueta: 'Packs', ayuda: 'Las cantidades impresas representan presentaciones de compra (se usa el Pack Compra confirmado de cada artículo).' },
+  { valor: 'MIXTO', etiqueta: 'Mixto', ayuda: 'Se define individualmente para cada artículo.' },
+])
+
+// Cuerpo para guardar la selección general. Cambiar de modo parte de cero en MIXTO: los renglones no se heredan de otra elección.
+export const construirGuardadoModoGeneral = (general) => (
+  OPCIONES_MODO_DOCUMENTAL.some((opcion) => opcion.valor === general) ? { cuerpo: { general, renglones: {} } } : { error: 'Elegí cómo expresa la factura las cantidades' }
+)
+
+// Cuerpo para fijar UNIDAD o PACK en un renglón de un modo MIXTO, conservando lo ya elegido en los demás.
+export const construirGuardadoModoRenglon = (modoActual, numeroLinea, valor) => {
+  if (modoActual?.general !== 'MIXTO') return { error: 'La definición por renglón sólo existe en el modo Mixto' }
+  if (!['UNIDAD', 'PACK'].includes(valor)) return { error: 'Elegí Unidad o Pack' }
+  return { cuerpo: { general: 'MIXTO', renglones: { ...(modoActual.renglones ?? {}), [String(numeroLinea)]: valor } } }
+}
+
+// Estado de lectura del modo documental guardado, según el servidor (null = sin confirmar).
+export const resumenModoDocumental = (modo, renglonesRequeridos = []) => {
+  if (modo?.general == null) return { confirmado: false, pendientes: renglonesRequeridos.length }
+  if (modo.general !== 'MIXTO') return { confirmado: true, pendientes: 0 }
+  const pendientes = renglonesRequeridos.filter((numeroLinea) => !['UNIDAD', 'PACK'].includes(modo.renglones?.[String(numeroLinea)])).length
+  return { confirmado: pendientes === 0, pendientes }
+}
+
 // Selector manual de modelo y razonamiento. El catálogo (modelos y niveles admitidos) lo informa el servidor en la preparación;
 // acá sólo se resuelve la selección vigente: lo elegido por el operador si sigue siendo válido, o la predeterminada.
 export const nivelesDe = (datos, modelo) => {

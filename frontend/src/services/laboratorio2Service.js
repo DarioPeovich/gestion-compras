@@ -24,6 +24,11 @@ export const prepararLabo2 = async (documentoId) => {
   if (typeof data.preparada !== 'boolean' || !Array.isArray(data.problemas)) throw new DocumentosComprasServiceError('La respuesta del laboratorio no es válida.')
   return data
 }
+// Confirmación del operador: cómo expresa la factura sus cantidades ({ general: UNIDADES | PACKS | MIXTO, renglones: {n: UNIDAD | PACK} }).
+// Sólo guarda esa decisión en el servidor; no consulta a la IA.
+export const guardarModoDocumentalLabo2 = async (documentoId, modo) => (
+  await pedir(`${id(documentoId)}/modo-documental`, { method: 'PUT', cuerpo: modo }, 'No se pudo guardar cómo expresa la factura las cantidades.')
+).modoDocumental
 export const obtenerFuenteHidratacionLabo2 = async (documentoId) => (
   await pedir(`${id(documentoId)}/hidratacion-compacta`, {}, 'No se pudo cargar la prueba de hidratación guardada.')
 )
