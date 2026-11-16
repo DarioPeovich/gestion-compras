@@ -2,7 +2,7 @@
 
 **Estado:** 🔬 Investigación histórica (07/10/2026). **La asociación de descuentos comerciales con IA contextual fue implementada y probada E2E el 09/10/2026** (sección 10). Lo demás de la investigación (cantidades, presentaciones, tributos y otras decisiones económicas) sigue siendo investigación, no funcionalidad vigente. **Laboratorio 2** (sección 36, 12/11/2026): circuito experimental en evaluación, no integrado al flujo operativo.\
 **Versión:** 0.2\
-**Última actualización:** 12/11/2026\
+**Última actualización:** 16/11/2026\
 **Alcance:** circuito `OCR → Verificación Documental → Review V2 → NuevoComprobante`; desde la sección 36, también el circuito experimental del Laboratorio 2 (`Luna mínimo → matching/PackCompra → Terra Low`)
 
 > Este documento conserva los resultados, las decisiones, los problemas descubiertos y el punto de continuidad de la investigación, tal como estaban **antes** de la implementación. Las secciones 1 a 9 describen el estado al 07/10/2026 y están marcadas como históricas donde ya no rigen; la sección 10 explica cómo se resolvió lo implementado. El comportamiento vigente está en [Compras — Especificación funcional](04-Compras-Especificacion-Funcional.md), [NuevoComprobante — flujo funcional](../Frontend/NuevoComprobante-Flujo-Funcional.md), [API REST](03-API-REST.md) y [Operación, despliegue y pruebas](06-Operacion-Despliegue-Pruebas.md).
@@ -2153,7 +2153,7 @@ PDF/JPG → OCR mínimo con Luna → matching SES y PackCompra → interpretaci�
 
 - **OCR mínimo Luna:** extrae del documento sólo lo observado, sin interpretación económica (contrato `contratoOcrMinimoLuna.js`, script `ocrMinimoLuna.mjs`).
 - **Matching y PackCompra previos a la interpretación:** la asociación de artículos SES y el Pack Compra operativo por renglón se resuelven antes de consultar a la IA, de modo que la interpretación económica los recibe como contexto (`laboratorio2Service.js`).
-- **Interpretación económica con Terra Low:** una única consulta con el prompt del Laboratorio 2 (`LABORATORIO_2_PROMPT_2`, y `LABORATORIO_2_PROMPT_3` para las ejecuciones nuevas, que agrega el contrato del impuesto interno de combustibles; ver CHANGELOG). Su respuesta se conserva íntegra y SES no la verifica en esa consulta: la verificación corresponde a la revisión económica posterior.
+- **Interpretación económica con Terra Low:** una única consulta con el prompt del Laboratorio 2 (`LABORATORIO_2_PROMPT_2`; `LABORATORIO_2_PROMPT_3` agregó el contrato del impuesto interno de combustibles, y el prompt activo hoy es `LABORATORIO_2_PROMPT_6`, ver CHANGELOG y la sección 38). Su respuesta se conserva íntegra y SES no la verifica en esa consulta: la verificación corresponde a la revisión económica posterior.
 
 ### 36.2 Resultados A/B
 
@@ -2220,3 +2220,34 @@ Este E2E se apoya en la **evidencia OCR V2** ya persistida del documento. No inc
 - El endpoint fuzzy no está disponible para documentos que ya no estén `PENDIENTE`; en ese caso queda la búsqueda manual.
 - Queda pendiente decidir si la diferencia de $0,01 debe exigir una confirmación expresa del operador.
 - Validación local: frontend 1122/1122. Backend 2144 pruebas con 31 fallos ajenos a este recorrido (27 de PackCompra, 3 de infraestructura PostgreSQL y el blindaje de nombres de proveedor, que señala archivos de Laboratorio 2 anteriores a esta tarea).
+
+## 38. Laboratorio 2 — modo documental, PROMPT_5, PROMPT_6 y E2E Mayorista López (15–16/11/2026)
+
+Esta sección continúa a la 37 y no modifica el historial del Laboratorio 1.
+
+### 38.1 Problema
+
+En una primera consulta con Mayorista López A 0006-00002169 (18 renglones) la entrada declaraba la presentación documental como desconocida (`null`) y Terra Low devolvió `cantidadFisica` y `costoUnitarioFisico` en null: sin evidencia independiente para distinguir unidades de packs, el prompt le pedía no elegir. Ni siquiera confirmar Unidades (1) como Pack Compra lo resolvía, porque el Pack Compra del artículo es la presentación de compra SES y no declara cómo expresa la factura la cantidad impresa.
+
+### 38.2 Modo documental confirmado por el operador
+
+- **Pregunta y opciones.** «¿Cómo expresa esta factura las cantidades de los artículos?»: UNIDADES, PACKS o MIXTO (UNIDAD o PACK por renglón). Sin valor predeterminado; el operador puede cambiar la selección antes de consultar.
+- **Contrato a la IA.** La selección se resuelve por renglón a `modoFacturacion` (UNIDAD | PACK) y `unidadesPorPackConfirmadas` (las unidades del Pack Compra confirmado con PACK; `null` con UNIDAD, que significa «no corresponde»). `packCompraConfirmadoRevision` mantiene su significado. `confirmadoPorOperador.modoFacturacionGeneral` deja la trazabilidad de la selección general. Se conservan los nombres y la etiqueta `LABORATORIO_IA_ENTRADA_2`.
+- **Persistencia.** `modo-documental-laboratorio-2.json` (`LABORATORIO_2_MODO_DOCUMENTAL_1`) en la carpeta de Laboratorio 2 de la factura; independiente del archivo de presentaciones del Laboratorio 1. Atado al SHA-256 del PDF: con otro PDF la decisión no vale y vuelve a quedar pendiente. La escritura es atómica.
+- **Invalidación y bloqueo.** Cada `preparar` y cada `consultar` reconstruyen la entrada desde lo guardado. Sin modo confirmado (o con MIXTO incompleto) la entrada no se prepara y la consulta no se ejecuta (422 `LABO2_ENTRADA_NO_PREPARADA`, sin llamada a la IA). En la pantalla, «Consultar IA» y el control de modo quedan deshabilitados mientras se guarda o se reconstruye la entrada y sólo se habilitan cuando se muestra la entrada de la última confirmación. Las ejecuciones anteriores no se modifican.
+- **Fuera de alcance.** No se modificaron OCR, matching, PackCompra, NuevoComprobante ni el Laboratorio 1.
+
+### 38.3 Prompts
+
+- **`LABORATORIO_2_PROMPT_5`** (huella `04192674…955f`). PROMPT_2 + la sección de combustibles de PROMPT_3, con cinco reemplazos de frases que contradecían el modo confirmado (la «presentación confirmada» que «por sí sola no establece la magnitud», la validación independiente de la cantidad, la comparación de interpretaciones alternativas, la coherencia con la «presentación confirmada» y el null por evidencia no inequívoca), más una sección final: `modoFacturacion` declara la magnitud de la cantidad impresa; UNIDAD → cantidad física = cantidad impresa; PACK → cantidad impresa × `unidadesPorPackConfirmadas`; la magnitud confirmada no se duda ni se devuelve null por esa duda; `costoUnitarioFisico` = neto / `cantidadFisica`; las discrepancias reales con los importes se informan sin forzar valores; con `modoFacturacion` null rigen las reglas anteriores. Cada reemplazo se verifica al cargar el módulo.
+- **`LABORATORIO_2_PROMPT_6`** (huella `eaac26e7…c480`, activo). PROMPT_5 intacto salvo dos frases de impuesto interno, más la sección «Interpretación de impuestos internos»: (1) identificado y cuantificado → importe total del renglón; (2) sin indicios de que estén incluidos como concepto identificable → `0`, que representa ausencia identificada documentalmente y no una afirmación de exención; (3) indicios sin importe determinable → `null` con explicación; (4) contradicciones → `null` e informe de la discrepancia con ambos valores. El 0 vale sólo para `impuestoInterno` sin indicios; el resto de los datos desconocidos sigue en null. Sin reglas de proveedor.
+- **Versionado.** PROMPT_2, PROMPT_3 y PROMPT_5 conservan texto y huella (cada ejecución guarda la versión y la huella con que se hizo). El número 4 queda reservado para la línea experimental de Economía V2, que no está integrada. El backend no convierte null en 0.
+- **Hidratación.** El puente hacia Review y NuevoComprobante acepta ejecuciones con PROMPT_3, PROMPT_5 y PROMPT_6 (no PROMPT_2); el adaptador a NuevoComprobante trata `0` y `null` de impuesto interno de igual modo (unitario 0) y no se modificó.
+
+### 38.4 Resultado con Mayorista López y estado
+
+- **Factura A 0006-00002169 (documento `ec34a269-e398-402d-a46b-63c823795abd`), 18 renglones, modo UNIDADES, PROMPT_5.** Resultado informado por el responsable del proyecto: 18 artículos interpretados, cantidades y costos correctos, conciliación fiscal con diferencia cero y llegada a NuevoComprobante sin registrar el comprobante. Es la evidencia de una sola factura; no hay una auditoría independiente documentada de ese resultado y sigue sin haber escritura en HFSQL ni registro de comprobantes.
+- **Impuestos internos.** En esa corrida Terra Low devolvió `impuestoInterno: null` en los 18 renglones aunque la factura no presenta ese tributo. PROMPT_6 se creó para eso.
+- **Estado de PROMPT_6.** **`LABORATORIO_2_PROMPT_6` está implementado y probado técnicamente (pruebas automáticas de texto, versionado, esquema e hidratación), pero todavía NO fue validado con una consulta real a Terra Low.** Hasta esa consulta no está demostrado que la IA devuelva `0` en los renglones sin impuesto interno.
+- **Riesgo conocido.** El adaptador a NuevoComprobante sigue exigiendo ICL/ITC e IDC en `importesDocumentales` para los combustibles; un combustible sin esos conceptos seguiría fallando ahí aunque `impuestoInterno` sea `0`.
+- Validación local (16/11/2026): frontend 1128/1128; build correcto; backend 2165 pruebas, 2110 aprobadas y 32 fallos ajenos a este cambio (27 de PackCompra, 3 de infraestructura PostgreSQL, el blindaje de nombres de proveedor y `laboratorio2EconomicaV2.test.mjs`, de otra línea experimental, que todavía asume `LABORATORIO_2_PROMPT_3` como prompt activo).

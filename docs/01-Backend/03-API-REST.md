@@ -550,6 +550,18 @@ Etapa 2 (la consulta real exige además `SES_LABORATORIO_IA_CONSULTA_HABILITADA=
 
 El PDF y los datos maestros usan los endpoints existentes `GET /api/documentos-compras/:id/pdf` y `/api/articulos`. Alcance y límites: [Laboratorio IA](08-Investigacion-IA-Contextual-Review-V2.md#18-laboratorio-ia--etapa-1-contexto-documental-y-matching-24102026).
 
+## Laboratorio 2 (experimental)
+
+Mismo control de acceso que Laboratorio IA (`SES_LABORATORIO_IA_HABILITADO=true`, cadena empresarial de Documentos); la consulta real exige además `SES_LABORATORIO_IA_CONSULTA_HABILITADA=true`. No escribe en HFSQL ni registra comprobantes; las ejecuciones y el modo documental se guardan en archivos JSON propios.
+
+- `GET /api/laboratorio-2/documentos/:id/entrada`: sólo lectura. Devuelve la entrada exacta que recibiría la IA (`preparada`, `entrada`, `problemas`, `huellas`, catálogo de modelos) y `modoDocumental` (`{ general, renglones }` o `null`). Con el modo documental pendiente (o MIXTO incompleto) `preparada` es `false` y `problemas` incluye `MODO_DOCUMENTAL_PENDIENTE`.
+- `PUT /api/laboratorio-2/documentos/:id/modo-documental`: cuerpo `{ general: "UNIDADES" | "PACKS" | "MIXTO", renglones?: { "<numeroLinea>": "UNIDAD" | "PACK" } }` (`renglones` sólo con MIXTO y sólo de renglones requeridos). Guarda la confirmación del operador en `modo-documental-laboratorio-2.json`, atada al SHA-256 del PDF; no consulta a la IA ni toca matching, Pack Compra ni la base. Errores: 400 `MODO_DOCUMENTAL_INVALIDO`, 422 `DOCUMENTO_SIN_HASH`. Devuelve `{ documentoId, modoDocumental }`.
+- `POST /api/laboratorio-2/documentos/:id/consulta`: UNA consulta real, sin reintentos, con el prompt activo (`LABORATORIO_2_PROMPT_6`); el cuerpo sólo admite `modelo` y `razonamiento`. La entrada se reconstruye en el servidor con lo guardado; con el modo pendiente responde 422 `LABO2_ENTRADA_NO_PREPARADA` sin llamar a la IA. Cada ejecución guarda su entrada, su versión de prompt y su huella.
+- `GET …/ejecuciones`, `GET …/ejecuciones/:ejecucionId` y `PUT …/ejecuciones/:ejecucionId/evaluacion`: listado, detalle y evaluación manual del operador.
+- `GET /api/laboratorio-2/documentos/:id/hidratacion-compacta`: devuelve la última ejecución completa de Terra Low (COMPACTA_1) con prompt PROMPT_3, PROMPT_5 o PROMPT_6 para el puente hacia Review y NuevoComprobante; sólo lectura.
+
+Versiones de prompt: PROMPT_2 (base histórica), PROMPT_3 (+ impuesto interno de combustibles), PROMPT_5 (modo de facturación documental confirmado) y PROMPT_6 (+ interpretación de impuestos internos). Detalle: [Laboratorio 2](08-Investigacion-IA-Contextual-Review-V2.md#38-laboratorio-2--modo-documental-prompt_5-prompt_6-y-e2e-mayorista-lópez-1516112026).
+
 ## IA contextual integral para Facturas
 
 > Retirada del recorrido activo de Review el 14/10/2026 en favor de la IA por etapas; los endpoints se conservan.
