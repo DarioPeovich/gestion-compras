@@ -8,7 +8,7 @@ import {
 } from '../config/laboratorioIaConfig.js'
 import { obtenerOpenAIIntegralConfig } from '../config/openaiIntegralConfig.js'
 import { renglonesRequeridos } from '../domain/laboratorioIa/preparacionEntradaIntegral5.js'
-import { confirmacionDocumental, resolverModosPorRenglon, validarModoDocumental } from '../domain/laboratorioIa/modoDocumentalLaboratorio2.js'
+import { confirmacionDocumental, modoDesdePackCompra, modoGeneralDerivado, validarModoDocumental } from '../domain/laboratorioIa/modoDocumentalLaboratorio2.js'
 import { PROMPTS_LABORATORIO_2, PROMPT_ACTIVO_LABORATORIO_2 } from '../domain/laboratorioIa/promptsLaboratorio2.js'
 import { ESQUEMA_RESPUESTA, revisarEstructura } from '../../scripts/experimentos/laboratorio2Lincoln254179.mjs'
 import { crearClienteOpenAIContextual } from './clienteOpenAIContextual.js'
@@ -160,8 +160,8 @@ export const crearLaboratorio2Service = ({
     }
     const base = { documentoId: contexto.documento.id }
     const requeridos = renglonesRequeridos(contexto.matching)
-    let modoGuardado = null
-    const modoDocumental = () => (modoGuardado == null ? null : { general: modoGuardado.general, renglones: modoGuardado.renglones })
+    // El modo documental ya no lo elige el operador: se deriva del Pack Compra operativo confirmado de cada renglón.
+    const modoDocumental = () => null
     const noPreparada = (problemas, confirmados = 0) => ({ resultado: { ...base, preparada: false, entrada: null, requeridos: requeridos.length, confirmados, problemas, modoDocumental: modoDocumental() }, contexto })
 
     let guardadas
@@ -177,10 +177,6 @@ export const crearLaboratorio2Service = ({
     const problemas = []
     const confirmaciones = []
     if (requeridos.length === 0) problemas.push({ numeroLinea: null, codigo: 'SIN_RENGLONES_ECONOMICOS', mensaje: 'El documento no tiene renglones con artículo.' })
-    // Modo de facturación documental confirmado por el operador (UNIDADES / PACKS / MIXTO), resuelto a UNIDAD o PACK por renglón.
-    modoGuardado = await modosDocumentales.leer({ empresaId, documentoId: contexto.documento.id, pdfSha256: contexto.documento.pdfSha256 })
-    const { modos: modosPorRenglon, pendientes: modosPendientes } = resolverModosPorRenglon(modoGuardado, requeridos.map(({ numeroLinea }) => numeroLinea))
-    problemas.push(...modosPendientes)
     for (const { numeroLinea } of requeridos) {
       const registro = registros.get(numeroLinea)
       const problema = (codigo, mensaje) => problemas.push({ numeroLinea, codigo, mensaje })
@@ -188,12 +184,12 @@ export const crearLaboratorio2Service = ({
       else if (registro.vigencia?.vigente !== true) problema('EVIDENCIA_OCR_MODIFICADA', 'La evidencia del renglón cambió o no se puede verificar: volvé a guardar el artículo y el Pack Compra.')
       else if (!enteroPositivo(registro.articuloSesId) || registro.matchingCorrecto !== true) problema('MATCHING_PENDIENTE', 'El artículo SES del renglón no está confirmado.')
       else if (!packValido(registro.packCompraConfirmadoRevision)) problema('PACK_COMPRA_PENDIENTE', 'El Pack Compra del renglón no está confirmado.')
-      else if (modosPorRenglon.has(numeroLinea)) {
+      else {
         confirmaciones.push({
           numeroLinea,
           articuloSesId: registro.articuloSesId,
-          // Confirmados por el operador: UNIDAD o PACK (con las unidades del Pack Compra); null en unidadesPorPackConfirmadas = no corresponde.
-          ...confirmacionDocumental(modosPorRenglon.get(numeroLinea), registro.packCompraConfirmadoRevision),
+          // Derivados del Pack Compra operativo confirmado: siempre PACK con las unidades reales del pack (1, 6, 18…).
+          ...confirmacionDocumental(modoDesdePackCompra(registro.packCompraConfirmadoRevision), registro.packCompraConfirmadoRevision),
           packCompraConfirmadoRevision: registro.packCompraConfirmadoRevision,
         })
       }
@@ -210,7 +206,7 @@ export const crearLaboratorio2Service = ({
     const entrada = {
       ...entradaBase,
       version: 'LABORATORIO_IA_ENTRADA_2',
-      confirmadoPorOperador: { origen: 'PANTALLA_LABORATORIO_2', documentoId: contexto.documento.id, modoFacturacionGeneral: modoGuardado.general, renglones: confirmaciones },
+      confirmadoPorOperador: { origen: 'PANTALLA_LABORATORIO_2', documentoId: contexto.documento.id, modoFacturacionGeneral: modoGeneralDerivado(confirmaciones.map(({ modoFacturacion }) => modoFacturacion)), renglones: confirmaciones },
     }
     return { resultado: { ...base, preparada: true, entrada, requeridos: requeridos.length, confirmados: confirmaciones.length, problemas: [], modoDocumental: modoDocumental() }, contexto }
   }

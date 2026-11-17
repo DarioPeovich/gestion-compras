@@ -143,10 +143,10 @@ test('entrada con el modo documental confirmado: modoFacturacion resuelto por re
   const { entrada } = resultado
   assert.equal(entrada.version, 'LABORATORIO_IA_ENTRADA_2')
   assert.deepEqual(Object.keys(entrada).sort(), ['confirmadoPorOperador', 'conocidoPorSes', 'observadoEnDocumento', 'version'])
-  assert.equal(entrada.confirmadoPorOperador.modoFacturacionGeneral, 'UNIDADES')
+  // El modo se deriva del Pack Compra operativo: siempre PACK con las unidades reales (1, 6…).
+  assert.equal(entrada.confirmadoPorOperador.modoFacturacionGeneral, 'PACKS')
   for (const renglon of entrada.confirmadoPorOperador.renglones) {
-    assert.equal(renglon.modoFacturacion, 'UNIDAD')
-    assert.equal(renglon.unidadesPorPackConfirmadas, null, 'UNIDAD: las unidades por pack no corresponden')
+    assert.deepEqual([renglon.modoFacturacion, renglon.unidadesPorPackConfirmadas], ['PACK', renglon.numeroLinea === 3 ? '6.000000' : '1.000000'])
   }
   const tres = entrada.confirmadoPorOperador.renglones.find(({ numeroLinea }) => numeroLinea === 3)
   assert.equal(tres.packCompraConfirmadoRevision, '6.000000')

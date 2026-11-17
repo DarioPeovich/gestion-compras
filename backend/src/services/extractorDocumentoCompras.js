@@ -92,7 +92,7 @@ export class ExtractorDocumentoComprasError extends Error {
   }
 }
 
-const traducirErrorOpenAI = (error) => {
+export const traducirErrorOpenAI = (error) => {
   if (error instanceof ExtractorDocumentoComprasError) return error
   if (error?.status === 401 || error?.status === 403) {
     return new ExtractorDocumentoComprasError(
@@ -122,7 +122,7 @@ const traducirErrorOpenAI = (error) => {
   )
 }
 
-const obtenerTextoEstructurado = (response) => {
+export const obtenerTextoEstructurado = (response) => {
   if (response?.status === 'incomplete') {
     throw new ExtractorDocumentoComprasError(
       'OPENAI_INCOMPLETE',

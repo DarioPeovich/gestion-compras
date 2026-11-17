@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 
 import {
-  MODOS_GENERALES, confirmacionDocumental, resolverModosPorRenglon, validarModoDocumental,
+  MODOS_GENERALES, confirmacionDocumental, modoDesdePackCompra, modoGeneralDerivado, resolverModosPorRenglon, validarModoDocumental,
 } from '../src/domain/laboratorioIa/modoDocumentalLaboratorio2.js'
 import {
   AMPLIACION_PROMPT_3, AMPLIACION_PROMPT_5, INSTRUCCIONES_PROMPT_3, INSTRUCCIONES_PROMPT_5, INSTRUCCIONES_PROMPT_6, PROMPTS_LABORATORIO_2, PROMPT_ACTIVO_LABORATORIO_2,
@@ -75,15 +75,14 @@ const armar = ({ dir, llamadas = [], contexto = contextoFactura }) => {
   })
   return { servicio, presentaciones }
 }
-const guardarArticulosYPacks = async (presentaciones) => {
+const guardarArticulosYPacks = async (presentaciones, packs = PACKS) => {
   for (const numeroLinea of Object.keys(ARTICULOS).map(Number)) {
     await presentaciones.guardar({
       ...base(), numeroLinea,
-      cuerpo: { articuloSesId: ARTICULOS[numeroLinea], origen: 'REVISION', confirmado: false, matchingCorrecto: true, modoFacturacion: null, unidadesPorPack: null, packCompraConfirmadoRevision: PACKS[numeroLinea] },
+      cuerpo: { articuloSesId: ARTICULOS[numeroLinea], origen: 'REVISION', confirmado: false, matchingCorrecto: true, modoFacturacion: null, unidadesPorPack: null, packCompraConfirmadoRevision: packs[numeroLinea] },
     })
   }
 }
-const confirmar = (servicio, cuerpo) => servicio.guardarModoDocumental({ ...base(), cuerpo })
 const renglonesEntrada = (preparada) => preparada.entrada.confirmadoPorOperador.renglones
 const REQUERIDOS = [2, 3, 4, 5, 6]
 
@@ -120,109 +119,69 @@ test('confirmación por renglón sin contradicciones: UNIDAD no lleva unidades p
   assert.deepEqual(confirmacionDocumental('PACK', '6.000000'), { modoFacturacion: 'PACK', unidadesPorPackConfirmadas: '6.000000' })
 })
 
-// ───────── servicio ─────────
-test('sin confirmación del modo la entrada no se prepara y la consulta no llama a la IA', async () => {
+// ───────── servicio: el modo se deriva del Pack Compra operativo (ya no hay selección global ni por renglón) ─────────
+test('modoDesdePackCompra: siempre PACK (también con pack 1); sin pack válido → null', () => {
+  assert.equal(modoDesdePackCompra('1.000000'), 'PACK')
+  assert.equal(modoDesdePackCompra('1'), 'PACK')
+  assert.equal(modoDesdePackCompra('6.000000'), 'PACK')
+  assert.equal(modoDesdePackCompra('18.000000'), 'PACK')
+  for (const invalido of [null, undefined, '', '0', '0.000000', '-1', 'abc']) assert.equal(modoDesdePackCompra(invalido), null, String(invalido))
+  assert.equal(modoGeneralDerivado(['UNIDAD', 'UNIDAD']), 'UNIDADES')
+  assert.equal(modoGeneralDerivado(['PACK', 'PACK']), 'PACKS')
+  assert.equal(modoGeneralDerivado(['UNIDAD', 'PACK']), 'MIXTO')
+})
+
+test('la entrada se prepara sin pedir ningún modo: cada renglón sale de su Pack Compra operativo', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'labo2-modo-'))
+  const { servicio, presentaciones } = armar({ dir })
+  await guardarArticulosYPacks(presentaciones)
+  const preparada = await servicio.preparar(base())
+  assert.equal(preparada.preparada, true)
+  assert.deepEqual(preparada.problemas, [])
+  assert.equal(preparada.modoDocumental, null, 'ya no existe un modo documental guardado ni seleccionable')
+  assert.equal(preparada.entrada.confirmadoPorOperador.modoFacturacionGeneral, 'PACKS')
+  assert.deepEqual(
+    renglonesEntrada(preparada).map(({ numeroLinea, modoFacturacion, unidadesPorPackConfirmadas, packCompraConfirmadoRevision }) => [numeroLinea, modoFacturacion, unidadesPorPackConfirmadas, packCompraConfirmadoRevision]),
+    [[2, 'PACK', '1.000000', '1.000000'], [3, 'PACK', '6.000000', '6.000000'], [4, 'PACK', '12.000000', '12.000000'], [5, 'PACK', '1.000000', '1.000000'], [6, 'PACK', '1.000000', '1.000000']],
+  )
+  // No se escribe ningún archivo de modo documental.
+  assert.throws(() => readdirSync(join(dir, 'laboratorio-2')), /ENOENT/)
+})
+
+test('todos los renglones PACK, con pack 1 o pack N (resumen informativo PACKS)', async () => {
+  for (const [packs, esperado, modo] of [[{ 2: '1', 3: '1', 4: '1', 5: '1', 6: '1' }, 'PACKS', 'PACK'], [{ 2: '6', 3: '6', 4: '12', 5: '6', 6: '6' }, 'PACKS', 'PACK']]) {
+    const dir = mkdtempSync(join(tmpdir(), 'labo2-modo-'))
+    const { servicio, presentaciones } = armar({ dir })
+    await guardarArticulosYPacks(presentaciones, packs)
+    const preparada = await servicio.preparar(base())
+    assert.equal(preparada.entrada.confirmadoPorOperador.modoFacturacionGeneral, esperado)
+    assert.equal(renglonesEntrada(preparada).every((renglon) => renglon.modoFacturacion === modo), true)
+  }
+})
+
+test('sin matching o sin Pack Compra confirmado la entrada no se prepara y la consulta no llama a la IA', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'labo2-modo-'))
   const llamadas = []
   const { servicio, presentaciones } = armar({ dir, llamadas })
-  await guardarArticulosYPacks(presentaciones)
+  for (const numeroLinea of [2, 3, 4, 5]) {
+    await presentaciones.guardar({
+      ...base(), numeroLinea,
+      cuerpo: { articuloSesId: ARTICULOS[numeroLinea], origen: 'REVISION', confirmado: false, matchingCorrecto: true, modoFacturacion: null, unidadesPorPack: null, packCompraConfirmadoRevision: numeroLinea === 4 ? null : PACKS[numeroLinea] },
+    })
+  }
   const preparada = await servicio.preparar(base())
   assert.equal(preparada.preparada, false)
   assert.equal(preparada.entrada, null)
-  assert.equal(preparada.modoDocumental, null, 'no hay valor predeterminado')
-  assert.deepEqual(preparada.problemas.map(({ numeroLinea, codigo }) => [numeroLinea, codigo]), [[null, 'MODO_DOCUMENTAL_PENDIENTE']])
-  await assert.rejects(servicio.consultar({ ...base(), cuerpo: {}, usuarioId: 'u' }), (error) => error.code === 'LABO2_ENTRADA_NO_PREPARADA' && error.status === 422 && /MODO_DOCUMENTAL_PENDIENTE/.test(error.message))
+  assert.deepEqual(preparada.problemas.map(({ numeroLinea, codigo }) => [numeroLinea, codigo]), [[4, 'PACK_COMPRA_PENDIENTE'], [6, 'SIN_ASOCIACION']])
+  await assert.rejects(servicio.consultar({ ...base(), cuerpo: {}, usuarioId: 'u' }), (error) => error.code === 'LABO2_ENTRADA_NO_PREPARADA' && error.status === 422)
   assert.equal(llamadas.length, 0)
 })
 
-test('UNIDADES: todos los renglones UNIDAD, sin unidades por pack, y el Pack Compra sigue siendo un dato aparte', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'labo2-modo-'))
-  const { servicio, presentaciones } = armar({ dir })
-  await guardarArticulosYPacks(presentaciones)
-  const guardado = await confirmar(servicio, { general: 'UNIDADES' })
-  assert.equal(guardado.modoDocumental.general, 'UNIDADES')
-  const preparada = await servicio.preparar(base())
-  assert.equal(preparada.preparada, true)
-  assert.deepEqual(preparada.modoDocumental, { general: 'UNIDADES', renglones: {} })
-  assert.equal(preparada.entrada.confirmadoPorOperador.modoFacturacionGeneral, 'UNIDADES')
-  for (const renglon of renglonesEntrada(preparada)) {
-    assert.equal(renglon.modoFacturacion, 'UNIDAD')
-    assert.equal(renglon.unidadesPorPackConfirmadas, null)
-    assert.equal(renglon.packCompraConfirmadoRevision, PACKS[renglon.numeroLinea], 'el Pack Compra confirmado no se modifica')
-  }
-})
-
-test('PACKS: todos los renglones PACK con las unidades del Pack Compra de cada artículo', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'labo2-modo-'))
-  const { servicio, presentaciones } = armar({ dir })
-  await guardarArticulosYPacks(presentaciones)
-  await confirmar(servicio, { general: 'PACKS' })
-  const preparada = await servicio.preparar(base())
-  assert.equal(preparada.preparada, true)
-  for (const renglon of renglonesEntrada(preparada)) {
-    assert.equal(renglon.modoFacturacion, 'PACK')
-    assert.equal(renglon.unidadesPorPackConfirmadas, PACKS[renglon.numeroLinea])
-    assert.equal(renglon.unidadesPorPackConfirmadas, renglon.packCompraConfirmadoRevision)
-  }
-})
-
-test('MIXTO: el operador define cada renglón; hasta completarlos la entrada no se prepara', async () => {
+test('la consulta envía a la IA exactamente lo derivado y lo guardado, sin valores contradictorios', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'labo2-modo-'))
   const llamadas = []
   const { servicio, presentaciones } = armar({ dir, llamadas })
   await guardarArticulosYPacks(presentaciones)
-  await confirmar(servicio, { general: 'MIXTO', renglones: { 2: 'UNIDAD', 3: 'PACK' } })
-  const incompleta = await servicio.preparar(base())
-  assert.equal(incompleta.preparada, false)
-  assert.deepEqual(incompleta.problemas.map(({ numeroLinea, codigo }) => [numeroLinea, codigo]), [4, 5, 6].map((n) => [n, 'MODO_DOCUMENTAL_PENDIENTE']))
-  assert.deepEqual(incompleta.modoDocumental, { general: 'MIXTO', renglones: { 2: 'UNIDAD', 3: 'PACK' } })
-  await assert.rejects(servicio.consultar({ ...base(), cuerpo: {}, usuarioId: 'u' }), (error) => error.code === 'LABO2_ENTRADA_NO_PREPARADA')
-  assert.equal(llamadas.length, 0)
-
-  await confirmar(servicio, { general: 'MIXTO', renglones: { 2: 'UNIDAD', 3: 'PACK', 4: 'PACK', 5: 'UNIDAD', 6: 'UNIDAD' } })
-  const completa = await servicio.preparar(base())
-  assert.equal(completa.preparada, true)
-  assert.deepEqual(
-    renglonesEntrada(completa).map(({ numeroLinea, modoFacturacion, unidadesPorPackConfirmadas }) => [numeroLinea, modoFacturacion, unidadesPorPackConfirmadas]),
-    [[2, 'UNIDAD', null], [3, 'PACK', '6.000000'], [4, 'PACK', '12.000000'], [5, 'UNIDAD', null], [6, 'UNIDAD', null]],
-  )
-})
-
-test('cambiar la selección antes de consultar reconstruye la entrada; las ejecuciones anteriores se conservan intactas', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'labo2-modo-'))
-  const llamadas = []
-  const { servicio, presentaciones } = armar({ dir, llamadas })
-  await guardarArticulosYPacks(presentaciones)
-  const presentacionesAntes = readFileSync(join(dir, EMPRESA, DOCUMENTO_ID, 'presentaciones-matching.json'), 'utf8')
-
-  await confirmar(servicio, { general: 'PACKS' })
-  const entradaPacks = (await servicio.preparar(base())).entrada
-  const primera = await servicio.consultar({ ...base(), cuerpo: {}, usuarioId: 'u' })
-  assert.deepEqual(primera.entrada, entradaPacks, 'la ejecución guarda la entrada exacta enviada')
-
-  await confirmar(servicio, { general: 'UNIDADES' })
-  const entradaUnidades = (await servicio.preparar(base())).entrada
-  assert.notDeepEqual(entradaUnidades, entradaPacks)
-  assert.deepEqual(entradaUnidades.observadoEnDocumento, entradaPacks.observadoEnDocumento, 'sólo cambia lo confirmado por el operador')
-  assert.deepEqual(entradaUnidades.conocidoPorSes, entradaPacks.conocidoPorSes)
-  const segunda = await servicio.consultar({ ...base(), cuerpo: {}, usuarioId: 'u' })
-  assert.notEqual(segunda.ejecucionId, primera.ejecucionId)
-
-  // La primera ejecución sigue guardada con su selección original, y el archivo de presentaciones de Laboratorio 1/2 no se tocó.
-  const vieja = await servicio.obtener({ empresaId: EMPRESA, id: DOCUMENTO_ID, ejecucionId: primera.ejecucionId })
-  assert.equal(vieja.entrada.confirmadoPorOperador.modoFacturacionGeneral, 'PACKS')
-  assert.equal(segunda.entrada.confirmadoPorOperador.modoFacturacionGeneral, 'UNIDADES')
-  assert.equal(vieja.matching.every(({ modoFacturacion }) => modoFacturacion === 'PACK'), true)
-  assert.equal(readFileSync(join(dir, EMPRESA, DOCUMENTO_ID, 'presentaciones-matching.json'), 'utf8'), presentacionesAntes)
-  assert.equal(llamadas.length, 2)
-})
-
-test('la confirmación llega al prompt y a la entrada enviada sin valores contradictorios', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'labo2-modo-'))
-  const llamadas = []
-  const { servicio, presentaciones } = armar({ dir, llamadas })
-  await guardarArticulosYPacks(presentaciones)
-  await confirmar(servicio, { general: 'MIXTO', renglones: { 2: 'UNIDAD', 3: 'PACK', 4: 'UNIDAD', 5: 'PACK', 6: 'UNIDAD' } })
   const ejecucion = await servicio.consultar({ ...base(), cuerpo: {}, usuarioId: 'u' })
   assert.equal(llamadas.length, 1)
   const solicitud = llamadas[0]
@@ -236,38 +195,6 @@ test('la confirmación llega al prompt y a la entrada enviada sin valores contra
     if (renglon.modoFacturacion === 'PACK') assert.equal(renglon.unidadesPorPackConfirmadas, renglon.packCompraConfirmadoRevision)
     else assert.equal(renglon.unidadesPorPackConfirmadas, null)
   }
-  assert.deepEqual(enviada.confirmadoPorOperador.renglones.map(({ modoFacturacion }) => modoFacturacion), ['UNIDAD', 'PACK', 'UNIDAD', 'PACK', 'UNIDAD'])
-})
-
-test('la decisión queda atada al PDF y al almacén propio de Laboratorio 2: otro PDF la invalida y el archivo no es una ejecución', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'labo2-modo-'))
-  const { servicio, presentaciones } = armar({ dir })
-  await guardarArticulosYPacks(presentaciones)
-  await confirmar(servicio, { general: 'UNIDADES' })
-  const carpeta = join(dir, 'laboratorio-2', EMPRESA, DOCUMENTO_ID)
-  assert.deepEqual(readdirSync(carpeta), [ARCHIVO_MODO_DOCUMENTAL_LABORATORIO_2])
-  assert.deepEqual(await servicio.listar({ empresaId: EMPRESA, id: DOCUMENTO_ID }), [], 'no se confunde con una ejecución')
-  const archivo = JSON.parse(readFileSync(join(carpeta, ARCHIVO_MODO_DOCUMENTAL_LABORATORIO_2), 'utf8'))
-  assert.equal(archivo.documentoId, DOCUMENTO_ID)
-  assert.equal(archivo.general, 'UNIDADES')
-
-  // Con otro PDF el almacén no devuelve la decisión (y el servicio no prepara la entrada).
-  const almacen = crearModoDocumentalStore({ obtenerDirectorio: () => join(dir, 'laboratorio-2') })
-  assert.equal((await almacen.leer({ empresaId: EMPRESA, documentoId: DOCUMENTO_ID, pdfSha256: contextoFactura().documento.pdfSha256 })).general, 'UNIDADES')
-  assert.equal(await almacen.leer({ empresaId: EMPRESA, documentoId: DOCUMENTO_ID, pdfSha256: 'f'.repeat(64) }), null)
-  const otroPdf = armar({ dir, contexto: () => ({ ...contextoFactura(), documento: { ...contextoFactura().documento, pdfSha256: 'f'.repeat(64) } }) })
-  const preparada = await otroPdf.servicio.preparar(base())
-  assert.equal(preparada.preparada, false)
-  assert.equal(preparada.modoDocumental, null)
-})
-
-test('el servicio rechaza cuerpos inválidos sin guardar nada', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'labo2-modo-'))
-  const { servicio } = armar({ dir })
-  for (const cuerpo of [{}, { general: 'TODO' }, { general: 'UNIDADES', renglones: { 2: 'PACK' } }, { general: 'MIXTO', renglones: { 9: 'PACK' } }, { general: 'MIXTO', renglones: { 2: 'X' } }, null]) {
-    await assert.rejects(confirmar(servicio, cuerpo), (error) => error.status === 400 && error.code === 'MODO_DOCUMENTAL_INVALIDO', JSON.stringify(cuerpo))
-  }
-  assert.throws(() => readdirSync(join(dir, 'laboratorio-2')), /ENOENT/)
 })
 
 // ───────── prompt ─────────
@@ -354,4 +281,22 @@ test('aceptación: con la entrada real guardada, UNIDADES resuelve los 18 renglo
   const conPacks = renglones.map((renglon) => confirmacionDocumental(enPacks.get(renglon.numeroLinea), renglon.packCompraConfirmadoRevision))
   assert.equal(conPacks.every(({ modoFacturacion }) => modoFacturacion === 'PACK'), true)
   assert.deepEqual(conPacks.map(({ unidadesPorPackConfirmadas }) => unidadesPorPackConfirmadas), renglones.map(({ packCompraConfirmadoRevision }) => packCompraConfirmadoRevision))
+})
+
+// ───────── Aceptación Rojo A 0002-00087250 (ejecución exitosa guardada, sólo lectura, sin IA) ─────────
+test('aceptación Rojo 87250: los 9 renglones reproducen modos, cantidades y presentaciones de la ejecución exitosa', async (t) => {
+  const { homedir } = await import('node:os')
+  const ruta = join(homedir(), '.ses-compras', 'laboratorio-ia', 'laboratorio-2', '603a6243-4c30-469d-a321-0f06fa0dbe7f', 'c9441811-6894-45a3-b357-570ed1204eec', '0d148109-2bb5-40f2-b831-476673a6e0d4.json')
+  let guardada
+  try { guardada = JSON.parse(readFileSync(ruta, 'utf8')) } catch { t.skip('la ejecución real guardada no está en este equipo'); return }
+  const renglones = guardada.entrada.confirmadoPorOperador.renglones
+  assert.equal(renglones.length, 9)
+  const factor = ({ modoFacturacion, unidadesPorPackConfirmadas }) => (modoFacturacion === 'PACK' ? Number(unidadesPorPackConfirmadas) : 1)
+  for (const original of renglones) {
+    const nuevo = { ...original, ...confirmacionDocumental(modoDesdePackCompra(original.packCompraConfirmadoRevision), original.packCompraConfirmadoRevision) }
+    assert.equal(factor(nuevo), factor(original), `renglón ${original.numeroLinea}: misma cantidad física por unidad impresa`)
+    assert.equal(nuevo.packCompraConfirmadoRevision, original.packCompraConfirmadoRevision)
+    assert.equal(nuevo.articuloSesId, original.articuloSesId)
+    assert.deepEqual(nuevo, original, `renglón ${original.numeroLinea}: mismo modo, unidades por pack y presentación que la ejecución exitosa`)
+  }
 })

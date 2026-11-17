@@ -7,7 +7,7 @@ import {
   generarPdfDesdeImagenes as generarPdfCapturaDefault,
 } from './capturaMovilPdfService.js'
 import { crearDocumentStorage, crearStorageKeyDocumento } from './documentStorage.js'
-import extraerDocumentoComprasDefault from './extractorDocumentoCompras.js'
+import extraerDocumentoComprasDefault from './extractorDocumentoComprasSegunMotor.js'
 import resolucionDocumentoComprasService from './resolucionDocumentoComprasService.js'
 import { esCuitArgentinoValido } from '../utils/cuitArgentino.js'
 import { clasificarDocumentoSubido, validarPdfSubido } from '../utils/pdfValidation.js'
@@ -488,10 +488,14 @@ export const crearDocumentosComprasService = ({
       throw new DocumentosComprasError('El Documento cambió durante la extracción', 409)
     }
 
-    return proyectarExtraccion({
-      ...documento,
-      ...metadata,
-    }, false)
+    return {
+      ...proyectarExtraccion({
+        ...documento,
+        ...metadata,
+      }, false),
+      // Observabilidad del OCR (modelo, tokens, duración y costo estimado) sólo cuando el motor la informa.
+      ...(resultado.metricas == null ? {} : { ocrMetricas: resultado.metricas }),
+    }
   }
 
   const extraerPendiente = async ({ db, empresaId, usuarioId, id }) => {

@@ -2281,3 +2281,34 @@ Esta sección continúa a la 38. Resultado informado por el responsable del proy
 ### 39.4 Próximo trabajo de investigación: optimización del OCR
 
 Evaluar sustituir GPT-5.6 Sol por un modelo más económico; auditar el prompt OCR actual y los campos que SES realmente consume; reducir tokens y eliminar interpretaciones económicas redundantes con Terra Low; revisar la necesidad de las consultas actuales de OCR e identificación de CUIT; conservar la evidencia documental necesaria para matching, Review y Laboratorio 2; y comparar precisión, costos y resultados antes de cambiar el OCR operativo. Referencia observada el 16/11/2026: una solicitud a GPT-5.6 Sol de 17.707 tokens totales con un gasto aproximado de USD 0,25; ese gasto no se atribuye al OCR de Rojo sin corroborarlo con el registro de ejecución. No está implementado ni decidido.
+
+## 40. OCR liviano Terra Low y simplificación de Laboratorio 2 (16/11/2026)
+
+Esta sección continúa a la 39. El OCR liviano está en **activación controlada**: es seleccionable por configuración, GPT-5.6 Sol sigue siendo el motor predeterminado y está disponible como motor alternativo, y todavía no se decidió reemplazarlo. Resultado de la prueba informado por el responsable del proyecto.
+
+### 40.1 Arquitectura de extracción documental liviana
+
+- **Selección.** `SES_OCR_MOTOR` = `ACTUAL` (predeterminado, sin cambios) o `LIVIANO_TERRA`; un solo motor por documento, sin respaldo automático y con error `OCR_MOTOR_INVALIDO` ante un valor desconocido. `SES_OCR_LIVIANO_MAX_REINTENTOS` (0, 1 o 2; predeterminado 2) sólo afecta al motor liviano. Selector: `extractorDocumentoComprasSegunMotor.js`.
+- **Contrato OCR_LIVIANO_2.** Una inferencia multimodal con `gpt-6.1-terra` (razonamiento `low`, `store: false`) y un esquema propio con `proveedor`, `comprobante`, `columnas`, `renglones` (una celda por columna), `pie.conceptos` (con `clase`: SUBTOTAL, NO_GRAVADO, EXENTO, IVA, IMPUESTO_INTERNO, PERCEPCION, OTRO_TRIBUTO, TOTAL, INFORMATIVO, OTRO) y `advertencias`. Prompt y esquema están congelados con huellas SHA-256 verificadas. Es una extracción puramente documental: transcribe, no interpreta la economía. Extractor: `extractorDocumentoComprasLiviano.js`; contrato en `domain/ocrLiviano/contratoOcrLiviano.js`. Rechaza no-PDF (`OCR_DOCUMENTO_NO_PDF`), documentos de más de 30 MB y respuestas que rompen el orden consecutivo de columnas, renglones o conceptos.
+- **Adaptación a `compras_documento_v2`.** `domain/ocrLiviano/adaptadorDocumentoComprasV2.js` (función pura) produce el documento que ya consumen matching, Review, Laboratorio 2 y NuevoComprobante. Las semánticas económicas quedan vacías (`estructuraColumnasEconomicas`, `valoresEconomicosObservados` y los importes por renglón en `null`). Un total fiscal (neto, IVA, total, no gravado, exento) se asigna sólo si hay **un único** concepto de esa clase; con varios (por ejemplo dos subtotales) queda `null` con una advertencia. No se suma ni se calcula ningún importe y ningún `null` se convierte en cero. Un código nunca lleva valor decimal y un decimal incoherente con lo impreso se descarta con advertencia. El CUIT conserva el literal (`cuitObservado`); con dígito verificador inválido rige la advertencia existente y no se asigna proveedor.
+- **Interpretación económica independiente.** Queda íntegramente en Laboratorio 2 y en Review: el OCR liviano no aporta semántica económica ni del pie.
+- **Observabilidad.** Por cada extracción: modelo, razonamiento, duración, tokens (entrada, salida, razonamiento, caché, total) y costo **estimado** con la tarifa configurada (no el facturado). Se informa en `ocrMetricas` de la respuesta de `/extraer` y en el log `ocr_documento`; no se persiste. Referencia de las pruebas aisladas sobre facturas reales: USD 0,02–0,03 por documento (Rojo 0,0258; Lincoln 0,0197).
+
+### 40.2 Laboratorio 2: presentaciones derivadas del Pack Compra operativo
+
+Se eliminó la selección global Unidades / Packs / Mixto y las elecciones por renglón. La única fuente es el Pack Compra operativo confirmado por el operador en la sección C. El servidor envía cada renglón confirmado como `modoFacturacion: PACK` con `unidadesPorPackConfirmadas` igual al pack real (1, 6, 18…), **también con pack 1**; la sección C sigue mostrando Unidades (1) para los artículos unitarios. `confirmadoPorOperador.modoFacturacionGeneral` queda como resumen derivado. Sin matching o Pack Compra confirmado, la entrada no se prepara y «Consultar IA» permanece deshabilitado. Prompt, esquema, interpretación económica, OCR y NuevoComprobante no cambian. La ruta `PUT …/modo-documental`, su almacén y los helpers asociados quedan sin uso (no se retiraron).
+
+### 40.3 Prueba E2E con Rojo Jorge A. Distribuciones, Factura A 0002-00087250
+
+- **Circuito:** OCR_LIVIANO_2 (Terra Low) → matching SES → PackCompra → Laboratorio 2 (Terra Low) → Review → NuevoComprobante.
+- **Resultado informado:** 9/9 artículos interpretados; neto $129.057,91; IVA documental $27.102,16, clasificado por el operador en Review; total $156.160,07; diferencia $0,00; Laboratorio 2 con un costo aproximado de USD 0,019 por ejecución. **El comprobante no se registró.**
+- **Simplificación posterior:** la entrada de los nueve renglones con la derivación automática se comparó, sin llamar a la IA, con la ejecución exitosa guardada y coincide (modo, unidades por pack y presentación; ×18 en los renglones 1 a 3, ×6 en el 8 y ×1 en el resto). No se volvió a consultar a la IA con la entrada simplificada.
+
+### 40.4 Limitaciones
+
+- Una sola factura con el circuito completo del OCR liviano; sin auditoría independiente de cada renglón. La conciliación exacta de totales no prueba por sí sola la corrección de cada costo o artículo.
+- La lectura de códigos de artículo en zonas deterioradas puede ser incorrecta sin advertencia (observado en pruebas aisladas con Rojo); el matching y la revisión del operador son la salvaguarda.
+- El IVA documental de esta factura requirió clasificación manual del operador en Review (el OCR liviano no interpreta el pie).
+- Las métricas del OCR no se persisten (sólo respuesta y log); el costo es estimado.
+- La duración observada del OCR es de unos 30–50 s por documento.
+- El OCR liviano no es el predeterminado: la decisión de reemplazar a GPT-5.6 Sol queda pendiente de más comparaciones.

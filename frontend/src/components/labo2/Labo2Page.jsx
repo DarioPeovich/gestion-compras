@@ -11,7 +11,7 @@ import { obtenerCandidatos, obtenerPdf } from '../../services/documentosComprasS
 import { articulosService } from '../../services/articulosService'
 import { obtenerContextoLaboratorio } from '../../services/laboratorioIaService'
 import {
-  consultarLabo2, evaluarEjecucionLabo2, guardarModoDocumentalLabo2, listarEjecucionesLabo2, obtenerEjecucionLabo2, prepararLabo2,
+  consultarLabo2, evaluarEjecucionLabo2, listarEjecucionesLabo2, obtenerEjecucionLabo2, prepararLabo2,
 } from '../../services/laboratorio2Service'
 import {
   articuloDesdeBusqueda, articuloEfectivo, corregirMatchingLocal, datosMaestrosDesdeFicha, descartarCorreccionLocal,
@@ -22,8 +22,8 @@ import usePresentacionesLaboratorio from '../laboratorioIa/usePresentacionesLabo
 import { aplicarRestauraciones, hidratarCorrecciones } from '../laboratorioIa/hidratacionMatching'
 import { estadoDeLinea } from '../laboratorioIa/sincronizadorPresentaciones'
 import {
-  OPCIONES_MODO_DOCUMENTAL, articuloDesdeCandidato, borradorPackDesdeRegistro, construirGuardadoLabo2, construirGuardadoModoGeneral, construirGuardadoModoRenglon,
-  etiquetaPack, nivelesDe, resumenModoDocumental, seleccionDe,
+  articuloDesdeCandidato, borradorPackDesdeRegistro, construirGuardadoLabo2,
+  etiquetaPack, nivelesDe, seleccionDe,
 } from './labo2Estado'
 
 // Laboratorio 2 (experimental): matching de artículos SES + Pack Compra operativo por renglón, confirmación del modo documental
@@ -215,62 +215,6 @@ function MatchingYPack({ documentoId, matching, proveedorId, correcciones, maest
   )
 }
 
-// Confirmación del operador, antes de consultar: cómo expresa la factura las cantidades impresas. Sin valor predeterminado.
-// La IA recibe esta decisión resuelta por renglón (UNIDAD / PACK) y no vuelve a cuestionarla.
-function ModoDocumental({ modo, renglones, articuloDe, bloqueado, onGuardar }) {
-  const numeros = renglones.map((renglon) => renglon.numeroLinea)
-  const resumen = resumenModoDocumental(modo, numeros)
-  const elegirGeneral = (general) => {
-    const decision = construirGuardadoModoGeneral(general)
-    if (decision.cuerpo) onGuardar(decision.cuerpo)
-  }
-  const elegirRenglon = (numeroLinea, valor) => {
-    const decision = construirGuardadoModoRenglon(modo, numeroLinea, valor)
-    if (decision.cuerpo) onGuardar(decision.cuerpo)
-  }
-  return (
-    <fieldset className="mb-3 space-y-2 text-sm text-slate-700" data-modo-documental disabled={bloqueado}>
-      <legend className="font-semibold text-slate-900">¿Cómo expresa esta factura las cantidades de los artículos?</legend>
-      <div className="flex flex-wrap gap-4">
-        {OPCIONES_MODO_DOCUMENTAL.map((opcion) => (
-          <label key={opcion.valor} className="flex max-w-xs items-start gap-2">
-            <input type="radio" name="modo-documental" value={opcion.valor} checked={modo?.general === opcion.valor} onChange={() => elegirGeneral(opcion.valor)} className="mt-1" />
-            <span><strong>{opcion.etiqueta}</strong><span className="block text-xs text-slate-600">{opcion.ayuda}</span></span>
-          </label>
-        ))}
-      </div>
-      {!resumen.confirmado && (
-        <p className="text-xs text-amber-800" role="status">
-          {modo?.general == null ? 'Elegí una opción para poder consultar a la IA.' : `Falta definir ${resumen.pendientes} renglón(es) del modo Mixto.`}
-        </p>
-      )}
-      {modo?.general === 'MIXTO' && (
-        <ul className="space-y-1" data-modo-documental-renglones>
-          {renglones.map((renglon) => {
-            const articulo = articuloDe(renglon)
-            return (
-              <li key={renglon.numeroLinea} className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="w-6 text-slate-500">#{renglon.numeroLinea}</span>
-                <span className="min-w-0 flex-1 truncate">{valorOVacio(renglon.descripcion)}{articulo ? ` · SES ${articulo.codigoSes}` : ''} · Cant. {valorOVacio(renglon.cantidad)}</span>
-                <select
-                  aria-label={`Modo documental del renglón ${renglon.numeroLinea}`}
-                  value={modo.renglones?.[String(renglon.numeroLinea)] ?? ''}
-                  onChange={(evento) => elegirRenglon(renglon.numeroLinea, evento.target.value)}
-                  className="rounded border border-slate-300 px-1 py-0.5"
-                >
-                  <option value="">Elegir…</option>
-                  <option value="UNIDAD">Unidades</option>
-                  <option value="PACK">Packs</option>
-                </select>
-              </li>
-            )
-          })}
-        </ul>
-      )}
-    </fieldset>
-  )
-}
-
 function ResultadoLabo2({ ejecucion, onEvaluar, evaluando }) {
   const { metricas, estructura, respuesta, error } = ejecucion
   return (
@@ -361,14 +305,12 @@ export default function Labo2Page() {
   const [pdfAmpliado, setPdfAmpliado] = useState(false)
   const [correcciones, setCorrecciones] = useState({})
   const [maestros, setMaestros] = useState({})
-  const [preparacion, setPreparacion] = useState({ cargando: true, datos: null, error: '', version: null })
+  const [preparacion, setPreparacion] = useState({ cargando: true, datos: null, error: '' })
   const [consultando, setConsultando] = useState(false)
   const [errorConsulta, setErrorConsulta] = useState('')
   const [ejecucion, setEjecucion] = useState(null)
   const [ejecuciones, setEjecuciones] = useState([])
   const [evaluando, setEvaluando] = useState(false)
-  const [guardandoModo, setGuardandoModo] = useState(false)
-  const [versionModo, setVersionModo] = useState(0)
   // Selección manual de modelo y razonamiento (null = la predeterminada que informa el servidor).
   const [modeloElegido, setModeloElegido] = useState(null)
   const [razonamientoElegido, setRazonamientoElegido] = useState(null)
@@ -441,29 +383,16 @@ export default function Labo2Page() {
     if (!presentacionesCargadas || ocupado) return undefined
     let vigente = true
     prepararLabo2(documentoId)
-      .then((datos) => { if (vigente) setPreparacion({ cargando: false, datos, error: '', version: versionModo }) })
-      .catch((causa) => { if (vigente) setPreparacion({ cargando: false, datos: null, error: causa?.message || 'No se pudo preparar la entrada.', version: versionModo }) })
+      .then((datos) => { if (vigente) setPreparacion({ cargando: false, datos, error: '' }) })
+      .catch((causa) => { if (vigente) setPreparacion({ cargando: false, datos: null, error: causa?.message || 'No se pudo preparar la entrada.' }) })
     return () => { vigente = false }
-  }, [documentoId, presentacionesCargadas, ocupado, firmaGuardado, versionModo])
+  }, [documentoId, presentacionesCargadas, ocupado, firmaGuardado])
 
   const refrescarEjecuciones = useCallback(() => {
     listarEjecucionesLabo2(documentoId).then(setEjecuciones).catch(() => {})
   }, [documentoId])
   useEffect(() => { refrescarEjecuciones() }, [refrescarEjecuciones])
 
-  // Guarda la confirmación del modo documental en el servidor y vuelve a preparar la entrada (el servidor la reconstruye).
-  const guardarModo = async (modo) => {
-    setGuardandoModo(true)
-    setErrorConsulta('')
-    try {
-      await guardarModoDocumentalLabo2(documentoId, modo)
-      setVersionModo((actual) => actual + 1)
-    } catch (causa) {
-      setErrorConsulta(causa?.message || 'No se pudo guardar cómo expresa la factura las cantidades.')
-    } finally {
-      setGuardandoModo(false)
-    }
-  }
   const seleccionActual = seleccionDe(preparacion.datos, modeloElegido, razonamientoElegido)
   const consultar = async () => {
     if (seleccionActual == null) return
@@ -496,8 +425,6 @@ export default function Labo2Page() {
 
   if (cargando) return <p className="py-10 text-center text-sm text-slate-600">Cargando Laboratorio 2…</p>
   const datos = preparacion.datos
-  // La entrada mostrada corresponde a la última confirmación del modo documental recién cuando la preparación de esa versión llegó.
-  const entradaVigente = preparacion.version === versionModo && !guardandoModo
 
   return (
     <div className="space-y-5">
@@ -542,14 +469,7 @@ export default function Labo2Page() {
             }}
           />
 
-          <SESSection title="D. Revisión de la entrada y consulta" variant="modern" subtitle="La entrada la arma el servidor con lo guardado en C y con tu confirmación de cómo expresa la factura las cantidades (Unidades, Packs o Mixto): evidencia OCR, artículo SES, Pack Compra y modo documental. La IA no vuelve a cuestionar esa confirmación.">
-            <ModoDocumental
-              modo={datos?.modoDocumental ?? null}
-              renglones={contexto.matching.filter((renglon) => renglon.tipoLinea !== 'CONCEPTO')}
-              articuloDe={(renglon) => articuloEfectivo(renglon, correcciones)}
-              bloqueado={guardandoModo || consultando || ocupado || datos == null || !entradaVigente}
-              onGuardar={(modo) => { void guardarModo(modo) }}
-            />
+          <SESSection title="D. Revisión de la entrada y consulta" variant="modern" subtitle="La entrada la arma el servidor con lo guardado en C y y con el Pack Compra operativo de cada renglón (Unidades si es 1, Pack ×N si es mayor): evidencia OCR, artículo SES y presentación. La IA no vuelve a cuestionar esa confirmación.">
             {preparacion.cargando && <p className="text-sm text-slate-600">Preparando la entrada…</p>}
             {preparacion.error && <p className="text-sm text-red-700">{preparacion.error}</p>}
             {datos && !datos.preparada && (
@@ -602,7 +522,7 @@ export default function Labo2Page() {
               </div>
             )}
             <div className="mt-3 flex items-center gap-3">
-              <SESButton disabled={!datos?.preparada || !entradaVigente || consultando || ocupado} onClick={() => { void consultar() }}>
+              <SESButton disabled={!datos?.preparada || consultando || ocupado} onClick={() => { void consultar() }}>
                 {consultando ? 'Consultando… (puede tardar un minuto)' : 'Consultar IA'}
               </SESButton>
               <SESButton variant="ghost" onClick={() => setPdfAmpliado(true)} disabled={!blobUrl}>Ver PDF</SESButton>

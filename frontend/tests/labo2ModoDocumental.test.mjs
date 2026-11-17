@@ -51,25 +51,14 @@ test('el servicio guarda la decisión con PUT en la ruta propia y devuelve lo qu
   assert.equal(typeof guardarModoDocumentalLabo2, 'function')
 })
 
-test('la pantalla pregunta antes de consultar, no preselecciona nada y reconstruye la entrada al cambiar', async () => {
+test('la pantalla ya no pide el modo documental: sin radios, sin selector por renglón y sin guardado del modo', async () => {
   const pantalla = await leer('../src/components/labo2/Labo2Page.jsx')
-  assert.match(pantalla, /¿Cómo expresa esta factura las cantidades de los artículos\?/)
-  assert.match(pantalla, /type="radio" name="modo-documental"/)
-  assert.doesNotMatch(pantalla, /defaultChecked/, 'sin valor predeterminado')
-  assert.match(pantalla, /checked=\{modo\?\.general === opcion\.valor\}/, 'el estado sale del servidor (null = sin elegir)')
-  assert.match(pantalla, /Modo documental del renglón/, 'selector por renglón en Mixto')
-  assert.match(pantalla, /<option value="UNIDAD">Unidades<\/option>/)
-  assert.match(pantalla, /<option value="PACK">Packs<\/option>/)
-  // Guardar vuelve a pedir la preparación al servidor, que reconstruye la entrada.
-  assert.match(pantalla, /await guardarModoDocumentalLabo2\(documentoId, modo\)\s*setVersionModo\(/)
-  assert.match(pantalla, /\[documentoId, presentacionesCargadas, ocupado, firmaGuardado, versionModo\]/)
-  // La consulta sigue exigiendo la entrada preparada: con modos pendientes el servidor no la prepara.
-  assert.match(pantalla, /disabled=\{!datos\?\.preparada \|\| !entradaVigente \|\| consultando \|\| ocupado\}/)
-  // Mientras se guarda o se reconstruye la entrada, la pantalla no representa la última confirmación: botón y control bloqueados.
-  assert.match(pantalla, /const entradaVigente = preparacion\.version === versionModo && !guardandoModo/)
-  assert.match(pantalla, /setPreparacion\(\{ cargando: false, datos, error: '', version: versionModo \}\)/)
-  assert.match(pantalla, /bloqueado=\{guardandoModo \|\| consultando \|\| ocupado \|\| datos == null \|\| !entradaVigente\}/)
+  assert.ok(!pantalla.includes('¿Cómo expresa esta factura las cantidades'))
+  assert.doesNotMatch(pantalla, /name="modo-documental"|Modo documental del renglón|data-modo-documental/)
+  assert.doesNotMatch(pantalla, /guardarModoDocumentalLabo2|ModoDocumental|versionModo|guardandoModo|entradaVigente/)
+  // La consulta sigue exigiendo la entrada preparada: sin matching o Pack Compra confirmado el servidor no la prepara.
+  assert.ok(pantalla.includes('disabled={!datos?.preparada || consultando || ocupado}'))
   // El navegador no aporta datos a la consulta: sigue enviando sólo modelo y razonamiento.
   const servicio = await leer('../src/services/laboratorio2Service.js')
-  assert.match(servicio, /cuerpo: seleccion == null \? \{\} : \{ modelo: seleccion\.modelo, razonamiento: seleccion\.razonamiento \}/)
+  assert.ok(servicio.includes('cuerpo: seleccion == null ? {} : { modelo: seleccion.modelo, razonamiento: seleccion.razonamiento }'))
 })

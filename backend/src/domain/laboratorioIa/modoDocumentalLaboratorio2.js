@@ -57,6 +57,21 @@ export const resolverModosPorRenglon = (modo, numerosRequeridos) => {
   return { modos, pendientes }
 }
 
+// Modo por renglón derivado del Pack Compra operativo ya confirmado (única fuente): siempre PACK con N unidades, también con N = 1.
+// Sin pack válido devuelve null (el renglón queda pendiente por PACK_COMPRA_PENDIENTE, no por el modo).
+export const modoDesdePackCompra = (packCompraConfirmadoRevision) => {
+  const pack = Number(packCompraConfirmadoRevision)
+  if (!Number.isFinite(pack) || pack <= 0) return null
+  return 'PACK'
+}
+
+// Resumen general derivado (sólo informativo, mantiene la forma de la entrada): UNIDADES, PACKS o MIXTO.
+export const modoGeneralDerivado = (modosRenglon) => {
+  const valores = new Set(modosRenglon)
+  if (valores.size === 1) return valores.has('UNIDAD') ? 'UNIDADES' : 'PACKS'
+  return 'MIXTO'
+}
+
 // Datos que viajan a la IA para un renglón ya confirmado: sin contradicciones. UNIDAD no lleva unidades por pack (null = no
 // corresponde); PACK lleva las del Pack Compra confirmado del artículo.
 export const confirmacionDocumental = (modoRenglon, packCompraConfirmadoRevision) => ({
