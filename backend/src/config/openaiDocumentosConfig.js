@@ -14,9 +14,9 @@ export const obtenerOpenAIDocumentosConfig = () => ({
   timeoutMs: obtenerTimeout(process.env.OPENAI_DOCUMENT_TIMEOUT_MS),
 })
 
-// OCR operativo (SES_OCR_MOTOR): ACTUAL (GPT-5.6 Sol, predeterminado) o LIVIANO_TERRA (OCR_LIVIANO_2 con gpt-6.1-terra). El valor se
+// OCR operativo (SES_OCR_MOTOR): LIVIANO_TERRA (OCR_LIVIANO_2 con gpt-6.1-terra, predeterminado) o ACTUAL (GPT-5.6 Sol). El valor se
 // valida al extraer (extractorDocumentoComprasSegunMotor.js): uno desconocido es un error de configuración, no el predeterminado.
-export const OCR_MOTOR_DEFAULT = 'ACTUAL'
+export const OCR_MOTOR_DEFAULT = 'LIVIANO_TERRA'
 export const obtenerMotorOcr = () => process.env.SES_OCR_MOTOR?.trim() || OCR_MOTOR_DEFAULT
 
 // Reintentos automáticos del SDK de OpenAI para el motor LIVIANO_TERRA (SES_OCR_LIVIANO_MAX_REINTENTOS: 0, 1 o 2). Sin definir o con

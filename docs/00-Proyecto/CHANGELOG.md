@@ -2,6 +2,11 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## OCR liviano Terra Low como motor OCR predeterminado — 16/11/2026
+
+- Sin `SES_OCR_MOTOR` definida (o vacía) rige `LIVIANO_TERRA` (OCR_LIVIANO_2, `gpt-6.1-terra` con razonamiento `low`). `SES_OCR_MOTOR=ACTUAL` selecciona explícitamente GPT-5.6 Sol con doble lectura, sin cambios. Un motor por documento, sin respaldo automático; un valor desconocido sigue fallando con `503 OCR_MOTOR_INVALIDO`. `SES_OCR_LIVIANO_MAX_REINTENTOS` no cambia (predeterminado 2).
+- Es sólo el cambio de la constante `OCR_MOTOR_DEFAULT` y de la prueba de selección: sin cambios de prompts, contratos, OCR, matching, Laboratorio 2, Review ni NuevoComprobante. Para volver al motor anterior basta `SES_OCR_MOTOR=ACTUAL` y reiniciar el backend. Decisión del responsable del proyecto tras el E2E de Rojo A 0002-00087250; la evidencia sigue siendo la de pocas facturas (ver [sección 40](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md#40-ocr-liviano-terra-low-y-simplificación-de-laboratorio-2-16112026)).
+
 ## OCR liviano Terra Low seleccionable y simplificación de presentaciones de Laboratorio 2 — 16/11/2026
 
 - **Motor OCR configurable.** `SES_OCR_MOTOR` = `ACTUAL` (predeterminado: GPT-5.6 Sol, sin cambios, disponible como motor alternativo) o `LIVIANO_TERRA` (OCR_LIVIANO_2 con `gpt-6.1-terra`, razonamiento `low`, una inferencia por documento). Un motor por documento, sin respaldo automático; un valor desconocido falla con `OCR_MOTOR_INVALIDO`. `SES_OCR_LIVIANO_MAX_REINTENTOS` (0, 1 o 2; predeterminado 2) sólo afecta al motor liviano. El OCR liviano está en **activación controlada**.

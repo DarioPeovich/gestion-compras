@@ -3,8 +3,8 @@ import extraerDocumentoComprasActual, { ExtractorDocumentoComprasError } from '.
 import { crearExtractorDocumentoComprasLiviano } from './extractorDocumentoComprasLiviano.js'
 
 // Selección explícita del OCR operativo (SES_OCR_MOTOR):
-//   ACTUAL        (predeterminado) GPT-5.6 Sol con doble lectura: extractorDocumentoCompras.js, sin cambios.
-//   LIVIANO_TERRA OCR_LIVIANO_2 con gpt-6.1-terra, razonamiento low.
+//   LIVIANO_TERRA (predeterminado) OCR_LIVIANO_2 con gpt-6.1-terra, razonamiento low.
+//   ACTUAL        GPT-5.6 Sol con doble lectura: extractorDocumentoCompras.js, sin cambios; se elige explícitamente con SES_OCR_MOTOR=ACTUAL.
 // Se ejecuta exactamente UN motor por documento: nunca se corren ambos ni se pasa de uno a otro automáticamente ante un error.
 // Un valor desconocido no se reemplaza en silencio por el predeterminado: la extracción falla con un error de configuración.
 export const MOTORES_OCR = Object.freeze({ ACTUAL: 'ACTUAL', LIVIANO_TERRA: 'LIVIANO_TERRA' })

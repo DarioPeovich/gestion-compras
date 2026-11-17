@@ -63,15 +63,17 @@ const liviano = (extra = {}) => ({
 })
 
 // ───────── selección del motor ─────────
-test('el OCR actual (GPT-5.6 Sol) es el predeterminado y SES_OCR_MOTOR selecciona explícitamente el liviano', () => {
+test('el OCR liviano (Terra Low) es el predeterminado y SES_OCR_MOTOR=ACTUAL selecciona explícitamente GPT-5.6 Sol', () => {
   const anterior = process.env.SES_OCR_MOTOR
   try {
     delete process.env.SES_OCR_MOTOR
+    assert.equal(obtenerMotorOcr(), 'LIVIANO_TERRA')
+    process.env.SES_OCR_MOTOR = '  ACTUAL '
     assert.equal(obtenerMotorOcr(), 'ACTUAL')
-    process.env.SES_OCR_MOTOR = '  LIVIANO_TERRA '
+    process.env.SES_OCR_MOTOR = 'LIVIANO_TERRA'
     assert.equal(obtenerMotorOcr(), 'LIVIANO_TERRA')
     process.env.SES_OCR_MOTOR = ''
-    assert.equal(obtenerMotorOcr(), 'ACTUAL')
+    assert.equal(obtenerMotorOcr(), 'LIVIANO_TERRA')
   } finally {
     if (anterior === undefined) delete process.env.SES_OCR_MOTOR; else process.env.SES_OCR_MOTOR = anterior
   }
