@@ -1,6 +1,6 @@
 import { Router } from 'express'
 
-import { consultar, evaluar, fuenteHidratacion, guardarModoDocumental, listar, obtener, preparar } from '../controllers/laboratorio2.controller.js'
+import { confirmarRevision, consultar, evaluar, fuenteHidratacion, guardarModoDocumental, listar, obtener, preparar } from '../controllers/laboratorio2.controller.js'
 import autenticarRequest from '../middleware/autenticarRequest.js'
 import resolverContextoEmpresa from '../middleware/resolverContextoEmpresa.js'
 import resolverPrismaEmpresa from '../middleware/resolverPrismaEmpresa.js'
@@ -18,5 +18,6 @@ router.post('/documentos/:id/consulta', consultar)
 router.get('/documentos/:id/ejecuciones', listar)
 router.get('/documentos/:id/ejecuciones/:ejecucionId', obtener)
 router.put('/documentos/:id/ejecuciones/:ejecucionId/evaluacion', evaluar)
+router.put('/documentos/:id/ejecuciones/:ejecucionId/confirmacion-review', confirmarRevision)
 
 export default router

@@ -4,6 +4,7 @@ import path from 'node:path'
 import { prepararAB, RAIZ_RESULTADOS_AB } from '../../scripts/experimentos/abTerraLunaLincoln.mjs'
 import { prepararBaidist, RAIZ_RESULTADOS_BAIDIST } from '../../scripts/experimentos/abTerraLunaBaidist.mjs'
 import { prepararTrafigura, RAIZ_RESULTADOS_TRAFIGURA } from '../../scripts/experimentos/abTerraLunaTrafigura.mjs'
+import { analizarPieFiscal, VERSION_RESPUESTA_COMPACTA_2 } from '../domain/laboratorioIa/contratoCompacta2.js'
 import { DocumentosComprasError } from './documentosComprasService.js'
 
 const VERSION_RESPUESTA = 'LABORATORIO_2_RESPUESTA_COMPACTA_1'
@@ -94,33 +95,65 @@ export const cargarFuenteHidratacionLaboratorio2 = async ({ documentoId, pdfSha2
 export const CASOS_HIDRATACION_LABORATORIO_2 = CASOS
 export const CODIGO_CASO_NO_ADMITIDO = 'LABO2_HIDRATACION_CASO_NO_ADMITIDO'
 
-// Cualquier otro documento: la última ejecución COMPACTA_1 guardada por la pantalla de Laboratorio 2 con PROMPT_3, PROMPT_5 o
-// PROMPT_6 (PROMPT_2 no se acepta), con Terra Low,
-// COMPLETADA, estructura válida, cobertura completa y mismo PDF. Reutiliza la entrada y la respuesta tal como se guardaron: no
-// consulta a la IA, no prepara de nuevo y no escribe. `ejecuciones` es el almacén de ejecuciones de Laboratorio 2.
-export const cargarFuenteDesdeEjecucionesGuardadas = async ({ ejecuciones, empresaId, documentoId, pdfSha256 }) => {
+// Ejecuciones guardadas por la pantalla de Laboratorio 2 (almacén `ejecuciones`). Dos familias, cada una con su contrato:
+//  - COMPACTA_2 + PROMPT_7_VOCABULARIO (la vigente): lleva además el pie fiscal estructurado. Se devuelve tal como la guardó la
+//    consulta, junto con el contexto comercial informado y la verificación SES (estructura guardada y análisis del pie), que se
+//    mantienen APARTE de la respuesta original de la IA: la verificación sólo informa, no corrige ningún valor.
+//  - COMPACTA_1 + PROMPT_3 / PROMPT_5 / PROMPT_6 (históricas, PROMPT_2 no se acepta): siguen siendo compatibles.
+// Siempre con Terra Low, COMPLETADA, estructura válida, cobertura completa y mismo PDF. Reutiliza la entrada y la respuesta tal como se
+// guardaron: no consulta a la IA, no prepara de nuevo y no escribe.
+export const PROMPT_COMPACTA_2 = 'LABORATORIO_2_PROMPT_7_VOCABULARIO'
+const PROMPTS_COMPACTA_1 = ['LABORATORIO_2_PROMPT_3', 'LABORATORIO_2_PROMPT_5', 'LABORATORIO_2_PROMPT_6']
+
+const familiaDe = (registro) => {
+  const prompt = registro.versiones?.instrucciones
+  const esquema = registro.versiones?.esquema
+  if (prompt === PROMPT_COMPACTA_2 && esquema === VERSION_RESPUESTA_COMPACTA_2) return 'COMPACTA_2'
+  if (PROMPTS_COMPACTA_1.includes(prompt) && esquema === VERSION_RESPUESTA) return 'COMPACTA_1'
+  return null
+}
+
+const FUENTE_SIN_EJECUCION = () => new DocumentosComprasError(
+  'No existe una ejecución guardada y completa de COMPACTA_1 o COMPACTA_2 con Terra Low para este documento',
+  404,
+  'LABO2_HIDRATACION_SIN_EJECUCION',
+)
+
+export const cargarFuenteDesdeEjecucionesGuardadas = async ({ ejecuciones, empresaId, documentoId, pdfSha256, soloCompacta2 = false }) => {
   if (pdfSha256 == null) {
     throw new DocumentosComprasError('El documento no informa la huella de su PDF', 409, 'LABO2_HIDRATACION_PDF_MODIFICADO')
   }
   const pdf = String(pdfSha256).toLowerCase()
+  const mismoPdf = (registro) => String(registro.versiones?.pdfSha256 ?? '').toLowerCase() === pdf
   const esValida = (registro) => registro.estado === 'COMPLETADA'
     && registro.estructura?.valida === true
     && registro.estructura?.cobertura?.completa === true
-    && ['LABORATORIO_2_PROMPT_3', 'LABORATORIO_2_PROMPT_5', 'LABORATORIO_2_PROMPT_6'].includes(registro.versiones?.instrucciones)
-    && registro.versiones?.esquema === VERSION_RESPUESTA
-    && registro.respuestaOriginal?.json?.version === VERSION_RESPUESTA
+    && registro.respuestaOriginal?.json?.version === registro.versiones?.esquema
     && registro.metricas?.modeloUtilizado === 'gpt-6.1-terra'
     && registro.metricas?.razonamientoUtilizado === 'low'
-    && String(registro.versiones?.pdfSha256 ?? '').toLowerCase() === pdf
+    && mismoPdf(registro)
     && registro.entrada?.confirmadoPorOperador?.documentoId === documentoId
-  const registro = (await ejecuciones.listar({ empresaId, documentoId })).find(esValida)
-  if (registro == null) {
-    throw new DocumentosComprasError(
-      'No existe una ejecución guardada y completa de COMPACTA_1 con Terra Low para este documento',
-      404,
-      'LABO2_HIDRATACION_SIN_EJECUCION',
-    )
+  const registros = await ejecuciones.listar({ empresaId, documentoId })
+  // Una ejecución COMPACTA_2 completada de este PDF es la interpretación vigente: si no es utilizable se informa, NUNCA se la
+  // reemplaza en silencio por una anterior (COMPACTA_1 histórica u otra COMPACTA_2).
+  const vigente = registros.find((registro) => registro.estado === 'COMPLETADA' && familiaDe(registro) === 'COMPACTA_2' && mismoPdf(registro))
+  let registro = null
+  if (vigente != null) {
+    if (!esValida(vigente)) {
+      throw new DocumentosComprasError(
+        `La última ejecución COMPACTA_2 de este documento (${vigente.ejecucionId}) no es utilizable (estructura inválida, cobertura incompleta o modelo distinto): no se reemplaza por una anterior. Volvé a consultar en Laboratorio 2.`,
+        409,
+        'LABO2_HIDRATACION_EJECUCION_NO_UTILIZABLE',
+      )
+    }
+    registro = vigente
+  } else if (soloCompacta2) {
+    return null
+  } else {
+    registro = registros.find((candidata) => familiaDe(candidata) === 'COMPACTA_1' && esValida(candidata)) ?? null
   }
+  if (registro == null) throw FUENTE_SIN_EJECUCION()
+  const esCompacta2 = familiaDe(registro) === 'COMPACTA_2'
   return {
     caso: `${registro.documento?.proveedorImpreso?.razonSocial ?? 'Documento'} ${registro.documento?.id ?? documentoId}`,
     documentoId,
@@ -129,5 +162,20 @@ export const cargarFuenteDesdeEjecucionesGuardadas = async ({ ejecuciones, empre
     entrada: registro.entrada,
     respuesta: registro.respuestaOriginal.json,
     metricas: { modelo: registro.metricas.modeloUtilizado, razonamiento: registro.metricas.razonamientoUtilizado, estado: registro.estado },
+    contrato: {
+      familia: esCompacta2 ? 'COMPACTA_2' : 'COMPACTA_1',
+      prompt: registro.versiones?.instrucciones ?? null,
+      esquema: registro.versiones?.esquema ?? null,
+      huellaInstrucciones: registro.versiones?.instruccionesSha256 ?? null,
+      huellaEsquema: registro.versiones?.esquemaSha256 ?? null,
+    },
+    contextoComercial: registro.contextoComercial ?? null,
+    versiones: registro.versiones ?? null,
+    // Confirmación del operador en Review, ligada a ESTA ejecución (null si todavía no la confirmó). La respuesta original no se toca.
+    confirmacionReview: registro.confirmacionReview ?? null,
+    // Verificación de SES (aparte de la respuesta de la IA, que no se toca). Sólo COMPACTA_2 tiene pie fiscal que analizar.
+    verificacionSes: esCompacta2
+      ? { estructura: registro.estructura, pieFiscal: analizarPieFiscal({ json: registro.respuestaOriginal.json }) }
+      : null,
   }
 }

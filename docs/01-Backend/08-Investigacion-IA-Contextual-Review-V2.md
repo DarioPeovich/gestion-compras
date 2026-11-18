@@ -2312,3 +2312,55 @@ Se eliminó la selección global Unidades / Packs / Mixto y las elecciones por r
 - Las métricas del OCR no se persisten (sólo respuesta y log); el costo es estimado.
 - La duración observada del OCR es de unos 30–50 s por documento.
 - El OCR liviano es ahora el predeterminado por decisión del responsable del proyecto con la evidencia de pocas facturas; conviene seguir comparando precisión y costo, y GPT-5.6 Sol queda como motor alternativo explícito (`SES_OCR_MOTOR=ACTUAL`).
+
+## 41. Laboratorio 2 — COMPACTA_2, pie fiscal estructurado, integración en Review y cierre E2E (17–18/11/2026)
+
+Esta sección continúa a la 40. Los resultados de las tres facturas son los informados por el responsable del proyecto; **ninguna se registró** (no hubo escrituras productivas en PostgreSQL ni en HFSQL). Sigue siendo un circuito experimental.
+
+### 41.1 Contrato COMPACTA_2 y prompt
+
+- **`LABORATORIO_2_RESPUESTA_COMPACTA_2`** (esquema `laboratorio_2_respuesta_compacta_2`, huella `a7d66e73…`): COMPACTA_1 intacta renglón por renglón más un **pie fiscal estructurado**. Por cada concepto del pie la IA informa clase, alícuota, importe, origen del importe (`OBSERVADO`, `INFERIDO`, `INCIERTO`), tratamiento (`REGISTRAR`, `NO_REGISTRAR`, `INDETERMINADO`), relación con los impuestos que ya llevan los renglones y la evidencia en que se apoya. Una porción ilegible (por ejemplo, un importe tapado por un sello) se informa como concepto con importe `null` y origen `INCIERTO`, o como `INFERIDO` con la evidencia citada.
+- **`LABORATORIO_2_PROMPT_7_VOCABULARIO`** (huella `3ea01053…`): parte de `PROMPT_7_LIBRE` y reemplaza únicamente la sección de modalidad sugerida por un vocabulario sin ambigüedad (unidad física individual, presentación comercial, unidad de venta, cantidad documental). El resto de los criterios económicos queda literalmente igual. No contiene reglas por proveedor, fórmulas ni conversiones obligatorias. `COMPACTA_1`, `PROMPT_6` y las ejecuciones históricas no se modificaron y siguen siendo reproducibles.
+- **Principio:** la IA interpreta → SES verifica → el operador confirma. SES no deduce el significado fiscal de un importe ni completa o corrige valores de la IA.
+
+### 41.2 Verificador del pie fiscal (`analizarPieFiscal`)
+
+Verificación determinista y sólo informativa de la estructura, de la conciliación del pie y de posibles duplicaciones con los impuestos de los renglones. Se corrigieron dos decisiones, siempre con evidencia del propio documento y sin probar combinaciones hasta que la suma cierre:
+
+- **Subtotal como base:** un `SUBTOTAL` se toma como base sólo si el pie no trae ninguna base clasificada y exactamente un subtotal reproduce la suma de los netos de los renglones (o esa suma más sus impuestos internos), con tolerancia de $0,05. Un subtotal parcial o dos candidatos no se usan.
+- **Impuestos internos del pie «incluidos en los renglones»:** el contrato define `netoLinea` sin impuestos internos; la base del pie contra los renglones decide si se suman aparte (`ADICIONALES_AL_NETO`, se cuentan una vez), si la base ya los incorpora (`INCORPORADOS_AL_NETO`, no se cuentan otra vez) o si no se puede decidir (`INDETERMINADO`: criterio conservador anterior y el hallazgo se conserva). El resultado informa los criterios usados en el campo `criterios` de primer nivel (la forma de `conciliacion` no cambió).
+- **Validación sobre ejecuciones reales guardadas (sin OpenAI):** Lincoln $189.206,09 y Rojo $156.160,07 concilian sin hallazgos; López $401.635,74 no concluye (hay componentes sin importe determinado) y sin hallazgos, como antes; los casos ambiguos conservan sus advertencias.
+
+### 41.3 Integración en Review y confirmación atada a la ejecución
+
+- **Review de Laboratorio 2** acepta ejecuciones COMPACTA_2 y muestra el pie estructurado con sus hallazgos (los de la verificación SES quedan visibles, sin resolverse solos). COMPACTA_1 sigue funcionando.
+- **Confirmación ligada a la ejecución:** la confirmación del operador se guarda dentro del archivo de la ejecución (`confirmacionReview`, endpoint `PUT /documentos/:id/ejecuciones/:ejecucionId/confirmacion-review`). Si la ejecución ya no es la vigente, o cambió el matching, el Pack Compra o la evidencia desde que se consultó a la IA, se rechaza con 409 `LABO2_EJECUCION_DESACTUALIZADA` y hay que volver a consultar. La hidratación elige la ejecución COMPACTA_2 vigente (409 `LABO2_HIDRATACION_EJECUCION_NO_UTILIZABLE` si no hay una utilizable).
+- **Hidratación hacia NuevoComprobante:** el adaptador arma el pie desde `pieFiscal` (origen `LABORATORIO_2_COMPACTA_2`): IVA identificado en `ivaFilas`, tributos a registrar en tributos adicionales, conceptos «incluidos en los renglones» sin duplicarse. Las decisiones del operador (clasificación de importes, tributo y rol) prevalecen sobre lo que propuso la IA.
+
+### 41.4 Resultados E2E (informados por el responsable del proyecto)
+
+| Factura | Resultado |
+|---|---|
+| **Mayorista López** | 18 renglones interpretados correctamente; cantidades físicas y PackCompra correctos; total documental $401.635,74; hidratación a NuevoComprobante con diferencia cero. |
+| **Lincoln A 0004-00245643** | 6 renglones; cantidades fraccionarias y presentaciones correctamente resueltas; impuestos internos $10.987,67; percepción de IVA RG 5329 $4.311,74, **clasificada por el operador**; total documental $189.206,09; hidratación con diferencia cero tras la corrección de `analizarPieFiscal`. |
+| **Rojo A 0002-00087250** | 9 renglones; IVA 21 % parcialmente oculto por un sello, identificado estructuradamente por Terra con COMPACTA_2; IVA $27.102,16; total documental $156.160,07; hidratación correcta en `ivaFilas`, sin tributo adicional ni duplicación; diferencia cero. |
+
+Las tres llegaron a NuevoComprobante sin registrarse. Con COMPACTA_2 el IVA de Rojo ya no requiere la clasificación manual que exigía la ejecución COMPACTA_1 (sección 40).
+
+### 41.5 Limitaciones conocidas
+
+- Una sola factura por proveedor, sin auditoría independiente de cada renglón; la conciliación exacta de totales no prueba por sí sola la corrección de cada costo o artículo.
+- Los importes fiscales ambiguos (por ejemplo la percepción de Lincoln) siguen requiriendo clasificación del operador; López no concilia automáticamente por tener componentes sin importe.
+- Review no muestra todavía de dónde proviene cada importe fiscal que el operador debe clasificar (ver 41.6).
+- **Dependencia de WinDev en la sección C:** al reabrir Laboratorio 2, las asociaciones guardadas (artículo SES y Pack Compra, persistidas en `presentaciones-matching.json`) se restauran volviendo a leer la ficha del artículo en la API de WinDev. Si esa lectura devuelve vacío, la pantalla muestra «Sin asociar» aunque la asociación siga guardada y vigente (diagnosticado el 17/11/2026 sobre Lincoln 245643: los datos estaban íntegros; la API respondía lista vacía para esos artículos). Mejora posible, no implementada: mostrar la asociación guardada con un aviso explícito de que no se pudo leer la ficha.
+- No se repitieron interpretaciones económicas durante este cierre ni se modificaron prompts, contratos, datos o aprendizaje.
+
+### 41.6 Mejora pendiente de Review (no implementada)
+
+**Procedencia documental de los importes fiscales que requieren clasificación del operador.** Cuando Review le pide al operador clasificar un importe del pie (IVA, percepción, otro tributo), debería mostrar de dónde sale: la etiqueta y el orden de aparición en el comprobante, el origen informado por la IA (`OBSERVADO`, `INFERIDO`, `INCIERTO`), la evidencia citada y, si corresponde, la zona ilegible. Hoy esa información está en la ejecución pero no se presenta junto a la decisión. Queda registrada como mejora de Review, sin alcance ni fecha, y no forma parte de este cierre.
+
+### 41.7 Validación local (18/11/2026)
+
+- Frontend: 1163 pruebas, 1163 aprobadas.
+- Backend: 2311 pruebas, 2256 aprobadas, 32 fallos y 23 omitidas. Los 32 fallos (27 de PackCompra y contingencia, 3 de aislamiento PostgreSQL, el blindaje de nombres de proveedor —que señala nombres en scripts experimentales y en archivos de Laboratorio 2 que este cierre no modificó— y `laboratorio2EconomicaV2.test.mjs`, que todavía asume `LABORATORIO_2_PROMPT_3` como prompt activo) son anteriores a este trabajo. Las pruebas de Rojo de `laboratorio2ClasificacionIva.test.mjs` leían la ejecución guardada más reciente y fallaron al existir la COMPACTA_2; se fijaron a las ejecuciones reales por identificador (COMPACTA_1 `0d148109…` y COMPACTA_2 `8f02c80a…`) y se agregó la cobertura de COMPACTA_2 (IVA 21 % identificado por Terra en `ivaFilas`, sin tributo ni pendientes, diferencia cero). Si esos archivos no están en el equipo, las pruebas se omiten.
+- Las pruebas contra ejecuciones reales guardadas (`laboratorio2ConciliacionPieFiscal.test.mjs`) se omiten si esas ejecuciones no están en el equipo.

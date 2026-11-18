@@ -19,11 +19,14 @@ import {
 import { etiquetaComprobante, etiquetaProveedor, valorOVacio } from '../laboratorioIa/laboratorioIaPresentacion'
 import { DocumentoOriginal, EvidenciaOcr } from '../laboratorioIa/LaboratorioIaPage'
 import usePresentacionesLaboratorio from '../laboratorioIa/usePresentacionesLaboratorio'
+import {
+  MAX_OBSERVACION_CONTEXTO, MODALIDADES_HABITUALES, contextoComercialParaConsulta, contextoVigenteDelDocumento, etiquetaContextoComercial,
+} from './contextoComercialLabo2'
 import { aplicarRestauraciones, hidratarCorrecciones } from '../laboratorioIa/hidratacionMatching'
 import { estadoDeLinea } from '../laboratorioIa/sincronizadorPresentaciones'
 import {
   articuloDesdeCandidato, borradorPackDesdeRegistro, construirGuardadoLabo2,
-  etiquetaPack, nivelesDe, seleccionDe,
+  etiquetaPack, seleccionDe,
 } from './labo2Estado'
 
 // Laboratorio 2 (experimental): matching de artículos SES + Pack Compra operativo por renglón, confirmación del modo documental
@@ -311,9 +314,9 @@ export default function Labo2Page() {
   const [ejecucion, setEjecucion] = useState(null)
   const [ejecuciones, setEjecuciones] = useState([])
   const [evaluando, setEvaluando] = useState(false)
-  // Selección manual de modelo y razonamiento (null = la predeterminada que informa el servidor).
-  const [modeloElegido, setModeloElegido] = useState(null)
-  const [razonamientoElegido, setRazonamientoElegido] = useState(null)
+  // Contexto comercial habitual del proveedor informado por el operador: vale sólo para este documento y para la próxima consulta.
+  const [contextoInformado, setContextoInformado] = useState({ documentoId: null, modalidadHabitual: '', observacion: '' })
+  const contextoComercial = contextoVigenteDelDocumento(contextoInformado, documentoId)
   const presentaciones = usePresentacionesLaboratorio(documentoId)
   const solicitadosRef = useRef(new Set())
   const versionesRef = useRef({})
@@ -393,14 +396,15 @@ export default function Labo2Page() {
   }, [documentoId])
   useEffect(() => { refrescarEjecuciones() }, [refrescarEjecuciones])
 
-  const seleccionActual = seleccionDe(preparacion.datos, modeloElegido, razonamientoElegido)
+  const seleccionActual = seleccionDe(preparacion.datos, null, null)
   const consultar = async () => {
     if (seleccionActual == null) return
-    if (!window.confirm(`Se hará UNA consulta real a la IA con ${seleccionActual.modelo} · razonamiento ${seleccionActual.razonamiento}, el PDF y la entrada revisada (sin reintentos). ¿Continuar?`)) return
+    const contextoParaConsulta = contextoComercialParaConsulta(contextoComercial)
+    if (!window.confirm(`Se hará UNA consulta real a la IA con ${seleccionActual.modelo} · razonamiento ${seleccionActual.razonamiento}, el PDF y la entrada revisada (sin reintentos). Modalidad habitual del proveedor informada: ${etiquetaContextoComercial(contextoParaConsulta)}. ¿Continuar?`)) return
     setConsultando(true)
     setErrorConsulta('')
     try {
-      setEjecucion(await consultarLabo2(documentoId, seleccionActual))
+      setEjecucion(await consultarLabo2(documentoId, seleccionActual, contextoParaConsulta))
     } catch (causa) {
       setErrorConsulta(causa?.message || 'La consulta no se completó.')
     } finally {
@@ -469,7 +473,7 @@ export default function Labo2Page() {
             }}
           />
 
-          <SESSection title="D. Revisión de la entrada y consulta" variant="modern" subtitle="La entrada la arma el servidor con lo guardado en C y y con el Pack Compra operativo de cada renglón (Unidades si es 1, Pack ×N si es mayor): evidencia OCR, artículo SES y presentación. La IA no vuelve a cuestionar esa confirmación.">
+          <SESSection title="D. Revisión de la entrada y consulta" variant="modern" subtitle="La entrada la arma el servidor con lo guardado en C: evidencia OCR, artículo SES y Pack Compra confirmados. La modalidad de facturación del documento no se confirma acá: SES sólo la sugiere desde el Pack Compra (o desde el contexto comercial que informes) y la IA la contrasta con la evidencia de la factura.">
             {preparacion.cargando && <p className="text-sm text-slate-600">Preparando la entrada…</p>}
             {preparacion.error && <p className="text-sm text-red-700">{preparacion.error}</p>}
             {datos && !datos.preparada && (
@@ -488,38 +492,46 @@ export default function Labo2Page() {
                 <details><summary className="cursor-pointer">Ver la entrada completa</summary><pre className="max-h-96 overflow-auto rounded bg-slate-50 p-3 text-xs">{JSON.stringify(datos.entrada, null, 2)}</pre></details>
               </div>
             )}
-            {datos?.modelosDisponibles && seleccionActual && (
-              <div className="mt-3 flex flex-wrap items-end gap-4" data-selector-modelo>
-                <label className="text-sm text-slate-700">
-                  <span className="block text-xs text-slate-500">Modelo de IA</span>
-                  <select
-                    value={seleccionActual.modelo}
-                    disabled={consultando}
-                    onChange={(evento) => { setModeloElegido(evento.target.value); setRazonamientoElegido(null) }}
-                    className="rounded border border-slate-300 px-2 py-1"
-                  >
-                    {datos.modelosDisponibles.map(({ modelo }) => <option key={modelo} value={modelo}>{modelo}</option>)}
-                  </select>
+            <fieldset className="mt-3 space-y-2 text-sm text-slate-700" data-contexto-comercial>
+              <legend className="font-semibold">Contexto comercial del proveedor (opcional)</legend>
+              <p className="text-xs text-slate-600">
+                ¿Cómo suele expresar este proveedor la cantidad impresa de sus renglones? Es sólo información para la IA: no confirma la modalidad de esta factura,
+                no se guarda como dato del proveedor y no se reutiliza en otras facturas ni consultas. La evidencia del documento sigue decidiendo.
+              </p>
+              <div className="flex flex-wrap gap-x-5 gap-y-1">
+                <label className="flex items-center gap-1.5">
+                  <input type="radio" name="modalidad-habitual" checked={contextoComercial.modalidadHabitual === ''} onChange={() => setContextoInformado({ documentoId, modalidadHabitual: '', observacion: '' })} />
+                  No lo sé / no informar
                 </label>
-                <label className="text-sm text-slate-700">
-                  <span className="block text-xs text-slate-500">Nivel de razonamiento</span>
-                  <select
-                    value={seleccionActual.razonamiento}
-                    disabled={consultando}
-                    onChange={(evento) => setRazonamientoElegido(evento.target.value)}
-                    className="rounded border border-slate-300 px-2 py-1"
-                  >
-                    {nivelesDe(datos, seleccionActual.modelo).map(({ nivel, verificado }) => (
-                      <option key={nivel} value={nivel}>{nivel}{verificado ? '' : ' (sin verificar)'}</option>
-                    ))}
-                  </select>
-                </label>
-                <p className="text-xs text-slate-600">
-                  Se consultará con <strong>{seleccionActual.modelo}</strong> · razonamiento <strong>{seleccionActual.razonamiento}</strong>.
-                  {!nivelesDe(datos, seleccionActual.modelo).find(({ nivel }) => nivel === seleccionActual.razonamiento)?.verificado
-                    && ' Esta combinación todavía no se usó con éxito en este laboratorio: si el proveedor la rechaza, la ejecución queda registrada como fallida.'}
-                </p>
+                {MODALIDADES_HABITUALES.map((opcion) => (
+                  <label key={opcion.valor} className="flex items-center gap-1.5" title={opcion.ayuda}>
+                    <input
+                      type="radio"
+                      name="modalidad-habitual"
+                      checked={contextoComercial.modalidadHabitual === opcion.valor}
+                      onChange={() => setContextoInformado({ documentoId, modalidadHabitual: opcion.valor, observacion: contextoComercial.observacion })}
+                    />
+                    {opcion.etiqueta}
+                  </label>
+                ))}
               </div>
+              {contextoComercial.modalidadHabitual !== '' && (
+                <label className="block text-xs text-slate-600">
+                  Observación para la IA (opcional)
+                  <textarea
+                    className="mt-1 block w-full max-w-xl rounded border border-slate-300 p-2 text-sm text-slate-800"
+                    rows={2}
+                    maxLength={MAX_OBSERVACION_CONTEXTO}
+                    value={contextoComercial.observacion}
+                    onChange={(evento) => setContextoInformado({ documentoId, modalidadHabitual: contextoComercial.modalidadHabitual, observacion: evento.target.value })}
+                  />
+                </label>
+              )}
+            </fieldset>
+            {seleccionActual && (
+              <p className="mt-3 text-xs text-slate-600" data-modelo-habitual>
+                La interpretación económica se consulta con el modelo habitual: <strong>{seleccionActual.modelo}</strong> · razonamiento <strong>{seleccionActual.razonamiento}</strong>.
+              </p>
             )}
             <div className="mt-3 flex items-center gap-3">
               <SESButton disabled={!datos?.preparada || consultando || ocupado} onClick={() => { void consultar() }}>

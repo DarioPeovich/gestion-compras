@@ -58,7 +58,7 @@ test('la pantalla ya no pide el modo documental: sin radios, sin selector por re
   assert.doesNotMatch(pantalla, /guardarModoDocumentalLabo2|ModoDocumental|versionModo|guardandoModo|entradaVigente/)
   // La consulta sigue exigiendo la entrada preparada: sin matching o Pack Compra confirmado el servidor no la prepara.
   assert.ok(pantalla.includes('disabled={!datos?.preparada || consultando || ocupado}'))
-  // El navegador no aporta datos a la consulta: sigue enviando sólo modelo y razonamiento.
+  // El navegador no aporta datos a la consulta salvo la selección de modelo y el contexto comercial opcional (ver labo2ContextoComercial.test.mjs).
   const servicio = await leer('../src/services/laboratorio2Service.js')
-  assert.ok(servicio.includes('cuerpo: seleccion == null ? {} : { modelo: seleccion.modelo, razonamiento: seleccion.razonamiento }'))
+  assert.ok(servicio.includes('...(seleccion == null ? {} : { modelo: seleccion.modelo, razonamiento: seleccion.razonamiento })'))
 })

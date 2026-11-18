@@ -26,7 +26,12 @@ export const MOTIVOS_CONTINGENCIA = Object.freeze([
   'IA_PARCIAL',
   'IA_NO_APLICABLE',
   'DECISION_OPERADOR',
+  // Origen: la revisión la hizo el operador en el circuito de Laboratorio 2 (la economía llega desde NuevoComprobante).
+  // Es sólo un identificador de origen: no declara que la interpretación económica haya fallado.
+  'LABORATORIO_2',
 ])
+
+export const MOTIVO_REVISION_LABORATORIO_2 = 'LABORATORIO_2'
 
 const objetoPlano = (valor) => valor != null && typeof valor === 'object' && !Array.isArray(valor)
 const clavesExactas = (valor, claves) => objetoPlano(valor)
@@ -55,6 +60,10 @@ export const revisionEnContingencia = (datos) => (
   datos?.resultadoRevision?.estado === ESTADOS_RESULTADO_REVISION.CONTINGENCIA
   && datos.resultadoRevision.confirmadoPorOperador === true
 )
+
+// Documento cuya revisión confirmó el operador en el circuito de Laboratorio 2 (no una contingencia del Wizard V2).
+export const revisadoEnLaboratorio2 = (datos) => revisionEnContingencia(datos)
+  && datos.resultadoRevision.motivosContingencia.includes(MOTIVO_REVISION_LABORATORIO_2)
 
 // Total impreso del comprobante confirmado por el operador como concepto estructural canónico.
 // Es la referencia documental del control de diferencia; no exige el resto del pie resuelto.

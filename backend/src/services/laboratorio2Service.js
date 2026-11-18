@@ -8,9 +8,17 @@ import {
 } from '../config/laboratorioIaConfig.js'
 import { obtenerOpenAIIntegralConfig } from '../config/openaiIntegralConfig.js'
 import { renglonesRequeridos } from '../domain/laboratorioIa/preparacionEntradaIntegral5.js'
+import { motivosDesactualizacion, validarConfirmacionReview } from '../domain/laboratorioIa/confirmacionRevisionLaboratorio2.js'
+import { construirEntradaOperativaLaboratorio2, validarContextoComercial } from '../domain/laboratorioIa/contextoComercialLaboratorio2.js'
+import {
+  ESQUEMA_RESPUESTA_COMPACTA_2, HUELLA_ESQUEMA_COMPACTA_2, NOMBRE_ESQUEMA_COMPACTA_2, VERSION_RESPUESTA_COMPACTA_2, revisarEstructuraCompacta2,
+} from '../domain/laboratorioIa/contratoCompacta2.js'
+import {
+  INSTRUCCIONES_PROMPT_7_VOCABULARIO, VERSION_INSTRUCCIONES_LABORATORIO_2_PROMPT_7_VOCABULARIO,
+} from '../domain/laboratorioIa/promptsLaboratorio2Vocabulario.js'
 import { confirmacionDocumental, modoDesdePackCompra, modoGeneralDerivado, validarModoDocumental } from '../domain/laboratorioIa/modoDocumentalLaboratorio2.js'
-import { PROMPTS_LABORATORIO_2, PROMPT_ACTIVO_LABORATORIO_2 } from '../domain/laboratorioIa/promptsLaboratorio2.js'
-import { ESQUEMA_RESPUESTA, revisarEstructura } from '../../scripts/experimentos/laboratorio2Lincoln254179.mjs'
+import { PROMPTS_LABORATORIO_2 } from '../domain/laboratorioIa/promptsLaboratorio2.js'
+import { ESQUEMA_RESPUESTA } from '../../scripts/experimentos/laboratorio2Lincoln254179.mjs'
 import { crearClienteOpenAIContextual } from './clienteOpenAIContextual.js'
 import { DocumentosComprasError } from './documentosComprasService.js'
 import { InterpretacionContextualError } from './errorInterpretacionContextual.js'
@@ -50,30 +58,56 @@ export const HUELLA_INSTRUCCIONES_LABORATORIO_2 = '4e29209c33c372577c07c24610e57
 export const HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_3 = '33661192d1e1963b11f55e3ffd74c20426a941f93e895f959860675cc8100aa1'
 export const HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_5 = '04192674094cfca11a1bd5f9e610de9cc67061fa7596f10792c6481614e5955f'
 export const HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_6 = 'eaac26e7c574441682bfe098d311725864450b2805863760c1292ff685fdc480'
+// PROMPT_7_VOCABULARIO (validado con Terra Low en López, Lincoln y Rojo) y su contrato COMPACTA_2: se usan tal cual, sin copiarlos.
+export const HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_7_VOCABULARIO = '3ea01053d4e21b0f76977295a883ab9389537addbe9691a39dfae08ea37c26df'
 const HUELLAS_PROMPT = Object.freeze({
   LABORATORIO_2_PROMPT_2: HUELLA_INSTRUCCIONES_LABORATORIO_2,
   LABORATORIO_2_PROMPT_3: HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_3,
   LABORATORIO_2_PROMPT_5: HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_5,
   LABORATORIO_2_PROMPT_6: HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_6,
+  [VERSION_INSTRUCCIONES_LABORATORIO_2_PROMPT_7_VOCABULARIO]: HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_7_VOCABULARIO,
 })
 export const HUELLA_ESQUEMA_LABORATORIO_2 = '6fd1250177e6d3c4b3b4b9c5fa8af2e330060088608acd9a1ea48945eb67b2af'
+// Registro de versiones de este servicio: las históricas (promptsLaboratorio2.js, que no se modifica) más PROMPT_7_VOCABULARIO.
+const PROMPTS = Object.freeze({
+  ...PROMPTS_LABORATORIO_2,
+  [VERSION_INSTRUCCIONES_LABORATORIO_2_PROMPT_7_VOCABULARIO]: Object.freeze({
+    version: VERSION_INSTRUCCIONES_LABORATORIO_2_PROMPT_7_VOCABULARIO,
+    instrucciones: INSTRUCCIONES_PROMPT_7_VOCABULARIO,
+    sha256: HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_7_VOCABULARIO,
+  }),
+})
+// Versión que usan las ejecuciones nuevas de este servicio. No es PROMPT_ACTIVO_LABORATORIO_2 de promptsLaboratorio2.js, que queda como
+// registro histórico congelado (PROMPT_6).
+export const PROMPT_ACTIVO_LABORATORIO_2 = VERSION_INSTRUCCIONES_LABORATORIO_2_PROMPT_7_VOCABULARIO
 export const VERSION_INSTRUCCIONES_LABORATORIO_2 = PROMPT_ACTIVO_LABORATORIO_2
-export const VERSION_RESPUESTA_LABORATORIO_2 = 'LABORATORIO_2_RESPUESTA_COMPACTA_1'
-export const NOMBRE_ESQUEMA_LABORATORIO_2 = 'laboratorio_2_respuesta_compacta'
+export const VERSION_RESPUESTA_LABORATORIO_2 = VERSION_RESPUESTA_COMPACTA_2
+export const NOMBRE_ESQUEMA_LABORATORIO_2 = NOMBRE_ESQUEMA_COMPACTA_2
+// Contrato de respuesta por versión del prompt: PROMPT_7_VOCABULARIO responde con COMPACTA_2; las anteriores, con COMPACTA_1.
+const CONTRATOS = Object.freeze({
+  [VERSION_INSTRUCCIONES_LABORATORIO_2_PROMPT_7_VOCABULARIO]: Object.freeze({
+    version: VERSION_RESPUESTA_COMPACTA_2, nombre: NOMBRE_ESQUEMA_COMPACTA_2, esquema: ESQUEMA_RESPUESTA_COMPACTA_2, huellaEsquema: HUELLA_ESQUEMA_COMPACTA_2,
+  }),
+})
+const CONTRATO_COMPACTA_1 = Object.freeze({
+  version: 'LABORATORIO_2_RESPUESTA_COMPACTA_1', nombre: 'laboratorio_2_respuesta_compacta', esquema: ESQUEMA_RESPUESTA, huellaEsquema: HUELLA_ESQUEMA_LABORATORIO_2,
+})
+const contratoDe = (version) => CONTRATOS[version] ?? CONTRATO_COMPACTA_1
+// Modelo habitual de Laboratorio 2: Terra Low (el único que acepta la hidratación hacia NuevoComprobante). El operador no lo elige.
 export const CONFIG_LABORATORIO_2 = Object.freeze({
-  model: 'gpt-6-astra', reasoningEffort: 'low', maxOutputTokens: 32_000, timeoutMs: 900_000, transporteTimeoutMs: 960_000,
+  model: 'gpt-6.1-terra', reasoningEffort: 'low', maxOutputTokens: 32_000, timeoutMs: 900_000, transporteTimeoutMs: 960_000,
 })
 export const EVALUACIONES_OPERADOR = Object.freeze(['EXITO', 'PARCIAL', 'FALLO'])
 
 const sha256 = (datos) => createHash('sha256').update(datos).digest('hex')
 export const huellasPromptYEsquema = (version = PROMPT_ACTIVO_LABORATORIO_2) => ({
-  instruccionesSha256: sha256(PROMPTS_LABORATORIO_2[version].instrucciones),
-  esquemaSha256: sha256(JSON.stringify(ESQUEMA_RESPUESTA)),
+  instruccionesSha256: sha256(PROMPTS[version].instrucciones),
+  esquemaSha256: sha256(JSON.stringify(contratoDe(version).esquema)),
 })
 // El prompt y el esquema son los probados: si cambian, no se consulta.
 export const exigirPromptYEsquemaOriginales = (version = PROMPT_ACTIVO_LABORATORIO_2) => {
   const huellas = huellasPromptYEsquema(version)
-  if (huellas.instruccionesSha256 !== HUELLAS_PROMPT[version] || huellas.esquemaSha256 !== HUELLA_ESQUEMA_LABORATORIO_2) {
+  if (huellas.instruccionesSha256 !== HUELLAS_PROMPT[version] || huellas.esquemaSha256 !== contratoDe(version).huellaEsquema) {
     throw new DocumentosComprasError('El prompt o el esquema del Laboratorio 2 no coinciden con los originales: la consulta no se ejecutó', 500, 'LABO2_PROMPT_MODIFICADO')
   }
   return huellas
@@ -112,9 +146,9 @@ export const resolverSeleccionLaboratorio2 = (cuerpo) => {
 export const construirSolicitudLaboratorio2 = ({ entrada, pdf, version = PROMPT_ACTIVO_LABORATORIO_2, seleccion = SELECCION_PREDETERMINADA_LABORATORIO_2 }) => ({
   model: seleccion.model,
   reasoning: { effort: seleccion.reasoningEffort },
-  instructions: PROMPTS_LABORATORIO_2[version].instrucciones,
+  instructions: PROMPTS[version].instrucciones,
   input: [{ role: 'user', content: contenidoConsultaLaboratorioIa({ entrada, pdf }) }],
-  text: { format: { type: 'json_schema', name: NOMBRE_ESQUEMA_LABORATORIO_2, strict: true, schema: ESQUEMA_RESPUESTA } },
+  text: { format: { type: 'json_schema', name: contratoDe(version).nombre, strict: true, schema: contratoDe(version).esquema } },
   max_output_tokens: CONFIG_LABORATORIO_2.maxOutputTokens,
   store: false,
 })
@@ -147,13 +181,17 @@ export const crearLaboratorio2Service = ({
   consultaHabilitada = consultaLaboratorioIaHabilitada,
   precios = preciosLaboratorio2,
   cargarFuenteHidratacion = cargarFuenteHidratacionLaboratorio2,
+  // Evidencia OCR del documento (sólo lectura): de ahí sale la clasificación que el OCR dejó en cada concepto del pie.
+  cargarDatosOcr = async ({ db, documentoId }) => (await db.compras_documentos.findUnique({ where: { id: documentoId }, select: { datos_json: true } }))?.datos_json ?? null,
   ejecuciones = crearEjecucionesLaboratorioIaStore({ obtenerDirectorio: () => join(directorioResultadosLaboratorioIa(), 'laboratorio-2') }),
   modosDocumentales = crearModoDocumentalStore({ obtenerDirectorio: () => join(directorioResultadosLaboratorioIa(), 'laboratorio-2') }),
   ahora = () => Date.now(),
 } = {}) => {
   // Entrada dinámica para cualquier factura: evidencia OCR + datos maestros del artículo confirmado de cada renglón + Pack
   // Compra confirmado. Sólo se arma con lo que el servidor guardó; el navegador no aporta datos.
-  const prepararConContexto = async ({ db, id, empresaId, windevApiUrl }) => {
+  // `contextoComercial`: modalidad habitual del proveedor que el operador informó PARA ESTA consulta (ya validada) o null. No se guarda
+  // aparte ni se reutiliza: sólo viaja en la entrada de esta ejecución.
+  const prepararConContexto = async ({ db, id, empresaId, windevApiUrl, contextoComercial = null }) => {
     const contexto = await contextoService.obtenerContexto({ db, id })
     if (contexto.evidencia == null || !contexto.ocrV2) {
       throw new DocumentosComprasError('El Laboratorio 2 sólo interpreta documentos con OCR V2', 422)
@@ -203,19 +241,23 @@ export const crearLaboratorio2Service = ({
       || contextoEntrada.documento.pdfSha256?.toLowerCase() !== contexto.documento.pdfSha256?.toLowerCase()) {
       return noPreparada([{ numeroLinea: null, codigo: 'IDENTIDAD_DOCUMENTAL_INCOMPATIBLE', mensaje: 'El documento o su PDF cambió durante la preparación: volvé a consultar.' }])
     }
-    const entrada = {
+    const entradaConConfirmaciones = {
       ...entradaBase,
       version: 'LABORATORIO_IA_ENTRADA_2',
       confirmadoPorOperador: { origen: 'PANTALLA_LABORATORIO_2', documentoId: contexto.documento.id, modoFacturacionGeneral: modoGeneralDerivado(confirmaciones.map(({ modoFacturacion }) => modoFacturacion)), renglones: confirmaciones },
     }
-    return { resultado: { ...base, preparada: true, entrada, requeridos: requeridos.length, confirmados: confirmaciones.length, problemas: [], modoDocumental: modoDocumental() }, contexto }
+    // Entrada que recibe la IA: artículo SES y PackCompra confirmados; la modalidad derivada del PackCompra NO viaja como confirmada por el
+    // operador (modoFacturacion y unidadesPorPackConfirmadas en null) sino como sugerencia de SES, junto con el contexto comercial informado.
+    const datos = await cargarDatosOcr({ db, documentoId: contexto.documento.id })
+    const entrada = construirEntradaOperativaLaboratorio2({ entrada: entradaConConfirmaciones, datos, contexto: contextoComercial })
+    return { resultado: { ...base, preparada: true, entrada, requeridos: requeridos.length, confirmados: confirmaciones.length, problemas: [], modoDocumental: modoDocumental(), contextoComercial }, contexto }
   }
 
   const huellasPrompt = () => {
     const huellas = exigirPromptYEsquemaOriginales()
     return {
       instrucciones: PROMPT_ACTIVO_LABORATORIO_2,
-      esquema: VERSION_RESPUESTA_LABORATORIO_2,
+      esquema: contratoDe(PROMPT_ACTIVO_LABORATORIO_2).version,
       ...huellas,
     }
   }
@@ -254,6 +296,7 @@ export const crearLaboratorio2Service = ({
     versiones: registro.versiones,
     pdfEnviado: registro.pdfEnviado,
     matching: registro.matching,
+    contextoComercial: registro.contextoComercial ?? null,
     entrada: registro.entrada,
     respuesta: registro.respuestaOriginal?.json ?? null,
     respuestaTexto: registro.estructura?.valida === false ? registro.respuestaOriginal?.texto ?? null : null,
@@ -262,6 +305,7 @@ export const crearLaboratorio2Service = ({
     estructura: registro.estructura,
     error: registro.error,
     evaluacionOperador: registro.evaluacionOperador ?? null,
+    confirmacionReview: registro.confirmacionReview ?? null,
   })
   const resumen = (registro) => ({
     ejecucionId: registro.ejecucionId,
@@ -281,7 +325,35 @@ export const crearLaboratorio2Service = ({
     error: registro.error?.codigo ?? null,
   })
 
-  return {
+  // La interpretación COMPACTA_2 sólo es utilizable mientras el matching y el Pack Compra confirmados HOY sean los que recibió la IA. Sólo
+  // lee (no consulta a la IA ni escribe). Una identidad documental que ya no cierra también la desactualiza.
+  const exigirInterpretacionVigente = async ({ db, id, empresaId, fuente, contexto }) => {
+    let actuales = null
+    const motivos = []
+    try {
+      actuales = (await presentacionesService.obtener({ db, id, empresaId })).renglones
+    } catch (error) {
+      if (!(error instanceof DocumentosComprasError && (error.status === 409 || error.status === 422))) throw error
+      motivos.push({ numeroLinea: null, codigo: 'IDENTIDAD_DOCUMENTAL_INCOMPATIBLE' })
+    }
+    if (actuales != null) {
+      motivos.push(...motivosDesactualizacion({
+        usados: fuente.entrada?.confirmadoPorOperador?.renglones,
+        actuales,
+        requeridos: renglonesRequeridos(contexto.matching).map(({ numeroLinea }) => numeroLinea),
+      }))
+    }
+    if (motivos.length > 0) {
+      const detalle = motivos.map(({ numeroLinea, codigo }) => `${numeroLinea == null ? 'documento' : `renglón ${numeroLinea}`}: ${codigo}`).join('; ')
+      throw new DocumentosComprasError(
+        `La interpretación guardada (${fuente.ejecucionId}) quedó desactualizada: cambió el matching, el Pack Compra o la evidencia (${detalle}). Volvé a consultar en Laboratorio 2.`,
+        409,
+        'LABO2_EJECUCION_DESACTUALIZADA',
+      )
+    }
+  }
+
+  const servicio = {
     CONFIG: CONFIG_LABORATORIO_2,
 
     // Prueba local y de sólo lectura: reutiliza la entrada Luna mínima y la respuesta COMPACTA_1
@@ -290,13 +362,18 @@ export const crearLaboratorio2Service = ({
       const contexto = await contextoService.obtenerContexto({ db, id })
       const pdfSha256 = contexto?.documento?.pdfSha256 ?? contexto?.documento?.pdf?.sha256 ?? null
       // Los casos de prueba originales conservan su fuente; cualquier otro documento usa su última ejecución guardada de Laboratorio 2.
-      let fuente
-      try {
-        fuente = await cargarFuenteHidratacion({ documentoId: id, pdfSha256 })
-      } catch (error) {
-        if (error?.code !== CODIGO_CASO_NO_ADMITIDO) throw error
-        fuente = await cargarFuenteDesdeEjecucionesGuardadas({ ejecuciones, empresaId, documentoId: id, pdfSha256 })
+      // Una interpretación COMPACTA_2 guardada por la pantalla es la vigente y tiene prioridad: ni siquiera a los casos de prueba
+      // originales se les sustituye en silencio por su ejecución histórica.
+      let fuente = pdfSha256 == null ? null : await cargarFuenteDesdeEjecucionesGuardadas({ ejecuciones, empresaId, documentoId: id, pdfSha256, soloCompacta2: true })
+      if (fuente == null) {
+        try {
+          fuente = await cargarFuenteHidratacion({ documentoId: id, pdfSha256 })
+        } catch (error) {
+          if (error?.code !== CODIGO_CASO_NO_ADMITIDO) throw error
+          fuente = await cargarFuenteDesdeEjecucionesGuardadas({ ejecuciones, empresaId, documentoId: id, pdfSha256 })
+        }
       }
+      if (fuente.contrato?.familia === 'COMPACTA_2') await exigirInterpretacionVigente({ db, id, empresaId, fuente, contexto })
       const cuit = fuente.entrada?.observadoEnDocumento?.comprobante?.proveedorImpreso?.cuit ?? null
       const proveedorId = await buscarProveedorUnicoPorCuit(db, cuit)
       return { ...fuente, proveedor: { cuit, proveedorId, requiereOperador: proveedorId == null } }
@@ -332,9 +409,15 @@ export const crearLaboratorio2Service = ({
       if (consultaHabilitada() !== true) {
         throw new DocumentosComprasError('La consulta a la IA del laboratorio no está habilitada en el servidor', 403)
       }
-      const seleccion = resolverSeleccionLaboratorio2(cuerpo)
+      // El contexto comercial es lo único, además del modelo, que aporta el navegador: aplica sólo a esta consulta de este documento.
+      const esObjeto = cuerpo != null && typeof cuerpo === 'object' && !Array.isArray(cuerpo)
+      const { contextoComercial: contextoInformado, ...cuerpoSeleccion } = esObjeto ? cuerpo : {}
+      const seleccion = resolverSeleccionLaboratorio2(esObjeto ? cuerpoSeleccion : cuerpo)
+      const validadoContexto = validarContextoComercial(contextoInformado)
+      if (validadoContexto.error) throw new DocumentosComprasError(validadoContexto.error, 400, 'CONTEXTO_COMERCIAL_INVALIDO')
+      const contextoComercial = validadoContexto.contexto
       const huellas = huellasPrompt()
-      const { resultado: preparacion, contexto } = await prepararConContexto({ db, id, empresaId, windevApiUrl })
+      const { resultado: preparacion, contexto } = await prepararConContexto({ db, id, empresaId, windevApiUrl, contextoComercial })
       if (preparacion.preparada !== true) {
         const detalle = preparacion.problemas.map(({ numeroLinea, codigo }) => `${numeroLinea == null ? 'documento' : `renglón ${numeroLinea}`}: ${codigo}`).join('; ')
         throw new DocumentosComprasError(`La entrada del Laboratorio 2 no está preparada (${detalle}); la consulta no se ejecutó`, 422, 'LABO2_ENTRADA_NO_PREPARADA')
@@ -374,6 +457,8 @@ export const crearLaboratorio2Service = ({
             mecanismo: MECANISMO_PDF_LABORATORIO_IA, detalle: DETALLE_PDF_LABORATORIO_IA,
           },
           matching: entrada.confirmadoPorOperador.renglones.map(({ numeroLinea, articuloSesId, packCompraConfirmadoRevision, modoFacturacion, unidadesPorPackConfirmadas }) => ({ numeroLinea, articuloSesId, packCompraConfirmadoRevision, modoFacturacion, unidadesPorPackConfirmadas })),
+          // Contexto comercial que el operador informó para esta ejecución (null si no informó ninguno); no se reutiliza en otras.
+          contextoComercial,
           entrada,
           estructura: null,
           evaluacionOperador: null,
@@ -441,7 +526,7 @@ export const crearLaboratorio2Service = ({
         throw error
       }
       const { respuesta } = resultado
-      const estructura = revisarEstructura({ json: respuesta.json, entrada })
+      const estructura = revisarEstructuraCompacta2({ json: respuesta.json, entrada })
       const cambios = {
         // «COMPLETADA» sólo indica que la IA respondió: no es un juicio económico (lo da la evaluación del operador / la auditoría).
         estado: 'COMPLETADA',
@@ -475,7 +560,49 @@ export const crearLaboratorio2Service = ({
       })
       return publico(actualizada)
     },
+
+    // Confirmación del Review: liga las decisiones del operador (tributo/rol del pie, importes como IVA, total calculado) a ESTA ejecución.
+    // Sólo se acepta sobre la interpretación COMPACTA_2 vigente (la más reciente y no desactualizada): una anterior o diferente se rechaza.
+    // Guarda la confirmación junto a la ejecución; no consulta a la IA, no cambia la respuesta original ni toca la base.
+    confirmarRevision: async ({ db, id, empresaId, usuarioId, ejecucionId, cuerpo }) => {
+      const validado = validarConfirmacionReview(cuerpo)
+      if (validado.error) throw new DocumentosComprasError(validado.error, 400, 'CONFIRMACION_REVIEW_INVALIDA')
+      const fuente = await servicio.fuenteHidratacion({ db, id, empresaId })
+      if (fuente.contrato?.familia !== 'COMPACTA_2') {
+        throw new DocumentosComprasError('Sólo se confirma una interpretación COMPACTA_2 con Terra Low', 422, 'LABO2_CONFIRMACION_NO_COMPACTA_2')
+      }
+      if (fuente.ejecucionId !== ejecucionId) {
+        throw new DocumentosComprasError(
+          `La ejecución ${ejecucionId} ya no es la interpretación vigente de este documento (la vigente es ${fuente.ejecucionId}): volvé a abrir Review`,
+          409,
+          'LABO2_EJECUCION_DESACTUALIZADA',
+        )
+      }
+      const { confirmacion } = validado
+      const actualizada = await ejecuciones.actualizar({
+        empresaId,
+        documentoId: id,
+        ejecucionId,
+        cambios: () => ({
+          confirmacionReview: {
+            confirmadaEn: new Date(ahora()).toISOString(),
+            usuarioId: typeof usuarioId === 'string' ? usuarioId : null,
+            proveedorId: confirmacion.proveedorId,
+            decisiones: confirmacion.decisiones,
+            // Identifica la interpretación confirmada: el PDF, la solicitud y la entrada exactas y el matching / Pack Compra recibidos.
+            vinculo: {
+              pdfSha256: fuente.pdfSha256,
+              entradaSha256: fuente.versiones?.entradaSha256 ?? null,
+              solicitudSha256: fuente.versiones?.solicitudSha256 ?? null,
+              matching: (fuente.entrada?.confirmadoPorOperador?.renglones ?? []).map(({ numeroLinea, articuloSesId, packCompraConfirmadoRevision }) => ({ numeroLinea, articuloSesId, packCompraConfirmadoRevision })),
+            },
+          },
+        }),
+      })
+      return { ejecucionId: actualizada.ejecucionId, confirmacionReview: actualizada.confirmacionReview }
+    },
   }
+  return servicio
 }
 
 const laboratorio2Service = crearLaboratorio2Service()

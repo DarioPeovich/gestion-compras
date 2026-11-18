@@ -33,12 +33,25 @@ export const obtenerFuenteHidratacionLabo2 = async (documentoId) => (
   await pedir(`${id(documentoId)}/hidratacion-compacta`, {}, 'No se pudo cargar la prueba de hidratación guardada.')
 )
 // Una sola consulta real. La entrada sale de lo guardado en el servidor: el navegador sólo aporta la selección manual de modelo y
-// razonamiento (sin selección, el servidor usa la predeterminada) y el servidor valida la combinación.
-export const consultarLabo2 = async (documentoId, seleccion = null) => (await pedir(
+// razonamiento (sin selección, el servidor usa la predeterminada) y, opcionalmente, el contexto comercial habitual del proveedor que el
+// operador informó para ESTA factura ({ modalidadHabitual: UNIDADES_FISICAS | PRESENTACIONES, observacion? }). El servidor valida todo
+// y el contexto vale sólo para esta consulta.
+export const consultarLabo2 = async (documentoId, seleccion = null, contextoComercial = null) => (await pedir(
   `${id(documentoId)}/consulta`,
-  { method: 'POST', cuerpo: seleccion == null ? {} : { modelo: seleccion.modelo, razonamiento: seleccion.razonamiento } },
+  {
+    method: 'POST',
+    cuerpo: {
+      ...(seleccion == null ? {} : { modelo: seleccion.modelo, razonamiento: seleccion.razonamiento }),
+      ...(contextoComercial == null ? {} : { contextoComercial: { modalidadHabitual: contextoComercial.modalidadHabitual, ...(contextoComercial.observacion ? { observacion: contextoComercial.observacion } : {}) } }),
+    },
+  },
   'La consulta no se completó.',
 ))
+// Confirmación del Review: liga las decisiones del operador a la ejecución COMPACTA_2 que revisó. El servidor la rechaza (409) si esa
+// ejecución ya no es la vigente o si cambió el matching / Pack Compra. No consulta a la IA.
+export const confirmarInterpretacionLabo2 = async (documentoId, ejecucionId, { decisiones, proveedorId = null }) => (
+  await pedir(`${id(documentoId)}/ejecuciones/${id(ejecucionId)}/confirmacion-review`, { method: 'PUT', cuerpo: { decisiones, proveedorId } }, 'No se pudo confirmar la interpretación.')
+).confirmacionReview
 export const listarEjecucionesLabo2 = async (documentoId) => (await pedir(`${id(documentoId)}/ejecuciones`, {}, 'No se pudieron cargar las ejecuciones.')).ejecuciones ?? []
 export const obtenerEjecucionLabo2 = async (documentoId, ejecucionId) => (await pedir(`${id(documentoId)}/ejecuciones/${id(ejecucionId)}`, {}, 'No se pudo cargar la ejecución.')).ejecucion
 export const evaluarEjecucionLabo2 = async (documentoId, ejecucionId, evaluacion) => (

@@ -16,6 +16,7 @@ import {
 } from '../../services/documentosComprasService'
 import PdfPreviewDialog from './PdfPreviewDialog'
 import { laboratorioIaHabilitado } from '../laboratorioIa/laboratorioIaEstado'
+import { rutaRegistroDocumento } from '../labo2/rutaRegistroDocumento.js'
 import {
   etiquetaOrigen,
   formatearBytes,
@@ -338,7 +339,7 @@ export default function DocumentosComprasPage() {
                     {listoParaRegistrar && documento.listoParaCompletarEnIngreso === true ? (
                       <SESButton
                         size="sm"
-                        onClick={() => navigate(`/documentos-compras/${documento.id}/ingresar`)}
+                        onClick={() => navigate(rutaRegistroDocumento(documento, { laboratorio2Habilitado: laboratorioIaHabilitado() }))}
                         disabled={cargandoPdf || eliminando}
                       >
                         Completar ingreso
@@ -346,7 +347,7 @@ export default function DocumentosComprasPage() {
                     ) : listoParaRegistrar ? (
                       <SESButton
                         size="sm"
-                        onClick={() => navigate(`/documentos-compras/${documento.id}/revisar`)}
+                        onClick={() => navigate(rutaRegistroDocumento(documento, { laboratorio2Habilitado: laboratorioIaHabilitado() }))}
                         disabled={cargandoPdf || eliminando}
                       >
                         Registrar en Compras
@@ -358,17 +359,6 @@ export default function DocumentosComprasPage() {
                         disabled={cargandoPdf || eliminando}
                       >
                         {estadoExtraccion === ESTADO_EXTRACCION.ERROR ? 'Reintentar' : 'Procesar'}
-                      </SESButton>
-                    )}
-                    {laboratorioIaHabilitado() && (
-                      <SESButton
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => navigate(`/documentos-compras/${documento.id}/labo-2`)}
-                        disabled={eliminando}
-                      >
-                        <FlaskConical className="h-4 w-4" aria-hidden="true" />
-                        Labo 2
                       </SESButton>
                     )}
                     <SESButton

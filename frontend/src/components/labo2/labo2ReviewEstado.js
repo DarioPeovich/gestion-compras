@@ -1,3 +1,5 @@
+import Decimal from 'decimal.js'
+
 import {
   catalogoTributarioContingencia,
   seleccionarRolContingencia,
@@ -5,7 +7,7 @@ import {
   validarTributosContingencia,
 } from '../comprobantes/nuevoComprobanteContingencia.js'
 
-// Review de Laboratorio 2 (COMPACTA_1 + PROMPT_3). Estado puro, sin React:
+// Review de Laboratorio 2 (COMPACTA_1 histórica y COMPACTA_2 + PROMPT_7_VOCABULARIO). Estado puro, sin React:
 //  - arma la vista de lectura desde el DTO que ya produce el puente de hidratación y la ejecución COMPACTA_1 guardada;
 //  - detecta los pendientes (tributos del pie sin identidad SES);
 //  - aplica las decisiones del operador sobre ese mismo DTO, sin cambiar su contrato ni recalcular importes.
@@ -37,23 +39,71 @@ const sinImporte = (tributo) => Number(tributo?.importe) === 0
 // Los tributos del pie que el puente dejó sin tributo SES o sin rol: lo único que el operador debe resolver acá.
 export const tributosPendientesDto = (dto) => (dto?.formulario?.tributosAdicionales ?? []).filter((tributo) => tributoSinIdentidad(tributo) && !sinImporte(tributo))
 
+// Un importe documental pendiente se clasifica de UNA sola forma: como otro tributo SES (tributo y rol del catálogo) o como IVA del
+// comprobante (con su alícuota). Elegir una forma descarta la otra, de modo que nunca se incorpore a las dos.
+const sinClave = (objeto, clave) => {
+  if (objeto == null || !(clave in objeto)) return objeto
+  const resto = { ...objeto }
+  delete resto[clave]
+  return resto
+}
+const sinIvaDe = (decisiones, claveConcepto) => (decisiones.iva == null || !(claveConcepto in decisiones.iva) ? decisiones : { ...decisiones, iva: sinClave(decisiones.iva, claveConcepto) })
+
 export const elegirTributoDecision = (decisiones, claveConcepto, valor) => ({
-  ...decisiones,
+  ...sinIvaDe(decisiones, claveConcepto),
   tributos: { ...decisiones.tributos, [claveConcepto]: { ...(decisiones.tributos[claveConcepto] ?? {}), tributoSesId: textoONull(valor) } },
 })
 
 export const elegirRolDecision = (decisiones, claveConcepto, valor) => ({
-  ...decisiones,
+  ...sinIvaDe(decisiones, claveConcepto),
   tributos: { ...decisiones.tributos, [claveConcepto]: { ...(decisiones.tributos[claveConcepto] ?? {}), tributosRolesID: textoONull(valor) } },
 })
+
+// Alícuotas de IVA que el operador puede elegir: las de los artículos ya hidratados del comprobante (con su tipo de IVA SES y la base
+// de sus renglones). No se consulta ningún catálogo nuevo ni se deduce ninguna alícuota.
+export const alicuotasIvaDisponibles = (dto) => {
+  const porAlicuota = new Map()
+  for (const item of dto?.formulario?.items ?? []) {
+    const alicuota = Number(item?.alicuota_iva)
+    if (!(alicuota > 0) || item?.iva_tipo_id == null || item.iva_tipo_id === '') continue
+    const actual = porAlicuota.get(alicuota) ?? { alicuota, ivaTipoId: item.iva_tipo_id, base: new Decimal(0) }
+    actual.base = actual.base.plus(new Decimal(item.importe_linea ?? 0))
+    porAlicuota.set(alicuota, actual)
+  }
+  return [...porAlicuota.values()].sort((a, b) => a.alicuota - b.alicuota)
+}
+
+// Clasifica el importe pendiente como IVA del comprobante con la alícuota elegida (decisión explícita del operador).
+export const elegirIvaDecision = (decisiones, claveConcepto, alicuota) => {
+  const texto = textoONull(alicuota)
+  return {
+    ...decisiones,
+    tributos: sinClave(decisiones.tributos, claveConcepto),
+    iva: texto == null ? sinClave(decisiones.iva, claveConcepto) : { ...(decisiones.iva ?? {}), [claveConcepto]: { alicuota: texto } },
+  }
+}
+// Vuelve a clasificarlo como otro tributo (descarta la decisión de IVA).
+export const quitarIvaDecision = (decisiones, claveConcepto) => sinIvaDe(decisiones, claveConcepto)
+export const clasificadoComoIva = (decisiones, claveConcepto) => decisiones?.iva?.[claveConcepto] != null
 
 // DTO con las decisiones del operador. Mismo contrato de NuevoComprobante: sólo se completan campos que ya existen en
 // `tributosAdicionales` (tributo y rol del catálogo) y se retiran los avisos / pendientes que esas decisiones resuelven.
 export const aplicarDecisionesReviewLabo2 = (dto, decisiones = decisionesIniciales()) => {
   const catalogo = catalogoTributarioContingencia(dto.metadataDocumental)
   const resueltos = new Set()
+  // Importes pendientes que el operador clasificó explícitamente como IVA: se suman al detalle de IVA de su alícuota y NO quedan como
+  // tributo. Sólo se aplica a un importe pendiente y a una alícuota que realmente tienen los artículos del comprobante.
+  const alicuotas = alicuotasIvaDisponibles(dto)
+  const ivaPorAlicuota = new Map()
   const tributosAdicionales = (dto.formulario.tributosAdicionales ?? []).filter((tributo) => {
-    if (!(tributoSinIdentidad(tributo) && sinImporte(tributo))) return true
+    if (!(tributoSinIdentidad(tributo) && sinImporte(tributo))) {
+      const clasificacion = tributoSinIdentidad(tributo) ? decisiones?.iva?.[tributo.claveConcepto] : null
+      const disponible = clasificacion == null ? null : alicuotas.find((item) => String(item.alicuota) === String(clasificacion.alicuota))
+      if (disponible == null) return true
+      ivaPorAlicuota.set(disponible.alicuota, new Decimal(ivaPorAlicuota.get(disponible.alicuota) ?? 0).plus(new Decimal(tributo.importe)))
+      resueltos.add(tributo.claveConcepto)
+      return false
+    }
     resueltos.add(tributo.claveConcepto)
     return false
   }).map((tributo) => {
@@ -69,9 +119,25 @@ export const aplicarDecisionesReviewLabo2 = (dto, decisiones = decisionesInicial
   const quedanSinResolver = tributosAdicionales.some((tributo) => tributoSinIdentidad(tributo))
   const totalCalculado = dto.metadataDocumental?.totalCalculado
   const totalConfirmado = totalCalculado != null && decisiones?.totalCalculadoConfirmado === true
+  let ivaFilas = dto.formulario.ivaFilas
+  for (const [alicuota, importeIva] of ivaPorAlicuota) {
+    const filas = ivaFilas ?? []
+    const existente = filas.findIndex((fila) => Number(fila.alicuota) === alicuota)
+    if (existente >= 0) {
+      ivaFilas = filas.map((fila, indice) => (indice === existente
+        ? { ...fila, importe_iva: new Decimal(fila.importe_iva ?? 0).plus(importeIva).toDecimalPlaces(2).toNumber(), _importeEditado: true }
+        : fila))
+    } else {
+      const disponible = alicuotas.find((item) => item.alicuota === alicuota)
+      ivaFilas = [...filas, {
+        _uid: `iva-labo2-clasificado-${alicuota}`, iva_tipo_id: disponible.ivaTipoId, alicuota, base_imponible: disponible.base.toNumber(),
+        importe_iva: importeIva.toDecimalPlaces(2).toNumber(), _importeEditado: true,
+      }]
+    }
+  }
   return {
     ...dto,
-    formulario: { ...dto.formulario, tributosAdicionales },
+    formulario: { ...dto.formulario, tributosAdicionales, ...(ivaFilas === dto.formulario.ivaFilas ? {} : { ivaFilas }) },
     metadataDocumental: {
       ...dto.metadataDocumental,
       ...(totalCalculado == null ? {} : { totalCalculado: { ...totalCalculado, confirmadoPorOperador: totalConfirmado } }),
@@ -97,6 +163,81 @@ export const motivoBloqueoReview = (dto, decisiones) => {
 }
 
 const numero = (valor) => (valor == null ? null : Number(valor))
+
+// ── Verificación de SES y pie fiscal (COMPACTA_2) ───────────────────────────────────────────────────────────────────────────────────
+// Sólo presentación: la respuesta de la IA y los hallazgos de SES (analizarPieFiscal / revisarEstructuraCompacta2, calculados en el
+// servidor) se muestran por separado y tal como llegaron. Nada se corrige, se oculta ni se recalcula acá.
+export const esCompacta2 = (fuente) => fuente?.respuesta?.version === 'LABORATORIO_2_RESPUESTA_COMPACTA_2'
+
+const importeHallazgo = (valor) => (valor == null ? '—' : Number(valor).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
+const rotulo = (hallazgo) => (hallazgo.etiqueta == null || hallazgo.etiqueta === '' ? 'un concepto del pie' : `«${hallazgo.etiqueta}»`)
+
+// Texto de cada hallazgo de SES. Los códigos son los de analizarPieFiscal; uno desconocido se muestra con su código, sin suprimirlo.
+export const describirHallazgoSes = (hallazgo) => {
+  switch (hallazgo.codigo) {
+    case 'CONCILIACION_PIE':
+      return `El pie no concilia: el total impreso ${importeHallazgo(hallazgo.total)} difiere en ${importeHallazgo(hallazgo.diferencia)} de la suma de netos, IVA y tributos del pie (${importeHallazgo(hallazgo.componentes)}).`
+    case 'IVA_INCOHERENTE':
+      return `El IVA de ${rotulo(hallazgo)} (${importeHallazgo(hallazgo.importe)}) no coincide con base × alícuota (${importeHallazgo(hallazgo.importeEsperado)}).`
+    case 'DUPLICACION_POSIBLE':
+      return `${rotulo(hallazgo)} (${importeHallazgo(hallazgo.importe)}) podría estar duplicado: los renglones ya suman ${importeHallazgo(hallazgo.importeEnRenglones)} de impuestos internos.`
+    case 'IMPORTE_NO_DETERMINADO':
+      return `${rotulo(hallazgo)} debe registrarse pero la IA no determinó su importe.`
+    case 'RELACION_INDETERMINADA':
+      return `No se pudo establecer si ${rotulo(hallazgo)} ya está incluido en los renglones.`
+    default:
+      return `Hallazgo ${hallazgo.codigo}`
+  }
+}
+
+export const construirVerificacionSes = (fuente) => {
+  if (!esCompacta2(fuente)) return null
+  const verificacion = fuente.verificacionSes ?? null
+  return {
+    estructura: verificacion?.estructura == null
+      ? null
+      : { valida: verificacion.estructura.valida === true, errores: verificacion.estructura.errores ?? [], cobertura: verificacion.estructura.cobertura ?? null },
+    hallazgos: (verificacion?.pieFiscal?.hallazgos ?? []).map((hallazgo) => ({ ...hallazgo, mensaje: describirHallazgoSes(hallazgo) })),
+    conciliacion: verificacion?.pieFiscal?.conciliacion ?? null,
+    disponible: verificacion != null,
+  }
+}
+
+// Pie fiscal tal como lo interpretó la IA (COMPACTA_2): cada concepto con su clase, de dónde sale el importe y qué tratamiento propone.
+export const construirPieFiscalIa = (fuente) => {
+  const pie = esCompacta2(fuente) ? fuente.respuesta.pieFiscal : null
+  if (pie == null) return null
+  return {
+    totalImpreso: pie.totalImpreso ?? null,
+    origenTotal: pie.origenTotal ?? null,
+    incertidumbres: pie.incertidumbres ?? [],
+    conceptos: (pie.conceptos ?? []).map((concepto) => ({
+      ordenAparicion: concepto.ordenAparicion ?? null,
+      etiqueta: concepto.etiqueta ?? '',
+      clase: concepto.clase ?? null,
+      alicuota: concepto.alicuota ?? null,
+      base: concepto.base ?? null,
+      importe: concepto.importe ?? null,
+      origenImporte: concepto.origenImporte ?? null,
+      tratamiento: concepto.tratamiento ?? null,
+      relacionConRenglones: concepto.relacionConRenglones ?? null,
+      importeEnRenglones: concepto.importeEnRenglones ?? null,
+      evidencia: concepto.evidencia ?? '',
+    })),
+  }
+}
+
+// Contexto comercial que el operador informó para ESTA consulta, con su procedencia (nunca un dato del proveedor).
+export const construirContextoComercialReview = (fuente) => {
+  const contexto = fuente?.contextoComercial ?? null
+  if (contexto == null) return { informado: false, modalidadHabitual: null, observacion: null, procedencia: null }
+  return {
+    informado: true,
+    modalidadHabitual: contexto.modalidadHabitual ?? null,
+    observacion: contexto.observacion ?? null,
+    procedencia: contexto.procedencia ?? null,
+  }
+}
 
 // Vista de lectura. Los valores económicos son los originales de COMPACTA_1; el artículo SES, el PackCompra y los importes
 // derivados salen del DTO ya hidratado (nada se recalcula acá).
@@ -140,10 +281,13 @@ export const construirVistaReview = ({ dto, fuente }) => {
     }
   })
   const incertidumbres = renglones.filter((renglon) => renglon.incertidumbres.length > 0)
+  const verificacionSes = construirVerificacionSes(fuente)
   return {
     encabezado: {
       caso: fuente?.caso ?? dto.metadataDocumental?.casoLaboratorio2 ?? null,
       ejecucionId: fuente?.ejecucionId ?? dto.metadataDocumental?.ejecucionLaboratorio2 ?? null,
+      contrato: fuente?.contrato?.familia ?? (fuente?.respuesta?.version === 'LABORATORIO_2_RESPUESTA_COMPACTA_1' ? 'COMPACTA_1' : null),
+      prompt: fuente?.contrato?.prompt ?? null,
       modelo: fuente?.metricas?.modelo ?? null,
       razonamiento: fuente?.metricas?.razonamiento ?? null,
       tipoComprobante: comprobante.tipo ?? null,
@@ -153,6 +297,9 @@ export const construirVistaReview = ({ dto, fuente }) => {
       proveedor: { id: dto.proveedor?.proveedorId ?? null, nombre: dto.proveedor?.ficha?.razon_social ?? dto.proveedor?.ficha?.nombre ?? null, cuit: dto.proveedor?.ficha?.cuit ?? null },
     },
     renglones,
+    pieFiscalIa: construirPieFiscalIa(fuente),
+    verificacionSes,
+    contextoComercial: construirContextoComercialReview(fuente),
     pie: {
       ivaFilas: (dto.formulario.ivaFilas ?? []).map((fila) => ({ alicuota: numero(fila.alicuota), base: numero(fila.base_imponible), importe: numero(fila.importe_iva) })),
       icl: numero(dto.formulario.pieOtros?.icl),
@@ -165,6 +312,10 @@ export const construirVistaReview = ({ dto, fuente }) => {
     advertencias: [
       ...(dto.advertencias ?? []).map((advertencia) => ({ codigo: advertencia.codigo, mensaje: advertencia.mensaje })),
       ...(incertidumbres.length > 0 ? [{ codigo: 'INCERTIDUMBRES', mensaje: `${incertidumbres.length} renglón(es) con incertidumbres informadas por la IA.` }] : []),
+      ...(verificacionSes == null ? [] : [
+        ...(verificacionSes.hallazgos.length > 0 ? [{ codigo: 'VERIFICACION_SES_HALLAZGOS', mensaje: `La verificación de SES informa ${verificacionSes.hallazgos.length} hallazgo(s) sobre el pie fiscal: revisalos abajo; no se corrigieron.` }] : []),
+        ...(verificacionSes.estructura?.valida === false ? [{ codigo: 'VERIFICACION_SES_ESTRUCTURA', mensaje: 'La estructura de la respuesta no pasó la verificación de SES.' }] : []),
+      ]),
     ],
   }
 }

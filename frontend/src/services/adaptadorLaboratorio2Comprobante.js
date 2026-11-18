@@ -6,6 +6,10 @@ import { inicializarActualizacionCosto } from '../utils/actualizacionCostoCompro
 import { prepararPeriodoFiscal } from '../utils/periodoFiscal.js'
 
 const VERSION_COMPACTA = 'LABORATORIO_2_RESPUESTA_COMPACTA_1'
+// COMPACTA_2 conserva los renglones de COMPACTA_1 sin cambios y agrega `pieFiscal` estructurado: con él se arma el pie del DTO (neto, IVA,
+// impuestos internos, ICL/IDC, percepciones y otros tributos) en lugar de reconstruirlo desde el texto libre de las observaciones.
+const VERSION_COMPACTA_2 = 'LABORATORIO_2_RESPUESTA_COMPACTA_2'
+const VERSIONES_ADMITIDAS = [VERSION_COMPACTA, VERSION_COMPACTA_2]
 const decimal = (valor, campo) => {
   try { return new Decimal(String(valor)) } catch { throw new Error(`${campo} no es un decimal válido`) }
 }
@@ -77,9 +81,88 @@ const componentesPieEstructurado = (pie) => {
   }
 }
 
-const resumenFiscal = ({ respuesta, totalDocumental, pieEstructurado = null, conceptosFiscales = [] }) => {
+// ── Pie fiscal estructurado de COMPACTA_2 ───────────────────────────────────────────────────────────────────────────────────────────
+// La IA clasificó cada concepto del pie (clase, importe, tratamiento). Acá sólo se lo transporta: no se deduce ningún significado fiscal,
+// no se completa ni se corrige ningún importe y no hay reglas por proveedor. Un importe null (INCIERTO) no cuenta.
+const CLASES_TRIBUTO_ADICIONAL = new Set(['PERCEPCION_IVA', 'PERCEPCION_IIBB', 'PERCEPCION_MUNICIPAL', 'OTRO_TRIBUTO'])
+const importeDe = (concepto) => (concepto?.importe == null || concepto.importe === '' ? null : decimal(concepto.importe, 'importe del pie fiscal'))
+const sumaDeClase = (conceptos, clases) => {
+  const importes = conceptos.filter((concepto) => clases.includes(concepto.clase)).map(importeDe).filter((valor) => valor != null)
+  return importes.length === 0 ? null : sumaImportes(importes)
+}
+
+const resumenPieCompacta2 = (pieFiscal) => {
+  const conceptos = Array.isArray(pieFiscal?.conceptos) ? pieFiscal.conceptos : []
+  return {
+    neto: sumaDeClase(conceptos, ['NETO_GRAVADO']),
+    iva: sumaDeClase(conceptos, ['IVA']),
+    impuestoInterno: sumaDeClase(conceptos, ['IMPUESTO_INTERNO']),
+    icl: sumaDeClase(conceptos, ['ICL_ITC']),
+    idc: sumaDeClase(conceptos, ['IDC']),
+    totalImpreso: pieFiscal?.origenTotal === 'OBSERVADO' && pieFiscal.totalImpreso != null ? pieFiscal.totalImpreso : null,
+  }
+}
+
+// Percepciones y otros tributos del pie que la IA indica registrar. Cada uno queda SIN identidad SES (el operador elige tributo y rol:
+// Terra no identifica tributos de SES). Un renglón fiscal ya detectado con el mismo importe es el mismo concepto: se reutiliza, no se
+// duplica. Un concepto con tratamiento INDETERMINADO no se agrega: se informa para que lo resuelva el operador.
+const tributosDelPieCompacta2 = ({ pieFiscal, pieEntrada, conceptosFiscales, conceptosPieUsados }) => {
+  const nuevos = []
+  const indeterminados = []
+  const yaRepresentados = new Set()
+  const conceptosPie = Array.isArray(pieEntrada?.conceptos) ? pieEntrada.conceptos : []
+  for (const concepto of Array.isArray(pieFiscal?.conceptos) ? pieFiscal.conceptos : []) {
+    if (!CLASES_TRIBUTO_ADICIONAL.has(concepto.clase)) continue
+    const importe = importeDe(concepto)
+    if (importe == null || !importe.greaterThan(0)) continue
+    if (concepto.tratamiento === 'INDETERMINADO') { indeterminados.push({ etiqueta: concepto.etiqueta, importe }); continue }
+    if (concepto.tratamiento !== 'REGISTRAR') continue
+    const existente = conceptosFiscales.findIndex((fiscal, indice) => !yaRepresentados.has(indice) && fiscal.importe.equals(importe))
+    if (existente !== -1) { yaRepresentados.add(existente); continue }
+    const indicePie = conceptosPie.findIndex((candidato, indice) => !conceptosPieUsados.has(indice) && !esImpuestoInterno(candidato) && candidato?.importe != null && candidato.importe !== '' && decimal(candidato.importe, 'concepto del pie').equals(importe))
+    if (indicePie !== -1) conceptosPieUsados.add(indicePie)
+    nuevos.push({
+      numeroLinea: null,
+      claveConcepto: indicePie !== -1 ? (conceptosPie[indicePie].claveConcepto ?? `labo2:pie-${concepto.ordenAparicion}`) : `labo2:pie-${concepto.ordenAparicion ?? nuevos.length}`,
+      descripcion: concepto.etiqueta ?? null,
+      importe,
+    })
+  }
+  return { nuevos, indeterminados }
+}
+
+// Filas de IVA del DTO desde los conceptos IVA estructurados (una por alícuota). Si alguno no trae alícuota, base e importe, o su alícuota
+// no tiene una coincidencia SES única, no se arma nada y rige la fila única de siempre.
+const filasIvaCompacta2 = ({ pieFiscal, tiposIva }) => {
+  const conceptos = (Array.isArray(pieFiscal?.conceptos) ? pieFiscal.conceptos : []).filter((concepto) => concepto.clase === 'IVA')
+  if (conceptos.length === 0 || conceptos.some((concepto) => concepto.alicuota == null || concepto.base == null || concepto.importe == null)) return null
+  const porAlicuota = new Map()
+  try {
+    for (const concepto of conceptos) {
+      const iva = resolverIva({ alicuota: concepto.alicuota, tiposIva })
+      const actual = porAlicuota.get(iva.alicuota_iva) ?? { ...iva, base: new Decimal(0), importe: new Decimal(0) }
+      actual.base = actual.base.plus(decimal(concepto.base, 'base del IVA'))
+      actual.importe = actual.importe.plus(decimal(concepto.importe, 'importe del IVA'))
+      porAlicuota.set(iva.alicuota_iva, actual)
+    }
+  } catch { return null }
+  return [...porAlicuota.values()].map((fila) => ({
+    _uid: `iva-labo2-documental-${fila.alicuota_iva}`, iva_tipo_id: fila.iva_tipo_id, alicuota: fila.alicuota_iva,
+    base_imponible: fila.base.toNumber(), importe_iva: fila.importe.toNumber(), _importeEditado: true,
+  }))
+}
+
+const resumenFiscal = ({ respuesta, totalDocumental, pieEstructurado = null, conceptosFiscales = [], pieFiscal = null }) => {
   const observaciones = respuesta.observaciones ?? []
-  const estructurado = componentesPieEstructurado(pieEstructurado)
+  const c2 = pieFiscal == null ? null : resumenPieCompacta2(pieFiscal)
+  const estructurado0 = componentesPieEstructurado(pieEstructurado)
+  // COMPACTA_2: manda el pie estructurado de la IA; lo que no informa se toma de las mismas fuentes de siempre.
+  const estructurado = c2 == null ? estructurado0 : {
+    neto: c2.neto ?? estructurado0?.neto ?? null,
+    iva: c2.iva ?? estructurado0?.iva ?? null,
+    impuestoInterno: c2.impuestoInterno ?? estructurado0?.impuestoInterno ?? null,
+    otrosConceptos: sumaImportes(conceptosFiscales.map((concepto) => concepto.importe)),
+  }
   const sumaNetos = respuesta.renglones.reduce((total, renglon) => total.plus(renglon.netoLinea ?? 0), new Decimal(0))
   const neto = estructurado?.neto ?? observarDecimal(observaciones, [
     /subtotal impreso de\s+([0-9]+(?:\.[0-9]+)?)/i,
@@ -94,8 +177,8 @@ const resumenFiscal = ({ respuesta, totalDocumental, pieEstructurado = null, con
     /([0-9]+(?:\.[0-9]+)?)\s+de impuestos internos/i,
     /impuestos internos.*?frente a\s+([0-9]+(?:\.[0-9]+)?)\s+en el pie/i,
   ]) ?? respuesta.renglones.reduce((total, renglon) => total.plus(renglon.impuestoInterno ?? 0), new Decimal(0))
-  const icl = respuesta.renglones.reduce((total, renglon) => total.plus(importePorColumna(renglon, ['ICL', 'ITC']) ?? 0), new Decimal(0))
-  const idc = respuesta.renglones.reduce((total, renglon) => total.plus(importePorColumna(renglon, ['IDC']) ?? 0), new Decimal(0))
+  const icl = c2?.icl ?? respuesta.renglones.reduce((total, renglon) => total.plus(importePorColumna(renglon, ['ICL', 'ITC']) ?? 0), new Decimal(0))
+  const idc = c2?.idc ?? respuesta.renglones.reduce((total, renglon) => total.plus(importePorColumna(renglon, ['IDC']) ?? 0), new Decimal(0))
   // Sin total en el documento no se inventa uno: sólo se propone un total CALCULADO con los componentes impresos del pie
   // (neto gravado, IVA, impuestos internos y demás conceptos), marcado como no verificado, que el operador debe confirmar.
   let total
@@ -116,12 +199,13 @@ const resumenFiscal = ({ respuesta, totalDocumental, pieEstructurado = null, con
     total = decimal(totalDocumental, 'total documental')
   }
   const residual = total.minus(neto).minus(iva).minus(impuestoInterno).toDecimalPlaces(2)
-  if (residual.isNegative()) throw new Error('La composición fiscal supera el total documental')
+  // COMPACTA_2: un excedente no se rechaza ni se absorbe: queda como diferencia visible (DIFERENCIA_TOTAL_DOCUMENTAL), igual que un faltante.
+  if (c2 == null && residual.isNegative()) throw new Error('La composición fiscal supera el total documental')
   // Con conceptos fiscales identificados (renglones del pie como «Percepción IVA») sus importes documentales son exactos: el
   // residual deja de ser el tributo y lo que sobre o falte respecto del total impreso queda como diferencia visible, sin absorberse.
   const sumaFiscales = sumaImportes(conceptosFiscales.map((concepto) => concepto.importe))
-  const diferencia = conceptosFiscales.length === 0 ? new Decimal(0) : residual.minus(sumaFiscales).toDecimalPlaces(2)
-  return { neto, iva, impuestoInterno, icl, idc, total, residual, totalCalculado, conceptosFiscales, diferencia }
+  const diferencia = conceptosFiscales.length === 0 && c2 == null ? new Decimal(0) : residual.minus(sumaFiscales).toDecimalPlaces(2)
+  return { neto, iva, impuestoInterno, icl, idc, total, residual, totalCalculado, conceptosFiscales, diferencia, estructurado: c2 != null }
 }
 
 const resolverTipo = ({ documento, entrada, tiposComprobante }) => {
@@ -224,7 +308,7 @@ export const crearDtoNuevoComprobanteDesdeLaboratorio2 = ({
   fuente, documento, proveedor, articulosPorId, tiposComprobante, tiposIva, tributos = [], tributosRoles = [], ahora = new Date(),
 }) => {
   const { entrada, respuesta } = fuente
-  if (respuesta?.version !== VERSION_COMPACTA) throw new Error('La respuesta guardada no es COMPACTA_1')
+  if (!VERSIONES_ADMITIDAS.includes(respuesta?.version)) throw new Error('La respuesta guardada no es COMPACTA_1 ni COMPACTA_2')
   if (fuente.metricas?.modelo !== 'gpt-6.1-terra' || fuente.metricas?.razonamiento !== 'low') throw new Error('La respuesta guardada no corresponde a Terra Low')
   const observados = entrada?.observadoEnDocumento?.renglones ?? []
   if (observados.length !== respuesta.renglones.length) throw new Error('La entrada y la respuesta tienen distinta cantidad de renglones')
@@ -251,30 +335,36 @@ export const crearDtoNuevoComprobanteDesdeLaboratorio2 = ({
 
   const comprobante = documento?.comprobante ?? {}
   const pieEstructurado = entrada.observadoEnDocumento?.pie ?? null
-  const totalDocumental = comprobante.total ?? documento?.total ?? pieEstructurado?.totales?.total ?? null
-  const fiscal = resumenFiscal({ respuesta, totalDocumental, pieEstructurado, conceptosFiscales })
+  const pieFiscal = respuesta.version === VERSION_COMPACTA_2 && respuesta.pieFiscal != null ? respuesta.pieFiscal : null
+  const totalDocumental = comprobante.total ?? documento?.total ?? pieEstructurado?.totales?.total ?? (pieFiscal == null ? null : resumenPieCompacta2(pieFiscal).totalImpreso) ?? null
+  // Percepciones y otros tributos del pie estructurado (sin duplicar los renglones fiscales ya detectados).
+  const delPie = pieFiscal == null ? { nuevos: [], indeterminados: [] } : tributosDelPieCompacta2({ pieFiscal, pieEntrada: pieEstructurado, conceptosFiscales, conceptosPieUsados })
+  const conceptosDelPie = [...conceptosFiscales, ...delPie.nuevos]
+  const fiscal = resumenFiscal({ respuesta, totalDocumental, pieEstructurado, conceptosFiscales: conceptosDelPie, pieFiscal })
+  const origen = pieFiscal == null ? 'LABORATORIO_2_COMPACTA_1' : 'LABORATORIO_2_COMPACTA_2'
+  const filasIva = pieFiscal == null ? null : filasIvaCompacta2({ pieFiscal, tiposIva })
   const ivaItem = items.find((item) => Number(item.alicuota_iva) > 0)
   if (ivaItem == null) throw new Error('No se pudo determinar el IVA del comprobante')
   const tipo = resolverTipo({ documento, entrada, tiposComprobante })
   const fecha = comprobante.fechaEmision ?? documento?.fechaEmision ?? ''
   const periodoFiscal = prepararPeriodoFiscal({ fechaEmision: fecha, ahora }).seleccionado
   const tributoDe = (claveConcepto, importe) => ({
-    claveConcepto, origen: 'LABORATORIO_2_COMPACTA_1', tributoSesId: null,
+    claveConcepto, origen, tributoSesId: null,
     tributosSubTablaID: null, tributosRolesID: null, rolNombre: '', tributoNombre: '', tributoNombreAbrev: '',
     importe: importe.toNumber(), representadoEnLineas: false,
   })
-  const pendienteTributario = conceptosFiscales.length > 0
-    ? conceptosFiscales.map((concepto) => tributoDe(concepto.claveConcepto, concepto.importe))
-    : fiscal.residual.greaterThan(0)
+  const pendienteTributario = conceptosDelPie.length > 0
+    ? conceptosDelPie.map((concepto) => tributoDe(concepto.claveConcepto, concepto.importe))
+    : pieFiscal == null && fiscal.residual.greaterThan(0)
     ? [{
-        claveConcepto: 'labo2:residual-pie', origen: 'LABORATORIO_2_COMPACTA_1', tributoSesId: null,
+        claveConcepto: 'labo2:residual-pie', origen, tributoSesId: null,
         tributosSubTablaID: null, tributosRolesID: null, rolNombre: '', tributoNombre: '', tributoNombreAbrev: '',
         importe: fiscal.residual.toNumber(), representadoEnLineas: false,
       }]
     : []
 
   return {
-    origen: 'LABORATORIO_2_COMPACTA_1',
+    origen,
     modo: 'CONTINGENCIA',
     documentoId: documento.id,
     tipo,
@@ -291,7 +381,7 @@ export const crearDtoNuevoComprobanteDesdeLaboratorio2 = ({
       periodoFiscal,
       modoIngreso: 'detallado',
       items: inicializarActualizacionCosto(items),
-      ivaFilas: [{
+      ivaFilas: filasIva ?? [{
         _uid: 'iva-labo2-documental', iva_tipo_id: ivaItem.iva_tipo_id, alicuota: ivaItem.alicuota_iva,
         base_imponible: fiscal.neto.toNumber(), importe_iva: fiscal.iva.toNumber(), _importeEditado: true,
       }],
@@ -315,12 +405,13 @@ export const crearDtoNuevoComprobanteDesdeLaboratorio2 = ({
       // Renglones documentales que son conceptos fiscales del pie: no son ítems; conservan su identidad e importe documental exacto.
       conceptosFiscalesLaboratorio2: conceptosFiscales.map((concepto) => ({ numeroLinea: concepto.numeroLinea, claveConcepto: concepto.claveConcepto, descripcion: concepto.descripcion, importe: concepto.importe.toFixed(2) })),
       pendientesContingencia: {
-        items: [], renglones: [], pie: pendienteTributario.map((item) => ({ claveConcepto: item.claveConcepto, descripcion: conceptosFiscales.find((concepto) => concepto.claveConcepto === item.claveConcepto)?.descripcion ?? 'Concepto adicional del pie', importe: item.importe, motivo: 'TRIBUTO_SIN_ID_LOCAL' })),
+        items: [], renglones: [], pie: pendienteTributario.map((item) => ({ claveConcepto: item.claveConcepto, descripcion: conceptosDelPie.find((concepto) => concepto.claveConcepto === item.claveConcepto)?.descripcion ?? 'Concepto adicional del pie', importe: item.importe, motivo: 'TRIBUTO_SIN_ID_LOCAL' })),
       },
     },
     advertencias: [
       ...(fiscal.totalCalculado == null ? [] : [{ codigo: 'TOTAL_CALCULADO_NO_VERIFICADO', mensaje: `${fiscal.totalCalculado.etiqueta}: ${fiscal.totalCalculado.valor}. El documento no informa su total; confirmalo antes de continuar.` }]),
       ...(pendienteTributario.length > 0 ? [{ codigo: 'TRIBUTO_REQUIERE_OPERADOR', mensaje: `Seleccioná el tributo SES y su rol para ${pendienteTributario.length === 1 ? 'el importe documental' : 'los importes documentales'} de ${pendienteTributario.map((item) => item.importe.toFixed(2)).join(' y ')}.` }] : []),
+      ...(delPie.indeterminados.length === 0 ? [] : [{ codigo: 'CONCEPTO_PIE_INDETERMINADO', mensaje: `La IA no determinó si debe registrarse: ${delPie.indeterminados.map((concepto) => `«${concepto.etiqueta ?? 'concepto'}» ${concepto.importe.toFixed(2)}`).join('; ')}. No se agregó como tributo: resolvelo antes de registrar.` }]),
       ...(fiscal.diferencia.isZero() ? [] : [{ codigo: 'DIFERENCIA_TOTAL_DOCUMENTAL', mensaje: `El total documental ${fiscal.total.toFixed(2)} difiere en ${fiscal.diferencia.toFixed(2)} de la suma del neto, el IVA, los impuestos internos y los conceptos fiscales impresos. No se distribuye ni se corrige automáticamente.` }]),
     ],
   }

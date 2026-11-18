@@ -1,0 +1,597 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LABORATORIO_2_RESPUESTA_ECONOMICA_2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "renglones",
+    "pieFiscal",
+    "observaciones"
+  ],
+  "properties": {
+    "version": {
+      "type": "string",
+      "enum": [
+        "LABORATORIO_2_RESPUESTA_ECONOMICA_2"
+      ]
+    },
+    "renglones": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/renglon"
+      }
+    },
+    "pieFiscal": {
+      "$ref": "#/$defs/pieFiscal"
+    },
+    "observaciones": {
+      "type": "array",
+      "maxItems": 3,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 300
+      }
+    }
+  },
+  "$defs": {
+    "decimalExacto": {
+      "type": "string",
+      "pattern": "^-?(0|[1-9][0-9]{0,23})(\\.[0-9]{1,12})?$"
+    },
+    "decimalOperativoNulo": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^-?(0|[1-9][0-9]{0,23})(\\.[0-9]{1,6})?$"
+    },
+    "textoNulo": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 240
+    },
+    "referenciaImporte": {
+      "type": "string",
+      "pattern": "^I[1-9][0-9]*$"
+    },
+    "referenciaImporteNula": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^I[1-9][0-9]*$"
+    },
+    "situacionValor": {
+      "type": "string",
+      "enum": [
+        "DETERMINADO",
+        "CERO_DOCUMENTADO",
+        "AUSENTE_COMPROBADO",
+        "CONCEPTO_NO_IDENTIFICADO",
+        "INDETERMINADO",
+        "NO_APLICA"
+      ]
+    },
+    "magnitudImporte": {
+      "type": "string",
+      "enum": [
+        "UNITARIO_DOCUMENTAL",
+        "UNITARIO_FISICO",
+        "TOTAL_LINEA",
+        "TOTAL_DOCUMENTO",
+        "PORCENTAJE",
+        "OTRA",
+        "INDETERMINADA"
+      ]
+    },
+    "tipoImporte": {
+      "type": "string",
+      "enum": [
+        "PRECIO",
+        "NETO",
+        "DESCUENTO",
+        "BONIFICACION",
+        "BASE_IVA",
+        "ALICUOTA_IVA",
+        "IVA",
+        "ICL_ITC",
+        "IDC",
+        "IMPUESTO_INTERNO",
+        "TRIBUTO",
+        "TOTAL_LINEA",
+        "TOTAL_FINAL",
+        "OTRO",
+        "NO_IDENTIFICADO"
+      ]
+    },
+    "importeDocumental": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "tipo",
+        "magnitud",
+        "valor",
+        "columna",
+        "evidencia"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/referenciaImporte"
+        },
+        "tipo": {
+          "$ref": "#/$defs/tipoImporte"
+        },
+        "magnitud": {
+          "$ref": "#/$defs/magnitudImporte"
+        },
+        "valor": {
+          "$ref": "#/$defs/decimalExacto"
+        },
+        "columna": {
+          "$ref": "#/$defs/textoNulo"
+        },
+        "evidencia": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        }
+      }
+    },
+    "cantidadDocumental": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "situacion",
+        "valor",
+        "unidadObservada",
+        "magnitudInterpretada",
+        "evidencia"
+      ],
+      "properties": {
+        "situacion": {
+          "$ref": "#/$defs/situacionValor"
+        },
+        "valor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^-?(0|[1-9][0-9]{0,23})(\\.[0-9]{1,12})?$"
+        },
+        "unidadObservada": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 80
+        },
+        "magnitudInterpretada": {
+          "type": "string",
+          "enum": [
+            "UNIDAD_FISICA",
+            "PACK",
+            "OTRA_UNIDAD_DOCUMENTAL",
+            "INDETERMINADA",
+            "NO_APLICA"
+          ]
+        },
+        "evidencia": {
+          "$ref": "#/$defs/textoNulo"
+        }
+      }
+    },
+    "estadosEconomicos": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cantidadFisica",
+        "costoUnitarioFisico",
+        "netoLinea",
+        "impuestoInterno"
+      ],
+      "properties": {
+        "cantidadFisica": {
+          "$ref": "#/$defs/situacionValor"
+        },
+        "costoUnitarioFisico": {
+          "$ref": "#/$defs/situacionValor"
+        },
+        "netoLinea": {
+          "$ref": "#/$defs/situacionValor"
+        },
+        "impuestoInterno": {
+          "$ref": "#/$defs/situacionValor"
+        }
+      }
+    },
+    "ajusteComercial": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tipo",
+        "situacion",
+        "importeId",
+        "baseImporteId",
+        "incorporadoEnNeto"
+      ],
+      "properties": {
+        "tipo": {
+          "type": "string",
+          "enum": [
+            "DESCUENTO",
+            "BONIFICACION"
+          ]
+        },
+        "situacion": {
+          "$ref": "#/$defs/situacionValor"
+        },
+        "importeId": {
+          "$ref": "#/$defs/referenciaImporteNula"
+        },
+        "baseImporteId": {
+          "$ref": "#/$defs/referenciaImporteNula"
+        },
+        "incorporadoEnNeto": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      }
+    },
+    "impuestoLinea": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tipo",
+        "situacion",
+        "importeId",
+        "tratamiento",
+        "referenciaImporteId"
+      ],
+      "properties": {
+        "tipo": {
+          "type": "string",
+          "enum": [
+            "IVA",
+            "ICL_ITC",
+            "IDC",
+            "IMPUESTO_INTERNO_NO_COMBUSTIBLE",
+            "OTRO"
+          ]
+        },
+        "situacion": {
+          "$ref": "#/$defs/situacionValor"
+        },
+        "importeId": {
+          "$ref": "#/$defs/referenciaImporteNula"
+        },
+        "tratamiento": {
+          "type": "string",
+          "enum": [
+            "INCLUIDO",
+            "ADICIONAL",
+            "INDETERMINADO",
+            "NO_APLICA"
+          ]
+        },
+        "referenciaImporteId": {
+          "$ref": "#/$defs/referenciaImporteNula"
+        }
+      }
+    },
+    "fundamentoEconomico": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "campo",
+        "importeIds"
+      ],
+      "properties": {
+        "campo": {
+          "type": "string",
+          "enum": [
+            "CANTIDAD_FISICA",
+            "COSTO_UNITARIO_FISICO",
+            "NETO_LINEA",
+            "IMPUESTO_INTERNO"
+          ]
+        },
+        "importeIds": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/referenciaImporte"
+          }
+        }
+      }
+    },
+    "totalReferenciado": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "situacion",
+        "importeId"
+      ],
+      "properties": {
+        "situacion": {
+          "$ref": "#/$defs/situacionValor"
+        },
+        "importeId": {
+          "$ref": "#/$defs/referenciaImporteNula"
+        }
+      }
+    },
+    "renglon": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "numeroLinea",
+        "tipoRenglon",
+        "articuloSesId",
+        "cantidadDocumental",
+        "cantidadFisica",
+        "costoUnitarioFisico",
+        "netoLinea",
+        "impuestoInterno",
+        "situaciones",
+        "importesDocumentales",
+        "descuentosBonificaciones",
+        "impuestos",
+        "totalDocumentalLinea",
+        "fundamentos",
+        "explicacion",
+        "incertidumbres"
+      ],
+      "properties": {
+        "numeroLinea": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "tipoRenglon": {
+          "type": "string",
+          "enum": [
+            "ARTICULO",
+            "CONCEPTO"
+          ]
+        },
+        "articuloSesId": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "cantidadDocumental": {
+          "$ref": "#/$defs/cantidadDocumental"
+        },
+        "cantidadFisica": {
+          "$ref": "#/$defs/decimalOperativoNulo"
+        },
+        "costoUnitarioFisico": {
+          "$ref": "#/$defs/decimalOperativoNulo"
+        },
+        "netoLinea": {
+          "$ref": "#/$defs/decimalOperativoNulo"
+        },
+        "impuestoInterno": {
+          "$ref": "#/$defs/decimalOperativoNulo"
+        },
+        "situaciones": {
+          "$ref": "#/$defs/estadosEconomicos"
+        },
+        "importesDocumentales": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/importeDocumental"
+          }
+        },
+        "descuentosBonificaciones": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ajusteComercial"
+          }
+        },
+        "impuestos": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/impuestoLinea"
+          }
+        },
+        "totalDocumentalLinea": {
+          "$ref": "#/$defs/totalReferenciado"
+        },
+        "fundamentos": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fundamentoEconomico"
+          }
+        },
+        "explicacion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "incertidumbres": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        }
+      }
+    },
+    "netoFiscal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tipo",
+        "situacion",
+        "importeId"
+      ],
+      "properties": {
+        "tipo": {
+          "type": "string",
+          "enum": [
+            "GRAVADO",
+            "NO_GRAVADO",
+            "EXENTO",
+            "OTRO"
+          ]
+        },
+        "situacion": {
+          "$ref": "#/$defs/situacionValor"
+        },
+        "importeId": {
+          "$ref": "#/$defs/referenciaImporteNula"
+        }
+      }
+    },
+    "filaIva": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "situacionBase",
+        "baseImporteId",
+        "situacionAlicuota",
+        "alicuotaImporteId",
+        "situacionImporte",
+        "importeIvaId"
+      ],
+      "properties": {
+        "situacionBase": {
+          "$ref": "#/$defs/situacionValor"
+        },
+        "baseImporteId": {
+          "$ref": "#/$defs/referenciaImporteNula"
+        },
+        "situacionAlicuota": {
+          "$ref": "#/$defs/situacionValor"
+        },
+        "alicuotaImporteId": {
+          "$ref": "#/$defs/referenciaImporteNula"
+        },
+        "situacionImporte": {
+          "$ref": "#/$defs/situacionValor"
+        },
+        "importeIvaId": {
+          "$ref": "#/$defs/referenciaImporteNula"
+        }
+      }
+    },
+    "tributoFiscal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tipo",
+        "rolDocumental",
+        "situacion",
+        "importeId",
+        "tratamiento",
+        "referenciaImporteId"
+      ],
+      "properties": {
+        "tipo": {
+          "type": "string",
+          "enum": [
+            "ICL_ITC",
+            "IDC",
+            "IMPUESTO_INTERNO",
+            "IIBB",
+            "PERCEPCION_IVA",
+            "PERCEPCION_IIBB",
+            "MUNICIPAL",
+            "OTRO"
+          ]
+        },
+        "rolDocumental": {
+          "type": "string",
+          "enum": [
+            "IMPUESTO",
+            "PERCEPCION",
+            "RETENCION",
+            "INDETERMINADO"
+          ]
+        },
+        "situacion": {
+          "$ref": "#/$defs/situacionValor"
+        },
+        "importeId": {
+          "$ref": "#/$defs/referenciaImporteNula"
+        },
+        "tratamiento": {
+          "type": "string",
+          "enum": [
+            "INCLUIDO",
+            "ADICIONAL",
+            "INDETERMINADO",
+            "NO_APLICA"
+          ]
+        },
+        "referenciaImporteId": {
+          "$ref": "#/$defs/referenciaImporteNula"
+        }
+      }
+    },
+    "pieFiscal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "situacion",
+        "importesDocumentales",
+        "netos",
+        "iva",
+        "tributos",
+        "totalFinalDocumental",
+        "incertidumbres"
+      ],
+      "properties": {
+        "situacion": {
+          "$ref": "#/$defs/situacionValor"
+        },
+        "importesDocumentales": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/importeDocumental"
+          }
+        },
+        "netos": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/netoFiscal"
+          }
+        },
+        "iva": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/filaIva"
+          }
+        },
+        "tributos": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/tributoFiscal"
+          }
+        },
+        "totalFinalDocumental": {
+          "$ref": "#/$defs/totalReferenciado"
+        },
+        "incertidumbres": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        }
+      }
+    }
+  }
+}

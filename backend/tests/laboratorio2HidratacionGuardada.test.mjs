@@ -66,9 +66,9 @@ test('el servicio usa la ejecución guardada sólo para documentos fuera de los 
   const generico = await crearLaboratorio2Service({ ...comun, cargarFuenteHidratacion: noAdmitido }).fuenteHidratacion(base)
   assert.equal(generico.ejecucionId, '1')
 
-  // Un caso original conserva su fuente y no toca las ejecuciones guardadas.
+  // Un caso original conserva su fuente si el almacén no tiene una interpretación COMPACTA_2 de este PDF (sólo la busca, no la modifica).
   const original = { ejecucionId: 'ab', entrada: { observadoEnDocumento: { comprobante: { proveedorImpreso: { cuit: '30' } } } }, respuesta: {}, metricas: {} }
-  const intacto = await crearLaboratorio2Service({ ...comun, ejecuciones: { listar: async () => { throw new Error('no debe leerse') } }, cargarFuenteHidratacion: async () => original }).fuenteHidratacion(base)
+  const intacto = await crearLaboratorio2Service({ ...comun, ejecuciones: almacen([registro('1')]), cargarFuenteHidratacion: async () => original }).fuenteHidratacion(base)
   assert.equal(intacto.ejecucionId, 'ab')
 
   // Cualquier otro error de la fuente original se propaga sin ocultarse con el respaldo.

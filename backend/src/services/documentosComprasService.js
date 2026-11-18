@@ -15,6 +15,7 @@ import { validarDocumentoComprasOcrInicial } from '../utils/documentoComprasVali
 import { COMPRAS_DOCUMENTO_V2_SCHEMA_VERSION } from '../schemas/comprasDocumentoV2.schema.js'
 import { estadoSalidaDocumentoCompras } from './listoParaRegistrarDocumentoComprasService.js'
 import { identificacionDocumentoOcr } from '../utils/identificacionDocumentoOcr.js'
+import { revisadoEnLaboratorio2 } from '../utils/resultadoRevision.js'
 
 const UUID_VALIDO = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
@@ -51,6 +52,8 @@ const proyectarDocumento = (documento, { detalle = false } = {}) => ({
   // Estados derivados separados: listo para registrar (RESUELTO) y pendiente de completar en el
   // ingreso (CONTINGENCIA). Se calculan sin exponer datos_json.
   ...estadoSalidaDocumentoCompras({ jsonSchemaVersion: documento.json_schema_version, datos: documento.datos_json }),
+  // Origen de la revisión: true sólo si la confirmó el operador en el circuito de Laboratorio 2.
+  revisadoEnLaboratorio2: revisadoEnLaboratorio2(documento.datos_json),
   createdAt: documento.created_at,
   ...(detalle ? {
     updatedAt: documento.updated_at,

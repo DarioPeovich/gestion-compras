@@ -14,6 +14,7 @@ import {
 import { crearEjecucionesLaboratorioIaStore } from '../src/services/laboratorioIaEjecucionesStore.js'
 import { crearLaboratorioIaInterpretacionService } from '../src/services/laboratorioIaInterpretacionService.js'
 import { crearLaboratorioIaPresentacionesService } from '../src/services/laboratorioIaPresentacionesService.js'
+import { INSTRUCCIONES_PROMPT_7_VOCABULARIO } from '../src/domain/laboratorioIa/promptsLaboratorio2Vocabulario.js'
 import { HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_3, HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_5, crearLaboratorio2Service } from '../src/services/laboratorio2Service.js'
 import { ARCHIVO_MODO_DOCUMENTAL_LABORATORIO_2, crearModoDocumentalStore } from '../src/services/laboratorio2ModoDocumentalStore.js'
 import { DOCUMENTO_ID, contextoFactura, fichaWinDev, pdfFactura } from './helpers/laboratorioIaFactura.mjs'
@@ -49,10 +50,11 @@ const armar = ({ dir, llamadas = [], contexto = contextoFactura }) => {
           id: 'resp_sintetica', status: 'completed', model: 'gpt-6-astra',
           usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 },
           output_text: JSON.stringify({
-            version: 'LABORATORIO_2_RESPUESTA_COMPACTA_1',
+            version: 'LABORATORIO_2_RESPUESTA_COMPACTA_2',
             renglones: [[1, null], ...Object.entries(ARTICULOS)].map(([numeroLinea, articuloSesId]) => ({
               numeroLinea: Number(numeroLinea), articuloSesId, cantidadFisica: '10', costoUnitarioFisico: '1.00', netoLinea: '10.00', impuestoInterno: null, importesDocumentales: [], explicacion: 'x', incertidumbres: [],
             })),
+            pieFiscal: { totalImpreso: null, origenTotal: 'INCIERTO', conceptos: [], incertidumbres: [] },
             observaciones: [],
           }),
         }
@@ -69,6 +71,7 @@ const armar = ({ dir, llamadas = [], contexto = contextoFactura }) => {
     guardaIA: { ejecutar: async (_ctx, accion) => accion() },
     registrarIA: () => {},
     consultaHabilitada: () => true,
+    cargarDatosOcr: async () => null,
     precios: () => null,
     ejecuciones: crearEjecucionesLaboratorioIaStore({ obtenerDirectorio: () => join(dir, 'laboratorio-2') }),
     modosDocumentales: crearModoDocumentalStore({ obtenerDirectorio: () => join(dir, 'laboratorio-2') }),
@@ -139,23 +142,26 @@ test('la entrada se prepara sin pedir ningún modo: cada renglón sale de su Pac
   assert.equal(preparada.preparada, true)
   assert.deepEqual(preparada.problemas, [])
   assert.equal(preparada.modoDocumental, null, 'ya no existe un modo documental guardado ni seleccionable')
-  assert.equal(preparada.entrada.confirmadoPorOperador.modoFacturacionGeneral, 'PACKS')
+  // El PackCompra NO determina una modalidad documental confirmada: se conserva como dato del artículo y la modalidad queda sin confirmar.
+  assert.equal('modoFacturacionGeneral' in preparada.entrada.confirmadoPorOperador, false)
   assert.deepEqual(
     renglonesEntrada(preparada).map(({ numeroLinea, modoFacturacion, unidadesPorPackConfirmadas, packCompraConfirmadoRevision }) => [numeroLinea, modoFacturacion, unidadesPorPackConfirmadas, packCompraConfirmadoRevision]),
-    [[2, 'PACK', '1.000000', '1.000000'], [3, 'PACK', '6.000000', '6.000000'], [4, 'PACK', '12.000000', '12.000000'], [5, 'PACK', '1.000000', '1.000000'], [6, 'PACK', '1.000000', '1.000000']],
+    [[2, null, null, '1.000000'], [3, null, null, '6.000000'], [4, null, null, '12.000000'], [5, null, null, '1.000000'], [6, null, null, '1.000000']],
   )
   // No se escribe ningún archivo de modo documental.
   assert.throws(() => readdirSync(join(dir, 'laboratorio-2')), /ENOENT/)
 })
 
-test('todos los renglones PACK, con pack 1 o pack N (resumen informativo PACKS)', async () => {
-  for (const [packs, esperado, modo] of [[{ 2: '1', 3: '1', 4: '1', 5: '1', 6: '1' }, 'PACKS', 'PACK'], [{ 2: '6', 3: '6', 4: '12', 5: '6', 6: '6' }, 'PACKS', 'PACK']]) {
+test('con pack 1 o pack N la modalidad documental sigue sin confirmar (sólo hay una sugerencia de SES, con su origen)', async () => {
+  for (const packs of [{ 2: '1', 3: '1', 4: '1', 5: '1', 6: '1' }, { 2: '6', 3: '6', 4: '12', 5: '6', 6: '6' }]) {
     const dir = mkdtempSync(join(tmpdir(), 'labo2-modo-'))
     const { servicio, presentaciones } = armar({ dir })
     await guardarArticulosYPacks(presentaciones, packs)
     const preparada = await servicio.preparar(base())
-    assert.equal(preparada.entrada.confirmadoPorOperador.modoFacturacionGeneral, esperado)
-    assert.equal(renglonesEntrada(preparada).every((renglon) => renglon.modoFacturacion === modo), true)
+    assert.equal(renglonesEntrada(preparada).every((renglon) => renglon.modoFacturacion === null && renglon.unidadesPorPackConfirmadas === null), true)
+    const { sugerenciasSES } = preparada.entrada
+    assert.deepEqual([sugerenciasSES.origen, sugerenciasSES.confirmadaPorOperador, sugerenciasSES.modalidadHabitualProveedor], ['DERIVADA_DEL_PACKCOMPRA_POR_SES', false, null])
+    assert.deepEqual(sugerenciasSES.renglones.map((renglon) => renglon.unidadesFisicasPorPresentacionSugeridas), renglonesEntrada(preparada).map((renglon) => renglon.packCompraConfirmadoRevision))
   }
 })
 
@@ -185,16 +191,13 @@ test('la consulta envía a la IA exactamente lo derivado y lo guardado, sin valo
   const ejecucion = await servicio.consultar({ ...base(), cuerpo: {}, usuarioId: 'u' })
   assert.equal(llamadas.length, 1)
   const solicitud = llamadas[0]
-  assert.equal(solicitud.instructions, INSTRUCCIONES_PROMPT_6)
-  assert.equal(ejecucion.versiones.instrucciones, 'LABORATORIO_2_PROMPT_6')
+  assert.equal(solicitud.instructions, INSTRUCCIONES_PROMPT_7_VOCABULARIO)
+  assert.equal(ejecucion.versiones.instrucciones, 'LABORATORIO_2_PROMPT_7_VOCABULARIO')
   const texto = solicitud.input[0].content.find(({ type }) => type === 'input_text').text
   const enviada = JSON.parse(texto.slice(texto.indexOf('{')))
   assert.deepEqual(enviada, ejecucion.entrada, 'lo enviado es lo guardado')
-  for (const renglon of enviada.confirmadoPorOperador.renglones) {
-    assert.ok(['UNIDAD', 'PACK'].includes(renglon.modoFacturacion), 'ningún renglón queda con modo desconocido')
-    if (renglon.modoFacturacion === 'PACK') assert.equal(renglon.unidadesPorPackConfirmadas, renglon.packCompraConfirmadoRevision)
-    else assert.equal(renglon.unidadesPorPackConfirmadas, null)
-  }
+  // Nada del PackCompra viaja como modalidad confirmada por el operador.
+  for (const renglon of enviada.confirmadoPorOperador.renglones) assert.deepEqual([renglon.modoFacturacion, renglon.unidadesPorPackConfirmadas], [null, null])
 })
 
 // ───────── prompt ─────────

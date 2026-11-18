@@ -18,8 +18,9 @@ export const crearLaboratorio2Controller = ({ service = laboratorio2Service } = 
     consultar: envolver((req) => service.consultar({ ...base(req), cuerpo: req.body, usuarioId: req.auth.usuarioId })),
     listar: envolver(async (req) => ({ ejecuciones: await service.listar(base(req)) })),
     obtener: envolver(async (req) => ({ ejecucion: await service.obtener({ ...base(req), ejecucionId: req.params.ejecucionId }) })),
+    confirmarRevision: envolver(async (req) => service.confirmarRevision({ ...base(req), ejecucionId: req.params.ejecucionId, usuarioId: req.auth.usuarioId, cuerpo: req.body })),
     evaluar: envolver(async (req) => ({ ejecucion: await service.evaluar({ ...base(req), ejecucionId: req.params.ejecucionId, usuarioId: req.auth.usuarioId, cuerpo: req.body }) })),
   }
 }
 
-export const { preparar, fuenteHidratacion, guardarModoDocumental, consultar, listar, obtener, evaluar } = crearLaboratorio2Controller()
+export const { preparar, fuenteHidratacion, guardarModoDocumental, consultar, listar, obtener, evaluar, confirmarRevision } = crearLaboratorio2Controller()

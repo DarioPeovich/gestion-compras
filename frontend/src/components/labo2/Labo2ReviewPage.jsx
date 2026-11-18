@@ -9,24 +9,34 @@ import SESSelect from '../ui/forms/SESSelect.jsx'
 import SESBadge from '../ui/feedback/SESBadge.jsx'
 import SESSection from '../ui/layout/SESSection.jsx'
 import SESTable from '../ui/data/SESTable.jsx'
-import { obtenerFuenteHidratacionLabo2 } from '../../services/laboratorio2Service.js'
+import { confirmarRevision, obtenerRevision } from '../../services/documentosComprasService.js'
+import { confirmarInterpretacionLabo2, obtenerFuenteHidratacionLabo2 } from '../../services/laboratorio2Service.js'
 import {
   ProveedorLaboratorio2RequeridoError,
   prepararPrecargaLaboratorio2Comprobante,
 } from '../../services/precargaLaboratorio2ComprobanteService.js'
 import {
+  alicuotasIvaDisponibles,
   aplicarDecisionesReviewLabo2,
+  clasificadoComoIva,
   confirmarTotalCalculadoDecision,
   construirVistaReview,
   decisionesIniciales,
+  elegirIvaDecision,
   elegirRolDecision,
   elegirTributoDecision,
   motivoBloqueoReview,
+  quitarIvaDecision,
   tributoSinIdentidad,
 } from './labo2ReviewEstado.js'
+import {
+  confirmacionesCompletas, confirmacionesIniciales, construirCuerpoConfirmacionEjecucion, construirPayloadConfirmacionLabo2, decisionesConfirmadasDeLaEjecucion,
+  decisionesTributosPersistidas, esFuenteCompacta2, proveedorPersistido,
+  resolucionesPieConfirmadas, revisadoEnLaboratorio2Persistido, totalImpresoDelDocumento,
+} from './revisionLabo2Persistencia.js'
 
 // Review de Laboratorio 2 (experimental). Pantalla única entre Laboratorio 2 y NuevoComprobante: muestra lo que interpretó Terra Low
-// con COMPACTA_1 + PROMPT_3 (ejecución guardada), sin pedir confirmaciones por dato, y deja resolver solo lo pendiente (tributo y rol
+// (ejecución guardada: COMPACTA_2 + PROMPT_7_VOCABULARIO, o COMPACTA_1 histórica), sin pedir confirmaciones por dato, y deja resolver solo lo pendiente (tributo y rol
 // SES de los conceptos del pie). No llama a la IA, no recalcula importes y no registra el comprobante.
 
 const importe = (valor) => (valor == null ? '—' : Number(valor).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
@@ -39,7 +49,7 @@ function Dato({ etiqueta, children }) {
 function Encabezado({ vista }) {
   const { encabezado } = vista
   return (
-    <SESSection title="Documento y proveedor" variant="modern" subtitle="Interpretación original guardada de Terra Low (COMPACTA_1 + PROMPT_3).">
+    <SESSection title="Documento y proveedor" variant="modern" subtitle={`Interpretación original guardada de Terra Low (${encabezado.contrato ?? 'contrato desconocido'}${encabezado.prompt ? ` · ${encabezado.prompt}` : ''}).`}>
       <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
         <Dato etiqueta="Comprobante">{[encabezado.tipoComprobante, [encabezado.puntoVenta, encabezado.numero].filter(Boolean).join('-')].filter(Boolean).join(' ')}</Dato>
         <Dato etiqueta="Fecha">{encabezado.fecha}</Dato>
@@ -47,6 +57,7 @@ function Encabezado({ vista }) {
         <Dato etiqueta="CUIT">{encabezado.proveedor.cuit}</Dato>
         <Dato etiqueta="Modelo">{encabezado.modelo ? `${encabezado.modelo} · ${encabezado.razonamiento}` : null}</Dato>
         <Dato etiqueta="Ejecución">{encabezado.ejecucionId}</Dato>
+        <Dato etiqueta="Prompt y contrato">{[encabezado.prompt, encabezado.contrato].filter(Boolean).join(' · ') || null}</Dato>
       </dl>
     </SESSection>
   )
@@ -107,6 +118,103 @@ function Renglones({ vista }) {
   )
 }
 
+const ETIQUETA_MODALIDAD = { UNIDADES_FISICAS: 'Unidades físicas', PRESENTACIONES: 'Presentaciones comerciales' }
+
+function ContextoComercial({ vista }) {
+  const { contextoComercial } = vista
+  return (
+    <SESSection title="Contexto comercial informado" variant="modern" subtitle="Lo que el operador informó para esta consulta. No confirma la modalidad de la factura ni se guarda como dato del proveedor.">
+      {contextoComercial.informado ? (
+        <dl className="grid grid-cols-1 gap-4 sm:grid-cols-3" data-contexto-comercial-review>
+          <Dato etiqueta="Modalidad habitual informada">{ETIQUETA_MODALIDAD[contextoComercial.modalidadHabitual] ?? contextoComercial.modalidadHabitual}</Dato>
+          <Dato etiqueta="Observación del operador">{contextoComercial.observacion}</Dato>
+          <Dato etiqueta="Procedencia">{contextoComercial.procedencia}</Dato>
+        </dl>
+      ) : <p className="text-sm text-slate-600" data-contexto-comercial-review>El operador no informó contexto comercial: la IA sólo recibió la sugerencia derivada del PackCompra, marcada como no confirmada.</p>}
+    </SESSection>
+  )
+}
+
+const CELDAS_PIE_FISCAL = ['Etiqueta', 'Clase', 'Alícuota', 'Base', 'Importe', 'Origen', 'Tratamiento', 'Relación con renglones', 'Importe en renglones', 'Evidencia']
+
+function PieFiscalIa({ vista }) {
+  const { pieFiscalIa } = vista
+  return (
+    <SESSection title="Pie fiscal interpretado por la IA" variant="modern" subtitle="Respuesta original de Terra (COMPACTA_2), sin modificar: IVA, percepciones, impuestos internos y otros conceptos del pie.">
+      <dl className="mb-3 grid grid-cols-2 gap-4 sm:grid-cols-4" data-pie-fiscal-ia>
+        <Dato etiqueta="Total impreso">{importe(pieFiscalIa.totalImpreso)}</Dato>
+        <Dato etiqueta="Origen del total">{pieFiscalIa.origenTotal}</Dato>
+      </dl>
+      <SESTable>
+        <thead className="bg-slate-50 text-left text-xs text-slate-500">
+          <tr>{CELDAS_PIE_FISCAL.map((titulo) => <th key={titulo} className="px-3 py-2 font-semibold">{titulo}</th>)}</tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {pieFiscalIa.conceptos.map((concepto, indice) => (
+            <tr key={`${concepto.ordenAparicion}:${indice}`} className="align-top text-slate-700" data-concepto-pie-fiscal={concepto.ordenAparicion ?? ''}>
+              <td className="px-3 py-2">{concepto.etiqueta}</td>
+              <td className="px-3 py-2">{concepto.clase}</td>
+              <td className="px-3 py-2">{decimal(concepto.alicuota)}</td>
+              <td className="px-3 py-2">{decimal(concepto.base)}</td>
+              <td className="px-3 py-2">{decimal(concepto.importe)}</td>
+              <td className="px-3 py-2">{concepto.origenImporte}</td>
+              <td className="px-3 py-2">{concepto.tratamiento}</td>
+              <td className="px-3 py-2">{concepto.relacionConRenglones}</td>
+              <td className="px-3 py-2">{decimal(concepto.importeEnRenglones)}</td>
+              <td className="px-3 py-2 text-xs">{concepto.evidencia === '' ? '—' : concepto.evidencia}</td>
+            </tr>
+          ))}
+        </tbody>
+      </SESTable>
+      {pieFiscalIa.incertidumbres.length > 0 && (
+        <div className="mt-3" data-incertidumbres-pie>
+          <p className="text-xs text-slate-500">Incertidumbres de la IA sobre el pie</p>
+          <ul className="list-disc pl-5 text-sm text-amber-800">{pieFiscalIa.incertidumbres.map((texto) => <li key={texto}>{texto}</li>)}</ul>
+        </div>
+      )}
+    </SESSection>
+  )
+}
+
+function VerificacionSes({ vista }) {
+  const { verificacionSes } = vista
+  const { conciliacion } = verificacionSes
+  return (
+    <SESSection title="Verificación de SES" variant="modern" subtitle="Controles de SES sobre la respuesta de la IA. Sólo informan: no cambian ningún valor interpretado ni impiden continuar.">
+      {!verificacionSes.disponible ? (
+        <p className="text-sm text-amber-800" role="status" data-verificacion-ses>La ejecución no trae verificación de SES.</p>
+      ) : (
+        <div className="space-y-3 text-sm" data-verificacion-ses>
+          <p className="flex flex-wrap items-center gap-2">
+            <span className="font-medium">Estructura de la respuesta</span>
+            <SESBadge variant={verificacionSes.estructura?.valida ? 'success' : 'danger'} size="sm">{verificacionSes.estructura?.valida ? 'Válida' : 'Con problemas'}</SESBadge>
+          </p>
+          {(verificacionSes.estructura?.errores ?? []).length > 0 && (
+            <ul className="list-disc pl-5 text-red-800">{verificacionSes.estructura.errores.map((texto) => <li key={texto}>{texto}</li>)}</ul>
+          )}
+          {conciliacion != null && (
+            <p data-conciliacion-pie>
+              <span className="font-medium">Conciliación del pie:</span> total impreso {importe(conciliacion.total)} · componentes {importe(conciliacion.componentes)} · diferencia {importe(conciliacion.diferencia)}{' '}
+              <SESBadge variant={conciliacion.cierra ? 'success' : 'danger'} size="sm">{conciliacion.cierra ? 'Cierra' : 'No cierra'}</SESBadge>
+            </p>
+          )}
+          {verificacionSes.hallazgos.length === 0 ? (
+            <p className="text-slate-600">Sin hallazgos en el pie fiscal.</p>
+          ) : (
+            <ul className="space-y-1" data-hallazgos-ses>
+              {verificacionSes.hallazgos.map((hallazgo, indice) => (
+                <li key={`${hallazgo.codigo}:${indice}`} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-950" data-hallazgo={hallazgo.codigo}>
+                  <span className="font-semibold">{hallazgo.codigo}</span> — {hallazgo.mensaje}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </SESSection>
+  )
+}
+
 function SelectorTributo({ tributo, catalogo, decision, onTributo, onRol }) {
   return (
     <div className="mt-2 grid gap-2 sm:grid-cols-2">
@@ -136,10 +244,37 @@ function SelectorTributo({ tributo, catalogo, decision, onTributo, onRol }) {
   )
 }
 
-function Pie({ vista, dto, decisiones, onTributo, onRol, onConfirmarTotal }) {
+function ClasificacionIva({ tributo, alicuotas, decision, onIva, onQuitarIva }) {
+  const comoIva = decision != null
+  return (
+    <div className="mt-2 space-y-2" data-clasificacion-importe>
+      <div className="flex flex-wrap gap-4">
+        <label className="flex items-center gap-2">
+          <input type="radio" name={`clasificacion-${tributo.claveConcepto}`} checked={!comoIva} onChange={() => onQuitarIva(tributo.claveConcepto)} />
+          Otro tributo SES
+        </label>
+        <label className="flex items-center gap-2">
+          <input type="radio" name={`clasificacion-${tributo.claveConcepto}`} checked={comoIva} onChange={() => onIva(tributo.claveConcepto, String(alicuotas[0].alicuota))} />
+          IVA del comprobante
+        </label>
+      </div>
+      {comoIva && (
+        <SESSelect aria-label="Alícuota de IVA del importe del pie" value={decision.alicuota} onChange={(evento) => onIva(tributo.claveConcepto, evento.target.value)}>
+          {alicuotas.map((item) => <option key={item.alicuota} value={String(item.alicuota)}>IVA {item.alicuota}%</option>)}
+        </SESSelect>
+      )}
+    </div>
+  )
+}
+
+function Pie({ vista, dto, original, decisiones, onTributo, onRol, onIva, onQuitarIva, onConfirmarTotal }) {
   const catalogo = catalogoTributarioContingencia(dto.metadataDocumental)
   const { pie } = vista
-  const tributos = dto.formulario.tributosAdicionales ?? []
+  const alicuotas = alicuotasIvaDisponibles(original)
+  // Los importes a clasificar salen del DTO original: uno clasificado como IVA ya no figura entre los tributos del DTO aplicado, pero el
+  // operador tiene que poder revisar o deshacer esa decisión.
+  const tributos = original.formulario.tributosAdicionales ?? []
+  const aplicados = new Map((dto.formulario.tributosAdicionales ?? []).map((tributo) => [tributo.claveConcepto, tributo]))
   return (
     <SESSection title="Pie fiscal y total documental" variant="modern">
       <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
@@ -164,17 +299,25 @@ function Pie({ vista, dto, decisiones, onTributo, onRol, onConfirmarTotal }) {
       {tributos.length > 0 && (
         <div className="mt-4 space-y-3" data-tributos-pie>
           <p className="text-sm font-medium text-slate-900">Tributos del pie</p>
-          {tributos.map((tributo) => {
+          {tributos.map((original) => {
+            const comoIva = clasificadoComoIva(decisiones, original.claveConcepto) && !aplicados.has(original.claveConcepto)
+            const tributo = aplicados.get(original.claveConcepto) ?? original
             const decisionAplicada = tributo.claveConcepto in (decisiones.tributos ?? {})
-            const resuelto = !tributoSinIdentidad(tributo)
+            const resuelto = comoIva || !tributoSinIdentidad(tributo)
             const pendiente = !resuelto
+            const puedeClasificar = tributoSinIdentidad(original) && alicuotas.length > 0 && Number(original.importe) !== 0
             return (
               <div key={tributo.claveConcepto} className={`rounded-lg border px-4 py-3 text-sm ${pendiente ? 'border-red-200 bg-red-50' : 'border-slate-200 bg-slate-50'}`} data-tributo={tributo.claveConcepto}>
                 <p className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">Importe documental {importe(tributo.importe)}</span>
-                  <SESBadge variant={pendiente ? 'danger' : 'success'} size="sm">{pendiente ? 'Pendiente: sin tributo ni rol SES' : `${tributo.tributoNombre} · ${tributo.rolNombre}`}</SESBadge>
+                  <SESBadge variant={pendiente ? 'danger' : 'success'} size="sm">
+                    {comoIva ? `IVA ${decisiones.iva[tributo.claveConcepto].alicuota}% del comprobante` : pendiente ? 'Pendiente: sin clasificar' : `${tributo.tributoNombre} · ${tributo.rolNombre}`}
+                  </SESBadge>
                 </p>
-                {(pendiente || decisionAplicada) && (
+                {puedeClasificar && (
+                  <ClasificacionIva tributo={tributo} alicuotas={alicuotas} decision={decisiones.iva?.[tributo.claveConcepto]} onIva={onIva} onQuitarIva={onQuitarIva} />
+                )}
+                {!comoIva && (pendiente || decisionAplicada) && (
                   <SelectorTributo tributo={tributo} catalogo={catalogo} decision={decisiones.tributos?.[tributo.claveConcepto]} onTributo={onTributo} onRol={onRol} />
                 )}
               </div>
@@ -200,6 +343,10 @@ export default function Labo2ReviewPage() {
   const [proveedorOperador, setProveedorOperador] = useState(null)
   const [estado, setEstado] = useState({ cargando: true, dto: null, fuente: null, error: null })
   const [decisiones, setDecisiones] = useState(decisionesIniciales)
+  const [revision, setRevision] = useState(null)
+  const [confirmaciones, setConfirmaciones] = useState(confirmacionesIniciales)
+  const [confirmando, setConfirmando] = useState(false)
+  const [errorConfirmacion, setErrorConfirmacion] = useState('')
   const recargar = (proveedor = proveedorOperador) => {
     setEstado({ cargando: true, dto: null, fuente: null, error: null })
     setProveedorOperador(proveedor)
@@ -210,10 +357,22 @@ export default function Labo2ReviewPage() {
   useEffect(() => {
     solicitudRef.current += 1
     const solicitud = solicitudRef.current
-    obtenerFuenteHidratacionLabo2(documentoId)
-      .then(async (fuente) => {
-        const dto = await prepararPrecargaLaboratorio2Comprobante(documentoId, { proveedorId: proveedorOperador?.id ?? null, fuenteGuardada: fuente })
-        if (solicitud === solicitudRef.current) { setDecisiones(decisionesIniciales()); setEstado({ cargando: false, dto, fuente, error: null }) }
+    // Documento ya confirmado en Laboratorio 2: se reanuda con su proveedor y con sus decisiones de tributo y rol del pie (no se pierden).
+    // Si la lectura falla, el Review sigue como antes; la confirmación vuelve a leer el documento.
+    obtenerRevision(documentoId).catch(() => null)
+      .then(async (leida) => {
+        const reanuda = leida != null && revisadoEnLaboratorio2Persistido(leida.datos)
+        const fuente = await obtenerFuenteHidratacionLabo2(documentoId)
+        // Con COMPACTA_2, lo que el operador ya confirmó para ESTA ejecución (proveedor y decisiones) prevalece al reabrir Review.
+        const confirmadas = decisionesConfirmadasDeLaEjecucion(fuente)
+        const proveedorId = proveedorOperador?.id ?? (reanuda ? proveedorPersistido(leida.datos) : null) ?? fuente.confirmacionReview?.proveedorId ?? null
+        const dto = await prepararPrecargaLaboratorio2Comprobante(documentoId, { proveedorId, fuenteGuardada: fuente })
+        if (solicitud === solicitudRef.current) {
+          setRevision(leida)
+          setConfirmaciones(confirmacionesIniciales())
+          setDecisiones(confirmadas ?? { ...decisionesIniciales(), tributos: reanuda ? decisionesTributosPersistidas(leida.datos) : {} })
+          setEstado({ cargando: false, dto, fuente, error: null })
+        }
       })
       .catch((error) => { if (solicitud === solicitudRef.current) setEstado({ cargando: false, dto: null, fuente: null, error }) })
     return () => { if (solicitud === solicitudRef.current) solicitudRef.current += 1 }
@@ -223,7 +382,7 @@ export default function Labo2ReviewPage() {
   const vista = useMemo(() => (aplicado ? construirVistaReview({ dto: aplicado, fuente: estado.fuente }) : null), [aplicado, estado.fuente])
   const bloqueo = estado.dto ? motivoBloqueoReview(estado.dto, decisiones) : null
 
-  if (estado.cargando) return <p className="py-16 text-center text-sm text-slate-600">Preparando Review desde la ejecución COMPACTA_1 guardada…</p>
+  if (estado.cargando) return <p className="py-16 text-center text-sm text-slate-600">Preparando Review desde la ejecución guardada…</p>
   if (!estado.dto) {
     if (estado.error instanceof ProveedorLaboratorio2RequeridoError) {
       return (
@@ -245,9 +404,37 @@ export default function Labo2ReviewPage() {
     )
   }
 
-  const continuar = () => navigate(`/documentos-compras/${encodeURIComponent(documentoId)}/labo-2/ingreso`, {
-    state: { decisionesReview: decisiones, proveedorId: proveedorOperador?.id ?? null },
-  })
+  // Confirma tipo, proveedor y total documental con el mecanismo existente de confirmación del documento (salida CONTINGENCIA con el
+  // motivo LABORATORIO_2) y recién entonces continúa a NuevoComprobante. Vuelve a leer el documento para usar su versión vigente.
+  const confirmarYContinuar = async () => {
+    setConfirmando(true)
+    setErrorConfirmacion('')
+    try {
+      // COMPACTA_2: primero se liga la confirmación a la ejecución revisada. Si ya no es la vigente (o cambió el matching / Pack Compra) el
+      // servidor lo rechaza y no se confirma nada más.
+      if (esFuenteCompacta2(estado.fuente)) {
+        await confirmarInterpretacionLabo2(documentoId, estado.fuente.ejecucionId, construirCuerpoConfirmacionEjecucion({ decisiones, proveedorId: estado.dto.proveedor?.proveedorId }))
+      }
+      const vigente = await obtenerRevision(documentoId)
+      const { payload } = construirPayloadConfirmacionLabo2({ revision: vigente, dto: aplicado, fuente: estado.fuente, confirmaciones })
+      await confirmarRevision(documentoId, payload)
+      navigate(`/documentos-compras/${encodeURIComponent(documentoId)}/labo-2/ingreso`, {
+        state: { decisionesReview: decisiones, proveedorId: estado.dto.proveedor?.proveedorId ?? null },
+      })
+    } catch (error) {
+      setErrorConfirmacion(error?.message || 'No se pudo confirmar la revisión.')
+    } finally {
+      setConfirmando(false)
+    }
+  }
+  const totalDocumento = revision == null ? null : totalImpresoDelDocumento(revision.datos)
+  // Tributos elegidos para un importe sin concepto propio en el pie del documento (p. ej. un residual calculado): el contrato del
+  // documento no tiene dónde guardarlos, así que al reanudar hay que volver a elegirlos.
+  const noPersistibles = [
+    ...(revision == null ? [] : resolucionesPieConfirmadas({ datos: revision.datos, tributosAdicionales: aplicado.formulario.tributosAdicionales }).noPersistidos),
+    ...Object.keys(decisiones.iva ?? {}),
+  ]
+  const cambiarConfirmacion = (clave, valor) => setConfirmaciones((actual) => ({ ...actual, [clave]: valor }))
 
   return (
     <div className="space-y-5">
@@ -265,17 +452,53 @@ export default function Labo2ReviewPage() {
       </SESSection>
       <Encabezado vista={vista} />
       <Renglones vista={vista} />
+      {vista.pieFiscalIa != null && <PieFiscalIa vista={vista} />}
+      {vista.verificacionSes != null && <VerificacionSes vista={vista} />}
+      {vista.pieFiscalIa != null && <ContextoComercial vista={vista} />}
       <Pie
         vista={vista}
         dto={aplicado}
+        original={estado.dto}
         decisiones={decisiones}
         onTributo={(clave, valor) => setDecisiones((actual) => elegirTributoDecision(actual, clave, valor))}
         onRol={(clave, valor) => setDecisiones((actual) => elegirRolDecision(actual, clave, valor))}
+        onIva={(clave, alicuota) => setDecisiones((actual) => elegirIvaDecision(actual, clave, alicuota))}
+        onQuitarIva={(clave) => setDecisiones((actual) => quitarIvaDecision(actual, clave))}
         onConfirmarTotal={(confirmado) => setDecisiones((actual) => confirmarTotalCalculadoDecision(actual, confirmado))}
       />
+      <SESSection
+        title="Confirmación del operador"
+        variant="modern"
+        subtitle={revision != null && revisadoEnLaboratorio2Persistido(revision.datos)
+          ? 'Esta revisión ya fue confirmada en Laboratorio 2: se reanuda con sus decisiones. Volvé a confirmar para continuar.'
+          : 'Antes de continuar confirmá estos tres datos: quedan registrados en el documento.'}
+      >
+        <div className="space-y-2 text-sm text-slate-800" data-confirmaciones-labo2>
+          <label className="flex items-start gap-2">
+            <input type="checkbox" checked={confirmaciones.tipo} disabled={confirmando} onChange={(evento) => cambiarConfirmacion('tipo', evento.target.checked)} className="mt-1" />
+            <span>Confirmo el tipo de comprobante: <strong>{estado.dto.tipo?.ficha?.descripcion ?? vista.encabezado.tipoComprobante ?? '—'}</strong></span>
+          </label>
+          <label className="flex items-start gap-2">
+            <input type="checkbox" checked={confirmaciones.proveedor} disabled={confirmando} onChange={(evento) => cambiarConfirmacion('proveedor', evento.target.checked)} className="mt-1" />
+            <span>Confirmo el proveedor: <strong>{vista.encabezado.proveedor.nombre ?? `#${vista.encabezado.proveedor.id}`}</strong>{vista.encabezado.proveedor.cuit ? ` · CUIT ${vista.encabezado.proveedor.cuit}` : ''}</span>
+          </label>
+          <label className="flex items-start gap-2">
+            <input type="checkbox" checked={confirmaciones.total} disabled={confirmando || totalDocumento == null} onChange={(evento) => cambiarConfirmacion('total', evento.target.checked)} className="mt-1" />
+            <span>Confirmo el total documental: <strong>{totalDocumento == null ? 'el documento no informa un total impreso único' : importe(totalDocumento)}</strong></span>
+          </label>
+        </div>
+        {noPersistibles.length > 0 && (
+          <p className="mt-2 text-xs text-amber-800" role="status" data-tributos-no-persistibles>
+            La clasificación de un importe sin concepto propio en el pie del documento (derivado del total), ya sea como tributo o como IVA, no puede guardarse en el documento: si reanudás esta revisión, volvé a elegirla.
+          </p>
+        )}
+      </SESSection>
       <div className="flex flex-wrap items-center gap-3">
-        <SESButton disabled={bloqueo != null} onClick={continuar}>Continuar a NuevoComprobante</SESButton>
+        <SESButton disabled={bloqueo != null || confirmando || !confirmacionesCompletas(confirmaciones)} onClick={() => { void confirmarYContinuar() }}>
+          {confirmando ? 'Confirmando…' : 'Confirmar y continuar a NuevoComprobante'}
+        </SESButton>
         {bloqueo != null && <p className="text-sm text-red-700" role="alert">{bloqueo}</p>}
+        {errorConfirmacion !== '' && <p className="text-sm text-red-700" role="alert">{errorConfirmacion}</p>}
       </div>
     </div>
   )

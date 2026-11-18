@@ -13,17 +13,20 @@ import { consultarLabo2, evaluarEjecucionLabo2, listarEjecucionesLabo2, obtenerF
 
 const leer = (ruta) => readFile(new URL(ruta, import.meta.url), 'utf8')
 
-test('acceso: botón «Labo 2» en las acciones de cada documento y ruta independiente, sin tocar los botones existentes', async () => {
+test('acceso: el botón habitual de la bandeja abre el circuito de Laboratorio 2 por la ruta de rutaRegistroDocumento; las rutas siguen declaradas', async () => {
   const pagina = await leer('../src/components/documentos/DocumentosComprasPage.jsx')
-  assert.match(pagina, /navigate\(`\/documentos-compras\/\$\{documento\.id\}\/labo-2`\)/)
-  assert.match(pagina, /Labo 2/)
+  assert.match(pagina, /import \{ rutaRegistroDocumento \} from '\.\.\/labo2\/rutaRegistroDocumento\.js'/)
+  assert.equal((pagina.match(/navigate\(rutaRegistroDocumento\(documento, \{ laboratorio2Habilitado: laboratorioIaHabilitado\(\) \}\)\)/g) ?? []).length, 2, 'Registrar en Compras y Completar ingreso')
+  assert.doesNotMatch(pagina, /navigate\(`\/documentos-compras\/\$\{documento\.id\}\/(revisar|ingresar)`\)/, 'ya no navega directo al Wizard V2')
   for (const existente of ['Registrar en Compras', 'Completar ingreso', 'Ver\\b', 'Eliminar', 'Laboratorio IA']) assert.match(pagina, new RegExp(existente))
   const router = await leer('../src/router/AppRouter.jsx')
   assert.match(router, /path="\/documentos-compras\/:documentoId\/labo-2"/)
   assert.match(router, /<Labo2Page \/>/)
+  assert.match(router, /path="\/documentos-compras\/:documentoId\/labo-2\/review"/)
   assert.match(router, /path="\/documentos-compras\/:documentoId\/labo-2\/ingreso"/)
   assert.match(router, /<IngresoLabo2ComprobantePage \/>/)
   assert.match(router, /path="\/documentos-compras\/:documentoId\/laboratorio-ia"/)
+  assert.match(router, /path="\/documentos-compras\/:documentoId\/revisar"/, 'el Wizard V2 sigue disponible')
 })
 
 test('la pantalla compila con sus dependencias reales (carga del módulo con Vite SSR)', async () => {
@@ -158,13 +161,12 @@ test('selector: la consulta envía sólo modelo y razonamiento elegidos; sin sel
   assert.deepEqual(cuerpos.map((c) => JSON.parse(c)), [{}, { modelo: 'gpt-6-luna', razonamiento: 'medium' }])
 })
 
-test('pantalla: selectores de modelo y razonamiento sin combinaciones fuera del catálogo y columnas de comparación', async () => {
+test('pantalla: el modelo habitual lo fija el servidor (el operador no elige modelo ni razonamiento) y columnas de comparación', async () => {
   const pantalla = await leer('../src/components/labo2/Labo2Page.jsx')
-  assert.match(pantalla, /Modelo de IA/)
-  assert.match(pantalla, /Nivel de razonamiento/)
-  assert.match(pantalla, /datos\.modelosDisponibles\.map/)
-  assert.match(pantalla, /nivelesDe\(datos, seleccionActual\.modelo\)/)
-  assert.match(pantalla, /consultarLabo2\(documentoId, seleccionActual\)/)
+  assert.doesNotMatch(pantalla, /Modelo de IA|Nivel de razonamiento|data-selector-modelo|modeloElegido|razonamientoElegido|nivelesDe/)
+  assert.match(pantalla, /data-modelo-habitual/)
+  assert.match(pantalla, /seleccionDe\(preparacion\.datos, null, null\)/)
+  assert.match(pantalla, /consultarLabo2\(documentoId, seleccionActual, contextoParaConsulta\)/)
   assert.match(pantalla, /window\.confirm\(`Se hará UNA consulta real a la IA con \$\{seleccionActual\.modelo\} · razonamiento \$\{seleccionActual\.razonamiento\}/)
   for (const columna of ['Modelo', 'Razonamiento', 'Prompt', 'Evaluación', 'Duración', 'Tokens totales', 'Costo estimado (USD)']) assert.ok(pantalla.includes(`'${columna}'`), columna)
   // El costo se rotula como estimado y nunca se muestra cero cuando no hay tarifa.

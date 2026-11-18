@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 
+import { ESQUEMA_RESPUESTA_COMPACTA_2, HUELLA_ESQUEMA_COMPACTA_2 } from '../src/domain/laboratorioIa/contratoCompacta2.js'
+import { INSTRUCCIONES_PROMPT_7_VOCABULARIO } from '../src/domain/laboratorioIa/promptsLaboratorio2Vocabulario.js'
 import { crearModoDocumentalStore } from '../src/services/laboratorio2ModoDocumentalStore.js'
 import { crearEjecucionesLaboratorioIaStore } from '../src/services/laboratorioIaEjecucionesStore.js'
 import { crearLaboratorioIaInterpretacionService } from '../src/services/laboratorioIaInterpretacionService.js'
@@ -15,6 +17,7 @@ import {
   HUELLA_INSTRUCCIONES_LABORATORIO_2,
   HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_3,
   HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_6,
+  HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_7_VOCABULARIO,
   construirSolicitudLaboratorio2,
   crearLaboratorio2Service,
   huellasPromptYEsquema,
@@ -25,6 +28,7 @@ import { DOCUMENTO_ID, contextoFactura, fichaWinDev, pdfFactura } from './helper
 // sin red, sin OpenAI y sin escrituras en HFSQL.
 
 const EMPRESA = '11111111-1111-4111-8111-111111111111'
+const PIE_VACIO = { totalImpreso: null, origenTotal: 'INCIERTO', conceptos: [], incertidumbres: [] }
 const ARTICULOS = { 2: 7703, 3: 7705, 4: 7693, 5: 12629, 6: 7706 }
 const dbSoloLectura = () => new Proxy({}, {
   get: (_, tabla) => {
@@ -54,10 +58,11 @@ const armar = ({ dir, llamadas = [], respuesta = null, habilitada = true, precio
           id: 'resp_sintetica', status: 'completed', model: 'gpt-6-astra', _request_id: 'req_1',
           usage: { input_tokens: 1000, output_tokens: 500, total_tokens: 1500, output_tokens_details: { reasoning_tokens: 50 } },
           output_text: JSON.stringify({
-            version: 'LABORATORIO_2_RESPUESTA_COMPACTA_1',
+            version: 'LABORATORIO_2_RESPUESTA_COMPACTA_2',
             renglones: [[1, null], ...Object.entries(ARTICULOS)].map(([numeroLinea, articuloSesId]) => ({
               numeroLinea: Number(numeroLinea), articuloSesId, cantidadFisica: '10', costoUnitarioFisico: '1.00', netoLinea: '10.00', impuestoInterno: null, importesDocumentales: [], explicacion: 'x', incertidumbres: [],
             })),
+            pieFiscal: PIE_VACIO,
             observaciones: [],
           }),
         }
@@ -74,6 +79,7 @@ const armar = ({ dir, llamadas = [], respuesta = null, habilitada = true, precio
     guardaIA: { ejecutar: async (_ctx, accion) => accion() },
     registrarIA: () => {},
     consultaHabilitada: () => habilitada,
+    cargarDatosOcr: async () => null,
     precios,
     ejecuciones,
     modosDocumentales: crearModoDocumentalStore({ obtenerDirectorio: () => join(dir, 'laboratorio-2') }),
@@ -104,11 +110,11 @@ test('la solicitud usa los parámetros probados y el PDF con detail high', () =>
   const solicitud = construirSolicitudLaboratorio2({ entrada: { version: 'x' }, pdf })
   assert.deepEqual(
     [solicitud.model, solicitud.reasoning, solicitud.max_output_tokens, solicitud.store],
-    ['gpt-6-astra', { effort: 'low' }, 32000, false],
+    ['gpt-6.1-terra', { effort: 'low' }, 32000, false],
   )
   assert.deepEqual([CONFIG_LABORATORIO_2.timeoutMs, CONFIG_LABORATORIO_2.transporteTimeoutMs], [900_000, 960_000])
   assert.equal(solicitud.text.format.strict, true)
-  assert.equal(solicitud.text.format.name, 'laboratorio_2_respuesta_compacta')
+  assert.equal(solicitud.text.format.name, 'laboratorio_2_respuesta_compacta_2', 'las ejecuciones nuevas responden con COMPACTA_2')
   const [archivo, texto] = solicitud.input[0].content
   assert.deepEqual([archivo.type, archivo.detail, texto.type], ['input_file', 'high', 'input_text'])
 })
@@ -142,20 +148,20 @@ test('entrada con el modo documental confirmado: modoFacturacion resuelto por re
   assert.deepEqual([resultado.requeridos, resultado.confirmados], [5, 5])
   const { entrada } = resultado
   assert.equal(entrada.version, 'LABORATORIO_IA_ENTRADA_2')
-  assert.deepEqual(Object.keys(entrada).sort(), ['confirmadoPorOperador', 'conocidoPorSes', 'observadoEnDocumento', 'version'])
-  // El modo se deriva del Pack Compra operativo: siempre PACK con las unidades reales (1, 6…).
-  assert.equal(entrada.confirmadoPorOperador.modoFacturacionGeneral, 'PACKS')
+  assert.deepEqual(Object.keys(entrada).sort(), ['confirmadoPorOperador', 'conocidoPorSes', 'observadoEnDocumento', 'sugerenciasSES', 'version'])
+  // El PackCompra no se presenta como una modalidad confirmada: queda como dato del artículo y como sugerencia de SES.
+  assert.equal('modoFacturacionGeneral' in entrada.confirmadoPorOperador, false)
   for (const renglon of entrada.confirmadoPorOperador.renglones) {
-    assert.deepEqual([renglon.modoFacturacion, renglon.unidadesPorPackConfirmadas], ['PACK', renglon.numeroLinea === 3 ? '6.000000' : '1.000000'])
+    assert.deepEqual([renglon.modoFacturacion, renglon.unidadesPorPackConfirmadas], [null, null])
   }
   const tres = entrada.confirmadoPorOperador.renglones.find(({ numeroLinea }) => numeroLinea === 3)
   assert.equal(tres.packCompraConfirmadoRevision, '6.000000')
   assert.equal(entrada.conocidoPorSes.articulosPorRenglon.find(({ numeroLinea }) => numeroLinea === 3).maestro.unidadesPorPackCompra, '12')
   assert.deepEqual(resultado.huellas, {
-    instrucciones: 'LABORATORIO_2_PROMPT_6',
-    esquema: 'LABORATORIO_2_RESPUESTA_COMPACTA_1',
-    instruccionesSha256: HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_6,
-    esquemaSha256: HUELLA_ESQUEMA_LABORATORIO_2,
+    instrucciones: 'LABORATORIO_2_PROMPT_7_VOCABULARIO',
+    esquema: 'LABORATORIO_2_RESPUESTA_COMPACTA_2',
+    instruccionesSha256: HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_7_VOCABULARIO,
+    esquemaSha256: HUELLA_ESQUEMA_COMPACTA_2,
   })
 })
 
@@ -167,7 +173,7 @@ test('consulta: una sola llamada con el prompt original, respuesta íntegra y ej
   const ejecucion = await servicio.consultar({ ...base(), cuerpo: {}, usuarioId: 'usuario-1' })
   assert.equal(llamadas.length, 1, 'una sola consulta, sin reintentos')
   assert.equal(llamadas[0].instructions.length > 1000, true)
-  assert.equal(llamadas[0].model, 'gpt-6-astra')
+  assert.equal(llamadas[0].model, 'gpt-6.1-terra')
   assert.equal(ejecucion.estado, 'COMPLETADA')
   assert.equal(ejecucion.guardada, true)
   assert.equal(ejecucion.estructura.valida, true)
@@ -181,9 +187,9 @@ test('consulta: una sola llamada con el prompt original, respuesta íntegra y ej
   assert.equal(archivos.length, 1)
   const guardado = JSON.parse(readFileSync(join(dir, 'laboratorio-2', EMPRESA, DOCUMENTO_ID, archivos[0]), 'utf8'))
   assert.equal(guardado.tipo, 'LABORATORIO_2')
-  assert.equal(guardado.versiones.instruccionesSha256, HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_6)
-  assert.equal(guardado.versiones.esquemaSha256, HUELLA_ESQUEMA_LABORATORIO_2)
-  assert.deepEqual(guardado.configuracion, { model: 'gpt-6-astra', reasoningEffort: 'low', maxOutputTokens: 32000, timeoutMs: 900000, transporteTimeoutMs: 960000, store: false })
+  assert.equal(guardado.versiones.instruccionesSha256, HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_7_VOCABULARIO)
+  assert.equal(guardado.versiones.esquemaSha256, HUELLA_ESQUEMA_COMPACTA_2)
+  assert.deepEqual(guardado.configuracion, { model: 'gpt-6.1-terra', reasoningEffort: 'low', maxOutputTokens: 32000, timeoutMs: 900000, transporteTimeoutMs: 960000, store: false })
   assert.equal(guardado.documento.id, DOCUMENTO_ID)
   assert.equal(guardado.empresaId, EMPRESA)
   assert.equal(guardado.matching.length, 5)
@@ -255,7 +261,7 @@ test('aislamiento: el servicio no escribe en la base ni en HFSQL ni toca registr
   // Sin accesos de escritura a la base ni llamadas a WinDev/HFSQL; la única llamada externa es la consulta a la IA.
   assert.doesNotMatch(fuente, /\.(upsert|delete|createMany|updateMany|deleteMany)\(|\$transaction|\$executeRaw|prisma|fetchWinDev|stock\/actualizar|comprobantes\.controller/)
   const rutas = readFileSync(new URL('../src/routes/laboratorio2.routes.js', import.meta.url), 'utf8')
-  assert.deepEqual([...rutas.matchAll(/router\.(\w+)\(/g)].map(([, metodo]) => metodo), ['use', 'get', 'get', 'put', 'post', 'get', 'get', 'put'])
+  assert.deepEqual([...rutas.matchAll(/router\.(\w+)\(/g)].map(([, metodo]) => metodo), ['use', 'get', 'get', 'put', 'post', 'get', 'get', 'put', 'put'])
   assert.match(rutas, /router\.use\(exigirLaboratorioIaHabilitado\(\), autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa\)/)
 })
 
@@ -265,6 +271,7 @@ test('hidratación: reutiliza la resolución SES por CUIT exacto y sólo acepta 
   }
   const crear = (coincidencias) => crearLaboratorio2Service({
     contextoService: { obtenerContexto: async () => ({ documento: { pdfSha256: 'abc' } }) },
+    ejecuciones: { listar: async () => [] }, // sin interpretación COMPACTA_2 guardada: rige la fuente original
     cargarFuenteHidratacion: async () => fuente,
   }).fuenteHidratacion({ db: { $queryRaw: async () => coincidencias }, id: 'doc' })
 
@@ -323,52 +330,57 @@ test('la sección agregada recoge las ocho reglas del contrato y no nombra prove
   assert.doesNotMatch(AMPLIACION_PROMPT_3, /Trafigura|Puma|Lincoln|Baidist|Maxiconsumo/i)
 })
 
-test('las ejecuciones nuevas usan PROMPT_6 (solicitud, versión y huella guardadas); PROMPT_2 y PROMPT_3 siguen disponibles', async () => {
+test('las ejecuciones nuevas usan PROMPT_7_VOCABULARIO + COMPACTA_2 (solicitud, versión y huellas guardadas); PROMPT_2 y PROMPT_3 siguen disponibles', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'labo2-'))
   const llamadas = []
   const { servicio, presentaciones } = armar({ dir, llamadas })
   await guardarTodas(presentaciones, servicio)
   const preparada = await servicio.preparar(base())
-  assert.equal(preparada.huellas.instrucciones, 'LABORATORIO_2_PROMPT_6')
+  assert.equal(preparada.huellas.instrucciones, 'LABORATORIO_2_PROMPT_7_VOCABULARIO')
   const ejecucion = await servicio.consultar({ ...base(), cuerpo: {}, usuarioId: 'u' })
   assert.equal(llamadas.length, 1)
   assert.ok(llamadas[0].instructions.includes('El importe de impuestoInterno debe corresponder al artículo (renglón), no sólo al pie fiscal global.'), 'PROMPT_3 íntegro')
-  assert.ok(llamadas[0].instructions.endsWith('No inventes información faltante ni uses criterios propios de un proveedor.'), 'termina con la sección de PROMPT_6')
-  assert.equal(ejecucion.versiones.instrucciones, 'LABORATORIO_2_PROMPT_6')
-  assert.equal(ejecucion.versiones.instruccionesSha256, HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_6)
+  assert.equal(llamadas[0].instructions, INSTRUCCIONES_PROMPT_7_VOCABULARIO, 'exactamente el texto validado')
+  assert.deepEqual(llamadas[0].text.format.schema, ESQUEMA_RESPUESTA_COMPACTA_2, 'exactamente el contrato validado')
+  assert.equal(ejecucion.versiones.instrucciones, 'LABORATORIO_2_PROMPT_7_VOCABULARIO')
+  assert.equal(ejecucion.versiones.esquema, 'LABORATORIO_2_RESPUESTA_COMPACTA_2')
+  assert.equal(ejecucion.versiones.instruccionesSha256, HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_7_VOCABULARIO)
+  assert.equal(ejecucion.versiones.esquemaSha256, HUELLA_ESQUEMA_COMPACTA_2)
   // PROMPT_2 sigue construyéndose tal cual, con la huella histórica.
   const historica = construirSolicitudLaboratorio2({ entrada: { version: 'x' }, pdf: pdfFactura(), version: 'LABORATORIO_2_PROMPT_2' })
   assert.equal(createHash('sha256').update(historica.instructions).digest('hex'), HUELLA_INSTRUCCIONES_LABORATORIO_2)
-  const nueva = construirSolicitudLaboratorio2({ entrada: { version: 'x' }, pdf: pdfFactura() })
-  assert.deepEqual({ ...nueva, instructions: null }, { ...historica, instructions: null }, 'el resto de la solicitud es idéntico')
+  const prompt6 = construirSolicitudLaboratorio2({ entrada: { version: 'x' }, pdf: pdfFactura(), version: 'LABORATORIO_2_PROMPT_6' })
+  assert.equal(createHash('sha256').update(prompt6.instructions).digest('hex'), HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_6, 'PROMPT_6 sigue reproducible con su huella')
+  assert.deepEqual({ ...prompt6, instructions: null }, { ...historica, instructions: null }, 'las versiones anteriores siguen usando COMPACTA_1')
 })
 
 // ───────── Selector manual de modelo y razonamiento ─────────
 const respuestaCon = ({ modelo, esfuerzo, tokens = { input_tokens: 2000, output_tokens: 1000, total_tokens: 3000, output_tokens_details: { reasoning_tokens: 100 } } }) => ({
   id: 'resp_x', status: 'completed', model: modelo, reasoning: { effort: esfuerzo }, usage: tokens,
   output_text: JSON.stringify({
-    version: 'LABORATORIO_2_RESPUESTA_COMPACTA_1',
+    version: 'LABORATORIO_2_RESPUESTA_COMPACTA_2',
     renglones: [[1, null], ...Object.entries(ARTICULOS)].map(([numeroLinea, articuloSesId]) => ({
       numeroLinea: Number(numeroLinea), articuloSesId, cantidadFisica: '1', costoUnitarioFisico: '1.00', netoLinea: '1.00', impuestoInterno: null, importesDocumentales: [], explicacion: 'x', incertidumbres: [],
     })),
+    pieFiscal: PIE_VACIO,
     observaciones: [],
   }),
 })
 
-test('selector: sin selección se conserva gpt-6-astra + low (comportamiento actual) y la preparación ofrece el catálogo', async () => {
+test('selector: sin selección rige Terra Low (modelo habitual, sin selección del operador) y la preparación ofrece el catálogo', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'labo2-'))
   const llamadas = []
   const { servicio, presentaciones } = armar({ dir, llamadas })
   await guardarTodas(presentaciones, servicio)
   const preparada = await servicio.preparar(base())
-  assert.deepEqual(preparada.seleccionPredeterminada, { modelo: 'gpt-6-astra', razonamiento: 'low' })
+  assert.deepEqual(preparada.seleccionPredeterminada, { modelo: 'gpt-6.1-terra', razonamiento: 'low' })
   assert.deepEqual(preparada.modelosDisponibles.map(({ modelo, niveles }) => [modelo, niveles]), [['gpt-6-astra', ['low', 'medium', 'high']], ['gpt-5.6-sol', ['low', 'medium', 'high']], ['gpt-6-luna', ['low', 'medium', 'high']], ['gpt-6.1-terra', ['low', 'medium', 'high']]])
   for (const cuerpo of [undefined, null, {}]) {
     const ejecucion = await servicio.consultar({ ...base(), cuerpo, usuarioId: 'u' })
-    assert.equal(ejecucion.configuracion.model, 'gpt-6-astra')
+    assert.equal(ejecucion.configuracion.model, 'gpt-6.1-terra')
     assert.equal(ejecucion.configuracion.reasoningEffort, 'low')
   }
-  assert.deepEqual(llamadas.map((l) => [l.model, l.reasoning.effort, l.max_output_tokens, l.store]), Array(3).fill(['gpt-6-astra', 'low', 32000, false]))
+  assert.deepEqual(llamadas.map((l) => [l.model, l.reasoning.effort, l.max_output_tokens, l.store]), Array(3).fill(['gpt-6.1-terra', 'low', 32000, false]))
 })
 
 test('selector: cambiar modelo o razonamiento modifica la solicitud enviada; el prompt, el esquema y la entrada no cambian', async () => {
@@ -379,9 +391,9 @@ test('selector: cambiar modelo o razonamiento modifica la solicitud enviada; el 
   await servicio.consultar({ ...base(), cuerpo: { modelo: 'gpt-5.6-sol', razonamiento: 'high' }, usuarioId: 'u' })
   await servicio.consultar({ ...base(), cuerpo: { razonamiento: 'medium' }, usuarioId: 'u' })
   await servicio.consultar({ ...base(), cuerpo: { modelo: 'gpt-5.6-sol' }, usuarioId: 'u' })
-  assert.deepEqual(llamadas.map((l) => [l.model, l.reasoning.effort]), [['gpt-5.6-sol', 'high'], ['gpt-6-astra', 'medium'], ['gpt-5.6-sol', 'low']])
-  assert.equal(new Set(llamadas.map((l) => l.instructions)).size, 1, 'mismo PROMPT_6 en todas')
-  assert.equal(createHash('sha256').update(llamadas[0].instructions).digest('hex'), HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_6)
+  assert.deepEqual(llamadas.map((l) => [l.model, l.reasoning.effort]), [['gpt-5.6-sol', 'high'], ['gpt-6.1-terra', 'medium'], ['gpt-5.6-sol', 'low']])
+  assert.equal(new Set(llamadas.map((l) => l.instructions)).size, 1, 'mismo PROMPT_7_VOCABULARIO en todas')
+  assert.equal(createHash('sha256').update(llamadas[0].instructions).digest('hex'), HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_7_VOCABULARIO)
   assert.equal(new Set(llamadas.map((l) => JSON.stringify(l.text.format.schema))).size, 1)
   assert.equal(new Set(llamadas.map((l) => JSON.stringify(l.input))).size, 1, 'misma entrada y PDF')
 })
@@ -418,7 +430,7 @@ test('cada ejecución conserva su configuración solicitada y utilizada, el prom
     [sol.metricas.modeloSolicitado, sol.metricas.modeloUtilizado, sol.metricas.razonamientoSolicitado, sol.metricas.razonamientoUtilizado],
     ['gpt-5.6-sol', 'gpt-5.6-sol-2026-10-01', 'high', 'high'],
   )
-  assert.equal(sol.versiones.instrucciones, 'LABORATORIO_2_PROMPT_6')
+  assert.equal(sol.versiones.instrucciones, 'LABORATORIO_2_PROMPT_7_VOCABULARIO')
   assert.equal(sol.configuracion.model, 'gpt-5.6-sol')
   // Costo estimado = 2000 × 2/1e6 + 1000 × 10/1e6 = 0.014; el facturado no está disponible.
   assert.equal(sol.metricas.costo.estimadoUsd, 0.014)
@@ -438,8 +450,8 @@ test('cada ejecución conserva su configuración solicitada y utilizada, el prom
   assert.equal(lista.length, 2)
   const porModelo = Object.fromEntries(lista.map((fila) => [fila.modeloSolicitado, fila]))
   const fila = porModelo['gpt-5.6-sol']
-  assert.deepEqual([fila.razonamientoSolicitado, fila.prompt, fila.tokens.total, fila.costoEstimadoUsd], ['high', 'LABORATORIO_2_PROMPT_6', 3000, 0.014])
-  assert.deepEqual([porModelo['gpt-6-astra'].razonamientoSolicitado, porModelo['gpt-6-astra'].costoEstimadoUsd], ['low', null])
+  assert.deepEqual([fila.razonamientoSolicitado, fila.prompt, fila.tokens.total, fila.costoEstimadoUsd], ['high', 'LABORATORIO_2_PROMPT_7_VOCABULARIO', 3000, 0.014])
+  assert.deepEqual([porModelo['gpt-6.1-terra'].razonamientoSolicitado, porModelo['gpt-6.1-terra'].costoEstimadoUsd], ['low', null])
 })
 
 test('las ejecuciones históricas (sin los campos nuevos) siguen accesibles y listables', async () => {
