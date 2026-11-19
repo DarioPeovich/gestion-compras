@@ -16,6 +16,12 @@ import {
 import {
   INSTRUCCIONES_PROMPT_7_VOCABULARIO, VERSION_INSTRUCCIONES_LABORATORIO_2_PROMPT_7_VOCABULARIO,
 } from '../domain/laboratorioIa/promptsLaboratorio2Vocabulario.js'
+import {
+  ESQUEMA_RESPUESTA_FISCAL_EXPERIMENTAL_1, NOMBRE_ESQUEMA_FISCAL_EXPERIMENTAL_1, VERSION_RESPUESTA_FISCAL_EXPERIMENTAL_1, revisarEstructuraFiscalExperimental1,
+} from '../domain/laboratorioIa/contratoFiscalCompleto.js'
+import {
+  INSTRUCCIONES_PROMPT_7_FISCAL_EXPERIMENTAL_1, VERSION_INSTRUCCIONES_PROMPT_7_FISCAL_EXPERIMENTAL_1,
+} from '../domain/laboratorioIa/promptsLaboratorio2FiscalCompleto.js'
 import { confirmacionDocumental, modoDesdePackCompra, modoGeneralDerivado, validarModoDocumental } from '../domain/laboratorioIa/modoDocumentalLaboratorio2.js'
 import { PROMPTS_LABORATORIO_2 } from '../domain/laboratorioIa/promptsLaboratorio2.js'
 import { ESQUEMA_RESPUESTA } from '../../scripts/experimentos/laboratorio2Lincoln254179.mjs'
@@ -29,7 +35,7 @@ import laboratorioIaInterpretacionService, {
   contenidoConsultaLaboratorioIa, estimarCostoUsd,
 } from './laboratorioIaInterpretacionService.js'
 import { crearEjecucionesLaboratorioIaStore } from './laboratorioIaEjecucionesStore.js'
-import { CODIGO_CASO_NO_ADMITIDO, cargarFuenteDesdeEjecucionesGuardadas, cargarFuenteHidratacionLaboratorio2 } from './laboratorio2HidratacionService.js'
+import { CODIGO_CASO_NO_ADMITIDO, cargarFuenteDesdeEjecucionesGuardadas, cargarFuenteHidratacionLaboratorio2, esFamiliaPieFiscal } from './laboratorio2HidratacionService.js'
 import { crearModoDocumentalStore } from './laboratorio2ModoDocumentalStore.js'
 import laboratorioIaPresentacionesService from './laboratorioIaPresentacionesService.js'
 import laboratorioIaService from './laboratorioIaService.js'
@@ -60,12 +66,17 @@ export const HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_5 = '04192674094cfca11a1b
 export const HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_6 = 'eaac26e7c574441682bfe098d311725864450b2805863760c1292ff685fdc480'
 // PROMPT_7_VOCABULARIO (validado con Terra Low en López, Lincoln y Rojo) y su contrato COMPACTA_2: se usan tal cual, sin copiarlos.
 export const HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_7_VOCABULARIO = '3ea01053d4e21b0f76977295a883ab9389537addbe9691a39dfae08ea37c26df'
+// FISCAL_EXPERIMENTAL_1 (opción experimental «Fiscal completo», validada con Terra Low en Lincoln, López, Rojo y Trafigura): su prompt y su esquema se
+// congelan por huella igual que los demás. No reemplaza a COMPACTA_2, que sigue siendo la opción habitual.
+export const HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_7_FISCAL_EXPERIMENTAL_1 = 'cdc5b965f3c1e2632a8775a632ec2258d25b36dbd94a26c157c380036e0e7d1d'
+export const HUELLA_ESQUEMA_FISCAL_EXPERIMENTAL_1 = 'd98db5d522431130bd3606f148987c44e2373c8ebf9f266e27a605388eeefe7d'
 const HUELLAS_PROMPT = Object.freeze({
   LABORATORIO_2_PROMPT_2: HUELLA_INSTRUCCIONES_LABORATORIO_2,
   LABORATORIO_2_PROMPT_3: HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_3,
   LABORATORIO_2_PROMPT_5: HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_5,
   LABORATORIO_2_PROMPT_6: HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_6,
   [VERSION_INSTRUCCIONES_LABORATORIO_2_PROMPT_7_VOCABULARIO]: HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_7_VOCABULARIO,
+  [VERSION_INSTRUCCIONES_PROMPT_7_FISCAL_EXPERIMENTAL_1]: HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_7_FISCAL_EXPERIMENTAL_1,
 })
 export const HUELLA_ESQUEMA_LABORATORIO_2 = '6fd1250177e6d3c4b3b4b9c5fa8af2e330060088608acd9a1ea48945eb67b2af'
 // Registro de versiones de este servicio: las históricas (promptsLaboratorio2.js, que no se modifica) más PROMPT_7_VOCABULARIO.
@@ -75,6 +86,11 @@ const PROMPTS = Object.freeze({
     version: VERSION_INSTRUCCIONES_LABORATORIO_2_PROMPT_7_VOCABULARIO,
     instrucciones: INSTRUCCIONES_PROMPT_7_VOCABULARIO,
     sha256: HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_7_VOCABULARIO,
+  }),
+  [VERSION_INSTRUCCIONES_PROMPT_7_FISCAL_EXPERIMENTAL_1]: Object.freeze({
+    version: VERSION_INSTRUCCIONES_PROMPT_7_FISCAL_EXPERIMENTAL_1,
+    instrucciones: INSTRUCCIONES_PROMPT_7_FISCAL_EXPERIMENTAL_1,
+    sha256: HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_7_FISCAL_EXPERIMENTAL_1,
   }),
 })
 // Versión que usan las ejecuciones nuevas de este servicio. No es PROMPT_ACTIVO_LABORATORIO_2 de promptsLaboratorio2.js, que queda como
@@ -88,6 +104,9 @@ const CONTRATOS = Object.freeze({
   [VERSION_INSTRUCCIONES_LABORATORIO_2_PROMPT_7_VOCABULARIO]: Object.freeze({
     version: VERSION_RESPUESTA_COMPACTA_2, nombre: NOMBRE_ESQUEMA_COMPACTA_2, esquema: ESQUEMA_RESPUESTA_COMPACTA_2, huellaEsquema: HUELLA_ESQUEMA_COMPACTA_2,
   }),
+  [VERSION_INSTRUCCIONES_PROMPT_7_FISCAL_EXPERIMENTAL_1]: Object.freeze({
+    version: VERSION_RESPUESTA_FISCAL_EXPERIMENTAL_1, nombre: NOMBRE_ESQUEMA_FISCAL_EXPERIMENTAL_1, esquema: ESQUEMA_RESPUESTA_FISCAL_EXPERIMENTAL_1, huellaEsquema: HUELLA_ESQUEMA_FISCAL_EXPERIMENTAL_1,
+  }),
 })
 const CONTRATO_COMPACTA_1 = Object.freeze({
   version: 'LABORATORIO_2_RESPUESTA_COMPACTA_1', nombre: 'laboratorio_2_respuesta_compacta', esquema: ESQUEMA_RESPUESTA, huellaEsquema: HUELLA_ESQUEMA_LABORATORIO_2,
@@ -97,6 +116,21 @@ const contratoDe = (version) => CONTRATOS[version] ?? CONTRATO_COMPACTA_1
 export const CONFIG_LABORATORIO_2 = Object.freeze({
   model: 'gpt-6.1-terra', reasoningEffort: 'low', maxOutputTokens: 32_000, timeoutMs: 900_000, transporteTimeoutMs: 960_000,
 })
+// Interpretación a ejecutar: la habitual (COMPACTA_2 + PROMPT_7_VOCABULARIO) o la experimental «Fiscal completo». Lista cerrada del servidor: sin dato
+// se usa la habitual y cualquier otro valor se rechaza. La experimental reutiliza la misma entrada (OCR, matching SES, Pack Compra y contexto).
+export const FAMILIA_HABITUAL_LABORATORIO_2 = 'COMPACTA_2'
+export const FAMILIA_FISCAL_EXPERIMENTAL = 'FISCAL_EXPERIMENTAL_1'
+const PROMPT_POR_FAMILIA = Object.freeze({
+  [FAMILIA_HABITUAL_LABORATORIO_2]: PROMPT_ACTIVO_LABORATORIO_2,
+  [FAMILIA_FISCAL_EXPERIMENTAL]: VERSION_INSTRUCCIONES_PROMPT_7_FISCAL_EXPERIMENTAL_1,
+})
+export const resolverFamiliaLaboratorio2 = (valor) => {
+  if (valor == null || valor === '') return FAMILIA_HABITUAL_LABORATORIO_2
+  if (typeof valor !== 'string' || PROMPT_POR_FAMILIA[valor] == null) {
+    throw new DocumentosComprasError(`La interpretación «${String(valor)}» no es válida (admitidas: ${Object.keys(PROMPT_POR_FAMILIA).join(', ')})`, 400, 'FAMILIA_NO_ADMITIDA')
+  }
+  return valor
+}
 export const EVALUACIONES_OPERADOR = Object.freeze(['EXITO', 'PARCIAL', 'FALLO'])
 
 const sha256 = (datos) => createHash('sha256').update(datos).digest('hex')
@@ -253,11 +287,11 @@ export const crearLaboratorio2Service = ({
     return { resultado: { ...base, preparada: true, entrada, requeridos: requeridos.length, confirmados: confirmaciones.length, problemas: [], modoDocumental: modoDocumental(), contextoComercial }, contexto }
   }
 
-  const huellasPrompt = () => {
-    const huellas = exigirPromptYEsquemaOriginales()
+  const huellasPrompt = (version = PROMPT_ACTIVO_LABORATORIO_2) => {
+    const huellas = exigirPromptYEsquemaOriginales(version)
     return {
-      instrucciones: PROMPT_ACTIVO_LABORATORIO_2,
-      esquema: contratoDe(PROMPT_ACTIVO_LABORATORIO_2).version,
+      instrucciones: version,
+      esquema: contratoDe(version).version,
       ...huellas,
     }
   }
@@ -373,21 +407,22 @@ export const crearLaboratorio2Service = ({
           fuente = await cargarFuenteDesdeEjecucionesGuardadas({ ejecuciones, empresaId, documentoId: id, pdfSha256 })
         }
       }
-      if (fuente.contrato?.familia === 'COMPACTA_2') await exigirInterpretacionVigente({ db, id, empresaId, fuente, contexto })
+      if (esFamiliaPieFiscal(fuente.contrato?.familia)) await exigirInterpretacionVigente({ db, id, empresaId, fuente, contexto })
       const cuit = fuente.entrada?.observadoEnDocumento?.comprobante?.proveedorImpreso?.cuit ?? null
       const proveedorId = await buscarProveedorUnicoPorCuit(db, cuit)
       return { ...fuente, proveedor: { cuit, proveedorId, requiereOperador: proveedorId == null } }
     },
 
     // Sólo lectura: la entrada exacta que recibiría la IA, o los renglones que faltan. No consulta a la IA ni escribe.
-    preparar: async (parametros) => {
+    preparar: async ({ familia, ...parametros }) => {
+      const version = PROMPT_POR_FAMILIA[resolverFamiliaLaboratorio2(familia)]
       const { resultado } = await prepararConContexto(parametros)
       return {
         ...resultado,
         configuracion: { ...CONFIG_LABORATORIO_2, ...SELECCION_PREDETERMINADA_LABORATORIO_2 },
         modelosDisponibles: Object.entries(CATALOGO_MODELOS_LABORATORIO_2).map(([modelo, { niveles, verificados }]) => ({ modelo, niveles: [...niveles], verificados: [...verificados] })),
         seleccionPredeterminada: { modelo: SELECCION_PREDETERMINADA_LABORATORIO_2.model, razonamiento: SELECCION_PREDETERMINADA_LABORATORIO_2.reasoningEffort },
-        huellas: huellasPrompt(),
+        huellas: huellasPrompt(version),
       }
     },
 
@@ -411,12 +446,14 @@ export const crearLaboratorio2Service = ({
       }
       // El contexto comercial es lo único, además del modelo, que aporta el navegador: aplica sólo a esta consulta de este documento.
       const esObjeto = cuerpo != null && typeof cuerpo === 'object' && !Array.isArray(cuerpo)
-      const { contextoComercial: contextoInformado, ...cuerpoSeleccion } = esObjeto ? cuerpo : {}
+      const { contextoComercial: contextoInformado, familia: familiaInformada, ...cuerpoSeleccion } = esObjeto ? cuerpo : {}
+      const familia = resolverFamiliaLaboratorio2(familiaInformada)
+      const version = PROMPT_POR_FAMILIA[familia]
       const seleccion = resolverSeleccionLaboratorio2(esObjeto ? cuerpoSeleccion : cuerpo)
       const validadoContexto = validarContextoComercial(contextoInformado)
       if (validadoContexto.error) throw new DocumentosComprasError(validadoContexto.error, 400, 'CONTEXTO_COMERCIAL_INVALIDO')
       const contextoComercial = validadoContexto.contexto
-      const huellas = huellasPrompt()
+      const huellas = huellasPrompt(version)
       const { resultado: preparacion, contexto } = await prepararConContexto({ db, id, empresaId, windevApiUrl, contextoComercial })
       if (preparacion.preparada !== true) {
         const detalle = preparacion.problemas.map(({ numeroLinea, codigo }) => `${numeroLinea == null ? 'documento' : `renglón ${numeroLinea}`}: ${codigo}`).join('; ')
@@ -428,7 +465,7 @@ export const crearLaboratorio2Service = ({
       if (pdf.documentoId !== documento.id || pdf.sha256 !== documento.pdfSha256?.toLowerCase()) {
         throw new DocumentosComprasError('El PDF leído no corresponde al documento; la consulta PDF + JSON no se ejecutó', 422, 'PDF_NO_DISPONIBLE')
       }
-      const solicitud = construirSolicitudLaboratorio2({ entrada, pdf, seleccion })
+      const solicitud = construirSolicitudLaboratorio2({ entrada, pdf, version, seleccion })
       const revisable = solicitudRevisable(solicitud, pdf)
       const textoEntrada = solicitud.input[0].content.find(({ type }) => type === 'input_text').text
       const huellasSolicitud = { ...huellas, entradaSha256: sha256(textoEntrada), pdfSha256: pdf.sha256, solicitudSha256: sha256(JSON.stringify(revisable)) }
@@ -526,7 +563,9 @@ export const crearLaboratorio2Service = ({
         throw error
       }
       const { respuesta } = resultado
-      const estructura = revisarEstructuraCompacta2({ json: respuesta.json, entrada })
+      const estructura = familia === FAMILIA_FISCAL_EXPERIMENTAL
+        ? revisarEstructuraFiscalExperimental1({ json: respuesta.json, entrada })
+        : revisarEstructuraCompacta2({ json: respuesta.json, entrada })
       const cambios = {
         // «COMPLETADA» sólo indica que la IA respondió: no es un juicio económico (lo da la evaluación del operador / la auditoría).
         estado: 'COMPLETADA',
@@ -568,7 +607,7 @@ export const crearLaboratorio2Service = ({
       const validado = validarConfirmacionReview(cuerpo)
       if (validado.error) throw new DocumentosComprasError(validado.error, 400, 'CONFIRMACION_REVIEW_INVALIDA')
       const fuente = await servicio.fuenteHidratacion({ db, id, empresaId })
-      if (fuente.contrato?.familia !== 'COMPACTA_2') {
+      if (!esFamiliaPieFiscal(fuente.contrato?.familia)) {
         throw new DocumentosComprasError('Sólo se confirma una interpretación COMPACTA_2 con Terra Low', 422, 'LABO2_CONFIRMACION_NO_COMPACTA_2')
       }
       if (fuente.ejecucionId !== ejecucionId) {

@@ -12,7 +12,7 @@ export const crearLaboratorio2Controller = ({ service = laboratorio2Service } = 
     }
   }
   return {
-    preparar: envolver((req) => service.preparar(base(req))),
+    preparar: envolver((req) => service.preparar({ ...base(req), familia: req.query?.familia })),
     fuenteHidratacion: envolver((req) => service.fuenteHidratacion(base(req))),
     guardarModoDocumental: envolver((req) => service.guardarModoDocumental({ ...base(req), cuerpo: req.body })),
     consultar: envolver((req) => service.consultar({ ...base(req), cuerpo: req.body, usuarioId: req.auth.usuarioId })),

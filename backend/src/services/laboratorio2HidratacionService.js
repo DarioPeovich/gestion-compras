@@ -5,6 +5,8 @@ import { prepararAB, RAIZ_RESULTADOS_AB } from '../../scripts/experimentos/abTer
 import { prepararBaidist, RAIZ_RESULTADOS_BAIDIST } from '../../scripts/experimentos/abTerraLunaBaidist.mjs'
 import { prepararTrafigura, RAIZ_RESULTADOS_TRAFIGURA } from '../../scripts/experimentos/abTerraLunaTrafigura.mjs'
 import { analizarPieFiscal, VERSION_RESPUESTA_COMPACTA_2 } from '../domain/laboratorioIa/contratoCompacta2.js'
+import { VERSION_RESPUESTA_FISCAL_EXPERIMENTAL_1, verificarResultadoFiscal } from '../domain/laboratorioIa/contratoFiscalCompleto.js'
+import { VERSION_INSTRUCCIONES_PROMPT_7_FISCAL_EXPERIMENTAL_1 } from '../domain/laboratorioIa/promptsLaboratorio2FiscalCompleto.js'
 import { DocumentosComprasError } from './documentosComprasService.js'
 
 const VERSION_RESPUESTA = 'LABORATORIO_2_RESPUESTA_COMPACTA_1'
@@ -103,12 +105,18 @@ export const CODIGO_CASO_NO_ADMITIDO = 'LABO2_HIDRATACION_CASO_NO_ADMITIDO'
 // Siempre con Terra Low, COMPLETADA, estructura válida, cobertura completa y mismo PDF. Reutiliza la entrada y la respuesta tal como se
 // guardaron: no consulta a la IA, no prepara de nuevo y no escribe.
 export const PROMPT_COMPACTA_2 = 'LABORATORIO_2_PROMPT_7_VOCABULARIO'
+// FISCAL_EXPERIMENTAL_1: COMPACTA_2 + fiscalLinea + resultadoFiscal (la IA entrega la interpretación fiscal completa; SES la verifica y la transporta).
+export const PROMPT_FISCAL_EXPERIMENTAL_1 = VERSION_INSTRUCCIONES_PROMPT_7_FISCAL_EXPERIMENTAL_1
+// Familias cuya respuesta lleva el pie fiscal estructurado (la vigente de un documento es la más reciente de cualquiera de ellas).
+export const FAMILIAS_PIE_FISCAL = Object.freeze(['COMPACTA_2', 'FISCAL_EXPERIMENTAL_1'])
+export const esFamiliaPieFiscal = (familia) => FAMILIAS_PIE_FISCAL.includes(familia)
 const PROMPTS_COMPACTA_1 = ['LABORATORIO_2_PROMPT_3', 'LABORATORIO_2_PROMPT_5', 'LABORATORIO_2_PROMPT_6']
 
 const familiaDe = (registro) => {
   const prompt = registro.versiones?.instrucciones
   const esquema = registro.versiones?.esquema
   if (prompt === PROMPT_COMPACTA_2 && esquema === VERSION_RESPUESTA_COMPACTA_2) return 'COMPACTA_2'
+  if (prompt === PROMPT_FISCAL_EXPERIMENTAL_1 && esquema === VERSION_RESPUESTA_FISCAL_EXPERIMENTAL_1) return 'FISCAL_EXPERIMENTAL_1'
   if (PROMPTS_COMPACTA_1.includes(prompt) && esquema === VERSION_RESPUESTA) return 'COMPACTA_1'
   return null
 }
@@ -136,7 +144,7 @@ export const cargarFuenteDesdeEjecucionesGuardadas = async ({ ejecuciones, empre
   const registros = await ejecuciones.listar({ empresaId, documentoId })
   // Una ejecución COMPACTA_2 completada de este PDF es la interpretación vigente: si no es utilizable se informa, NUNCA se la
   // reemplaza en silencio por una anterior (COMPACTA_1 histórica u otra COMPACTA_2).
-  const vigente = registros.find((registro) => registro.estado === 'COMPLETADA' && familiaDe(registro) === 'COMPACTA_2' && mismoPdf(registro))
+  const vigente = registros.find((registro) => registro.estado === 'COMPLETADA' && esFamiliaPieFiscal(familiaDe(registro)) && mismoPdf(registro))
   let registro = null
   if (vigente != null) {
     if (!esValida(vigente)) {
@@ -153,7 +161,8 @@ export const cargarFuenteDesdeEjecucionesGuardadas = async ({ ejecuciones, empre
     registro = registros.find((candidata) => familiaDe(candidata) === 'COMPACTA_1' && esValida(candidata)) ?? null
   }
   if (registro == null) throw FUENTE_SIN_EJECUCION()
-  const esCompacta2 = familiaDe(registro) === 'COMPACTA_2'
+  const familia = familiaDe(registro)
+  const esCompacta2 = esFamiliaPieFiscal(familia)
   return {
     caso: `${registro.documento?.proveedorImpreso?.razonSocial ?? 'Documento'} ${registro.documento?.id ?? documentoId}`,
     documentoId,
@@ -163,7 +172,7 @@ export const cargarFuenteDesdeEjecucionesGuardadas = async ({ ejecuciones, empre
     respuesta: registro.respuestaOriginal.json,
     metricas: { modelo: registro.metricas.modeloUtilizado, razonamiento: registro.metricas.razonamientoUtilizado, estado: registro.estado },
     contrato: {
-      familia: esCompacta2 ? 'COMPACTA_2' : 'COMPACTA_1',
+      familia: esCompacta2 ? familia : 'COMPACTA_1',
       prompt: registro.versiones?.instrucciones ?? null,
       esquema: registro.versiones?.esquema ?? null,
       huellaInstrucciones: registro.versiones?.instruccionesSha256 ?? null,
@@ -175,7 +184,13 @@ export const cargarFuenteDesdeEjecucionesGuardadas = async ({ ejecuciones, empre
     confirmacionReview: registro.confirmacionReview ?? null,
     // Verificación de SES (aparte de la respuesta de la IA, que no se toca). Sólo COMPACTA_2 tiene pie fiscal que analizar.
     verificacionSes: esCompacta2
-      ? { estructura: registro.estructura, pieFiscal: analizarPieFiscal({ json: registro.respuestaOriginal.json }) }
+      ? {
+          estructura: registro.estructura,
+          // En FISCAL_EXPERIMENTAL_1 el pie final lo entrega la IA en resultadoFiscal: la verificación del pie de apariciones sólo informa y su
+          // proyección no se usa para armar importes; la coherencia del resultado fiscal se verifica aparte, sin corregirlo.
+          pieFiscal: analizarPieFiscal({ json: registro.respuestaOriginal.json }),
+          ...(familia === 'FISCAL_EXPERIMENTAL_1' ? { fiscalCompleto: verificarResultadoFiscal({ json: registro.respuestaOriginal.json }) } : {}),
+        }
       : null,
   }
 }
