@@ -238,7 +238,9 @@ const cargarRojo = async () => {
   for (const nombre of archivos) {
     try {
       const registro = JSON.parse(await readFile(path.join(dir, nombre), 'utf8'))
-      if (registro.estado === 'COMPLETADA' && registro.metricas?.modeloUtilizado === 'gpt-6.1-terra') registros.push(registro)
+      // Sólo la familia COMPACTA_2 habitual (PROMPT_7_VOCABULARIO): una ejecución más reciente de otra familia (p. ej. FISCAL_EXPERIMENTAL_1) no es la referencia de esta prueba.
+      const esCompacta2 = registro.versiones?.instrucciones === 'LABORATORIO_2_PROMPT_7_VOCABULARIO' && registro.versiones?.esquema === 'LABORATORIO_2_RESPUESTA_COMPACTA_2'
+      if (registro.estado === 'COMPLETADA' && registro.metricas?.modeloUtilizado === 'gpt-6.1-terra' && esCompacta2) registros.push(registro)
     } catch { /* siguiente */ }
   }
   registros.sort((a, b) => String(b.creadaEn).localeCompare(String(a.creadaEn)))

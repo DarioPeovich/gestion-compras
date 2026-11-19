@@ -94,6 +94,55 @@ export const cargarFuenteHidratacionLaboratorio2 = async ({ documentoId, pdfSha2
   }
 }
 
+// La evidencia que se envía a la IA (construirEvidenciaIntegral) omite a propósito la clasificación de cada renglón (ARTICULO / CONCEPTO),
+// de modo que una ejecución guardada por la pantalla no la trae. El adaptador hacia NuevoComprobante sí la necesita para materializar un
+// «Otro concepto» (-99). Esta función la restablece SOLO desde la clasificación que SES ya tiene en el documento (`tipoLinea`), nunca la
+// infiere por ausencia de artículo, descripción, proveedor o importe, y sólo sobre el renglón cuya evidencia impresa es EXACTAMENTE la de la
+// ejecución. No toca la respuesta de la IA ni lo guardado: devuelve una fuente nueva.
+//  - CONCEPTO: la evidencia debe coincidir (si no, la ejecución quedó desactualizada) y el renglón no puede tener artículo SES ni Pack Compra.
+//  - ARTICULO: se informa la clasificación sólo si la evidencia coincide, para que un artículo sin asociación se siga rechazando.
+//  - Un renglón que ya trae clasificación, o sin `tipoLinea` conocido en el documento, no cambia.
+const evidenciaDelRenglon = (renglon) => JSON.stringify({
+  numeroLinea: renglon.numeroLinea,
+  descripcionImpresa: renglon.descripcionImpresa ?? null,
+  unidadImpresa: renglon.unidadImpresa ?? null,
+  cantidadImpresa: renglon.cantidadImpresa ?? null,
+  celdas: (renglon.celdas ?? []).map((celda) => ({ ordenColumna: celda.ordenColumna, valorImpreso: celda.valorImpreso ?? null, valorNumerico: celda.valorNumerico ?? null })),
+})
+
+export const restablecerClasificacionRenglones = ({ fuente, contexto }) => {
+  const renglones = fuente?.entrada?.observadoEnDocumento?.renglones
+  if (!Array.isArray(renglones) || renglones.every((renglon) => renglon.clasificacion != null)) return fuente
+  const tipos = new Map((contexto?.matching ?? []).filter((renglon) => renglon.tipoLinea === 'CONCEPTO' || renglon.tipoLinea === 'ARTICULO').map((renglon) => [renglon.numeroLinea, renglon.tipoLinea]))
+  const actuales = new Map((contexto?.evidencia?.renglones ?? []).map((renglon) => [renglon.numeroLinea, renglon]))
+  if (tipos.size === 0 || actuales.size === 0) return fuente
+  const conArticulo = new Set((fuente.entrada.conocidoPorSes?.articulosPorRenglon ?? []).filter((item) => item.articuloSesId != null).map((item) => item.numeroLinea))
+  const confirmados = new Set((fuente.entrada.confirmadoPorOperador?.renglones ?? []).map((item) => item.numeroLinea))
+  const clasificados = renglones.map((renglon) => {
+    const tipo = tipos.get(renglon.numeroLinea)
+    if (renglon.clasificacion != null || tipo == null) return renglon
+    const actual = actuales.get(renglon.numeroLinea)
+    const coincide = actual != null && evidenciaDelRenglon(actual) === evidenciaDelRenglon(renglon)
+    if (tipo === 'ARTICULO') return coincide ? { ...renglon, clasificacion: 'ARTICULO' } : renglon
+    if (!coincide) {
+      throw new DocumentosComprasError(
+        `La evidencia impresa del renglón ${renglon.numeroLinea} (concepto) ya no coincide con la de la interpretación guardada (${fuente.ejecucionId}): volvé a consultar en Laboratorio 2.`,
+        409,
+        'LABO2_EJECUCION_DESACTUALIZADA',
+      )
+    }
+    if (conArticulo.has(renglon.numeroLinea) || confirmados.has(renglon.numeroLinea)) {
+      throw new DocumentosComprasError(
+        `El renglón ${renglon.numeroLinea} está clasificado como concepto en el documento pero la interpretación guardada (${fuente.ejecucionId}) le asocia un artículo SES o un Pack Compra: no se inventa un artículo para un concepto.`,
+        409,
+        'LABO2_CLASIFICACION_INCONSISTENTE',
+      )
+    }
+    return { ...renglon, clasificacion: 'CONCEPTO' }
+  })
+  return { ...fuente, entrada: { ...fuente.entrada, observadoEnDocumento: { ...fuente.entrada.observadoEnDocumento, renglones: clasificados } } }
+}
+
 export const CASOS_HIDRATACION_LABORATORIO_2 = CASOS
 export const CODIGO_CASO_NO_ADMITIDO = 'LABO2_HIDRATACION_CASO_NO_ADMITIDO'
 

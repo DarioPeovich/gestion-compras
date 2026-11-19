@@ -35,7 +35,7 @@ import laboratorioIaInterpretacionService, {
   contenidoConsultaLaboratorioIa, estimarCostoUsd,
 } from './laboratorioIaInterpretacionService.js'
 import { crearEjecucionesLaboratorioIaStore } from './laboratorioIaEjecucionesStore.js'
-import { CODIGO_CASO_NO_ADMITIDO, cargarFuenteDesdeEjecucionesGuardadas, cargarFuenteHidratacionLaboratorio2, esFamiliaPieFiscal } from './laboratorio2HidratacionService.js'
+import { CODIGO_CASO_NO_ADMITIDO, cargarFuenteDesdeEjecucionesGuardadas, cargarFuenteHidratacionLaboratorio2, esFamiliaPieFiscal, restablecerClasificacionRenglones } from './laboratorio2HidratacionService.js'
 import { crearModoDocumentalStore } from './laboratorio2ModoDocumentalStore.js'
 import laboratorioIaPresentacionesService from './laboratorioIaPresentacionesService.js'
 import laboratorioIaService from './laboratorioIaService.js'
@@ -408,6 +408,8 @@ export const crearLaboratorio2Service = ({
         }
       }
       if (esFamiliaPieFiscal(fuente.contrato?.familia)) await exigirInterpretacionVigente({ db, id, empresaId, fuente, contexto })
+      // La evidencia enviada a la IA no lleva la clasificación ARTICULO/CONCEPTO de cada renglón: se restablece desde la que SES ya tiene.
+      fuente = restablecerClasificacionRenglones({ fuente, contexto })
       const cuit = fuente.entrada?.observadoEnDocumento?.comprobante?.proveedorImpreso?.cuit ?? null
       const proveedorId = await buscarProveedorUnicoPorCuit(db, cuit)
       return { ...fuente, proveedor: { cuit, proveedorId, requiereOperador: proveedorId == null } }
