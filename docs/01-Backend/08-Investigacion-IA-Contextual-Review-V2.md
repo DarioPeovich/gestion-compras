@@ -2364,3 +2364,70 @@ Las tres llegaron a NuevoComprobante sin registrarse. Con COMPACTA_2 el IVA de R
 - Frontend: 1163 pruebas, 1163 aprobadas.
 - Backend: 2311 pruebas, 2256 aprobadas, 32 fallos y 23 omitidas. Los 32 fallos (27 de PackCompra y contingencia, 3 de aislamiento PostgreSQL, el blindaje de nombres de proveedor —que señala nombres en scripts experimentales y en archivos de Laboratorio 2 que este cierre no modificó— y `laboratorio2EconomicaV2.test.mjs`, que todavía asume `LABORATORIO_2_PROMPT_3` como prompt activo) son anteriores a este trabajo. Las pruebas de Rojo de `laboratorio2ClasificacionIva.test.mjs` leían la ejecución guardada más reciente y fallaron al existir la COMPACTA_2; se fijaron a las ejecuciones reales por identificador (COMPACTA_1 `0d148109…` y COMPACTA_2 `8f02c80a…`) y se agregó la cobertura de COMPACTA_2 (IVA 21 % identificado por Terra en `ivaFilas`, sin tributo ni pendientes, diferencia cero). Si esos archivos no están en el equipo, las pruebas se omiten.
 - Las pruebas contra ejecuciones reales guardadas (`laboratorio2ConciliacionPieFiscal.test.mjs`) se omiten si esas ejecuciones no están en el equipo.
+
+## 42. Laboratorio 2 — Fiscal completo (FISCAL_EXPERIMENTAL_1), consolidación experimental (19/11/2026)
+
+Esta sección continúa a la 41. Describe **únicamente lo confirmado en Git** (commits `6149db3` backend, `6449330` corrección de COMPACTA_2 y `e3e8fd0` frontend). Sigue siendo un circuito **experimental**: la opción habitual y predeterminada es COMPACTA_2, ninguna factura se registra desde Review y no hay escrituras productivas ni en PostgreSQL ni en HFSQL.
+
+### 42.1 Decisión de arquitectura
+
+Terra Low interpreta la economía documental; SES verifica, permite correcciones del operador y transporta hacia NuevoComprobante. SES no infiere alícuotas, no reconstruye impuestos y no decide tratamientos fiscales que la IA no entregó.
+
+### 42.2 Contrato y prompt experimentales
+
+- **`LABORATORIO_2_RESPUESTA_FISCAL_EXPERIMENTAL_1`** (esquema `laboratorio_2_respuesta_fiscal_experimental_1`, huella `d98db5d5…`): COMPACTA_2 intacta (renglones, `pieFiscal`, observaciones) más dos estructuras. `renglones[].fiscalLinea` informa, por renglón, el IVA (alícuota, base, importe), el ICL/ITC, el IDC y otro impuesto interno, cada uno con su procedencia. `resultadoFiscal` es el pie económico final: netos, IVA por alícuota, impuestos internos canónicos (con la suma de lo informado en los renglones), percepciones, total, representaciones repetidas, conciliación, diferencias documentales e incertidumbres.
+- **`LABORATORIO_2_PROMPT_7_FISCAL_EXPERIMENTAL_1`** (huella `cdc5b965…`): `PROMPT_7_VOCABULARIO` íntegro más una sección final que sólo pide esas dos estructuras. No se modificaron COMPACTA_2 ni PROMPT_7 ni PROMPT_7_VOCABULARIO. Ambos se congelan por huella en el servicio: si cambian, no se consulta.
+- **Procedencia de cada importe:** `OBSERVADO` (figura impreso), `INFERIDO` (no figura impreso pero lo sostiene evidencia del documento que la IA cita) o `INCIERTO` (importe `null`). Nunca se usa 0 para un importe desconocido.
+
+### 42.3 Servicio y almacenamiento
+
+- La interpretación a ejecutar es una **lista cerrada del servidor**: sin dato rige la habitual (COMPACTA_2 + PROMPT_7_VOCABULARIO) y cualquier otro valor se rechaza (400 `FAMILIA_NO_ADMITIDA`). La preparación acepta `?familia=FISCAL_EXPERIMENTAL_1` y la consulta, `familia` en el cuerpo.
+- La consulta experimental hace **una única llamada Terra Low** con la misma entrada que la habitual (OCR, matching SES, Pack Compra y contexto comercial) y la misma configuración de modelo.
+- Cada ejecución se guarda en su propio archivo, sin sobrescribir las anteriores, con `versiones.instrucciones` y `versiones.esquema` que identifican la familia.
+- **Vigente:** la ejecución vigente de un documento es la más reciente de cualquiera de las dos familias con pie fiscal. Ejecutar la experimental sobre una factura hace que Review y NuevoComprobante la usen hasta que se haga otra consulta.
+
+### 42.4 Verificación de SES (sólo informa; no corrige ningún importe)
+
+- **Estado de los componentes opcionales** (ICL/ITC, IDC, otros impuestos internos, no gravado, exento): `CERO_DETERMINADO` (la IA informó 0), `INFORMADO`, `NO_INFORMADO` (la IA no lo informó y no entregó evidencia de que aplique: se puede continuar si el total concilia, sin advertencia) o `SIN_RESOLVER` (la IA no lo informó pero entregó importes de ese componente en un renglón o en un concepto del pie: queda pendiente de revisión y **bloquea Review aunque el total concilie**). La evidencia sale sólo de campos estructurados de la IA; SES no interpreta textos libres.
+- **Verificaciones matemáticas:** componentes contra total, suma de netos declarada contra la real, netos del documento contra renglones, bases del IVA contra neto gravado, base y base × alícuota del IVA por renglón y por alícuota, IVA por renglón contra IVA por alícuota, impuestos internos canónicos contra la suma por renglón, importe declarado en renglones, `impuestoInterno` de cada renglón contra su detalle, y diferencia informada contra la calculada. Tolerancias: 0,005 para importes declarados, 0,01 por renglón, 0,05 para agregados y 0,10 para el IVA por base × alícuota.
+
+### 42.5 Review y NuevoComprobante
+
+- **Review** muestra el resultado fiscal de la IA con su procedencia, las representaciones repetidas como evidencia (no se suman), la conciliación, las diferencias documentales y las incertidumbres, y el `fiscalLinea` de cada renglón. Mantiene la edición, la selección de tributo y rol de las percepciones y la confirmación ligada a la ejecución.
+- **Adaptador:** transporta lo que la IA informó. Un IVA `INCIERTO` por renglón, un neto gravado, un IVA por alícuota o un total sin dato rechazan la hidratación con un mensaje explícito. La alícuota del maestro SES sólo se compara con la de la IA (una diferencia se advierte). Un ICL/IDC informado para un artículo que no es combustible no se descarta: se rechaza. Los ceros documentales no son tributos pero quedan como evidencia. Un componente `NO_INFORMADO` va en 0 en el DTO numérico y conserva su estado y procedencia en `metadataDocumental.fiscalCompletoLaboratorio2`.
+- **Impuestos internos:** `pieOtros.imp_interno` es el agregado ICL/ITC + IDC + otros; `icl` e `idc` son sus aperturas informativas. Esto resuelve la composición MIXTA (combustible más otro impuesto interno).
+- **Total:** la diferencia con el total impreso queda visible (`DIFERENCIA_TOTAL_DOCUMENTAL` con importe numérico) y Review bloquea si supera 0,05. Sin total en el documento, la rama experimental rechaza con un error explícito en lugar de proponer un total calculado.
+- **Clasificación CONCEPTO:** la hidratación restablece la clasificación ARTICULO/CONCEPTO desde la que SES ya tiene en el documento, con correspondencia exacta de la evidencia impresa y sin inferirla. El flete de Trafigura se materializa como «Otro concepto» (`-99`).
+
+### 42.6 Resultados del experimento (una llamada Terra Low por factura, sin reintentos; costo estimado con la tarifa configurada, no facturado)
+
+| Factura | Renglones | Total documental | Diferencia con los componentes | Tokens (entrada / salida) | Duración | Costo estimado |
+|---|---|---|---|---|---|---|
+| **Trafigura A 01111-00197635** | 4 | $90.205.407,17 | 0,01 | 12.803 / 5.209 | 61,0 s | USD 0,0388 |
+| **Lincoln A 0004-00245643** | 6 | $189.206,09 | 0,00 | 12.970 / 3.574 | 44,0 s | USD 0,0308 |
+| **Mayorista López A 0006-00002169** | 18 | $401.635,74 | 0,00 | 18.050 / 6.435 | 74,8 s | USD 0,0502 |
+| **Rojo A 0002-00087250** | 9 | $156.160,07 | 0,00 | 16.006 / 4.553 | 54,0 s | USD 0,0388 |
+
+Los 37 renglones conservaron cantidad, costo, neto y columnas documentales respecto de las ejecuciones COMPACTA_2 de referencia. Costo total estimado: USD 0,1587. En Trafigura, Terra informó el IVA del flete (21 %, $580.572,05), el IVA único $12.775.445,14, ICL/ITC $12.767.672,69 e IDC $1.280.783,38 sin duplicar el impuesto interno, y la percepción IIBB $2.546.052,91; las diferencias de redondeo del documento (0,01) quedaron declaradas, no corregidas. El responsable del proyecto informó que las cuatro facturas llegaron correctamente a NuevoComprobante en las pruebas E2E; ninguna se registró. En el repositorio sólo hay pruebas automatizadas que reproducen esa secuencia con las funciones puras de NuevoComprobante; no hay pruebas de pantalla automatizadas.
+
+### 42.7 Hallazgos del pie por apariciones (informativos)
+
+Fiscal completo conserva la verificación `analizarPieFiscal` de COMPACTA_2 sobre `pieFiscal` y la muestra en Review. Con el verificador confirmado, Trafigura presenta cuatro `DUPLICACION_POSIBLE` (ICL/ITC e IDC del pie contra el `impuestoInterno` de los renglones) y un `CONCILIACION_PIE` («No cierra», diferencia $1.273.010,94), porque ese pie deja el ITC global de los renglones 2 y 3 como `INDETERMINADO`. Son **informativos**: ningún importe del DTO sale de las apariciones del pie (con el pie vaciado el formulario es idéntico), no bloquean Review y no intervienen en la confirmación. La verificación del resultado fiscal, que es la que cuenta, no tiene hallazgos en las cuatro facturas y el total cierra con 0,01. Una prueba documenta este comportamiento; Lincoln, López y Rojo no tienen hallazgos.
+
+### 42.8 Validación
+
+- Árbol confirmado: frontend 1153 pruebas con 1152 aprobadas (la que falla, «6e. Paso 3.1», también falla sin estos cambios y pertenece a PackCompra); backend, suites `laboratorio2*`, 174 de 174. Las pruebas contra respuestas y ejecuciones reales guardadas se omiten si no están en el equipo.
+- No hubo llamadas a OpenAI en la consolidación ni en las pruebas automatizadas; la consulta se prueba con un cliente simulado.
+
+### 42.9 Pendientes y decisiones diferidas
+
+- **Pruebas de pantalla:** no hay pruebas automatizadas de la pantalla (selector, sección de resultado fiscal de Review y carga en NuevoComprobante); la verificación visual fue informada por el responsable del proyecto y no está registrada en el repositorio.
+- **Resolución del operador de un componente `SIN_RESOLVER`:** hoy bloquea y la salida es volver a consultar; falta definir una decisión explícita («aplica este importe» o «confirmo que no aplica»). La materialidad se determina sólo con campos estructurados; una incertidumbre que la IA menciona en texto libre se muestra pero no bloquea.
+- **Reescritura transversal de COMPACTA_2 sin consolidar:** la proyección fiscal única de `analizarPieFiscal` y su consumo en el adaptador, y la inferencia de la alícuota de un concepto desde el pie, siguen sin commitear y **sin aprobar**, por incorporar criterios económicos de SES. De ellos depende que los hallazgos de 42.7 desaparezcan.
+- **Total calculado** en la rama experimental (hoy se rechaza) y confirmación de una alícuota de la IA distinta de la del maestro SES (hoy se transporta la de la IA con advertencia).
+- **Script experimental** `laboratorio2FiscalCompletoExperimento.mjs`: vive en `backend/scripts/experimentos`, carpeta ignorada por Git, y no se versiona.
+- Los cambios locales de PackCompra, NuevoComprobante, Review V2 general, integración WinDev y el puente experimental son ajenos a este hito y no se incluyeron.
+
+### 42.10 Prueba manual desde la aplicación
+
+Con `SES_LABORATORIO_IA_HABILITADO=true` y `SES_LABORATORIO_IA_CONSULTA_HABILITADA=true`: abrir `/documentos-compras/<id>/labo-2`, confirmar artículo SES y Pack Compra de cada renglón, elegir **Fiscal completo (experimental)** en «Interpretación a ejecutar», confirmar los dos avisos, revisar el resultado en «Revisar y continuar a NuevoComprobante», resolver las percepciones y confirmar. No se registra ningún comprobante automáticamente.
