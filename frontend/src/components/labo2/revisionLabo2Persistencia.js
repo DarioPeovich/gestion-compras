@@ -27,7 +27,7 @@ const entero = (valor) => (valor === null || valor === undefined || valor === ''
 const objeto = (valor) => valor != null && typeof valor === 'object' && !Array.isArray(valor)
 
 // ── Confirmación ligada a la ejecución (COMPACTA_2) ─────────────────────────────────────────────────────────────────────────────────
-export const esFuenteCompacta2 = (fuente) => fuente?.contrato?.familia === 'COMPACTA_2'
+export const esFuenteCompacta2 = (fuente) => ['COMPACTA_2', 'FISCAL_EXPERIMENTAL_1'].includes(fuente?.contrato?.familia)
 
 // Cuerpo que se guarda junto a la ejecución revisada: las decisiones del operador tal como están en pantalla.
 export const construirCuerpoConfirmacionEjecucion = ({ decisiones, proveedorId }) => ({

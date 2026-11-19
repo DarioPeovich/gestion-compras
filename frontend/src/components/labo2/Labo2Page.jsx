@@ -26,7 +26,7 @@ import { aplicarRestauraciones, hidratarCorrecciones } from '../laboratorioIa/hi
 import { estadoDeLinea } from '../laboratorioIa/sincronizadorPresentaciones'
 import {
   articuloDesdeCandidato, borradorPackDesdeRegistro, construirGuardadoLabo2,
-  etiquetaPack, seleccionDe,
+  OPCIONES_INTERPRETACION, esInterpretacionExperimental, etiquetaInterpretacionDePrompt, etiquetaPack, interpretacionElegida, seleccionDe,
 } from './labo2Estado'
 
 // Laboratorio 2 (experimental): matching de artículos SES + Pack Compra operativo por renglón, confirmación del modo documental
@@ -310,6 +310,8 @@ export default function Labo2Page() {
   const [maestros, setMaestros] = useState({})
   const [preparacion, setPreparacion] = useState({ cargando: true, datos: null, error: '' })
   const [consultando, setConsultando] = useState(false)
+  // Interpretación a ejecutar: la habitual (COMPACTA_2) por defecto; «Fiscal completo (experimental)» sólo si el operador la elige.
+  const [interpretacion, setInterpretacion] = useState(interpretacionElegida(null))
   const [errorConsulta, setErrorConsulta] = useState('')
   const [ejecucion, setEjecucion] = useState(null)
   const [ejecuciones, setEjecuciones] = useState([])
@@ -385,11 +387,11 @@ export default function Labo2Page() {
   useEffect(() => {
     if (!presentacionesCargadas || ocupado) return undefined
     let vigente = true
-    prepararLabo2(documentoId)
+    prepararLabo2(documentoId, interpretacion)
       .then((datos) => { if (vigente) setPreparacion({ cargando: false, datos, error: '' }) })
       .catch((causa) => { if (vigente) setPreparacion({ cargando: false, datos: null, error: causa?.message || 'No se pudo preparar la entrada.' }) })
     return () => { vigente = false }
-  }, [documentoId, presentacionesCargadas, ocupado, firmaGuardado])
+  }, [documentoId, presentacionesCargadas, ocupado, firmaGuardado, interpretacion])
 
   const refrescarEjecuciones = useCallback(() => {
     listarEjecucionesLabo2(documentoId).then(setEjecuciones).catch(() => {})
@@ -400,11 +402,15 @@ export default function Labo2Page() {
   const consultar = async () => {
     if (seleccionActual == null) return
     const contextoParaConsulta = contextoComercialParaConsulta(contextoComercial)
+    const experimental = esInterpretacionExperimental(interpretacion)
+    if (experimental && !window.confirm('Interpretación EXPERIMENTAL «Fiscal completo (experimental)»: la IA entregará además el IVA y los impuestos de cada renglón y el pie económico final. La ejecución se guarda aparte y no reemplaza la habitual. ¿Seguir con esta opción?')) return
     if (!window.confirm(`Se hará UNA consulta real a la IA con ${seleccionActual.modelo} · razonamiento ${seleccionActual.razonamiento}, el PDF y la entrada revisada (sin reintentos). Modalidad habitual del proveedor informada: ${etiquetaContextoComercial(contextoParaConsulta)}. ¿Continuar?`)) return
     setConsultando(true)
     setErrorConsulta('')
     try {
-      setEjecucion(await consultarLabo2(documentoId, seleccionActual, contextoParaConsulta))
+      setEjecucion(experimental
+        ? await consultarLabo2(documentoId, seleccionActual, contextoParaConsulta, interpretacion)
+        : await consultarLabo2(documentoId, seleccionActual, contextoParaConsulta))
     } catch (causa) {
       setErrorConsulta(causa?.message || 'La consulta no se completó.')
     } finally {
@@ -492,6 +498,22 @@ export default function Labo2Page() {
                 <details><summary className="cursor-pointer">Ver la entrada completa</summary><pre className="max-h-96 overflow-auto rounded bg-slate-50 p-3 text-xs">{JSON.stringify(datos.entrada, null, 2)}</pre></details>
               </div>
             )}
+            <fieldset className="mt-3 space-y-2 text-sm text-slate-700" data-interpretacion>
+              <legend className="font-semibold">Interpretación a ejecutar</legend>
+              <div className="flex flex-wrap gap-x-5 gap-y-1">
+                {OPCIONES_INTERPRETACION.map((opcion) => (
+                  <label key={opcion.valor} className="flex items-center gap-1.5" title={opcion.ayuda}>
+                    <input type="radio" name="interpretacion" value={opcion.valor} checked={interpretacion === opcion.valor} disabled={consultando} onChange={() => setInterpretacion(interpretacionElegida(opcion.valor))} />
+                    {opcion.etiqueta}
+                  </label>
+                ))}
+              </div>
+              {esInterpretacionExperimental(interpretacion) && (
+                <p className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900" role="status" data-interpretacion-experimental>
+                  Opción experimental: la IA entrega además el IVA y los impuestos de cada renglón y el pie económico final. Usa la misma entrada (OCR, artículos y Pack Compra). La ejecución se guarda aparte; no reemplaza la habitual y no registra ningún comprobante.
+                </p>
+              )}
+            </fieldset>
             <fieldset className="mt-3 space-y-2 text-sm text-slate-700" data-contexto-comercial>
               <legend className="font-semibold">Contexto comercial del proveedor (opcional)</legend>
               <p className="text-xs text-slate-600">
@@ -535,7 +557,7 @@ export default function Labo2Page() {
             )}
             <div className="mt-3 flex items-center gap-3">
               <SESButton disabled={!datos?.preparada || consultando || ocupado} onClick={() => { void consultar() }}>
-                {consultando ? 'Consultando… (puede tardar un minuto)' : 'Consultar IA'}
+                {consultando ? 'Consultando… (puede tardar un minuto)' : (esInterpretacionExperimental(interpretacion) ? 'Consultar IA (Fiscal completo, experimental)' : 'Consultar IA')}
               </SESButton>
               <SESButton variant="ghost" onClick={() => setPdfAmpliado(true)} disabled={!blobUrl}>Ver PDF</SESButton>
               <SESButton
@@ -566,7 +588,7 @@ export default function Labo2Page() {
                       <td className="px-3 py-2">{fila.creadaEn}</td>
                       <td className="px-3 py-2">{fila.modeloSolicitado ?? fila.modelo ?? '—'}</td>
                       <td className="px-3 py-2">{fila.razonamientoSolicitado ?? fila.razonamiento ?? '—'}</td>
-                      <td className="px-3 py-2">{fila.prompt ?? '—'}</td>
+                      <td className="px-3 py-2">{fila.prompt ?? '—'}{etiquetaInterpretacionDePrompt(fila.prompt) && <SESBadge variant="warning" size="sm">{etiquetaInterpretacionDePrompt(fila.prompt)}</SESBadge>}</td>
                       <td className="px-3 py-2">{fila.evaluacionOperador ?? 'sin evaluar'}</td>
                       <td className="px-3 py-2">{fmtMs(fila.duracionMs)}</td>
                       <td className="px-3 py-2">{fila.tokens?.total ?? '—'}</td>

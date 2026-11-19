@@ -94,6 +94,14 @@ function Renglones({ vista }) {
               <td className="px-3 py-2">{decimal(renglon.impuestoInterno)}</td>
               <td className="px-3 py-2">{renglon.alicuotaIva == null ? '—' : `${renglon.alicuotaIva}% · ${importe(renglon.importeIva)}`}</td>
               <td className="px-3 py-2 text-xs" data-importes-documentales>
+                {renglon.fiscalLinea != null && (
+                  <ul className="mb-1 space-y-0.5 text-sky-900" data-fiscal-linea>
+                    <li>IVA IA: {decimal(renglon.fiscalLinea.iva.alicuota)} % · base {importe(renglon.fiscalLinea.iva.base)} · {importe(renglon.fiscalLinea.iva.importe)}{origenFiscal(renglon.fiscalLinea.iva.origen)}</li>
+                    {[['iclItc', 'ICL/ITC'], ['idc', 'IDC'], ['otroImpuestoInterno', 'Otro imp. interno']].map(([clave, rotulo]) => (
+                      <li key={clave}>{rotulo}: {renglon.fiscalLinea[clave].importe == null ? 'no informado' : importe(renglon.fiscalLinea[clave].importe)}{origenFiscal(renglon.fiscalLinea[clave].origen)}</li>
+                    ))}
+                  </ul>
+                )}
                 {renglon.importesDocumentales.length === 0 ? '—' : (
                   <ul className="space-y-0.5">
                     {renglon.importesDocumentales.map((item, indice) => (
@@ -172,6 +180,79 @@ function PieFiscalIa({ vista }) {
           <ul className="list-disc pl-5 text-sm text-amber-800">{pieFiscalIa.incertidumbres.map((texto) => <li key={texto}>{texto}</li>)}</ul>
         </div>
       )}
+    </SESSection>
+  )
+}
+
+const ETIQUETA_ORIGEN = { OBSERVADO: 'observado', INFERIDO: 'inferido', INCIERTO: 'incierto' }
+const origenFiscal = (origen) => (origen == null ? '' : ` (${ETIQUETA_ORIGEN[origen] ?? origen})`)
+
+// Fiscal completo (experimental): el pie económico FINAL que entregó la IA, tal como llegó. SES no lo recalcula: sólo lo muestra, lo verifica y lo transporta.
+// Las representaciones repetidas son evidencia (no se suman) y un importe no informado se muestra como tal, nunca como cero.
+function ResultadoFiscalIa({ vista }) {
+  const resultado = vista.resultadoFiscalIa
+  const { netos, ivaPorAlicuota, impuestosInternos, percepciones, total, representacionesRepetidas, conciliacion } = resultado
+  return (
+    <SESSection title="Resultado fiscal de la IA (Fiscal completo, experimental)" variant="modern" subtitle="Pie económico final de Terra: netos, IVA por alícuota, impuestos internos, percepciones y total. Valores originales, sin recalcular; los marcados como inferidos o inciertos no figuran impresos o no se pudieron determinar.">
+      <div className="space-y-4 text-sm" data-resultado-fiscal-ia>
+        <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+          <Dato etiqueta={`Neto gravado${origenFiscal(netos.origen)}`}>{importe(netos.gravado)}</Dato>
+          <Dato etiqueta="Neto no gravado">{netos.noGravado == null ? 'no informado' : importe(netos.noGravado)}</Dato>
+          <Dato etiqueta="Exento">{netos.exento == null ? 'no informado' : importe(netos.exento)}</Dato>
+          <Dato etiqueta="Suma de netos de los renglones">{importe(netos.sumaNetosRenglones)}</Dato>
+          <Dato etiqueta={`Total impreso${origenFiscal(total.origen)}`}>{importe(total.importe)}</Dato>
+        </dl>
+        <div data-iva-por-alicuota>
+          <p className="text-xs text-slate-500">IVA por alícuota</p>
+          <ul className="list-disc pl-5">
+            {ivaPorAlicuota.map((fila, indice) => (
+              <li key={`${fila.alicuota}:${indice}`}>{decimal(fila.alicuota)} % · base {importe(fila.base)} · IVA {importe(fila.importe)}{origenFiscal(fila.origen)}</li>
+            ))}
+          </ul>
+        </div>
+        <div data-impuestos-internos-ia>
+          <p className="text-xs text-slate-500">Impuestos internos (agregado = ICL/ITC + IDC + otros)</p>
+          <ul className="list-disc pl-5">
+            {[['iclItc', 'ICL/ITC'], ['idc', 'IDC'], ['otros', 'Otros impuestos internos']].map(([clave, rotulo]) => {
+              const fila = impuestosInternos[clave]
+              return (
+                <li key={clave}>{rotulo}: {fila.importe == null ? 'no informado' : importe(fila.importe)}{origenFiscal(fila.origen)}{fila.importeEnRenglones != null && fila.importeEnRenglones !== fila.importe ? ` · suma de renglones ${importe(fila.importeEnRenglones)}` : ''}</li>
+              )
+            })}
+          </ul>
+        </div>
+        <div data-percepciones-ia>
+          <p className="text-xs text-slate-500">Percepciones y otros tributos (el tributo y el rol SES los elegís en el pie, más abajo)</p>
+          {percepciones.length === 0 ? <p className="text-slate-600">La IA no informó percepciones.</p> : (
+            <ul className="list-disc pl-5">
+              {percepciones.map((fila, indice) => (
+                <li key={`${fila.etiqueta}:${indice}`}>{fila.etiqueta} ({fila.clase}): {fila.importe == null ? 'no informado' : importe(fila.importe)}{origenFiscal(fila.origen)}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+        {representacionesRepetidas.length > 0 && (
+          <div data-representaciones-repetidas>
+            <p className="text-xs text-slate-500">Importes que el documento imprime más de una vez (evidencia: no se suman)</p>
+            <ul className="list-disc pl-5">{representacionesRepetidas.map((fila, indice) => <li key={`${fila.concepto}:${indice}`}>{fila.concepto} {importe(fila.importe)} — {fila.etiquetas.join(' · ')}</li>)}</ul>
+          </div>
+        )}
+        <p data-conciliacion-ia>
+          <span className="font-medium">Conciliación de la IA:</span> componentes {importe(conciliacion.totalComponentes)} · diferencia con el total {importe(conciliacion.diferenciaConTotal)}
+        </p>
+        {conciliacion.diferenciasDocumentales.length > 0 && (
+          <div data-diferencias-documentales>
+            <p className="text-xs text-slate-500">Diferencias documentales que informó la IA (no se corrigieron)</p>
+            <ul className="list-disc pl-5 text-amber-800">{conciliacion.diferenciasDocumentales.map((texto) => <li key={texto}>{texto}</li>)}</ul>
+          </div>
+        )}
+        {resultado.incertidumbres.length > 0 && (
+          <div data-incertidumbres-resultado-fiscal>
+            <p className="text-xs text-slate-500">Incertidumbres de la IA sobre el resultado fiscal</p>
+            <ul className="list-disc pl-5 text-amber-800">{resultado.incertidumbres.map((texto) => <li key={texto}>{texto}</li>)}</ul>
+          </div>
+        )}
+      </div>
     </SESSection>
   )
 }
@@ -453,6 +534,7 @@ export default function Labo2ReviewPage() {
       <Encabezado vista={vista} />
       <Renglones vista={vista} />
       {vista.pieFiscalIa != null && <PieFiscalIa vista={vista} />}
+      {vista.resultadoFiscalIa != null && <ResultadoFiscalIa vista={vista} />}
       {vista.verificacionSes != null && <VerificacionSes vista={vista} />}
       {vista.pieFiscalIa != null && <ContextoComercial vista={vista} />}
       <Pie

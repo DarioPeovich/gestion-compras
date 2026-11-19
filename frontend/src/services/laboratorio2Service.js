@@ -19,8 +19,12 @@ const pedir = async (ruta, { method = 'GET', cuerpo } = {}, mensaje) => {
 }
 const id = encodeURIComponent
 
-export const prepararLabo2 = async (documentoId) => {
-  const data = await pedir(`${id(documentoId)}/entrada`, {}, 'No se pudo preparar la entrada del Laboratorio 2.')
+// Interpretación a ejecutar: COMPACTA_2 (habitual, predeterminada; no se envía nada) o la experimental FISCAL_EXPERIMENTAL_1 («Fiscal completo»).
+export const FAMILIA_HABITUAL_LABO2 = 'COMPACTA_2'
+export const FAMILIA_FISCAL_EXPERIMENTAL_LABO2 = 'FISCAL_EXPERIMENTAL_1'
+const esExperimental = (familia) => familia === FAMILIA_FISCAL_EXPERIMENTAL_LABO2
+export const prepararLabo2 = async (documentoId, familia = null) => {
+  const data = await pedir(`${id(documentoId)}/entrada${esExperimental(familia) ? `?familia=${encodeURIComponent(familia)}` : ''}`, {}, 'No se pudo preparar la entrada del Laboratorio 2.')
   if (typeof data.preparada !== 'boolean' || !Array.isArray(data.problemas)) throw new DocumentosComprasServiceError('La respuesta del laboratorio no es válida.')
   return data
 }
@@ -36,11 +40,12 @@ export const obtenerFuenteHidratacionLabo2 = async (documentoId) => (
 // razonamiento (sin selección, el servidor usa la predeterminada) y, opcionalmente, el contexto comercial habitual del proveedor que el
 // operador informó para ESTA factura ({ modalidadHabitual: UNIDADES_FISICAS | PRESENTACIONES, observacion? }). El servidor valida todo
 // y el contexto vale sólo para esta consulta.
-export const consultarLabo2 = async (documentoId, seleccion = null, contextoComercial = null) => (await pedir(
+export const consultarLabo2 = async (documentoId, seleccion = null, contextoComercial = null, familia = null) => (await pedir(
   `${id(documentoId)}/consulta`,
   {
     method: 'POST',
     cuerpo: {
+      ...(esExperimental(familia) ? { familia } : {}),
       ...(seleccion == null ? {} : { modelo: seleccion.modelo, razonamiento: seleccion.razonamiento }),
       ...(contextoComercial == null ? {} : { contextoComercial: { modalidadHabitual: contextoComercial.modalidadHabitual, ...(contextoComercial.observacion ? { observacion: contextoComercial.observacion } : {}) } }),
     },

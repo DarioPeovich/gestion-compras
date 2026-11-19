@@ -19,6 +19,8 @@ const idPositivo = (valor) => Number.isSafeInteger(valor) && valor > 0
 const textoONull = (valor) => (valor == null || valor === '' ? null : String(valor))
 
 export const CODIGO_TOTAL_CALCULADO = 'TOTAL_CALCULADO_NO_VERIFICADO'
+// Tolerancia de redondeo con la que el backend acepta la diferencia entre el total impreso y el reconstruido.
+const TOLERANCIA_DIFERENCIA_TOTAL = 0.05
 
 export const decisionesIniciales = () => ({ tributos: {}, totalCalculadoConfirmado: false })
 
@@ -155,6 +157,16 @@ export const aplicarDecisionesReviewLabo2 = (dto, decisiones = decisionesInicial
 export const motivoBloqueoReview = (dto, decisiones) => {
   const aplicado = aplicarDecisionesReviewLabo2(dto, decisiones)
   if (totalCalculadoSinConfirmar(aplicado)) return `Confirmá el total calculado (${aplicado.metadataDocumental.totalCalculado.valor}): el documento no lo informa.`
+  // Una contradicción material entre lo que interpretó la IA y lo que se hidrata (el total impreso no cierra con el neto, el IVA y los
+  // tributos del DTO) no se convierte en un DTO aparentemente válido: hasta que se resuelva no se continúa. Hasta la tolerancia de
+  // redondeo del backend (0,05) la diferencia sólo se informa.
+  // Una incertidumbre fiscal material (la IA entregó importes de un componente que no resolvió) no se resuelve por conciliación aritmética.
+  const sinResolver = (aplicado.advertencias ?? []).find((advertencia) => advertencia.codigo === 'FISCAL_COMPONENTE_SIN_RESOLVER')
+  if (sinResolver != null) return sinResolver.mensaje
+  const diferencia = (aplicado.advertencias ?? []).find((advertencia) => advertencia.codigo === 'DIFERENCIA_TOTAL_DOCUMENTAL')
+  if (diferencia != null && Math.abs(Number(diferencia.diferencia)) > TOLERANCIA_DIFERENCIA_TOTAL) {
+    return `El total documental no cierra con lo hidratado (diferencia ${Math.abs(Number(diferencia.diferencia)).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}): ${diferencia.mensaje}`
+  }
   return validarTributosContingencia({
     tributosAdicionales: aplicado.formulario.tributosAdicionales,
     catalogo: catalogoTributarioContingencia(aplicado.metadataDocumental),
@@ -167,7 +179,10 @@ const numero = (valor) => (valor == null ? null : Number(valor))
 // ── Verificación de SES y pie fiscal (COMPACTA_2) ───────────────────────────────────────────────────────────────────────────────────
 // Sólo presentación: la respuesta de la IA y los hallazgos de SES (analizarPieFiscal / revisarEstructuraCompacta2, calculados en el
 // servidor) se muestran por separado y tal como llegaron. Nada se corrige, se oculta ni se recalcula acá.
-export const esCompacta2 = (fuente) => fuente?.respuesta?.version === 'LABORATORIO_2_RESPUESTA_COMPACTA_2'
+const VERSION_FISCAL_EXPERIMENTAL_1 = 'LABORATORIO_2_RESPUESTA_FISCAL_EXPERIMENTAL_1'
+// FISCAL_EXPERIMENTAL_1 conserva COMPACTA_2 y agrega fiscalLinea (por renglón) y resultadoFiscal (pie final): la IA los entrega, SES los verifica y los transporta.
+export const esFiscalCompleto = (fuente) => fuente?.respuesta?.version === VERSION_FISCAL_EXPERIMENTAL_1
+export const esCompacta2 = (fuente) => fuente?.respuesta?.version === 'LABORATORIO_2_RESPUESTA_COMPACTA_2' || esFiscalCompleto(fuente)
 
 const importeHallazgo = (valor) => (valor == null ? '—' : Number(valor).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
 const rotulo = (hallazgo) => (hallazgo.etiqueta == null || hallazgo.etiqueta === '' ? 'un concepto del pie' : `«${hallazgo.etiqueta}»`)
@@ -185,6 +200,34 @@ export const describirHallazgoSes = (hallazgo) => {
       return `${rotulo(hallazgo)} debe registrarse pero la IA no determinó su importe.`
     case 'RELACION_INDETERMINADA':
       return `No se pudo establecer si ${rotulo(hallazgo)} ya está incluido en los renglones.`
+    case 'FISCAL_COMPONENTES_INFORMADOS':
+      return `El total de componentes que informó la IA (${importeHallazgo(hallazgo.informado)}) no coincide con la suma de sus propios componentes (${importeHallazgo(hallazgo.calculado)}).`
+    case 'FISCAL_TOTAL_NO_CIERRA':
+      return `El resultado fiscal de la IA no cierra con el total impreso ${importeHallazgo(hallazgo.total)}: los componentes suman ${importeHallazgo(hallazgo.componentes)} (diferencia ${importeHallazgo(hallazgo.diferencia)}).`
+    case 'FISCAL_IVA_RENGLONES':
+      return `El IVA por renglón que informó la IA (${importeHallazgo(hallazgo.renglones)}) difiere del IVA por alícuota del resultado fiscal (${importeHallazgo(hallazgo.canonico)}).`
+    case 'FISCAL_IMPUESTO_RENGLONES':
+      return `El ${hallazgo.impuesto === 'iclItc' ? 'ICL/ITC' : hallazgo.impuesto === 'idc' ? 'IDC' : 'impuesto interno (otros)'} por renglón (${importeHallazgo(hallazgo.renglones)}) difiere del importe del resultado fiscal (${importeHallazgo(hallazgo.canonico)}).`
+    case 'FISCAL_COMPONENTE_SIN_RESOLVER':
+      return `La IA no resolvió ${hallazgo.nombre ?? hallazgo.componente}, pero entregó importes de ese componente (${(hallazgo.evidencia ?? []).map((e) => `${e.fuente === 'fiscalLinea' ? `renglón ${e.numeroLinea}` : `pie «${e.etiqueta}»`} ${importeHallazgo(e.importe)}`).join(', ')}): queda pendiente de revisión.`
+    case 'FISCAL_DIFERENCIA_INFORMADA':
+      return `La diferencia con el total que informó la IA (${importeHallazgo(hallazgo.informada)}) no coincide con la calculada (${importeHallazgo(hallazgo.calculada)}).`
+    case 'FISCAL_NETOS_SUMA_RENGLONES':
+      return `La suma de netos de los renglones que declaró la IA (${importeHallazgo(hallazgo.declarada)}) no coincide con la suma real (${importeHallazgo(hallazgo.renglones)}).`
+    case 'FISCAL_NETOS_VS_RENGLONES':
+      return `Los netos del documento (${importeHallazgo(hallazgo.documento)}) difieren de la suma de netos de los renglones (${importeHallazgo(hallazgo.renglones)}).`
+    case 'FISCAL_BASES_IVA_VS_NETO_GRAVADO':
+      return `Las bases del IVA (${importeHallazgo(hallazgo.bases)}) difieren del neto gravado (${importeHallazgo(hallazgo.gravado)}).`
+    case 'FISCAL_BASE_IVA_LINEA':
+      return `La base del IVA del renglón ${hallazgo.numeroLinea} (${importeHallazgo(hallazgo.base)}) difiere de su neto (${importeHallazgo(hallazgo.neto)}).`
+    case 'FISCAL_IVA_LINEA_INCOHERENTE':
+      return `El IVA del renglón ${hallazgo.numeroLinea} (${importeHallazgo(hallazgo.importe)}) no coincide con base × alícuota (${importeHallazgo(hallazgo.esperado)}).`
+    case 'FISCAL_IVA_ALICUOTA_INCOHERENTE':
+      return `El IVA al ${hallazgo.alicuota} % (${importeHallazgo(hallazgo.importe)}) no coincide con base × alícuota (${importeHallazgo(hallazgo.esperado)}).`
+    case 'FISCAL_IMPORTE_EN_RENGLONES':
+      return `Lo que la IA declaró como suma en los renglones de ${hallazgo.impuesto} (${importeHallazgo(hallazgo.declarado)}) no coincide con la suma real (${importeHallazgo(hallazgo.renglones)}).`
+    case 'FISCAL_IMPUESTO_INTERNO_LINEA':
+      return `El impuesto interno del renglón ${hallazgo.numeroLinea} (${importeHallazgo(hallazgo.impuestoInterno)}) no coincide con su detalle ICL + IDC + otros (${importeHallazgo(hallazgo.detalle)}).`
     default:
       return `Hallazgo ${hallazgo.codigo}`
   }
@@ -197,7 +240,7 @@ export const construirVerificacionSes = (fuente) => {
     estructura: verificacion?.estructura == null
       ? null
       : { valida: verificacion.estructura.valida === true, errores: verificacion.estructura.errores ?? [], cobertura: verificacion.estructura.cobertura ?? null },
-    hallazgos: (verificacion?.pieFiscal?.hallazgos ?? []).map((hallazgo) => ({ ...hallazgo, mensaje: describirHallazgoSes(hallazgo) })),
+    hallazgos: [...(verificacion?.pieFiscal?.hallazgos ?? []), ...(verificacion?.fiscalCompleto?.hallazgos ?? [])].map((hallazgo) => ({ ...hallazgo, mensaje: describirHallazgoSes(hallazgo) })),
     conciliacion: verificacion?.pieFiscal?.conciliacion ?? null,
     disponible: verificacion != null,
   }
@@ -278,6 +321,8 @@ export const construirVistaReview = ({ dto, fuente }) => {
       importesDocumentales: (economico.importesDocumentales ?? []).map(({ concepto, columna, valor }) => ({ concepto: concepto ?? null, columna: columna ?? null, valor: valor ?? null })),
       explicacion: economico.explicacion ?? '',
       incertidumbres: economico.incertidumbres ?? [],
+      // FISCAL_EXPERIMENTAL_1: el IVA y los impuestos del renglón tal como los informó la IA (con su origen), sin reinterpretar.
+      fiscalLinea: economico.fiscalLinea ?? null,
     }
   })
   const incertidumbres = renglones.filter((renglon) => renglon.incertidumbres.length > 0)
@@ -298,6 +343,9 @@ export const construirVistaReview = ({ dto, fuente }) => {
     },
     renglones,
     pieFiscalIa: construirPieFiscalIa(fuente),
+    // FISCAL_EXPERIMENTAL_1: el pie económico final que entregó la IA (netos, IVA, impuestos, percepciones, total, representaciones repetidas y
+    // conciliación), tal como llegó. Las representaciones repetidas son evidencia: no se suman.
+    resultadoFiscalIa: esFiscalCompleto(fuente) ? (fuente.respuesta.resultadoFiscal ?? null) : null,
     verificacionSes,
     contextoComercial: construirContextoComercialReview(fuente),
     pie: {

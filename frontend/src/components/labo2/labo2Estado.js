@@ -99,3 +99,16 @@ export const articuloDesdeCandidato = (candidato) => {
     descripcionSes: typeof candidato.descripcion === 'string' ? candidato.descripcion : null,
   }
 }
+
+// Interpretaciones que se pueden ejecutar desde Laboratorio 2. La habitual (COMPACTA_2) es la predeterminada; «Fiscal completo» es experimental y
+// se elige de manera explícita. El servidor valida la elección (lista cerrada) y guarda cada ejecución identificando su familia.
+export const FAMILIA_HABITUAL = 'COMPACTA_2'
+export const FAMILIA_FISCAL_EXPERIMENTAL = 'FISCAL_EXPERIMENTAL_1'
+export const OPCIONES_INTERPRETACION = Object.freeze([
+  Object.freeze({ valor: FAMILIA_HABITUAL, etiqueta: 'Habitual (COMPACTA_2)', ayuda: 'Interpretación habitual: renglones y pie fiscal estructurado.' }),
+  Object.freeze({ valor: FAMILIA_FISCAL_EXPERIMENTAL, etiqueta: 'Fiscal completo (experimental)', ayuda: 'Además de los renglones, la IA entrega el IVA y los impuestos de cada renglón y el pie económico final. Sólo para prueba.' }),
+])
+export const interpretacionElegida = (valor) => (OPCIONES_INTERPRETACION.some((opcion) => opcion.valor === valor) ? valor : FAMILIA_HABITUAL)
+export const esInterpretacionExperimental = (valor) => valor === FAMILIA_FISCAL_EXPERIMENTAL
+// Etiqueta de la familia de una ejecución guardada, según el prompt con que se hizo (las anteriores se muestran como estaban).
+export const etiquetaInterpretacionDePrompt = (prompt) => (typeof prompt === 'string' && prompt.includes('FISCAL_EXPERIMENTAL_1') ? 'Fiscal completo (experimental)' : null)
