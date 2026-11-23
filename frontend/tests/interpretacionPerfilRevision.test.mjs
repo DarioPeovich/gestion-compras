@@ -31,6 +31,7 @@ import {
   aplicarDecisionTributariaPaso2,
   aplicarEvaluacionEconomicaRevision,
   aplicarInterpretacionPerfilRevision,
+  cambiarPackCompraRevision,
   cambiarProveedorRevision,
   cambiarSemanticaCantidadDocumento,
   cantidadesConvencionalesPuedenAvanzar,
@@ -237,7 +238,7 @@ test('cantidad aprendida (resultado real de la segunda factura): UNIDADES desde 
   assert.deepEqual(estado.resolucionCantidadDocumento, RESOLUCION_PERFIL_UNIDADES)
   assert.equal(RESOLUCION_CANTIDAD_ORIGENES.PERFIL_LOCAL, 'PERFIL_LOCAL')
   assert.equal(interpretacionCantidadPuedeAvanzar(estado.resolucionCantidadDocumento), true)
-  assert.equal(packsCompraPuedenAvanzar(estado), true, 'UNIDADES no requiere Pack')
+  assert.equal(packsCompraPuedenAvanzar(estado), false, 'UNIDADES no exime de definir el Pack Compra (pendiente = 0)')
   assert.notEqual(mensajePaso4(estado), PREGUNTA_CANTIDAD)
   // La evaluación posterior (el mismo evaluador del backend) da Cantidad SES = cantidad impresa.
   let evaluado = estado
@@ -249,6 +250,11 @@ test('cantidad aprendida (resultado real de la segunda factura): UNIDADES desde 
     evaluado = { ...evaluado, lineas: { ...evaluado.lineas, [linea.numeroLinea]: aplicarEvaluacionCantidad(estadoLinea, resolucion, 'k') } }
   }
   assert.equal(cantidadesConvencionalesPuedenAvanzar(evaluado), true)
+  assert.match(mensajePaso4(evaluado), /por Unidades o por Pack/, 'el Pack Compra pendiente se resuelve antes')
+  for (const linea of evaluado.datosDraft.lineas.filter(({ tipoLinea }) => tipoLinea === 'ARTICULO')) {
+    evaluado = cambiarPackCompraRevision(evaluado, linea.numeroLinea, '1')
+  }
+  assert.equal(packsCompraPuedenAvanzar(evaluado), true)
   assert.equal(mensajePaso4(evaluado), 'Confirmá las cantidades SES para continuar.', 'nada pendiente en el paso 4')
   assert.equal(Object.values(evaluado.lineas).some((linea) => linea.resolucionPresentacion != null), false, 'no se inventa ningún Pack')
 })

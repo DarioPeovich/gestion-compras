@@ -328,6 +328,7 @@ test('el payload final contiene relación y regla, y los importes provienen de l
     aceptado.lineas[numeroLinea].confirmado = true
     aceptado.lineas[numeroLinea].origenSeleccion = 'BUSQUEDA_MANUAL'
     aceptado.lineas[numeroLinea].maestroArticuloProveedor.esCombustible = false
+    Object.assign(aceptado.lineas[numeroLinea].maestroArticuloProveedor, { relacionExiste: true, packCompra: '1.000000' })
   }
   const duplicado = crearEstadoDuplicado(DUPLICADO_ESTADOS.SIN_DUPLICADO)
   const payload = construirPayloadConfirmacion({
@@ -382,6 +383,7 @@ const prepararParaPayload = (estado) => {
     estado.lineas[numeroLinea].confirmado = true
     estado.lineas[numeroLinea].origenSeleccion = 'BUSQUEDA_MANUAL'
     estado.lineas[numeroLinea].maestroArticuloProveedor.esCombustible = false
+    Object.assign(estado.lineas[numeroLinea].maestroArticuloProveedor, { relacionExiste: true, packCompra: '1.000000' })
   }
   return estado
 }
@@ -1386,6 +1388,7 @@ test('el payload de confirmación no incluye las advertencias transitorias', () 
     aceptado.lineas[numeroLinea].confirmado = true
     aceptado.lineas[numeroLinea].origenSeleccion = 'BUSQUEDA_MANUAL'
     aceptado.lineas[numeroLinea].maestroArticuloProveedor.esCombustible = false
+    Object.assign(aceptado.lineas[numeroLinea].maestroArticuloProveedor, { relacionExiste: true, packCompra: '1.000000' })
   }
   const payload = construirPayloadConfirmacion({
     documento: { updatedAt: '2026-10-08T10:00:00.000Z' },

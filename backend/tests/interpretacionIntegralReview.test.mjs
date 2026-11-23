@@ -103,8 +103,9 @@ const estadoReview = (datos, caso, { seleccionarEn = null } = {}) => {
         proveedorId: 7,
         articuloId: local.articuloId,
         packCantidad: '1',
-        packCompra: null,
-        relacionExiste: false,
+        // Relación proveedor-artículo existente con Pack Compra válido (UNIDADES = 1): la decisión de Pack ya está resuelta.
+        packCompra: '1.000000',
+        relacionExiste: true,
         esCombustible: local.esCombustible,
       },
     })

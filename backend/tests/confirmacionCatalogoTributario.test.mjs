@@ -62,7 +62,7 @@ const reviewAplicado = async () => {
     maestroArticuloProveedor: {
       ...estado.lineas[1].maestroArticuloProveedor,
       estado: MAESTRO_ARTICULO_PROVEEDOR_ESTADOS.CARGADO, proveedorId: 7, articuloId: 301,
-      packCantidad: '1', packCompra: null, relacionExiste: false, esCombustible: false,
+      packCantidad: '1', packCompra: '1.000000', relacionExiste: true, esCombustible: false, // Pack Compra ya resuelto (UNIDADES = 1)
     },
   })
   const revision = crearRevisionDocumentoComprasService({

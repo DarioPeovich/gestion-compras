@@ -71,7 +71,7 @@ const crearEstado = (datos) => ({
       seleccionado: { articuloId: 501 },
       origenSeleccion: 'BUSQUEDA_MANUAL',
       reemplazoMappingAceptado: false,
-      maestroArticuloProveedor: { esCombustible: false },
+      maestroArticuloProveedor: { esCombustible: false, relacionExiste: true, packCompra: '1.000000' },
       actualizacionArticuloProveedor: crearEstadoActualizacionArticuloProveedor(),
       resolucionCantidad: { estado: 'CONFIRMADA', cantidadSesConfirmada: '1.000000' },
     },

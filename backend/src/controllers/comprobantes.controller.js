@@ -357,6 +357,37 @@ const validarTributosSinDuplicarDestinos = ({ tributos, destinos }) => {
   }
 }
 
+// PackCompra pertenece a la relación proveedor-artículo (WinDev/HFSQL). Cada renglón puede informar el PackCompra
+// operativo (pack_compra) aunque no pida escribirlo; actualizar_pack_compra controla únicamente la escritura en HFSQL.
+// 0, vacío o inválido nunca es un PackCompra confirmado. Un mismo artículo no puede informar valores distintos en el
+// mismo comprobante, con o sin flag de escritura: no hay regla de prioridad y el operador debe resolverlo.
+const PACK_COMPRA_MAXIMO = 99_999_999
+const PACK_COMPRA_ERROR = 'pack_compra debe ser un número positivo para informar o actualizar el Pack Compra de un artículo'
+const normalizarPackCompra = (valor) => {
+  const numero = typeof valor === 'string' ? Number(valor.trim() === '' ? Number.NaN : valor) : valor
+  return typeof numero === 'number' && Number.isFinite(numero) && numero > 0 && numero <= PACK_COMPRA_MAXIMO ? numero : null
+}
+export const validarActualizacionPackCompra = (items) => {
+  const porArticulo = new Map()
+  for (const item of Array.isArray(items) ? items : []) {
+    const actualiza = item?.actualizar_pack_compra === true
+    const informado = item?.pack_compra !== undefined && item?.pack_compra !== null
+    if (!actualiza && !informado) continue
+    const articuloId = Number(item.hfsql_articulos_id)
+    const pack = normalizarPackCompra(item.pack_compra)
+    if (articuloId === -99) {
+      if (actualiza) return PACK_COMPRA_ERROR
+      continue
+    }
+    if (pack == null) return PACK_COMPRA_ERROR
+    if (porArticulo.has(articuloId) && porArticulo.get(articuloId) !== pack) {
+      return `El artículo ${articuloId} tiene Pack Compra distintos (${porArticulo.get(articuloId)} y ${pack}) en el mismo comprobante: unificá el valor antes de registrar`
+    }
+    porArticulo.set(articuloId, pack)
+  }
+  return null
+}
+
 export const crearRegistrarComprobante = ({
   cargarCatalogoTributario = cargarCatalogoTributarioEmpresa,
   leerDestinosTributarios = leerDestinosTributariosEmpresa,
@@ -442,6 +473,8 @@ export const crearRegistrarComprobante = ({
         })
       }
     }
+    const errorPackCompra = validarActualizacionPackCompra(items)
+    if (errorPackCompra) return res.status(400).json({ ok: false, error: errorPackCompra })
     const calculo = calcularComprobanteCompras({
       items,
       percepciones,
@@ -460,6 +493,7 @@ export const crearRegistrarComprobante = ({
       actualizarStock
       || itemsReales.some(i => i.actualizar_costo === true)
       || itemsReales.some(i => i.actualizar_codigo_proveedor === true)
+      || itemsReales.some(i => i.actualizar_pack_compra === true)
     )
     const operacionId = hayIntegracionWinDev ? randomUUID() : null
 
@@ -775,6 +809,8 @@ export const crearRegistrarComprobante = ({
               actualizarCosto: i.actualizar_costo === true,
               codigoProveedor: i.codigo_proveedor,
               actualizarCodigoProveedor: i.actualizar_codigo_proveedor === true,
+              actualizarPackCompra: i.actualizar_pack_compra === true,
+              packCompra: i.actualizar_pack_compra === true ? normalizarPackCompra(i.pack_compra) : 0,
               proveedoresID: Number(proveedorHfsqlId),
               impTransfComb: iclUnit,
               impDioxidoCarbono: idcUnit,

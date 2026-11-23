@@ -25,6 +25,7 @@ export const renglonesRequeridos = (matching) => (matching ?? []).filter((renglo
 const MOTIVOS_INVALIDACION = Object.freeze({
   ARTICULO_CAMBIADO: 'se cambió el artículo SES',
   EVIDENCIA_CAMBIADA: 'cambió la evidencia del renglón',
+  REEMPLAZADA_POR_REVISION: 'se reemplazó desde la Revisión',
 })
 
 // `contexto`: el de laboratorioIaService.obtenerContexto. `presentaciones`: { documento, renglones, invalidadas } de
@@ -86,6 +87,8 @@ export const evaluarPreparacionIntegral5 = ({ contexto, presentaciones }) => {
       articuloSesId: registro.articuloSesId,
       modoFacturacion: registro.modoFacturacion,
       unidadesPorPack: registro.modoFacturacion === 'PACK' ? registro.unidadesPorPack : null,
+      // Pack Compra confirmado en la Revisión (distinto del maestro HFSQL); sólo si el traspaso lo informó.
+      ...(registro.packCompraConfirmadoRevision != null ? { packCompraConfirmadoRevision: registro.packCompraConfirmadoRevision } : {}),
     })
   }
   return { preparada: problemas.length === 0, requeridos: requeridos.length, confirmados: confirmaciones.length, problemas, confirmaciones, diferenciasConProductivo }

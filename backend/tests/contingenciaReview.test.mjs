@@ -24,12 +24,15 @@ import {
 import {
   DUPLICADO_ESTADOS,
   MAESTRO_ARTICULO_PROVEEDOR_ESTADOS,
+  cambiarPackCompraRevision,
   cambiarResolucionConceptoPieFactura,
   construirPayloadConfirmacion,
   crearEstadoDuplicado,
   crearEstadoRevision,
+  lineasPackCompraPendiente,
   resolucionCantidadConfirmable,
 } from '../../frontend/src/components/documentos/revisionDocumentoComprasState.js'
+import { packCompraValido } from '../../frontend/src/services/packCompraArticulo.js'
 import {
   aceptarSugerenciaIntegral,
   construirClaveInsumosIntegral,
@@ -319,6 +322,38 @@ test('elegir contingencia sin IA persiste sólo decisiones seguras y no aprende 
   assert.deepEqual(clavesProfundas(persistido).filter((clave) => CLAVES_IA.test(clave)), [])
 })
 
+test('contingencia: continúa con PackCompra pendiente sin inventarlo y conserva el ya confirmado; NuevoComprobante lo sigue exigiendo', async () => {
+  const datos = await documentoContingencia()
+  let estado = estadoReview(datos)
+  assert.equal(lineasPackCompraPendiente(estado).length, 2, 'ambos artículos tienen el Pack Compra pendiente')
+  assert.equal(motivoNoPuedeContinuarEnContingencia(estado, SIN_DUPLICADO), null, 'la contingencia no exige Pack Compra')
+  // El operador ya confirmó el Pack del renglón 1 (PACK de 6): se conserva; el pendiente del renglón 3 no se inventa.
+  estado = cambiarPackCompraRevision(estado, 1, '6')
+  assert.equal(lineasPackCompraPendiente(estado).length, 1)
+  assert.equal(motivoNoPuedeContinuarEnContingencia(estado, SIN_DUPLICADO), null)
+  const payload = construirPayloadContingencia({ documento: { updatedAt: UPDATED_AT.toISOString() }, estado, duplicado: SIN_DUPLICADO, motivos: ['DECISION_OPERADOR'] })
+  const [confirmado, pendiente] = payload.articulosConfirmados
+  assert.equal(confirmado.actualizacionArticuloProveedor.usarPackCompra, true)
+  assert.equal(confirmado.actualizacionArticuloProveedor.packCompra, '6.000000')
+  assert.equal(Object.hasOwn(pendiente.actualizacionArticuloProveedor, 'packCompra'), false, 'sin decisión no viaja ningún Pack Compra')
+  assert.equal(Object.hasOwn(pendiente.actualizacionArticuloProveedor, 'usarPackCompra'), false)
+  // En NuevoComprobante el Pack pendiente llega nulo y la validación de registro (packCompraValido) lo rechaza.
+  const { persistido } = await confirmar({ datos, payload })
+  const sinRelacion = (id) => ({ ...ficha(id), pack_compra: null, relacion_existe: false })
+  const [primero, segundo] = crearPrecargaComprobanteDesdeDocumento({
+    documento: { id: DOC, estado: 'PENDIENTE' }, datos: persistido, tiposComprobante: [TIPO], tiposIva: TIPOS_IVA, proveedor: PROVEEDOR,
+    articulosPorId: { 105: sinRelacion(105), 106: sinRelacion(106) }, tributos: CATALOGO.tributos, tributosRoles: CATALOGO.roles,
+    generarUid: (linea) => `uid-${linea.numeroLinea}`, ahora: new Date(2026, 9, 10),
+  }).formulario.items
+  assert.equal(primero.packCompra, 6)
+  assert.equal(segundo.packCompra, null)
+  assert.equal(Object.hasOwn(segundo, 'packCompra'), true, 'la clave existe: NuevoComprobante lo valida')
+  assert.equal(packCompraValido(segundo.packCompra), null)
+  const ingreso = await readFile(new URL('../../frontend/src/components/comprobantes/NuevoComprobante.jsx', import.meta.url), 'utf8')
+  assert.match(ingreso, /validarPackCompra\(errs\)/)
+  assert.match(ingreso, /packCompraValido\(item\.packCompra\) == null/)
+})
+
 test('la contingencia exige decisión expresa y las condiciones mínimas', async () => {
   const datos = await documentoContingencia()
   const sinTotal = structuredClone(datos)
@@ -568,7 +603,9 @@ test('volver a Review y confirmar RESUELTO reemplaza la contingencia', async () 
   const sugerencia = structuredClone(respuesta)
   delete sugerencia.metadatos
   const registrado = registrarSugerenciaIntegralVigente(estado, sugerencia, construirClaveInsumosIntegral(estado, DOC), DOC)
-  const aplicado = aceptarSugerenciaIntegral(registrado, undefined, { documentoId: DOC })
+  const sinPack = aceptarSugerenciaIntegral(registrado, undefined, { documentoId: DOC })
+  // Recorrido normal: el operador decide el Pack Compra de cada artículo (UNIDADES = 1) antes de confirmar.
+  const aplicado = persistido.lineas.filter((l) => l.tipoLinea === 'ARTICULO').reduce((actual, l) => cambiarPackCompraRevision(actual, l.numeroLinea, '1'), sinPack)
   const payload = construirPayloadConfirmacion({ documento: { updatedAt: UPDATED_AT.toISOString() }, estado: aplicado, duplicado: SIN_DUPLICADO })
   const confirmado = await confirmar({ datos: persistido, payload })
   assert.deepEqual(confirmado.persistido.resultadoRevision, { version: 1, estado: 'RESUELTO', confirmadoPorOperador: true, motivosContingencia: [] })
@@ -722,7 +759,8 @@ test('registro en contingencia con el catálogo tributario caído o inválido: s
 })
 
 test('el camino contingencia del registro no compara IDs tributarios fijos', async () => {
-  const fuente = await readFile(new URL('../src/controllers/comprobantes.controller.js', import.meta.url), 'utf8')
+  // Se normalizan los saltos de línea: la prueba busca '\n}\n' y no debe depender de CRLF/LF del checkout.
+  const fuente = (await readFile(new URL('../src/controllers/comprobantes.controller.js', import.meta.url), 'utf8')).replace(/\r\n/g, '\n')
   const inicioPertenencia = fuente.indexOf('const validarPertenenciaCatalogoTributario')
   const validacion = fuente.slice(fuente.indexOf('const validarTributosContingencia'), fuente.indexOf('\n}\n', inicioPertenencia))
   assert.ok(validacion.length > 0)

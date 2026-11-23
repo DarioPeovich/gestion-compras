@@ -6,6 +6,7 @@ import {
 import { inicializarActualizacionCosto } from '../utils/actualizacionCostoComprobante.js'
 import { evaluarInterpretacionDescuentos } from '../utils/descuentosComercialesAbsorbidos.js'
 import { prepararPeriodoFiscal } from '../utils/periodoFiscal.js'
+import { packCompraPrecargado } from './packCompraArticulo.js'
 import {
   construirConceptosPieFactura,
   importeMaterialPie,
@@ -749,6 +750,7 @@ const crearPrecargaContingencia = ({
       cod_proveedor: ficha.cod_proveedor ?? ficha.codigo_proveedor ?? ficha.codigoProveedor ?? ficha.codProveedor ?? null,
       codigoProveedor: linea.extraido.codigoProveedor,
       actualizarCodigoProveedor: linea.actualizacionArticuloProveedor?.actualizarCodigoProveedor === true,
+      ...packCompraPrecargado(linea.actualizacionArticuloProveedor, ficha),
       cod_ses: ficha.cod_ses ?? ficha.codigo_ses ?? ficha.codigoSES ?? ficha.codSES ?? ficha.articulos_id,
       articulo_codigo: resolverCodigoArticulo(ficha),
       cantidad,
@@ -1006,6 +1008,7 @@ export const crearItemsDocumento = ({ datos, articulosPorId, tiposIva, generarUi
       codigoProveedor: linea.tipoLinea === 'CONCEPTO' ? null : linea.extraido.codigoProveedor,
       actualizarCodigoProveedor: linea.tipoLinea === 'ARTICULO'
         && linea.actualizacionArticuloProveedor?.actualizarCodigoProveedor === true,
+      ...(linea.tipoLinea === 'ARTICULO' ? packCompraPrecargado(linea.actualizacionArticuloProveedor, ficha) : {}),
       cod_ses: linea.tipoLinea === 'CONCEPTO' ? null : (
         ficha.cod_ses ?? ficha.codigo_ses ?? ficha.codigoSES ?? ficha.codSES
         ?? ficha.articulos_id

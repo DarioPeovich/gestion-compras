@@ -82,6 +82,14 @@ import {
   obtenerRevision,
   verificarDuplicadoDocumento,
 } from '../../services/documentosComprasService.js'
+import { guardarPresentacionLaboratorio, obtenerPresentacionesLaboratorio } from '../../services/laboratorioIaService.js'
+import {
+  evaluarTraspasoLaboratorio,
+  navegacionNormalPermitida,
+  proponerPackUnoEnRelacionesExistentes,
+  rutaLaboratorioIa,
+  trasladarAlLaboratorio,
+} from './recorridoExperimentalLaboratorio.js'
 import {
   advertenciasProveedorExtraido,
   calcularProgresoRevision,
@@ -174,7 +182,6 @@ import {
   editarCantidadSes,
   editarPresentacionOperador,
   economiaPendienteDePersistir,
-  establecerActualizacionPackCompra,
   entradaEvaluacionCantidad,
   extraerCorreccionesVerificacion,
   puedeConfirmarCambiosRevision,
@@ -285,6 +292,12 @@ export default function RevisionDocumentoComprasPage() {
   // Desvío transitorio Paso 2 → Correspondencia para asociar artículos antes del análisis con IA.
   // Es sólo navegación: no entra al estado de Review ni al payload y se pierde al recargar.
   const [desvioCorrespondenciaIntegral, setDesvioCorrespondenciaIntegral] = useState(false)
+  // Recorrido EXPERIMENTAL Correspondencia → Pack Compra → Laboratorio IA. Sólo navegación: no entra al payload de
+  // confirmación ni registra nada; se pierde al recargar.
+  const [recorridoExperimental, setRecorridoExperimental] = useState(false)
+  const [trasladandoLaboratorio, setTrasladandoLaboratorio] = useState(false)
+  // Renglones con una presentación CONFIRMADA en el laboratorio: el traspaso no los pisa sin una orden explícita.
+  const [conflictosLaboratorio, setConflictosLaboratorio] = useState([])
   // Proyección visual del Paso 2 por ordenColumna. La decisión confirmada también se guarda en
   // datosDraft para reconstruirla al navegar o reabrir el Review sin alterar la evidencia OCR.
   const [columnasDetalleOverrides, setColumnasDetalleOverrides] = useState({})
@@ -1436,6 +1449,12 @@ export default function RevisionDocumentoComprasPage() {
   }
 
   // Volver al Paso 2 (con «Anterior» o con el atajo) termina el desvío hacia Correspondencia.
+  const fueraDePackCompra = estado != null && pasosWizardRevision(estado)[pasoWizard] !== 'PACK_COMPRA_ARTICULOS'
+  useEffect(() => {
+    if (!fueraDePackCompra) return undefined
+    const fin = setTimeout(() => { setRecorridoExperimental(false); setConflictosLaboratorio([]) }, 0)
+    return () => clearTimeout(fin)
+  }, [fueraDePackCompra])
   const enPasoColumnasDetalle = estado != null && pasosWizardRevision(estado)[pasoWizard] === 'COLUMNAS_DETALLE'
   useEffect(() => {
     if (!enPasoColumnasDetalle || !desvioCorrespondenciaIntegral) return undefined
@@ -1494,7 +1513,9 @@ export default function RevisionDocumentoComprasPage() {
     desvio: desvioCorrespondenciaIntegral,
     columnasResueltas: columnasDetallePuedenAvanzarValor,
   })
-  const avanceBloqueadoDesvio = avanceBloqueadoPorDesvio({
+  // El recorrido experimental no habilita el avance normal desde Pack Compra (ni «Siguiente» ni su atajo).
+  const navegacionNormalHabilitada = navegacionNormalPermitida({ recorridoExperimental, paso: pasoWizardActual })
+  const avanceBloqueadoDesvio = !navegacionNormalHabilitada || avanceBloqueadoPorDesvio({
     pasoActual: pasoWizardActual,
     desvio: desvioCorrespondenciaIntegral,
     columnasResueltas: columnasDetallePuedenAvanzarValor,
@@ -1514,7 +1535,9 @@ export default function RevisionDocumentoComprasPage() {
       || usaPieV2
       || totalesComprobantePuedenAvanzarValor)
   )
-  const mensajePasoPendiente = pasoWizardPuedeAvanzar || (usaPieV2 && pasoWizardActual === 'TOTALES_COMPROBANTE') ? '' : avanceBloqueadoDesvio
+  const mensajePasoPendiente = pasoWizardPuedeAvanzar || (usaPieV2 && pasoWizardActual === 'TOTALES_COMPROBANTE') ? '' : !navegacionNormalHabilitada
+    ? 'Estás en el recorrido experimental: continuá al Laboratorio IA o volvé al recorrido normal.'
+    : avanceBloqueadoDesvio
     ? MENSAJE_DESVIO_COLUMNAS_PENDIENTES
     : mensajePendientePasoWizard({
     paso: pasoWizardActual,
@@ -1612,6 +1635,47 @@ export default function RevisionDocumentoComprasPage() {
   const asociarArticulosParaIntegral = () => {
     setDesvioCorrespondenciaIntegral(true)
     cambiarPasoWizard('CORRESPONDENCIA_ARTICULOS')
+  }
+  // Recorrido experimental: salta a Pack Compra sin exigir Columnas de detalle ni los pasos económicos. Reutiliza el estado
+  // actual; en las relaciones existentes con Pack Compra vacío propone 1 editable (sólo en este recorrido).
+  const iniciarRecorridoExperimental = () => {
+    setRecorridoExperimental(true)
+    setEstado((actual) => proponerPackUnoEnRelacionesExistentes(actual))
+    setDirty(true)
+    cambiarPasoWizard('PACK_COMPRA_ARTICULOS')
+  }
+  const traspasoLaboratorio = estado != null ? evaluarTraspasoLaboratorio(estado) : null
+  const salirDelRecorridoExperimental = () => {
+    setRecorridoExperimental(false)
+    setConflictosLaboratorio([])
+    cambiarPasoWizard('COLUMNAS_DETALLE')
+  }
+  const continuarALaboratorioIa = async (reemplazar = false) => {
+    const traspaso = evaluarTraspasoLaboratorio(estado)
+    if (!traspaso.listo) {
+      showToast({ type: 'warning', message: traspaso.problemas[0] })
+      return
+    }
+    setTrasladandoLaboratorio(true)
+    try {
+      const resultado = await trasladarAlLaboratorio({
+        documentoId,
+        decisiones: traspaso.decisiones,
+        guardarPresentacion: guardarPresentacionLaboratorio,
+        obtenerPresentaciones: obtenerPresentacionesLaboratorio,
+        reemplazar,
+      })
+      if (resultado.conflictos.length > 0) {
+        setConflictosLaboratorio(resultado.conflictos)
+        return
+      }
+      setConflictosLaboratorio([])
+      navigate(rutaLaboratorioIa(documentoId))
+    } catch (error) {
+      showToast({ type: 'error', message: error?.message || 'No se pudo llevar la revisión al Laboratorio IA.' })
+    } finally {
+      setTrasladandoLaboratorio(false)
+    }
   }
   const volverAColumnasDetalle = () => {
     setDesvioCorrespondenciaIntegral(false)
@@ -1852,6 +1916,58 @@ export default function RevisionDocumentoComprasPage() {
         </div>
       </div>
 
+      {(pasoWizardActual === 'CORRESPONDENCIA_ARTICULOS'
+        || (pasoWizardActual === 'PACK_COMPRA_ARTICULOS' && recorridoExperimental)) && (
+        <div
+          data-recorrido-experimental
+          className="flex flex-wrap items-center gap-3 rounded-md border border-violet-300 bg-violet-50 px-3 py-2 text-sm text-violet-900"
+        >
+          <strong>Recorrido experimental (Laboratorio IA)</strong>
+          <span>No registra el comprobante ni modifica HFSQL.</span>
+          {pasoWizardActual === 'CORRESPONDENCIA_ARTICULOS' && (
+            <SESButton
+              variant="secondary"
+              disabled={esperandoFichasMaestras || !correspondenciasPuedenAvanzar}
+              onClick={iniciarRecorridoExperimental}
+            >
+              Ir a Pack Compra (experimental)
+            </SESButton>
+          )}
+          {pasoWizardActual === 'PACK_COMPRA_ARTICULOS' && recorridoExperimental && (
+            <>
+              <SESButton
+                variant="primary"
+                disabled={esperandoFichasMaestras || trasladandoLaboratorio || !traspasoLaboratorio?.listo}
+                onClick={() => { void continuarALaboratorioIa(false) }}
+              >
+                {trasladandoLaboratorio ? 'Llevando al Laboratorio IA…' : 'Continuar al Laboratorio IA'}
+              </SESButton>
+              <SESButton variant="secondary" disabled={trasladandoLaboratorio} onClick={salirDelRecorridoExperimental}>
+                Volver al recorrido normal
+              </SESButton>
+              {!traspasoLaboratorio?.listo && traspasoLaboratorio?.problemas.map((problema) => (
+                <span key={problema} role="status" className="basis-full">{problema}</span>
+              ))}
+              {conflictosLaboratorio.length > 0 && (
+                <div role="alert" className="basis-full rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900">
+                  <p>
+                    El Laboratorio ya tiene presentaciones CONFIRMADAS en los renglones {conflictosLaboratorio.join(', ')}.
+                    No se tocó nada. Si las reemplazás, vuelven a quedar pendientes y las anteriores se conservan en el historial.
+                  </p>
+                  <SESButton
+                    variant="secondary"
+                    disabled={trasladandoLaboratorio}
+                    onClick={() => { void continuarALaboratorioIa(true) }}
+                  >
+                    Reemplazar confirmaciones y continuar
+                  </SESButton>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
       {mensajePasoPendiente && !esperandoFichasMaestras && (
         <p role="status" className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
           {mensajePasoPendiente}
@@ -1990,6 +2106,7 @@ export default function RevisionDocumentoComprasPage() {
             datos={estado.datosDraft}
             lineas={estado.lineas}
             resolucionCantidadDocumento={estado.resolucionCantidadDocumento}
+            modoExperimental={recorridoExperimental}
             onCambiarSemantica={cambiarSemanticaCantidad}
             onCambiarPackCompra={(numeroLinea, valor) => {
               setEstado((actual) => cambiarPackCompraRevision(actual, numeroLinea, valor))
@@ -2021,7 +2138,7 @@ export default function RevisionDocumentoComprasPage() {
             }}
           />
           {/* Con la cantidad aportada por el perfil aprendido no hace falta la IA. */}
-          {estado.resolucionCantidadDocumento?.origen !== RESOLUCION_CANTIDAD_ORIGENES.PERFIL_LOCAL && panelEtapaIA('CANTIDAD')}
+          {!recorridoExperimental && estado.resolucionCantidadDocumento?.origen !== RESOLUCION_CANTIDAD_ORIGENES.PERFIL_LOCAL && panelEtapaIA('CANTIDAD')}
         </>
       )}
 
@@ -2419,11 +2536,6 @@ export default function RevisionDocumentoComprasPage() {
                   setEstado((actual) => cambiarPackCompraRevision(actual, linea.numeroLinea, valor))
                   setCantidadSesModificada(true)
                   setDirty(true)
-                }}
-                onCambiarActualizacionPackCompra={(checked) => {
-                  cambiarEstadoLinea(linea.numeroLinea,
-                    (actual) => establecerActualizacionPackCompra(actual, checked))
-                  setCantidadSesModificada(true)
                 }}
                 onEditarCantidadSes={(valor) => {
                   cambiarEstadoLinea(

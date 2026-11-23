@@ -3,6 +3,7 @@ import SESSection from '../ui/layout/SESSection.jsx'
 import {
   cantidadDocumentoVisible,
   cantidadSesValida,
+  modoPackCompraRevision,
   obtenerPackCompraEfectivo,
   obtenerResolucionPresentacionEfectiva,
   RESOLUCION_PRESENTACION_ORIGENES,
@@ -52,6 +53,43 @@ const SelectorSemantica = ({ valor, onCambiar }) => (
   </div>
 )
 
+// Pack Compra de la relación proveedor-artículo: sin valor confirmado (0) el operador elige UNIDADES (1) o PACK (N).
+const SelectorPackCompra = ({ linea, estadoLinea, onCambiarPackCompra }) => {
+  const modo = modoPackCompraRevision(estadoLinea)
+  const pendiente = obtenerPackCompraEfectivo(estadoLinea) == null
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-slate-700">
+      <span>¿Cómo factura el proveedor este artículo?</span>
+      <select
+        aria-label="Cómo factura el proveedor este artículo"
+        value={modo ?? ''}
+        onChange={(event) => onCambiarPackCompra(
+          linea.numeroLinea, event.target.value === 'UNIDADES' ? '1' : '',
+        )}
+        className={`rounded-md border px-2 py-1 ${pendiente ? 'border-amber-400 bg-amber-50' : 'border-slate-300'}`}
+      >
+        {modo == null && <option value="">Pendiente (0)</option>}
+        <option value="UNIDADES">Unidades (Pack Compra 1)</option>
+        <option value="PACK">Pack</option>
+      </select>
+      {modo === 'PACK' && (
+        <label className="flex items-center gap-2">
+          <input
+            type="number"
+            min="0.000001"
+            step="any"
+            inputMode="decimal"
+            value={estadoLinea.actualizacionArticuloProveedor?.packCompra ?? ''}
+            onChange={(event) => onCambiarPackCompra(linea.numeroLinea, event.target.value)}
+            className={`w-24 rounded-md border px-3 py-1 text-right font-semibold ${pendiente ? 'border-amber-400 bg-amber-50' : 'border-slate-300'}`}
+          />
+          <span>unidades por pack</span>
+        </label>
+      )}
+    </div>
+  )
+}
+
 const VistaLegacy = ({ articulos, lineas, onCambiarPackCompra }) => (
   <div className="overflow-hidden rounded-lg border border-slate-200">
     {articulos.map((linea) => {
@@ -96,6 +134,7 @@ export default function SESComposicionArticulosWizard({
   onAceptarPresentacionMaestro,
   onCambiarPresentacion,
   onConfirmarCantidad,
+  modoExperimental = false,
 }) {
   const articulos = datos.lineas.filter((linea) => linea.tipoLinea === 'ARTICULO')
   const legacy = resolucionCantidadDocumento != null
@@ -105,13 +144,32 @@ export default function SESComposicionArticulosWizard({
   return (
     <SESSection
       variant="executive"
-      title={legacy ? 'Presentación de cada artículo' : 'Cantidad y Presentación (Pack)'}
-      subtitle={legacy
-        ? 'Se conserva la interpretación histórica de este documento.'
-        : 'Interpretá la Cantidad impresa y verificá el resultado final en unidades SES.'}
+      title={legacy && !modoExperimental ? 'Presentación de cada artículo' : 'Cantidad y Presentación (Pack)'}
+      subtitle={modoExperimental
+        ? 'Indicá cómo factura el proveedor cada artículo (Pack Compra) para llevarlo al Laboratorio IA.'
+        : legacy
+          ? 'Se conserva la interpretación histórica de este documento.'
+          : 'Interpretá la Cantidad impresa y verificá el resultado final en unidades SES.'}
     >
       <div className="mx-auto max-w-4xl space-y-4">
-        {legacy ? (
+        {modoExperimental ? (
+          // Recorrido experimental hacia el Laboratorio IA: sólo el Pack Compra de cada artículo. No exige ni muestra la
+          // semántica documental de la cantidad (esa decisión no forma parte de este recorrido).
+          <div className="overflow-hidden rounded-lg border border-slate-200" data-pack-compra-experimental>
+            {articulos.map((linea) => (
+              <div key={linea.numeroLinea} className="border-b border-slate-200 p-4 last:border-b-0">
+                <p className="text-sm font-semibold text-slate-900">
+                  {linea.extraido.descripcion || 'Artículo sin descripción'}
+                </p>
+                <SelectorPackCompra
+                  linea={linea}
+                  estadoLinea={lineas[linea.numeroLinea]}
+                  onCambiarPackCompra={onCambiarPackCompra}
+                />
+              </div>
+            ))}
+          </div>
+        ) : legacy ? (
           <VistaLegacy
             articulos={articulos}
             lineas={lineas}
@@ -154,6 +212,12 @@ export default function SESComposicionArticulosWizard({
                         )}
                         {precio != null && <> · Precio impreso <strong>{precio}</strong></>}
                       </p>
+
+                      <SelectorPackCompra
+                        linea={linea}
+                        estadoLinea={estadoLinea}
+                        onCambiarPackCompra={onCambiarPackCompra}
+                      />
 
                       {presentacion?.estado === 'PROPUESTA' && (
                         <div className="mt-3 space-y-2 text-sm text-amber-900">

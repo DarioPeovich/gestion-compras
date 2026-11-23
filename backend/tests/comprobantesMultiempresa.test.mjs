@@ -1429,3 +1429,160 @@ test('aislamiento PostgreSQL real revierte cabecera, detalle y movimiento CC', a
 test.after(async () => {
   await desconectarPrismasEmpresa()
 })
+
+// ── PackCompra (relación proveedor-artículo) mediante el endpoint WinDev unificado ──────────────────
+const itemPack = (cambios = {}) => ({
+  ...bodyIntegrado().items[0],
+  actualizar_costo: false,
+  codigo_proveedor: null,
+  actualizar_codigo_proveedor: false,
+  ...cambios,
+})
+const registrarConPack = async (items, { nombre = 'BD_A', windevApiUrl = URL_A } = {}) => {
+  const db = crearDb({ nombre })
+  const resultado = await ejecutarController(registrarComprobante, {
+    db,
+    windevApiUrl,
+    body: bodyIntegrado({ actualizar_stock: false, deposito_id: null, items }),
+    fetchImpl: async () => respuestaWinDev({ ok: true, estado: 'APLICADA' }),
+  })
+  return { db, resultado, payload: resultado.urls[0] ? JSON.parse(resultado.urls[0].options.body) : null }
+}
+
+test('PackCompra: actualización exclusiva activa WinDev sin costo ni stock (primera vinculación con 1)', async () => {
+  const { resultado, payload } = await registrarConPack([itemPack({ pack_compra: 1, actualizar_pack_compra: true })])
+  assert.equal(resultado.res.statusCode, 201)
+  assert.equal(resultado.urls.length, 1)
+  assert.equal(payload.actualizarStock, false)
+  assert.equal(payload.items[0].actualizarCosto, false)
+  assert.equal(payload.items[0].actualizarCodigoProveedor, false)
+  assert.equal(payload.items[0].actualizarPackCompra, true)
+  assert.equal(payload.items[0].packCompra, 1)
+  assert.equal(payload.items[0].proveedoresID, 7001)
+  assert.match(payload.operacionID, /^[0-9a-f-]{36}$/)
+})
+
+test('PackCompra: primera vinculación con 6 y corrección confirmada de 6 a 12 viajan como número', async () => {
+  for (const [valor, esperado] of [[6, 6], ['12', 12], ['12.500000', 12.5]]) {
+    const { resultado, payload } = await registrarConPack([itemPack({ pack_compra: valor, actualizar_pack_compra: true })])
+    assert.equal(resultado.res.statusCode, 201)
+    assert.equal(payload.items[0].packCompra, esperado)
+  }
+})
+
+test('PackCompra: código proveedor y PackCompra se actualizan juntos en la misma operación', async () => {
+  const { resultado, payload } = await registrarConPack([itemPack({
+    codigo_proveedor: 'ABC123', actualizar_codigo_proveedor: true, pack_compra: 6, actualizar_pack_compra: true,
+  })])
+  assert.equal(resultado.urls.length, 1)
+  assert.equal(payload.items[0].codigoProveedor, 'ABC123')
+  assert.equal(payload.items[0].actualizarCodigoProveedor, true)
+  assert.equal(payload.items[0].actualizarPackCompra, true)
+  assert.equal(payload.items[0].packCompra, 6)
+})
+
+test('PackCompra: una relación existente sin cambios no activa WinDev ni envía actualización', async () => {
+  const { resultado } = await registrarConPack([itemPack({ pack_compra: 6, actualizar_pack_compra: false })])
+  assert.equal(resultado.res.statusCode, 201)
+  assert.equal(resultado.urls.length, 0)
+  assert.equal(resultado.res.body.estadoIntegracion, 'NO_REQUIERE')
+})
+
+test('PackCompra: con otra actualización y sin pedir pack, no se envía actualizarPackCompra', async () => {
+  const { payload } = await registrarConPack([itemPack({ actualizar_costo: true, pack_compra: 6, actualizar_pack_compra: false })])
+  assert.equal(payload.items[0].actualizarPackCompra, false)
+  assert.equal(payload.items[0].packCompra, 0)
+})
+
+test('PackCompra: rechaza valores no positivos, concepto y decisiones contradictorias antes de integrar', async () => {
+  const casos = [
+    [[itemPack({ pack_compra: 0, actualizar_pack_compra: true })], /pack_compra debe ser/],
+    [[itemPack({ pack_compra: -3, actualizar_pack_compra: true })], /pack_compra debe ser/],
+    [[itemPack({ pack_compra: '', actualizar_pack_compra: true })], /pack_compra debe ser/],
+    [[itemPack({ pack_compra: 'abc', actualizar_pack_compra: true })], /pack_compra debe ser/],
+    [[itemPack({ hfsql_articulos_id: -99, pack_compra: 6, actualizar_pack_compra: true })], /pack_compra debe ser/],
+    [[itemPack({ pack_compra: 6, actualizar_pack_compra: true }), itemPack({ pack_compra: 12, actualizar_pack_compra: true })], /Pack Compra distintos/],
+  ]
+  for (const [items, patron] of casos) {
+    const { db, resultado } = await registrarConPack(items)
+    assert.equal(resultado.res.statusCode, 400)
+    assert.match(resultado.res.body.error, patron)
+    assert.equal(resultado.urls.length, 0)
+    assert.equal(db.eventos.some(([evento]) => evento === 'transaccion'), false)
+  }
+})
+
+test('PackCompra: la contradicción entre renglones del mismo artículo se rechaza con cualquier combinación de flags', async () => {
+  const combinaciones = [
+    [{ pack_compra: 12, actualizar_pack_compra: true }, { pack_compra: 6, actualizar_pack_compra: false }],
+    [{ pack_compra: 6, actualizar_pack_compra: false }, { pack_compra: 12, actualizar_pack_compra: true }],
+    [{ pack_compra: 6, actualizar_pack_compra: false }, { pack_compra: 12, actualizar_pack_compra: false }],
+    [{ pack_compra: 12, actualizar_pack_compra: true }, { pack_compra: '6.000000' }],
+  ]
+  for (const [a, b] of combinaciones) {
+    const { db, resultado } = await registrarConPack([itemPack(a), itemPack(b)])
+    assert.equal(resultado.res.statusCode, 400)
+    assert.match(resultado.res.body.error, /tiene Pack Compra distintos/)
+    assert.match(resultado.res.body.error, /unificá/)
+    assert.equal(resultado.urls.length, 0)
+    assert.equal(db.eventos.some(([evento]) => evento === 'transaccion'), false)
+  }
+})
+
+test('PackCompra: artículos distintos pueden tener Pack Compra distintos', async () => {
+  const { resultado, payload } = await registrarConPack([
+    itemPack({ pack_compra: 12, actualizar_pack_compra: true }),
+    itemPack({ hfsql_articulos_id: 501, pack_compra: 6, actualizar_pack_compra: false }),
+  ])
+  assert.equal(resultado.res.statusCode, 201)
+  assert.deepEqual(payload.items.map((item) => item.actualizarPackCompra), [true, false])
+})
+
+test('PackCompra: mismo valor con flags mixtos se acepta y el flag controla sólo la escritura', async () => {
+  const { resultado, payload } = await registrarConPack([
+    itemPack({ pack_compra: 6, actualizar_pack_compra: true }),
+    itemPack({ pack_compra: '6.000000', actualizar_pack_compra: false }),
+    itemPack({ pack_compra: 6 }),
+  ])
+  assert.equal(resultado.res.statusCode, 201)
+  assert.deepEqual(payload.items.map((item) => item.actualizarPackCompra), [true, false, false])
+  assert.deepEqual(payload.items.map((item) => item.packCompra), [6, 0, 0])
+})
+
+test('PackCompra: el valor operativo 0 o inválido se rechaza aunque no se pida escribir', async () => {
+  for (const pack_compra of [0, '0', -1, 'abc', '']) {
+    const { resultado } = await registrarConPack([itemPack({ pack_compra, actualizar_pack_compra: false })])
+    assert.equal(resultado.res.statusCode, 400)
+    assert.match(resultado.res.body.error, /pack_compra debe ser/)
+    assert.equal(resultado.urls.length, 0)
+  }
+})
+
+test('PackCompra: pack_compra null o ausente (cliente sin Pack Compra, notas) conserva el comportamiento previo', async () => {
+  for (const cambios of [{ pack_compra: null }, {}]) {
+    const { resultado } = await registrarConPack([itemPack({ actualizar_costo: true, ...cambios })])
+    assert.equal(resultado.res.statusCode, 201)
+    assert.equal(resultado.urls.length, 1)
+  }
+})
+
+test('PackCompra: el mismo artículo repetido con igual decisión es consistente', async () => {
+  const { resultado } = await registrarConPack([
+    itemPack({ pack_compra: 6, actualizar_pack_compra: true }),
+    itemPack({ pack_compra: '6.000000', actualizar_pack_compra: true }),
+  ])
+  assert.equal(resultado.res.statusCode, 201)
+})
+
+test('PackCompra: traduce el proveedor local a HFSQL de cada empresa y conserva idempotencia (operacionID = cabecera)', async () => {
+  for (const [nombre, url, hfsql] of [['BD_A', URL_A, 7001], ['BD_B', URL_B, 8002]]) {
+    const { db, resultado, payload } = await registrarConPack(
+      [itemPack({ pack_compra: 6, actualizar_pack_compra: true })], { nombre, windevApiUrl: url },
+    )
+    const cabecera = db.eventos.find(([evento]) => evento === 'crearComprobante')?.[1]?.data
+    assert.equal(resultado.res.statusCode, 201)
+    assert.equal(payload.items[0].proveedoresID, hfsql)
+    if (cabecera?.operacion_id) assert.equal(payload.operacionID, cabecera.operacion_id)
+    assert.equal(resultado.urls.length, 1)
+  }
+})

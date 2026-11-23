@@ -101,7 +101,9 @@ const estadoConfirmado = (datos = datosPersistidos()) => {
       confirmado: true,
       seleccionado: { articuloId: 7000 + Number(numero), codigoSes: `SES-${numero}`, descripcion: `Combustible ${numero}` },
       origenSeleccion: 'BUSQUEDA_MANUAL',
-      maestroArticuloProveedor: { ...linea.maestroArticuloProveedor, esCombustible: true },
+      maestroArticuloProveedor: {
+        ...linea.maestroArticuloProveedor, esCombustible: true, relacionExiste: true, packCompra: '1.000000',
+      },
       actualizacionArticuloProveedor: crearEstadoActualizacionArticuloProveedor(),
     }])),
   }

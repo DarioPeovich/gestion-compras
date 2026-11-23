@@ -11,6 +11,7 @@ import {
   MAESTRO_ARTICULO_PROVEEDOR_ESTADOS,
   cantidadSesValida,
   etiquetaTributoObservado,
+  modoPackCompraRevision,
   packCompraMaestroValido,
   permiteActualizarCodigoProveedor,
 } from './revisionDocumentoComprasState.js'
@@ -69,7 +70,6 @@ export default function SESLineaArticuloRevision({
   revisionPersistida,
   lineaArticuloEnEdicion,
   proveedorSeleccionado,
-  semanticaCantidad,
   onReabrirArticulo,
   onConfirmarArticulo,
   onDescartarSugerencia,
@@ -81,7 +81,6 @@ export default function SESLineaArticuloRevision({
   onActualizarTributo,
   onCambiarActualizacionCodigoProveedor,
   onCambiarPackCompra,
-  onCambiarActualizacionPackCompra,
   onEditarCantidadSes,
 }) {
   return (
@@ -328,35 +327,43 @@ export default function SESLineaArticuloRevision({
                     </label>
                   )}
                   <div className="flex flex-wrap gap-x-4 gap-y-1">
-                    <span>Presentación de compra: {valorVisible(estadoLinea.maestroArticuloProveedor.packCompra)}</span>
+                    <span>
+                      Pack Compra registrado: {packCompraMaestroValido(estadoLinea)
+                        ? valorVisible(estadoLinea.maestroArticuloProveedor.packCompra)
+                        : '0 (pendiente)'}
+                    </span>
                     <span>Unidades por artículo SES: {valorVisible(estadoLinea.maestroArticuloProveedor.packCantidad)}</span>
                   </div>
-                  {semanticaCantidad === 'PACK'
-                    && (!packCompraMaestroValido(estadoLinea)
-                      || estadoLinea.actualizacionArticuloProveedor.usarPackCompra === true) && (
-                    <div className="space-y-2">
-                      <SESField label="Pack Compra para esta factura">
-                        <SESInput
-                          inputMode="decimal"
-                          value={estadoLinea.actualizacionArticuloProveedor.packCompra ?? ''}
-                          onChange={(event) => onCambiarPackCompra(event.target.value)}
-                        />
-                      </SESField>
-                      {!cantidadSesValida(estadoLinea.actualizacionArticuloProveedor.packCompra) && (
-                        <p>Informá un decimal positivo de hasta 6 decimales.</p>
-                      )}
-                      <label className="flex items-center gap-2 text-slate-700">
-                        <input
-                          type="checkbox"
-                          checked={estadoLinea.actualizacionArticuloProveedor.actualizarPackCompra === true}
-                          disabled={!cantidadSesValida(estadoLinea.actualizacionArticuloProveedor.packCompra)}
-                          onChange={(event) => onCambiarActualizacionPackCompra(event.target.checked)}
-                        />
-                        Guardar Pack Compra para este proveedor
-                      </label>
-                      <p>Se usa al confirmar esta revisión. Guardar registra la intención para el envío posterior.</p>
-                    </div>
-                  )}
+                  <div className="space-y-2">
+                    <SESField label="¿Cómo factura el proveedor este artículo?">
+                      <select
+                        className="w-full rounded border border-slate-300 px-2 py-1 text-sm"
+                        value={modoPackCompraRevision(estadoLinea) ?? ''}
+                        onChange={(event) => onCambiarPackCompra(event.target.value === 'UNIDADES' ? '1' : '')}
+                      >
+                        {modoPackCompraRevision(estadoLinea) == null && <option value="">Pendiente (0)</option>}
+                        <option value="UNIDADES">Unidades (Pack Compra 1)</option>
+                        <option value="PACK">Pack</option>
+                      </select>
+                    </SESField>
+                    {modoPackCompraRevision(estadoLinea) === 'PACK' && (
+                      <>
+                        <SESField label="Unidades por pack">
+                          <SESInput
+                            inputMode="decimal"
+                            value={estadoLinea.actualizacionArticuloProveedor.packCompra ?? ''}
+                            onChange={(event) => onCambiarPackCompra(event.target.value)}
+                          />
+                        </SESField>
+                        {!cantidadSesValida(estadoLinea.actualizacionArticuloProveedor.packCompra) && (
+                          <p>Informá cuántas unidades contiene el pack (decimal positivo de hasta 6 decimales).</p>
+                        )}
+                      </>
+                    )}
+                    {estadoLinea.actualizacionArticuloProveedor.actualizarPackCompra === true && (
+                      <p>Se guardará en la relación de este artículo con el proveedor al registrar el comprobante.</p>
+                    )}
+                  </div>
                 </div>
               )}
             </div>

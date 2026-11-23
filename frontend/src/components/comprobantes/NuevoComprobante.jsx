@@ -30,6 +30,9 @@ import {
   validarIngresoContingencia,
 } from "./nuevoComprobanteContingencia.js";
 import { evaluarActualizacionCosto } from "../../utils/actualizacionCostoComprobante.js";
+import {
+  editarPackCompraItem, elegirModoPackCompraItem, packCompraValido,
+} from "../../services/packCompraArticulo.js";
 import { obtenerTiposIva } from "../../services/precargaDocumentoComprobanteService.js";
 import {
   AJUSTE_PRECISION_NETO_CERO,
@@ -682,6 +685,19 @@ export default function NuevoComprobante({
     );
   };
 
+  // PackCompra de la relación proveedor-artículo (sólo facturas): el operador define UNIDADES (1) o PACK (N); lo
+  // confirmado se persiste al registrar si crea la relación o difiere del vigente (sin segunda autorización).
+  const handleModoPackCompra = (idx, modo) => {
+    setItems((prev) => prev.map((item, i) => (
+      i !== idx ? item : { ...item, ...elegirModoPackCompraItem(item, modo) }
+    )));
+  };
+  const handlePackCompra = (idx, valor) => {
+    setItems((prev) => prev.map((item, i) => (
+      i !== idx ? item : { ...item, ...editarPackCompraItem(item, valor) }
+    )));
+  };
+
   const handleActualizarCosto = (idx, checked) => {
     if (!checked) {
       setItems((prev) =>
@@ -941,6 +957,19 @@ export default function NuevoComprobante({
     }
   };
 
+  // Un artículo vinculado de una factura exige PackCompra definido y positivo: 0/pendiente nunca se registra.
+  const validarPackCompra = (errs) => {
+    if (categoria !== "Factura") return;
+    const invalido = items.some((item) => (
+      Number(item.hfsql_articulos_id) !== -99
+      && Object.hasOwn(item, "packCompra")
+      && packCompraValido(item.packCompra) == null
+    ));
+    if (invalido && !errs.items) {
+      errs.items = "Indicá si el proveedor factura cada artículo por Unidades o por Pack (con sus unidades).";
+    }
+  };
+
   const validarActualizacionCosto = (errs) => {
     const indicesPorArticulo = new Map();
 
@@ -1062,6 +1091,7 @@ export default function NuevoComprobante({
     validarImpuestosFiscales(errs);
 
     validarActualizacionCosto(errs);
+    validarPackCompra(errs);
 
     if (esContingencia) {
       const pendiente = validarIngresoContingencia({
@@ -1178,6 +1208,12 @@ export default function NuevoComprobante({
           actualizar_costo: i.actualizar_costo,
           codigo_proveedor: i.codigoProveedor,
           actualizar_codigo_proveedor: i.actualizarCodigoProveedor === true,
+          ...(categoria === "Factura" && Object.hasOwn(i, "packCompra")
+            ? {
+                pack_compra: packCompraValido(i.packCompra),
+                actualizar_pack_compra: i.actualizarPackCompra === true,
+              }
+            : {}),
         }));
         const percepcionesFormulario = [
           toNum(pieOtros.iibb) > 0
@@ -1479,6 +1515,9 @@ export default function NuevoComprobante({
           mostrarImpInt={mostrarImpInt}
           updateItem={updateItem}
           handleActualizarCosto={handleActualizarCosto}
+          handlePackCompra={handlePackCompra}
+          handleModoPackCompra={handleModoPackCompra}
+          mostrarPackCompra={categoria === "Factura"}
           NumInput={NumInput}
           gridInputCls={gridInputCls}
           fmt3={fmt3}

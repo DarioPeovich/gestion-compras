@@ -73,6 +73,40 @@ test('A. documento V2 confirmado y completo: DTO vigente, sin materialización V
   assert.equal(hidratado.totalManual, valorDe(final, 'TOTAL'))
 })
 
+test('PackCompra por Pie V2: primera vinculación llega pendiente; el confirmado en Review viaja y se hidrata sin pisarse', async () => {
+  const datos = await factura({ netos: [80750, 20000], percepcion: 1000 })
+  const { final } = await confirmarConOperador({ datos })
+  const sinRelacion = (id) => ({ ...ficha(id), relacion_existe: false, pack_compra: null, artic_proveed_id: null })
+  const articulos = { 101: sinRelacion(101), 202: sinRelacion(202) }
+  const armar = (decision) => crearDtoNuevoComprobanteDesdeRevisionV2({
+    ...parametros({
+      ...final,
+      lineas: final.lineas.map((linea) => (linea.tipoLinea === 'ARTICULO' && decision
+        ? { ...linea, actualizacionArticuloProveedor: decision }
+        : linea)),
+    }),
+    articulosPorId: articulos,
+  })
+
+  const pendiente = armar(null).formulario.items
+  assert.ok(pendiente.length > 0)
+  for (const item of pendiente) {
+    assert.equal(item.packCompra, null, 'no se atribuye ni se propone un PackCompra')
+    assert.equal(item.actualizarPackCompra, false)
+  }
+
+  const dto = armar({ actualizarCodigoProveedor: false, usarPackCompra: true, packCompra: '6.000000' })
+  for (const item of dto.formulario.items) {
+    assert.equal(item.packCompra, 6)
+    assert.equal(item.actualizarPackCompra, true)
+  }
+  const hidratado = hidratar(dto)
+  for (const item of hidratado.items) {
+    assert.equal(item.packCompra, 6)
+    assert.equal(item.actualizarPackCompra, true)
+  }
+})
+
 test('B. pie V2 confirmado: neto, IVA, percepciones IIBB e IVA y total llegan al DTO aunque la proyección V1 posicional falle', async () => {
   const datos = await factura({ netos: [80750, 20000], percepcion: 1000, percepcionIva: 503.75, proyeccionLegacyExtra: 1503.75 })
   const { final, ia } = await confirmarConOperador({ datos })

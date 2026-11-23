@@ -460,6 +460,17 @@ export const packCompraMaestroValido = (linea) => (
   && cantidadSesValida(String(linea.maestroArticuloProveedor.packCompra ?? ''))
 )
 
+// PackCompra 0 / vacío / nulo es PENDIENTE: el operador debe indicar UNIDADES (1) o PACK (N). Sin decisión no hay
+// valor por omisión. Representación mínima sobre la decisión existente: UNIDADES = 1; PACK = decisión con otro valor o
+// todavía sin completar; sin decisión = pendiente.
+export const modoPackCompraRevision = (linea) => {
+  const decision = linea.actualizacionArticuloProveedor
+  if (decision?.usarPackCompra !== true) return null
+  return cantidadSesValida(decision.packCompra) && decimalPositivoCanonico6(decision.packCompra) === '1.000000'
+    ? 'UNIDADES'
+    : 'PACK'
+}
+
 export const obtenerPackCompraEfectivo = (linea) => {
   const decision = linea.actualizacionArticuloProveedor
   if (decision?.usarPackCompra === true) {
@@ -2780,11 +2791,20 @@ export const crearLectorMaestroArticuloProveedor = (
     cola.push({ ejecutar, resolve, reject })
     despachar()
   })
-  const consultarConReintento = async (articuloId) => {
+  // La relación proveedor-artículo (Pack Compra, código del proveedor) sólo existe en la ficha consultada con el
+  // proveedor del comprobante: el backend traduce ese ID local al HFSQL. Si WinDev no devuelve ficha para ese
+  // proveedor (sin relación todavía), se usa la ficha general (proveedor 0) declarando que la relación no existe.
+  // Un error de red/servidor nunca se interpreta como relación inexistente.
+  const consultarConReintento = async (proveedorId, articuloId) => {
     let ultimoError
     for (let intento = 0; intento <= reintentosAutomaticos; intento += 1) {
       try {
-        return await buscarPorId(articuloId, 0)
+        const respuesta = await buscarPorId(articuloId, proveedorId)
+        const contenido = respuesta?.data ?? respuesta
+        const lista = Array.isArray(contenido) ? contenido : contenido ? [contenido] : []
+        if (lista.length > 0) return respuesta
+        const general = normalizarFichaMaestraArticuloProveedor(await buscarPorId(articuloId, 0), articuloId)
+        return { ok: true, data: [{ ...general, relacion_existe: false, pack_compra: null, artic_proveed_id: null }] }
       } catch (error) {
         ultimoError = error
       }
@@ -2796,10 +2816,8 @@ export const crearLectorMaestroArticuloProveedor = (
     cargar: ({ proveedorId, articuloId }) => {
       const clave = claveMaestroArticuloProveedor(proveedorId, articuloId)
       if (!solicitudes.has(clave)) {
-        // La ficha maestra se consulta con proveedor 0: puede no existir todavía una relación
-        // entre el artículo y el proveedor del comprobante. La cola evita saturar WinDev con
-        // todas las líneas a la vez y el reintento absorbe fallos transitorios.
-        solicitudes.set(clave, encolar(() => consultarConReintento(articuloId))
+        // La cola evita saturar WinDev con todas las líneas a la vez y el reintento absorbe fallos transitorios.
+        solicitudes.set(clave, encolar(() => consultarConReintento(proveedorId, articuloId))
           .then((respuesta) => normalizarFichaMaestraArticuloProveedor(respuesta, articuloId)))
       }
       return solicitudes.get(clave)
@@ -2869,8 +2887,9 @@ export const completarCargaMaestroArticuloProveedor = (
       })),
     }
   }
-  if (!estadoLinea.packCompraDecisionExplicita
-    && actualizado.actualizacionArticuloProveedor.usarPackCompra === true) {
+  // La necesidad de escribir en la relación es técnica y se deriva siempre de la decisión confirmada y del maestro
+  // vigente (nunca de un flag histórico): crea la relación o difiere del valor registrado.
+  if (actualizado.actualizacionArticuloProveedor.usarPackCompra === true) {
     const pack = actualizado.actualizacionArticuloProveedor.packCompra
     actualizado.actualizacionArticuloProveedor = {
       ...actualizado.actualizacionArticuloProveedor,
@@ -3562,6 +3581,8 @@ const exigirRevisionArmable = ({ documento, estado, duplicado }) => {
   if (!progreso.completa) {
     throw new RevisionDocumentoComprasStateError('La revisión todavía no está completa')
   }
+  const mensajePack = mensajePackCompraPendiente(estado)
+  if (mensajePack) throw new RevisionDocumentoComprasStateError(mensajePack)
   const tipo = estado.tipo.seleccionado
   const proveedor = estado.proveedor.seleccionado
   if (!tipo?.id || !tipo?.descripAbrev || !proveedor?.id || !documento?.updatedAt) {
@@ -3802,9 +3823,15 @@ export const interpretacionCantidadPuedeAvanzar = (resolucionCantidadDocumento) 
       && resolucionCantidadDocumento?.origen !== RESOLUCION_CANTIDAD_ORIGENES.DEFAULT_PROVEEDOR
 )
 
+// Todo artículo necesita un Pack Compra confirmado (UNIDADES = 1 o PACK = N). 0 / vacío es pendiente y no avanza.
+export const lineasPackCompraPendiente = ({ datosDraft, lineas }) => datosDraft.lineas
+  .filter((linea) => linea.tipoLinea === 'ARTICULO')
+  .filter((linea) => obtenerPackCompraEfectivo(lineas[linea.numeroLinea]) == null)
+
 export const packsCompraPuedenAvanzar = ({
   datosDraft, lineas, resolucionCantidadDocumento,
 }) => {
+  if (lineasPackCompraPendiente({ datosDraft, lineas }).length > 0) return false
   if (resolucionCantidadDocumento?.version === 2) {
     if (resolucionCantidadDocumento.semanticaCantidad !== 'PRESENTACION') return true
     return datosDraft.lineas
@@ -3981,6 +4008,14 @@ const descripcionLineaPendiente = (linea) => (
   linea?.extraido?.descripcion || `línea ${linea?.numeroLinea ?? ''}`.trim()
 )
 
+// Mensaje único para un Pack Compra sin resolver (0, vacío, PACK sin cantidad): lo usan el paso Presentación y toda
+// precondición de confirmación (normal, pie V2, CONTINGENCIA). null si todos los artículos están resueltos.
+export const mensajePackCompraPendiente = (estado) => {
+  const sinPack = lineasPackCompraPendiente(estado)[0]
+  if (!sinPack) return null
+  return `Indicá si el proveedor factura “${descripcionLineaPendiente(sinPack)}” por Unidades o por Pack (con sus unidades).`
+}
+
 // Describe el primer pendiente que ya determina el gating de cada paso. Esta función no decide
 // si se puede avanzar ni agrega obligaciones: sólo traduce a un mensaje concreto las mismas
 // condiciones evaluadas por RevisionDocumentoComprasPage.
@@ -4024,6 +4059,8 @@ export const mensajePendientePasoWizard = ({
     if (!interpretacionCantidadPuedeAvanzar(estado?.resolucionCantidadDocumento)) {
       return 'Confirmá qué representa la cantidad impresa en este comprobante.'
     }
+    const mensajePack = mensajePackCompraPendiente(estado)
+    if (mensajePack) return mensajePack
     if (!packsCompraPuedenAvanzar(estado)) {
       const pendiente = estado?.datosDraft?.lineas?.find((linea) => (
         linea.tipoLinea === 'ARTICULO'

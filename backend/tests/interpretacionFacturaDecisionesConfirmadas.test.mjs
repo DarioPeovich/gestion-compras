@@ -525,7 +525,7 @@ test('un documento histórico reabierto con el frontend actual materializa los c
   } = await import('../../frontend/src/components/documentos/revisionDocumentoComprasState.js')
   const lineaConfirmada = (articuloId) => ({
     confirmado: true, seleccionado: { articuloId }, origenSeleccion: 'BUSQUEDA_MANUAL', reemplazoMappingAceptado: false,
-    maestroArticuloProveedor: { esCombustible: false },
+    maestroArticuloProveedor: { esCombustible: false, relacionExiste: true, packCompra: '1.000000' }, // Pack Compra ya resuelto (UNIDADES = 1)
     actualizacionArticuloProveedor: crearEstadoActualizacionArticuloProveedor(),
     resolucionCantidad: {
       estado: 'CONFIRMADA', cantidadSesPropuesta: '1.000000', cantidadSesConfirmada: '1.000000', origen: 'EVALUADOR', motivo: null,

@@ -116,11 +116,13 @@ export const construirEntradaIntegral5 = ({ entrada, documentoId, confirmaciones
   confirmadoPorOperador: {
     origen: 'PANTALLA_MATCHING_INTEGRAL_5',
     documentoId,
-    renglones: confirmaciones.map(({ numeroLinea, articuloSesId, modoFacturacion, unidadesPorPack }) => ({
+    renglones: confirmaciones.map(({ numeroLinea, articuloSesId, modoFacturacion, unidadesPorPack, packCompraConfirmadoRevision }) => ({
       numeroLinea,
       articuloSesId,
       modoFacturacion,
       unidadesPorPackConfirmadas: modoFacturacion === 'PACK' ? unidadesPorPack : null,
+      // Pack Compra confirmado en la Revisión para esta ejecución; el maestro HFSQL sigue en conocidoPorSes (unidadesPorPackCompra).
+      ...(packCompraConfirmadoRevision != null ? { packCompraConfirmadoRevision } : {}),
     })),
   },
 })
