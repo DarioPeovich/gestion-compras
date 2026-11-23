@@ -539,7 +539,7 @@ Existe integración con WinDev solamente cuando se cumplen ambas condiciones:
 1. hay artículos reales; los conceptos manuales, identificados con
    `hfsql_articulos_id = -99`, quedan excluidos;
 2. `actualizar_stock` es verdadero, al menos un artículo tiene
-   `actualizar_costo = true` o existe una actualización explícita del código
+   `actualizar_costo = true` o existe una actualización explícita del código (o del `PackCompra`)
    proveedor-artículo.
 
 Cuando no se requiere integración, `operacion_id` queda en `NULL`,
@@ -559,7 +559,7 @@ Los campos principales enviados por el controlador son:
 | Operación | `operacionID`, `tipoOperacion`, `tipoEntidad`, `entidadID` |
 | Comprobante | `comprobanteTipoId`, `depositoId`, `factor`, `puntoVenta`, `nroComprobante`, `actualizarStock` |
 | Auditoría | `usuarioId`, `usuarioNombre`, `observaciones` |
-| Artículo | `articulosID`, `descripcion`, `cantidad`, `precioCosto`, `actualizarCosto`, `codigoProveedor`, `actualizarCodigoProveedor`, `proveedoresID` |
+| Artículo | `articulosID`, `descripcion`, `cantidad`, `precioCosto`, `actualizarCosto`, `codigoProveedor`, `actualizarCodigoProveedor`, `actualizarPackCompra`, `packCompra`, `proveedoresID` |
 | Impuestos | `impTransfComb`, `impDioxidoCarbono`, `impInternoMonto`, `ivaTiposID` |
 
 Si no se actualiza stock, `depositoId` se envía como `0`. No existen dos POST

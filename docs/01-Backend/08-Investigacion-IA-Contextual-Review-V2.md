@@ -2431,3 +2431,112 @@ Fiscal completo conserva la verificación `analizarPieFiscal` de COMPACTA_2 sobr
 ### 42.10 Prueba manual desde la aplicación
 
 Con `SES_LABORATORIO_IA_HABILITADO=true` y `SES_LABORATORIO_IA_CONSULTA_HABILITADA=true`: abrir `/documentos-compras/<id>/labo-2`, confirmar artículo SES y Pack Compra de cada renglón, elegir **Fiscal completo (experimental)** en «Interpretación a ejecutar», confirmar los dos avisos, revisar el resultado en «Revisar y continuar a NuevoComprobante», resolver las percepciones y confirmar. No se registra ningún comprobante automáticamente.
+
+## 43. Laboratorio 2 — Fiscal completo por objetivos (LABORATORIO_2_PROMPT_8_FISCAL_OBJETIVOS_1), cierre experimental (20/11/2026)
+
+Esta sección continúa a la 42. Documenta la variante experimental del prompt fiscal expresada como objetivos y la evidencia de sus cinco pruebas E2E. Sigue siendo un circuito **experimental**: la interpretación habitual y predeterminada es COMPACTA_2, ninguna factura se registró desde Review y no hay escrituras productivas. **Estado en Git:** la variante, su selector y sus pruebas existen en el árbol de trabajo y **no están commiteados** (el último commit de este documento es `434626f`, de la sección 42).
+
+### 43.1 Decisión arquitectónica
+
+La IA recibe la evidencia documental (PDF y OCR), el contexto de SES y el contrato de resultados económicos. **SES define QUÉ necesita; la IA decide CÓMO obtenerlo.** Los prompts describen objetivos, datos disponibles, resultados esperados y criterios de calidad; no enseñan procedimientos de interpretación económica, no llevan fórmulas particulares ni soluciones para proveedores específicos.
+
+SES conserva la responsabilidad de verificar la estructura, la consistencia económica y la conciliación fiscal, y el operador confirma los resultados. Las diferencias documentales legítimas de precisión y redondeo se informan; los importes originales no se corrigen automáticamente. Cada familia usa su propio verificador económico: Fiscal completo verifica con `verificarResultadoFiscal` y no ejecuta `analizarPieFiscal` (la verificación del pie por apariciones es de COMPACTA_2); la validación estructural (cobertura, identidad de artículos y referencias) es compartida.
+
+### 43.2 Por qué se hizo el experimento
+
+El prompt fiscal `LABORATORIO_2_PROMPT_7_FISCAL_EXPERIMENTAL_1` (23.266 caracteres, huella `cdc5b965…`) hereda de `PROMPT_7_VOCABULARIO` procedimientos de cantidad, árboles de decisión de impuestos internos y reglas del pie. Una de esas reglas heredadas (si el pie informa un total que los renglones no reproducen, devolver `null`) llevó a Terra a dejar sin determinar los impuestos internos de BaiDist por una diferencia de $0,07 (diagnóstico de la auditoría de Codex, informado por el responsable del proyecto). Una corrección que sumaba reglas al prompt fiscal (huella `0b05fdbd…`) fue retirada del árbol de trabajo y no se consolidó; según lo informado por el responsable del proyecto, con ella Trafigura dejó de interpretarse correctamente (la ejecución guardada `41131ccf…` es de ese intento). La conclusión fue dejar de agregar reglas y probar un prompt de objetivos. El prompt fiscal anterior `cdc5b965…` se conserva sin cambios.
+
+### 43.3 Versión experimental
+
+- **Prompt:** `LABORATORIO_2_PROMPT_8_FISCAL_OBJETIVOS_1`, archivo `backend/src/domain/laboratorioIa/promptsLaboratorio2FiscalObjetivos.js`.
+- **SHA-256:** `1985220f561683e846f8d4d4d925e04136b6a7621dcb9641698703d409ec6abf` (congelada en el servicio; si el texto cambia, no se consulta).
+- **Longitud:** 4.962 caracteres, frente a 23.266 del prompt fiscal anterior.
+- **Modelo y razonamiento:** `gpt-6.1-terra`, `low`.
+- **Contrato:** el esquema fiscal existente `LABORATORIO_2_RESPUESTA_FISCAL_EXPERIMENTAL_1` (huella `d98db5d5…`), sin cambios. La ejecución guarda el nombre y la huella de su prompt; las anteriores se conservan y se distinguen por su prompt en la lista de ejecuciones.
+- **Qué contiene:** misión, evidencia y su jerarquía (el PDF prevalece), resultados necesarios (definición de cada campo, procedencia OBSERVADO / INFERIDO / INCIERTO, significado de `null` y `0`), requisitos estructurales del pie y criterios de calidad, entre ellos que las diferencias de precisión o redondeo se informan en `conciliacion.diferenciasDocumentales` sin impedir por sí mismas la interpretación.
+- **Qué se eliminó respecto del prompt anterior:** procedimientos de determinación de la cantidad, reglas de uso de las sugerencias de SES, árboles de decisión de impuestos internos, reglas de clasificación del pie y fórmulas.
+- **Selección:** opción «Fiscal completo por objetivos (experimental)» en «Interpretación a ejecutar» de Laboratorio 2 (clave de selección `FISCAL_OBJETIVOS_1`). No es la opción predeterminada y no se convierte automáticamente en tal. Tras actualizar el código hay que reiniciar el backend.
+- **Hidratación y verificación:** al compartir el contrato, la ejecución se hidrata como contrato `FISCAL_EXPERIMENTAL_1`, con su verificador propio, Review y adaptador sin cambios.
+
+### 43.4 Resultados de las cinco pruebas E2E
+
+Ejecuciones guardadas con el prompt `1985220f…`, Terra Low, el esquema fiscal vigente, estructura válida y cobertura completa (corroboradas leyendo `~/.ses-compras/laboratorio-ia/laboratorio-2`; la verificación se recalculó con `verificarResultadoFiscal` sobre la respuesta guardada, sin llamadas a OpenAI):
+
+| Proveedor (comprobante) | Renglones | Total interpretado | Diferencia con el total (IA / SES) | Hallazgos del verificador fiscal |
+|---|---|---|---|---|
+| Trafigura Argentina S.A., A 1111-197635 (Trafigura / Puma) | 4 | $90.205.407,17 | $0,01 / $0,01 | ninguno |
+| BAI - EXPORT SA, A 13-44198 (BaiDist) | 6 | $280.667,88 | $0,00 / $0,00 | 6, informativos (ver abajo) |
+| Lincoln Refrescos, A 4-245643 | 6 | $189.206,09 | $0,00 / $0,00 | ninguno |
+| Mayorista López Hnos de Vedia S.A., A 6-2169 | 18 | $401.635,74 | $0,00 / $0,00 | ninguno |
+| Jorge Antonio Rojo, A 2-87250 | 9 | $156.160,07 | $0,00 / $0,00 | ninguno |
+
+Las cinco ejecuciones tienen guardada la confirmación del Review (`confirmacionReview`). Que las cinco facturas hayan llegado a NuevoComprobante y no se hayan registrado automáticamente es **resultado informado por el responsable del proyecto en la prueba manual**: el repositorio no guarda evidencia de esa carga (las pruebas automatizadas la validan con funciones puras).
+
+Casos relevantes, corroborados en las ejecuciones guardadas:
+
+- **Trafigura:** combustibles con ICL/ITC, IDC y percepción de IIBB; el total cierra con $0,01 y la IA informa tres diferencias documentales de un centavo.
+- **BaiDist:** el impuesto interno del pie ($207.129,67) y la suma de los renglones ($207.129,60) se conservan con su diferencia de $0,07 en `conciliacion.diferenciasDocumentales`, sin distribuirla; el total concilia. **El verificador fiscal informa seis hallazgos, de nuevo sólo informativos:** cinco `FISCAL_IVA_LINEA_INCOHERENTE` (el IVA impreso por renglón difiere hasta $0,03 de base × alícuota) y un `FISCAL_IMPUESTO_RENGLONES` (los renglones suman $207.129,60 frente a $207.129,67 canónicos). Son las mismas diferencias de redondeo del documento; no bloquean Review ni cambian ningún importe.
+- **Lincoln:** la cantidad documental 0.006 del renglón 5 se interpretó como 6 unidades físicas; la IA dejó una incertidumbre en ese renglón por la convención de impresión de la cantidad.
+- **Mayorista López:** interpretación completa de 18 renglones.
+- **Rojo:** interpretación de 9 renglones; el OCR no extrajo el importe del IVA 21 % y la IA lo recuperó del PDF ($27.102,16, OBSERVADO, evidencia «importe visible bajo el sello; el OCR no lo transcribió»).
+
+### 43.5 Alcance de la conclusión
+
+Las cinco pruebas aportan **evidencia favorable** de que un prompt orientado a objetivos puede resolver estructuras documentales distintas sin instrucciones económicas específicas por proveedor. **No constituyen** una garantía de exactitud universal ni una validación de registración definitiva en producción: es una factura por proveedor, sin auditoría independiente por renglón.
+
+### 43.6 Estado y pendientes
+
+- **Estado (actualizado el 22/11/2026):** este prompt, su registro y la separación de verificadores por familia quedaron commiteados junto con PROMPT_8.1 y PROMPT_8.2, y PROMPT_8 se conserva para comparación; la interpretación habitual pasó a ser PROMPT_8.2 (sección 44). Los hallazgos del pie por apariciones de la sección 42.7 no aparecen en Fiscal completo.
+- **Pruebas:** backend, suites `laboratorio2*`, 228 de 230 (1 omitida del experimento anterior y 1 fallida en un archivo sin versionar, anterior a este cambio); frontend 1200 de 1200. No hay pruebas automatizadas de pantalla ni nuevas consultas a Terra.
+- **Decisiones diferidas:** (superado el 22/11/2026: PROMPT_8.2, que deriva de este prompt, es hoy la interpretación habitual; ver sección 44) falta ampliar la muestra (más proveedores y facturas), una auditoría independiente por renglón, la decisión del operador para un componente sin resolver (42.9) y revisar si los hallazgos de redondeo del verificador (por ejemplo el IVA por renglón de BaiDist) deben seguir informándose igual.
+
+## 44. Laboratorio 2 — PROMPT_8.1, PROMPT_8.2 como interpretación habitual, imagen directa, PackCompra y cierre (22/11/2026)
+
+Esta sección continúa a la 43 y la reemplaza en lo que respecta al estado: PROMPT_8 deja de ser una variante pendiente de decisión y pasa a ser una de las interpretaciones disponibles para comparación. El principio no cambia: **la IA interpreta, SES verifica y el operador confirma.**
+
+### 44.1 Interpretaciones disponibles
+
+| Familia | Prompt | Estado |
+| --- | --- | --- |
+| `FISCAL_INCERTIDUMBRE_1` | PROMPT_8.2 (`LABORATORIO_2_PROMPT_8_2_FISCAL_INCERTIDUMBRE_1`, SHA-256 `723107a3…b27d1`) | **Habitual** (predeterminada, Terra Low `gpt-6.1-terra` / `low`) |
+| `FISCAL_CLASIFICADO_1` | PROMPT_8.1 (SHA-256 `4722adc3…a1fa339`) | Disponible para comparación |
+| `FISCAL_OBJETIVOS_1` | PROMPT_8 (SHA-256 `1985220f…ec6abf`) | Disponible para comparación |
+| `FISCAL_EXPERIMENTAL_1` | Fiscal completo (PROMPT_7) | Experimental, disponible |
+| `COMPACTA_2` | Pie fiscal estructurado | Disponible (alternativa anterior) |
+
+Cada prompt deriva del anterior por texto exacto más adiciones ancladas y está congelado por huella; los esquemas y contratos históricos se conservan intactos y las ejecuciones guardadas se siguen mostrando con el prompt con que se hicieron. La familia se identifica por la huella del prompt y del esquema de cada ejecución.
+
+### 44.2 PROMPT_8.1 — clasificación de renglones
+
+Agrega por renglón `tipoRenglon` (artículo o concepto) y `numeroLineaOrigen`, y referencias estructuradas para que el pie y los conceptos puedan enlazarse con la evidencia. SES verifica la clasificación y las referencias sin corregirlas. Se hizo una prueba real con Nanni cuyo resultado queda en su ejecución guardada.
+
+### 44.3 PROMPT_8.2 — incertidumbre de cantidad
+
+Contrato `LABORATORIO_2_RESPUESTA_FISCAL_INCERTIDUMBRE_1`: es el de PROMPT_8.1 más `renglones[].alternativasCantidad`, que es `null` cuando Terra determina la cantidad física y, si no puede determinar si la cantidad impresa son unidades físicas o packs, lista dos o más alternativas `{interpretacion (UNIDADES_FISICAS | PACKS), cantidadFisica, costoUnitarioFisico, explicacion}`. La incertidumbre se limita a esa magnitud: no se ofrecen alternativas de neto, precio, descuento ni impuesto.
+
+- **Verificación SES (sólo informa):** al menos dos alternativas, sin repetir interpretación ni cantidad, `cantidad × costo` coincide con el neto del renglón dentro de la tolerancia de redondeo ya usada por SES (un centavo más medio centavo por unidad física, sin exigir igualdad exacta), y la cantidad general del renglón debe ser una de las alternativas.
+- **Decisión del operador:** en Review ninguna alternativa queda preseleccionada; el renglón figura «Sin determinar» y Review bloquea la confirmación hasta que el operador elige. La elección se guarda en `confirmacionReview.decisiones.cantidades` de la ejecución confirmada: una ejecución nueva no la hereda. El backend rechaza una confirmación sin elección o con una que no corresponda a ninguna alternativa.
+- **Hacia NuevoComprobante:** el adaptador construye un renglón por alternativa y sustituye el elegido; NuevoComprobante no cambia. No se aplica una decisión de forma masiva.
+- **Habitual:** el contexto comercial del proveedor deja de mostrarse en la pantalla habitual. El matching proveedor–artículo y el Pack Compra confirmado se mantienen.
+
+Las pruebas E2E con Nanni, Mayorista López, Rojo, BaiDist y Trafigura hasta NuevoComprobante, sin registrar facturas, son **resultado informado por el responsable del proyecto**: el repositorio no guarda evidencia de la pantalla.
+
+### 44.4 Imagen directa (experimental)
+
+Recorrido separado del OCR actual, que no se toca: Terra recibe el comprobante original (imagen o PDF), sin OCR previo ni matching ni Pack Compra en la entrada, y entrega en una sola respuesta la lectura documental (contrato del OCR liviano) y la interpretación fiscal (contrato `FISCAL_EXPERIMENTAL_1` sin `articuloSesId`). Después del matching y del Pack Compra, SES compone la respuesta fiscal de la ejecución agregando sólo el artículo de cada renglón, sin reinterpretar valores. Se ofrece con rutas `/laboratorio-2/imagen-directa`, un panel en Laboratorio 2 y una pantalla propia. Es una funcionalidad **experimental**.
+
+### 44.5 PackCompra y contingencia; integración con NuevoComprobante
+
+- **Recorrido normal del Wizard:** cada artículo necesita un Pack Compra confirmado (UNIDADES = 1 o PACK = N). 0, vacío o sin decisión es pendiente y nunca se inventa un valor.
+- **Excepción de contingencia:** la salida `CONTINGENCIA` del Wizard permite continuar aunque haya artículos con Pack Compra pendiente; conserva el que el operador ya confirmó y deja el pendiente en `null`. **NuevoComprobante y el backend exigen un Pack Compra válido antes de registrar** y no lo escriben en HFSQL si no crea la relación o difiere del vigente.
+- **Laboratorio 2 → NuevoComprobante:** el Review de Laboratorio 2 reutiliza el registro técnico de la salida `CONTINGENCIA` con el motivo `LABORATORIO_2` para guardar su confirmación y reanudarla en su propio Review; no usa la pantalla ni las validaciones de la contingencia del Wizard. El Pack Compra confirmado en la Revisión llega a la ejecución por el recorrido Review → Pack Compra → Laboratorio IA (`packCompraConfirmadoRevision`).
+
+### 44.6 COMPACTA_2
+
+Se incorpora al mismo cierre la lectura actualizada del pie fiscal de COMPACTA_2 por **dependencia funcional** con el circuito actual de Laboratorio 2: cuenta una vez el ICL/ITC, el IDC y el IVA repetido, decide si un impuesto está incluido en el neto según la base del pie y ya no marca duplicación cuando la base lo permite. **No significa que sus reglas fiscales estén validadas de forma universal.**
+
+### 44.7 Estado y limitaciones
+
+- **Pruebas** (checkout limpio del commit de Laboratorio 2): backend 2349 pruebas, 2320 pasan y 5 fallan; frontend 1234 de 1234. Los cinco fallos no son de este trabajo: «ningún nombre de proveedor decide economía en el código productivo», tres de aislamiento PostgreSQL real y `ocrMinimoLuna`, que importa un script de la carpeta ignorada `backend/scripts/experimentos/`.
+- **Sin versionar:** las pruebas `laboratorio2EconomicaV2` y `ocrLivianoTerra` dependen de scripts de esa carpeta ignorada y no se incluyeron.
+- **Limitaciones:** la evidencia favorable es de una factura por proveedor; no es garantía de exactitud universal ni validación de registración en producción. No hay pruebas automatizadas de pantalla.

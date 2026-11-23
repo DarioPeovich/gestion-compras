@@ -2,6 +2,23 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Laboratorio 2 — PROMPT_8.2 como interpretación habitual, imagen directa y PackCompra — 22/11/2026
+
+- **Interpretación habitual.** PROMPT_8.2 (`FISCAL_INCERTIDUMBRE_1`, Terra Low) reemplaza a COMPACTA_2 como predeterminada. Agrega a PROMPT_8.1 (`tipoRenglon` y referencias estructuradas) la declaración de incertidumbre de cantidad entre unidades físicas y packs; SES verifica las alternativas por tolerancia de redondeo y el operador elige en Review, sin preselección y ligado a la ejecución confirmada. Se oculta el contexto comercial del proveedor en la pantalla habitual.
+- **Conservado para comparación.** PROMPT_8, PROMPT_8.1, Fiscal completo experimental y COMPACTA_2, con sus prompts, contratos, huellas y ejecuciones guardadas.
+- **Imagen directa (experimental).** Terra recibe el comprobante original sin OCR previo y entrega lectura e interpretación en una respuesta; SES compone la respuesta fiscal después del matching y del Pack Compra. Recorrido separado del OCR actual.
+- **PackCompra.** Pack Compra confirmado (UNIDADES = 1 o PACK = N) obligatorio en el recorrido normal y en NuevoComprobante antes de registrar; la contingencia del Wizard permite continuar con Pack pendiente. Recorrido experimental Review → Pack Compra → Laboratorio IA.
+- **COMPACTA_2.** Se incorpora la lectura actualizada del pie fiscal (ICL/ITC/IDC, IVA repetido, tratamiento indeterminado) por dependencia funcional con el circuito actual de Laboratorio 2; no se declara validada de forma universal.
+- **Pruebas (checkout limpio).** Backend 2320 de 2349 y frontend 1234 de 1234. Fallos ajenos conocidos: "ningún nombre de proveedor decide economía", tres de aislamiento PostgreSQL real y `ocrMinimoLuna` (importa scripts de una carpeta ignorada). Las pruebas E2E hasta NuevoComprobante son resultado informado por el responsable. Detalle en la sección 44 de `docs/01-Backend/08-Investigacion-IA-Contextual-Review-V2.md`.
+
+## Laboratorio 2 — Fiscal completo por objetivos (LABORATORIO_2_PROMPT_8_FISCAL_OBJETIVOS_1) — 20/11/2026
+
+- **Decisión.** SES define qué necesita y la IA decide cómo obtenerlo: los prompts describen objetivos, datos y criterios de calidad, sin procedimientos económicos, fórmulas ni reglas por proveedor. SES verifica estructura, consistencia y conciliación; el operador confirma; las diferencias legítimas de precisión y redondeo se informan sin corregir los importes.
+- **Variante experimental.** Prompt `LABORATORIO_2_PROMPT_8_FISCAL_OBJETIVOS_1` (SHA-256 `1985220f561683e846f8d4d4d925e04136b6a7621dcb9641698703d409ec6abf`), 4.962 caracteres frente a 23.266 del prompt fiscal anterior (`cdc5b965…`, que se conserva). Terra Low (`gpt-6.1-terra`, `low`) y el esquema fiscal existente, sin cambios. Se elige en Laboratorio 2 como «Fiscal completo por objetivos (experimental)»; no es la opción predeterminada. Cada ejecución guarda el nombre y la huella de su prompt.
+- **Resultados (cinco E2E, corroborados en las ejecuciones guardadas).** Trafigura $90.205.407,17 con diferencia de $0,01; BaiDist $280.667,88 conservando la diferencia documental de $0,07 entre detalle y pie; Lincoln $189.206,09 (cantidad 0.006 interpretada como 6 unidades); López $401.635,74 (18 renglones); Rojo $156.160,07 (9 renglones, IVA 21 % omitido por el OCR recuperado del PDF). Diferencia final $0,00 salvo Trafigura. BaiDist tiene seis hallazgos informativos del verificador fiscal (redondeos de IVA por renglón y del impuesto interno). Que las cinco llegaron a NuevoComprobante sin registrarse es resultado informado de la prueba manual.
+- **Alcance.** Evidencia favorable con una factura por proveedor; no es garantía de exactitud universal ni validación de registración en producción.
+- **Estado.** Commiteado junto con PROMPT_8.1 y PROMPT_8.2 (ver la entrada del 22/11/2026). Detalle en la sección 43 de `docs/01-Backend/08-Investigacion-IA-Contextual-Review-V2.md`.
+
 ## Laboratorio 2 — Fiscal completo experimental (FISCAL_EXPERIMENTAL_1) — 19/11/2026
 
 - **Opción experimental.** Laboratorio 2 ofrece «Interpretación a ejecutar»: la habitual (COMPACTA_2, predeterminada y sin cambios) o «Fiscal completo (experimental)». La experimental hace una única llamada Terra Low con el prompt `LABORATORIO_2_PROMPT_7_FISCAL_EXPERIMENTAL_1` (huella `cdc5b965…`) y el esquema `LABORATORIO_2_RESPUESTA_FISCAL_EXPERIMENTAL_1` (huella `d98db5d5…`): COMPACTA_2 más `fiscalLinea` por renglón y `resultadoFiscal` (pie económico final). Cada ejecución se guarda por familia, sin sobrescribir las anteriores; la vigente de un documento es la más reciente de cualquiera de las dos familias.

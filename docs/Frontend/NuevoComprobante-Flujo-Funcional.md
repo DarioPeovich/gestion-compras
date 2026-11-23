@@ -338,7 +338,8 @@ La registración genera `operacionID` e invoca `POST /apicompras/comprobantes/ac
 
 - actualizar stock;
 - actualizar algún precio de costo;
-- actualizar algún código proveedor-artículo.
+- actualizar algún código proveedor-artículo;
+- actualizar el `PackCompra` proveedor-artículo (`actualizar_pack_compra` + `pack_compra`): sin relación (o con valor 0/vacío) el operador debe elegir UNIDADES (1) o PACK (N) y no se registra un Pack Compra pendiente; con relación válida se recupera y se puede corregir. Sólo se persiste una creación o un valor distinto del vigente, sin segunda autorización. Cada renglón informa su Pack Compra y el backend rechaza con 400 cualquier contradicción entre renglones del mismo artículo, con o sin escritura. Aplica a facturas; notas y remitos no cambian.
 
 El payload WinDev usa valores operativos de artículo: cantidad, precio costo, flags de actualización, códigos e impuestos unitarios. Los conceptos `-99` se excluyen. Si no se requiere integración, `operacion_id = null` y `estado_integracion = NO_REQUIERE`.
 
@@ -395,6 +396,10 @@ Maxiconsumo, Factura A `3152-614915`, documento `2f9fb4f3-bce6-495a-8e3b-cdc73b8
 Cuando Review no logra una interpretación económica completa, puede confirmar una salida `CONTINGENCIA`. La precarga de `NuevoComprobante` conserva únicamente el matching y las cantidades/presentaciones estrictamente confirmadas. No fabrica artículos, costos, tributos ni cantidades a partir de propuestas: los campos no resueltos llegan en `null` y se señalan como pendientes.
 
 El operador debe completar esos campos y revisar los renglones o conceptos del pie pendientes antes de registrar. Completar un precio no activa automáticamente la actualización de costo. El backend recalcula todo, controla la diferencia y procesa el documento en la misma transacción normal. Una contingencia no aprende economía ni mapeos tributarios; sólo conserva el aprendizaje seguro de matching.
+
+**PackCompra en contingencia.** La contingencia del Wizard permite continuar con artículos de PackCompra pendiente: conserva el que el operador ya confirmó y deja el pendiente en `null` sin inventar un valor. En el recorrido normal del Wizard el PackCompra confirmado sí es obligatorio. NuevoComprobante exige un PackCompra válido (UNIDADES = 1 o PACK = N) en cada artículo vinculado de una factura antes de registrar, y el backend lo vuelve a validar.
+
+**Origen Laboratorio 2.** Un comprobante interpretado en Laboratorio 2 llega a NuevoComprobante por el mismo ingreso; su Review guarda la confirmación con el registro técnico de la salida `CONTINGENCIA` y el motivo `LABORATORIO_2`, y NuevoComprobante no incorpora conocimiento de Laboratorio 2. Cuando la IA declara incertidumbre de cantidad (unidades o packs), el operador resuelve cada renglón en el Review de Laboratorio 2 y NuevoComprobante recibe el renglón elegido.
 
 Los importes no cero de ICL, IDC o impuesto interno exigen destinos empresariales vigentes. La precarga usa el contrato recibido de `GET /api/tributos` y el backend vuelve a validarlo contra el catálogo antes de escribir.
 
