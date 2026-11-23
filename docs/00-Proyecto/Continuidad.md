@@ -1,0 +1,112 @@
+# Continuidad — SES Compras / Laboratorio 2
+
+Última actualización: 22/11/2026. Estado al cierre de los commits `b54cc72`, `7dcee82` y `288d497` (rama `main`, sin push).
+
+Este documento permite iniciar una nueva conversación (ChatGPT, Codex o Claude Code) sin reconstruir la historia. **No reemplaza** a la documentación vigente: resume el estado, fija las decisiones rectoras, clasifica la agenda con evidencia y apunta al detalle. Si contradice a [Roadmap](Roadmap.md), [Estado-Actual](Estado-Actual.md) o a la documentación técnica, prevalece esa documentación y este documento debe corregirse. Las reglas de trabajo para agentes están en `AGENTS.md` y en [Guía de Desarrollo con IA](Guia-Desarrollo-IA.md).
+
+## 1. Estado al cierre
+
+| Commit | Contenido |
+| --- | --- |
+| `b54cc72` | PackCompra (Wizard de Review y NuevoComprobante), excepción de contingencia y recorrido experimental Review → Pack Compra → Laboratorio IA. |
+| `7dcee82` | Laboratorio 2: PROMPT_8, 8.1 y 8.2 (habitual), imagen directa experimental y conciliación actualizada del pie de COMPACTA_2. |
+| `288d497` | Documentación de lo anterior (sección 44 de la investigación, Estado-Actual, CHANGELOG, Roadmap, NuevoComprobante). |
+
+- **Pruebas** (`node --test tests/*.test.mjs` en `backend/` y en `frontend/`): frontend 1234/1234; backend 2415 pruebas, 2387 pasan, 24 omitidas y 4 fallan. Los 4 fallos ya existían en HEAD (sección 6). `npx vite build` compila.
+- **Sin versionar**: `backend/tests/laboratorio2EconomicaV2.test.mjs` y `backend/tests/ocrLivianoTerra.test.mjs`, porque importan scripts de `backend/scripts/experimentos/`, carpeta ignorada por Git (sólo están versionados los scripts que el código productivo importa).
+- **Evidencia manual**: las pruebas E2E con Nanni, Mayorista López, Rojo, BaiDist y Trafigura hasta NuevoComprobante, sin registrar facturas, son **resultado informado por el responsable**; el repositorio no guarda evidencia de pantalla.
+
+## 2. Decisiones rectoras vigentes
+
+1. **La IA interpreta, SES verifica y el operador confirma.** SES no corrige los importes de la IA: informa diferencias, bloquea las materiales y deja la decisión al operador.
+2. **Terra Low interviene en cada factura** (`gpt-6.1-terra`, razonamiento `low`): OCR liviano (`OCR_LIVIANO_2`, motor predeterminado) e interpretación económica.3. **PROMPT_8.2 (`FISCAL_INCERTIDUMBRE_1`) es la interpretación habitual.** PROMPT_8, PROMPT_8.1, Fiscal completo experimental y COMPACTA_2 se conservan, con sus prompts, contratos, huellas y ejecuciones guardadas, para comparación. El contexto comercial del proveedor no se muestra en la pantalla habitual.
+4. **No se reutilizan las fórmulas económicas complejas del Laboratorio 1.** Los prompts expresan objetivos y criterios de calidad, no procedimientos, fórmulas ni reglas por proveedor. Ninguna regla económica o fiscal decide por el nombre de un proveedor.
+5. **Incertidumbre de cantidad (8.2):** limitada a unidades físicas vs packs. Terra la declara, SES verifica las alternativas con la tolerancia de redondeo ya usada, el operador elige en Review (ninguna alternativa preseleccionada, sin aplicación masiva) y la decisión queda ligada a la ejecución confirmada.
+6. **PackCompra:** en el recorrido normal del Wizard cada artículo necesita un Pack Compra confirmado (UNIDADES = 1 o PACK = N); 0, vacío o sin decisión es pendiente y nunca se inventa un valor. **Excepción:** la contingencia del Wizard permite continuar con Pack pendiente (conserva el ya confirmado). **NuevoComprobante y el backend lo exigen antes de registrar.** WinDev/HFSQL es la fuente de verdad del Pack Compra.
+7. **La interpretación fiscal se verifica contra el documento.** Se conserva la evidencia y los hallazgos; las reglas fiscales de COMPACTA_2 se incorporaron por dependencia funcional y **no** se declaran validadas de forma universal.
+8. **NuevoComprobante no se modifica fuera del alcance aprobado** ni incorpora conocimiento de Laboratorio 2: recibe un DTO por el mismo ingreso.
+9. Cada trabajo se limita al alcance aprobado; los hallazgos ajenos se informan, no se resuelven. No se hacen commits, llamadas reales a OpenAI ni registros de facturas sin autorización expresa.
+
+## 3. Agenda real
+
+Clasificación verificada contra el código y la documentación al 22/11/2026. «Informado» = resultado manual informado por el responsable, sin evidencia en el repositorio.
+
+### 3.1 Implementado y validado
+- **OCR:** OCR liviano Terra Low como motor predeterminado (E2E informado con Rojo, 16/11).
+- **Wizard V2 de Review** hasta NuevoComprobante y registro real (Trafigura registrado el 20/10/2026; bandas de diferencia validadas con WINEROD; detalle en Estado-Actual).
+- **Laboratorio 2 con PROMPT_8.2:** interpretación, verificación SES, Review con decisión de cantidad, confirmación atada a la ejecución y precarga de NuevoComprobante sin registrar (pruebas automáticas; E2E informado con cinco proveedores).
+- **PackCompra en el recorrido normal y en NuevoComprobante** (pruebas automáticas; el transporte hacia WinDev está implementado).
+- **Hidratación a NuevoComprobante** desde Laboratorio 2 (adaptador y contratos; pruebas automáticas).
+
+### 3.2 Implementado, pendiente de validación
+- **Persistencia del Pack Compra en HFSQL:** Node envía `actualizarPackCompra`/`packCompra` a WinDev, pero la escritura efectiva **no fue verificada** con una prueba real (Estado-Actual, 12/11/2026). El código de WinDev no está en este repositorio.
+- **Registro real de una factura originada en Laboratorio 2:** ninguna se registró; todos los E2E se detuvieron en NuevoComprobante.
+- **Imagen directa (experimental):** servicio, rutas, panel y pantalla con pruebas automáticas; no hay E2E informado ni prueba en navegador.
+- **Recorrido experimental Review → Pack Compra → Laboratorio IA:** pruebas automáticas; sin E2E informado.
+- **Pantallas de Laboratorio 2:** sin pruebas automatizadas de pantalla.
+- **Reglas fiscales de COMPACTA_2:** cubiertas por pruebas y por ejecuciones reales guardadas (Lincoln, López, Rojo, Trafigura); sin validación universal.
+- **Evidencia por proveedor:** una factura por proveedor, sin auditoría independiente por renglón.
+
+### 3.3 Pendiente de decisión funcional
+- **Precarga propuesta de tributo y rol** (siguiente trabajo, sección 4).
+- Resolución del operador de un componente fiscal `SIN_RESOLVER` (hoy bloquea y la salida es volver a consultar).
+- Total calculado en la rama experimental (hoy se rechaza) y confirmación de una alícuota de la IA distinta de la del maestro SES.
+- Si una diferencia de $0,01 debe exigir confirmación expresa (caso Giuseppe).
+- Futuro de la imagen directa experimental y política de retención de los prompts anteriores.
+- Ampliar la muestra y auditar renglón por renglón antes de cualquier uso productivo.
+
+### 3.4 Pendiente de implementación (documentado en el Roadmap; no se verificó su inicio)
+- IA integral: E2E de registro real, Notas de Crédito/Débito, fuente global de perfiles portables, concurrencia distribuida y cancelación de inferencias al desconectarse el cliente.
+- IA contextual de descuentos: prueba de concurrencia real y habilitación por empresa.
+- Etapa 7: Libro IVA Compras (no iniciada).
+- Deudas de Compras v1.1.0 priorizadas en el Roadmap.
+
+### 3.5 Histórico o reemplazado
+- PROMPT_8 como «variante experimental sin decidir»: reemplazado por PROMPT_8.2 habitual; se conserva para comparación.
+- «La habitual es COMPACTA_2» (párrafos del 17–20/11 en Estado-Actual y Roadmap): reemplazado el 22/11/2026; esos párrafos son históricos.
+- «Pendiente: mostrar la procedencia documental de los importes fiscales en Review»: resuelto, Review muestra el resultado fiscal y su procedencia (prueba `labo2InterpretacionExperimental`).
+- «Reescritura transversal de COMPACTA_2 sin aprobar / sin commitear» y «cambios de PackCompra ajenos» (sección 42.9): consolidados en `7dcee82` y `b54cc72`.
+- Selección Unidades/Packs/Mixto previa a la consulta y contexto comercial en la pantalla habitual: reemplazados por la derivación desde el Pack Compra confirmado y por la declaración de incertidumbre de 8.2.
+- Interpretación integral de Facturas: retirada del recorrido activo el 14/10/2026 en favor de la IA por etapas; su infraestructura y la contingencia se conservan.
+
+## 4. Siguiente trabajo acordado: precarga propuesta de tributo y rol
+
+**Objetivo (investigación, sin implementar):** precargar como **propuesta editable** el tributo del catálogo SES y el rol tributario que cumple en la factura, basándose en la interpretación de Terra y en el catálogo SES, **sin reglas por proveedor** y manteniendo la confirmación del operador.
+
+Hechos verificados en el código:
+- Terra entrega las percepciones en `resultadoFiscal.percepciones` con `clase` (`PERCEPCION_IVA`, `PERCEPCION_IIBB`, `PERCEPCION_MUNICIPAL`, `OTRO_TRIBUTO`), `etiqueta`, `importe`, `origen` y `evidencia`. **No informa jurisdicción.** ICL/ITC, IDC e impuestos internos viajan al pie (`pieOtros`) y NuevoComprobante los resuelve con los destinos de la empresa.
+- El adaptador de Laboratorio 2 crea cada percepción como fila de `tributosAdicionales` con `tributoSesId` y `tributosRolesID` en `null`. El operador elige tributo y rol del catálogo SES (`GET /api/tributos` y roles; IDs `tributosSubTablaID` y `tributosRolesID`) en el Review de Laboratorio 2, y se bloquea la continuación hasta completarlos.
+- Ya existe una **configuración tributaria portable por empresa** (`tributosIdentidadEmpresaService.js`): identidades de percepción (impuesto IVA/IIBB/Ganancias/Otro y jurisdicción ISO `AR-x`) y destinos de ICL, IDC e impuesto interno, que apuntan a IDs del catálogo local y validan roles admitidos por clase. La consume el pie V2 del Wizard (`confirmacionPieV2Service.js`). **Sólo existe a nivel de servicio: no hay rutas ni pantalla de administración** y no se verificó si hay datos cargados. TASA, OTRO e IIBB sin jurisdicción no son configurables.
+- El pie V2 nunca usa `compras_tributos_mapeo_proveedor` (aprendizaje por proveedor y texto impreso).
+
+Decisiones a tomar antes de implementar:
+1. **Fuente de la propuesta:** la configuración portable por empresa (existente, sin interfaz) o el catálogo SES directamente. Una coincidencia por nombre o texto impreso quedaría cerca de una regla por proveedor.
+2. **Jurisdicción de IIBB:** el contrato actual no la entrega; requeriría un campo nuevo (nueva versión de prompt y contrato) o dejar IIBB sin propuesta.
+3. **Alcance de las clases:** `PERCEPCION_MUNICIPAL` y `OTRO_TRIBUTO` no tienen identidad portable configurable; probablemente quedan para el operador.
+4. **Cómo se marca la propuesta** (origen «propuesta», editable, nunca confirmada automáticamente) y si el aprendizaje por proveedor entra o queda fuera.
+5. **Administración de la configuración** (hoy sin rutas ni pantalla): ¿forma parte del alcance?
+
+Restricciones: no modificar NuevoComprobante fuera del alcance aprobado; los campos de tributo y rol ya existen en `tributosAdicionales`.
+
+## 5. Riesgos conocidos
+- **Persistencia de Pack Compra en HFSQL sin verificar** (sección 3.2).
+- **Pruebas sensibles a saltos de línea:** varias leen código fuente como texto y esperan LF; un checkout con CRLF las rompe (se corrigió una). Validar en un checkout con LF (`git -c core.autocrlf=false`).
+- **Imports productivos desde `scripts/experimentos` (riesgo pendiente, no investigado):** `backend/scripts/experimentos/*` está en `.gitignore` y, sin embargo, el código productivo (`backend/src`) importa módulos de esa carpeta (por ejemplo `laboratorio2Lincoln254179.mjs`, `abTerraLunaLincoln.mjs`, `abTerraLunaBaidist.mjs`, `abTerraLunaTrafigura.mjs`, `contratoIntegral5LaboratorioIa.js`). Hoy esos módulos están versionados, pero cualquier script de esa carpeta que no lo esté (o que se agregue sin forzar su versionado) rompe una **instalación limpia**: dos pruebas sin versionar y `ocrMinimoLuna` ya fallan en un clon limpio por esta causa. Su impacto completo en instalaciones, despliegues y arranque limpio **no fue investigado ni corregido**; queda como decisión y tarea futura.
+- **El guard «ningún nombre de proveedor decide economía»** falla porque seis archivos productivos de Laboratorio 2 importan módulos de `scripts/experimentos` cuyo nombre contiene proveedores (por ejemplo `laboratorio2Lincoln254179.mjs`, `abTerraLunaBaidist.mjs`). Son nombres de archivo y comentarios, no reglas económicas por proveedor; existía en HEAD y no se corrigió.
+- **Evidencia limitada:** E2E informados, una factura por proveedor, sin pruebas de pantalla.
+- **Costo y latencia de IA:** cada factura requiere llamadas a Terra Low; no se midió el costo de PROMPT_8.2 en producción.
+
+## 6. Fallos de pruebas conocidos (no regresiones)
+- «ningún nombre de proveedor decide economía en el código productivo» (ver sección 5).
+- Tres pruebas de aislamiento PostgreSQL real (`comprobantesMultiempresa`, `proveedoresMultiempresa`, `remitosMultiempresa`) (al menos la de comprobantes falla porque la base de pruebas no tiene la columna `existe`: requieren una base migrada; no se verificó la causa de las otras dos).
+- `ocrMinimoLuna` (sólo en clon limpio): importa un script no versionado.
+
+## 7. Siguiente paso recomendado
+1. Revisar y aprobar este cierre documental.
+2. Decidir las cinco cuestiones de la sección 4 y abrir una tarea acotada para la precarga de tributo y rol.
+3. En paralelo y por separado, planificar la **prueba real de persistencia de Pack Compra en HFSQL** y el **primer registro real de una factura originada en Laboratorio 2** (con autorización expresa de esa acción).
+
+## 8. Cómo retomar
+- Leer primero: [Guía de Desarrollo con IA](Guia-Desarrollo-IA.md), este documento, [Roadmap](Roadmap.md) y [Estado-Actual](Estado-Actual.md); luego la sección 44 de [Investigación de IA contextual en Review V2](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md) y [NuevoComprobante — flujo funcional](../Frontend/NuevoComprobante-Flujo-Funcional.md).
+- Pruebas: `node --test tests/*.test.mjs` desde `backend/` y desde `frontend/`; compilación: `npx vite build` en `frontend/`.
+- Prueba manual de Laboratorio 2 (sin registrar): `SES_LABORATORIO_IA_HABILITADO=true` y `SES_LABORATORIO_IA_CONSULTA_HABILITADA=true`; abrir `/documentos-compras/<id>/labo-2`, confirmar artículo SES y Pack Compra de cada renglón, consultar con la interpretación habitual, resolver en «Revisar y continuar a NuevoComprobante» y continuar. La consulta llama a OpenAI: requiere autorización expresa.

@@ -2423,10 +2423,10 @@ Fiscal completo conserva la verificación `analizarPieFiscal` de COMPACTA_2 sobr
 
 - **Pruebas de pantalla:** no hay pruebas automatizadas de la pantalla (selector, sección de resultado fiscal de Review y carga en NuevoComprobante); la verificación visual fue informada por el responsable del proyecto y no está registrada en el repositorio.
 - **Resolución del operador de un componente `SIN_RESOLVER`:** hoy bloquea y la salida es volver a consultar; falta definir una decisión explícita («aplica este importe» o «confirmo que no aplica»). La materialidad se determina sólo con campos estructurados; una incertidumbre que la IA menciona en texto libre se muestra pero no bloquea.
-- **Reescritura transversal de COMPACTA_2 sin consolidar:** la proyección fiscal única de `analizarPieFiscal` y su consumo en el adaptador, y la inferencia de la alícuota de un concepto desde el pie, siguen sin commitear y **sin aprobar**, por incorporar criterios económicos de SES. De ellos depende que los hallazgos de 42.7 desaparezcan.
+- **Reescritura transversal de COMPACTA_2** (actualizado el 22/11/2026): la proyección fiscal única de `analizarPieFiscal` y su consumo en el adaptador se consolidaron en el commit `7dcee82` por dependencia funcional con el circuito actual de Laboratorio 2, sin declarar validadas de forma universal sus reglas fiscales (ver sección 44.6).
 - **Total calculado** en la rama experimental (hoy se rechaza) y confirmación de una alícuota de la IA distinta de la del maestro SES (hoy se transporta la de la IA con advertencia).
 - **Script experimental** `laboratorio2FiscalCompletoExperimento.mjs`: vive en `backend/scripts/experimentos`, carpeta ignorada por Git, y no se versiona.
-- Los cambios locales de PackCompra, NuevoComprobante, Review V2 general, integración WinDev y el puente experimental son ajenos a este hito y no se incluyeron.
+- (Actualizado el 22/11/2026) Los cambios de PackCompra, NuevoComprobante y el puente experimental se consolidaron después en el commit `b54cc72`; ver la sección 44.5.
 
 ### 42.10 Prueba manual desde la aplicación
 

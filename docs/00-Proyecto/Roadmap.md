@@ -1,7 +1,7 @@
 # ROADMAP
 
 Última actualización:
-2026-11-12
+2026-11-22
 
 Versión del producto:
 Compras v1.1.0
@@ -445,6 +445,8 @@ Laboratorio 2 — COMPACTA_2 y cierre E2E (17–18/11/2026): `LABORATORIO_2_PROM
 Laboratorio 2 — Fiscal completo experimental (19/11/2026): opción `FISCAL_EXPERIMENTAL_1` (`fiscalLinea` y `resultadoFiscal` entregados por Terra Low en una llamada; SES verifica y transporta), con selector en Laboratorio 2, Review con procedencia de los importes y adaptador a NuevoComprobante que incluye la composición MIXTA de impuestos internos. Probada con respuestas reales de las cuatro facturas en pruebas automatizadas, sin registrar comprobantes. Pendiente: pruebas de pantalla automatizadas, decisión del operador para un componente sin resolver y revisión del contrato económico antes de integrarla como circuito habitual; la reescritura transversal de COMPACTA_2 sigue sin confirmar.
 
 Laboratorio 2 — Fiscal completo por objetivos (20/11/2026): variante experimental `LABORATORIO_2_PROMPT_8_FISCAL_OBJETIVOS_1` (prompt de objetivos de 4.962 caracteres, mismo esquema y modelo) con cinco E2E favorables (Trafigura, BaiDist, Lincoln, Mayorista López, Rojo). Superado el 22/11/2026: PROMPT_8.2 (derivado de este prompt) es la interpretación habitual y PROMPT_8 y 8.1 se conservan para comparación. Pendiente: ampliar la muestra más allá de una factura por proveedor, auditar renglón por renglón, evaluar universalmente las reglas fiscales de COMPACTA_2 (incorporadas por dependencia funcional) y decidir el futuro de la imagen directa experimental.
+
+Laboratorio 2 — próximo trabajo acordado (22/11/2026): investigar la precarga automática, como propuesta editable y confirmada por el operador, del tributo del catálogo SES y del rol tributario de las percepciones y otros tributos del pie, a partir de la interpretación de Terra y del catálogo SES, sin reglas por proveedor. Está en etapa de decisión funcional (fuente de la propuesta, jurisdicción de IIBB y alcance): ver [Continuidad](Continuidad.md#4-siguiente-trabajo-acordado-precarga-propuesta-de-tributo-y-rol). Estado consolidado, decisiones vigentes y pendientes clasificados: [Continuidad](Continuidad.md).
 
 ---
 
