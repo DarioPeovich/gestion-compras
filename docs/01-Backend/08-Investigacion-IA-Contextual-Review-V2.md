@@ -2540,3 +2540,69 @@ Se incorpora al mismo cierre la lectura actualizada del pie fiscal de COMPACTA_2
 - **Pruebas** (checkout limpio del commit de Laboratorio 2): backend 2349 pruebas, 2320 pasan y 5 fallan; frontend 1234 de 1234. Los cinco fallos no son de este trabajo: «ningún nombre de proveedor decide economía en el código productivo», tres de aislamiento PostgreSQL real y `ocrMinimoLuna`, que importa un script de la carpeta ignorada `backend/scripts/experimentos/`.
 - **Sin versionar:** las pruebas `laboratorio2EconomicaV2` y `ocrLivianoTerra` dependen de scripts de esa carpeta ignorada y no se incluyeron.
 - **Limitaciones:** la evidencia favorable es de una factura por proveedor; no es garantía de exactitud universal ni validación de registración en producción. No hay pruebas automatizadas de pantalla.
+
+## 45. Identificación Tributaria Inteligente — experimento aislado PROMPT_8.3 (23/11/2026)
+
+Esta sección documenta un experimento **aislado y suspendido**: el 23/11/2026 se decidió pausar la investigación para priorizar la finalización de OCR + Review. No está integrado al circuito operativo, no está en el selector ni en Review, y PROMPT_8.2 sigue siendo la interpretación habitual sin cambios. Se registra como subproyecto futuro **Identificación Tributaria Inteligente** (ver Roadmap y [Continuidad](../00-Proyecto/Continuidad.md)).
+
+### 45.1 Objetivo y arquitectura
+- **Objetivo:** comprobar si Terra Low, recibiendo los catálogos reales de tributos y roles de SES de la empresa, puede proponer por cada elemento de `resultadoFiscal.percepciones[]` el tributo y el rol SES, o dejar ambos en `null` cuando no hay una correspondencia confiable. Es sólo una propuesta: el operador revisaría y confirmaría; no cambia importes ni la clase de la percepción.
+- **PROMPT_8.3** (`LABORATORIO_2_PROMPT_8_3_FISCAL_CATALOGOS_1`, SHA-256 `da5f725e…3937f`) es el texto exacto de PROMPT_8.2 más una cláusula sobre los catálogos (sin reglas por proveedor). Su contrato `LABORATORIO_2_RESPUESTA_FISCAL_CATALOGOS_1` (`785a219a…0a4`) clona el de 8.2 y agrega `propuestaTributaria { estado (PROPUESTA | SIN_CORRESPONDENCIA_CONFIABLE), tributoSesId, tributosRolesID, explicacion }` a cada percepción.
+- **Entrada:** se reutilizan el PDF y la entrada efectiva de una ejecución 8.2 completada (sin repetir OCR, matching ni PackCompra) y se agrega sólo una instantánea de los catálogos (`catalogoTributarioSes`, con su huella). Los catálogos salen del contexto empresarial autenticado (`empresaId` y `windevApiUrl`); el llamador no aporta empresas ni direcciones.
+- **Verificación SES (sólo informa):** pertenencia de los identificadores a los catálogos usados, coherencia de estados y advertencia de rol no registrable (RETENCION); conserva las verificaciones económicas de 8.2 y compara 8.3 contra la referencia.
+- **Aislamiento:** el servicio no está en rutas, controladores, selector ni hidratación; sólo lee la ejecución 8.2 y guarda sus ejecuciones en `laboratorio-2-catalogos-tributarios` (directorio distinto del operativo).
+
+Archivos (consolidados como experimento independiente y suspendido en un commit cuya base es `11ba654`; la auditoría técnica de Codex fue satisfactoria: implementación apta, con una única corrección documental, ya resuelta):
+
+| Archivo | Función |
+| --- | --- |
+| `backend/src/domain/laboratorioIa/contratoFiscalCatalogos.js` | Contrato, verificación de propuestas y comparación 8.2/8.3. |
+| `backend/src/domain/laboratorioIa/promptsLaboratorio2FiscalCatalogos.js` | PROMPT_8.3. |
+| `backend/src/services/laboratorio2CatalogosTributariosService.js` | `preparar`, `ejecutar`, `listar`, `obtener`, instantánea de catálogos y estimación de costo. |
+| `backend/tests/laboratorio2CatalogosTributarios.test.mjs` | 23 pruebas con OpenAI simulado. |
+
+### 45.2 Pruebas locales (OpenAI simulado, catálogos ficticios de dos empresas)
+23 de 23 pasan. Cubren: inmutabilidad de PROMPT_8.2 y sus huellas; derivación exacta de 8.3 desde 8.2; que 8.3 no esté en el selector, las familias, la hidratación, las rutas, la pantalla ni el router; aislamiento de ejecución y persistencia (la referencia queda idéntica byte a byte); aislamiento multiempresa (mismos IDs con significados distintos, referencias y carpetas separadas); catálogos sólo del contexto autenticado; validación de identificadores y estados; ambigüedad y ausencia de correspondencia; rechazo de 11 variantes de referencia inválida sin llamar a la IA; conservación de las verificaciones económicas; comparación 8.2/8.3; y estimación de costo.
+
+### 45.3 Preparación con datos reales (sin OpenAI)
+Con Lincoln (ejecución 8.2 `231bd41b…`) y Trafigura (`fd0e95c8…`), de la empresa de pruebas, `preparar` verificó las referencias (completadas, estructura válida, Terra Low, huellas de 8.2, PDF y entrada idénticos) y obtuvo los catálogos reales desde WinDev: **9 tributos y 3 roles**, idénticos para ambas. Tributos: Iva (1), Ganancias (2), Débitos y Créditos Bancarios (3), Impuestos Internos (4), Ing. Brutos Pcia. Bs. As. (5), SUSS (6), Tasa Munic. a los Combustibles (7), ICL (8) e IDC (9). Roles: Impuesto (1), Percepcion (2), Retencion (3, no registrable). El catálogo modela el impuesto de base y el rol aparte. El campo `tributoAfipId` vale 1, 2 o 3 según el nivel (nacional, provincial, municipal) y no es un código AFIP.
+
+### 45.4 Dos ejecuciones reales (una llamada por factura, sin reintentos)
+
+| Factura | Percepción | Propuesta de Terra | Esperado |
+| --- | --- | --- | --- |
+| Lincoln | `PER.ING.BRU.BSAS` ($0,00) | PROPUESTA tributo 5, rol 2 | 5 y 2 |
+| Lincoln | `PER. 5329` ($4.016,46, clase `OTRO_TRIBUTO`) | SIN_CORRESPONDENCIA_CONFIABLE | 1 y 2 |
+| Trafigura | `PERC IIBB BA COMB` ($2.546.052,91) | PROPUESTA tributo 5, rol 2 | 5 y 2 |
+
+Las 3 propuestas emitidas son válidas (0 identificadores inválidos); RG 5329 quedó sin correspondencia (Terra: «la etiqueta no identifica de forma suficiente el tributo»), aunque el catálogo tiene «Iva». Las «expectativas» eran las del responsable y están sujetas a validación fiscal.
+
+**Costos observados** (tarifa configurada; costo estimado, no facturado):
+
+| | Lincoln 8.2 | Lincoln 8.3 | Trafigura 8.2 | Trafigura 8.3 |
+| --- | --- | --- | --- | --- |
+| Tokens entrada / salida | 13.141 / 6.329 | 13.909 / 6.549 | 9.451 / 4.846 | 10.219 / 3.808 |
+| Tiempo | 74,0 s | 76,1 s | 56,1 s | 46,3 s |
+| Costo | $0,0448 | $0,0467 (+4 %) | $0,0337 | $0,0293 (−13 %) |
+
+El catálogo agregó 768 tokens de entrada en ambas (estimado previo: 845). Total de las dos ejecuciones 8.3: $0,0760.
+
+**Diferencias frente a 8.2** (con una sola muestra por factura no se puede separar el efecto del catálogo de la variabilidad entre corridas): iguales en cantidades físicas, IVA, impuestos internos, percepciones (importes y clases), total y conciliación. Lincoln: 16 diferencias listadas, 7 de precisión decimal (menores a $0,01, por ejemplo `13902.7125` frente a `13902.71`) y 9 del pie fiscal (un concepto pasó de `NETO_GRAVADO`/`REGISTRAR` a `SUBTOTAL`/`NO_REGISTRAR`, tres relaciones con los renglones pasaron a `INDETERMINADO` y el origen de los netos de OBSERVADO a INFERIDO). Trafigura: 4 (una etiqueta del pie ampliada con texto que no se verificó contra el PDF, una relación con los renglones, y el signo de la diferencia con el total de −0,01 a +0,01 sobre los mismos componentes). Verificación SES de 8.3: diferencia $0,00 en Lincoln y $0,01 en Trafigura (igual que 8.2).
+
+Resultados guardados únicamente en `~/.ses-compras/laboratorio-ia/laboratorio-2-catalogos-tributarios/<empresa>/<documento>/` (ejecuciones `49e7f7b6…` y `7a65d3e7…`). Las ejecuciones 8.2 de referencia no se modificaron.
+
+### 45.5 Limitaciones conocidas
+- Una muestra de dos facturas, una corrida cada una, sin medir estabilidad entre corridas; la clase de Terra para «PER. 5329» ya había sido inestable entre ejecuciones (`PERCEPCION_IVA` u `OTRO_TRIBUTO`).
+- El catálogo sólo tiene IIBB de Buenos Aires: otras jurisdicciones quedarían sin correspondencia.
+- Una propuesta válida técnicamente no garantiza que sea la correcta, y no se integró a Review ni a NuevoComprobante.
+- Terra recibe el catálogo completo: con catálogos mucho más grandes el costo y el riesgo de confusión aumentarían (no medido). La estimación sin llamadas usa 3 caracteres por token.
+- Terra propuso 5 y 2 para una percepción de $0,00.
+- El log existente de la consulta muestra `modelo: gpt-6-astra` aunque el proveedor y las métricas confirman `gpt-6.1-terra`; no se investigó.
+- Los scripts locales usados para `preparar` y las dos ejecuciones reales vivían en la carpeta temporal de la sesión y **no están versionados**: para repetir las ejecuciones hay que reescribir un script mínimo que arme el contexto empresarial (`sesEmpresa`) y llame a `preparar`/`ejecutar` del servicio.
+
+### 45.6 Decisiones pendientes (con la investigación suspendida)
+1. Fuente de la propuesta definitiva: la IA con catálogos (8.3), la configuración portable por empresa (`tributosIdentidadEmpresaService.js`, sin rutas ni pantalla) o ambas.
+2. Qué hacer con IIBB de otras jurisdicciones y con regímenes cuyo nombre no menciona el impuesto (RG 5329).
+3. Si se amplía la muestra (más facturas, repeticiones) antes de decidir.
+4. Cómo se marcaría una propuesta en Review (origen «propuesta», editable, sin confirmación automática) y si la integración justifica una nueva versión del contrato.
+5. Auditoría técnica independiente (Codex): **realizada y satisfactoria**. Una eventual integración a Review requeriría una nueva revisión.

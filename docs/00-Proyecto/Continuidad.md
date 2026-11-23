@@ -1,6 +1,6 @@
 # Continuidad — SES Compras / Laboratorio 2
 
-Última actualización: 22/11/2026. Estado al cierre de los commits `b54cc72`, `7dcee82` y `288d497` (rama `main`, sin push).
+Última actualización: 23/11/2026. Estado al cierre de los commits `b54cc72`, `7dcee82`, `288d497` y `11ba654` (rama `main`, sin push). El experimento aislado PROMPT_8.3 (subproyecto suspendido «Identificación Tributaria Inteligente») se consolidó después en un commit independiente cuya base es `11ba654` (ver la sección 4).
 
 Este documento permite iniciar una nueva conversación (ChatGPT, Codex o Claude Code) sin reconstruir la historia. **No reemplaza** a la documentación vigente: resume el estado, fija las decisiones rectoras, clasifica la agenda con evidencia y apunta al detalle. Si contradice a [Roadmap](Roadmap.md), [Estado-Actual](Estado-Actual.md) o a la documentación técnica, prevalece esa documentación y este documento debe corregirse. Las reglas de trabajo para agentes están en `AGENTS.md` y en [Guía de Desarrollo con IA](Guia-Desarrollo-IA.md).
 
@@ -13,7 +13,8 @@ Este documento permite iniciar una nueva conversación (ChatGPT, Codex o Claude 
 | `288d497` | Documentación de lo anterior (sección 44 de la investigación, Estado-Actual, CHANGELOG, Roadmap, NuevoComprobante). |
 
 - **Pruebas** (`node --test tests/*.test.mjs` en `backend/` y en `frontend/`): frontend 1234/1234; backend 2415 pruebas, 2387 pasan, 24 omitidas y 4 fallan. Los 4 fallos ya existían en HEAD (sección 6). `npx vite build` compila.
-- **Sin versionar**: `backend/tests/laboratorio2EconomicaV2.test.mjs` y `backend/tests/ocrLivianoTerra.test.mjs`, porque importan scripts de `backend/scripts/experimentos/`, carpeta ignorada por Git (sólo están versionados los scripts que el código productivo importa).
+- **Experimento PROMPT_8.3**: versionado como experimento independiente y suspendido, con auditoría técnica de Codex satisfactoria; sus cuatro archivos (listados en la sección 4) no deben mezclarse con el circuito operativo.
+- **Sin versionar (antiguas)**: `backend/tests/laboratorio2EconomicaV2.test.mjs` y `backend/tests/ocrLivianoTerra.test.mjs`, porque importan scripts de `backend/scripts/experimentos/`, carpeta ignorada por Git (sólo están versionados los scripts que el código productivo importa).
 - **Evidencia manual**: las pruebas E2E con Nanni, Mayorista López, Rojo, BaiDist y Trafigura hasta NuevoComprobante, sin registrar facturas, son **resultado informado por el responsable**; el repositorio no guarda evidencia de pantalla.
 
 ## 2. Decisiones rectoras vigentes
@@ -48,7 +49,7 @@ Clasificación verificada contra el código y la documentación al 22/11/2026. �
 - **Evidencia por proveedor:** una factura por proveedor, sin auditoría independiente por renglón.
 
 ### 3.3 Pendiente de decisión funcional
-- **Precarga propuesta de tributo y rol** (siguiente trabajo, sección 4).
+- **Precarga propuesta de tributo y rol** (subproyecto «Identificación Tributaria Inteligente», **suspendido el 23/11/2026** para priorizar OCR + Review; ver sección 4).
 - Resolución del operador de un componente fiscal `SIN_RESOLVER` (hoy bloquea y la salida es volver a consultar).
 - Total calculado en la rama experimental (hoy se rechaza) y confirmación de una alícuota de la IA distinta de la del maestro SES.
 - Si una diferencia de $0,01 debe exigir confirmación expresa (caso Giuseppe).
@@ -70,6 +71,8 @@ Clasificación verificada contra el código y la documentación al 22/11/2026. �
 - Interpretación integral de Facturas: retirada del recorrido activo el 14/10/2026 en favor de la IA por etapas; su infraestructura y la contingencia se conservan.
 
 ## 4. Siguiente trabajo acordado: precarga propuesta de tributo y rol
+
+> **Estado (23/11/2026): SUSPENDIDO.** Subproyecto futuro **Identificación Tributaria Inteligente**. Se priorizó la finalización de OCR + Review. Hay un experimento aislado, **PROMPT_8.3**, construido, probado y consolidado como experimento independiente y suspendido (commit con base `11ba654`), **sin integrar** (no está en el selector ni en Review; PROMPT_8.2 sigue intacto): `contratoFiscalCatalogos.js`, `promptsLaboratorio2FiscalCatalogos.js`, `laboratorio2CatalogosTributariosService.js` y `laboratorio2CatalogosTributarios.test.mjs`. 23 pruebas locales pasan; en dos ejecuciones reales (Lincoln y Trafigura) Terra propuso correctamente IIBB Buenos Aires (tributo 5, rol 2) y dejó RG 5329 sin correspondencia; costo +4 % y −13 % frente a 8.2, sin cambios en los importes finales. La auditoría técnica final de Codex fue satisfactoria: implementación apta, con una única corrección documental, ya resuelta. Detalle, resultados, limitaciones y decisiones pendientes: sección 45 de [Investigación de IA contextual en Review V2](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md).
 
 **Objetivo (investigación, sin implementar):** precargar como **propuesta editable** el tributo del catálogo SES y el rol tributario que cumple en la factura, basándose en la interpretación de Terra y en el catálogo SES, **sin reglas por proveedor** y manteniendo la confirmación del operador.
 
@@ -103,7 +106,7 @@ Restricciones: no modificar NuevoComprobante fuera del alcance aprobado; los cam
 
 ## 7. Siguiente paso recomendado
 1. Revisar y aprobar este cierre documental.
-2. Decidir las cinco cuestiones de la sección 4 y abrir una tarea acotada para la precarga de tributo y rol.
+2. Priorizar la finalización de OCR + Review. La Identificación Tributaria Inteligente queda suspendida hasta decidir las cuestiones de la sección 4 (y 45.6 de la investigación).
 3. En paralelo y por separado, planificar la **prueba real de persistencia de Pack Compra en HFSQL** y el **primer registro real de una factura originada en Laboratorio 2** (con autorización expresa de esa acción).
 
 ## 8. Cómo retomar
