@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 
+import { analizarPieFiscal } from '../../backend/src/domain/laboratorioIa/contratoCompacta2.js'
 import { crearDtoNuevoComprobanteDesdeLaboratorio2 } from '../src/services/adaptadorLaboratorio2Comprobante.js'
 import { aplicarDecisionesReviewLabo2, construirVistaReview, decisionesIniciales, motivoBloqueoReview } from '../src/components/labo2/labo2ReviewEstado.js'
 import {
@@ -43,8 +44,12 @@ const fuente = ({ conceptos = PIE_LIMPIO, total = '136.00', origenTotal = 'OBSER
   ...extra,
 })
 // El documento no informa un total propio: el total sale del pie estructurado.
+// La hidratación consume la proyección fiscal que SES ya verificó en el servidor (verificacionSes.pieFiscal.proyeccion): se calcula con la misma función.
+const conVerificacion = (f) => (f.respuesta?.version !== 'LABORATORIO_2_RESPUESTA_COMPACTA_2' || f.verificacionSes?.pieFiscal?.proyeccion != null ? f : {
+  ...f, verificacionSes: { ...(f.verificacionSes ?? {}), pieFiscal: { ...(f.verificacionSes?.pieFiscal ?? {}), proyeccion: analizarPieFiscal({ json: f.respuesta }).proyeccion } },
+})
 const dtoDe = (f, fichas = FICHAS) => crearDtoNuevoComprobanteDesdeLaboratorio2({
-  fuente: f, documento: { id: 'd1', comprobante: { letra: 'A', fechaEmision: '2026-11-01' } }, proveedor: { id: 7, razon_social: 'Proveedor SA', cuit: '30-00000000-0' },
+  fuente: conVerificacion(f), documento: { id: 'd1', comprobante: { letra: 'A', fechaEmision: '2026-11-01' } }, proveedor: { id: 7, razon_social: 'Proveedor SA', cuit: '30-00000000-0' },
   articulosPorId: fichas, tiposComprobante: [TIPO], tiposIva: TIPOS_IVA, tributos: TRIBUTOS, tributosRoles: ROLES, ahora: new Date('2026-11-13'),
 })
 

@@ -71,3 +71,11 @@ test('pantalla: el contexto se informa en la sección de consulta, es opcional, 
   const modulo = await leer('../src/components/labo2/contextoComercialLabo2.js')
   assert.doesNotMatch(modulo, /localStorage|sessionStorage|fetch\(/)
 })
+
+test('con PROMPT_8.2 (habitual) la pantalla no pide el contexto comercial ni lo envía; los prompts anteriores lo conservan para comparación', async () => {
+  const pantalla = await leer('../src/components/labo2/Labo2Page.jsx')
+  assert.match(pantalla, /const usaContextoComercial = interpretacion !== FAMILIA_FISCAL_INCERTIDUMBRE/)
+  assert.match(pantalla, /\{usaContextoComercial && \(\s*<fieldset[^>]*data-contexto-comercial>/)
+  assert.match(pantalla, /const contextoParaConsulta = usaContextoComercial \? contextoComercialParaConsulta\(contextoComercial\) : null/)
+  assert.match(pantalla, /usaContextoComercial \? `Modalidad habitual del proveedor informada/)
+})

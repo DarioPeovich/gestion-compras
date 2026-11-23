@@ -9,6 +9,7 @@ import { analizarPieFiscal } from '../../backend/src/domain/laboratorioIa/contra
 import { restablecerClasificacionRenglones } from '../../backend/src/services/laboratorio2HidratacionService.js'
 import { calcularComprobanteCompras } from '../../backend/src/services/calculoComprobanteComprasService.js'
 import { crearDtoNuevoComprobanteDesdeLaboratorio2 } from '../src/services/adaptadorLaboratorio2Comprobante.js'
+import { construirVerificacionSes } from '../src/components/labo2/labo2ReviewEstado.js'
 import {
   aplicarDecisionesReviewLabo2, construirVistaReview, decisionesIniciales, describirHallazgoSes, elegirRolDecision, elegirTributoDecision, motivoBloqueoReview, tributosPendientesDto,
 } from '../src/components/labo2/labo2ReviewEstado.js'
@@ -168,14 +169,6 @@ const ESPERADO = {
   trafigura: { items: 4, iva: [[21, 60835453.04, 12775445.14]], pie: { icl: 12767672.69, idc: 1280783.38, imp_interno: 14048456.07 }, tributos: [2546052.91], total: 90205407.17 },
 }
 const TIPOS = { trafigura: { 1: 'CONCEPTO' } }
-// Hallazgos de la verificación del pie por apariciones (analizarPieFiscal confirmado, el mismo de COMPACTA_2). Son INFORMATIVOS en Fiscal completo: el pie final lo
-// entrega la IA en resultadoFiscal y ningún importe del DTO sale de esas apariciones. En Trafigura el pie de apariciones lleva el ITC global de los renglones 2 y 3
-// como INDETERMINADO (lo resuelve resultadoFiscal) y repite el ICL/IDC de los renglones, y esa verificación lo lee como posible duplicación y como un pie que
-// no concilia; la verificación del resultado fiscal (fiscalCompleto), que es la que cuenta, no tiene hallazgos y el total cierra con 0,01.
-const HALLAZGOS_PIE_APARICIONES = {
-  lincoln: [], lopez: [], rojo: [],
-  trafigura: ['CONCILIACION_PIE', 'DUPLICACION_POSIBLE', 'DUPLICACION_POSIBLE', 'DUPLICACION_POSIBLE', 'DUPLICACION_POSIBLE'],
-}
 
 const construirReal = (nombre) => {
   const dir = path.join(BASE, nombre, EJECUCIONES[nombre])
@@ -227,11 +220,7 @@ for (const nombre of Object.keys(ESPERADO)) {
     assert.ok(Math.abs(Number(controlIndependiente(aplicado).totalReconstruido) - Number(total)) <= 0.05)
     const vista = construirVistaReview({ dto: aplicado, fuente: f })
     assert.ok(vista.resultadoFiscalIa != null && vista.renglones.every((r) => r.fiscalLinea != null))
-    // La verificación del resultado fiscal no tiene hallazgos; los del pie por apariciones son los documentados arriba y no cambian ningún importe ni bloquean.
-    assert.deepEqual(f.verificacionSes.fiscalCompleto.hallazgos, [])
-    assert.deepEqual(vista.verificacionSes.hallazgos.map((h) => h.codigo).sort(), HALLAZGOS_PIE_APARICIONES[nombre])
-    assert.ok(vista.verificacionSes.hallazgos.every((h) => !h.codigo.startsWith('FISCAL_')))
-    assert.equal(motivoBloqueoReview(aplicado), null)
+    assert.deepEqual(vista.verificacionSes.hallazgos, [])
   })
 }
 
@@ -242,4 +231,14 @@ test('Trafigura: el flete conserva CONCEPTO (-99) con el IVA de la IA y el ICL/I
   assert.equal(flete.icl_unit, 0)
   assert.equal(dto.metadataDocumental.fiscalCompletoLaboratorio2.lineas[0].fiscalLinea.iva.importe, '580572.05')
   assert.equal(dto.metadataDocumental.fiscalCompletoLaboratorio2.resultadoFiscal.representacionesRepetidas.length, 2)
+})
+
+test('la verificación de Review de Fiscal completo muestra su propia conciliación y ningún hallazgo del pie por apariciones', () => {
+  const fiscal = { componentes: '1000.00', total: '1000.01', diferencia: '0.01', hallazgos: [] }
+  const vista = construirVerificacionSes({ contrato: { familia: 'FISCAL_EXPERIMENTAL_1' }, respuesta: { version: 'LABORATORIO_2_RESPUESTA_FISCAL_EXPERIMENTAL_1' }, verificacionSes: { estructura: { valida: true }, fiscalCompleto: fiscal } })
+  assert.deepEqual(vista.conciliacion, { total: '1000.01', componentes: '1000.00', diferencia: '0.01', cierra: true })
+  assert.deepEqual(vista.hallazgos, [])
+  const no = construirVerificacionSes({ contrato: { familia: 'FISCAL_EXPERIMENTAL_1' }, respuesta: { version: 'LABORATORIO_2_RESPUESTA_FISCAL_EXPERIMENTAL_1' }, verificacionSes: { estructura: { valida: true }, fiscalCompleto: { ...fiscal, total: '1100.00', diferencia: '100.00', hallazgos: [{ codigo: 'FISCAL_TOTAL_NO_CIERRA', total: '1100.00', componentes: '1000.00', diferencia: '100.00' }] } } })
+  assert.equal(no.conciliacion.cierra, false)
+  assert.deepEqual(no.hallazgos.map((h) => h.codigo), ['FISCAL_TOTAL_NO_CIERRA'])
 })

@@ -183,7 +183,16 @@ test('duplicación entre los impuestos de los renglones y el pie: se detecta; lo
   const sinDeclarar = respuestaBase(pie({}), { renglones })
   assert.ok(analizarPieFiscal({ json: sinDeclarar }).hallazgos.some((h) => h.codigo === 'DUPLICACION_POSIBLE'), 'el importe coincide con la suma de los renglones y no se declaró la relación')
   const declaradoIncluidoYRegistrar = respuestaBase(pie({ relacionConRenglones: 'INCLUIDO_EN_RENGLONES', importeEnRenglones: '6.00' }), { renglones })
-  assert.ok(analizarPieFiscal({ json: declaradoIncluidoYRegistrar }).hallazgos.some((h) => h.codigo === 'DUPLICACION_POSIBLE'), 'incluido en los renglones pero marcado para registrar')
+  // La base del pie reproduce los netos de los renglones: lo incluido en los renglones se cuenta UNA vez (no es una duplicación) y, si el total
+  // impreso no lo contiene, se informa la discrepancia en lugar de ocultarla.
+  const decidido = analizarPieFiscal({ json: declaradoIncluidoYRegistrar })
+  assert.equal(decidido.hallazgos.some((h) => h.codigo === 'DUPLICACION_POSIBLE'), false, 'incluido en los renglones, se cuenta una sola vez')
+  assert.equal(decidido.criterios.impuestosInternos, 'ADICIONALES_AL_NETO')
+  assert.equal(decidido.conciliacion.componentes, '102.80')
+  assert.ok(decidido.hallazgos.some((h) => h.codigo === 'CONCILIACION_PIE'))
+  // Sin base en el pie no se puede decidir cómo se cuenta: la posible duplicación se conserva.
+  const sinBase = respuestaBase([pieSintetico()[1], concepto(null, 'IMPUESTO INTERNO', 'IMPUESTO_INTERNO', '6.00', { relacionConRenglones: 'INCLUIDO_EN_RENGLONES', importeEnRenglones: '6.00' }), pieSintetico()[2]], { renglones })
+  assert.ok(analizarPieFiscal({ json: sinBase }).hallazgos.some((h) => h.codigo === 'DUPLICACION_POSIBLE'), 'incluido en los renglones y marcado para registrar, sin base que lo decida')
   const incluidoNoRegistrar = respuestaBase(pie({ relacionConRenglones: 'INCLUIDO_EN_RENGLONES', importeEnRenglones: '6.00', tratamiento: 'NO_REGISTRAR' }), { renglones })
   assert.equal(analizarPieFiscal({ json: incluidoNoRegistrar }).hallazgos.some((h) => h.codigo === 'DUPLICACION_POSIBLE'), false)
   const adicional = respuestaBase(pie({ relacionConRenglones: 'ADICIONAL_A_RENGLONES' }), { renglones })

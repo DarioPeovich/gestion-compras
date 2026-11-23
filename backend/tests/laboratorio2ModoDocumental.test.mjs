@@ -138,7 +138,7 @@ test('la entrada se prepara sin pedir ningún modo: cada renglón sale de su Pac
   const dir = mkdtempSync(join(tmpdir(), 'labo2-modo-'))
   const { servicio, presentaciones } = armar({ dir })
   await guardarArticulosYPacks(presentaciones)
-  const preparada = await servicio.preparar(base())
+  const preparada = await servicio.preparar({ ...base(), familia: 'COMPACTA_2' })
   assert.equal(preparada.preparada, true)
   assert.deepEqual(preparada.problemas, [])
   assert.equal(preparada.modoDocumental, null, 'ya no existe un modo documental guardado ni seleccionable')
@@ -157,7 +157,7 @@ test('con pack 1 o pack N la modalidad documental sigue sin confirmar (sólo hay
     const dir = mkdtempSync(join(tmpdir(), 'labo2-modo-'))
     const { servicio, presentaciones } = armar({ dir })
     await guardarArticulosYPacks(presentaciones, packs)
-    const preparada = await servicio.preparar(base())
+    const preparada = await servicio.preparar({ ...base(), familia: 'COMPACTA_2' })
     assert.equal(renglonesEntrada(preparada).every((renglon) => renglon.modoFacturacion === null && renglon.unidadesPorPackConfirmadas === null), true)
     const { sugerenciasSES } = preparada.entrada
     assert.deepEqual([sugerenciasSES.origen, sugerenciasSES.confirmadaPorOperador, sugerenciasSES.modalidadHabitualProveedor], ['DERIVADA_DEL_PACKCOMPRA_POR_SES', false, null])
@@ -175,11 +175,11 @@ test('sin matching o sin Pack Compra confirmado la entrada no se prepara y la co
       cuerpo: { articuloSesId: ARTICULOS[numeroLinea], origen: 'REVISION', confirmado: false, matchingCorrecto: true, modoFacturacion: null, unidadesPorPack: null, packCompraConfirmadoRevision: numeroLinea === 4 ? null : PACKS[numeroLinea] },
     })
   }
-  const preparada = await servicio.preparar(base())
+  const preparada = await servicio.preparar({ ...base(), familia: 'COMPACTA_2' })
   assert.equal(preparada.preparada, false)
   assert.equal(preparada.entrada, null)
   assert.deepEqual(preparada.problemas.map(({ numeroLinea, codigo }) => [numeroLinea, codigo]), [[4, 'PACK_COMPRA_PENDIENTE'], [6, 'SIN_ASOCIACION']])
-  await assert.rejects(servicio.consultar({ ...base(), cuerpo: {}, usuarioId: 'u' }), (error) => error.code === 'LABO2_ENTRADA_NO_PREPARADA' && error.status === 422)
+  await assert.rejects(servicio.consultar({ ...base(), cuerpo: { familia: 'COMPACTA_2' }, usuarioId: 'u' }), (error) => error.code === 'LABO2_ENTRADA_NO_PREPARADA' && error.status === 422)
   assert.equal(llamadas.length, 0)
 })
 
@@ -188,7 +188,7 @@ test('la consulta envía a la IA exactamente lo derivado y lo guardado, sin valo
   const llamadas = []
   const { servicio, presentaciones } = armar({ dir, llamadas })
   await guardarArticulosYPacks(presentaciones)
-  const ejecucion = await servicio.consultar({ ...base(), cuerpo: {}, usuarioId: 'u' })
+  const ejecucion = await servicio.consultar({ ...base(), cuerpo: { familia: 'COMPACTA_2' }, usuarioId: 'u' })
   assert.equal(llamadas.length, 1)
   const solicitud = llamadas[0]
   assert.equal(solicitud.instructions, INSTRUCCIONES_PROMPT_7_VOCABULARIO)

@@ -1,6 +1,9 @@
 import { Router } from 'express'
 
-import { confirmarRevision, consultar, evaluar, fuenteHidratacion, guardarModoDocumental, listar, obtener, preparar } from '../controllers/laboratorio2.controller.js'
+import {
+  componerImagenDirecta, confirmarRevision, consultar, estadoImagenDirecta, evaluar, fuenteHidratacion, guardarModoDocumental, interpretarImagenDirecta, listar, obtener, preparar,
+} from '../controllers/laboratorio2.controller.js'
+import { procesarUploadDocumento } from '../middleware/documentosUpload.js'
 import autenticarRequest from '../middleware/autenticarRequest.js'
 import resolverContextoEmpresa from '../middleware/resolverContextoEmpresa.js'
 import resolverPrismaEmpresa from '../middleware/resolverPrismaEmpresa.js'
@@ -19,5 +22,9 @@ router.get('/documentos/:id/ejecuciones', listar)
 router.get('/documentos/:id/ejecuciones/:ejecucionId', obtener)
 router.put('/documentos/:id/ejecuciones/:ejecucionId/evaluacion', evaluar)
 router.put('/documentos/:id/ejecuciones/:ejecucionId/confirmacion-review', confirmarRevision)
+// Recorrido experimental «imagen directa»: sube el original (imagen o PDF), una llamada a Terra y alta del documento; después del matching y del Pack Compra se compone.
+router.post('/imagen-directa', procesarUploadDocumento, interpretarImagenDirecta)
+router.get('/documentos/:id/imagen-directa', estadoImagenDirecta)
+router.post('/documentos/:id/imagen-directa/componer', componerImagenDirecta)
 
 export default router

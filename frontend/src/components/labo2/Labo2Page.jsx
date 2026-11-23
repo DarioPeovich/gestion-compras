@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, FlaskConical, Search, Undo2 } from 'lucide-react'
 import { useNavigate, useParams } from 'react-router-dom'
 import SESBadge from '../ui/feedback/SESBadge'
+import { Labo2ImagenDirectaPanel } from './Labo2ImagenDirecta'
 import SESButton from '../ui/actions/SESButton'
 import SESSection from '../ui/layout/SESSection'
 import SESTable from '../ui/data/SESTable'
@@ -26,7 +27,7 @@ import { aplicarRestauraciones, hidratarCorrecciones } from '../laboratorioIa/hi
 import { estadoDeLinea } from '../laboratorioIa/sincronizadorPresentaciones'
 import {
   articuloDesdeCandidato, borradorPackDesdeRegistro, construirGuardadoLabo2,
-  OPCIONES_INTERPRETACION, esInterpretacionExperimental, etiquetaInterpretacionDePrompt, etiquetaPack, interpretacionElegida, seleccionDe,
+  FAMILIA_COMPACTA_2, FAMILIA_FISCAL_INCERTIDUMBRE, OPCIONES_INTERPRETACION, esInterpretacionExperimental, etiquetaInterpretacion, etiquetaInterpretacionDePrompt, etiquetaPack, interpretacionElegida, seleccionDe,
 } from './labo2Estado'
 
 // Laboratorio 2 (experimental): matching de artículos SES + Pack Compra operativo por renglón, confirmación del modo documental
@@ -310,7 +311,7 @@ export default function Labo2Page() {
   const [maestros, setMaestros] = useState({})
   const [preparacion, setPreparacion] = useState({ cargando: true, datos: null, error: '' })
   const [consultando, setConsultando] = useState(false)
-  // Interpretación a ejecutar: la habitual (COMPACTA_2) por defecto; «Fiscal completo (experimental)» sólo si el operador la elige.
+  // Interpretación a ejecutar: la habitual (Fiscal completo por objetivos, PROMPT_8) por defecto; COMPACTA_2 y la experimental sólo si el operador las elige.
   const [interpretacion, setInterpretacion] = useState(interpretacionElegida(null))
   const [errorConsulta, setErrorConsulta] = useState('')
   const [ejecucion, setEjecucion] = useState(null)
@@ -399,18 +400,19 @@ export default function Labo2Page() {
   useEffect(() => { refrescarEjecuciones() }, [refrescarEjecuciones])
 
   const seleccionActual = seleccionDe(preparacion.datos, null, null)
+  const usaContextoComercial = interpretacion !== FAMILIA_FISCAL_INCERTIDUMBRE
   const consultar = async () => {
     if (seleccionActual == null) return
-    const contextoParaConsulta = contextoComercialParaConsulta(contextoComercial)
+    // PROMPT_8.2 (habitual): el operador no anticipa la modalidad de las cantidades; Terra la interpreta y declara su incertidumbre. Los prompts anteriores conservan el contexto opcional.
+    const contextoParaConsulta = usaContextoComercial ? contextoComercialParaConsulta(contextoComercial) : null
     const experimental = esInterpretacionExperimental(interpretacion)
-    if (experimental && !window.confirm('Interpretación EXPERIMENTAL «Fiscal completo (experimental)»: la IA entregará además el IVA y los impuestos de cada renglón y el pie económico final. La ejecución se guarda aparte y no reemplaza la habitual. ¿Seguir con esta opción?')) return
-    if (!window.confirm(`Se hará UNA consulta real a la IA con ${seleccionActual.modelo} · razonamiento ${seleccionActual.razonamiento}, el PDF y la entrada revisada (sin reintentos). Modalidad habitual del proveedor informada: ${etiquetaContextoComercial(contextoParaConsulta)}. ¿Continuar?`)) return
+    if (experimental && !window.confirm(`Interpretación EXPERIMENTAL «${etiquetaInterpretacion(interpretacion)}»: la IA entregará además el IVA y los impuestos de cada renglón y el pie económico final. La ejecución se guarda aparte y no reemplaza la habitual. ¿Seguir con esta opción?`)) return
+    if (!window.confirm(`Se hará UNA consulta real a la IA con ${seleccionActual.modelo} · razonamiento ${seleccionActual.razonamiento}, el PDF y la entrada revisada (sin reintentos). ${usaContextoComercial ? `Modalidad habitual del proveedor informada: ${etiquetaContextoComercial(contextoParaConsulta)}. ` : ''}¿Continuar?`)) return
     setConsultando(true)
     setErrorConsulta('')
     try {
-      setEjecucion(experimental
-        ? await consultarLabo2(documentoId, seleccionActual, contextoParaConsulta, interpretacion)
-        : await consultarLabo2(documentoId, seleccionActual, contextoParaConsulta))
+      // La familia se envía siempre de forma explícita: lo que el operador ve elegido es lo que el servidor ejecuta.
+      setEjecucion(await consultarLabo2(documentoId, seleccionActual, contextoParaConsulta, interpretacion))
     } catch (causa) {
       setErrorConsulta(causa?.message || 'La consulta no se completó.')
     } finally {
@@ -498,6 +500,7 @@ export default function Labo2Page() {
                 <details><summary className="cursor-pointer">Ver la entrada completa</summary><pre className="max-h-96 overflow-auto rounded bg-slate-50 p-3 text-xs">{JSON.stringify(datos.entrada, null, 2)}</pre></details>
               </div>
             )}
+            <Labo2ImagenDirectaPanel documentoId={documentoId} onComponer={refrescarEjecuciones} />
             <fieldset className="mt-3 space-y-2 text-sm text-slate-700" data-interpretacion>
               <legend className="font-semibold">Interpretación a ejecutar</legend>
               <div className="flex flex-wrap gap-x-5 gap-y-1">
@@ -514,6 +517,7 @@ export default function Labo2Page() {
                 </p>
               )}
             </fieldset>
+            {usaContextoComercial && (
             <fieldset className="mt-3 space-y-2 text-sm text-slate-700" data-contexto-comercial>
               <legend className="font-semibold">Contexto comercial del proveedor (opcional)</legend>
               <p className="text-xs text-slate-600">
@@ -550,6 +554,7 @@ export default function Labo2Page() {
                 </label>
               )}
             </fieldset>
+            )}
             {seleccionActual && (
               <p className="mt-3 text-xs text-slate-600" data-modelo-habitual>
                 La interpretación económica se consulta con el modelo habitual: <strong>{seleccionActual.modelo}</strong> · razonamiento <strong>{seleccionActual.razonamiento}</strong>.
@@ -557,7 +562,7 @@ export default function Labo2Page() {
             )}
             <div className="mt-3 flex items-center gap-3">
               <SESButton disabled={!datos?.preparada || consultando || ocupado} onClick={() => { void consultar() }}>
-                {consultando ? 'Consultando… (puede tardar un minuto)' : (esInterpretacionExperimental(interpretacion) ? 'Consultar IA (Fiscal completo, experimental)' : 'Consultar IA')}
+                {consultando ? 'Consultando… (puede tardar un minuto)' : (esInterpretacionExperimental(interpretacion) ? 'Consultar IA (Fiscal completo, experimental)' : (interpretacion === FAMILIA_COMPACTA_2 ? 'Consultar IA (COMPACTA_2)' : 'Consultar IA'))}
               </SESButton>
               <SESButton variant="ghost" onClick={() => setPdfAmpliado(true)} disabled={!blobUrl}>Ver PDF</SESButton>
               <SESButton

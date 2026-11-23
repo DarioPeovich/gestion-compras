@@ -85,12 +85,17 @@ test('sin impuestos internos en los renglones la conciliación es la de siempre'
   assert.deepEqual(codigos(analizarPieFiscal({ json: respuesta([base(), iva(), percepcion()], { total: '130.00', renglones: [renglon(1, '60.00'), renglon(2, '40.00')] }) })), ['CONCILIACION_PIE'])
 })
 
-test('los hallazgos de duplicación y los importes de la IA no cambian', () => {
+test('los importes de la IA no cambian y un incluido a registrar sólo es duplicación si la base no permite decidir cómo se cuenta', () => {
   const json = respuesta([base(), internos('10.00', { tratamiento: 'REGISTRAR' }), iva(), percepcion()], { total: '136.00' })
   const copia = structuredClone(json)
   const analisis = analizarPieFiscal({ json })
   assert.deepEqual(json, copia, 'la respuesta de Terra no se modifica')
-  assert.ok(codigos(analisis).includes('DUPLICACION_POSIBLE'), 'declararlo a registrar y también incluido sigue siendo un hallazgo')
+  // La base reproduce los netos: lo incluido en los renglones se cuenta una vez y el pie concilia.
+  assert.deepEqual(codigos(analisis), [])
+  assert.equal(analisis.conciliacion.componentes, '136.00')
+  // Una base que no reproduce ninguna de las dos lecturas no decide: la posible duplicación se conserva y no se cuenta.
+  const sinDecidir = analizarPieFiscal({ json: respuesta([base({ importe: '105.00' }), internos('10.00', { tratamiento: 'REGISTRAR' }), iva(), percepcion()], { total: '136.00' }) })
+  assert.ok(codigos(sinDecidir).includes('DUPLICACION_POSIBLE'))
 })
 
 // ── Ejecuciones reales guardadas (sin OpenAI). Se omiten si no están en esta máquina. ───────────────────────────────────────────────

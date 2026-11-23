@@ -7,6 +7,12 @@ import { prepararTrafigura, RAIZ_RESULTADOS_TRAFIGURA } from '../../scripts/expe
 import { analizarPieFiscal, VERSION_RESPUESTA_COMPACTA_2 } from '../domain/laboratorioIa/contratoCompacta2.js'
 import { VERSION_RESPUESTA_FISCAL_EXPERIMENTAL_1, verificarResultadoFiscal } from '../domain/laboratorioIa/contratoFiscalCompleto.js'
 import { VERSION_INSTRUCCIONES_PROMPT_7_FISCAL_EXPERIMENTAL_1 } from '../domain/laboratorioIa/promptsLaboratorio2FiscalCompleto.js'
+import { VERSION_INSTRUCCIONES_PROMPT_8_FISCAL_OBJETIVOS_1 } from '../domain/laboratorioIa/promptsLaboratorio2FiscalObjetivos.js'
+import { VERSION_INSTRUCCIONES_IMAGEN_DIRECTA } from '../domain/laboratorioIa/contratoImagenDirecta.js'
+import { VERSION_RESPUESTA_FISCAL_CLASIFICADO_1, comoFiscalExperimental1, verificarClasificacionRenglones } from '../domain/laboratorioIa/contratoFiscalClasificado.js'
+import { VERSION_INSTRUCCIONES_PROMPT_8_1_FISCAL_CLASIFICADO_1 } from '../domain/laboratorioIa/promptsLaboratorio2FiscalClasificado.js'
+import { VERSION_RESPUESTA_FISCAL_INCERTIDUMBRE_1, comoFiscalClasificado1, verificarAlternativasCantidad } from '../domain/laboratorioIa/contratoFiscalIncertidumbre.js'
+import { VERSION_INSTRUCCIONES_PROMPT_8_2_FISCAL_INCERTIDUMBRE_1 } from '../domain/laboratorioIa/promptsLaboratorio2FiscalIncertidumbre.js'
 import { DocumentosComprasError } from './documentosComprasService.js'
 
 const VERSION_RESPUESTA = 'LABORATORIO_2_RESPUESTA_COMPACTA_1'
@@ -157,7 +163,7 @@ export const PROMPT_COMPACTA_2 = 'LABORATORIO_2_PROMPT_7_VOCABULARIO'
 // FISCAL_EXPERIMENTAL_1: COMPACTA_2 + fiscalLinea + resultadoFiscal (la IA entrega la interpretación fiscal completa; SES la verifica y la transporta).
 export const PROMPT_FISCAL_EXPERIMENTAL_1 = VERSION_INSTRUCCIONES_PROMPT_7_FISCAL_EXPERIMENTAL_1
 // Familias cuya respuesta lleva el pie fiscal estructurado (la vigente de un documento es la más reciente de cualquiera de ellas).
-export const FAMILIAS_PIE_FISCAL = Object.freeze(['COMPACTA_2', 'FISCAL_EXPERIMENTAL_1'])
+export const FAMILIAS_PIE_FISCAL = Object.freeze(['COMPACTA_2', 'FISCAL_EXPERIMENTAL_1', 'FISCAL_CLASIFICADO_1', 'FISCAL_INCERTIDUMBRE_1'])
 export const esFamiliaPieFiscal = (familia) => FAMILIAS_PIE_FISCAL.includes(familia)
 const PROMPTS_COMPACTA_1 = ['LABORATORIO_2_PROMPT_3', 'LABORATORIO_2_PROMPT_5', 'LABORATORIO_2_PROMPT_6']
 
@@ -165,7 +171,12 @@ const familiaDe = (registro) => {
   const prompt = registro.versiones?.instrucciones
   const esquema = registro.versiones?.esquema
   if (prompt === PROMPT_COMPACTA_2 && esquema === VERSION_RESPUESTA_COMPACTA_2) return 'COMPACTA_2'
-  if (prompt === PROMPT_FISCAL_EXPERIMENTAL_1 && esquema === VERSION_RESPUESTA_FISCAL_EXPERIMENTAL_1) return 'FISCAL_EXPERIMENTAL_1'
+  // Las dos variantes del prompt fiscal responden con el mismo contrato: se hidratan, verifican y revisan igual; el prompt queda identificado en la ejecución.
+  if ((prompt === PROMPT_FISCAL_EXPERIMENTAL_1 || prompt === VERSION_INSTRUCCIONES_PROMPT_8_FISCAL_OBJETIVOS_1 || prompt === VERSION_INSTRUCCIONES_IMAGEN_DIRECTA) && esquema === VERSION_RESPUESTA_FISCAL_EXPERIMENTAL_1) return 'FISCAL_EXPERIMENTAL_1'
+  // PROMPT_8.1 tiene su propio contrato (tipoRenglon y numeroLineaOrigen): se identifica aparte para que cada ejecución muestre qué versión la produjo.
+  if (prompt === VERSION_INSTRUCCIONES_PROMPT_8_1_FISCAL_CLASIFICADO_1 && esquema === VERSION_RESPUESTA_FISCAL_CLASIFICADO_1) return 'FISCAL_CLASIFICADO_1'
+  // PROMPT_8.2: contrato propio (alternativasCantidad sobre el de 8.1).
+  if (prompt === VERSION_INSTRUCCIONES_PROMPT_8_2_FISCAL_INCERTIDUMBRE_1 && esquema === VERSION_RESPUESTA_FISCAL_INCERTIDUMBRE_1) return 'FISCAL_INCERTIDUMBRE_1'
   if (PROMPTS_COMPACTA_1.includes(prompt) && esquema === VERSION_RESPUESTA) return 'COMPACTA_1'
   return null
 }
@@ -235,10 +246,21 @@ export const cargarFuenteDesdeEjecucionesGuardadas = async ({ ejecuciones, empre
     verificacionSes: esCompacta2
       ? {
           estructura: registro.estructura,
-          // En FISCAL_EXPERIMENTAL_1 el pie final lo entrega la IA en resultadoFiscal: la verificación del pie de apariciones sólo informa y su
-          // proyección no se usa para armar importes; la coherencia del resultado fiscal se verifica aparte, sin corregirlo.
-          pieFiscal: analizarPieFiscal({ json: registro.respuestaOriginal.json }),
-          ...(familia === 'FISCAL_EXPERIMENTAL_1' ? { fiscalCompleto: verificarResultadoFiscal({ json: registro.respuestaOriginal.json }) } : {}),
+          // Cada familia tiene su propio verificador económico. COMPACTA_2 verifica el pie por apariciones (analizarPieFiscal). FISCAL_EXPERIMENTAL_1
+          // NO lo ejecuta: el pie final lo entrega la IA en resultadoFiscal y su coherencia (netos, IVA, impuestos internos, percepciones y total) la
+          // verifica sólo verificarResultadoFiscal, sin corregirlo. La estructura (cobertura, identidad, referencias) es la misma para ambas.
+          ...(familia === 'FISCAL_EXPERIMENTAL_1'
+            ? { fiscalCompleto: verificarResultadoFiscal({ json: registro.respuestaOriginal.json }) }
+            : familia === 'FISCAL_INCERTIDUMBRE_1'
+              // Verifica sobre la forma de 8.1 (sin alternativasCantidad, sin alterar la respuesta) y además las alternativas de cantidad declaradas por Terra.
+              ? (() => {
+                  const comoClasificado = comoFiscalClasificado1(registro.respuestaOriginal.json)
+                  return { fiscalCompleto: verificarResultadoFiscal({ json: comoFiscalExperimental1(comoClasificado) }), clasificacion: verificarClasificacionRenglones({ json: comoClasificado }), alternativas: verificarAlternativasCantidad({ json: registro.respuestaOriginal.json }) }
+                })()
+            : familia === 'FISCAL_CLASIFICADO_1'
+              // Mismo verificador fiscal (sobre la forma de FISCAL_EXPERIMENTAL_1, sin alterar la respuesta) y verificación de las referencias estructuradas.
+              ? { fiscalCompleto: verificarResultadoFiscal({ json: comoFiscalExperimental1(registro.respuestaOriginal.json) }), clasificacion: verificarClasificacionRenglones({ json: registro.respuestaOriginal.json }) }
+              : { pieFiscal: analizarPieFiscal({ json: registro.respuestaOriginal.json }) }),
         }
       : null,
   }

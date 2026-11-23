@@ -19,12 +19,17 @@ const pedir = async (ruta, { method = 'GET', cuerpo } = {}, mensaje) => {
 }
 const id = encodeURIComponent
 
-// Interpretación a ejecutar: COMPACTA_2 (habitual, predeterminada; no se envía nada) o la experimental FISCAL_EXPERIMENTAL_1 («Fiscal completo»).
-export const FAMILIA_HABITUAL_LABO2 = 'COMPACTA_2'
+// Interpretación a ejecutar. Sin familia no se envía nada y el servidor usa la habitual (FISCAL_OBJETIVOS_1, PROMPT_8). Una familia informada
+// (incluida COMPACTA_2, la alternativa anterior) se envía siempre y de forma explícita.
+export const FAMILIA_COMPACTA_2_LABO2 = 'COMPACTA_2'
 export const FAMILIA_FISCAL_EXPERIMENTAL_LABO2 = 'FISCAL_EXPERIMENTAL_1'
-const esExperimental = (familia) => familia === FAMILIA_FISCAL_EXPERIMENTAL_LABO2
+export const FAMILIA_FISCAL_OBJETIVOS_LABO2 = 'FISCAL_OBJETIVOS_1'
+export const FAMILIA_FISCAL_CLASIFICADO_LABO2 = 'FISCAL_CLASIFICADO_1'
+export const FAMILIA_FISCAL_INCERTIDUMBRE_LABO2 = 'FISCAL_INCERTIDUMBRE_1'
+export const FAMILIA_HABITUAL_LABO2 = FAMILIA_FISCAL_INCERTIDUMBRE_LABO2
+const hayFamilia = (familia) => typeof familia === 'string' && familia !== ''
 export const prepararLabo2 = async (documentoId, familia = null) => {
-  const data = await pedir(`${id(documentoId)}/entrada${esExperimental(familia) ? `?familia=${encodeURIComponent(familia)}` : ''}`, {}, 'No se pudo preparar la entrada del Laboratorio 2.')
+  const data = await pedir(`${id(documentoId)}/entrada${hayFamilia(familia) ? `?familia=${encodeURIComponent(familia)}` : ''}`, {}, 'No se pudo preparar la entrada del Laboratorio 2.')
   if (typeof data.preparada !== 'boolean' || !Array.isArray(data.problemas)) throw new DocumentosComprasServiceError('La respuesta del laboratorio no es válida.')
   return data
 }
@@ -45,7 +50,7 @@ export const consultarLabo2 = async (documentoId, seleccion = null, contextoCome
   {
     method: 'POST',
     cuerpo: {
-      ...(esExperimental(familia) ? { familia } : {}),
+      ...(hayFamilia(familia) ? { familia } : {}),
       ...(seleccion == null ? {} : { modelo: seleccion.modelo, razonamiento: seleccion.razonamiento }),
       ...(contextoComercial == null ? {} : { contextoComercial: { modalidadHabitual: contextoComercial.modalidadHabitual, ...(contextoComercial.observacion ? { observacion: contextoComercial.observacion } : {}) } }),
     },
@@ -62,3 +67,19 @@ export const obtenerEjecucionLabo2 = async (documentoId, ejecucionId) => (await 
 export const evaluarEjecucionLabo2 = async (documentoId, ejecucionId, evaluacion) => (
   await pedir(`${id(documentoId)}/ejecuciones/${id(ejecucionId)}/evaluacion`, { method: 'PUT', cuerpo: evaluacion }, 'No se pudo guardar la evaluación.')
 ).ejecucion
+
+// Recorrido experimental «imagen directa»: sube el original (imagen o PDF) y hace UNA llamada a Terra Low (crea un documento nuevo con su lectura documental);
+// el estado de esa interpretación; y, después del matching y del Pack Compra, la composición de la ejecución Fiscal completo. No registra comprobantes.
+export const interpretarImagenDirectaLabo2 = async (archivo) => {
+  const formData = new FormData()
+  formData.append('archivo', archivo)
+  const response = await apiClient('/laboratorio-2/imagen-directa', { method: 'POST', body: formData })
+  let data = null
+  try { data = await response.json() } catch { /* sin JSON: mensaje seguro */ }
+  if (!response.ok || data?.ok !== true || typeof data?.documentoId !== 'string') {
+    throw new DocumentosComprasServiceError(typeof data?.error === 'string' && data.error.trim() ? data.error : 'La interpretación por imagen directa no se completó.', response.status, data?.code ?? null)
+  }
+  return data
+}
+export const estadoImagenDirectaLabo2 = async (documentoId) => (await pedir(`${id(documentoId)}/imagen-directa`, {}, 'No se pudo consultar la interpretación de imagen directa.')).imagenDirecta
+export const componerImagenDirectaLabo2 = async (documentoId) => await pedir(`${id(documentoId)}/imagen-directa/componer`, { method: 'POST' }, 'No se pudo componer la interpretación de imagen directa.')

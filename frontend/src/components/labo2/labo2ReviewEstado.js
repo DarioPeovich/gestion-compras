@@ -24,6 +24,26 @@ const TOLERANCIA_DIFERENCIA_TOTAL = 0.05
 
 export const decisionesIniciales = () => ({ tributos: {}, totalCalculadoConfirmado: false })
 
+// Cantidad física elegida por el operador para un renglón cuya cantidad Terra declaró incierta (PROMPT_8.2). Ninguna alternativa se elige por defecto.
+export const elegirCantidadDecision = (decisiones, numeroLinea, interpretacion, cantidadFisica) => ({
+  ...decisiones,
+  cantidades: { ...(decisiones.cantidades ?? {}), [String(numeroLinea)]: { interpretacion, cantidadFisica: String(cantidadFisica) } },
+})
+export const quitarCantidadDecision = (decisiones, numeroLinea) => {
+  const { [String(numeroLinea)]: _quitada, ...resto } = decisiones.cantidades ?? {} // eslint-disable-line no-unused-vars
+  const { cantidades: _anterior, ...sinCantidades } = decisiones // eslint-disable-line no-unused-vars
+  return Object.keys(resto).length === 0 ? sinCantidades : { ...sinCantidades, cantidades: resto }
+}
+// Alternativa elegida para un renglón incierto, o null si no hay elección válida (renglón sin decisión o decisión que no corresponde a ninguna alternativa).
+const alternativaElegida = (incierto, decisiones) => {
+  const decision = decisiones?.cantidades?.[String(incierto.numeroLinea)]
+  if (decision == null) return null
+  return incierto.alternativas.find((alternativa) => alternativa.interpretacion === decision.interpretacion && Number(alternativa.cantidadFisica) === Number(decision.cantidadFisica)) ?? null
+}
+// Renglones con cantidad incierta, cada uno con su elección vigente (null = pendiente).
+export const cantidadesInciertas = (dto, decisiones) => (dto?.metadataDocumental?.incertidumbreCantidadLaboratorio2 ?? [])
+  .map((incierto) => ({ ...incierto, elegida: alternativaElegida(incierto, decisiones) }))
+
 export const confirmarTotalCalculadoDecision = (decisiones, confirmado) => ({ ...decisiones, totalCalculadoConfirmado: confirmado === true })
 
 // El documento no informa su total y el puente propuso uno calculado: hasta que el operador lo confirma no se continúa.
@@ -137,11 +157,15 @@ export const aplicarDecisionesReviewLabo2 = (dto, decisiones = decisionesInicial
       }]
     }
   }
+  // PROMPT_8.2: cada renglón de cantidad incierta toma el ítem de la alternativa que el operador eligió; sin elección queda el valor provisional, marcado como pendiente.
+  const inciertas = cantidadesInciertas(dto, decisiones)
+  const items = inciertas.length === 0 ? dto.formulario.items : dto.formulario.items.map((item) => inciertas.find((incierta) => incierta.uid === item._uid)?.elegida?.item ?? item)
   return {
     ...dto,
-    formulario: { ...dto.formulario, tributosAdicionales, ...(ivaFilas === dto.formulario.ivaFilas ? {} : { ivaFilas }) },
+    formulario: { ...dto.formulario, ...(items === dto.formulario.items ? {} : { items }), tributosAdicionales, ...(ivaFilas === dto.formulario.ivaFilas ? {} : { ivaFilas }) },
     metadataDocumental: {
       ...dto.metadataDocumental,
+      ...(inciertas.length === 0 ? {} : { incertidumbreCantidadLaboratorio2: inciertas }),
       ...(totalCalculado == null ? {} : { totalCalculado: { ...totalCalculado, confirmadoPorOperador: totalConfirmado } }),
       pendientesContingencia: pendientes == null ? pendientes : { ...pendientes, pie: sinPendientesResueltos(pendientes.pie) },
     },
@@ -156,6 +180,8 @@ export const aplicarDecisionesReviewLabo2 = (dto, decisiones = decisionesInicial
 // Primer motivo que impide continuar, o null. Usa la misma validación de tributos que NuevoComprobante.
 export const motivoBloqueoReview = (dto, decisiones) => {
   const aplicado = aplicarDecisionesReviewLabo2(dto, decisiones)
+  const sinElegir = cantidadesInciertas(aplicado, decisiones).filter((incierta) => incierta.elegida == null)
+  if (sinElegir.length > 0) return `Elegí la cantidad física del renglón ${sinElegir.map((incierta) => incierta.numeroLinea).join(', ')}: la IA no pudo determinar si la cantidad documental son unidades o packs.`
   if (totalCalculadoSinConfirmar(aplicado)) return `Confirmá el total calculado (${aplicado.metadataDocumental.totalCalculado.valor}): el documento no lo informa.`
   // Una contradicción material entre lo que interpretó la IA y lo que se hidrata (el total impreso no cierra con el neto, el IVA y los
   // tributos del DTO) no se convierte en un DTO aparentemente válido: hasta que se resuelva no se continúa. Hasta la tolerancia de
@@ -181,7 +207,12 @@ const numero = (valor) => (valor == null ? null : Number(valor))
 // servidor) se muestran por separado y tal como llegaron. Nada se corrige, se oculta ni se recalcula acá.
 const VERSION_FISCAL_EXPERIMENTAL_1 = 'LABORATORIO_2_RESPUESTA_FISCAL_EXPERIMENTAL_1'
 // FISCAL_EXPERIMENTAL_1 conserva COMPACTA_2 y agrega fiscalLinea (por renglón) y resultadoFiscal (pie final): la IA los entrega, SES los verifica y los transporta.
-export const esFiscalCompleto = (fuente) => fuente?.respuesta?.version === VERSION_FISCAL_EXPERIMENTAL_1
+const VERSION_FISCAL_CLASIFICADO_1 = 'LABORATORIO_2_RESPUESTA_FISCAL_CLASIFICADO_1'
+// FISCAL_CLASIFICADO_1 (PROMPT_8.1) = FISCAL_EXPERIMENTAL_1 + tipoRenglon (por renglón) + numeroLineaOrigen (por percepción).
+// FISCAL_INCERTIDUMBRE_1 (PROMPT_8.2) = FISCAL_CLASIFICADO_1 + alternativasCantidad por renglón: se presenta y se hidrata igual que 8.1.
+const VERSION_FISCAL_INCERTIDUMBRE_1 = 'LABORATORIO_2_RESPUESTA_FISCAL_INCERTIDUMBRE_1'
+export const esFiscalClasificado = (fuente) => fuente?.respuesta?.version === VERSION_FISCAL_CLASIFICADO_1 || fuente?.respuesta?.version === VERSION_FISCAL_INCERTIDUMBRE_1
+export const esFiscalCompleto = (fuente) => fuente?.respuesta?.version === VERSION_FISCAL_EXPERIMENTAL_1 || esFiscalClasificado(fuente)
 export const esCompacta2 = (fuente) => fuente?.respuesta?.version === 'LABORATORIO_2_RESPUESTA_COMPACTA_2' || esFiscalCompleto(fuente)
 
 const importeHallazgo = (valor) => (valor == null ? '—' : Number(valor).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
@@ -233,6 +264,12 @@ export const describirHallazgoSes = (hallazgo) => {
   }
 }
 
+// Conciliación de Fiscal completo: sale de verificarResultadoFiscal (total del documento contra la suma de sus componentes), no del pie por apariciones.
+const conciliacionFiscalCompleto = (fiscal) => {
+  if (fiscal?.total == null || fiscal.diferencia == null) return null
+  return { total: fiscal.total, componentes: fiscal.componentes, diferencia: fiscal.diferencia, cierra: Math.abs(Number(fiscal.diferencia)) <= TOLERANCIA_DIFERENCIA_TOTAL }
+}
+
 export const construirVerificacionSes = (fuente) => {
   if (!esCompacta2(fuente)) return null
   const verificacion = fuente.verificacionSes ?? null
@@ -241,7 +278,7 @@ export const construirVerificacionSes = (fuente) => {
       ? null
       : { valida: verificacion.estructura.valida === true, errores: verificacion.estructura.errores ?? [], cobertura: verificacion.estructura.cobertura ?? null },
     hallazgos: [...(verificacion?.pieFiscal?.hallazgos ?? []), ...(verificacion?.fiscalCompleto?.hallazgos ?? [])].map((hallazgo) => ({ ...hallazgo, mensaje: describirHallazgoSes(hallazgo) })),
-    conciliacion: verificacion?.pieFiscal?.conciliacion ?? null,
+    conciliacion: verificacion?.pieFiscal?.conciliacion ?? conciliacionFiscalCompleto(verificacion?.fiscalCompleto),
     disponible: verificacion != null,
   }
 }
@@ -292,14 +329,18 @@ export const construirVistaReview = ({ dto, fuente }) => {
   const itemsPorRenglon = new Map((dto.formulario.items ?? []).map((item) => [Number(/^labo2-(\d+)-/.exec(String(item?._uid ?? ''))?.[1]), item]))
   const fiscales = new Map((dto.metadataDocumental?.conceptosFiscalesLaboratorio2 ?? []).map((concepto) => [concepto.numeroLinea, concepto]))
   const comprobante = fuente?.entrada?.observadoEnDocumento?.comprobante ?? {}
-  const renglones = observados.map((observado) => {
+  const inciertasPorRenglon = new Map((dto.metadataDocumental?.incertidumbreCantidadLaboratorio2 ?? []).map((incierta) => [incierta.numeroLinea, incierta]))
+  const todosLosRenglones = observados.map((observado) => {
     const fiscal = fiscales.get(observado.numeroLinea) ?? null
     const item = itemsPorRenglon.get(observado.numeroLinea) ?? {}
     const economico = economicos.get(observado.numeroLinea) ?? {}
     const esFiscal = fiscal != null
+    const incierta = inciertasPorRenglon.get(observado.numeroLinea) ?? null
     const esConcepto = esFiscal || observado.clasificacion === 'CONCEPTO'
     return {
       numeroLinea: observado.numeroLinea,
+      // FISCAL_CLASIFICADO_1: la clasificación que entregó Terra para el renglón (null en las demás interpretaciones).
+      tipoRenglon: economico.tipoRenglon ?? null,
       esFiscal,
       importeFiscal: fiscal?.importe ?? null,
       claveConceptoFiscal: fiscal?.claveConcepto ?? null,
@@ -309,8 +350,11 @@ export const construirVistaReview = ({ dto, fuente }) => {
       cantidadImpresa: observado.cantidadImpresa ?? null,
       articulo: esConcepto ? null : { id: item.hfsql_articulos_id ?? null, codigo: item.articulo_codigo ?? item.cod_ses ?? null, descripcion: item.descripcion ?? null },
       packCompra: esConcepto ? null : (item.packCompra ?? null),
-      cantidadFisica: economico.cantidadFisica ?? null,
-      costoUnitarioFisico: economico.costoUnitarioFisico ?? null,
+      // Cantidad incierta (PROMPT_8.2): hasta que el operador elija no se muestra una cantidad como si estuviera determinada.
+      cantidadIncierta: incierta != null,
+      cantidadPendiente: incierta != null && incierta.elegida == null,
+      cantidadFisica: incierta == null ? economico.cantidadFisica ?? null : incierta.elegida?.cantidadFisica ?? null,
+      costoUnitarioFisico: incierta == null ? economico.costoUnitarioFisico ?? null : incierta.elegida?.costoUnitarioFisico ?? null,
       netoLinea: economico.netoLinea ?? null,
       impuestoInterno: economico.impuestoInterno ?? null,
       alicuotaIva: numero(item.alicuota_iva),
@@ -325,7 +369,9 @@ export const construirVistaReview = ({ dto, fuente }) => {
       fiscalLinea: economico.fiscalLinea ?? null,
     }
   })
-  const incertidumbres = renglones.filter((renglon) => renglon.incertidumbres.length > 0)
+  // Un renglón que Terra clasificó como PERCEPCION no es un renglón comercial: se presenta sólo en la sección fiscal (resultadoFiscalIa.percepciones).
+  const renglones = esFiscalClasificado(fuente) ? todosLosRenglones.filter((renglon) => renglon.tipoRenglon !== 'PERCEPCION') : todosLosRenglones
+  const incertidumbres = todosLosRenglones.filter((renglon) => renglon.incertidumbres.length > 0)
   const verificacionSes = construirVerificacionSes(fuente)
   return {
     encabezado: {
@@ -342,6 +388,11 @@ export const construirVistaReview = ({ dto, fuente }) => {
       proveedor: { id: dto.proveedor?.proveedorId ?? null, nombre: dto.proveedor?.ficha?.razon_social ?? dto.proveedor?.ficha?.nombre ?? null, cuit: dto.proveedor?.ficha?.cuit ?? null },
     },
     renglones,
+    // PROMPT_8.2: los renglones con cantidad incierta, con sus alternativas y la elección del operador (null = pendiente).
+    cantidadesInciertas: (dto.metadataDocumental?.incertidumbreCantidadLaboratorio2 ?? []).map(({ numeroLinea, descripcion, netoLinea, alternativas, elegida }) => ({
+      numeroLinea, descripcion, netoLinea, elegida: elegida == null ? null : { interpretacion: elegida.interpretacion, cantidadFisica: elegida.cantidadFisica },
+      alternativas: alternativas.map(({ interpretacion, cantidadFisica, costoUnitarioFisico, explicacion }) => ({ interpretacion, cantidadFisica, costoUnitarioFisico, explicacion })),
+    })),
     pieFiscalIa: construirPieFiscalIa(fuente),
     // FISCAL_EXPERIMENTAL_1: el pie económico final que entregó la IA (netos, IVA, impuestos, percepciones, total, representaciones repetidas y
     // conciliación), tal como llegó. Las representaciones repetidas son evidencia: no se suman.

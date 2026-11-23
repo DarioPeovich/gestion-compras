@@ -122,7 +122,7 @@ test('la solicitud usa los parámetros probados y el PDF con detail high', () =>
 test('sin matching ni Pack Compra guardados la entrada no se prepara y se listan los renglones', async () => {
   const { servicio } = armar({ dir: mkdtempSync(join(tmpdir(), 'labo2-')) })
   await servicio.guardarModoDocumental({ ...base(), cuerpo: { general: 'UNIDADES' } })
-  const resultado = await servicio.preparar(base())
+  const resultado = await servicio.preparar({ ...base(), familia: 'COMPACTA_2' })
   assert.equal(resultado.preparada, false)
   assert.equal(resultado.entrada, null)
   assert.deepEqual(resultado.problemas.map(({ numeroLinea, codigo }) => [numeroLinea, codigo]), Object.keys(ARTICULOS).map((n) => [Number(n), 'SIN_ASOCIACION']))
@@ -134,7 +134,7 @@ test('un artículo sin Pack Compra confirmado bloquea la preparación', async ()
   await servicio.guardarModoDocumental({ ...base(), cuerpo: { general: 'UNIDADES' } })
   for (const numeroLinea of [2, 3, 5, 6]) await guardarAsociacion(presentaciones, numeroLinea)
   await presentaciones.guardar({ ...base(), numeroLinea: 4, cuerpo: { articuloSesId: ARTICULOS[4], confirmado: false, matchingCorrecto: true, modoFacturacion: null, unidadesPorPack: null } })
-  const resultado = await servicio.preparar(base())
+  const resultado = await servicio.preparar({ ...base(), familia: 'COMPACTA_2' })
   assert.equal(resultado.preparada, false)
   assert.deepEqual(resultado.problemas.map(({ numeroLinea, codigo }) => [numeroLinea, codigo]), [[4, 'PACK_COMPRA_PENDIENTE']])
 })
@@ -143,7 +143,7 @@ test('entrada con el modo documental confirmado: modoFacturacion resuelto por re
   const dir = mkdtempSync(join(tmpdir(), 'labo2-'))
   const { servicio, presentaciones } = armar({ dir })
   await guardarTodas(presentaciones, servicio)
-  const resultado = await servicio.preparar(base())
+  const resultado = await servicio.preparar({ ...base(), familia: 'COMPACTA_2' })
   assert.equal(resultado.preparada, true)
   assert.deepEqual([resultado.requeridos, resultado.confirmados], [5, 5])
   const { entrada } = resultado
@@ -170,7 +170,7 @@ test('consulta: una sola llamada con el prompt original, respuesta íntegra y ej
   const llamadas = []
   const { servicio, presentaciones } = armar({ dir, llamadas })
   await guardarTodas(presentaciones, servicio)
-  const ejecucion = await servicio.consultar({ ...base(), cuerpo: {}, usuarioId: 'usuario-1' })
+  const ejecucion = await servicio.consultar({ ...base(), cuerpo: { familia: 'COMPACTA_2' }, usuarioId: 'usuario-1' })
   assert.equal(llamadas.length, 1, 'una sola consulta, sin reintentos')
   assert.equal(llamadas[0].instructions.length > 1000, true)
   assert.equal(llamadas[0].model, 'gpt-6.1-terra')
@@ -198,7 +198,7 @@ test('consulta: una sola llamada con el prompt original, respuesta íntegra y ej
   assert.deepEqual(JSON.parse(guardado.respuestaOriginal.texto), guardado.respuestaOriginal.json)
 
   // Una segunda consulta crea otra ejecución; la primera no se toca.
-  await servicio.consultar({ ...base(), cuerpo: {}, usuarioId: 'usuario-1' })
+  await servicio.consultar({ ...base(), cuerpo: { familia: 'COMPACTA_2' }, usuarioId: 'usuario-1' })
   assert.equal(readdirSync(join(dir, 'laboratorio-2', EMPRESA, DOCUMENTO_ID)).filter((nombre) => /^[0-9a-f-]{36}.json$/.test(nombre)).length, 2)
   const lista = await servicio.listar({ empresaId: EMPRESA, id: DOCUMENTO_ID })
   assert.equal(lista.length, 2)
@@ -226,7 +226,7 @@ test('un error del proveedor deja la ejecución FALLIDA, sin reintentos, y se pr
   const llamadas = []
   const { servicio, presentaciones, ejecuciones } = armar({ dir, llamadas, respuesta: Object.assign(new Error('boom'), { status: 500 }) })
   await guardarTodas(presentaciones, servicio)
-  await assert.rejects(servicio.consultar({ ...base(), cuerpo: {}, usuarioId: 'u' }))
+  await assert.rejects(servicio.consultar({ ...base(), cuerpo: { familia: 'COMPACTA_2' }, usuarioId: 'u' }))
   assert.equal(llamadas.length, 1)
   const [registro] = await ejecuciones.listar({ empresaId: EMPRESA, documentoId: DOCUMENTO_ID })
   assert.equal(registro.estado, 'FALLIDA')
@@ -237,11 +237,11 @@ test('la consulta exige la bandera, no admite datos del navegador y no se ejecut
   const dir = mkdtempSync(join(tmpdir(), 'labo2-'))
   const llamadas = []
   const { servicio, presentaciones } = armar({ dir, llamadas })
-  await assert.rejects(servicio.consultar({ ...base(), cuerpo: {} }), (error) => error.code === 'LABO2_ENTRADA_NO_PREPARADA' && error.status === 422)
+  await assert.rejects(servicio.consultar({ ...base(), cuerpo: { familia: 'COMPACTA_2' } }), (error) => error.code === 'LABO2_ENTRADA_NO_PREPARADA' && error.status === 422)
   await guardarTodas(presentaciones, servicio)
   await assert.rejects(servicio.consultar({ ...base(), cuerpo: { matching: [] } }), (error) => error.code === 'CAMPOS_NO_ADMITIDOS')
   const deshabilitada = armar({ dir, llamadas, habilitada: false })
-  await assert.rejects(deshabilitada.servicio.consultar({ ...base(), cuerpo: {} }), (error) => error.status === 403)
+  await assert.rejects(deshabilitada.servicio.consultar({ ...base(), cuerpo: { familia: 'COMPACTA_2' } }), (error) => error.status === 403)
   assert.equal(llamadas.length, 0)
 })
 
@@ -249,7 +249,7 @@ test('evaluación del operador: sólo EXITO, PARCIAL o FALLO, y queda guardada a
   const dir = mkdtempSync(join(tmpdir(), 'labo2-'))
   const { servicio, presentaciones } = armar({ dir })
   await guardarTodas(presentaciones, servicio)
-  const ejecucion = await servicio.consultar({ ...base(), cuerpo: {}, usuarioId: 'u' })
+  const ejecucion = await servicio.consultar({ ...base(), cuerpo: { familia: 'COMPACTA_2' }, usuarioId: 'u' })
   await assert.rejects(servicio.evaluar({ empresaId: EMPRESA, id: DOCUMENTO_ID, ejecucionId: ejecucion.ejecucionId, cuerpo: { resultado: 'GENIAL' } }), (error) => error.status === 400)
   const evaluada = await servicio.evaluar({ empresaId: EMPRESA, id: DOCUMENTO_ID, ejecucionId: ejecucion.ejecucionId, usuarioId: 'u', cuerpo: { resultado: 'PARCIAL', nota: 'renglón 3' } })
   assert.equal(evaluada.evaluacionOperador.resultado, 'PARCIAL')
@@ -261,7 +261,7 @@ test('aislamiento: el servicio no escribe en la base ni en HFSQL ni toca registr
   // Sin accesos de escritura a la base ni llamadas a WinDev/HFSQL; la única llamada externa es la consulta a la IA.
   assert.doesNotMatch(fuente, /\.(upsert|delete|createMany|updateMany|deleteMany)\(|\$transaction|\$executeRaw|prisma|fetchWinDev|stock\/actualizar|comprobantes\.controller/)
   const rutas = readFileSync(new URL('../src/routes/laboratorio2.routes.js', import.meta.url), 'utf8')
-  assert.deepEqual([...rutas.matchAll(/router\.(\w+)\(/g)].map(([, metodo]) => metodo), ['use', 'get', 'get', 'put', 'post', 'get', 'get', 'put', 'put'])
+  assert.deepEqual([...rutas.matchAll(/router\.(\w+)\(/g)].map(([, metodo]) => metodo), ['use', 'get', 'get', 'put', 'post', 'get', 'get', 'put', 'put', 'post', 'get', 'post'])
   assert.match(rutas, /router\.use\(exigirLaboratorioIaHabilitado\(\), autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa\)/)
 })
 
@@ -335,9 +335,9 @@ test('las ejecuciones nuevas usan PROMPT_7_VOCABULARIO + COMPACTA_2 (solicitud, 
   const llamadas = []
   const { servicio, presentaciones } = armar({ dir, llamadas })
   await guardarTodas(presentaciones, servicio)
-  const preparada = await servicio.preparar(base())
+  const preparada = await servicio.preparar({ ...base(), familia: 'COMPACTA_2' })
   assert.equal(preparada.huellas.instrucciones, 'LABORATORIO_2_PROMPT_7_VOCABULARIO')
-  const ejecucion = await servicio.consultar({ ...base(), cuerpo: {}, usuarioId: 'u' })
+  const ejecucion = await servicio.consultar({ ...base(), cuerpo: { familia: 'COMPACTA_2' }, usuarioId: 'u' })
   assert.equal(llamadas.length, 1)
   assert.ok(llamadas[0].instructions.includes('El importe de impuestoInterno debe corresponder al artículo (renglón), no sólo al pie fiscal global.'), 'PROMPT_3 íntegro')
   assert.equal(llamadas[0].instructions, INSTRUCCIONES_PROMPT_7_VOCABULARIO, 'exactamente el texto validado')
@@ -372,7 +372,7 @@ test('selector: sin selección rige Terra Low (modelo habitual, sin selección d
   const llamadas = []
   const { servicio, presentaciones } = armar({ dir, llamadas })
   await guardarTodas(presentaciones, servicio)
-  const preparada = await servicio.preparar(base())
+  const preparada = await servicio.preparar({ ...base(), familia: 'COMPACTA_2' })
   assert.deepEqual(preparada.seleccionPredeterminada, { modelo: 'gpt-6.1-terra', razonamiento: 'low' })
   assert.deepEqual(preparada.modelosDisponibles.map(({ modelo, niveles }) => [modelo, niveles]), [['gpt-6-astra', ['low', 'medium', 'high']], ['gpt-5.6-sol', ['low', 'medium', 'high']], ['gpt-6-luna', ['low', 'medium', 'high']], ['gpt-6.1-terra', ['low', 'medium', 'high']]])
   for (const cuerpo of [undefined, null, {}]) {
@@ -388,9 +388,9 @@ test('selector: cambiar modelo o razonamiento modifica la solicitud enviada; el 
   const llamadas = []
   const { servicio, presentaciones } = armar({ dir, llamadas })
   await guardarTodas(presentaciones, servicio)
-  await servicio.consultar({ ...base(), cuerpo: { modelo: 'gpt-5.6-sol', razonamiento: 'high' }, usuarioId: 'u' })
-  await servicio.consultar({ ...base(), cuerpo: { razonamiento: 'medium' }, usuarioId: 'u' })
-  await servicio.consultar({ ...base(), cuerpo: { modelo: 'gpt-5.6-sol' }, usuarioId: 'u' })
+  await servicio.consultar({ ...base(), cuerpo: { familia: 'COMPACTA_2', modelo: 'gpt-5.6-sol', razonamiento: 'high' }, usuarioId: 'u' })
+  await servicio.consultar({ ...base(), cuerpo: { familia: 'COMPACTA_2', razonamiento: 'medium' }, usuarioId: 'u' })
+  await servicio.consultar({ ...base(), cuerpo: { familia: 'COMPACTA_2', modelo: 'gpt-5.6-sol' }, usuarioId: 'u' })
   assert.deepEqual(llamadas.map((l) => [l.model, l.reasoning.effort]), [['gpt-5.6-sol', 'high'], ['gpt-6.1-terra', 'medium'], ['gpt-5.6-sol', 'low']])
   assert.equal(new Set(llamadas.map((l) => l.instructions)).size, 1, 'mismo PROMPT_7_VOCABULARIO en todas')
   assert.equal(createHash('sha256').update(llamadas[0].instructions).digest('hex'), HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_7_VOCABULARIO)
@@ -425,7 +425,7 @@ test('cada ejecución conserva su configuración solicitada y utilizada, el prom
   const tarifas = { 'gpt-5.6-sol': { entrada: 2, salida: 10 } }
   const { servicio, presentaciones } = armar({ dir, precios: (modelo) => tarifas[modelo] ?? null, respuesta: respuestaCon({ modelo: 'gpt-5.6-sol-2026-10-01', esfuerzo: 'high' }) })
   await guardarTodas(presentaciones, servicio)
-  const sol = await servicio.consultar({ ...base(), cuerpo: { modelo: 'gpt-5.6-sol', razonamiento: 'high' }, usuarioId: 'u' })
+  const sol = await servicio.consultar({ ...base(), cuerpo: { familia: 'COMPACTA_2', modelo: 'gpt-5.6-sol', razonamiento: 'high' }, usuarioId: 'u' })
   assert.deepEqual(
     [sol.metricas.modeloSolicitado, sol.metricas.modeloUtilizado, sol.metricas.razonamientoSolicitado, sol.metricas.razonamientoUtilizado],
     ['gpt-5.6-sol', 'gpt-5.6-sol-2026-10-01', 'high', 'high'],
@@ -441,7 +441,7 @@ test('cada ejecución conserva su configuración solicitada y utilizada, el prom
 
   // Otro modelo sin tarifa: no se estima (nunca cero) y no hereda la tarifa de otro modelo.
   const { servicio: otro } = armar({ dir, precios: (modelo) => tarifas[modelo] ?? null, respuesta: respuestaCon({ modelo: 'gpt-6-astra', esfuerzo: 'low' }) })
-  const astra = await otro.consultar({ ...base(), cuerpo: {}, usuarioId: 'u' })
+  const astra = await otro.consultar({ ...base(), cuerpo: { familia: 'COMPACTA_2' }, usuarioId: 'u' })
   assert.equal(astra.metricas.costo.estimadoUsd, null)
   assert.equal(astra.metricas.costoEstimadoUsd, null)
   assert.match(astra.metricas.costo.nota, /Sin tarifa/)
@@ -483,10 +483,10 @@ test('sin consultas adicionales: preparar, listar y obtener no llaman a la API; 
   const llamadas = []
   const { servicio, presentaciones } = armar({ dir, llamadas })
   await guardarTodas(presentaciones, servicio)
-  await servicio.preparar(base())
+  await servicio.preparar({ ...base(), familia: 'COMPACTA_2' })
   await servicio.listar({ empresaId: EMPRESA, id: DOCUMENTO_ID })
   assert.equal(llamadas.length, 0)
-  const e = await servicio.consultar({ ...base(), cuerpo: { modelo: 'gpt-5.6-sol', razonamiento: 'medium' }, usuarioId: 'u' })
+  const e = await servicio.consultar({ ...base(), cuerpo: { familia: 'COMPACTA_2', modelo: 'gpt-5.6-sol', razonamiento: 'medium' }, usuarioId: 'u' })
   await servicio.obtener({ empresaId: EMPRESA, id: DOCUMENTO_ID, ejecucionId: e.ejecucionId })
   assert.equal(llamadas.length, 1)
 })
@@ -496,17 +496,17 @@ test('GPT-6 Luna y GPT-6.1 Terra: identificadores exactos de la API, solicitud c
   const llamadas = []
   const { servicio, presentaciones } = armar({ dir, llamadas })
   await guardarTodas(presentaciones, servicio)
-  await servicio.consultar({ ...base(), cuerpo: { modelo: 'gpt-6-luna', razonamiento: 'medium' }, usuarioId: 'u' })
-  await servicio.consultar({ ...base(), cuerpo: { modelo: 'gpt-6.1-terra', razonamiento: 'high' }, usuarioId: 'u' })
+  await servicio.consultar({ ...base(), cuerpo: { familia: 'COMPACTA_2', modelo: 'gpt-6-luna', razonamiento: 'medium' }, usuarioId: 'u' })
+  await servicio.consultar({ ...base(), cuerpo: { familia: 'COMPACTA_2', modelo: 'gpt-6.1-terra', razonamiento: 'high' }, usuarioId: 'u' })
   assert.deepEqual(llamadas.map((l) => [l.model, l.reasoning.effort]), [['gpt-6-luna', 'medium'], ['gpt-6.1-terra', 'high']])
   // Los nombres comerciales no son identificadores de API.
   for (const alias of ['GPT-6 Luna', 'GPT-6.1 Terra', 'gpt-6.1-luna', 'gpt-6-terra']) {
-    await assert.rejects(servicio.consultar({ ...base(), cuerpo: { modelo: alias, razonamiento: 'low' }, usuarioId: 'u' }), (error) => error.code === 'MODELO_NO_ADMITIDO')
+    await assert.rejects(servicio.consultar({ ...base(), cuerpo: { familia: 'COMPACTA_2', modelo: alias, razonamiento: 'low' }, usuarioId: 'u' }), (error) => error.code === 'MODELO_NO_ADMITIDO')
   }
   // Sólo se ofrecen low / medium / high.
   for (const modelo of ['gpt-6-luna', 'gpt-6.1-terra']) {
     for (const nivel of ['none', 'xhigh', 'max']) {
-      await assert.rejects(servicio.consultar({ ...base(), cuerpo: { modelo, razonamiento: nivel }, usuarioId: 'u' }), (error) => error.code === 'RAZONAMIENTO_NO_ADMITIDO')
+      await assert.rejects(servicio.consultar({ ...base(), cuerpo: { familia: 'COMPACTA_2', modelo, razonamiento: nivel }, usuarioId: 'u' }), (error) => error.code === 'RAZONAMIENTO_NO_ADMITIDO')
     }
   }
   assert.equal(llamadas.length, 2)

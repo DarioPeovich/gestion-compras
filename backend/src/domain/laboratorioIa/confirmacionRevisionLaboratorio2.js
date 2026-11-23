@@ -9,6 +9,9 @@ const objeto = (valor) => valor != null && typeof valor === 'object' && !Array.i
 const idTexto = (valor) => (valor == null || valor === '' ? null : /^\d{1,12}$/.test(String(valor)) ? String(valor) : undefined)
 const alicuotaTexto = (valor) => (/^\d{1,3}(\.\d{1,6})?$/.test(String(valor ?? '')) ? String(valor) : undefined)
 
+const INTERPRETACIONES_CANTIDAD = ['UNIDADES_FISICAS', 'PACKS']
+const decimalTexto = (valor) => (/^\d{1,12}(\.\d{1,6})?$/.test(String(valor ?? '')) ? String(valor) : undefined)
+
 // Decisiones que el operador toma en Review (misma forma que `decisiones` del Review): tributo y rol de los importes del pie, importes
 // clasificados como IVA y confirmación del total calculado. Sólo se conservan esos campos, con su forma exacta.
 export const validarConfirmacionReview = (cuerpo) => {
@@ -32,6 +35,17 @@ export const validarConfirmacionReview = (cuerpo) => {
     const alicuota = objeto(decision) ? alicuotaTexto(decision.alicuota) : undefined
     if (clave === '' || clave.length > 200 || alicuota === undefined) return { error: `La clasificación como IVA de «${clave}» no es válida` }
     decisiones.iva[clave] = { alicuota }
+  }
+  // Cantidad elegida por el operador para cada renglón cuya cantidad física Terra declaró incierta (PROMPT_8.2): { <numeroLinea>: { interpretacion, cantidadFisica } }.
+  const cantidades = crudas.cantidades ?? {}
+  if (!objeto(cantidades)) return { error: '«cantidades» debe ser un objeto' }
+  if (Object.keys(cantidades).length > MAX_ENTRADAS) return { error: 'Demasiadas decisiones' }
+  if (Object.keys(cantidades).length > 0) decisiones.cantidades = {}
+  for (const [clave, decision] of Object.entries(cantidades)) {
+    const interpretacion = objeto(decision) ? decision.interpretacion : undefined
+    const cantidadFisica = objeto(decision) ? decimalTexto(decision.cantidadFisica) : undefined
+    if (!/^[1-9]\d{0,5}$/.test(clave) || !INTERPRETACIONES_CANTIDAD.includes(interpretacion) || cantidadFisica === undefined) return { error: `La cantidad elegida para el renglón «${clave}» no es válida` }
+    decisiones.cantidades[clave] = { interpretacion, cantidadFisica }
   }
   const proveedorId = cuerpo.proveedorId == null ? null : Number(cuerpo.proveedorId)
   if (proveedorId != null && !(Number.isSafeInteger(proveedorId) && proveedorId > 0)) return { error: '«proveedorId» debe ser un entero positivo' }

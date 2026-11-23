@@ -22,6 +22,15 @@ import {
 import {
   INSTRUCCIONES_PROMPT_7_FISCAL_EXPERIMENTAL_1, VERSION_INSTRUCCIONES_PROMPT_7_FISCAL_EXPERIMENTAL_1,
 } from '../domain/laboratorioIa/promptsLaboratorio2FiscalCompleto.js'
+import { INSTRUCCIONES_PROMPT_8_FISCAL_OBJETIVOS_1, VERSION_INSTRUCCIONES_PROMPT_8_FISCAL_OBJETIVOS_1 } from '../domain/laboratorioIa/promptsLaboratorio2FiscalObjetivos.js'
+import {
+  ESQUEMA_RESPUESTA_FISCAL_CLASIFICADO_1, NOMBRE_ESQUEMA_FISCAL_CLASIFICADO_1, VERSION_RESPUESTA_FISCAL_CLASIFICADO_1, revisarEstructuraFiscalClasificado1,
+} from '../domain/laboratorioIa/contratoFiscalClasificado.js'
+import { INSTRUCCIONES_PROMPT_8_1_FISCAL_CLASIFICADO_1, VERSION_INSTRUCCIONES_PROMPT_8_1_FISCAL_CLASIFICADO_1 } from '../domain/laboratorioIa/promptsLaboratorio2FiscalClasificado.js'
+import {
+  ESQUEMA_RESPUESTA_FISCAL_INCERTIDUMBRE_1, NOMBRE_ESQUEMA_FISCAL_INCERTIDUMBRE_1, VERSION_RESPUESTA_FISCAL_INCERTIDUMBRE_1, motivoDecisionesCantidadInvalidas, revisarEstructuraFiscalIncertidumbre1,
+} from '../domain/laboratorioIa/contratoFiscalIncertidumbre.js'
+import { INSTRUCCIONES_PROMPT_8_2_FISCAL_INCERTIDUMBRE_1, VERSION_INSTRUCCIONES_PROMPT_8_2_FISCAL_INCERTIDUMBRE_1 } from '../domain/laboratorioIa/promptsLaboratorio2FiscalIncertidumbre.js'
 import { confirmacionDocumental, modoDesdePackCompra, modoGeneralDerivado, validarModoDocumental } from '../domain/laboratorioIa/modoDocumentalLaboratorio2.js'
 import { PROMPTS_LABORATORIO_2 } from '../domain/laboratorioIa/promptsLaboratorio2.js'
 import { ESQUEMA_RESPUESTA } from '../../scripts/experimentos/laboratorio2Lincoln254179.mjs'
@@ -69,14 +78,25 @@ export const HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_7_VOCABULARIO = '3ea01053
 // FISCAL_EXPERIMENTAL_1 (opción experimental «Fiscal completo», validada con Terra Low en Lincoln, López, Rojo y Trafigura): su prompt y su esquema se
 // congelan por huella igual que los demás. No reemplaza a COMPACTA_2, que sigue siendo la opción habitual.
 export const HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_7_FISCAL_EXPERIMENTAL_1 = 'cdc5b965f3c1e2632a8775a632ec2258d25b36dbd94a26c157c380036e0e7d1d'
+// FISCAL_OBJETIVOS_1: variante experimental del prompt fiscal expresada como objetivos. Mismo esquema que FISCAL_EXPERIMENTAL_1; conviven y no se reemplazan.
+export const HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_8_FISCAL_OBJETIVOS_1 = '1985220f561683e846f8d4d4d925e04136b6a7621dcb9641698703d409ec6abf'
 export const HUELLA_ESQUEMA_FISCAL_EXPERIMENTAL_1 = 'd98db5d522431130bd3606f148987c44e2373c8ebf9f266e27a605388eeefe7d'
+// FISCAL_CLASIFICADO_1 (PROMPT_8.1): derivado de PROMPT_8 con su propio contrato (tipoRenglon y numeroLineaOrigen). PROMPT_8 y su esquema no se modifican.
+export const HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_8_1_FISCAL_CLASIFICADO_1 = '4722adc3fc0ab3bbde150bd4a67197bc1f98086c7f2da9e4a1048effea1fa339'
+export const HUELLA_ESQUEMA_FISCAL_CLASIFICADO_1 = '9ef1ba417a2fd733108afae2d8469531c5d3e3bc0c0f59108db20b6285b8898e'
+// FISCAL_INCERTIDUMBRE_1 (PROMPT_8.2): derivado de PROMPT_8.1 con su propio contrato (alternativasCantidad). PROMPT_8.1 y su esquema no se modifican.
+export const HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_8_2_FISCAL_INCERTIDUMBRE_1 = '723107a37670b03b37d0b1747425f0cf9d09263fd44f9cfa8a3eabda951b27d1'
+export const HUELLA_ESQUEMA_FISCAL_INCERTIDUMBRE_1 = 'e972371019f122e7c4b0a2a48c3dece4d6e934b1cc467aeb4aecc3ae6af01148'
 const HUELLAS_PROMPT = Object.freeze({
+  [VERSION_INSTRUCCIONES_PROMPT_8_2_FISCAL_INCERTIDUMBRE_1]: HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_8_2_FISCAL_INCERTIDUMBRE_1,
+  [VERSION_INSTRUCCIONES_PROMPT_8_1_FISCAL_CLASIFICADO_1]: HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_8_1_FISCAL_CLASIFICADO_1,
   LABORATORIO_2_PROMPT_2: HUELLA_INSTRUCCIONES_LABORATORIO_2,
   LABORATORIO_2_PROMPT_3: HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_3,
   LABORATORIO_2_PROMPT_5: HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_5,
   LABORATORIO_2_PROMPT_6: HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_6,
   [VERSION_INSTRUCCIONES_LABORATORIO_2_PROMPT_7_VOCABULARIO]: HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_7_VOCABULARIO,
   [VERSION_INSTRUCCIONES_PROMPT_7_FISCAL_EXPERIMENTAL_1]: HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_7_FISCAL_EXPERIMENTAL_1,
+  [VERSION_INSTRUCCIONES_PROMPT_8_FISCAL_OBJETIVOS_1]: HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_8_FISCAL_OBJETIVOS_1,
 })
 export const HUELLA_ESQUEMA_LABORATORIO_2 = '6fd1250177e6d3c4b3b4b9c5fa8af2e330060088608acd9a1ea48945eb67b2af'
 // Registro de versiones de este servicio: las históricas (promptsLaboratorio2.js, que no se modifica) más PROMPT_7_VOCABULARIO.
@@ -91,6 +111,21 @@ const PROMPTS = Object.freeze({
     version: VERSION_INSTRUCCIONES_PROMPT_7_FISCAL_EXPERIMENTAL_1,
     instrucciones: INSTRUCCIONES_PROMPT_7_FISCAL_EXPERIMENTAL_1,
     sha256: HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_7_FISCAL_EXPERIMENTAL_1,
+  }),
+  [VERSION_INSTRUCCIONES_PROMPT_8_FISCAL_OBJETIVOS_1]: Object.freeze({
+    version: VERSION_INSTRUCCIONES_PROMPT_8_FISCAL_OBJETIVOS_1,
+    instrucciones: INSTRUCCIONES_PROMPT_8_FISCAL_OBJETIVOS_1,
+    sha256: HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_8_FISCAL_OBJETIVOS_1,
+  }),
+  [VERSION_INSTRUCCIONES_PROMPT_8_1_FISCAL_CLASIFICADO_1]: Object.freeze({
+    version: VERSION_INSTRUCCIONES_PROMPT_8_1_FISCAL_CLASIFICADO_1,
+    instrucciones: INSTRUCCIONES_PROMPT_8_1_FISCAL_CLASIFICADO_1,
+    sha256: HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_8_1_FISCAL_CLASIFICADO_1,
+  }),
+  [VERSION_INSTRUCCIONES_PROMPT_8_2_FISCAL_INCERTIDUMBRE_1]: Object.freeze({
+    version: VERSION_INSTRUCCIONES_PROMPT_8_2_FISCAL_INCERTIDUMBRE_1,
+    instrucciones: INSTRUCCIONES_PROMPT_8_2_FISCAL_INCERTIDUMBRE_1,
+    sha256: HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_8_2_FISCAL_INCERTIDUMBRE_1,
   }),
 })
 // Versión que usan las ejecuciones nuevas de este servicio. No es PROMPT_ACTIVO_LABORATORIO_2 de promptsLaboratorio2.js, que queda como
@@ -107,6 +142,18 @@ const CONTRATOS = Object.freeze({
   [VERSION_INSTRUCCIONES_PROMPT_7_FISCAL_EXPERIMENTAL_1]: Object.freeze({
     version: VERSION_RESPUESTA_FISCAL_EXPERIMENTAL_1, nombre: NOMBRE_ESQUEMA_FISCAL_EXPERIMENTAL_1, esquema: ESQUEMA_RESPUESTA_FISCAL_EXPERIMENTAL_1, huellaEsquema: HUELLA_ESQUEMA_FISCAL_EXPERIMENTAL_1,
   }),
+  // Mismo contrato que FISCAL_EXPERIMENTAL_1: sólo cambia el texto del prompt.
+  [VERSION_INSTRUCCIONES_PROMPT_8_FISCAL_OBJETIVOS_1]: Object.freeze({
+    version: VERSION_RESPUESTA_FISCAL_EXPERIMENTAL_1, nombre: NOMBRE_ESQUEMA_FISCAL_EXPERIMENTAL_1, esquema: ESQUEMA_RESPUESTA_FISCAL_EXPERIMENTAL_1, huellaEsquema: HUELLA_ESQUEMA_FISCAL_EXPERIMENTAL_1,
+  }),
+  // PROMPT_8.1: contrato propio (FISCAL_EXPERIMENTAL_1 + tipoRenglon + numeroLineaOrigen).
+  [VERSION_INSTRUCCIONES_PROMPT_8_1_FISCAL_CLASIFICADO_1]: Object.freeze({
+    version: VERSION_RESPUESTA_FISCAL_CLASIFICADO_1, nombre: NOMBRE_ESQUEMA_FISCAL_CLASIFICADO_1, esquema: ESQUEMA_RESPUESTA_FISCAL_CLASIFICADO_1, huellaEsquema: HUELLA_ESQUEMA_FISCAL_CLASIFICADO_1,
+  }),
+  // PROMPT_8.2: contrato propio (FISCAL_CLASIFICADO_1 + alternativasCantidad).
+  [VERSION_INSTRUCCIONES_PROMPT_8_2_FISCAL_INCERTIDUMBRE_1]: Object.freeze({
+    version: VERSION_RESPUESTA_FISCAL_INCERTIDUMBRE_1, nombre: NOMBRE_ESQUEMA_FISCAL_INCERTIDUMBRE_1, esquema: ESQUEMA_RESPUESTA_FISCAL_INCERTIDUMBRE_1, huellaEsquema: HUELLA_ESQUEMA_FISCAL_INCERTIDUMBRE_1,
+  }),
 })
 const CONTRATO_COMPACTA_1 = Object.freeze({
   version: 'LABORATORIO_2_RESPUESTA_COMPACTA_1', nombre: 'laboratorio_2_respuesta_compacta', esquema: ESQUEMA_RESPUESTA, huellaEsquema: HUELLA_ESQUEMA_LABORATORIO_2,
@@ -116,13 +163,23 @@ const contratoDe = (version) => CONTRATOS[version] ?? CONTRATO_COMPACTA_1
 export const CONFIG_LABORATORIO_2 = Object.freeze({
   model: 'gpt-6.1-terra', reasoningEffort: 'low', maxOutputTokens: 32_000, timeoutMs: 900_000, transporteTimeoutMs: 960_000,
 })
-// Interpretación a ejecutar: la habitual (COMPACTA_2 + PROMPT_7_VOCABULARIO) o la experimental «Fiscal completo». Lista cerrada del servidor: sin dato
-// se usa la habitual y cualquier otro valor se rechaza. La experimental reutiliza la misma entrada (OCR, matching SES, Pack Compra y contexto).
-export const FAMILIA_HABITUAL_LABORATORIO_2 = 'COMPACTA_2'
+// Interpretación a ejecutar. La habitual es «Fiscal completo por objetivos» (FISCAL_OBJETIVOS_1 + PROMPT_8); COMPACTA_2 (PROMPT_7_VOCABULARIO) sigue
+// disponible como alternativa explícita y FISCAL_EXPERIMENTAL_1 como experimental. Lista cerrada del servidor: sin dato se usa la habitual y
+// cualquier otro valor se rechaza. Todas reutilizan la misma entrada (OCR, matching SES, Pack Compra y contexto).
+export const FAMILIA_COMPACTA_2_LABORATORIO_2 = 'COMPACTA_2'
 export const FAMILIA_FISCAL_EXPERIMENTAL = 'FISCAL_EXPERIMENTAL_1'
+export const FAMILIA_FISCAL_OBJETIVOS = 'FISCAL_OBJETIVOS_1'
+// PROMPT_8.1: seleccionable de forma explícita para comparación (no es la habitual).
+export const FAMILIA_FISCAL_CLASIFICADO = 'FISCAL_CLASIFICADO_1'
+// PROMPT_8.2: la habitual (declara incertidumbre de unidades físicas frente a packs; el operador la resuelve en Review). Los prompts anteriores siguen seleccionables.
+export const FAMILIA_FISCAL_INCERTIDUMBRE = 'FISCAL_INCERTIDUMBRE_1'
+export const FAMILIA_HABITUAL_LABORATORIO_2 = FAMILIA_FISCAL_INCERTIDUMBRE
 const PROMPT_POR_FAMILIA = Object.freeze({
-  [FAMILIA_HABITUAL_LABORATORIO_2]: PROMPT_ACTIVO_LABORATORIO_2,
+  [FAMILIA_COMPACTA_2_LABORATORIO_2]: PROMPT_ACTIVO_LABORATORIO_2,
   [FAMILIA_FISCAL_EXPERIMENTAL]: VERSION_INSTRUCCIONES_PROMPT_7_FISCAL_EXPERIMENTAL_1,
+  [FAMILIA_FISCAL_OBJETIVOS]: VERSION_INSTRUCCIONES_PROMPT_8_FISCAL_OBJETIVOS_1,
+  [FAMILIA_FISCAL_CLASIFICADO]: VERSION_INSTRUCCIONES_PROMPT_8_1_FISCAL_CLASIFICADO_1,
+  [FAMILIA_FISCAL_INCERTIDUMBRE]: VERSION_INSTRUCCIONES_PROMPT_8_2_FISCAL_INCERTIDUMBRE_1,
 })
 export const resolverFamiliaLaboratorio2 = (valor) => {
   if (valor == null || valor === '') return FAMILIA_HABITUAL_LABORATORIO_2
@@ -565,9 +622,14 @@ export const crearLaboratorio2Service = ({
         throw error
       }
       const { respuesta } = resultado
-      const estructura = familia === FAMILIA_FISCAL_EXPERIMENTAL
-        ? revisarEstructuraFiscalExperimental1({ json: respuesta.json, entrada })
-        : revisarEstructuraCompacta2({ json: respuesta.json, entrada })
+      const versionContrato = contratoDe(version).version
+      const estructura = versionContrato === VERSION_RESPUESTA_FISCAL_INCERTIDUMBRE_1
+        ? revisarEstructuraFiscalIncertidumbre1({ json: respuesta.json, entrada })
+        : versionContrato === VERSION_RESPUESTA_FISCAL_CLASIFICADO_1
+        ? revisarEstructuraFiscalClasificado1({ json: respuesta.json, entrada })
+        : versionContrato === VERSION_RESPUESTA_FISCAL_EXPERIMENTAL_1
+          ? revisarEstructuraFiscalExperimental1({ json: respuesta.json, entrada })
+          : revisarEstructuraCompacta2({ json: respuesta.json, entrada })
       const cambios = {
         // «COMPLETADA» sólo indica que la IA respondió: no es un juicio económico (lo da la evaluación del operador / la auditoría).
         estado: 'COMPLETADA',
@@ -620,6 +682,13 @@ export const crearLaboratorio2Service = ({
         )
       }
       const { confirmacion } = validado
+      // PROMPT_8.2: una cantidad que Terra declaró incierta no se confirma sin una elección explícita que corresponda a una de sus alternativas.
+      if (fuente.contrato?.familia === FAMILIA_FISCAL_INCERTIDUMBRE) {
+        const motivo = motivoDecisionesCantidadInvalidas({ json: fuente.respuesta, cantidades: confirmacion.decisiones.cantidades })
+        if (motivo != null) throw new DocumentosComprasError(motivo, 422, 'LABO2_CANTIDAD_SIN_ELEGIR')
+      } else if (confirmacion.decisiones.cantidades != null) {
+        throw new DocumentosComprasError('Esta interpretación no admite elegir cantidades', 400, 'CONFIRMACION_REVIEW_INVALIDA')
+      }
       const actualizada = await ejecuciones.actualizar({
         empresaId,
         documentoId: id,

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { ESQUEMA_RESPUESTA_COMPACTA_2, HUELLA_ESQUEMA_COMPACTA_2, huellaEsquemaCompacta2 } from '../src/domain/laboratorioIa/contratoCompacta2.js'
+import { ESQUEMA_RESPUESTA_COMPACTA_2, HUELLA_ESQUEMA_COMPACTA_2, analizarPieFiscal, huellaEsquemaCompacta2 } from '../src/domain/laboratorioIa/contratoCompacta2.js'
 import { verificarResultadoFiscal } from '../src/domain/laboratorioIa/contratoFiscalCompleto.js'
 import { cargarFuenteDesdeEjecucionesGuardadas, esFamiliaPieFiscal } from '../src/services/laboratorio2HidratacionService.js'
 import { INSTRUCCIONES_PROMPT_7_VOCABULARIO } from '../src/domain/laboratorioIa/promptsLaboratorio2Vocabulario.js'
@@ -42,7 +42,32 @@ test('una ejecución FISCAL_EXPERIMENTAL_1 guardada se hidrata como interpretaci
   assert.equal(fuente.contrato.familia, 'FISCAL_EXPERIMENTAL_1')
   assert.equal(fuente.respuesta, guardada.respuestaOriginal.json)
   assert.deepEqual(fuente.verificacionSes.fiscalCompleto.hallazgos, [])
-  assert.ok(fuente.verificacionSes.pieFiscal != null)
+  // Verificadores separados: Fiscal completo no ejecuta analizarPieFiscal (el de COMPACTA_2); conserva el pie de la IA sólo como evidencia en la respuesta.
+  assert.equal(fuente.verificacionSes.pieFiscal, undefined)
+  assert.ok(fuente.verificacionSes.estructura != null)
+  assert.ok(fuente.respuesta.pieFiscal != null)
+})
+
+test('COMPACTA_2 conserva su verificación del pie por apariciones y no recibe la del resultado fiscal', async () => {
+  const json = { renglones: [], pieFiscal: { totalImpreso: null, origenTotal: 'INCIERTO', conceptos: [], incertidumbres: [] }, observaciones: [] }
+  const guardada = registro('1', { prompt: 'LABORATORIO_2_PROMPT_7_VOCABULARIO', esquema: 'LABORATORIO_2_RESPUESTA_COMPACTA_2', json })
+  const fuente = await cargar([guardada])
+  assert.equal(fuente.contrato.familia, 'COMPACTA_2')
+  assert.deepEqual(fuente.verificacionSes.pieFiscal, analizarPieFiscal({ json: guardada.respuestaOriginal.json }))
+  assert.equal(fuente.verificacionSes.fiscalCompleto, undefined)
+})
+
+test('Fiscal completo conserva sus controles propios y una diferencia documental real sin hallazgos heredados', async () => {
+  const json = respuestaFiscal('121.00')
+  json.resultadoFiscal.conciliacion.diferenciasDocumentales = ['El pie imprime 10.07 y los renglones suman 10.00']
+  const fuente = await cargar([registro('2', { json })])
+  assert.equal(fuente.verificacionSes.pieFiscal, undefined)
+  assert.deepEqual(fuente.verificacionSes.fiscalCompleto.hallazgos, [])
+  assert.equal(fuente.verificacionSes.fiscalCompleto.diferencia, '0.00')
+  assert.deepEqual(fuente.respuesta.resultadoFiscal.conciliacion.diferenciasDocumentales, ['El pie imprime 10.07 y los renglones suman 10.00'])
+  const incoherente = await cargar([registro('2', { json: respuestaFiscal('150.00') })])
+  assert.equal(incoherente.verificacionSes.pieFiscal, undefined)
+  assert.deepEqual(incoherente.verificacionSes.fiscalCompleto.hallazgos.map((h) => h.codigo), ['FISCAL_TOTAL_NO_CIERRA', 'FISCAL_DIFERENCIA_INFORMADA'])
 })
 
 test('la verificación fiscal informa un total que no cierra y no modifica la respuesta', async () => {

@@ -22,10 +22,12 @@ import {
   confirmarTotalCalculadoDecision,
   construirVistaReview,
   decisionesIniciales,
+  elegirCantidadDecision,
   elegirIvaDecision,
   elegirRolDecision,
   elegirTributoDecision,
   motivoBloqueoReview,
+  quitarCantidadDecision,
   quitarIvaDecision,
   tributoSinIdentidad,
 } from './labo2ReviewEstado.js'
@@ -88,8 +90,8 @@ function Renglones({ vista }) {
                 )}
               </td>
               <td className="px-3 py-2">{renglon.esConcepto ? '—' : decimal(renglon.packCompra)}</td>
-              <td className="px-3 py-2">{decimal(renglon.cantidadFisica)}</td>
-              <td className="px-3 py-2">{decimal(renglon.costoUnitarioFisico)}</td>
+              <td className="px-3 py-2">{renglon.cantidadPendiente ? <span className="text-amber-800" data-cantidad-pendiente>Sin determinar: elegí abajo</span> : decimal(renglon.cantidadFisica)}</td>
+              <td className="px-3 py-2">{renglon.cantidadPendiente ? '—' : decimal(renglon.costoUnitarioFisico)}</td>
               <td className="px-3 py-2">{decimal(renglon.netoLinea)}</td>
               <td className="px-3 py-2">{decimal(renglon.impuestoInterno)}</td>
               <td className="px-3 py-2">{renglon.alicuotaIva == null ? '—' : `${renglon.alicuotaIva}% · ${importe(renglon.importeIva)}`}</td>
@@ -122,6 +124,48 @@ function Renglones({ vista }) {
           ))}
         </tbody>
       </SESTable>
+    </SESSection>
+  )
+}
+
+const ETIQUETA_INTERPRETACION = { UNIDADES_FISICAS: 'La cantidad impresa son unidades físicas', PACKS: 'La cantidad impresa son packs' }
+
+// PROMPT_8.2: renglones cuya cantidad física Terra no pudo determinar. Cada uno se resuelve de forma individual; ninguna alternativa viene elegida.
+function CantidadesInciertas({ vista, onElegir, onQuitar }) {
+  return (
+    <SESSection title="Cantidades a confirmar" variant="modern" subtitle="La IA no pudo determinar si la cantidad documental de estos artículos son unidades físicas o packs. Elegí una alternativa por renglón: el neto no cambia, sólo las unidades físicas y su costo.">
+      <div className="space-y-4" data-cantidades-inciertas>
+        {vista.cantidadesInciertas.map((incierta) => (
+          <fieldset key={incierta.numeroLinea} className="rounded-lg border border-amber-200 bg-amber-50/40 p-3" data-cantidad-incierta={incierta.numeroLinea}>
+            <legend className="px-1 text-sm font-medium text-slate-900">Renglón {incierta.numeroLinea}{incierta.descripcion ? ` · ${incierta.descripcion}` : ''} · neto {importe(incierta.netoLinea)}</legend>
+            <div className="space-y-2">
+              {incierta.alternativas.map((alternativa) => {
+                const elegida = incierta.elegida?.interpretacion === alternativa.interpretacion
+                return (
+                  <label key={alternativa.interpretacion} className="flex items-start gap-2 text-sm text-slate-800">
+                    <input
+                      type="radio"
+                      name={`cantidad-renglon-${incierta.numeroLinea}`}
+                      checked={elegida}
+                      onChange={() => onElegir(incierta.numeroLinea, alternativa.interpretacion, alternativa.cantidadFisica)}
+                      className="mt-1"
+                      data-alternativa-cantidad={alternativa.interpretacion}
+                    />
+                    <span>
+                      <strong>{ETIQUETA_INTERPRETACION[alternativa.interpretacion] ?? alternativa.interpretacion}</strong>
+                      {' → '}{decimal(alternativa.cantidadFisica)} unidades físicas a {importe(alternativa.costoUnitarioFisico)} c/u
+                      {alternativa.explicacion ? <span className="block text-xs text-slate-500">{alternativa.explicacion}</span> : null}
+                    </span>
+                  </label>
+                )
+              })}
+            </div>
+            {incierta.elegida == null
+              ? <p className="mt-2 text-xs text-amber-800" data-cantidad-sin-elegir>Pendiente: sin elegir no se puede continuar.</p>
+              : <button type="button" className="mt-2 text-xs text-slate-600 underline" onClick={() => onQuitar(incierta.numeroLinea)}>Quitar la elección</button>}
+          </fieldset>
+        ))}
+      </div>
     </SESSection>
   )
 }
@@ -226,7 +270,7 @@ function ResultadoFiscalIa({ vista }) {
           {percepciones.length === 0 ? <p className="text-slate-600">La IA no informó percepciones.</p> : (
             <ul className="list-disc pl-5">
               {percepciones.map((fila, indice) => (
-                <li key={`${fila.etiqueta}:${indice}`}>{fila.etiqueta} ({fila.clase}): {fila.importe == null ? 'no informado' : importe(fila.importe)}{origenFiscal(fila.origen)}</li>
+                <li key={`${fila.etiqueta}:${indice}`}>{fila.etiqueta} ({fila.clase}): {fila.importe == null ? 'no informado' : importe(fila.importe)}{origenFiscal(fila.origen)}{fila.numeroLineaOrigen === undefined ? '' : fila.numeroLineaOrigen === null ? ' · figura sólo en el pie' : ` · origen: renglón ${fila.numeroLineaOrigen}`}</li>
               ))}
             </ul>
           )}
@@ -533,6 +577,13 @@ export default function Labo2ReviewPage() {
       </SESSection>
       <Encabezado vista={vista} />
       <Renglones vista={vista} />
+      {vista.cantidadesInciertas.length > 0 && (
+        <CantidadesInciertas
+          vista={vista}
+          onElegir={(numeroLinea, interpretacion, cantidadFisica) => setDecisiones((actual) => elegirCantidadDecision(actual, numeroLinea, interpretacion, cantidadFisica))}
+          onQuitar={(numeroLinea) => setDecisiones((actual) => quitarCantidadDecision(actual, numeroLinea))}
+        />
+      )}
       {vista.pieFiscalIa != null && <PieFiscalIa vista={vista} />}
       {vista.resultadoFiscalIa != null && <ResultadoFiscalIa vista={vista} />}
       {vista.verificacionSes != null && <VerificacionSes vista={vista} />}

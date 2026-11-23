@@ -100,15 +100,34 @@ export const articuloDesdeCandidato = (candidato) => {
   }
 }
 
-// Interpretaciones que se pueden ejecutar desde Laboratorio 2. La habitual (COMPACTA_2) es la predeterminada; «Fiscal completo» es experimental y
-// se elige de manera explícita. El servidor valida la elección (lista cerrada) y guarda cada ejecución identificando su familia.
-export const FAMILIA_HABITUAL = 'COMPACTA_2'
+// Interpretaciones que se pueden ejecutar desde Laboratorio 2. La habitual (predeterminada) es «Fiscal completo por objetivos» (PROMPT_8);
+// COMPACTA_2 (PROMPT_7) es la alternativa anterior y «Fiscal completo» (FISCAL_EXPERIMENTAL_1) sigue siendo experimental. El servidor valida la
+// elección (lista cerrada) y guarda cada ejecución identificando su familia.
+export const FAMILIA_COMPACTA_2 = 'COMPACTA_2'
 export const FAMILIA_FISCAL_EXPERIMENTAL = 'FISCAL_EXPERIMENTAL_1'
+export const FAMILIA_FISCAL_OBJETIVOS = 'FISCAL_OBJETIVOS_1'
+// PROMPT_8.1: PROMPT_8 + clasificación explícita de cada renglón (tipoRenglon) y vínculo de cada percepción con su renglón (numeroLineaOrigen).
+export const FAMILIA_FISCAL_CLASIFICADO = 'FISCAL_CLASIFICADO_1'
+// PROMPT_8.2: PROMPT_8.1 + alternativas de cantidad (unidades físicas frente a packs) cuando Terra no puede determinarlo; el operador elige en Review.
+export const FAMILIA_FISCAL_INCERTIDUMBRE = 'FISCAL_INCERTIDUMBRE_1'
+// Habitual: PROMPT_8.2. Los prompts anteriores (PROMPT_8, 8.1, COMPACTA_2 y el experimental) siguen seleccionables para comparación y diagnóstico.
+export const FAMILIA_HABITUAL = FAMILIA_FISCAL_INCERTIDUMBRE
 export const OPCIONES_INTERPRETACION = Object.freeze([
-  Object.freeze({ valor: FAMILIA_HABITUAL, etiqueta: 'Habitual (COMPACTA_2)', ayuda: 'Interpretación habitual: renglones y pie fiscal estructurado.' }),
-  Object.freeze({ valor: FAMILIA_FISCAL_EXPERIMENTAL, etiqueta: 'Fiscal completo (experimental)', ayuda: 'Además de los renglones, la IA entrega el IVA y los impuestos de cada renglón y el pie económico final. Sólo para prueba.' }),
+  Object.freeze({ valor: FAMILIA_FISCAL_INCERTIDUMBRE, etiqueta: 'Fiscal con incertidumbre de cantidad (PROMPT_8.2, habitual)', ayuda: 'Interpretación habitual: renglones, IVA e impuestos de cada renglón, pie económico final, clasificación de renglones y percepciones. Si Terra no puede determinar si la cantidad de un artículo son unidades físicas o packs, lo declara y el operador elige en Review.' }),
+  Object.freeze({ valor: FAMILIA_FISCAL_OBJETIVOS, etiqueta: 'Fiscal completo por objetivos (PROMPT_8, anterior)', ayuda: 'Interpretación anterior, conservada para comparación: renglones, IVA e impuestos de cada renglón y pie económico final.' }),
+  Object.freeze({ valor: FAMILIA_COMPACTA_2, etiqueta: 'COMPACTA_2 (alternativa anterior)', ayuda: 'Interpretación anterior: renglones y pie fiscal estructurado.' }),
+  Object.freeze({ valor: FAMILIA_FISCAL_EXPERIMENTAL, etiqueta: 'Fiscal completo (experimental)', ayuda: 'Mismo resultado que PROMPT_8, con un prompt que expresa procedimientos en lugar de objetivos. Sólo para prueba.' }),
+  Object.freeze({ valor: FAMILIA_FISCAL_CLASIFICADO, etiqueta: 'Fiscal clasificado (PROMPT_8.1)', ayuda: 'Igual que PROMPT_8, y además Terra clasifica cada renglón (artículo, concepto comercial o percepción) y vincula cada percepción con su renglón.' }),
 ])
 export const interpretacionElegida = (valor) => (OPCIONES_INTERPRETACION.some((opcion) => opcion.valor === valor) ? valor : FAMILIA_HABITUAL)
 export const esInterpretacionExperimental = (valor) => valor === FAMILIA_FISCAL_EXPERIMENTAL
-// Etiqueta de la familia de una ejecución guardada, según el prompt con que se hizo (las anteriores se muestran como estaban).
-export const etiquetaInterpretacionDePrompt = (prompt) => (typeof prompt === 'string' && prompt.includes('FISCAL_EXPERIMENTAL_1') ? 'Fiscal completo (experimental)' : null)
+export const etiquetaInterpretacion = (valor) => OPCIONES_INTERPRETACION.find((opcion) => opcion.valor === valor)?.etiqueta ?? null
+// Etiqueta de la familia de una ejecución guardada, según el prompt con que se hizo (las anteriores se muestran como estaban). Sólo las
+// experimentales llevan marca; la habitual (PROMPT_8) y COMPACTA_2 se identifican por el nombre del prompt.
+export const etiquetaInterpretacionDePrompt = (prompt) => {
+  if (typeof prompt !== 'string') return null
+  if (prompt.includes('IMAGEN_DIRECTA')) return 'Fiscal completo · imagen directa (experimental)'
+  if (prompt.includes('PROMPT_8_2')) return 'Fiscal con incertidumbre de cantidad (PROMPT_8.2)'
+  if (prompt.includes('PROMPT_8_1')) return 'Fiscal clasificado (PROMPT_8.1)'
+  return prompt.includes('FISCAL_EXPERIMENTAL_1') ? 'Fiscal completo (experimental)' : null
+}

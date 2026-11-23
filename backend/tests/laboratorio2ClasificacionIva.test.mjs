@@ -10,6 +10,7 @@ import {
   elegirRolDecision, elegirTributoDecision, motivoBloqueoReview, quitarIvaDecision, tributosPendientesDto,
 } from '../../frontend/src/components/labo2/labo2ReviewEstado.js'
 import { resolucionesPieConfirmadas } from '../../frontend/src/components/labo2/revisionLabo2Persistencia.js'
+import { analizarPieFiscal } from '../src/domain/laboratorioIa/contratoCompacta2.js'
 import { crearDtoNuevoComprobanteDesdeLaboratorio2 } from '../../frontend/src/services/adaptadorLaboratorio2Comprobante.js'
 import { calcularComprobanteCompras } from '../src/services/calculoComprobanteComprasService.js'
 import { CLASIFICACION_DIFERENCIA_TOTAL, clasificarDiferenciaTotal } from '../src/services/controlDiferenciaTotalComprasService.js'
@@ -43,7 +44,7 @@ const rojoCompacta1 = () => cargarEjecucionRojo(EJECUCION_ROJO_COMPACTA_1, 'LABO
 const rojoCompacta2 = () => cargarEjecucionRojo(EJECUCION_ROJO_COMPACTA_2, 'LABORATORIO_2_RESPUESTA_COMPACTA_2')
 
 const dtoRojo = (registro) => {
-  const fuente = { caso: 'Rojo A 0002-00087250', ejecucionId: registro.ejecucionId, metricas: { modelo: 'gpt-6.1-terra', razonamiento: 'low' }, entrada: registro.entrada, respuesta: registro.respuestaOriginal.json }
+  const fuente = { caso: 'Rojo A 0002-00087250', ejecucionId: registro.ejecucionId, metricas: { modelo: 'gpt-6.1-terra', razonamiento: 'low' }, entrada: registro.entrada, respuesta: registro.respuestaOriginal.json, ...(registro.respuestaOriginal.json.version === 'LABORATORIO_2_RESPUESTA_COMPACTA_2' ? { verificacionSes: { pieFiscal: analizarPieFiscal({ json: registro.respuestaOriginal.json }) } } : {}) }
   const fichas = Object.fromEntries(fuente.entrada.conocidoPorSes.articulosPorRenglon.filter((a) => a.articuloSesId != null).map((a) => [a.articuloSesId, {
     articulos_id: a.articuloSesId, descripcion: `Artículo SES ${a.articuloSesId}`, cod_ses: String(a.articuloSesId), es_combustible: false, precio_costo: 1, relacion_existe: false,
   }]))

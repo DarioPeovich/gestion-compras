@@ -119,11 +119,11 @@ test('la consulta envía el texto y el esquema validados, sin copias, y registra
   const llamadas = []
   const { servicio, presentaciones } = armar({ dir, llamadas })
   await guardarArticulosYPacks(presentaciones)
-  const preparada = await servicio.preparar(base())
+  const preparada = await servicio.preparar({ ...base(), familia: 'COMPACTA_2' })
   assert.deepEqual(preparada.huellas, {
     instrucciones: 'LABORATORIO_2_PROMPT_7_VOCABULARIO', esquema: 'LABORATORIO_2_RESPUESTA_COMPACTA_2', instruccionesSha256: HUELLA_SERVICIO, esquemaSha256: HUELLA_ESQUEMA_COMPACTA_2,
   })
-  const ejecucion = await servicio.consultar({ ...base(), cuerpo: {}, usuarioId: 'u' })
+  const ejecucion = await servicio.consultar({ ...base(), cuerpo: { familia: 'COMPACTA_2' }, usuarioId: 'u' })
   assert.equal(llamadas[0].instructions, INSTRUCCIONES_PROMPT_7_VOCABULARIO)
   assert.deepEqual(llamadas[0].text.format.schema, ESQUEMA_RESPUESTA_COMPACTA_2)
   assert.equal(llamadas[0].text.format.name, 'laboratorio_2_respuesta_compacta_2')
@@ -142,7 +142,7 @@ test('el PackCompra no determina una modalidad confirmada: artículo y PackCompr
   const dir = mkdtempSync(join(tmpdir(), 'labo2-ctx-'))
   const { servicio, presentaciones } = armar({ dir })
   await guardarArticulosYPacks(presentaciones)
-  const { entrada } = await servicio.preparar(base())
+  const { entrada } = await servicio.preparar({ ...base(), familia: 'COMPACTA_2' })
   assert.equal('modoFacturacionGeneral' in entrada.confirmadoPorOperador, false)
   assert.deepEqual(
     entrada.confirmadoPorOperador.renglones.map(({ numeroLinea, articuloSesId, modoFacturacion, unidadesPorPackConfirmadas, packCompraConfirmadoRevision }) => [numeroLinea, articuloSesId, modoFacturacion, unidadesPorPackConfirmadas, packCompraConfirmadoRevision]),
@@ -174,7 +174,7 @@ const entradaDePreparacion = async () => {
   const dir = mkdtempSync(join(tmpdir(), 'labo2-ctx-'))
   const { servicio, presentaciones } = armar({ dir })
   await guardarArticulosYPacks(presentaciones)
-  return (await servicio.preparar(base())).entrada
+  return (await servicio.preparar({ ...base(), familia: 'COMPACTA_2' })).entrada
 }
 
 test('la entrada operativa es idéntica (claves, orden y textos) a la de las pruebas validadas con Terra Low', async () => {
@@ -200,7 +200,7 @@ test('el contexto informado llega a Terra con procedencia y confirmación explí
   const llamadas = []
   const { servicio, presentaciones } = armar({ dir, llamadas })
   await guardarArticulosYPacks(presentaciones)
-  const ejecucion = await servicio.consultar({ ...base(), cuerpo: { contextoComercial: { modalidadHabitual: 'UNIDADES_FISICAS', observacion: 'Factura por unidades aunque la descripción diga packs.' } }, usuarioId: 'u' })
+  const ejecucion = await servicio.consultar({ ...base(), cuerpo: { familia: 'COMPACTA_2', contextoComercial: { modalidadHabitual: 'UNIDADES_FISICAS', observacion: 'Factura por unidades aunque la descripción diga packs.' } }, usuarioId: 'u' })
   const enviada = entradaEnviada(llamadas[0])
   const { sugerenciasSES } = enviada
   assert.deepEqual(sugerenciasSES.modalidadHabitualProveedor, {
@@ -222,7 +222,7 @@ test('PRESENTACIONES: la modalidad habitual viaja como presentación con las uni
   const llamadas = []
   const { servicio, presentaciones } = armar({ dir, llamadas })
   await guardarArticulosYPacks(presentaciones)
-  await servicio.consultar({ ...base(), cuerpo: { contextoComercial: { modalidadHabitual: 'PRESENTACIONES' } }, usuarioId: 'u' })
+  await servicio.consultar({ ...base(), cuerpo: { familia: 'COMPACTA_2', contextoComercial: { modalidadHabitual: 'PRESENTACIONES' } }, usuarioId: 'u' })
   const { sugerenciasSES } = entradaEnviada(llamadas[0])
   assert.equal(sugerenciasSES.modalidadHabitualProveedor.valor, 'PRESENTACIONES')
   assert.match(sugerenciasSES.modalidadHabitualProveedor.observacion, /presentaciones comerciales/)
@@ -234,12 +234,12 @@ test('el contexto es de una sola consulta: no se guarda, no se reutiliza y no co
   const llamadas = []
   const { servicio, presentaciones } = armar({ dir, llamadas })
   await guardarArticulosYPacks(presentaciones)
-  await servicio.consultar({ ...base(), cuerpo: { contextoComercial: { modalidadHabitual: 'UNIDADES_FISICAS' } }, usuarioId: 'u' })
-  const segunda = await servicio.consultar({ ...base(), cuerpo: {}, usuarioId: 'u' })
+  await servicio.consultar({ ...base(), cuerpo: { familia: 'COMPACTA_2', contextoComercial: { modalidadHabitual: 'UNIDADES_FISICAS' } }, usuarioId: 'u' })
+  const segunda = await servicio.consultar({ ...base(), cuerpo: { familia: 'COMPACTA_2' }, usuarioId: 'u' })
   assert.equal(entradaEnviada(llamadas[1]).sugerenciasSES.modalidadHabitualProveedor, null, 'la segunda consulta no hereda el contexto de la primera')
   assert.equal(entradaEnviada(llamadas[1]).sugerenciasSES.origen, 'DERIVADA_DEL_PACKCOMPRA_POR_SES')
   assert.equal(segunda.contextoComercial, null)
-  const preparada = await servicio.preparar(base())
+  const preparada = await servicio.preparar({ ...base(), familia: 'COMPACTA_2' })
   assert.equal(preparada.entrada.sugerenciasSES.modalidadHabitualProveedor, null, 'la preparación tampoco lo conserva')
   // Sólo hay archivos de ejecución: ningún almacén de contexto ni de modalidad.
   const carpeta = join(dir, 'laboratorio-2', EMPRESA, DOCUMENTO_ID)
@@ -260,9 +260,9 @@ test('un contexto inválido se rechaza sin llamar a la IA ni crear ejecuciones; 
   const { servicio, presentaciones } = armar({ dir, llamadas })
   await guardarArticulosYPacks(presentaciones)
   for (const contextoComercial of ['UNIDADES_FISICAS', { modalidadHabitual: 'PACK' }, { modalidadHabitual: 'UNIDADES_FISICAS', procedencia: 'otra' }, []]) {
-    await assert.rejects(servicio.consultar({ ...base(), cuerpo: { contextoComercial }, usuarioId: 'u' }), (error) => error.code === 'CONTEXTO_COMERCIAL_INVALIDO' && error.status === 400, JSON.stringify(contextoComercial))
+    await assert.rejects(servicio.consultar({ ...base(), cuerpo: { familia: 'COMPACTA_2', contextoComercial }, usuarioId: 'u' }), (error) => error.code === 'CONTEXTO_COMERCIAL_INVALIDO' && error.status === 400, JSON.stringify(contextoComercial))
   }
-  await assert.rejects(servicio.consultar({ ...base(), cuerpo: { contextoComercial: null, matching: [] }, usuarioId: 'u' }), (error) => error.code === 'CAMPOS_NO_ADMITIDOS')
+  await assert.rejects(servicio.consultar({ ...base(), cuerpo: { familia: 'COMPACTA_2', contextoComercial: null, matching: [] }, usuarioId: 'u' }), (error) => error.code === 'CAMPOS_NO_ADMITIDOS')
   assert.equal(llamadas.length, 0)
   assert.deepEqual(await servicio.listar({ empresaId: EMPRESA, id: DOCUMENTO_ID }), [])
 })
@@ -271,7 +271,7 @@ test('la clasificación del OCR por concepto del pie llega a la entrada como evi
   const dir = mkdtempSync(join(tmpdir(), 'labo2-ctx-'))
   const { servicio, presentaciones } = armar({ dir, datosOcr: { conceptosPieObservados: [{ orden: 1, semantica: 'IVA' }] } })
   await guardarArticulosYPacks(presentaciones)
-  const { entrada } = await servicio.preparar(base())
+  const { entrada } = await servicio.preparar({ ...base(), familia: 'COMPACTA_2' })
   for (const aparicion of entrada.observadoEnDocumento.pie.apariciones) {
     assert.equal(typeof aparicion.importeExtraido, 'boolean')
     assert.ok('claseOcr' in aparicion)

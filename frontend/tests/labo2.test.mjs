@@ -166,7 +166,7 @@ test('pantalla: el modelo habitual lo fija el servidor (el operador no elige mod
   assert.doesNotMatch(pantalla, /Modelo de IA|Nivel de razonamiento|data-selector-modelo|modeloElegido|razonamientoElegido|nivelesDe/)
   assert.match(pantalla, /data-modelo-habitual/)
   assert.match(pantalla, /seleccionDe\(preparacion\.datos, null, null\)/)
-  assert.match(pantalla, /consultarLabo2\(documentoId, seleccionActual, contextoParaConsulta\)/)
+  assert.match(pantalla, /consultarLabo2\(documentoId, seleccionActual, contextoParaConsulta, interpretacion\)/)
   assert.match(pantalla, /window\.confirm\(`Se hará UNA consulta real a la IA con \$\{seleccionActual\.modelo\} · razonamiento \$\{seleccionActual\.razonamiento\}/)
   for (const columna of ['Modelo', 'Razonamiento', 'Prompt', 'Evaluación', 'Duración', 'Tokens totales', 'Costo estimado (USD)']) assert.ok(pantalla.includes(`'${columna}'`), columna)
   // El costo se rotula como estimado y nunca se muestra cero cuando no hay tarifa.

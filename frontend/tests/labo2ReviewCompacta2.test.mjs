@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 
+import { analizarPieFiscal } from '../../backend/src/domain/laboratorioIa/contratoCompacta2.js'
 import { crearDtoNuevoComprobanteDesdeLaboratorio2 } from '../src/services/adaptadorLaboratorio2Comprobante.js'
 import {
   aplicarDecisionesReviewLabo2, construirVistaReview, decisionesIniciales, describirHallazgoSes, elegirRolDecision, elegirTributoDecision, motivoBloqueoReview,
@@ -17,7 +18,7 @@ const ROLES = [{ tributosRolesID: 2, nombre: 'Percepción' }]
 const FICHAS = { 1: { articulos_id: 1, descripcion: 'Artículo SES', cod_ses: 'S-1', es_combustible: false, precio_costo: 80, relacion_existe: false } }
 
 const renglon = { numeroLinea: 1, articuloSesId: 1, cantidadFisica: '2', costoUnitarioFisico: '50', netoLinea: '100.00', impuestoInterno: '10.00', importesDocumentales: [], explicacion: 'Explicación 1', incertidumbres: [] }
-const concepto = (extra) => ({ ordenAparicion: 1, etiqueta: 'Impuestos internos', clase: 'IMPUESTO_INTERNO', alicuota: null, base: null, importe: '10.00', origenImporte: 'OBSERVADO', tratamiento: 'REGISTRAR', relacionConRenglones: 'ADICIONAL_A_RENGLONES', importeEnRenglones: null, evidencia: '', ...extra })
+const concepto = (extra) => ({ ordenAparicion: 1, etiqueta: 'Impuestos internos', clase: 'IMPUESTO_INTERNO', alicuota: null, base: null, importe: '10.00', origenImporte: 'OBSERVADO', tratamiento: 'REGISTRAR', relacionConRenglones: 'INCLUIDO_EN_RENGLONES', importeEnRenglones: '10.00', evidencia: '', ...extra })
 const HALLAZGO = { codigo: 'CONCILIACION_PIE', total: '136.00', componentes: '125.00', diferencia: '11.00', cierra: false }
 
 const entrada = () => ({
@@ -32,14 +33,18 @@ const fuenteCompacta2 = (extra = {}) => ({
   respuesta: {
     version: 'LABORATORIO_2_RESPUESTA_COMPACTA_2',
     renglones: [renglon],
-    pieFiscal: { totalImpreso: '136.00', origenTotal: 'OBSERVADO', conceptos: [concepto(), concepto({ ordenAparicion: 2, etiqueta: 'IVA 21%', clase: 'IVA', alicuota: '21', base: '100.00', importe: '21.00', relacionConRenglones: 'SIN_RELACION' })], incertidumbres: ['Un importe del pie es ilegible.'] },
+    pieFiscal: { totalImpreso: '136.00', origenTotal: 'OBSERVADO', conceptos: [concepto(), concepto({ ordenAparicion: 2, etiqueta: 'IVA 21%', clase: 'IVA', alicuota: '21', base: '100.00', importe: '21.00', relacionConRenglones: 'SIN_RELACION' }), concepto({ ordenAparicion: 3, etiqueta: 'Percepción IIBB', clase: 'PERCEPCION_IIBB', importe: '5.00', relacionConRenglones: 'SIN_RELACION' })], incertidumbres: ['Un importe del pie es ilegible.'] },
     observaciones: ['El pie suma 100.00 de subtotal, 10.00 de impuestos internos, 21.00 de IVA y 5.00 de percepción.'],
   },
   verificacionSes: { estructura: { valida: true, errores: [], cobertura: { completa: true } }, pieFiscal: { hallazgos: [HALLAZGO], conciliacion: { total: '136.00', componentes: '125.00', diferencia: '11.00', cierra: false }, sinHallazgos: false } },
   ...extra,
 })
+// La hidratación consume la proyección fiscal que SES ya verificó en el servidor (verificacionSes.pieFiscal.proyeccion): se calcula con la misma función.
+const conVerificacion = (f) => (f.respuesta?.version !== 'LABORATORIO_2_RESPUESTA_COMPACTA_2' || f.verificacionSes?.pieFiscal?.proyeccion != null ? f : {
+  ...f, verificacionSes: { ...(f.verificacionSes ?? {}), pieFiscal: { ...(f.verificacionSes?.pieFiscal ?? {}), proyeccion: analizarPieFiscal({ json: f.respuesta }).proyeccion } },
+})
 const dtoDe = (fuente) => crearDtoNuevoComprobanteDesdeLaboratorio2({
-  fuente, documento: { id: 'd1', comprobante: { letra: 'A', fechaEmision: '2026-11-01', total: '136.00' } }, proveedor: { id: 7, razon_social: 'Proveedor SA', cuit: '30-00000000-0' },
+  fuente: conVerificacion(fuente), documento: { id: 'd1', comprobante: { letra: 'A', fechaEmision: '2026-11-01', total: '136.00' } }, proveedor: { id: 7, razon_social: 'Proveedor SA', cuit: '30-00000000-0' },
   articulosPorId: FICHAS, tiposComprobante: [TIPO], tiposIva: TIPOS_IVA, tributos: TRIBUTOS, tributosRoles: ROLES, ahora: new Date('2026-11-13'),
 })
 
@@ -58,7 +63,7 @@ test('la vista muestra los renglones económicos, el pie fiscal estructurado y e
   assert.deepEqual([fila.cantidadFisica, fila.costoUnitarioFisico, fila.netoLinea, fila.impuestoInterno], ['2', '50', '100.00', '10.00'])
   assert.deepEqual([vista.encabezado.contrato, vista.encabezado.prompt], ['COMPACTA_2', 'LABORATORIO_2_PROMPT_7_VOCABULARIO'])
   assert.equal(vista.pieFiscalIa.totalImpreso, '136.00')
-  assert.deepEqual(vista.pieFiscalIa.conceptos.map(({ clase, importe, tratamiento }) => [clase, importe, tratamiento]), [['IMPUESTO_INTERNO', '10.00', 'REGISTRAR'], ['IVA', '21.00', 'REGISTRAR']])
+  assert.deepEqual(vista.pieFiscalIa.conceptos.map(({ clase, importe, tratamiento }) => [clase, importe, tratamiento]), [['IMPUESTO_INTERNO', '10.00', 'REGISTRAR'], ['IVA', '21.00', 'REGISTRAR'], ['PERCEPCION_IIBB', '5.00', 'REGISTRAR']])
   assert.deepEqual(vista.pieFiscalIa.incertidumbres, ['Un importe del pie es ilegible.'])
   assert.deepEqual(vista.pieFiscalIa.conceptos, fuente.respuesta.pieFiscal.conceptos.map((c) => ({ ...c })), 'la respuesta de la IA se muestra tal cual')
 })
