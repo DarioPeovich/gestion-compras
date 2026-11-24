@@ -15,6 +15,7 @@ import {
 } from '../src/services/laboratorio2Service.js'
 import { NOMBRE_ESQUEMA_FISCAL_INCERTIDUMBRE_1 } from '../src/domain/laboratorioIa/contratoFiscalIncertidumbre.js'
 import { HUELLA_INSTRUCCIONES_PROMPT_8_2_FISCAL_INCERTIDUMBRE_1, INSTRUCCIONES_PROMPT_8_2_FISCAL_INCERTIDUMBRE_1 } from '../src/domain/laboratorioIa/promptsLaboratorio2FiscalIncertidumbre.js'
+import { HUELLA_INSTRUCCIONES_PROMPT_8_8_FISCAL_AUTONOMA_1, INSTRUCCIONES_PROMPT_8_8_FISCAL_AUTONOMA_1 } from '../src/domain/laboratorioIa/promptsLaboratorio2FiscalAutonoma.js'
 import { crearModoDocumentalStore } from '../src/services/laboratorio2ModoDocumentalStore.js'
 import { crearEjecucionesLaboratorioIaStore } from '../src/services/laboratorioIaEjecucionesStore.js'
 import { crearLaboratorioIaInterpretacionService } from '../src/services/laboratorioIaInterpretacionService.js'
@@ -113,8 +114,8 @@ test('el prompt y el esquema experimentales se congelan por huella y son los val
   assert.doesNotThrow(() => exigirPromptYEsquemaOriginales('LABORATORIO_2_PROMPT_7_FISCAL_EXPERIMENTAL_1'))
   assert.equal(PROMPT_ACTIVO_LABORATORIO_2, 'LABORATORIO_2_PROMPT_7_VOCABULARIO')
   assert.equal(huellasPromptYEsquema().instruccionesSha256, HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_7_VOCABULARIO)
-  assert.equal(resolverFamiliaLaboratorio2(undefined), 'FISCAL_INCERTIDUMBRE_1')
-  assert.equal(resolverFamiliaLaboratorio2(null), 'FISCAL_INCERTIDUMBRE_1')
+  assert.equal(resolverFamiliaLaboratorio2(undefined), 'FISCAL_AUTONOMA_1')
+  assert.equal(resolverFamiliaLaboratorio2(null), 'FISCAL_AUTONOMA_1')
   assert.equal(resolverFamiliaLaboratorio2('FISCAL_OBJETIVOS_1'), 'FISCAL_OBJETIVOS_1', 'PROMPT_8 sigue disponible de forma explícita')
   assert.equal(resolverFamiliaLaboratorio2('FISCAL_EXPERIMENTAL_1'), FAMILIA_FISCAL_EXPERIMENTAL)
   assert.throws(() => resolverFamiliaLaboratorio2('OTRA'), (error) => error.code === 'FAMILIA_NO_ADMITIDA' && error.status === 400)
@@ -243,30 +244,36 @@ test('la variante por objetivos se congela por huella, comparte el esquema fisca
   // Las versiones existentes conservan su huella y su texto.
   assert.equal(HUELLA_INSTRUCCIONES_PROMPT_7_FISCAL_EXPERIMENTAL_1, 'cdc5b965f3c1e2632a8775a632ec2258d25b36dbd94a26c157c380036e0e7d1d')
   assert.equal(huellasPromptYEsquema().instruccionesSha256, HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_7_VOCABULARIO)
-  assert.equal(resolverFamiliaLaboratorio2(undefined), 'FISCAL_INCERTIDUMBRE_1')
+  assert.equal(resolverFamiliaLaboratorio2(undefined), 'FISCAL_AUTONOMA_1')
   assert.equal(resolverFamiliaLaboratorio2('FISCAL_OBJETIVOS_1'), 'FISCAL_OBJETIVOS_1')
 })
 
-test('sin elegir, la consulta y la preparación usan PROMPT_8.2 (habitual); COMPACTA_2 sólo si se elige', async () => {
-  assert.equal(FAMILIA_HABITUAL_LABORATORIO_2, 'FISCAL_INCERTIDUMBRE_1')
-  assert.equal(resolverFamiliaLaboratorio2(''), 'FISCAL_INCERTIDUMBRE_1')
+test('sin elegir, la consulta y la preparación usan PROMPT_8.8 (habitual); PROMPT_8.2 y COMPACTA_2 sólo si se eligen', async () => {
+  assert.equal(FAMILIA_HABITUAL_LABORATORIO_2, 'FISCAL_AUTONOMA_1')
+  assert.equal(resolverFamiliaLaboratorio2(''), 'FISCAL_AUTONOMA_1')
   assert.equal(resolverFamiliaLaboratorio2('COMPACTA_2'), 'COMPACTA_2')
   const dir = mkdtempSync(join(tmpdir(), 'labo2-fiscal-'))
   const llamadas = []
   const { servicio, presentaciones } = armar({ dir, llamadas })
   await guardarArticulosYPacks(presentaciones)
   const predeterminada = await servicio.consultar({ ...base(), cuerpo: {}, usuarioId: 'u1' })
+  const incertidumbre = await servicio.consultar({ ...base(), cuerpo: { familia: 'FISCAL_INCERTIDUMBRE_1' }, usuarioId: 'u1' })
   const compacta2 = await servicio.consultar({ ...base(), cuerpo: { familia: 'COMPACTA_2' }, usuarioId: 'u1' })
-  assert.equal(llamadas.length, 2)
-  assert.equal(llamadas[0].instructions, INSTRUCCIONES_PROMPT_8_2_FISCAL_INCERTIDUMBRE_1)
+  assert.equal(llamadas.length, 3)
+  // Sin elegir rige PROMPT_8.8 (habitual desde el 24/11/2026), con el contrato de 8.2.
+  assert.equal(llamadas[0].instructions, INSTRUCCIONES_PROMPT_8_8_FISCAL_AUTONOMA_1)
   assert.equal(llamadas[0].text.format.name, NOMBRE_ESQUEMA_FISCAL_INCERTIDUMBRE_1)
-  assert.equal(llamadas[1].instructions, INSTRUCCIONES_PROMPT_7_VOCABULARIO)
-  assert.equal(llamadas[1].text.format.name, NOMBRE_ESQUEMA_COMPACTA_2)
-  assert.equal(textoEntrada(llamadas[0]), textoEntrada(llamadas[1]), 'la misma entrada')
-  assert.equal(predeterminada.versiones.instrucciones, 'LABORATORIO_2_PROMPT_8_2_FISCAL_INCERTIDUMBRE_1')
-  assert.equal(predeterminada.versiones.instruccionesSha256, HUELLA_INSTRUCCIONES_PROMPT_8_2_FISCAL_INCERTIDUMBRE_1)
+  // PROMPT_8.2 y COMPACTA_2 sólo si se eligen; ambas reciben la misma entrada.
+  assert.equal(llamadas[1].instructions, INSTRUCCIONES_PROMPT_8_2_FISCAL_INCERTIDUMBRE_1)
+  assert.equal(llamadas[2].instructions, INSTRUCCIONES_PROMPT_7_VOCABULARIO)
+  assert.equal(llamadas[2].text.format.name, NOMBRE_ESQUEMA_COMPACTA_2)
+  assert.equal(textoEntrada(llamadas[1]), textoEntrada(llamadas[2]), 'la misma entrada')
+  assert.equal(predeterminada.versiones.instrucciones, 'LABORATORIO_2_PROMPT_8_8_FISCAL_AUTONOMA_1')
+  assert.equal(predeterminada.versiones.instruccionesSha256, HUELLA_INSTRUCCIONES_PROMPT_8_8_FISCAL_AUTONOMA_1)
+  assert.equal(incertidumbre.versiones.instruccionesSha256, HUELLA_INSTRUCCIONES_PROMPT_8_2_FISCAL_INCERTIDUMBRE_1)
   assert.equal(compacta2.versiones.instrucciones, 'LABORATORIO_2_PROMPT_7_VOCABULARIO')
-  assert.equal((await servicio.preparar(base())).huellas.instrucciones, 'LABORATORIO_2_PROMPT_8_2_FISCAL_INCERTIDUMBRE_1')
+  assert.equal((await servicio.preparar(base())).huellas.instrucciones, 'LABORATORIO_2_PROMPT_8_8_FISCAL_AUTONOMA_1')
+  assert.equal((await servicio.preparar({ ...base(), familia: 'FISCAL_INCERTIDUMBRE_1' })).huellas.instrucciones, 'LABORATORIO_2_PROMPT_8_2_FISCAL_INCERTIDUMBRE_1')
   assert.equal((await servicio.preparar({ ...base(), familia: 'COMPACTA_2' })).huellas.instrucciones, 'LABORATORIO_2_PROMPT_7_VOCABULARIO')
 })
 

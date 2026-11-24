@@ -6,7 +6,7 @@ import { INSTRUCCIONES_PROMPT_8_7_FISCAL_ORIENTATIVA_3 } from './promptsLaborato
 // ÚNICAMENTE la oración que anuncia la orientación de modalidad documental (agregada en PROMPT_8.5: «Entre ellos puede venir la modalidad con que el operador anticipa…»).
 // Se conservan sin cambios el costo de referencia de SES y su instrucción aprobada, el mecanismo de incertidumbre y alternativas de cantidad y el contrato JSON de 8.2.
 // Hipótesis: con el documento, los artículos vinculados, el Pack Compra y el costo de referencia, Terra interpreta las cantidades físicas sin que el operador indique UNIDADES,
-// PACKS o MIXTO. No es la interpretación habitual.
+// PACKS o MIXTO. Desde el 24/11/2026 es la interpretación habitual de Laboratorio 2 (reemplaza a PROMPT_8.2); el texto del prompt no cambió.
 
 export const VERSION_INSTRUCCIONES_PROMPT_8_8_FISCAL_AUTONOMA_1 = 'LABORATORIO_2_PROMPT_8_8_FISCAL_AUTONOMA_1'
 

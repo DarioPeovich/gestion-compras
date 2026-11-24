@@ -370,7 +370,7 @@ export default function Labo2Page() {
   // Variante experimental con modalidad documental: guardado de la confirmación del operador y versión de la preparación que la refleja.
   const [guardandoModo, setGuardandoModo] = useState(false)
   const [versionModo, setVersionModo] = useState(0)
-  // Interpretación a ejecutar: la habitual (Fiscal completo por objetivos, PROMPT_8) por defecto; COMPACTA_2 y la experimental sólo si el operador las elige.
+  // Interpretación a ejecutar: la habitual (Fiscal autónoma con costo de referencia SES, PROMPT_8.8) por defecto; PROMPT_8.2, COMPACTA_2 y las demás sólo si el operador las elige.
   const [interpretacion, setInterpretacion] = useState(interpretacionElegida(null))
   const [errorConsulta, setErrorConsulta] = useState('')
   const [ejecucion, setEjecucion] = useState(null)
@@ -477,13 +477,13 @@ export default function Labo2Page() {
   useEffect(() => { refrescarEjecuciones() }, [refrescarEjecuciones])
 
   const seleccionActual = seleccionDe(preparacion.datos, null, null)
-  // Ni PROMPT_8.2 ni la variante con modalidad usan el contexto comercial: la primera deja que Terra declare su incertidumbre y la segunda recibe la modalidad confirmada.
+  // Ni PROMPT_8.8 (habitual), ni PROMPT_8.2, ni las variantes con modalidad usan el contexto comercial: Terra interpreta las cantidades y declara su incertidumbre, o recibe la modalidad que se elige.
   const usaAutonoma = interpretacion === FAMILIA_FISCAL_AUTONOMA
   const usaContextoComercial = interpretacion !== FAMILIA_FISCAL_INCERTIDUMBRE && !usaModalidad && !usaAutonoma
   const consultar = async () => {
     if (seleccionActual == null) return
     if (usaModalidad && !entradaVigente) return
-    // PROMPT_8.2 (habitual): el operador no anticipa la modalidad de las cantidades; Terra la interpreta y declara su incertidumbre. Los prompts anteriores conservan el contexto opcional.
+    // PROMPT_8.8 (habitual) y PROMPT_8.2: el operador no anticipa la modalidad de las cantidades; Terra la interpreta y declara su incertidumbre. Los prompts anteriores conservan el contexto opcional.
     const contextoParaConsulta = usaContextoComercial ? contextoComercialParaConsulta(contextoComercial) : null
     const experimental = esInterpretacionExperimental(interpretacion)
     if (experimental && !window.confirm(`Interpretación EXPERIMENTAL «${etiquetaInterpretacion(interpretacion)}»: la IA entregará además el IVA y los impuestos de cada renglón y el pie económico final. La ejecución se guarda aparte y no reemplaza la habitual. ¿Seguir con esta opción?`)) return
@@ -613,11 +613,6 @@ export default function Labo2Page() {
                 />
               </div>
             )}
-            {usaAutonoma && (
-              <p className="mt-3 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900" role="status" data-interpretacion-autonoma>
-                Variante experimental (PROMPT_8.8): no se pide ni se envía ninguna orientación de modalidad (Unidades, Packs o Mixto). La IA interpreta las cantidades con el documento, los artículos vinculados, el Pack Compra confirmado y el costo de referencia de SES, y conserva la posibilidad de declarar una incertidumbre real. No reemplaza la interpretación habitual y no registra ningún comprobante.
-              </p>
-            )}
             {usaContextoComercial && (
             <fieldset className="mt-3 space-y-2 text-sm text-slate-700" data-contexto-comercial>
               <legend className="font-semibold">Contexto comercial del proveedor (opcional)</legend>
@@ -663,7 +658,7 @@ export default function Labo2Page() {
             )}
             <div className="mt-3 flex items-center gap-3">
               <SESButton disabled={!datos?.preparada || (usaModalidad && !entradaVigente) || consultando || ocupado} onClick={() => { void consultar() }}>
-                {consultando ? 'Consultando… (puede tardar un minuto)' : (esInterpretacionExperimental(interpretacion) ? 'Consultar IA (Fiscal completo, experimental)' : (usaModalidad ? (usaOrientativa ?'Consultar IA (modalidad orientativa, experimental)' : 'Consultar IA (con modalidad, experimental)') : (usaAutonoma ? 'Consultar IA (sin modalidad, experimental)' : (interpretacion === FAMILIA_COMPACTA_2 ? 'Consultar IA (COMPACTA_2)' : 'Consultar IA'))))}
+                {consultando ? 'Consultando… (puede tardar un minuto)' : (esInterpretacionExperimental(interpretacion) ? 'Consultar IA (Fiscal completo, experimental)' : (usaModalidad ? (usaOrientativa ?'Consultar IA (modalidad orientativa, experimental)' : 'Consultar IA (con modalidad, experimental)') : (interpretacion === FAMILIA_COMPACTA_2 ? 'Consultar IA (COMPACTA_2)' : 'Consultar IA')))}
               </SESButton>
               <SESButton variant="ghost" onClick={() => setPdfAmpliado(true)} disabled={!blobUrl}>Ver PDF</SESButton>
               <SESButton

@@ -206,14 +206,14 @@ test('las demás familias no reciben nunca el costo: habitual 8.2, 8.4, 8.5 y 8.
   const { servicio, presentaciones } = nuevo()
   await guardarArticulosYPacks(presentaciones)
   await guardarModo(servicio, { general: 'UNIDADES' })
-  for (const familia of [null, 'FISCAL_MODALIDAD_1', 'FISCAL_ORIENTATIVA_1', 'FISCAL_ORIENTATIVA_2']) {
+  for (const familia of ['FISCAL_INCERTIDUMBRE_1', 'FISCAL_MODALIDAD_1', 'FISCAL_ORIENTATIVA_1', 'FISCAL_ORIENTATIVA_2']) {
     const preparada = await preparar(servicio, familia)
     assert.equal(preparada.preparada, true, String(familia))
     const texto = JSON.stringify(preparada.entrada)
     assert.equal(texto.includes('precioCostoUnitarioReferenciaSes'), false, String(familia))
     assert.equal(texto.includes('2818'), false, String(familia))
   }
-  assert.equal((await preparar(servicio, null)).huellas.instruccionesSha256, PROMPT_8_2)
+  assert.equal((await preparar(servicio, 'FISCAL_INCERTIDUMBRE_1')).huellas.instruccionesSha256, PROMPT_8_2)
 })
 
 test('la consulta de 8.7 envía su prompt, el contrato de 8.2 y exactamente la entrada con el costo; sin selección de modalidad no se consulta', async () => {

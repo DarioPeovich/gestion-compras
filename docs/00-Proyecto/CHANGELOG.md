@@ -2,6 +2,14 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Laboratorio 2 — PROMPT_8.8 como interpretación habitual (reemplaza a PROMPT_8.2) — 24/11/2026
+
+- **Decisión.** Tras verificar por interfaz seis facturas (Mayorista López 0006-00002169, Lincoln 0004-00254179, Rojo 0002-00086372 y 0002-00087250, BaiDist 0013-00044198 y Trafigura 01111-00197635) con hidratación satisfactoria a NuevoComprobante, sin registrar (Trafigura con $0,01 de diferencia documental advertida por SES; Nanni excluida por captura incompleta), PROMPT_8.8 (`FISCAL_AUTONOMA_1`) pasa a ser la interpretación habitual y predeterminada de Laboratorio 2. Resultado informado por el responsable; el repositorio no guarda capturas.
+- **Backend y frontend coherentes.** Sin familia, el servidor y la pantalla usan 8.8 (sin modalidad previa, con el costo de referencia de HFSQL, sin contexto comercial). La opción se muestra primera como «habitual» y PROMPT_8.2 pasa a «anterior»; se retiraron los textos «experimental» de 8.8. Las ejecuciones guardadas con 8.8 se rotulan sin marca experimental.
+- **Conservado.** PROMPT_8.2 y todas las versiones anteriores, con sus prompts, contratos, huellas y ejecuciones, siguen seleccionables. No cambian el contenido de 8.8, los contratos, las verificaciones de SES, la hidratación, Review, NuevoComprobante, el OCR, el matching ni el Pack Compra.
+- **Pruebas.** Se actualizaron las pruebas que fijaban a 8.2 como habitual y se agregó una que verifica el valor predeterminado; fallos ajenos conocidos sin cambios.
+- **Limitaciones.** No se evaluó la registración definitiva, la repetibilidad ni los costos de referencia ausentes o no representativos. Auditoría independiente de Codex: APROBADO CON OBSERVACIONES, sin hallazgos bloqueantes ni regresiones atribuibles a la implementación. Detalle, limitaciones y hallazgos pendientes: sección 49 de `docs/01-Backend/08-Investigacion-IA-Contextual-Review-V2.md`.
+
 ## Laboratorio 2 — corrección de identidad del proveedor durante la hidratación — 24/11/2026
 
 - La auditoría de PROMPT_8.8 detectó con Lincoln A 0004-00254179 que la hidratación podía volver a identificar por el CUIT OCR a un proveedor ya establecido en SES. El documento y la ejecución correspondían al proveedor 149, pero el CUIT mal extraído podía producir una sustitución o incompatibilidad artificial.

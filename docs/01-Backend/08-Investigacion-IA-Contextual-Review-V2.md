@@ -2703,7 +2703,7 @@ Pruebas: 8.4 a 8.7 con OpenAI simulado, incluida la demostración de que la úni
 
 ## 47. Laboratorio 2 — PROMPT_8.8: interpretación autónoma de cantidades, sin orientación de modalidad (24/11/2026)
 
-Esta sección documenta **PROMPT_8.8** (`LABORATORIO_2_PROMPT_8_8_FISCAL_AUTONOMA_1`, familia `FISCAL_AUTONOMA_1`), una variante **experimental** derivada de PROMPT_8.7. **PROMPT_8.8 se mantiene como variante experimental y PROMPT_8.2 sigue siendo la interpretación habitual; no se activó 8.8 como habitual.** PROMPT_8.7 y las versiones anteriores se conservan íntegras. El experimento se da por satisfactorio en cuanto a la interpretación autónoma de cantidades; las diferencias fiscales y de representación de 47.7 quedan **sin calificar como inocuas** hasta verificar su efecto funcional.
+Esta sección documenta **PROMPT_8.8** (`LABORATORIO_2_PROMPT_8_8_FISCAL_AUTONOMA_1`, familia `FISCAL_AUTONOMA_1`), una variante **experimental** derivada de PROMPT_8.7. **PROMPT_8.8 se mantiene como variante experimental y PROMPT_8.2 sigue siendo la interpretación habitual; no se activó 8.8 como habitual.** *(Actualización del 24/11/2026: tras las pruebas visuales se decidió consolidar 8.8 como habitual; ver la sección 49. El texto de esta sección describe el estado al finalizar el experimento.)* PROMPT_8.7 y las versiones anteriores se conservan íntegras. El experimento se da por satisfactorio en cuanto a la interpretación autónoma de cantidades; las diferencias fiscales y de representación de 47.7 quedan **sin calificar como inocuas** hasta verificar su efecto funcional.
 
 ### 47.1 Hipótesis del operador y su validación experimental
 - **Hipótesis (operador):** proporcionando el documento, los artículos vinculados, el Pack Compra y el precio de costo unitario de referencia de HFSQL, Terra puede interpretar autónomamente las cantidades físicas **sin que el operador indique antes UNIDADES, PACKS o MIXTO**.
@@ -2795,3 +2795,51 @@ Resultados de la auditoría final, sin consultas a Terra ni registro de comproba
 ### 48.3 Alcance de Nanni
 
 El operador confirmó que la factura de Nanni está incompleta por un problema de captura documental. Se excluye como caso de prueba E2E completo: el total inferido y `diferenciaConTotal: null` no demuestran una hidratación integral contra el documento original. Esta exclusión **no modifica** el bloqueo vigente por ausencia de total documental ni recalifica el comportamiento de PROMPT_8.8 en los demás comprobantes.
+
+## 49. Laboratorio 2 — PROMPT_8.8 como interpretación habitual (24/11/2026)
+
+El 24/11/2026 el responsable decidió **consolidar PROMPT_8.8 (`FISCAL_AUTONOMA_1`) como la interpretación habitual y predeterminada de Laboratorio 2, en reemplazo de PROMPT_8.2** (`FISCAL_INCERTIDUMBRE_1`). La implementación fue revisada por una **auditoría independiente de Codex con dictamen APROBADO CON OBSERVACIONES** (49.6). El contenido de PROMPT_8.8 (SHA-256 `7caaa4aa…8932`), los contratos, las verificaciones de SES, la hidratación, Review, NuevoComprobante, el OCR, el matching y el Pack Compra no se modificaron.
+
+### 49.1 Evidencia que sustenta la decisión
+- **Interpretación económica** (sección 47): siete facturas con una consulta cada una (López, Lincoln, Rojo 86372 y 87250, Nanni, BaiDist y Trafigura); mismas cantidades y costos que 8.7, una sola alternativa de cantidad justificada (Rojo 86372, renglón 11) y diferencia con el total de $0,00.
+- **Pruebas visuales por interfaz** (resultado informado por el responsable; el repositorio no guarda capturas): se verificaron hasta NuevoComprobante, sin registrar, las facturas Mayorista López 0006-00002169, Lincoln 0004-00254179, Rojo 0002-00086372, Rojo 0002-00087250, BaiDist 0013-00044198 y Trafigura 01111-00197635. **Las seis hidrataciones fueron satisfactorias.** Trafigura presentó una diferencia documental de $0,01 que SES advirtió correctamente.
+- **Nanni 00056-00121648 queda excluida de esta validación**: la captura es incompleta, sin total impreso visible (48.3). No se la usa como evidencia ni a favor ni en contra.
+- **Identidad del proveedor** (sección 48): la auditoría de 8.8 detectó y corrigió la pérdida del proveedor SES 149 de Lincoln por un CUIT mal leído; esa corrección es previa y forma parte de lo validado.
+
+### 49.2 Qué cambió
+- **Backend** (`backend/src/services/laboratorio2Service.js`): `FAMILIA_HABITUAL_LABORATORIO_2` pasa de `FISCAL_INCERTIDUMBRE_1` a `FISCAL_AUTONOMA_1`. Sin familia (o con familia vacía) la preparación y la consulta usan PROMPT_8.8: no piden ni leen la modalidad documental, envían el costo de referencia de HFSQL y rechazan el contexto comercial del proveedor (`CONTEXTO_COMERCIAL_NO_ADMITIDO`), como ya hacía 8.8 al elegirse explícitamente. `PROMPT_8.2` y todas las familias anteriores siguen siendo válidas y seleccionables de forma explícita, con sus prompts, contratos, huellas y ejecuciones guardadas. Se actualizó el comentario de `promptsLaboratorio2FiscalAutonoma.js` (sin tocar el texto del prompt ni su huella).
+- **Frontend**: `FAMILIA_HABITUAL` (`labo2Estado.js`) y `FAMILIA_HABITUAL_LABO2` (`services/laboratorio2Service.js`) pasan a `FISCAL_AUTONOMA_1`. La pantalla de Laboratorio 2 arranca con esa opción, que es la primera de la lista y se rotula «Fiscal autónoma con costo de referencia SES (PROMPT_8.8, habitual)»; PROMPT_8.2 pasa a «(PROMPT_8.2, anterior)». Se retiraron el aviso «Variante experimental (PROMPT_8.8)» y el rótulo «sin modalidad, experimental» del botón, que dejaron de ser ciertos; las ejecuciones guardadas con 8.8 se rotulan «Fiscal autónoma con costo de referencia SES (PROMPT_8.8)». Las variantes 8.4 a 8.7 conservan su marca «experimental» y su selector de modalidad; 8.8 y 8.2 no muestran el contexto comercial.
+- **Pruebas**: se actualizaron las que fijaban a 8.2 como predeterminada (backend: `laboratorio2Modalidad`, `Orientativa`, `Orientativa2`, `Orientativa3`, `Autonoma`, `FiscalClasificado`, `FiscalExperimental`, `FiscalIncertidumbre` y `CatalogosTributarios`; frontend: `labo2InterpretacionExperimental`, `labo2FiscalClasificado`, `labo2FiscalIncertidumbre` y `labo2ContextoComercial`). Donde una prueba usaba la habitual para comprobar 8.2, ahora elige 8.2 de forma explícita. Se agregó una prueba de que, sin familia, la preparación y la consulta usan 8.8 (sin modalidad, con costo de referencia, rechazando el contexto comercial) y de que las anteriores siguen seleccionables.
+
+### 49.3 Qué se conserva y cómo volver atrás
+- Todas las versiones de prompts, sus contratos y huellas, y las ejecuciones guardadas (incluidas las de 8.2) se conservan; la hidratación sigue aceptando las ejecuciones de cualquier familia (la vigente de un documento es la más reciente).
+- Volver a PROMPT_8.2 como predeterminada requiere cambiar `FAMILIA_HABITUAL_LABORATORIO_2` (backend) y `FAMILIA_HABITUAL` / `FAMILIA_HABITUAL_LABO2` (frontend); mientras tanto cualquier operador puede elegir 8.2 en el selector.
+- La habitual envía a Terra el costo de referencia de HFSQL de cada artículo, igual que 8.7 y 8.8; la preparación depende de la ficha de WinDev (como ya dependía para el maestro).
+
+### 49.4 Limitaciones de la validación
+- **No se evaluó la registración definitiva**: las pruebas llegaron a NuevoComprobante sin registrar ninguna factura.
+- **No se evaluó la repetibilidad**: una consulta por factura; no se midió la variabilidad entre corridas.
+- **No se evaluó el comportamiento ante costos de referencia ausentes o no representativos** (artículos recién dados de alta, costo 0, costos de otra época): sin ese dato se espera el comportamiento de PROMPT_8.6 (alternativas), no probado. Los costos de las pruebas fueron restaurados manualmente por el operador tras una actualización masiva incorrecta en la base de desarrollo.
+- Muestra: cinco proveedores y seis facturas con evidencia visual (Nanni excluida); la verdad de campo es la informada por el responsable (la interpretación de Rojo 86372 fue verificada contra la factura original).
+- No se verificó visualmente cada una de las diferencias fiscales y de representación de 47.7; el responsable informa que las seis hidrataciones fueron satisfactorias y que SES advirtió correctamente el $0,01 de Trafigura, pero el detalle de esas verificaciones no está registrado.
+
+### 49.5 Hallazgos pendientes (informados, no resueltos)
+- **Experimento PROMPT_8.3 (catálogos tributarios, suspendido):** su servicio parte de una ejecución completada de PROMPT_8.2 como referencia (45.1). Con 8.8 habitual, los documentos nuevos tendrán ejecuciones 8.8 y no 8.2; no se verificó cómo se comportaría 8.3 sobre una referencia 8.8. No está integrado ni en el selector.
+- **Variantes 8.4 a 8.7 y su selección de modalidad:** siguen disponibles en el selector. Falta decidir su retención y si se retira la selección de modalidad (47.6) ahora que 8.8 es la habitual.
+- **Origen del adaptador:** las ejecuciones con el contrato de 8.2 (8.2 a 8.8) siguen identificándose con el origen `LABORATORIO_2_FISCAL_INCERTIDUMBRE_1` en el DTO hacia NuevoComprobante; no se cambió (la hidratación está fuera de alcance).
+- **Prueba del frontend que depende de datos locales** (`labo2PieEstructurado`, «Nanni (ejecución guardada)»): sigue fallando en esta máquina por las ejecuciones guardadas de Nanni (46.8).
+- **Fallos conocidos del backend** (nombres de proveedor en archivos de `scripts/experimentos` y tres de aislamiento PostgreSQL): sin cambios.
+- **Comentarios y textos históricos:** varios comentarios de código y la documentación de las secciones 43 a 47 describen a PROMPT_8.2 como la habitual en su fecha; son históricos. El encabezado de `entradaInterpretacionIntegral.js` («nunca incluye precios de costo») sigue desactualizado (46.8).
+- **Diferencias de 47.7** (impuestos internos `null`, clase de PER. 5329, suma de netos, neto `REGISTRAR` en el pie, flete con cantidad 0, `diferenciaConTotal` `null`): su efecto funcional sigue sin verificarse caso por caso.
+- **Costos de referencia y caché PostgreSQL desactualizado**, vigencia ante cambios de costo y artículos sin costo (46.8).
+
+### 49.6 Auditoría independiente de Codex
+
+Codex auditó la implementación de la consolidación y emitió el dictamen **APROBADO CON OBSERVACIONES**: **sin hallazgos bloqueantes y sin regresiones atribuibles a la implementación**. El responsable autorizó entonces el commit de consolidación.
+
+**Limitaciones de esta auditoría y de la validación** (no se amplían ni se resuelven en este cierre):
+
+- La auditoría no sustituye las pruebas que siguen sin hacerse: registración definitiva de una factura originada en Laboratorio 2, repetibilidad de las respuestas y comportamiento ante costos de referencia ausentes o no representativos (49.4).
+- La evidencia visual de las seis hidrataciones es la informada por el responsable; el repositorio no guarda capturas. Nanni queda fuera por captura incompleta.
+- Las observaciones no bloqueantes de la auditoría y los hallazgos de 49.5 permanecen **pendientes, sin resolver**; este cierre sólo sincroniza la documentación (contradicciones de Continuidad y un importe dañado en Estado-Actual) y no introduce modificaciones funcionales.
+- Los dos archivos de prueba antiguos que importan scripts de una carpeta ignorada (`laboratorio2EconomicaV2.test.mjs` y `ocrLivianoTerra.test.mjs`) siguen sin versionar y no forman parte del commit.

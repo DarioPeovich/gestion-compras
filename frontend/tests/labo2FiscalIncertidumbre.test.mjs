@@ -158,11 +158,12 @@ test('el adaptador exige la verificación de SES de las alternativas y no contin
   assert.throws(() => dtoDe(armar({ alternativas: [UNIDADES, { ...PACKS, costoUnitarioFisico: '40' }] })), /no cierra|difiere del neto/)
 })
 
-test('PROMPT_8.2 es una opción independiente y PROMPT_8.1 sigue disponible', () => {
+test('PROMPT_8.2 es una opción independiente (ya no es la habitual) y PROMPT_8.1 sigue disponible', () => {
   assert.equal(FAMILIA_FISCAL_INCERTIDUMBRE, 'FISCAL_INCERTIDUMBRE_1')
   assert.equal(interpretacionElegida(FAMILIA_FISCAL_INCERTIDUMBRE), 'FISCAL_INCERTIDUMBRE_1')
   assert.equal(interpretacionElegida(FAMILIA_FISCAL_CLASIFICADO), 'FISCAL_CLASIFICADO_1')
   assert.equal(interpretacionElegida(null), FAMILIA_HABITUAL)
+  assert.notEqual(FAMILIA_HABITUAL, FAMILIA_FISCAL_INCERTIDUMBRE)
   assert.ok(OPCIONES_INTERPRETACION.some((o) => o.valor === 'FISCAL_CLASIFICADO_1'))
   assert.ok(OPCIONES_INTERPRETACION.some((o) => o.valor === 'FISCAL_INCERTIDUMBRE_1'))
   assert.equal(etiquetaInterpretacionDePrompt('LABORATORIO_2_PROMPT_8_2_FISCAL_INCERTIDUMBRE_1'), 'Fiscal con incertidumbre de cantidad (PROMPT_8.2)')

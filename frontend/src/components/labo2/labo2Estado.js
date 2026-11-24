@@ -100,15 +100,15 @@ export const articuloDesdeCandidato = (candidato) => {
   }
 }
 
-// Interpretaciones que se pueden ejecutar desde Laboratorio 2. La habitual (predeterminada) es «Fiscal completo por objetivos» (PROMPT_8);
-// COMPACTA_2 (PROMPT_7) es la alternativa anterior y «Fiscal completo» (FISCAL_EXPERIMENTAL_1) sigue siendo experimental. El servidor valida la
+// Interpretaciones que se pueden ejecutar desde Laboratorio 2. La habitual (predeterminada) desde el 24/11/2026 es «Fiscal autónoma con costo de referencia SES» (PROMPT_8.8);
+// PROMPT_8.2 (la habitual anterior), PROMPT_8, PROMPT_8.1, COMPACTA_2 y las variantes 8.4 a 8.7 siguen seleccionables para comparación y diagnóstico. El servidor valida la
 // elección (lista cerrada) y guarda cada ejecución identificando su familia.
 export const FAMILIA_COMPACTA_2 = 'COMPACTA_2'
 export const FAMILIA_FISCAL_EXPERIMENTAL = 'FISCAL_EXPERIMENTAL_1'
 export const FAMILIA_FISCAL_OBJETIVOS = 'FISCAL_OBJETIVOS_1'
 // PROMPT_8.1: PROMPT_8 + clasificación explícita de cada renglón (tipoRenglon) y vínculo de cada percepción con su renglón (numeroLineaOrigen).
 export const FAMILIA_FISCAL_CLASIFICADO = 'FISCAL_CLASIFICADO_1'
-// PROMPT_8.2: PROMPT_8.1 + alternativas de cantidad (unidades físicas frente a packs) cuando Terra no puede determinarlo; el operador elige en Review.
+// PROMPT_8.2: PROMPT_8.1 + alternativas de cantidad (unidades físicas frente a packs) cuando Terra no puede determinarlo; el operador elige en Review. Habitual hasta el 24/11/2026.
 export const FAMILIA_FISCAL_INCERTIDUMBRE = 'FISCAL_INCERTIDUMBRE_1'
 // PROMPT_8.4 (EXPERIMENTAL): PROMPT_8.2 + la modalidad documental (Unidades / Packs / Mixto) que el operador confirma antes de consultar. No es la habitual.
 export const FAMILIA_FISCAL_MODALIDAD = 'FISCAL_MODALIDAD_1'
@@ -118,12 +118,13 @@ export const FAMILIA_FISCAL_ORIENTATIVA = 'FISCAL_ORIENTATIVA_1'
 export const FAMILIA_FISCAL_ORIENTATIVA_2 = 'FISCAL_ORIENTATIVA_2'
 // PROMPT_8.7 (EXPERIMENTAL): PROMPT_8.6 + el precio de costo unitario de referencia de SES en los datos maestros. No es la habitual.
 export const FAMILIA_FISCAL_ORIENTATIVA_3 = 'FISCAL_ORIENTATIVA_3'
-// PROMPT_8.8 (EXPERIMENTAL): PROMPT_8.7 sin ninguna orientación de modalidad documental (no se pide Unidades/Packs/Mixto). No es la habitual.
+// PROMPT_8.8: PROMPT_8.7 sin ninguna orientación de modalidad documental (no se pide Unidades/Packs/Mixto) y con el costo de referencia de SES. Habitual desde el 24/11/2026.
 export const FAMILIA_FISCAL_AUTONOMA = 'FISCAL_AUTONOMA_1'
-// Habitual: PROMPT_8.2. Los prompts anteriores (PROMPT_8, 8.1, COMPACTA_2 y el experimental) siguen seleccionables para comparación y diagnóstico.
-export const FAMILIA_HABITUAL = FAMILIA_FISCAL_INCERTIDUMBRE
+// Habitual: PROMPT_8.8. Los prompts anteriores (8.2, PROMPT_8, 8.1, COMPACTA_2, el experimental y las variantes 8.4 a 8.7) siguen seleccionables para comparación y diagnóstico.
+export const FAMILIA_HABITUAL = FAMILIA_FISCAL_AUTONOMA
 export const OPCIONES_INTERPRETACION = Object.freeze([
-  Object.freeze({ valor: FAMILIA_FISCAL_INCERTIDUMBRE, etiqueta: 'Fiscal con incertidumbre de cantidad (PROMPT_8.2, habitual)', ayuda: 'Interpretación habitual: renglones, IVA e impuestos de cada renglón, pie económico final, clasificación de renglones y percepciones. Si Terra no puede determinar si la cantidad de un artículo son unidades físicas o packs, lo declara y el operador elige en Review.' }),
+  Object.freeze({ valor: FAMILIA_FISCAL_AUTONOMA, etiqueta: 'Fiscal autónoma con costo de referencia SES (PROMPT_8.8, habitual)', ayuda: 'Interpretación habitual: renglones, IVA e impuestos de cada renglón, pie económico final, clasificación de renglones y percepciones. Terra interpreta las cantidades físicas con el documento, los artículos vinculados, el Pack Compra confirmado y el costo de referencia de SES, sin que indiques si la factura viene en Unidades, Packs o Mixto. Si no puede determinar la cantidad de un artículo, lo declara y elegís en Review.' }),
+  Object.freeze({ valor: FAMILIA_FISCAL_INCERTIDUMBRE, etiqueta: 'Fiscal con incertidumbre de cantidad (PROMPT_8.2, anterior)', ayuda: 'Interpretación habitual anterior, conservada para comparación: igual que la habitual pero sin el costo de referencia de SES. Si Terra no puede determinar si la cantidad de un artículo son unidades físicas o packs, lo declara y el operador elige en Review.' }),
   Object.freeze({ valor: FAMILIA_FISCAL_OBJETIVOS, etiqueta: 'Fiscal completo por objetivos (PROMPT_8, anterior)', ayuda: 'Interpretación anterior, conservada para comparación: renglones, IVA e impuestos de cada renglón y pie económico final.' }),
   Object.freeze({ valor: FAMILIA_COMPACTA_2, etiqueta: 'COMPACTA_2 (alternativa anterior)', ayuda: 'Interpretación anterior: renglones y pie fiscal estructurado.' }),
   Object.freeze({ valor: FAMILIA_FISCAL_EXPERIMENTAL, etiqueta: 'Fiscal completo (experimental)', ayuda: 'Mismo resultado que PROMPT_8, con un prompt que expresa procedimientos en lugar de objetivos. Sólo para prueba.' }),
@@ -132,17 +133,16 @@ export const OPCIONES_INTERPRETACION = Object.freeze([
   Object.freeze({ valor: FAMILIA_FISCAL_ORIENTATIVA, etiqueta: 'Fiscal con modalidad orientativa (PROMPT_8.5, experimental)', ayuda: 'Como PROMPT_8.2, pero antes de consultar elegís cómo expresa la factura sus cantidades (Unidades, Packs o Mixto) y esa elección viaja a la IA sólo como contexto comercial orientativo: la evidencia del documento decide y Terra conserva su libertad de interpretación y la posibilidad de declarar una incertidumbre real.' }),
   Object.freeze({ valor: FAMILIA_FISCAL_ORIENTATIVA_2, etiqueta: 'Fiscal con modalidad orientativa y alternativas reformuladas (PROMPT_8.6, experimental)', ayuda: 'Como PROMPT_8.5 (la elección de modalidad viaja sólo como contexto orientativo), pero con una instrucción más acotada para declarar alternativas de cantidad: sólo cuando Terra no logra resolver la cantidad física con toda la evidencia y el contexto disponibles.' }),
   Object.freeze({ valor: FAMILIA_FISCAL_ORIENTATIVA_3, etiqueta: 'Fiscal con modalidad orientativa y costo de referencia SES (PROMPT_8.7, experimental)', ayuda: 'Como PROMPT_8.6, y además Terra recibe el precio de costo unitario de referencia de SES de cada artículo (leído de HFSQL) como información orientativa para discernir la cantidad física; no condiciona el costo que interpreta del documento.' }),
-  Object.freeze({ valor: FAMILIA_FISCAL_AUTONOMA, etiqueta: 'Fiscal autónoma con costo de referencia SES, sin modalidad (PROMPT_8.8, experimental)', ayuda: 'Como PROMPT_8.7, pero sin pedir ni enviar ninguna orientación de modalidad (Unidades, Packs o Mixto, general o por renglón): Terra interpreta las cantidades físicas con el documento, los artículos vinculados, el Pack Compra confirmado y el costo de referencia de SES. Conserva la declaración de incertidumbre de cantidad.' }),
 ])
 export const interpretacionElegida = (valor) => (OPCIONES_INTERPRETACION.some((opcion) => opcion.valor === valor) ? valor : FAMILIA_HABITUAL)
 export const esInterpretacionExperimental = (valor) => valor === FAMILIA_FISCAL_EXPERIMENTAL
 export const etiquetaInterpretacion = (valor) => OPCIONES_INTERPRETACION.find((opcion) => opcion.valor === valor)?.etiqueta ?? null
 // Etiqueta de la familia de una ejecución guardada, según el prompt con que se hizo (las anteriores se muestran como estaban). Sólo las
-// experimentales llevan marca; la habitual (PROMPT_8) y COMPACTA_2 se identifican por el nombre del prompt.
+// experimentales llevan marca; la habitual (PROMPT_8.8), PROMPT_8.2 y COMPACTA_2 se identifican por el nombre del prompt.
 export const etiquetaInterpretacionDePrompt = (prompt) => {
   if (typeof prompt !== 'string') return null
   if (prompt.includes('IMAGEN_DIRECTA')) return 'Fiscal completo · imagen directa (experimental)'
-  if (prompt.includes('PROMPT_8_8')) return 'Fiscal autónoma con costo de referencia SES, sin modalidad (PROMPT_8.8, experimental)'
+  if (prompt.includes('PROMPT_8_8')) return 'Fiscal autónoma con costo de referencia SES (PROMPT_8.8)'
   if (prompt.includes('PROMPT_8_7')) return 'Fiscal con modalidad orientativa y costo de referencia SES (PROMPT_8.7, experimental)'
   if (prompt.includes('PROMPT_8_6')) return 'Fiscal con modalidad orientativa y alternativas reformuladas (PROMPT_8.6, experimental)'
   if (prompt.includes('PROMPT_8_5')) return 'Fiscal con modalidad orientativa (PROMPT_8.5, experimental)'

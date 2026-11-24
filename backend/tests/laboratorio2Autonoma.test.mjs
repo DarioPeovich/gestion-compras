@@ -83,8 +83,12 @@ test('la única diferencia textual entre PROMPT_8.8 y PROMPT_8.7 es la eliminaci
   assert.equal(sha(JSON.stringify(ESQUEMA_RESPUESTA_FISCAL_INCERTIDUMBRE_1)), ESQUEMA_8_2)
   assert.deepEqual(huellasPromptYEsquema(VERSION_INSTRUCCIONES_PROMPT_8_8_FISCAL_AUTONOMA_1), { instruccionesSha256: PROMPT_8_8, esquemaSha256: ESQUEMA_8_2 })
   assert.equal(resolverFamiliaLaboratorio2('FISCAL_AUTONOMA_1'), FAMILIA_FISCAL_AUTONOMA)
-  assert.notEqual(FAMILIA_FISCAL_AUTONOMA, FAMILIA_HABITUAL_LABORATORIO_2)
-  assert.equal(resolverFamiliaLaboratorio2(null), 'FISCAL_INCERTIDUMBRE_1')
+  // Desde el 24/11/2026 PROMPT_8.8 es la habitual y predeterminada; PROMPT_8.2 sigue seleccionable de forma explícita.
+  assert.equal(FAMILIA_FISCAL_AUTONOMA, FAMILIA_HABITUAL_LABORATORIO_2)
+  assert.equal(resolverFamiliaLaboratorio2(null), 'FISCAL_AUTONOMA_1')
+  assert.equal(resolverFamiliaLaboratorio2(''), 'FISCAL_AUTONOMA_1')
+  assert.equal(resolverFamiliaLaboratorio2(undefined), 'FISCAL_AUTONOMA_1')
+  assert.equal(resolverFamiliaLaboratorio2('FISCAL_INCERTIDUMBRE_1'), 'FISCAL_INCERTIDUMBRE_1')
   assert.ok(FAMILIAS_PIE_FISCAL.includes('FISCAL_AUTONOMA_1'))
 })
 
@@ -271,7 +275,7 @@ test('la entrada de 8.8 difiere de la de 8.7 ÚNICAMENTE en la ausencia de suger
   assert.equal(JSON.stringify(v88.entrada).includes('666666'), false, 'el costo de proveedor nunca viaja')
 })
 
-test('las demás familias no cambian: 8.7 conserva su orientación y costo, 8.5 y 8.4 su modalidad, y la habitual sus sugerencias; ninguna recibe el efecto de 8.8', async () => {
+test('las demás familias no cambian: 8.7 conserva su orientación y costo, 8.5 y 8.4 su modalidad, y 8.2 sus sugerencias; ninguna recibe el efecto de 8.8', async () => {
   const { servicio, presentaciones } = nuevo()
   await guardarArticulosYPacks(presentaciones)
   await guardarModo(servicio, { general: 'UNIDADES' })
@@ -285,7 +289,7 @@ test('las demás familias no cambian: 8.7 conserva su orientación y costo, 8.5 
   const v84 = await preparar(servicio, 'FISCAL_MODALIDAD_1')
   assert.equal(v84.huellas.instruccionesSha256, PROMPT_8_4)
   assert.deepEqual(v84.entrada.confirmadoPorOperador.renglones.map((r) => r.modoFacturacion), REQUERIDOS.map(() => 'UNIDAD'))
-  const habitual = await preparar(servicio, null)
+  const habitual = await preparar(servicio, 'FISCAL_INCERTIDUMBRE_1') // PROMPT_8.2, que ya no es la predeterminada pero conserva su entrada
   assert.equal(habitual.huellas.instruccionesSha256, PROMPT_8_2)
   assert.ok(habitual.entrada.sugerenciasSES.renglones.every((r) => r.modalidadSugerida === 'PRESENTACION'))
   assert.equal(JSON.stringify(habitual.entrada).includes('precioCostoUnitarioReferenciaSes'), false)
@@ -330,4 +334,31 @@ test('el mecanismo de incertidumbre y las verificaciones SES no cambian en 8.8: 
     servicio.confirmarRevision({ ...base(), usuarioId: 'u', ejecucionId: ejecucion.ejecucionId, cuerpo: { decisiones: {}, proveedorId: null } }),
     (error) => error.code === 'LABO2_CANTIDAD_SIN_ELEGIR' || /Falta elegir la cantidad física/.test(error.message),
   )
+})
+
+// ── 4. PROMPT_8.8 es la habitual (24/11/2026): sin elegir familia, la preparación y la consulta la usan ───────────────────────────────────────────
+test('sin elegir familia la preparación y la consulta usan PROMPT_8.8 (habitual): sin modalidad, con costo de referencia, y el contexto comercial sigue rechazado', async () => {
+  const llamadas = []
+  const { servicio, presentaciones } = nuevo({ llamadas })
+  await guardarArticulosYPacks(presentaciones)
+  // Sin ninguna modalidad guardada ni pedida.
+  const preparada = await preparar(servicio, undefined)
+  assert.equal(preparada.preparada, true)
+  assert.equal(preparada.modoDocumental, null)
+  assert.equal(preparada.huellas.instruccionesSha256, PROMPT_8_8)
+  assert.deepEqual(preparada.entrada, (await preparar(servicio, 'FISCAL_AUTONOMA_1')).entrada, 'sin familia es exactamente la entrada de 8.8')
+  assert.equal(PATRON_ORIENTACION.test(JSON.stringify(preparada.entrada)), false)
+  assert.equal(preparada.entrada.conocidoPorSes.articulosPorRenglon.find((r) => r.numeroLinea === 2).maestro.precioCostoUnitarioReferenciaSes, '2818')
+  // La consulta sin familia (como la envía la pantalla habitual, que además envía la familia explícita) ejecuta PROMPT_8.8 con el contrato de 8.2.
+  await assert.rejects(servicio.consultar({ ...base(), cuerpo: { contextoComercial: { modalidadHabitual: 'PRESENTACIONES' } }, usuarioId: 'u' }), (error) => error.code === 'CONTEXTO_COMERCIAL_NO_ADMITIDO')
+  assert.equal(llamadas.length, 0)
+  const ejecucion = await servicio.consultar({ ...base(), cuerpo: {}, usuarioId: 'u' })
+  assert.equal(llamadas.length, 1)
+  assert.equal(llamadas[0].instructions, INSTRUCCIONES_PROMPT_8_8_FISCAL_AUTONOMA_1)
+  assert.equal(sha(JSON.stringify(llamadas[0].text.format.schema)), ESQUEMA_8_2)
+  assert.equal(ejecucion.versiones.instruccionesSha256, PROMPT_8_8)
+  assert.equal(Object.hasOwn(ejecucion, 'modoDocumental'), false)
+  assert.equal((await servicio.fuenteHidratacion(base())).contrato.familia, 'FISCAL_AUTONOMA_1')
+  // Las anteriores siguen seleccionables y la habitual no las reemplaza ni las invalida.
+  for (const familia of ['FISCAL_INCERTIDUMBRE_1', 'FISCAL_OBJETIVOS_1', 'COMPACTA_2']) assert.equal(resolverFamiliaLaboratorio2(familia), familia)
 })

@@ -232,17 +232,16 @@ const contratoDe = (version) => CONTRATOS[version] ?? CONTRATO_COMPACTA_1
 export const CONFIG_LABORATORIO_2 = Object.freeze({
   model: 'gpt-6.1-terra', reasoningEffort: 'low', maxOutputTokens: 32_000, timeoutMs: 900_000, transporteTimeoutMs: 960_000,
 })
-// Interpretación a ejecutar. La habitual es «Fiscal completo por objetivos» (FISCAL_OBJETIVOS_1 + PROMPT_8); COMPACTA_2 (PROMPT_7_VOCABULARIO) sigue
-// disponible como alternativa explícita y FISCAL_EXPERIMENTAL_1 como experimental. Lista cerrada del servidor: sin dato se usa la habitual y
-// cualquier otro valor se rechaza. Todas reutilizan la misma entrada (OCR, matching SES, Pack Compra y contexto).
+// Interpretación a ejecutar. La habitual (24/11/2026) es PROMPT_8.8 (FISCAL_AUTONOMA_1); PROMPT_8.2 y todas las anteriores (PROMPT_8, 8.1, COMPACTA_2, el
+// experimental fiscal completo) y las variantes experimentales 8.4 a 8.7 siguen disponibles como alternativas explícitas. Lista cerrada del servidor: sin dato
+// se usa la habitual y cualquier otro valor se rechaza. Todas reutilizan la misma entrada base (OCR, matching SES, Pack Compra y contexto).
 export const FAMILIA_COMPACTA_2_LABORATORIO_2 = 'COMPACTA_2'
 export const FAMILIA_FISCAL_EXPERIMENTAL = 'FISCAL_EXPERIMENTAL_1'
 export const FAMILIA_FISCAL_OBJETIVOS = 'FISCAL_OBJETIVOS_1'
 // PROMPT_8.1: seleccionable de forma explícita para comparación (no es la habitual).
 export const FAMILIA_FISCAL_CLASIFICADO = 'FISCAL_CLASIFICADO_1'
-// PROMPT_8.2: la habitual (declara incertidumbre de unidades físicas frente a packs; el operador la resuelve en Review). Los prompts anteriores siguen seleccionables.
+// PROMPT_8.2: la habitual hasta el 24/11/2026 (declara incertidumbre de unidades físicas frente a packs; el operador la resuelve en Review). Ya no es la predeterminada; sigue seleccionable.
 export const FAMILIA_FISCAL_INCERTIDUMBRE = 'FISCAL_INCERTIDUMBRE_1'
-export const FAMILIA_HABITUAL_LABORATORIO_2 = FAMILIA_FISCAL_INCERTIDUMBRE
 // PROMPT_8.4 (EXPERIMENTAL): como PROMPT_8.2, pero con la modalidad documental UNIDADES / PACKS / MIXTO que el operador confirma antes de consultar. No es la habitual.
 export const FAMILIA_FISCAL_MODALIDAD = 'FISCAL_MODALIDAD_1'
 // PROMPT_8.5 (EXPERIMENTAL): como PROMPT_8.2, con la misma selección UNIDADES / PACKS / MIXTO pero como contexto comercial ORIENTATIVO (no como dato dado). No es la habitual.
@@ -251,8 +250,10 @@ export const FAMILIA_FISCAL_ORIENTATIVA = 'FISCAL_ORIENTATIVA_1'
 export const FAMILIA_FISCAL_ORIENTATIVA_2 = 'FISCAL_ORIENTATIVA_2'
 // PROMPT_8.7 (EXPERIMENTAL): PROMPT_8.6 + el precio de costo unitario de referencia de SES (ficha viva de WinDev/HFSQL) en los datos maestros. Misma entrada orientativa. No es la habitual.
 export const FAMILIA_FISCAL_ORIENTATIVA_3 = 'FISCAL_ORIENTATIVA_3'
-// PROMPT_8.8 (EXPERIMENTAL): PROMPT_8.7 sin la orientación de modalidad documental: no se pide ni se envía modalidad alguna (tampoco la derivada del Pack Compra). No es la habitual.
+// PROMPT_8.8: PROMPT_8.7 sin la orientación de modalidad documental: no se pide ni se envía modalidad alguna (tampoco la derivada del Pack Compra) y Terra recibe el costo de
+// referencia de SES. Es la interpretación HABITUAL y predeterminada de Laboratorio 2 desde el 24/11/2026 (reemplaza a PROMPT_8.2).
 export const FAMILIA_FISCAL_AUTONOMA = 'FISCAL_AUTONOMA_1'
+export const FAMILIA_HABITUAL_LABORATORIO_2 = FAMILIA_FISCAL_AUTONOMA
 // Familias que exigen la modalidad documental que el operador selecciona antes de consultar: CONFIRMADA (dato dado, 8.4) u ORIENTATIVA (contexto, 8.5, 8.6 y 8.7).
 const varianteModalidadDe = (familia) => (familia === FAMILIA_FISCAL_MODALIDAD ? 'CONFIRMADA' : ((familia === FAMILIA_FISCAL_ORIENTATIVA || familia === FAMILIA_FISCAL_ORIENTATIVA_2 || familia === FAMILIA_FISCAL_ORIENTATIVA_3) ? 'ORIENTATIVA' : null))
 // Familias que reciben el precio de costo unitario de referencia de SES (ficha viva de HFSQL).

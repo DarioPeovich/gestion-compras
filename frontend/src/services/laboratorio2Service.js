@@ -19,14 +19,15 @@ const pedir = async (ruta, { method = 'GET', cuerpo } = {}, mensaje) => {
 }
 const id = encodeURIComponent
 
-// Interpretación a ejecutar. Sin familia no se envía nada y el servidor usa la habitual (FISCAL_OBJETIVOS_1, PROMPT_8). Una familia informada
-// (incluida COMPACTA_2, la alternativa anterior) se envía siempre y de forma explícita.
+// Interpretación a ejecutar. Sin familia no se envía nada y el servidor usa la habitual (FISCAL_AUTONOMA_1, PROMPT_8.8, desde el 24/11/2026). Una familia informada
+// (incluidas PROMPT_8.2 y COMPACTA_2, las alternativas anteriores) se envía siempre y de forma explícita.
 export const FAMILIA_COMPACTA_2_LABO2 = 'COMPACTA_2'
 export const FAMILIA_FISCAL_EXPERIMENTAL_LABO2 = 'FISCAL_EXPERIMENTAL_1'
 export const FAMILIA_FISCAL_OBJETIVOS_LABO2 = 'FISCAL_OBJETIVOS_1'
 export const FAMILIA_FISCAL_CLASIFICADO_LABO2 = 'FISCAL_CLASIFICADO_1'
 export const FAMILIA_FISCAL_INCERTIDUMBRE_LABO2 = 'FISCAL_INCERTIDUMBRE_1'
-export const FAMILIA_HABITUAL_LABO2 = FAMILIA_FISCAL_INCERTIDUMBRE_LABO2
+export const FAMILIA_FISCAL_AUTONOMA_LABO2 = 'FISCAL_AUTONOMA_1'
+export const FAMILIA_HABITUAL_LABO2 = FAMILIA_FISCAL_AUTONOMA_LABO2
 const hayFamilia = (familia) => typeof familia === 'string' && familia !== ''
 export const prepararLabo2 = async (documentoId, familia = null) => {
   const data = await pedir(`${id(documentoId)}/entrada${hayFamilia(familia) ? `?familia=${encodeURIComponent(familia)}` : ''}`, {}, 'No se pudo preparar la entrada del Laboratorio 2.')

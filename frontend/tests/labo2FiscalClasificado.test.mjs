@@ -174,10 +174,10 @@ test('sin conflicto de SES un concepto comercial sin clasificación previa tambi
   assert.deepEqual(dto.formulario.items.map((i) => i.hfsql_articulos_id), [1, -99])
 })
 
-test('la interpretación se ofrece como opción seleccionable, se identifica por su prompt y la habitual pasó a PROMPT_8.2 (8.1 sigue seleccionable)', () => {
+test('la interpretación se ofrece como opción seleccionable, se identifica por su prompt y la habitual es PROMPT_8.8 (8.1 sigue seleccionable)', () => {
   assert.ok(OPCIONES_INTERPRETACION.some((o) => o.valor === FAMILIA_FISCAL_CLASIFICADO))
   assert.equal(interpretacionElegida(FAMILIA_FISCAL_CLASIFICADO), FAMILIA_FISCAL_CLASIFICADO)
-  assert.equal(FAMILIA_HABITUAL, 'FISCAL_INCERTIDUMBRE_1')
+  assert.equal(FAMILIA_HABITUAL, 'FISCAL_AUTONOMA_1')
   assert.equal(etiquetaInterpretacionDePrompt('LABORATORIO_2_PROMPT_8_1_FISCAL_CLASIFICADO_1'), 'Fiscal clasificado (PROMPT_8.1)')
   assert.equal(etiquetaInterpretacionDePrompt('LABORATORIO_2_PROMPT_8_FISCAL_OBJETIVOS_1'), null)
   assert.equal(esFuenteCompacta2({ contrato: { familia: 'FISCAL_CLASIFICADO_1' } }), true)

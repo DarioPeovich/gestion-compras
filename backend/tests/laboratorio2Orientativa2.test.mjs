@@ -73,7 +73,7 @@ test('huellas y versiones: 8.6 es independiente; 8.5, 8.4, 8.2 y 8 no cambian; m
   assert.deepEqual(huellasPromptYEsquema(VERSION_INSTRUCCIONES_PROMPT_8_6_FISCAL_ORIENTATIVA_2), { instruccionesSha256: PROMPT_8_6, esquemaSha256: ESQUEMA_8_2 })
   assert.deepEqual(huellasPromptYEsquema('LABORATORIO_2_PROMPT_8_5_FISCAL_ORIENTATIVA_1'), { instruccionesSha256: PROMPT_8_5, esquemaSha256: ESQUEMA_8_2 })
   assert.equal(resolverFamiliaLaboratorio2('FISCAL_ORIENTATIVA_2'), FAMILIA_FISCAL_ORIENTATIVA_2)
-  assert.equal(resolverFamiliaLaboratorio2(null), 'FISCAL_INCERTIDUMBRE_1')
+  assert.equal(resolverFamiliaLaboratorio2(null), 'FISCAL_AUTONOMA_1')
   assert.notEqual(FAMILIA_FISCAL_ORIENTATIVA_2, FAMILIA_HABITUAL_LABORATORIO_2)
   assert.ok(FAMILIAS_PIE_FISCAL.includes('FISCAL_ORIENTATIVA_2'))
 })
@@ -221,7 +221,7 @@ test('el mecanismo de incertidumbre se conserva: alternativas verificadas por SE
     servicio.confirmarRevision({ ...base(), usuarioId: 'u', ejecucionId: ejecucion.ejecucionId, cuerpo: { decisiones: {}, proveedorId: null } }),
     (error) => error.code === 'LABO2_CANTIDAD_SIN_ELEGIR' || /Falta elegir la cantidad física/.test(error.message),
   )
-  const habitual = await servicio.preparar({ ...base(), familia: null })
+  const habitual = await servicio.preparar({ ...base(), familia: 'FISCAL_INCERTIDUMBRE_1' })
   assert.equal(habitual.huellas.instruccionesSha256, PROMPT_8_2)
   assert.ok(habitual.entrada.sugerenciasSES.renglones.every((r) => r.modalidadSugerida === 'PRESENTACION'))
   const confirmada = await servicio.preparar({ ...base(), familia: 'FISCAL_MODALIDAD_1' })

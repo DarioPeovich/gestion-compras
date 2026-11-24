@@ -193,7 +193,7 @@ const contexto = (empresaId) => ({ empresaId, windevApiUrl: CATALOGOS[empresaId]
 const archivosDe = async (directorio) => { try { return (await readdir(directorio, { recursive: true })).sort() } catch { return [] } }
 
 // ── 1. PROMPT_8.2 permanece intacto ──────────────────────────────────────────────────────────────────────────────────────────────────────────
-test('PROMPT_8.2, su contrato y sus huellas permanecen intactos y siguen siendo la habitual', () => {
+test('PROMPT_8.2, su contrato y sus huellas permanecen intactos (ya no es la habitual: lo es PROMPT_8.8)', () => {
   assert.equal(HUELLA_INSTRUCCIONES_PROMPT_8_2_FISCAL_INCERTIDUMBRE_1, PROMPT_8_2_ESPERADO)
   assert.equal(sha(INSTRUCCIONES_PROMPT_8_2_FISCAL_INCERTIDUMBRE_1), PROMPT_8_2_ESPERADO)
   assert.equal(huellaEsquemaFiscalIncertidumbre1(), ESQUEMA_8_2_ESPERADO)
@@ -201,7 +201,7 @@ test('PROMPT_8.2, su contrato y sus huellas permanecen intactos y siguen siendo 
   assert.deepEqual(huellasPromptYEsquema(VERSION_INSTRUCCIONES_PROMPT_8_2_FISCAL_INCERTIDUMBRE_1), { instruccionesSha256: PROMPT_8_2_ESPERADO, esquemaSha256: ESQUEMA_8_2_ESPERADO })
   // Construir el contrato 8.3 no muta el de 8.2 (se clona).
   assert.equal(JSON.stringify(ESQUEMA_RESPUESTA_FISCAL_INCERTIDUMBRE_1).includes('propuestaTributaria'), false)
-  assert.equal(FAMILIA_HABITUAL_LABORATORIO_2, 'FISCAL_INCERTIDUMBRE_1')
+  assert.equal(FAMILIA_HABITUAL_LABORATORIO_2, 'FISCAL_AUTONOMA_1')
 })
 
 test('PROMPT_8.3 es una versión independiente con huellas propias, derivada de 8.2 y sin reglas por proveedor', () => {

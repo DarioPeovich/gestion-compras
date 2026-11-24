@@ -62,10 +62,10 @@ test('PROMPT_8.1 conserva el texto de PROMPT_8 y sólo agrega la versión del co
   assert.equal(/nanni|giuseppe|lópez|lincoln|catálogo|tributosRolesID/i.test(texto.slice(INSTRUCCIONES_PROMPT_8_FISCAL_OBJETIVOS_1.length - 1)), false)
 })
 
-test('la familia FISCAL_CLASIFICADO_1 sigue seleccionable de forma explícita; la habitual pasó a PROMPT_8.2', () => {
+test('la familia FISCAL_CLASIFICADO_1 sigue seleccionable de forma explícita; la habitual es PROMPT_8.8', () => {
   assert.equal(resolverFamiliaLaboratorio2('FISCAL_CLASIFICADO_1'), FAMILIA_FISCAL_CLASIFICADO)
-  assert.equal(resolverFamiliaLaboratorio2(null), 'FISCAL_INCERTIDUMBRE_1')
-  assert.equal(resolverFamiliaLaboratorio2(''), 'FISCAL_INCERTIDUMBRE_1')
+  assert.equal(resolverFamiliaLaboratorio2(null), 'FISCAL_AUTONOMA_1')
+  assert.equal(resolverFamiliaLaboratorio2(''), 'FISCAL_AUTONOMA_1')
   assert.equal(resolverFamiliaLaboratorio2('FISCAL_OBJETIVOS_1'), FAMILIA_FISCAL_OBJETIVOS)
   assert.throws(() => resolverFamiliaLaboratorio2('FISCAL_CLASIFICADO_2'), /no es válida/)
 })

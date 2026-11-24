@@ -41,11 +41,12 @@ const PACKS = { 2: '1.000000', 3: '6.000000', 4: '12.000000', 5: '1.000000', 6: 
 const REQUERIDOS = [2, 3, 4, 5, 6]
 
 // ── 1. PROMPT_8.2 y las demás familias permanecen intactos ────────────────────────────────────────────────────────────────────────────────────
-test('PROMPT_8.2, su contrato y las huellas de las familias anteriores no cambian y 8.2 sigue siendo la habitual', () => {
+test('PROMPT_8.2, su contrato y las huellas de las familias anteriores no cambian; la habitual es PROMPT_8.8 y 8.2 sigue seleccionable', () => {
   assert.equal(sha(INSTRUCCIONES_PROMPT_8_2_FISCAL_INCERTIDUMBRE_1), PROMPT_8_2)
   assert.equal(huellaEsquemaFiscalIncertidumbre1(), ESQUEMA_8_2)
-  assert.equal(FAMILIA_HABITUAL_LABORATORIO_2, 'FISCAL_INCERTIDUMBRE_1')
-  assert.equal(resolverFamiliaLaboratorio2(null), 'FISCAL_INCERTIDUMBRE_1')
+  assert.equal(FAMILIA_HABITUAL_LABORATORIO_2, 'FISCAL_AUTONOMA_1')
+  assert.equal(resolverFamiliaLaboratorio2(null), 'FISCAL_AUTONOMA_1')
+  assert.equal(resolverFamiliaLaboratorio2('FISCAL_INCERTIDUMBRE_1'), 'FISCAL_INCERTIDUMBRE_1')
   const esperadas = {
     LABORATORIO_2_PROMPT_8_2_FISCAL_INCERTIDUMBRE_1: [PROMPT_8_2, ESQUEMA_8_2],
     LABORATORIO_2_PROMPT_8_1_FISCAL_CLASIFICADO_1: ['4722adc3fc0ab3bbde150bd4a67197bc1f98086c7f2da9e4a1048effea1fa339', '9ef1ba417a2fd733108afae2d8469531c5d3e3bc0c0f59108db20b6285b8898e'],
@@ -278,18 +279,23 @@ test('sin modalidad confirmada no se prepara la entrada ni se consulta a Terra (
   assert.equal(llamadas.length, 0)
 })
 
-test('las familias habituales no piden la modalidad, no cambian su entrada y no se ven afectadas por la modalidad guardada', async () => {
+test('las familias que no usan la modalidad (8.2 y la habitual 8.8) no la piden, no cambian su entrada y no se ven afectadas por la modalidad guardada', async () => {
   const { servicio, presentaciones } = armar({ dir: mkdtempSync(join(tmpdir(), 'labo2-modalidad-')) })
   await guardarArticulosYPacks(presentaciones)
-  const antes = await preparar(servicio, null)
+  const antes = await preparar(servicio, 'FISCAL_INCERTIDUMBRE_1')
   assert.equal(antes.preparada, true)
   assert.equal(antes.modoDocumental, null)
   assert.ok(antes.entrada.sugerenciasSES != null, '8.2 conserva su sugerencia derivada del Pack Compra')
   assert.deepEqual(antes.entrada.confirmadoPorOperador.renglones.map((r) => r.modoFacturacion), REQUERIDOS.map(() => null))
   await guardarModo(servicio, { general: 'UNIDADES' })
-  const despues = await preparar(servicio, null)
+  const despues = await preparar(servicio, 'FISCAL_INCERTIDUMBRE_1')
   assert.deepEqual(despues.entrada, antes.entrada, 'guardar una modalidad no altera la entrada de 8.2')
   assert.equal(despues.huellas.instruccionesSha256, PROMPT_8_2)
+  // La habitual (8.8) tampoco pide la modalidad ni la usa.
+  const habitual = await preparar(servicio, null)
+  assert.equal(habitual.preparada, true)
+  assert.equal(habitual.modoDocumental, null)
+  assert.equal(Object.hasOwn(habitual.entrada, 'sugerenciasSES'), false)
 })
 
 test('con UNIDADES, PACKS o MIXTO la entrada preparada lleva la modalidad confirmada, el Pack Compra aparte y ninguna sugerencia', async () => {
@@ -367,11 +373,11 @@ test('un cambio de modalidad invalida la interpretación anterior; volver a la m
   assert.equal((await servicio.fuenteHidratacion(base())).ejecucionId, ejecucion.ejecucionId)
 })
 
-test('la ejecución 8.2 habitual no se invalida por la modalidad guardada ni la usa', async () => {
+test('la ejecución 8.2 (anterior habitual) no se invalida por la modalidad guardada ni la usa', async () => {
   const llamadas = []
   const { servicio, presentaciones } = armar({ dir: mkdtempSync(join(tmpdir(), 'labo2-modalidad-')), llamadas })
   await guardarArticulosYPacks(presentaciones)
-  const ejecucion = await servicio.consultar({ ...base(), cuerpo: {}, usuarioId: 'u' })
+  const ejecucion = await servicio.consultar({ ...base(), cuerpo: { familia: 'FISCAL_INCERTIDUMBRE_1' }, usuarioId: 'u' })
   assert.equal(ejecucion.versiones.instrucciones, 'LABORATORIO_2_PROMPT_8_2_FISCAL_INCERTIDUMBRE_1')
   assert.equal(Object.hasOwn(ejecucion, 'modoDocumental'), false)
   assert.equal(llamadas[0].instructions, INSTRUCCIONES_PROMPT_8_2_FISCAL_INCERTIDUMBRE_1)

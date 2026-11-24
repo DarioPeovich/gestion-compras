@@ -64,11 +64,11 @@ test('PROMPT_8.2 conserva el texto de PROMPT_8.1 y sólo agrega la versión del 
   assert.equal(/nanni|giuseppe|lópez|lopez|lincoln|catálogo|tributosRolesID/i.test(texto.slice(INSTRUCCIONES_PROMPT_8_1_FISCAL_CLASIFICADO_1.length - 1)), false)
 })
 
-test('la familia FISCAL_INCERTIDUMBRE_1 es la habitual y los prompts anteriores siguen seleccionables de forma explícita', () => {
+test('la familia FISCAL_INCERTIDUMBRE_1 ya no es la habitual (lo es FISCAL_AUTONOMA_1) pero sigue seleccionable de forma explícita, igual que los prompts anteriores', () => {
   assert.equal(resolverFamiliaLaboratorio2('FISCAL_INCERTIDUMBRE_1'), FAMILIA_FISCAL_INCERTIDUMBRE)
   assert.equal(resolverFamiliaLaboratorio2('FISCAL_CLASIFICADO_1'), FAMILIA_FISCAL_CLASIFICADO)
-  assert.equal(resolverFamiliaLaboratorio2(null), FAMILIA_FISCAL_INCERTIDUMBRE)
-  assert.equal(resolverFamiliaLaboratorio2(''), FAMILIA_FISCAL_INCERTIDUMBRE)
+  assert.equal(resolverFamiliaLaboratorio2(null), 'FISCAL_AUTONOMA_1')
+  assert.equal(resolverFamiliaLaboratorio2(''), 'FISCAL_AUTONOMA_1')
   assert.equal(resolverFamiliaLaboratorio2('FISCAL_OBJETIVOS_1'), FAMILIA_FISCAL_OBJETIVOS)
   for (const familia of ['COMPACTA_2', 'FISCAL_EXPERIMENTAL_1']) assert.equal(resolverFamiliaLaboratorio2(familia), familia)
   assert.throws(() => resolverFamiliaLaboratorio2('FISCAL_INCERTIDUMBRE_2'), /no es válida/)

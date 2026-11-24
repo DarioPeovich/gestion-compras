@@ -60,7 +60,7 @@ test('PROMPT_8.5 deriva del texto exacto de 8.2 con una única precisión sobre 
   assert.equal(sha(JSON.stringify(ESQUEMA_RESPUESTA_FISCAL_INCERTIDUMBRE_1)), ESQUEMA_8_2)
   assert.equal(resolverFamiliaLaboratorio2('FISCAL_ORIENTATIVA_1'), FAMILIA_FISCAL_ORIENTATIVA)
   assert.notEqual(FAMILIA_FISCAL_ORIENTATIVA, FAMILIA_HABITUAL_LABORATORIO_2)
-  assert.equal(resolverFamiliaLaboratorio2(null), 'FISCAL_INCERTIDUMBRE_1')
+  assert.equal(resolverFamiliaLaboratorio2(null), 'FISCAL_AUTONOMA_1')
   assert.ok(FAMILIAS_PIE_FISCAL.includes('FISCAL_ORIENTATIVA_1'))
 })
 
@@ -285,7 +285,7 @@ test('la entrada preparada lleva la selección como orientación (UNIDADES, PACK
   const confirmada = await preparar(servicio, 'FISCAL_MODALIDAD_1')
   assert.deepEqual(confirmada.entrada.confirmadoPorOperador.renglones.map((r) => r.modoFacturacion), ['UNIDAD', 'PACK', 'PACK', 'UNIDAD', 'UNIDAD'])
   assert.equal(Object.hasOwn(confirmada.entrada, 'sugerenciasSES'), false)
-  const habitual = await preparar(servicio, null)
+  const habitual = await preparar(servicio, 'FISCAL_INCERTIDUMBRE_1')
   assert.equal(habitual.huellas.instruccionesSha256, PROMPT_8_2)
   assert.ok(habitual.entrada.sugerenciasSES.renglones.every((r) => r.modalidadSugerida === 'PRESENTACION'))
   assert.equal(habitual.entrada.sugerenciasSES.origen !== ORIGEN_MODALIDAD_ORIENTATIVA_OPERADOR, true)
@@ -349,7 +349,7 @@ test('las alternativas de incertidumbre se conservan: se verifican, se informan 
   // Una ejecución 8.2 habitual en otro documento de trabajo no se ve afectada por la selección guardada.
   const otro = nuevo()
   await guardarArticulosYPacks(otro.presentaciones)
-  const habitual = await otro.servicio.consultar({ ...base(), cuerpo: {}, usuarioId: 'u' })
+  const habitual = await otro.servicio.consultar({ ...base(), cuerpo: { familia: 'FISCAL_INCERTIDUMBRE_1' }, usuarioId: 'u' })
   assert.equal(habitual.versiones.instruccionesSha256, PROMPT_8_2)
   assert.equal(Object.hasOwn(habitual, 'modoDocumental'), false)
   await guardarModo(otro.servicio, { general: 'PACKS' })
