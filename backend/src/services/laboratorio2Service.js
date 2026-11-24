@@ -57,6 +57,7 @@ import { crearModoDocumentalStore } from './laboratorio2ModoDocumentalStore.js'
 import laboratorioIaPresentacionesService from './laboratorioIaPresentacionesService.js'
 import laboratorioIaService from './laboratorioIaService.js'
 import { buscarProveedorUnicoPorCuit } from './resolucionDocumentoComprasService.js'
+import { ESTADO_IDENTIDAD_CONFIRMADA, ESTADO_IDENTIDAD_INCOMPATIBLE, resolverIdentidadProveedorLaboratorio2 } from '../domain/laboratorioIa/identidadProveedorLaboratorio2.js'
 
 // Laboratorio 2 (experimental): matching de artículos SES + Pack Compra operativo por renglón, y UNA consulta a la IA con la
 // versión activa del prompt (LABORATORIO_2_PROMPT_6; ver promptsLaboratorio2.js) y el esquema compacto probado en
@@ -569,6 +570,40 @@ export const crearLaboratorio2Service = ({
     }
   }
 
+  // Proveedor SES que tenía el documento cuando se hizo la ejecución guardada (null si la fuente no es una ejecución o es una anterior que no lo guardó).
+  const proveedorDeLaEjecucion = async ({ empresaId, id, ejecucionId }) => {
+    if (ejecucionId == null) return null
+    const registros = await ejecuciones.listar({ empresaId, documentoId: id })
+    return registros.find((registro) => registro.ejecucionId === ejecucionId)?.documento?.proveedorId ?? null
+  }
+
+  // Proveedor con el que se hidrata: la identidad SES establecida (documento y ejecución, validando que sean coherentes y que el proveedor exista y esté vigente) o, sólo
+  // si no hay ninguna, la coincidencia única por CUIT. Una incompatibilidad se informa y no se hidrata con otro proveedor. Sólo lee.
+  const resolverProveedorHidratacion = async ({ db, empresaId, id, fuente, contexto, cuit }) => {
+    const ejecucionProveedorId = await proveedorDeLaEjecucion({ empresaId, id, ejecucionId: fuente.ejecucionId })
+    // Sólo cuenta la identidad PERSISTIDA del documento: la que el contexto infiere temporalmente por CUIT no es una identidad establecida ni puede entrar en conflicto con la de la ejecución.
+    const documentoProveedorId = contexto?.documento?.proveedorOrigen === 'PERSISTIDO' ? (contexto.documento.proveedor?.id ?? null) : null
+    const identidad = resolverIdentidadProveedorLaboratorio2({ documentoProveedorId, ejecucionProveedorId })
+    if (identidad.estado === ESTADO_IDENTIDAD_INCOMPATIBLE) {
+      throw new DocumentosComprasError(
+        `El proveedor asociado al documento (${identidad.documentoProveedorId}) no es el que se usó en la interpretación guardada (${fuente.ejecucionId}: proveedor ${identidad.ejecucionProveedorId}): no se hidrata con otro proveedor. Revisá el proveedor del documento o volvé a consultar en Laboratorio 2.`,
+        409,
+        'LABO2_PROVEEDOR_INCOMPATIBLE',
+      )
+    }
+    if (identidad.estado === ESTADO_IDENTIDAD_CONFIRMADA) {
+      const proveedor = await db.compras_proveedores.findUnique({ where: { id: identidad.proveedorId }, select: { id: true, activo: true } })
+      if (proveedor == null) {
+        throw new DocumentosComprasError(`El proveedor SES ${identidad.proveedorId} de este documento ya no existe: no se hidrata con otro proveedor.`, 409, 'LABO2_PROVEEDOR_INEXISTENTE')
+      }
+      if (proveedor.activo === false) {
+        throw new DocumentosComprasError(`El proveedor SES ${identidad.proveedorId} de este documento no está vigente (inactivo): no se hidrata con otro proveedor.`, 409, 'LABO2_PROVEEDOR_NO_VIGENTE')
+      }
+      return identidad.proveedorId
+    }
+    return buscarProveedorUnicoPorCuit(db, cuit)
+  }
+
   const servicio = {
     CONFIG: CONFIG_LABORATORIO_2,
 
@@ -593,7 +628,8 @@ export const crearLaboratorio2Service = ({
       // La evidencia enviada a la IA no lleva la clasificación ARTICULO/CONCEPTO de cada renglón: se restablece desde la que SES ya tiene.
       fuente = restablecerClasificacionRenglones({ fuente, contexto })
       const cuit = fuente.entrada?.observadoEnDocumento?.comprobante?.proveedorImpreso?.cuit ?? null
-      const proveedorId = await buscarProveedorUnicoPorCuit(db, cuit)
+      // La identidad SES del proveedor (la del documento y la de la ejecución) tiene prioridad sobre el CUIT extraído por el OCR; el CUIT sólo es el fallback.
+      const proveedorId = await resolverProveedorHidratacion({ db, empresaId, id, fuente, contexto, cuit })
       return { ...fuente, proveedor: { cuit, proveedorId, requiereOperador: proveedorId == null } }
     },
 

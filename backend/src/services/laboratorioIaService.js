@@ -147,6 +147,8 @@ export const crearLaboratorioIaService = ({
     return {
       documento: {
         ...resumen(proveedorResuelto == null ? documento : { ...documento, proveedor: proveedorResuelto }),
+        // Procedencia de `proveedor.id`: PERSISTIDO (compras_documentos.proveedor_id) o INFERIDO_POR_CUIT (resolución temporal por CUIT, no guardada); null si no hay proveedor.
+        proveedorOrigen: documento.proveedor != null ? 'PERSISTIDO' : (proveedorResuelto != null ? 'INFERIDO_POR_CUIT' : null),
         pdfPaginas: documento.pdf_page_count ?? null,
         pdfSha256: documento.pdf_sha256 ?? null,
         ocr: { fecha: documento.ocr_fecha ?? null, proveedor: documento.ocr_proveedor ?? null, modelo: documento.ocr_modelo ?? null },

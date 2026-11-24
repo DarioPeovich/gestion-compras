@@ -2,7 +2,7 @@
 
 Versión vigente: **Compras v1.1.0**
 
-Última actualización: **15/11/2026**
+Última actualización: **24/11/2026**
 
 ## Punto de corte y etapa vigente
 
@@ -38,6 +38,8 @@ Control manual Baidist
 La primera versión productiva de `NuevoComprobante.jsx` y la consolidación estructural de Compras V1 están cerradas. Las mejoras incrementales registradas no reabren esa etapa.
 
 El circuito documental de Compras está implementado y validado de extremo a extremo. La captura móvil, la reserva previa del documento por operador y la Alta Inteligente de Artículos permanecen como evoluciones separadas.
+
+**Laboratorio 2 — identidad del proveedor en la hidratación (24/11/2026):** corregido el defecto detectado con Lincoln A 0004-00254179: un CUIT mal extraído por OCR ya no puede sustituir al proveedor SES 149 previamente establecido. El contexto distingue proveedor persistido de inferencia temporal por CUIT; la hidratación prioriza la identidad persistida y la guardada en la ejecución, bloquea incompatibilidades reales con 409, valida existencia y vigencia y sólo usa el fallback por CUIT cuando no hay identidad SES. Auditoría final favorable: 44/44 pruebas focalizadas y 353 aprobadas, 1 omitida y 0 fallidas en la familia completa de Laboratorio 2. Nanni queda fuera de la evidencia E2E completa porque su captura documental está incompleta; el bloqueo por ausencia de total documental no cambió. Detalle: [sección 48 de la investigación](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md#48-laboratorio-2--identidad-ses-del-proveedor-durante-la-hidratación-24112026).
 
 ## Backend
 

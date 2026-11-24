@@ -2748,8 +2748,8 @@ Se conserva intacto: en las siete facturas hubo **una sola alternativa de cantid
 3. El mecanismo de alternativas de 8.2 conserva su valor ante incertidumbres genuinas.
 4. Sigue valiendo el principio de 46.2: dar a la IA la información que usa el operador (el costo de referencia) fue más eficaz que restringir su razonamiento.
 
-### 47.7 Diferencias fiscales y de representación detectadas (no se califican como inocuas; efecto funcional sin verificar)
-Ninguna toca cantidades, costos unitarios ni totales, y la diferencia con el total fue $0,00 en las siete. Comparadas con 8.7:
+### 47.7 Diferencias fiscales y de representación detectadas (estado al finalizar el experimento 8.8)
+Al finalizar las consultas de 8.8 todavía no se calificaban como inocuas y su efecto funcional no se había verificado. La auditoría posterior de hidratación cerró esa etapa y detectó además el defecto de identidad del proveedor documentado y corregido en la sección 48. Ninguna de las diferencias enumeradas toca cantidades, costos unitarios ni totales, y la diferencia con el total fue $0,00 en las siete. Comparadas con 8.7:
 - **López:** `impuestosInternos` (ICL/ITC, IDC y otros) con importe `null` y origen INCIERTO; la verificación SES los marca `NO_INFORMADO` sin hallazgos. En 8.2, 8.4 a 8.7 y PROMPT_8 venían como `0` inferido. No se verificó cómo los recibe NuevoComprobante.
 - **Lincoln:** la percepción «PER. 5329» ($4.016,46) vino como `PERCEPCION_IVA` en vez de `OTRO_TRIBUTO` (misma inestabilidad de clase ya registrada en 45.5); el importe no cambió.
 - **Rojo 86372:** 8.8 declara la suma de netos de renglones en $255.057,15 y ya no la diferencia de $4,00 que declaraba 8.7 ($255.061,15). La suma de los `netoLinea` de ambas respuestas es $255.057,15, por lo que la cifra de 8.7 no coincidía con sus propios renglones; **no se pudo confirmar contra la factura** cuál es la suma impresa (corrige lo dicho en 46.6). La diferencia de $1,00 en el IVA de la línea 5 que informa la verificación SES es igual en 8.7 y 8.8.
@@ -2761,6 +2761,37 @@ Ninguna toca cantidades, costos unitarios ni totales, y la diferencia con el tot
 ### 47.8 Limitaciones de la muestra y casos pendientes de evaluar
 - Siete facturas de cinco proveedores, **una consulta por factura y por variante**: no se midió la estabilidad entre corridas. Sólo Rojo 86372 fue verificada por el operador contra la factura original; en las demás se comparó con las interpretaciones previas exitosas.
 - Las facturas evaluadas vienen de la empresa de pruebas; todas con costos de referencia restaurados por el operador. **Pendientes:** artículos sin costo de referencia (recién dados de alta o con costo 0), costos de referencia no representativos o de otra época, artículos con Pack Compra distinto de 1 sin referencia, facturas MIXTAS con muchos renglones y proveedores no evaluados.
-- Efecto funcional sin verificar de las diferencias de 47.7 sobre Review, la hidratación y NuevoComprobante.
+- La verificación funcional de las diferencias de 47.7 se realizó en la auditoría posterior de hidratación; el defecto accionable que requirió corrección fue la reidentificación del proveedor de Lincoln (sección 48).
 - Una prueba del frontend (`labo2PieEstructurado`, «Nanni (ejecución guardada)») depende de la ejecución local más reciente de Nanni y sigue fallando por las ejecuciones guardadas (46.8).
 - Decisión pendiente: si 8.8 reemplazaría a 8.2 como habitual, y si se retiraría la selección de modalidad. Requiere más muestra, estabilidad medida, la verificación de 47.7 y una decisión expresa del responsable.
+
+## 48. Laboratorio 2 — identidad SES del proveedor durante la hidratación (24/11/2026)
+
+La auditoría de hidratación de las ejecuciones guardadas de PROMPT_8.8 detectó con **Lincoln A 0004-00254179** un defecto independiente de la interpretación económica: el documento ya estaba asociado al proveedor SES 149 y la ejecución conservaba esa identidad, pero la hidratación volvía a resolver el proveedor a partir del CUIT extraído por OCR. Como ese CUIT era incorrecto, una inferencia documental transitoria podía sustituir o hacer aparecer como incompatible una identidad SES que ya había sido confirmada.
+
+### 48.1 Regla funcional y procedencia
+
+- La identidad SES establecida tiene prioridad sobre el CUIT observado: primero la asociación persistida del documento (`compras_documentos.proveedor_id`) y la identidad conservada por la ejecución (`documento.proveedorId`). El CUIT es exclusivamente un fallback cuando ninguna de esas fuentes aporta identidad.
+- El contexto distingue ahora `proveedorOrigen: PERSISTIDO` de `proveedorOrigen: INFERIDO_POR_CUIT`; usa `null` cuando no resuelve proveedor. La inferencia por CUIT sigue disponible como dato temporal para los consumidores existentes, pero no se considera una identidad documental confirmada ni se persiste por este circuito.
+- Una inferencia temporal no participa en la comparación con la ejecución. Por lo tanto, si el contexto infiere 777 por el CUIT OCR pero la ejecución conserva 149, se hidrata con 149 y no se genera una incompatibilidad artificial.
+- Si el documento tiene un proveedor realmente persistido y es distinto del proveedor conservado por la ejecución, la incompatibilidad es real y bloquea con HTTP 409 (`LABO2_PROVEEDOR_INCOMPATIBLE`); no se elige silenciosamente ninguno de los dos.
+- Antes de usar una identidad establecida, SES valida que el proveedor exista y esté activo. Un proveedor inexistente o inactivo bloquea con 409 y no habilita el fallback hacia otro CUIT. La búsqueda por CUIT sólo se ejecuta sin identidad SES establecida y conserva la exigencia de una coincidencia única.
+
+La corrección queda acotada a la hidratación de Laboratorio 2. No modifica PROMPT_8.8, sus contratos, las ejecuciones guardadas, NuevoComprobante ni el circuito de identificación de Review V2.
+
+### 48.2 Pruebas y auditoría final
+
+Las pruebas incorporadas reproducen el caso de Lincoln con proveedor 149 persistido, ejecución 149 y CUIT mal leído; también reproducen el hallazgo P1 que motivó la corrección: documento sin proveedor persistido, ejecución 149 y contexto real que infiere temporalmente 777. En ambos casos se conserva 149. Como control negativo, documento 777 realmente persistido frente a ejecución 149 continúa bloqueando.
+
+Resultados de la auditoría final, sin consultas a Terra ni registro de comprobantes:
+
+- pruebas focalizadas de identidad, contexto e hidratación: **44/44 aprobadas**;
+- familia completa `backend/tests/laboratorio2*.test.mjs`: **354 pruebas, 353 aprobadas, 1 omitida y 0 fallidas**;
+- `git diff --check`: sin errores;
+- compatibilidad: `proveedorOrigen` es aditivo, no cambia la forma previa de `documento.proveedor` y ningún consumidor anterior depende de ese campo.
+
+**Dictamen:** corrección apta para consolidarse; sin defectos bloqueantes. Se mantienen válidos los aspectos satisfactorios de la auditoría previa: recuperación de Lincoln con proveedor SES 149, prioridad de la identidad establecida, validación de existencia y vigencia, fallback restringido y tratamiento existente de los errores 409.
+
+### 48.3 Alcance de Nanni
+
+El operador confirmó que la factura de Nanni está incompleta por un problema de captura documental. Se excluye como caso de prueba E2E completo: el total inferido y `diferenciaConTotal: null` no demuestran una hidratación integral contra el documento original. Esta exclusión **no modifica** el bloqueo vigente por ausencia de total documental ni recalifica el comportamiento de PROMPT_8.8 en los demás comprobantes.
