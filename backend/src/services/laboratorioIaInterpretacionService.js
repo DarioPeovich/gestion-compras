@@ -241,14 +241,14 @@ export const crearLaboratorioIaInterpretacionService = ({
     return fichas
   }
 
-  const prepararEntrada = async ({ db, id, cuerpo, windevApiUrl }) => {
+  const prepararEntrada = async ({ db, id, cuerpo, windevApiUrl, incluirCostoReferencia = false }) => {
     const contexto = await contextoService.obtenerContexto({ db, id })
     if (contexto.evidencia == null || !contexto.ocrV2) {
       throw new DocumentosComprasError('El laboratorio sólo interpreta documentos con OCR V2', 422)
     }
     const matching = validarMatchingLaboratorio(cuerpo, contexto)
     const fichas = await leerFichas({ db, contexto, matching, windevApiUrl })
-    return { contexto, entrada: construirEntradaLaboratorioIa({ contexto, matching, fichas }) }
+    return { contexto, entrada: construirEntradaLaboratorioIa({ contexto, matching, fichas, incluirCostoReferencia }) }
   }
 
   // Una única inferencia (sin reintentos, sin almacenamiento en el proveedor).

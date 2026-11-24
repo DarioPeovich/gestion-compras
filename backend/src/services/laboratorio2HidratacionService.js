@@ -13,6 +13,10 @@ import { VERSION_RESPUESTA_FISCAL_CLASIFICADO_1, comoFiscalExperimental1, verifi
 import { VERSION_INSTRUCCIONES_PROMPT_8_1_FISCAL_CLASIFICADO_1 } from '../domain/laboratorioIa/promptsLaboratorio2FiscalClasificado.js'
 import { VERSION_RESPUESTA_FISCAL_INCERTIDUMBRE_1, comoFiscalClasificado1, verificarAlternativasCantidad } from '../domain/laboratorioIa/contratoFiscalIncertidumbre.js'
 import { VERSION_INSTRUCCIONES_PROMPT_8_2_FISCAL_INCERTIDUMBRE_1 } from '../domain/laboratorioIa/promptsLaboratorio2FiscalIncertidumbre.js'
+import { VERSION_INSTRUCCIONES_PROMPT_8_4_FISCAL_MODALIDAD_1 } from '../domain/laboratorioIa/promptsLaboratorio2FiscalModalidad.js'
+import { VERSION_INSTRUCCIONES_PROMPT_8_5_FISCAL_ORIENTATIVA_1 } from '../domain/laboratorioIa/promptsLaboratorio2FiscalOrientativa.js'
+import { VERSION_INSTRUCCIONES_PROMPT_8_6_FISCAL_ORIENTATIVA_2 } from '../domain/laboratorioIa/promptsLaboratorio2FiscalOrientativa2.js'
+import { VERSION_INSTRUCCIONES_PROMPT_8_7_FISCAL_ORIENTATIVA_3 } from '../domain/laboratorioIa/promptsLaboratorio2FiscalOrientativa3.js'
 import { DocumentosComprasError } from './documentosComprasService.js'
 
 const VERSION_RESPUESTA = 'LABORATORIO_2_RESPUESTA_COMPACTA_1'
@@ -163,7 +167,7 @@ export const PROMPT_COMPACTA_2 = 'LABORATORIO_2_PROMPT_7_VOCABULARIO'
 // FISCAL_EXPERIMENTAL_1: COMPACTA_2 + fiscalLinea + resultadoFiscal (la IA entrega la interpretación fiscal completa; SES la verifica y la transporta).
 export const PROMPT_FISCAL_EXPERIMENTAL_1 = VERSION_INSTRUCCIONES_PROMPT_7_FISCAL_EXPERIMENTAL_1
 // Familias cuya respuesta lleva el pie fiscal estructurado (la vigente de un documento es la más reciente de cualquiera de ellas).
-export const FAMILIAS_PIE_FISCAL = Object.freeze(['COMPACTA_2', 'FISCAL_EXPERIMENTAL_1', 'FISCAL_CLASIFICADO_1', 'FISCAL_INCERTIDUMBRE_1'])
+export const FAMILIAS_PIE_FISCAL = Object.freeze(['COMPACTA_2', 'FISCAL_EXPERIMENTAL_1', 'FISCAL_CLASIFICADO_1', 'FISCAL_INCERTIDUMBRE_1', 'FISCAL_MODALIDAD_1', 'FISCAL_ORIENTATIVA_1', 'FISCAL_ORIENTATIVA_2', 'FISCAL_ORIENTATIVA_3'])
 export const esFamiliaPieFiscal = (familia) => FAMILIAS_PIE_FISCAL.includes(familia)
 const PROMPTS_COMPACTA_1 = ['LABORATORIO_2_PROMPT_3', 'LABORATORIO_2_PROMPT_5', 'LABORATORIO_2_PROMPT_6']
 
@@ -177,6 +181,14 @@ const familiaDe = (registro) => {
   if (prompt === VERSION_INSTRUCCIONES_PROMPT_8_1_FISCAL_CLASIFICADO_1 && esquema === VERSION_RESPUESTA_FISCAL_CLASIFICADO_1) return 'FISCAL_CLASIFICADO_1'
   // PROMPT_8.2: contrato propio (alternativasCantidad sobre el de 8.1).
   if (prompt === VERSION_INSTRUCCIONES_PROMPT_8_2_FISCAL_INCERTIDUMBRE_1 && esquema === VERSION_RESPUESTA_FISCAL_INCERTIDUMBRE_1) return 'FISCAL_INCERTIDUMBRE_1'
+  // PROMPT_8.4 (experimental): mismo contrato que PROMPT_8.2, con la modalidad documental confirmada; se identifica aparte por su prompt.
+  if (prompt === VERSION_INSTRUCCIONES_PROMPT_8_4_FISCAL_MODALIDAD_1 && esquema === VERSION_RESPUESTA_FISCAL_INCERTIDUMBRE_1) return 'FISCAL_MODALIDAD_1'
+  // PROMPT_8.5 (experimental): mismo contrato que PROMPT_8.2, con la modalidad como contexto orientativo; se identifica aparte por su prompt.
+  if (prompt === VERSION_INSTRUCCIONES_PROMPT_8_5_FISCAL_ORIENTATIVA_1 && esquema === VERSION_RESPUESTA_FISCAL_INCERTIDUMBRE_1) return 'FISCAL_ORIENTATIVA_1'
+  // PROMPT_8.6 (experimental): mismo contrato que PROMPT_8.2, derivado de 8.5; se identifica aparte por su prompt.
+  if (prompt === VERSION_INSTRUCCIONES_PROMPT_8_6_FISCAL_ORIENTATIVA_2 && esquema === VERSION_RESPUESTA_FISCAL_INCERTIDUMBRE_1) return 'FISCAL_ORIENTATIVA_2'
+  // PROMPT_8.7 (experimental): mismo contrato que PROMPT_8.2, derivado de 8.6 con el costo de referencia; se identifica aparte por su prompt.
+  if (prompt === VERSION_INSTRUCCIONES_PROMPT_8_7_FISCAL_ORIENTATIVA_3 && esquema === VERSION_RESPUESTA_FISCAL_INCERTIDUMBRE_1) return 'FISCAL_ORIENTATIVA_3'
   if (PROMPTS_COMPACTA_1.includes(prompt) && esquema === VERSION_RESPUESTA) return 'COMPACTA_1'
   return null
 }
@@ -251,7 +263,7 @@ export const cargarFuenteDesdeEjecucionesGuardadas = async ({ ejecuciones, empre
           // verifica sólo verificarResultadoFiscal, sin corregirlo. La estructura (cobertura, identidad, referencias) es la misma para ambas.
           ...(familia === 'FISCAL_EXPERIMENTAL_1'
             ? { fiscalCompleto: verificarResultadoFiscal({ json: registro.respuestaOriginal.json }) }
-            : familia === 'FISCAL_INCERTIDUMBRE_1'
+            : (familia === 'FISCAL_INCERTIDUMBRE_1' || familia === 'FISCAL_MODALIDAD_1' || familia === 'FISCAL_ORIENTATIVA_1' || familia === 'FISCAL_ORIENTATIVA_2' || familia === 'FISCAL_ORIENTATIVA_3')
               // Verifica sobre la forma de 8.1 (sin alternativasCantidad, sin alterar la respuesta) y además las alternativas de cantidad declaradas por Terra.
               ? (() => {
                   const comoClasificado = comoFiscalClasificado1(registro.respuestaOriginal.json)

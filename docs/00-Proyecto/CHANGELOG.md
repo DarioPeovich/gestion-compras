@@ -2,6 +2,15 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Laboratorio 2 — PROMPT_8.4 a PROMPT_8.7: modalidad documental y costo de referencia (variantes experimentales) — 24/11/2026
+
+- **Variantes experimentales.** Cuatro familias derivadas de PROMPT_8.2 por texto exacto y con su mismo contrato: `FISCAL_MODALIDAD_1` (8.4, modalidad Unidades/Packs/Mixto como dato dado), `FISCAL_ORIENTATIVA_1` (8.5, como contexto orientativo con sugerencias por renglón coherentes), `FISCAL_ORIENTATIVA_2` (8.6, bloque de `alternativasCantidad` reformulado) y `FISCAL_ORIENTATIVA_3` (8.7, agrega el precio de costo unitario de referencia de SES y una instrucción). Se eligen a propósito en el selector; la habitual sigue siendo PROMPT_8.2 y las versiones anteriores no cambian.
+- **Costo de referencia.** `precio_costo` de la ficha viva de WinDev/HFSQL, sólo para 8.7 (`incluirCostoReferencia`, apagado por omisión); no se lee del caché PostgreSQL. El resto de las familias nunca recibe el costo.
+- **Selección de modalidad.** Selección Unidades/Packs/Mixto atada al PDF antes de consultar (sólo variantes 8.4 a 8.7); una selección distinta de la usada marca la interpretación como desactualizada.
+- **Resultados reales (una consulta por factura, Terra Low).** 8.7: López 18/18 sin alternativas (8.5 y 8.6: 18 alternativas), Lincoln 11/11, y regresión sin diferencias en Nanni, Rojo 87250, BaiDist y Trafigura; en Rojo 86372 siete renglones distintos de PROMPT_6 y una alternativa justificada, confirmados por el operador contra la factura. Costo por consulta entre $0,0276 y $0,0582.
+- **Principio metodológico.** Antes de agregar restricciones al razonamiento de la IA, investigar qué información usa el operador humano y si la IA dispone de ella: dar el costo de referencia resolvió lo que tres reformulaciones de instrucciones no resolvieron.
+- **Estado y pruebas.** Variantes experimentales; 8.7 validada, no habitual. Pruebas con OpenAI simulado en el backend (35 nuevas) y en el frontend; fallos ajenos conocidos sin cambios. Detalle y hallazgos pendientes: sección 46 de `docs/01-Backend/08-Investigacion-IA-Contextual-Review-V2.md`.
+
 ## Laboratorio 2 — PROMPT_8.2 como interpretación habitual, imagen directa y PackCompra — 22/11/2026
 
 - **Interpretación habitual.** PROMPT_8.2 (`FISCAL_INCERTIDUMBRE_1`, Terra Low) reemplaza a COMPACTA_2 como predeterminada. Agrega a PROMPT_8.1 (`tipoRenglon` y referencias estructuradas) la declaración de incertidumbre de cantidad entre unidades físicas y packs; SES verifica las alternativas por tolerancia de redondeo y el operador elige en Review, sin preselección y ligado a la ejecución confirmada. Se oculta el contexto comercial del proveedor en la pantalla habitual.

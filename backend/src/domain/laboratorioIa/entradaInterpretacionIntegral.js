@@ -16,7 +16,9 @@ const booleanoONulo = (valor) => (typeof valor === 'boolean' ? valor : null)
 
 // Lista blanca de la ficha de WinDev. Excluye a propósito precio_costo, precio_costo_proveedor,
 // utilidades, imp_interno_*, imp_transf_comb, imp_dioxido_carbono y fecha_ultima_compra.
-export const maestroDesdeFicha = (ficha) => {
+// `incluirCostoReferencia` (por omisión false: el costo NUNCA viaja): sólo la variante experimental PROMPT_8.7 lo activa y agrega el precio de costo
+// neto unitario de SES (precio_costo de la ficha viva de WinDev/HFSQL, sin pasar por el caché PostgreSQL) como referencia económica orientativa.
+export const maestroDesdeFicha = (ficha, { incluirCostoReferencia = false } = {}) => {
   if (ficha == null || typeof ficha !== 'object') return { procedencia: 'MAESTRO_SES', disponible: false }
   return {
     procedencia: 'MAESTRO_SES',
@@ -32,13 +34,14 @@ export const maestroDesdeFicha = (ficha) => {
     unidadesPorPackCompra: positivoONulo(ficha.pack_compra),
     relacionConProveedor: booleanoONulo(ficha.relacion_existe),
     codigoProveedorEnMaestro: textoONulo(ficha.artic_proveed_id),
+    ...(incluirCostoReferencia ? { precioCostoUnitarioReferenciaSes: positivoONulo(ficha.precio_costo) } : {}),
   }
 }
 
 // `contexto`: el de laboratorioIaService.obtenerContexto. `matching`: el efectivo que eligió el
 // operador ([{ numeroLinea, articuloId | null }], con sus correcciones locales). `fichas`: Map
 // articuloId → ficha de WinDev (o null si no se pudo leer).
-export const construirEntradaLaboratorioIa = ({ contexto, matching, fichas = new Map() }) => {
+export const construirEntradaLaboratorioIa = ({ contexto, matching, fichas = new Map(), incluirCostoReferencia = false }) => {
   const { documento, evidencia } = contexto
   const original = new Map(contexto.matching.map((renglon) => [renglon.numeroLinea, renglon]))
   const elegido = new Map(matching.map(({ numeroLinea, articuloId }) => [numeroLinea, articuloId]))
@@ -70,7 +73,7 @@ export const construirEntradaLaboratorioIa = ({ contexto, matching, fichas = new
           numeroLinea,
           articuloSesId: articuloId,
           origenAsociacion: resolucion?.articuloId === articuloId ? 'DOCUMENTO' : 'CORRECCION_OPERADOR',
-          maestro: maestroDesdeFicha(fichas.get(articuloId)),
+          maestro: maestroDesdeFicha(fichas.get(articuloId), { incluirCostoReferencia }),
         }
       }),
     },

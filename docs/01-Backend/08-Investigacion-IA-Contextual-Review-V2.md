@@ -2606,3 +2606,97 @@ Resultados guardados únicamente en `~/.ses-compras/laboratorio-ia/laboratorio-2
 3. Si se amplía la muestra (más facturas, repeticiones) antes de decidir.
 4. Cómo se marcaría una propuesta en Review (origen «propuesta», editable, sin confirmación automática) y si la integración justifica una nueva versión del contrato.
 5. Auditoría técnica independiente (Codex): **realizada y satisfactoria**. Una eventual integración a Review requeriría una nueva revisión.
+
+## 46. Laboratorio 2 — Modalidad documental y costo de referencia: PROMPT_8.4 a PROMPT_8.7 (24/11/2026)
+
+Esta sección documenta una serie de **variantes experimentales** derivadas de PROMPT_8.2. **PROMPT_8.2 sigue siendo la interpretación habitual** y no se modificó (prompt, contrato, huellas ni ejecuciones). Las cuatro variantes comparten el contrato de 8.2 (`LABORATORIO_2_RESPUESTA_FISCAL_INCERTIDUMBRE_1`, SHA-256 `e9723710…1148`), se eligen a propósito en el selector de Laboratorio 2 (se rotulan «experimental») y se hidratan, verifican y revisan igual que 8.2. **PROMPT_8.7 quedó satisfactoriamente validado y se mantiene como variante experimental; no se activó como habitual.**
+
+### 46.1 Problema de partida
+Con la interpretación habitual, Mayorista López (modalidad UNIDADES) recibía de Terra 18 alternativas de cantidad (una por renglón) aunque las cantidades provisionales eran correctas: el operador debía resolver 18 decisiones innecesarias. Lincoln, en cambio, se interpretaba bien (11/11, incluidos los renglones 10 y 11 con las cantidades impresas `0,018` y `0,006`, que valen 18 y 6 unidades). Históricamente PROMPT_8 trataba la modalidad comercial como **contexto orientativo** (`sugerenciasSES` y `modalidadHabitualProveedor`: «orientativos, no conclusiones ni órdenes»), frase que 8.2 heredó.
+
+### 46.2 Principio metodológico aprendido
+> **Antes de agregar restricciones al razonamiento de la IA, investigar qué información utiliza el operador humano para resolver el mismo problema y si la IA dispone de ella.**
+
+El operador resuelve la duda «¿unidades o packs?» comparando el precio de la factura con el costo que SES conoce del artículo. Terra no recibía ese costo (la lista blanca de la ficha lo excluye a propósito). Las variantes 8.4 a 8.6 intentaron resolver la duda **con instrucciones** (modalidad como dato dado, como orientación y una reformulación de las reglas de incertidumbre) y no lo lograron de forma consistente. 8.7 la resolvió **proporcionando la información que faltaba** (el precio de costo unitario de referencia de SES), sin fórmulas, porcentajes, tolerancias ni procedimientos de comparación: Terra razona libremente con ese dato. Corolario: una instrucción adicional es el último recurso, no el primero.
+
+### 46.3 Variantes
+Cada prompt se deriva del anterior por texto exacto con reemplazos anclados (el texto anterior se recupera byte a byte quitando lo agregado; lo verifican las pruebas).
+
+| Variante | Familia | Cambio respecto del anterior | SHA-256 |
+| --- | --- | --- | --- |
+| PROMPT_8.4 | `FISCAL_MODALIDAD_1` | La modalidad que el operador selecciona antes de consultar (UNIDADES, PACKS o MIXTO, atada al PDF) viaja como **dato dado** (`modoFacturacion` y `unidadesPorPackConfirmadas` por renglón), sin `sugerenciasSES`. | `98ea6c0f…70a4` |
+| PROMPT_8.5 | `FISCAL_ORIENTATIVA_1` | La misma selección viaja como **contexto orientativo** por el canal histórico de PROMPT_8 (`sugerenciasSES.modalidadHabitualProveedor`); `modoFacturacion` queda en `null` como en la entrada habitual. Las sugerencias por renglón se derivan de la misma selección (UNIDAD → `UNIDAD_FISICA`; PACK → `PRESENTACION` × Pack Compra), a diferencia de la habitual, que sugiere siempre `PRESENTACION` × Pack Compra. Una sola frase agregada al texto de 8.2. | `c5f7387c…72bf` |
+| PROMPT_8.6 | `FISCAL_ORIENTATIVA_2` | Sustituye únicamente la viñeta de `alternativasCantidad` por el texto aprobado («null cuando lográs determinar… utilizando toda la evidencia disponible y el contexto comercial proporcionado»). | `c1730897…f143` |
+| PROMPT_8.7 | `FISCAL_ORIENTATIVA_3` | Agrega una viñeta aprobada sobre el precio de costo unitario de referencia de SES («puede ayudarte a discernir incertidumbres sobre la cantidad física recibida. Es información orientativa y no condiciona el costo que debés interpretar del documento») y envía ese costo en `conocidoPorSes.articulosPorRenglon[].maestro.precioCostoUnitarioReferenciaSes`. | `0556d3b3…50a7` |
+
+El PackCompra confirmado por artículo se mantiene como dato independiente (`packCompraConfirmadoRevision`) en todas. 8.4 a 8.7 no admiten el contexto comercial del proveedor (se rechaza con `CONTEXTO_COMERCIAL_NO_ADMITIDO`: sería una segunda señal de modalidad), exigen la selección de modalidad antes de consultar y guardan `modoDocumental` en la ejecución; una selección distinta de la usada marca la interpretación como desactualizada (`MODALIDAD_CAMBIADA`).
+
+### 46.4 Origen del costo de referencia
+- **Fuente:** `precio_costo` de la **ficha viva de WinDev/HFSQL** (`/apicompras/articulos/por-id/<proveedor>/<artículo>`), la misma lectura que ya usa la preparación de la entrada. **No** se lee del caché PostgreSQL `compras_articulos_cache`.
+- **Evidencia:** en la preparación de las cinco facturas de regresión los 48 costos enviados coincidieron con la ficha viva de HFSQL; el caché de PostgreSQL conservaba un valor desactualizado (529,65) mientras HFSQL ya tenía los valores restaurados por el operador (319,74; 866; 1.198; 1.234,60). Eso afectó a los artículos de 14 renglones de las dos facturas de Rojo; en Lincoln, 8 de 11 renglones tenían el caché desactualizado (529,65).
+- **Opt-in:** `maestroDesdeFicha` y `construirEntradaLaboratorioIa` reciben `incluirCostoReferencia` (falso por omisión). Sólo la familia 8.7 lo activa. Las demás familias nunca reciben el costo (lo asegura una prueba), y el costo de proveedor, las utilidades y los impuestos del maestro tampoco viajan. Costo 0 o ausente viaja como `null`.
+
+### 46.5 Evidencia real: López y Lincoln (una consulta por factura, Terra Low `gpt-6.1-terra`/`low`)
+
+| Variante | López: cantidades y costos | López: alternativas | López: costo y tiempo | Lincoln | Lincoln: costo y tiempo |
+| --- | --- | --- | --- | --- | --- |
+| 8.2 (habitual) | 18/18 provisionales | **18** | $0,0596 · 100,6 s | 11/11, 0 alternativas | $0,0448 · 74,0 s |
+| 8.4 (dato dado) | 18/18 | 0 | $0,0561 · 96,2 s | **9/11** (PACKS: renglones 10 y 11 = 0,432 y 0,144; MIXTO: 0,018 y 0,006) | $0,0449 · 74,1 s (PACKS) |
+| 8.5 (orientación) | 18/18 provisionales | **18** | $0,0661 · 115,4 s | 11/11, 0 alternativas | $0,0440 · 71,5 s |
+| 8.6 (bloque reformulado) | 18/18 provisionales | **18** | $0,0679 · 118,6 s | 11/11, 0 alternativas (2 incertidumbres de texto) | $0,0391 · 59,7 s |
+| **8.7 (costo de referencia)** | **18/18** | **0** | **$0,0582 · 97,2 s** | **11/11, 0 alternativas, 0 incertidumbres de renglón** | **$0,0437 · 71,3 s** |
+
+- Ejecuciones (empresa de pruebas, `~/.ses-compras/laboratorio-ia/laboratorio-2/<empresa>/<documento>/`): López 8.4 `c0e0b2f5…`, 8.5 `5dc5ceec…`, 8.6 `43d7feb1…`, 8.7 `5d5d7c95…`; Lincoln 8.4 `eda493d8…` (PACKS) y `d0b6a6b2…` (MIXTO), 8.5 `a25ebba8…`, 8.6 `a13fdcf8…`, 8.7 `093fd256…`.
+- **8.4** resolvió López (sin alternativas) y **rompió** Lincoln: tratada como dato dado, la modalidad PACKS multiplicó `0,018` por 24 (0,432 unidades) pese a que Terra advirtió «18 latas o 0,75 pack».
+- **8.5 y 8.6** resolvieron Lincoln pero no López: Terra usaba la orientación UNIDADES para el valor provisional y aun así declaraba la lectura en packs porque el Pack Compra (6 o 12) la hacía plausible.
+- **8.7:** con el costo de referencia (por ejemplo 2.818 para un costo documental de 3.115,61 en unidades frente a 519,27 en packs) Terra descartó la lectura en packs. Los costos interpretados siguen saliendo del documento: ninguna explicación sustituye el costo del documento por el de referencia, y en un renglón (Rojo 86372, renglón 3) Terra escribió «el costo documental prevalece sobre la referencia SES». Observación de Terra en López: «los costos de referencia son consistentes con esa lectura; las presentaciones indicadas no se multiplican». En Lincoln no mencionó el costo (ya se resolvía con la orientación). Conciliación $0,00 en ambas.
+
+### 46.6 Regresión de PROMPT_8.7: cinco facturas (modalidad indicada por el responsable)
+
+| Factura (ejecución) | Modalidad | Cantidades y costos | Alternativas | Conciliación | Costo y tiempo |
+| --- | --- | --- | --- | --- | --- |
+| Nanni 121648 (`6a19146d…`) | UNIDADES | 13/13 iguales a PROMPT_3 | 0 | $0,00 (total $902.479,02 inferido: no está impreso) | $0,0470 · 74,5 s |
+| Rojo 87250 (`a7d72bd5…`) | PACKS | 9/9 iguales a PROMPT_8 y 8.2 | 0 | $0,00 (total $156.160,07) | $0,0370 · 58,0 s |
+| Rojo 86372 (`6754e45c…`) | UNIDADES | 7 renglones distintos de PROMPT_6 (ver abajo); 11 iguales | 1 (renglón 11) | $0,00 (total $308.619,15) | $0,0450 · 71,2 s |
+| BaiDist 44198 (`71bfc004…`) | UNIDADES | 6/6 iguales a PROMPT_8 y 8.2 | 0 | $0,00 (total $280.667,88) | $0,0276 · 38,2 s |
+| Trafigura 197635 (`dbb0d8a8…`) | UNIDADES | 4/4 iguales a PROMPT_8 | 0 | $0,00 (total $90.205.407,17) | $0,0282 · 45,2 s |
+
+Costo total de las cinco: $0,1848. Los comprobantes no se registraron. En Trafigura el flete (45.772 km × $60,40) se clasifica `CONCEPTO_COMERCIAL`, igual que en 8.2 (PROMPT_8 no clasificaba renglones y lo dejaba sin cantidad).
+
+**Rojo 86372, verificado por el operador contra la factura original (24/11/2026).** Siete renglones difieren de PROMPT_6 (hecha con UNIDADES forzadas): 4 → 24 · $816,478; 5 → 24 · $510,712; 6 → 12 · $510,712; 9 → 6 · $983,223; 10 → 6 · $983,222; 17 → 18 · $385,182; 18 → 6 · $1.134,545. En esos renglones Terra contradijo la modalidad UNIDADES elegida por el operador citando el precio y la referencia de SES (por ejemplo «el precio por presentación y la referencia SES apoyan esta lectura frente a la orientación de unidades»). **El operador confirmó las siete como correctas.** Renglón 11 (artículo 13382): Terra declaró dos alternativas (UNIDADES_FISICAS 1 × $5.899,34 y PACKS 6 × $983,223); el operador confirmó que SES administra ese artículo por botella individual, por lo que la lectura correcta es **6 unidades físicas a $983,223333**, y la declaración de incertidumbre se considera **justificada** (la referencia de $1.297,05 no coincide con ninguna de las dos lecturas).
+
+**Incertidumbres:** justificadas las de Nanni (renglones 6 y 8: descripción impresa distinta del artículo SES; total no impreso), Rojo 86372 (renglón 11, renglón 7 por capacidad 473 cc frente a 500 cc, y diferencia de $4,00 entre el detalle y el subtotal gravado). Ninguna incertidumbre innecesaria en las cinco facturas.
+
+### 46.7 Conclusiones
+1. Con el costo de referencia, PROMPT_8.7 resolvió las incertidumbres de cantidad que 8.5 y 8.6 no resolvían (López, 18/18 sin alternativas) y conservó los resultados correctos de Lincoln (11/11). En las cinco facturas de regresión no hubo diferencias de cantidad ni de costo respecto de las interpretaciones previas exitosas (Nanni, Rojo 87250, BaiDist, Trafigura); las diferencias de Rojo 86372 respecto de PROMPT_6 fueron confirmadas por el operador contra la factura original.
+2. La orientación de modalidad por sí sola no basta (8.5, 8.6), y como dato dado perjudica (8.4). La orientación del operador puede ser imperfecta (Rojo 86372 se marcó UNIDADES y siete renglones eran packs): conviene que Terra pueda apartarse de ella con evidencia, como hizo.
+3. El mecanismo de alternativas de 8.2 se conserva y se usó cuando la duda era real (Rojo 86372, renglón 11).
+4. Sin reglas por proveedor ni fórmulas: la instrucción agregada no contiene procedimientos de comparación.
+5. Costo: el costo de referencia agregó entre 160 y 230 tokens de entrada respecto de 8.6 (Lincoln 13.205 → 13.365; López 15.773 → 16.002). En las dos facturas comparables el costo por consulta de 8.7 quedó entre $0,0437 y $0,0582, en el rango de 8.2 ($0,0448 y $0,0596); en López bajó frente a 8.5 y 8.6 porque Terra dejó de escribir alternativas.
+
+### 46.8 Hallazgos pendientes (informados, no resueltos)
+- **Muestra y estabilidad:** una consulta por factura y por variante; no se midió la variabilidad entre corridas ni se probó con facturas nuevas. La verdad de campo salió de lo informado por el operador (no hay evidencia de pantalla en el repositorio).
+- **Artículos sin costo de referencia** (recién dados de alta o con costo 0): quedó fuera del alcance. El campo viaja `null` y se espera el comportamiento de 8.6 (alternativas); no se probó.
+- **Representatividad del costo:** una actualización masiva incorrecta en la base de desarrollo fijó costos no representativos (529,65 en muchos artículos); el operador los restauró manualmente en HFSQL. Un costo desactualizado o de otra época puede inducir a error a Terra; no hay control en SES.
+- **Caché PostgreSQL de artículos desactualizado:** `compras_articulos_cache` sigue con 529,65 en los artículos de 14 renglones de Rojo y 8 de Lincoln. 8.7 no lo usa, pero otros consumidores del caché podrían leerlo. No se investigó ni se corrigió.
+- **Vigencia:** un cambio posterior del costo en HFSQL no marca como desactualizada una ejecución 8.7 (sólo se vigilan matching, Pack Compra y modalidad).
+- **Comentario desactualizado:** el encabezado de `entradaInterpretacionIntegral.js` dice que la entrada «nunca incluye precios de costo»; ahora es cierto sólo por omisión (la opción `incluirCostoReferencia` lo agrega para 8.7).
+- **Fecha de Nanni:** Terra observó que la fecha visible en el PDF parece ser 17/06/2026 y el OCR dice 17/06/2025; no se verificó contra el documento ni se corrigió.
+- **Log `modelo: gpt-6-astra`:** la línea `ia_contextual` muestra ese nombre aunque el proveedor y las métricas confirman `gpt-6.1-terra` (ya observado en 45.5; no se investigó).
+- **Prueba del frontend que depende de datos locales:** `labo2PieEstructurado.test.mjs` («Nanni (ejecución guardada)…») lee del almacén local (`~/.ses-compras/…`) la ejecución **más reciente** guardada para el documento de Nanni. Al guardar la ejecución 8.7 de la regresión (`6a19146d…`) ese registro cambió y la prueba falla (`Cannot read properties of undefined (reading 'etiqueta')`, línea 170): antes de las pruebas reales pasaba 1234/1234 y ahora 1233/1234. Es una dependencia de la prueba con los datos locales (causa identificada por lectura del código; no se corrigió ni se borró la ejecución). Un clon limpio la omite (`t.skip`).
+- **Scripts de las pruebas reales** (preparación y consulta con tope de llamadas) vivieron en la carpeta temporal de la sesión y **no están versionados**.
+- **8.4 a 8.6** quedan como variantes experimentales seleccionables para comparación; falta decidir su retención. No hay pruebas de pantalla automatizadas del selector ni de la selección de modalidad.
+- **Decisión pendiente:** si, y con qué muestra y auditoría, 8.7 reemplazaría a 8.2 como habitual. Requeriría una decisión expresa del responsable.
+
+### 46.9 Archivos y pruebas
+| Archivo | Función |
+| --- | --- |
+| `backend/src/domain/laboratorioIa/promptsLaboratorio2FiscalModalidad.js`, `…Orientativa.js`, `…Orientativa2.js`, `…Orientativa3.js` | Prompts 8.4, 8.5, 8.6 y 8.7 (derivados por texto exacto). |
+| `backend/src/domain/laboratorioIa/entradaModalidadLaboratorio2.js` | Entrada con modalidad como dato dado (8.4) y vigencia por modalidad. |
+| `backend/src/domain/laboratorioIa/entradaOrientativaLaboratorio2.js` | Entrada con modalidad orientativa (8.5, 8.6 y 8.7). |
+| `backend/src/domain/laboratorioIa/entradaInterpretacionIntegral.js`, `backend/src/services/laboratorioIaInterpretacionService.js` | Opción `incluirCostoReferencia` (apagada por omisión). |
+| `backend/src/services/laboratorio2Service.js`, `laboratorio2HidratacionService.js` | Registro de familias, huellas y contratos (el de 8.2), modalidad seleccionada y vigencia. |
+| `frontend/src/components/labo2/` (`Labo2Page.jsx`, `labo2Estado.js`, `revisionLabo2Persistencia.js`) | Opciones experimentales del selector, selección Unidades/Packs/Mixto y rotulado. |
+| `backend/tests/laboratorio2Modalidad.test.mjs`, `laboratorio2Orientativa.test.mjs`, `laboratorio2Orientativa2.test.mjs`, `laboratorio2Orientativa3.test.mjs` | 14, 10, 5 y 6 pruebas con OpenAI simulado. |
+
+Pruebas: 8.4 a 8.7 con OpenAI simulado, incluida la demostración de que la única diferencia textual 8.5→8.6 es el bloque aprobado y la única 8.6→8.7 es la viñeta aprobada, que las demás familias no reciben el costo y que 8.2, 8.4, 8.5, 8.6 y PROMPT_8 no cambian de huella. La preparación y las consultas reales se hicieron fuera del repositorio, con tope de llamadas y sin registrar comprobantes. Los 4 fallos de pruebas conocidos del backend (nombre de proveedor en archivos de `scripts/experimentos` y tres de aislamiento PostgreSQL) no cambiaron.

@@ -12,7 +12,7 @@ import { obtenerCandidatos, obtenerPdf } from '../../services/documentosComprasS
 import { articulosService } from '../../services/articulosService'
 import { obtenerContextoLaboratorio } from '../../services/laboratorioIaService'
 import {
-  consultarLabo2, evaluarEjecucionLabo2, listarEjecucionesLabo2, obtenerEjecucionLabo2, prepararLabo2,
+  consultarLabo2, evaluarEjecucionLabo2, guardarModoDocumentalLabo2, listarEjecucionesLabo2, obtenerEjecucionLabo2, prepararLabo2,
 } from '../../services/laboratorio2Service'
 import {
   articuloDesdeBusqueda, articuloEfectivo, corregirMatchingLocal, datosMaestrosDesdeFicha, descartarCorreccionLocal,
@@ -27,7 +27,7 @@ import { aplicarRestauraciones, hidratarCorrecciones } from '../laboratorioIa/hi
 import { estadoDeLinea } from '../laboratorioIa/sincronizadorPresentaciones'
 import {
   articuloDesdeCandidato, borradorPackDesdeRegistro, construirGuardadoLabo2,
-  FAMILIA_COMPACTA_2, FAMILIA_FISCAL_INCERTIDUMBRE, OPCIONES_INTERPRETACION, esInterpretacionExperimental, etiquetaInterpretacion, etiquetaInterpretacionDePrompt, etiquetaPack, interpretacionElegida, seleccionDe,
+  FAMILIA_COMPACTA_2, FAMILIA_FISCAL_INCERTIDUMBRE, FAMILIA_FISCAL_MODALIDAD, FAMILIA_FISCAL_ORIENTATIVA, FAMILIA_FISCAL_ORIENTATIVA_2, FAMILIA_FISCAL_ORIENTATIVA_3, OPCIONES_INTERPRETACION, OPCIONES_MODO_DOCUMENTAL, construirGuardadoModoGeneral, construirGuardadoModoRenglon, resumenModoDocumental, esInterpretacionExperimental, etiquetaInterpretacion, etiquetaInterpretacionDePrompt, etiquetaPack, interpretacionElegida, seleccionDe,
 } from './labo2Estado'
 
 // Laboratorio 2 (experimental): matching de artículos SES + Pack Compra operativo por renglón, confirmación del modo documental
@@ -297,6 +297,62 @@ function ResultadoLabo2({ ejecucion, onEvaluar, evaluando }) {
   )
 }
 
+// Confirmación del operador, antes de consultar (sólo en la variante experimental con modalidad): cómo expresa la factura las cantidades impresas.
+// Sin valor predeterminado. La IA recibe esta decisión resuelta por renglón (UNIDAD / PACK) y el Pack Compra confirmado aparte.
+function ModoDocumental({ modo, renglones, articuloDe, bloqueado, onGuardar }) {
+  const numeros = renglones.map((renglon) => renglon.numeroLinea)
+  const resumen = resumenModoDocumental(modo, numeros)
+  const elegirGeneral = (general) => {
+    const decision = construirGuardadoModoGeneral(general)
+    if (decision.cuerpo) onGuardar(decision.cuerpo)
+  }
+  const elegirRenglon = (numeroLinea, valor) => {
+    const decision = construirGuardadoModoRenglon(modo, numeroLinea, valor)
+    if (decision.cuerpo) onGuardar(decision.cuerpo)
+  }
+  return (
+    <fieldset className="mb-3 space-y-2 text-sm text-slate-700" data-modo-documental disabled={bloqueado}>
+      <legend className="font-semibold text-slate-900">¿Cómo expresa esta factura las cantidades de los artículos?</legend>
+      <div className="flex flex-wrap gap-4">
+        {OPCIONES_MODO_DOCUMENTAL.map((opcion) => (
+          <label key={opcion.valor} className="flex max-w-xs items-start gap-2">
+            <input type="radio" name="modo-documental" value={opcion.valor} checked={modo?.general === opcion.valor} onChange={() => elegirGeneral(opcion.valor)} className="mt-1" />
+            <span><strong>{opcion.etiqueta}</strong><span className="block text-xs text-slate-600">{opcion.ayuda}</span></span>
+          </label>
+        ))}
+      </div>
+      {!resumen.confirmado && (
+        <p className="text-xs text-amber-800" role="status">
+          {modo?.general == null ? 'Elegí una opción para poder consultar a la IA.' : `Falta definir ${resumen.pendientes} renglón(es) del modo Mixto.`}
+        </p>
+      )}
+      {modo?.general === 'MIXTO' && (
+        <ul className="space-y-1" data-modo-documental-renglones>
+          {renglones.map((renglon) => {
+            const articulo = articuloDe(renglon)
+            return (
+              <li key={renglon.numeroLinea} className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="w-6 text-slate-500">#{renglon.numeroLinea}</span>
+                <span className="min-w-0 flex-1 truncate">{valorOVacio(renglon.descripcion)}{articulo ? ` · SES ${articulo.codigoSes}` : ''} · Cant. {valorOVacio(renglon.cantidad)}</span>
+                <select
+                  aria-label={`Modo documental del renglón ${renglon.numeroLinea}`}
+                  value={modo.renglones?.[String(renglon.numeroLinea)] ?? ''}
+                  onChange={(evento) => elegirRenglon(renglon.numeroLinea, evento.target.value)}
+                  className="rounded border border-slate-300 px-1 py-0.5"
+                >
+                  <option value="">Elegir…</option>
+                  <option value="UNIDAD">Unidades</option>
+                  <option value="PACK">Packs</option>
+                </select>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </fieldset>
+  )
+}
+
 export default function Labo2Page() {
   const { documentoId } = useParams()
   const navigate = useNavigate()
@@ -309,8 +365,11 @@ export default function Labo2Page() {
   const [pdfAmpliado, setPdfAmpliado] = useState(false)
   const [correcciones, setCorrecciones] = useState({})
   const [maestros, setMaestros] = useState({})
-  const [preparacion, setPreparacion] = useState({ cargando: true, datos: null, error: '' })
+  const [preparacion, setPreparacion] = useState({ cargando: true, datos: null, error: '', version: null })
   const [consultando, setConsultando] = useState(false)
+  // Variante experimental con modalidad documental: guardado de la confirmación del operador y versión de la preparación que la refleja.
+  const [guardandoModo, setGuardandoModo] = useState(false)
+  const [versionModo, setVersionModo] = useState(0)
   // Interpretación a ejecutar: la habitual (Fiscal completo por objetivos, PROMPT_8) por defecto; COMPACTA_2 y la experimental sólo si el operador las elige.
   const [interpretacion, setInterpretacion] = useState(interpretacionElegida(null))
   const [errorConsulta, setErrorConsulta] = useState('')
@@ -389,10 +448,28 @@ export default function Labo2Page() {
     if (!presentacionesCargadas || ocupado) return undefined
     let vigente = true
     prepararLabo2(documentoId, interpretacion)
-      .then((datos) => { if (vigente) setPreparacion({ cargando: false, datos, error: '' }) })
-      .catch((causa) => { if (vigente) setPreparacion({ cargando: false, datos: null, error: causa?.message || 'No se pudo preparar la entrada.' }) })
+      .then((datos) => { if (vigente) setPreparacion({ cargando: false, datos, error: '', version: versionModo }) })
+      .catch((causa) => { if (vigente) setPreparacion({ cargando: false, datos: null, error: causa?.message || 'No se pudo preparar la entrada.', version: versionModo }) })
     return () => { vigente = false }
-  }, [documentoId, presentacionesCargadas, ocupado, firmaGuardado, interpretacion])
+  }, [documentoId, presentacionesCargadas, ocupado, firmaGuardado, interpretacion, versionModo])
+
+  const usaOrientativa = interpretacion === FAMILIA_FISCAL_ORIENTATIVA || interpretacion === FAMILIA_FISCAL_ORIENTATIVA_2 || interpretacion === FAMILIA_FISCAL_ORIENTATIVA_3
+  const usaModalidad = interpretacion === FAMILIA_FISCAL_MODALIDAD || usaOrientativa
+  // Guarda la confirmación de la modalidad en el servidor y vuelve a preparar la entrada (el servidor la reconstruye).
+  const guardarModo = async (modo) => {
+    setGuardandoModo(true)
+    setErrorConsulta('')
+    try {
+      await guardarModoDocumentalLabo2(documentoId, modo)
+      setVersionModo((actual) => actual + 1)
+    } catch (causa) {
+      setErrorConsulta(causa?.message || 'No se pudo guardar cómo expresa la factura las cantidades.')
+    } finally {
+      setGuardandoModo(false)
+    }
+  }
+  // La entrada mostrada corresponde a la última confirmación de la modalidad recién cuando la preparación de esa versión llegó.
+  const entradaVigente = preparacion.version === versionModo && !guardandoModo
 
   const refrescarEjecuciones = useCallback(() => {
     listarEjecucionesLabo2(documentoId).then(setEjecuciones).catch(() => {})
@@ -400,9 +477,11 @@ export default function Labo2Page() {
   useEffect(() => { refrescarEjecuciones() }, [refrescarEjecuciones])
 
   const seleccionActual = seleccionDe(preparacion.datos, null, null)
-  const usaContextoComercial = interpretacion !== FAMILIA_FISCAL_INCERTIDUMBRE
+  // Ni PROMPT_8.2 ni la variante con modalidad usan el contexto comercial: la primera deja que Terra declare su incertidumbre y la segunda recibe la modalidad confirmada.
+  const usaContextoComercial = interpretacion !== FAMILIA_FISCAL_INCERTIDUMBRE && !usaModalidad
   const consultar = async () => {
     if (seleccionActual == null) return
+    if (usaModalidad && !entradaVigente) return
     // PROMPT_8.2 (habitual): el operador no anticipa la modalidad de las cantidades; Terra la interpreta y declara su incertidumbre. Los prompts anteriores conservan el contexto opcional.
     const contextoParaConsulta = usaContextoComercial ? contextoComercialParaConsulta(contextoComercial) : null
     const experimental = esInterpretacionExperimental(interpretacion)
@@ -517,6 +596,22 @@ export default function Labo2Page() {
                 </p>
               )}
             </fieldset>
+            {usaModalidad && (
+              <div className="mt-3 space-y-2">
+                <p className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900" role="status" data-interpretacion-modalidad>
+                  {usaOrientativa
+                    ? `Variante experimental (PROMPT_${interpretacion === FAMILIA_FISCAL_ORIENTATIVA_3 ? '8.7' : (interpretacion === FAMILIA_FISCAL_ORIENTATIVA_2 ? '8.6' : '8.5')}): elegís cómo expresa la factura sus cantidades y esa elección viaja a la IA sólo como contexto comercial orientativo; el Pack Compra de cada artículo es un dato aparte. La evidencia del documento decide y la IA conserva la posibilidad de declarar una incertidumbre real. No reemplaza la interpretación habitual y no registra ningún comprobante.`
+                    : 'Variante experimental (PROMPT_8.4): confirmás cómo expresa la factura sus cantidades y esa modalidad viaja a la IA junto con el Pack Compra de cada artículo (dato aparte). La IA conserva la posibilidad de declarar una incertidumbre real. No reemplaza la interpretación habitual y no registra ningún comprobante.'}
+                </p>
+                <ModoDocumental
+                  modo={datos?.modoDocumental ?? null}
+                  renglones={contexto.matching.filter((renglon) => renglon.tipoLinea !== 'CONCEPTO')}
+                  articuloDe={(renglon) => articuloEfectivo(renglon, correcciones)}
+                  bloqueado={guardandoModo || consultando || ocupado || datos == null || !entradaVigente}
+                  onGuardar={(modo) => { void guardarModo(modo) }}
+                />
+              </div>
+            )}
             {usaContextoComercial && (
             <fieldset className="mt-3 space-y-2 text-sm text-slate-700" data-contexto-comercial>
               <legend className="font-semibold">Contexto comercial del proveedor (opcional)</legend>
@@ -561,8 +656,8 @@ export default function Labo2Page() {
               </p>
             )}
             <div className="mt-3 flex items-center gap-3">
-              <SESButton disabled={!datos?.preparada || consultando || ocupado} onClick={() => { void consultar() }}>
-                {consultando ? 'Consultando… (puede tardar un minuto)' : (esInterpretacionExperimental(interpretacion) ? 'Consultar IA (Fiscal completo, experimental)' : (interpretacion === FAMILIA_COMPACTA_2 ? 'Consultar IA (COMPACTA_2)' : 'Consultar IA'))}
+              <SESButton disabled={!datos?.preparada || (usaModalidad && !entradaVigente) || consultando || ocupado} onClick={() => { void consultar() }}>
+                {consultando ? 'Consultando… (puede tardar un minuto)' : (esInterpretacionExperimental(interpretacion) ? 'Consultar IA (Fiscal completo, experimental)' : (usaModalidad ? (usaOrientativa ?'Consultar IA (modalidad orientativa, experimental)' : 'Consultar IA (con modalidad, experimental)') : (interpretacion === FAMILIA_COMPACTA_2 ? 'Consultar IA (COMPACTA_2)' : 'Consultar IA')))}
               </SESButton>
               <SESButton variant="ghost" onClick={() => setPdfAmpliado(true)} disabled={!blobUrl}>Ver PDF</SESButton>
               <SESButton

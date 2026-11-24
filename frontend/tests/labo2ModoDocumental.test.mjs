@@ -51,13 +51,19 @@ test('el servicio guarda la decisión con PUT en la ruta propia y devuelve lo qu
   assert.equal(typeof guardarModoDocumentalLabo2, 'function')
 })
 
-test('la pantalla ya no pide el modo documental: sin radios, sin selector por renglón y sin guardado del modo', async () => {
+test('la pantalla pide el modo documental sólo en la variante experimental con modalidad (PROMPT_8.4); las demás interpretaciones no lo piden', async () => {
   const pantalla = await leer('../src/components/labo2/Labo2Page.jsx')
-  assert.ok(!pantalla.includes('¿Cómo expresa esta factura las cantidades'))
-  assert.doesNotMatch(pantalla, /name="modo-documental"|Modo documental del renglón|data-modo-documental/)
-  assert.doesNotMatch(pantalla, /guardarModoDocumentalLabo2|ModoDocumental|versionModo|guardandoModo|entradaVigente/)
-  // La consulta sigue exigiendo la entrada preparada: sin matching o Pack Compra confirmado el servidor no la prepara.
-  assert.ok(pantalla.includes('disabled={!datos?.preparada || consultando || ocupado}'))
+  // La selección existe en la pantalla pero únicamente se muestra y se exige con la familia FISCAL_MODALIDAD_1.
+  assert.ok(pantalla.includes('¿Cómo expresa esta factura las cantidades'))
+  assert.match(pantalla, /const usaOrientativa = interpretacion === FAMILIA_FISCAL_ORIENTATIVA \|\| interpretacion === FAMILIA_FISCAL_ORIENTATIVA_2 \|\| interpretacion === FAMILIA_FISCAL_ORIENTATIVA_3/)
+  assert.match(pantalla, /const usaModalidad = interpretacion === FAMILIA_FISCAL_MODALIDAD \|\| usaOrientativa/)
+  assert.match(pantalla, /\{usaModalidad && \(\s*<div className="mt-3 space-y-2">[\s\S]*?<ModoDocumental/)
+  // Sin modalidad confirmada para la preparación vigente no se consulta: el botón y la función lo exigen.
+  assert.ok(pantalla.includes('disabled={!datos?.preparada || (usaModalidad && !entradaVigente) || consultando || ocupado}'))
+  assert.match(pantalla, /if \(usaModalidad && !entradaVigente\) return/)
+  // El contexto comercial anterior queda fuera del recorrido con modalidad (sería una segunda señal de modalidad).
+  assert.match(pantalla, /const usaContextoComercial = interpretacion !== FAMILIA_FISCAL_INCERTIDUMBRE && !usaModalidad/)
+  assert.match(pantalla, /guardarModoDocumentalLabo2\(documentoId, modo\)/)
   // El navegador no aporta datos a la consulta salvo la selección de modelo y el contexto comercial opcional (ver labo2ContextoComercial.test.mjs).
   const servicio = await leer('../src/services/laboratorio2Service.js')
   assert.ok(servicio.includes('...(seleccion == null ? {} : { modelo: seleccion.modelo, razonamiento: seleccion.razonamiento })'))
