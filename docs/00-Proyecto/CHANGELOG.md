@@ -2,6 +2,14 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Laboratorio 2 — PROMPT_8.8: interpretación autónoma de cantidades sin orientación de modalidad (variante experimental) — 24/11/2026
+
+- **Variante experimental.** `FISCAL_AUTONOMA_1` (PROMPT_8.8): PROMPT_8.7 sin la oración de orientación de modalidad, con el mismo contrato de 8.2, el costo de referencia de HFSQL, el Pack Compra confirmado y el mecanismo de alternativas. No pide ni guarda modalidad, rechaza el contexto comercial y se elige a propósito en el selector. La habitual sigue siendo PROMPT_8.2; 8.7 y las versiones anteriores no cambian.
+- **Entrada.** La de 8.7 sin `sugerenciasSES` (entre 347 y 797 tokens menos); ninguna orientación de modalidad llega a Terra, ni la del operador ni la derivada del Pack Compra.
+- **Resultados reales (una consulta por factura, Terra Low).** Siete facturas (López, Lincoln, Rojo 86372 y 87250, Nanni, BaiDist y Trafigura): mismas cantidades y costos que 8.7 en 76 de 77 renglones de artículo (Rojo 86372, renglón 11, mejora), una alternativa de cantidad justificada y diferencia con el total $0,00. Costo total $0,2694 (8.7: $0,2867).
+- **Hallazgos sin resolver.** Diferencias fiscales y de representación frente a 8.7 (impuestos internos `null` en López, clase de PER. 5329 en Lincoln, suma de netos de Rojo 86372 —que además corrige lo dicho de 8.7—, neto `REGISTRAR` en el pie de Rojo 87250, flete de Trafigura con cantidad 0, `diferenciaConTotal` `null` en Nanni); no se califican como inocuas hasta verificar su efecto funcional.
+- **Estado y pruebas.** Experimental; 7 pruebas nuevas con OpenAI simulado; fallos ajenos conocidos sin cambios. Detalle, simplificación posible, limitaciones de la muestra y casos pendientes: sección 47 de `docs/01-Backend/08-Investigacion-IA-Contextual-Review-V2.md`.
+
 ## Laboratorio 2 — PROMPT_8.4 a PROMPT_8.7: modalidad documental y costo de referencia (variantes experimentales) — 24/11/2026
 
 - **Variantes experimentales.** Cuatro familias derivadas de PROMPT_8.2 por texto exacto y con su mismo contrato: `FISCAL_MODALIDAD_1` (8.4, modalidad Unidades/Packs/Mixto como dato dado), `FISCAL_ORIENTATIVA_1` (8.5, como contexto orientativo con sugerencias por renglón coherentes), `FISCAL_ORIENTATIVA_2` (8.6, bloque de `alternativasCantidad` reformulado) y `FISCAL_ORIENTATIVA_3` (8.7, agrega el precio de costo unitario de referencia de SES y una instrucción). Se eligen a propósito en el selector; la habitual sigue siendo PROMPT_8.2 y las versiones anteriores no cambian.

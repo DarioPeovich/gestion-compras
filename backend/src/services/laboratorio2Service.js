@@ -36,6 +36,8 @@ import { construirEntradaConModalidadLaboratorio2, motivosModalidadDesactualizad
 import { HUELLA_INSTRUCCIONES_PROMPT_8_5_FISCAL_ORIENTATIVA_1, INSTRUCCIONES_PROMPT_8_5_FISCAL_ORIENTATIVA_1, VERSION_INSTRUCCIONES_PROMPT_8_5_FISCAL_ORIENTATIVA_1 } from '../domain/laboratorioIa/promptsLaboratorio2FiscalOrientativa.js'
 import { HUELLA_INSTRUCCIONES_PROMPT_8_6_FISCAL_ORIENTATIVA_2, INSTRUCCIONES_PROMPT_8_6_FISCAL_ORIENTATIVA_2, VERSION_INSTRUCCIONES_PROMPT_8_6_FISCAL_ORIENTATIVA_2 } from '../domain/laboratorioIa/promptsLaboratorio2FiscalOrientativa2.js'
 import { HUELLA_INSTRUCCIONES_PROMPT_8_7_FISCAL_ORIENTATIVA_3, INSTRUCCIONES_PROMPT_8_7_FISCAL_ORIENTATIVA_3, VERSION_INSTRUCCIONES_PROMPT_8_7_FISCAL_ORIENTATIVA_3 } from '../domain/laboratorioIa/promptsLaboratorio2FiscalOrientativa3.js'
+import { HUELLA_INSTRUCCIONES_PROMPT_8_8_FISCAL_AUTONOMA_1, INSTRUCCIONES_PROMPT_8_8_FISCAL_AUTONOMA_1, VERSION_INSTRUCCIONES_PROMPT_8_8_FISCAL_AUTONOMA_1 } from '../domain/laboratorioIa/promptsLaboratorio2FiscalAutonoma.js'
+import { construirEntradaAutonomaLaboratorio2 } from '../domain/laboratorioIa/entradaAutonomaLaboratorio2.js'
 import { construirEntradaOrientativaLaboratorio2, modalidadUsadaOrientativa } from '../domain/laboratorioIa/entradaOrientativaLaboratorio2.js'
 import { confirmacionDocumental, modoDesdePackCompra, modoGeneralDerivado, resolverModosPorRenglon, validarModoDocumental } from '../domain/laboratorioIa/modoDocumentalLaboratorio2.js'
 import { PROMPTS_LABORATORIO_2 } from '../domain/laboratorioIa/promptsLaboratorio2.js'
@@ -101,7 +103,10 @@ export const HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_8_5_FISCAL_ORIENTATIVA_1 
 export const HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_8_6_FISCAL_ORIENTATIVA_2 = 'c1730897062ccd8e7818dd99316606482543fee8fcbe29588f6a1372b405f143'
 // FISCAL_ORIENTATIVA_3 (PROMPT_8.7, EXPERIMENTAL): PROMPT_8.6 + el precio de costo unitario de referencia de SES; MISMO contrato que PROMPT_8.2 (sin cambios).
 export const HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_8_7_FISCAL_ORIENTATIVA_3 = '0556d3b35349c91766f2e89e4e71a86e90e560d32301415f4f6eeda12b0750a7'
+// FISCAL_AUTONOMA_1 (PROMPT_8.8, EXPERIMENTAL): PROMPT_8.7 sin la orientación de modalidad documental; MISMO contrato que PROMPT_8.2 (sin cambios).
+export const HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_8_8_FISCAL_AUTONOMA_1 = '7caaa4aafdc286f82eeec6def7e673bcf54c8560389fba60aceb8ce31ea38932'
 const HUELLAS_PROMPT = Object.freeze({
+  [VERSION_INSTRUCCIONES_PROMPT_8_8_FISCAL_AUTONOMA_1]: HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_8_8_FISCAL_AUTONOMA_1,
   [VERSION_INSTRUCCIONES_PROMPT_8_7_FISCAL_ORIENTATIVA_3]: HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_8_7_FISCAL_ORIENTATIVA_3,
   [VERSION_INSTRUCCIONES_PROMPT_8_6_FISCAL_ORIENTATIVA_2]: HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_8_6_FISCAL_ORIENTATIVA_2,
   [VERSION_INSTRUCCIONES_PROMPT_8_5_FISCAL_ORIENTATIVA_1]: HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_8_5_FISCAL_ORIENTATIVA_1,
@@ -165,6 +170,11 @@ const PROMPTS = Object.freeze({
     instrucciones: INSTRUCCIONES_PROMPT_8_7_FISCAL_ORIENTATIVA_3,
     sha256: HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_8_7_FISCAL_ORIENTATIVA_3,
   }),
+  [VERSION_INSTRUCCIONES_PROMPT_8_8_FISCAL_AUTONOMA_1]: Object.freeze({
+    version: VERSION_INSTRUCCIONES_PROMPT_8_8_FISCAL_AUTONOMA_1,
+    instrucciones: INSTRUCCIONES_PROMPT_8_8_FISCAL_AUTONOMA_1,
+    sha256: HUELLA_INSTRUCCIONES_LABORATORIO_2_PROMPT_8_8_FISCAL_AUTONOMA_1,
+  }),
 })
 // Versión que usan las ejecuciones nuevas de este servicio. No es PROMPT_ACTIVO_LABORATORIO_2 de promptsLaboratorio2.js, que queda como
 // registro histórico congelado (PROMPT_6).
@@ -208,6 +218,10 @@ const CONTRATOS = Object.freeze({
   [VERSION_INSTRUCCIONES_PROMPT_8_7_FISCAL_ORIENTATIVA_3]: Object.freeze({
     version: VERSION_RESPUESTA_FISCAL_INCERTIDUMBRE_1, nombre: NOMBRE_ESQUEMA_FISCAL_INCERTIDUMBRE_1, esquema: ESQUEMA_RESPUESTA_FISCAL_INCERTIDUMBRE_1, huellaEsquema: HUELLA_ESQUEMA_FISCAL_INCERTIDUMBRE_1,
   }),
+  // PROMPT_8.8 (experimental): el MISMO contrato que PROMPT_8.2, sin modificarlo.
+  [VERSION_INSTRUCCIONES_PROMPT_8_8_FISCAL_AUTONOMA_1]: Object.freeze({
+    version: VERSION_RESPUESTA_FISCAL_INCERTIDUMBRE_1, nombre: NOMBRE_ESQUEMA_FISCAL_INCERTIDUMBRE_1, esquema: ESQUEMA_RESPUESTA_FISCAL_INCERTIDUMBRE_1, huellaEsquema: HUELLA_ESQUEMA_FISCAL_INCERTIDUMBRE_1,
+  }),
 })
 const CONTRATO_COMPACTA_1 = Object.freeze({
   version: 'LABORATORIO_2_RESPUESTA_COMPACTA_1', nombre: 'laboratorio_2_respuesta_compacta', esquema: ESQUEMA_RESPUESTA, huellaEsquema: HUELLA_ESQUEMA_LABORATORIO_2,
@@ -236,9 +250,14 @@ export const FAMILIA_FISCAL_ORIENTATIVA = 'FISCAL_ORIENTATIVA_1'
 export const FAMILIA_FISCAL_ORIENTATIVA_2 = 'FISCAL_ORIENTATIVA_2'
 // PROMPT_8.7 (EXPERIMENTAL): PROMPT_8.6 + el precio de costo unitario de referencia de SES (ficha viva de WinDev/HFSQL) en los datos maestros. Misma entrada orientativa. No es la habitual.
 export const FAMILIA_FISCAL_ORIENTATIVA_3 = 'FISCAL_ORIENTATIVA_3'
+// PROMPT_8.8 (EXPERIMENTAL): PROMPT_8.7 sin la orientación de modalidad documental: no se pide ni se envía modalidad alguna (tampoco la derivada del Pack Compra). No es la habitual.
+export const FAMILIA_FISCAL_AUTONOMA = 'FISCAL_AUTONOMA_1'
 // Familias que exigen la modalidad documental que el operador selecciona antes de consultar: CONFIRMADA (dato dado, 8.4) u ORIENTATIVA (contexto, 8.5, 8.6 y 8.7).
 const varianteModalidadDe = (familia) => (familia === FAMILIA_FISCAL_MODALIDAD ? 'CONFIRMADA' : ((familia === FAMILIA_FISCAL_ORIENTATIVA || familia === FAMILIA_FISCAL_ORIENTATIVA_2 || familia === FAMILIA_FISCAL_ORIENTATIVA_3) ? 'ORIENTATIVA' : null))
+// Familias que reciben el precio de costo unitario de referencia de SES (ficha viva de HFSQL).
+const conCostoReferenciaDe = (familia) => familia === FAMILIA_FISCAL_ORIENTATIVA_3 || familia === FAMILIA_FISCAL_AUTONOMA
 const PROMPT_POR_FAMILIA = Object.freeze({
+  [FAMILIA_FISCAL_AUTONOMA]: VERSION_INSTRUCCIONES_PROMPT_8_8_FISCAL_AUTONOMA_1,
   [FAMILIA_FISCAL_ORIENTATIVA_3]: VERSION_INSTRUCCIONES_PROMPT_8_7_FISCAL_ORIENTATIVA_3,
   [FAMILIA_FISCAL_ORIENTATIVA_2]: VERSION_INSTRUCCIONES_PROMPT_8_6_FISCAL_ORIENTATIVA_2,
   [FAMILIA_FISCAL_ORIENTATIVA]: VERSION_INSTRUCCIONES_PROMPT_8_5_FISCAL_ORIENTATIVA_1,
@@ -352,7 +371,7 @@ export const crearLaboratorio2Service = ({
   // aparte ni se reutiliza: sólo viaja en la entrada de esta ejecución.
   // `conModalidad` (sólo la familia experimental FISCAL_MODALIDAD_1): exige la modalidad documental confirmada por el operador (UNIDADES / PACKS / MIXTO, atada al PDF),
   // la resuelve a UNIDAD / PACK por renglón y la envía a la IA SIN sugerencias comerciales. Las demás familias no cambian.
-  const prepararConContexto = async ({ db, id, empresaId, windevApiUrl, contextoComercial = null, variante = null, conCostoReferencia = false }) => {
+  const prepararConContexto = async ({ db, id, empresaId, windevApiUrl, contextoComercial = null, variante = null, conCostoReferencia = false, sinModalidad = false }) => {
     const conModalidad = variante != null
     const contexto = await contextoService.obtenerContexto({ db, id })
     if (contexto.evidencia == null || !contexto.ocrV2) {
@@ -429,6 +448,8 @@ export const crearLaboratorio2Service = ({
     let entrada
     if (variante === 'CONFIRMADA') entrada = construirEntradaConModalidadLaboratorio2({ entrada: entradaConConfirmaciones, datos })
     else if (variante === 'ORIENTATIVA') entrada = construirEntradaOrientativaLaboratorio2({ entrada: entradaConConfirmaciones, datos })
+    // PROMPT_8.8 (sinModalidad): ninguna orientación de modalidad, ni la del operador ni la derivada del Pack Compra.
+    else if (sinModalidad) entrada = construirEntradaAutonomaLaboratorio2({ entrada: entradaConConfirmaciones, datos })
     else entrada = construirEntradaOperativaLaboratorio2({ entrada: entradaConConfirmaciones, datos, contexto: contextoComercial })
     return { resultado: { ...base, preparada: true, entrada, requeridos: requeridos.length, confirmados: confirmaciones.length, problemas: [], modoDocumental: modoDocumental(), contextoComercial }, contexto }
   }
@@ -580,7 +601,7 @@ export const crearLaboratorio2Service = ({
     preparar: async ({ familia, ...parametros }) => {
       const familiaResuelta = resolverFamiliaLaboratorio2(familia)
       const version = PROMPT_POR_FAMILIA[familiaResuelta]
-      const { resultado } = await prepararConContexto({ ...parametros, variante: varianteModalidadDe(familiaResuelta), conCostoReferencia: familiaResuelta === FAMILIA_FISCAL_ORIENTATIVA_3 })
+      const { resultado } = await prepararConContexto({ ...parametros, variante: varianteModalidadDe(familiaResuelta), conCostoReferencia: conCostoReferenciaDe(familiaResuelta), sinModalidad: familiaResuelta === FAMILIA_FISCAL_AUTONOMA })
       return {
         ...resultado,
         configuracion: { ...CONFIG_LABORATORIO_2, ...SELECCION_PREDETERMINADA_LABORATORIO_2 },
@@ -623,8 +644,12 @@ export const crearLaboratorio2Service = ({
       if (conModalidad && contextoComercial != null) {
         throw new DocumentosComprasError('Esta interpretación usa la modalidad documental seleccionada: no admite el contexto comercial del proveedor', 400, 'CONTEXTO_COMERCIAL_NO_ADMITIDO')
       }
+      // PROMPT_8.8 no recibe orientación de modalidad alguna: el contexto comercial del proveedor tampoco se admite.
+      if (familia === FAMILIA_FISCAL_AUTONOMA && contextoComercial != null) {
+        throw new DocumentosComprasError('Esta interpretación no recibe orientación de modalidad: no admite el contexto comercial del proveedor', 400, 'CONTEXTO_COMERCIAL_NO_ADMITIDO')
+      }
       const huellas = huellasPrompt(version)
-      const { resultado: preparacion, contexto } = await prepararConContexto({ db, id, empresaId, windevApiUrl, contextoComercial, variante, conCostoReferencia: familia === FAMILIA_FISCAL_ORIENTATIVA_3 })
+      const { resultado: preparacion, contexto } = await prepararConContexto({ db, id, empresaId, windevApiUrl, contextoComercial, variante, conCostoReferencia: conCostoReferenciaDe(familia), sinModalidad: familia === FAMILIA_FISCAL_AUTONOMA })
       if (preparacion.preparada !== true) {
         const detalle = preparacion.problemas.map(({ numeroLinea, codigo }) => `${numeroLinea == null ? 'documento' : `renglón ${numeroLinea}`}: ${codigo}`).join('; ')
         throw new DocumentosComprasError(`La entrada del Laboratorio 2 no está preparada (${detalle}); la consulta no se ejecutó`, 422, 'LABO2_ENTRADA_NO_PREPARADA')
@@ -796,7 +821,7 @@ export const crearLaboratorio2Service = ({
       }
       const { confirmacion } = validado
       // PROMPT_8.2: una cantidad que Terra declaró incierta no se confirma sin una elección explícita que corresponda a una de sus alternativas.
-      if (fuente.contrato?.familia === FAMILIA_FISCAL_INCERTIDUMBRE || varianteModalidadDe(fuente.contrato?.familia) != null) {
+      if (fuente.contrato?.familia === FAMILIA_FISCAL_INCERTIDUMBRE || fuente.contrato?.familia === FAMILIA_FISCAL_AUTONOMA || varianteModalidadDe(fuente.contrato?.familia) != null) {
         const motivo = motivoDecisionesCantidadInvalidas({ json: fuente.respuesta, cantidades: confirmacion.decisiones.cantidades })
         if (motivo != null) throw new DocumentosComprasError(motivo, 422, 'LABO2_CANTIDAD_SIN_ELEGIR')
       } else if (confirmacion.decisiones.cantidades != null) {

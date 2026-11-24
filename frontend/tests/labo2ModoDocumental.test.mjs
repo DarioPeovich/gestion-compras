@@ -62,7 +62,10 @@ test('la pantalla pide el modo documental sólo en la variante experimental con 
   assert.ok(pantalla.includes('disabled={!datos?.preparada || (usaModalidad && !entradaVigente) || consultando || ocupado}'))
   assert.match(pantalla, /if \(usaModalidad && !entradaVigente\) return/)
   // El contexto comercial anterior queda fuera del recorrido con modalidad (sería una segunda señal de modalidad).
-  assert.match(pantalla, /const usaContextoComercial = interpretacion !== FAMILIA_FISCAL_INCERTIDUMBRE && !usaModalidad/)
+  assert.match(pantalla, /const usaContextoComercial = interpretacion !== FAMILIA_FISCAL_INCERTIDUMBRE && !usaModalidad && !usaAutonoma/)
+  // La variante sin modalidad (PROMPT_8.8) no pide la selección Unidades/Packs/Mixto ni el contexto comercial, y su consulta no queda condicionada a ella.
+  assert.match(pantalla, /const usaAutonoma = interpretacion === FAMILIA_FISCAL_AUTONOMA/)
+  assert.equal(/usaModalidad = [^\n]*FAMILIA_FISCAL_AUTONOMA/.test(pantalla), false)
   assert.match(pantalla, /guardarModoDocumentalLabo2\(documentoId, modo\)/)
   // El navegador no aporta datos a la consulta salvo la selección de modelo y el contexto comercial opcional (ver labo2ContextoComercial.test.mjs).
   const servicio = await leer('../src/services/laboratorio2Service.js')

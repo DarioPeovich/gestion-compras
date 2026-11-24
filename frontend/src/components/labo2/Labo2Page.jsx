@@ -27,7 +27,7 @@ import { aplicarRestauraciones, hidratarCorrecciones } from '../laboratorioIa/hi
 import { estadoDeLinea } from '../laboratorioIa/sincronizadorPresentaciones'
 import {
   articuloDesdeCandidato, borradorPackDesdeRegistro, construirGuardadoLabo2,
-  FAMILIA_COMPACTA_2, FAMILIA_FISCAL_INCERTIDUMBRE, FAMILIA_FISCAL_MODALIDAD, FAMILIA_FISCAL_ORIENTATIVA, FAMILIA_FISCAL_ORIENTATIVA_2, FAMILIA_FISCAL_ORIENTATIVA_3, OPCIONES_INTERPRETACION, OPCIONES_MODO_DOCUMENTAL, construirGuardadoModoGeneral, construirGuardadoModoRenglon, resumenModoDocumental, esInterpretacionExperimental, etiquetaInterpretacion, etiquetaInterpretacionDePrompt, etiquetaPack, interpretacionElegida, seleccionDe,
+  FAMILIA_COMPACTA_2, FAMILIA_FISCAL_INCERTIDUMBRE, FAMILIA_FISCAL_MODALIDAD, FAMILIA_FISCAL_ORIENTATIVA, FAMILIA_FISCAL_ORIENTATIVA_2, FAMILIA_FISCAL_ORIENTATIVA_3, FAMILIA_FISCAL_AUTONOMA, OPCIONES_INTERPRETACION, OPCIONES_MODO_DOCUMENTAL, construirGuardadoModoGeneral, construirGuardadoModoRenglon, resumenModoDocumental, esInterpretacionExperimental, etiquetaInterpretacion, etiquetaInterpretacionDePrompt, etiquetaPack, interpretacionElegida, seleccionDe,
 } from './labo2Estado'
 
 // Laboratorio 2 (experimental): matching de artículos SES + Pack Compra operativo por renglón, confirmación del modo documental
@@ -478,7 +478,8 @@ export default function Labo2Page() {
 
   const seleccionActual = seleccionDe(preparacion.datos, null, null)
   // Ni PROMPT_8.2 ni la variante con modalidad usan el contexto comercial: la primera deja que Terra declare su incertidumbre y la segunda recibe la modalidad confirmada.
-  const usaContextoComercial = interpretacion !== FAMILIA_FISCAL_INCERTIDUMBRE && !usaModalidad
+  const usaAutonoma = interpretacion === FAMILIA_FISCAL_AUTONOMA
+  const usaContextoComercial = interpretacion !== FAMILIA_FISCAL_INCERTIDUMBRE && !usaModalidad && !usaAutonoma
   const consultar = async () => {
     if (seleccionActual == null) return
     if (usaModalidad && !entradaVigente) return
@@ -612,6 +613,11 @@ export default function Labo2Page() {
                 />
               </div>
             )}
+            {usaAutonoma && (
+              <p className="mt-3 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900" role="status" data-interpretacion-autonoma>
+                Variante experimental (PROMPT_8.8): no se pide ni se envía ninguna orientación de modalidad (Unidades, Packs o Mixto). La IA interpreta las cantidades con el documento, los artículos vinculados, el Pack Compra confirmado y el costo de referencia de SES, y conserva la posibilidad de declarar una incertidumbre real. No reemplaza la interpretación habitual y no registra ningún comprobante.
+              </p>
+            )}
             {usaContextoComercial && (
             <fieldset className="mt-3 space-y-2 text-sm text-slate-700" data-contexto-comercial>
               <legend className="font-semibold">Contexto comercial del proveedor (opcional)</legend>
@@ -657,7 +663,7 @@ export default function Labo2Page() {
             )}
             <div className="mt-3 flex items-center gap-3">
               <SESButton disabled={!datos?.preparada || (usaModalidad && !entradaVigente) || consultando || ocupado} onClick={() => { void consultar() }}>
-                {consultando ? 'Consultando… (puede tardar un minuto)' : (esInterpretacionExperimental(interpretacion) ? 'Consultar IA (Fiscal completo, experimental)' : (usaModalidad ? (usaOrientativa ?'Consultar IA (modalidad orientativa, experimental)' : 'Consultar IA (con modalidad, experimental)') : (interpretacion === FAMILIA_COMPACTA_2 ? 'Consultar IA (COMPACTA_2)' : 'Consultar IA')))}
+                {consultando ? 'Consultando… (puede tardar un minuto)' : (esInterpretacionExperimental(interpretacion) ? 'Consultar IA (Fiscal completo, experimental)' : (usaModalidad ? (usaOrientativa ?'Consultar IA (modalidad orientativa, experimental)' : 'Consultar IA (con modalidad, experimental)') : (usaAutonoma ? 'Consultar IA (sin modalidad, experimental)' : (interpretacion === FAMILIA_COMPACTA_2 ? 'Consultar IA (COMPACTA_2)' : 'Consultar IA'))))}
               </SESButton>
               <SESButton variant="ghost" onClick={() => setPdfAmpliado(true)} disabled={!blobUrl}>Ver PDF</SESButton>
               <SESButton

@@ -450,6 +450,8 @@ Subproyecto futuro — Identificación Tributaria Inteligente (SUSPENDIDO el 23/
 
 Laboratorio 2 — PROMPT_8.4 a PROMPT_8.7 (24/11/2026): variantes experimentales de modalidad documental y costo de referencia. PROMPT_8.7 (`FISCAL_ORIENTATIVA_3`, que envía a Terra el precio de costo unitario de referencia de HFSQL) resolvió las alternativas de cantidad innecesarias de López sin regresiones en Lincoln, Nanni, Rojo, BaiDist y Trafigura, con verificación del operador; se mantiene experimental, no es la habitual. Pendiente: decidir si reemplaza a PROMPT_8.2 (más muestra y auditoría), artículos sin costo de referencia y los hallazgos de la sección 46 de la investigación.
 
+Laboratorio 2 — PROMPT_8.8 (24/11/2026): variante experimental `FISCAL_AUTONOMA_1` que quita de PROMPT_8.7 la orientación de modalidad documental: Terra interpreta las cantidades con el documento, los artículos vinculados, el Pack Compra y el costo de referencia de HFSQL, sin que el operador indique Unidades, Packs o Mixto. Validada en siete facturas (López, Lincoln, Rojo 86372 y 87250, Nanni, BaiDist y Trafigura) sin diferencias de cantidad ni costo frente a 8.7 salvo una mejora, con una sola alternativa justificada; permitiría simplificar el flujo (sin selección de modalidad), sin implementarlo. Se mantiene experimental y PROMPT_8.2 sigue siendo la habitual. Pendiente: verificar el efecto funcional de las diferencias fiscales y de representación detectadas, ampliar la muestra (artículos sin costo de referencia, costos no representativos, más proveedores, estabilidad entre corridas) y decidir si reemplaza a PROMPT_8.2 y si se retira la selección de modalidad (sección 47 de la investigación).
+
 ---
 
 # Etapa 7
