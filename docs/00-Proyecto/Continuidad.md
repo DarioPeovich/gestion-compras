@@ -1,6 +1,6 @@
 # Continuidad — SES Compras / Laboratorio 2
 
-Última actualización: 25/11/2026. Estado al cierre de los commits `b54cc72`, `7dcee82`, `288d497` y `11ba654` (rama `main`, sin push), más el commit de PROMPT_8.3, el commit `480f4a3` (PROMPT_8.4 a PROMPT_8.7), el commit experimental de PROMPT_8.8 (`0b4ebbd`), la corrección de identidad del proveedor durante la hidratación (`bcfc8a0`), la consolidación de PROMPT_8.8 como interpretación habitual (`76ef526`) y el cierre documental de sus pruebas funcionales (este cierre; ver la sección 1). El experimento aislado PROMPT_8.3 (subproyecto suspendido «Identificación Tributaria Inteligente») se consolidó después en un commit independiente cuya base es `11ba654` (ver la sección 4).
+Última actualización: 25/11/2026. Estado al cierre de los commits `b54cc72`, `7dcee82`, `288d497` y `11ba654` (rama `main`, sin push), más el commit de PROMPT_8.3, el commit `480f4a3` (PROMPT_8.4 a PROMPT_8.7), el commit experimental de PROMPT_8.8 (`0b4ebbd`), la corrección de identidad del proveedor durante la hidratación (`bcfc8a0`), la consolidación de PROMPT_8.8 como interpretación habitual (`76ef526`), el cierre documental de sus pruebas funcionales (`0040674`) y el diseño técnico todavía no implementado de las nuevas interfaces operativas (este cierre; ver las secciones 1 y 7). El experimento aislado PROMPT_8.3 (subproyecto suspendido «Identificación Tributaria Inteligente») se consolidó después en un commit independiente cuya base es `11ba654` (ver la sección 4).
 
 Este documento permite iniciar una nueva conversación (ChatGPT, Codex o Claude Code) sin reconstruir la historia. **No reemplaza** a la documentación vigente: resume el estado, fija las decisiones rectoras, clasifica la agenda con evidencia y apunta al detalle. Si contradice a [Roadmap](Roadmap.md), [Estado-Actual](Estado-Actual.md) o a la documentación técnica, prevalece esa documentación y este documento debe corregirse. Las reglas de trabajo para agentes están en `AGENTS.md` y en [Guía de Desarrollo con IA](Guia-Desarrollo-IA.md).
 
@@ -25,6 +25,7 @@ Este documento permite iniciar una nueva conversación (ChatGPT, Codex o Claude 
 - **Sin versionar (antiguas)**: `backend/tests/laboratorio2EconomicaV2.test.mjs` y `backend/tests/ocrLivianoTerra.test.mjs`, porque importan scripts de `backend/scripts/experimentos/`, carpeta ignorada por Git (sólo están versionados los scripts que el código productivo importa).
 - **Evidencia manual**: las pruebas E2E con Mayorista López, Rojo, BaiDist y Trafigura hasta NuevoComprobante, sin registrar facturas, son **resultado informado por el responsable**; el repositorio no guarda evidencia de pantalla. Nanni se excluye como E2E completo porque la captura documental está incompleta; no se modificó el bloqueo por ausencia de total documental.
 - **Cierre funcional del 25/11/2026:** el operador consideró satisfactorias la interpretación económica y la hidratación de PROMPT_8.8. En Giuseppe de la Toscana A 0026-00073210, los tres Flynn Paff quedaron correctamente en 12 unidades físicas; las alternativas unitarias se aceptan como exceso de cautela y no motivan cambios del prompt. Nanni y Bastari no pudieron continuar por capturas incompletas. Hidratación significa llegada correcta del DTO a NuevoComprobante y no prueba de registración ni de sus efectos persistentes.
+- **Plan de interfaces operativas aprobado el 25/11/2026:** diseño funcional y planificación técnica consolidados, sin implementación. Se autorizaron borradores de Review por ejecución y reserva exclusiva por factura; no se autorizaron edición económica, alta web de artículos ni transferencia de decisiones. `Labo2Page`, `Labo2ReviewPage` y sus rutas permanecen intactos y disponibles, sujetos a la misma reserva por capas externas. Se aceptó que una caída de Node durante Terra recuperará la disponibilidad y dejará diagnosticable la ejecución huérfana, sin intentar recuperar la respuesta perdida y sin colas durables ni almacenamiento remoto. Detalle: [Interfaces operativas de Laboratorio 2 y Review](../Frontend/Laboratorio2-Interfaces-Operativas.md).
 
 ## 2. Decisiones rectoras vigentes
 
@@ -38,6 +39,9 @@ Este documento permite iniciar una nueva conversación (ChatGPT, Codex o Claude 
 9. **Principio metodológico (24/11/2026):** antes de agregar restricciones al razonamiento de la IA, investigar qué información usa el operador humano y si la IA dispone de ella. Dar a Terra el precio de costo unitario de referencia resolvió las incertidumbres de cantidad sin imponer procedimientos de interpretación (PROMPT_8.7).
 10. **Identidad del proveedor en Laboratorio 2:** la identidad SES persistida en el documento y la conservada por la ejecución prevalecen sobre cualquier inferencia temporal por CUIT. Una incompatibilidad real bloquea; el CUIT sólo resuelve cuando no existe identidad establecida.
 11. Cada trabajo se limita al alcance aprobado; los hallazgos ajenos se informan, no se resuelven. No se hacen commits, llamadas reales a OpenAI ni registros de facturas sin autorización expresa.
+12. **Review operativo:** cada decisión admitida se auto-guarda como borrador de su ejecución; no equivale a confirmar la revisión. Puede retomarla otro operador con la reserva, pero una ejecución nueva nace sin herencia y las confirmaciones finales de tipo, proveedor y total se mantienen.
+13. **Concurrencia operativa:** una factura admite una sola reserva temporal backend/PostgreSQL, incluso entre pestañas del mismo usuario. No hay modo lectura, transferencia ni desbloqueo forzado. La reserva cubre pantallas nuevas, rutas históricas e ingreso; una reserva vencida no puede escribir.
+14. **Límites de edición y maestros:** Review interpreta; NuevoComprobante corrige y registra. No hay edición económica libre en Review ni alta web de artículos; el alta continúa en WinDev.
 
 ## 3. Agenda real
 
@@ -123,12 +127,15 @@ Restricciones: no modificar NuevoComprobante fuera del alcance aprobado; los cam
 - `labo2PieEstructurado.test.mjs` «Nanni (ejecución guardada)» (frontend, sólo con los datos locales de esta máquina): lee la ejecución más reciente de Nanni y falla desde el 24/11/2026 por la ejecución 8.7 guardada en las regresiones. No es una regresión del código; no se corrigió.
 
 ## 7. Siguiente paso recomendado
-1. Acordar el diseño funcional de la limpieza/mejora UI/UX de Laboratorio 2 y Review antes de modificar las pantallas.
-2. Implementar después únicamente ese diseño aprobado, sin reabrir PROMPT_8.8 ni los pendientes económicos, fiscales o arquitectónicos.
-3. Mantener como trabajos futuros separados, con autorización propia, la **prueba real de persistencia de Pack Compra en HFSQL** y el **primer registro real de una factura originada en Laboratorio 2**.
-4. La Identificación Tributaria Inteligente continúa suspendida hasta una decisión expresa sobre las cuestiones de la sección 4 y 45.6 de la investigación.
+1. Preparar un microobjetivo separado para la **Fase 0 — infraestructura transversal** del plan aprobado: reserva PostgreSQL, protección común de mutaciones, coordinación con Terra y borrador por ejecución, todavía sin cambiar el acceso habitual.
+2. Implementar la Fase 0 sólo mediante una autorización de implementación expresa.
+3. Implementar después Preparación, Review y la activación controlada, en ese orden, con los criterios de aceptación documentados.
+4. No modificar ni refactorizar `Labo2Page`, `Labo2ReviewPage` o NuevoComprobante: son referencias y consumidores preservados; la reserva se integra mediante capas comunes externas.
+5. No consultar a la IA ni repetir pruebas económicas como parte del desarrollo de interfaz; usar dobles y ejecuciones guardadas salvo autorización expresa.
+6. Mantener como trabajos futuros separados, con autorización propia, la **prueba real de persistencia de Pack Compra en HFSQL** y el **primer registro real de una factura originada en Laboratorio 2**.
+7. La Identificación Tributaria Inteligente continúa suspendida hasta una decisión expresa sobre las cuestiones de la sección 4 y 45.6 de la investigación.
 
 ## 8. Cómo retomar
 - Leer primero: [Guía de Desarrollo con IA](Guia-Desarrollo-IA.md), este documento, [Roadmap](Roadmap.md) y [Estado-Actual](Estado-Actual.md); luego las secciones 49 y 50 de [Investigación de IA contextual en Review V2](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md) y [NuevoComprobante — flujo funcional](../Frontend/NuevoComprobante-Flujo-Funcional.md).
 - Pruebas: `node --test tests/*.test.mjs` desde `backend/` y desde `frontend/`; compilación: `npx vite build` en `frontend/`.
-- Próximo bloque: relevar y acordar el diseño UI/UX antes de editar Laboratorio 2 o Review. No realizar consultas a OpenAI ni pruebas de registración como parte de esa etapa de diseño.
+- Próximo bloque: preparar, en una tarea separada, el microobjetivo de **Fase 0 — infraestructura transversal** ya aprobado. No realizar consultas a OpenAI ni pruebas de registración como parte de ese trabajo.
