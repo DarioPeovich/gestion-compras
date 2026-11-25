@@ -2,6 +2,14 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Laboratorio 2 — cierre de pruebas funcionales de PROMPT_8.8 — 25/11/2026
+
+- **Resultado.** El operador cerró satisfactoriamente la ronda de interpretación económica e hidratación a NuevoComprobante con PROMPT_8.8 (`FISCAL_AUTONOMA_1`). No se introducen cambios funcionales.
+- **Flynn Paff.** En Giuseppe de la Toscana A 0026-00073210, Terra interpretó como valor principal 12 unidades físicas en los tres renglones. La alternativa de una unidad se acepta como exceso de cautela: la entrada incluía `(12)`, PackCompra 12 y costos de referencia que volvían esa alternativa entre 9,34 y 10,04 veces más costosa. No se modifica el prompt.
+- **Casos incompletos.** Nanni y Bastari no pudieron continuar por capturas documentales incompletas y no integran la evidencia E2E completa. No se relajan validaciones ni bloqueos documentales.
+- **Límite.** La hidratación satisfactoria significa que el DTO llegó correctamente a NuevoComprobante; no se registraron comprobantes y no se validaron escrituras, costo, stock, PackCompra persistido ni cierre documental.
+- **Continuidad.** La próxima etapa será acordar el diseño funcional y luego realizar exclusivamente la limpieza/mejora UI/UX de Laboratorio 2 y Review. Detalle y limitaciones: sección 50 de `docs/01-Backend/08-Investigacion-IA-Contextual-Review-V2.md`.
+
 ## Laboratorio 2 — PROMPT_8.8 como interpretación habitual (reemplaza a PROMPT_8.2) — 24/11/2026
 
 - **Decisión.** Tras verificar por interfaz seis facturas (Mayorista López 0006-00002169, Lincoln 0004-00254179, Rojo 0002-00086372 y 0002-00087250, BaiDist 0013-00044198 y Trafigura 01111-00197635) con hidratación satisfactoria a NuevoComprobante, sin registrar (Trafigura con $0,01 de diferencia documental advertida por SES; Nanni excluida por captura incompleta), PROMPT_8.8 (`FISCAL_AUTONOMA_1`) pasa a ser la interpretación habitual y predeterminada de Laboratorio 2. Resultado informado por el responsable; el repositorio no guarda capturas.

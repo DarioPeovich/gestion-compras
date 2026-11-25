@@ -2830,7 +2830,7 @@ El 24/11/2026 el responsable decidió **consolidar PROMPT_8.8 (`FISCAL_AUTONOMA_
 - **Prueba del frontend que depende de datos locales** (`labo2PieEstructurado`, «Nanni (ejecución guardada)»): sigue fallando en esta máquina por las ejecuciones guardadas de Nanni (46.8).
 - **Fallos conocidos del backend** (nombres de proveedor en archivos de `scripts/experimentos` y tres de aislamiento PostgreSQL): sin cambios.
 - **Comentarios y textos históricos:** varios comentarios de código y la documentación de las secciones 43 a 47 describen a PROMPT_8.2 como la habitual en su fecha; son históricos. El encabezado de `entradaInterpretacionIntegral.js` («nunca incluye precios de costo») sigue desactualizado (46.8).
-- **Diferencias de 47.7** (impuestos internos `null`, clase de PER. 5329, suma de netos, neto `REGISTRAR` en el pie, flete con cantidad 0, `diferenciaConTotal` `null`): su efecto funcional sigue sin verificarse caso por caso.
+- **Diferencias de 47.7** (impuestos internos `null`, clase de PER. 5329, suma de netos, neto `REGISTRAR` en el pie, flete con cantidad 0, `diferenciaConTotal` `null`): al consolidar 8.8 todavía no se habían verificado funcionalmente caso por caso. La ronda posterior cerró satisfactoriamente la interpretación y la hidratación observadas, sin convertir esa muestra en una validación universal (sección 50).
 - **Costos de referencia y caché PostgreSQL desactualizado**, vigencia ante cambios de costo y artículos sin costo (46.8).
 
 ### 49.6 Auditoría independiente de Codex
@@ -2843,3 +2843,33 @@ Codex auditó la implementación de la consolidación y emitió el dictamen **AP
 - La evidencia visual de las seis hidrataciones es la informada por el responsable; el repositorio no guarda capturas. Nanni queda fuera por captura incompleta.
 - Las observaciones no bloqueantes de la auditoría y los hallazgos de 49.5 permanecen **pendientes, sin resolver**; este cierre sólo sincroniza la documentación (contradicciones de Continuidad y un importe dañado en Estado-Actual) y no introduce modificaciones funcionales.
 - Los dos archivos de prueba antiguos que importan scripts de una carpeta ignorada (`laboratorio2EconomicaV2.test.mjs` y `ocrLivianoTerra.test.mjs`) siguen sin versionar y no forman parte del commit.
+
+## 50. Laboratorio 2 — cierre de la ronda de pruebas funcionales con PROMPT_8.8 (25/11/2026)
+
+El responsable cerró como **satisfactoria** la ronda funcional de Laboratorio 2 con PROMPT_8.8 (`FISCAL_AUTONOMA_1`) en sus dos alcances efectivamente observados: la interpretación económica de Terra y la hidratación del DTO en NuevoComprobante. Esta decisión conserva PROMPT_8.8 como interpretación habitual y no modifica el prompt, los contratos, la verificación SES, el OCR, el matching, PackCompra, Review ni NuevoComprobante.
+
+### 50.1 Resultado funcional y límite de la evidencia
+
+- **Interpretación económica:** el operador consideró satisfactorios los valores interpretados en los comprobantes que pudieron completar el recorrido.
+- **Hidratación de NuevoComprobante:** la llegada a la pantalla, la identidad del proveedor, los renglones y la representación fiscal fueron satisfactorias en la ronda informada por el operador.
+- **Hidratación no equivale a registración:** estas pruebas terminaron en NuevoComprobante. No se ejecutó la registración definitiva, por lo que no validan escrituras en PostgreSQL o HFSQL, actualización de costo o stock, persistencia efectiva de PackCompra, cierre del documento como `PROCESADO` ni efectos idempotentes de la operación remota.
+- **Naturaleza de la evidencia:** los resultados de pantalla son informados por el operador; el repositorio conserva ejecuciones y pruebas automatizadas, pero no capturas de esta ronda. La muestra no demuestra exactitud universal, repetibilidad entre consultas ni comportamiento ante costos de referencia ausentes o no representativos.
+
+### 50.2 Giuseppe de la Toscana — Flynn Paff
+
+En la factura A **0026-00073210**, ejecución PROMPT_8.8 `1aa9a115-263b-4925-8fe1-e36d113aa9b8`, Terra resolvió como valor principal **12 unidades físicas** en cada uno de los renglones 9, 10 y 11 de Flynn Paff, con costo unitario físico `$443,029167` sobre un neto de `$5.316,35` por renglón. La entrada incluía cantidad impresa `1`, la leyenda `(12)`, PackCompra confirmado `12` y costos de referencia `$569,00` para Tutti Frutti (artículo SES 13387) y `$529,65` para Banana y Frutilla.
+
+Terra también ofreció la alternativa de una sola unidad física a `$5.316,35`. La investigación concluyó que la entrada contenía evidencia suficiente para preferir las 12 unidades: la alternativa unitaria implicaba un costo entre 9,34 y 10,04 veces superior al costo de referencia. El operador confirmó las 12 unidades y aceptó que las alternativas fueron un **exceso de cautela**, no una interpretación principal incorrecta ni una carencia material de contexto. Se acepta el comportamiento y **no se modifica PROMPT_8.8**.
+
+### 50.3 Documentos incompletos
+
+- **Nanni:** la captura no contiene evidencia documental completa; permanece excluida como caso E2E y no se relaja el bloqueo por ausencia de total documental.
+- **Bastari:** el documento disponible también resultó incompleto y no permitió continuar el recorrido.
+
+Ambos casos se clasifican como limitaciones de la captura de entrada para esta ronda, no como fallos demostrados de interpretación económica ni de hidratación. No se usan como evidencia E2E satisfactoria ni desfavorable.
+
+### 50.4 Cierre y continuidad
+
+La etapa de pruebas funcionales de PROMPT_8.8 queda cerrada con resultado favorable dentro del alcance anterior. Permanece explícitamente pendiente, como etapa separada que requerirá autorización propia, la primera registración definitiva de un comprobante originado en Laboratorio 2.
+
+El próximo bloque será exclusivamente el **diseño funcional previo y la posterior limpieza/mejora UI/UX de Laboratorio 2 y Review**. No se inicia ninguna modificación de interfaz hasta acordar ese diseño; los pendientes económicos, fiscales y arquitectónicos conservados en esta investigación quedan fuera de ese bloque salvo decisión expresa posterior.

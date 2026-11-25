@@ -1,13 +1,13 @@
 # ROADMAP
 
 Última actualización:
-2026-11-22
+2026-11-25
 
 Versión del producto:
 Compras v1.1.0
 
 Próximo objetivo:
-Cierre administrativo de Compras y deudas evolutivas priorizadas
+Diseño funcional y limpieza UI/UX de Laboratorio 2 y Review
 
 Estado general:
 🟡 Desarrollo activo
@@ -455,6 +455,8 @@ Laboratorio 2 — PROMPT_8.8 (24/11/2026): variante experimental `FISCAL_AUTONOM
 Laboratorio 2 — identidad del proveedor en hidratación (24/11/2026): la auditoría funcional de PROMPT_8.8 detectó con Lincoln A 0004-00254179 que una inferencia temporal por CUIT OCR podía competir con el proveedor SES 149 ya establecido. Corregido: el contexto distingue proveedor persistido e inferido, la identidad persistida y la de la ejecución tienen prioridad, las incompatibilidades reales bloquean, se valida existencia/vigencia y el CUIT queda sólo como fallback. Auditoría final favorable (44/44 pruebas focalizadas; familia Laboratorio 2: 353 aprobadas, 1 omitida, 0 fallidas). Nanni se excluye como E2E completo por captura documental incompleta, sin cambiar el bloqueo por total ausente. Detalle: [sección 48](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md#48-laboratorio-2--identidad-ses-del-proveedor-durante-la-hidratación-24112026).
 
 Laboratorio 2 — PROMPT_8.8 como interpretación habitual (24/11/2026): tras seis hidrataciones satisfactorias por interfaz hasta NuevoComprobante, sin registrar (Nanni excluida por captura incompleta), PROMPT_8.8 (`FISCAL_AUTONOMA_1`) reemplaza a PROMPT_8.2 como interpretación habitual y predeterminada; PROMPT_8.2 y las versiones anteriores se conservan seleccionables. Auditoría independiente de Codex: aprobado con observaciones, sin bloqueantes. Pendiente: evaluar la registración definitiva, la repetibilidad y los costos de referencia ausentes o no representativos; decidir la retención de las variantes 8.4 a 8.7 (sección 49 de la investigación).
+
+Laboratorio 2 — cierre de pruebas funcionales con PROMPT_8.8 (25/11/2026): el operador cerró satisfactoriamente la ronda de interpretación económica e hidratación a NuevoComprobante. En Giuseppe de la Toscana A 0026-00073210, Terra resolvió correctamente los tres Flynn Paff como 12 unidades físicas; las alternativas unitarias se aceptan como exceso de cautela y no motivan cambios en el prompt. Nanni y Bastari no pudieron completar el recorrido por capturas documentales incompletas y quedan fuera de la evidencia E2E. **Este cierre valida la hidratación observada, no la registración definitiva:** no se registraron comprobantes ni se validaron sus efectos persistentes. Próxima etapa: acordar el diseño funcional y, sólo después, realizar la limpieza/mejora UI/UX de Laboratorio 2 y Review. Detalle: [sección 50](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md#50-laboratorio-2--cierre-de-la-ronda-de-pruebas-funcionales-con-prompt_88-25112026).
 
 ---
 
