@@ -1,12 +1,12 @@
 # SES Compras — Interfaces operativas de preparación y revisión de facturas con IA
 
-**Estado:** diseño funcional y planificación técnica aprobados; implementación no iniciada
+**Estado:** diseño funcional y planificación técnica actualizados y aprobados; implementación de las pantallas y de la persistencia anticipada no iniciada
 
-**Fecha:** 25/11/2026
+**Fecha:** 26/11/2026
 
-**Punto de corte:** commit `0040674`
+**Punto de corte:** commit `0e74a72`; existen cambios funcionales sin consolidar de la Etapa 1 que esta actualización documental no modifica ni valida
 
-**Alcance:** nuevas interfaces operativas construidas sobre el circuito consolidado de Laboratorio 2 con PROMPT_8.8, sin modificar sus reglas funcionales
+**Alcance:** nuevas interfaces operativas construidas sobre el circuito consolidado de Laboratorio 2 con PROMPT_8.8, incorporando persistencia anticipada del matching y reserva exclusiva; sin modificar OCR, interpretación económica, verificación SES, hidratación ni NuevoComprobante
 
 ## 1. Propósito y límites
 
@@ -19,7 +19,7 @@ Las dos nuevas pantallas serán:
 1. **Preparación de factura**: identificación del artículo SES y confirmación de PackCompra.
 2. **Revisión de factura**: control económico y fiscal antes de hidratar NuevoComprobante.
 
-Las palabras «contrato aditivo» de este plan refieren únicamente a las nuevas APIs operativas de reserva y borrador autorizadas. No se alteran los contratos de OCR, interpretación, matching, PackCompra, verificación, hidratación ni NuevoComprobante.
+Las palabras «contrato aditivo» de este plan refieren únicamente a las nuevas APIs operativas de reserva y persistencia anticipada del matching. La recuperación de borradores parciales de Review queda fuera del alcance aprobado. No se alteran los contratos de OCR, interpretación económica, verificación SES, hidratación ni NuevoComprobante.
 
 Los nombres son los recomendados para el operador. Evitan «Laboratorio», «Review», nombres de prompts, modelos, tokens y demás vocabulario técnico.
 
@@ -85,7 +85,7 @@ En escritorio, el panel del documento ocupará aproximadamente 40–45 % del anc
 - preparación y consulta mediante `prepararLabo2` y `consultarLabo2`;
 - versiones experimentales, entrada JSON, métricas, evaluación y ejecuciones guardadas.
 
-El sincronizador `sincronizadorPresentaciones.js` ya aporta una base segura para la nueva UX:
+El sincronizador `sincronizadorPresentaciones.js` ya aporta una base reutilizable para la nueva UX:
 
 - serializa las mutaciones por renglón;
 - bloquea el renglón mientras guarda;
@@ -94,7 +94,7 @@ El sincronizador `sincronizadorPresentaciones.js` ya aporta una base segura para
 - deja el estado como desconocido y bloqueado si no puede verificarlo;
 - permite reintentar sin inventar un resultado.
 
-Por lo tanto, el guardado automático de **artículo y PackCompra** puede construirse con los endpoints existentes: elegir un artículo guarda el cambio actual; elegir `Unidades` puede guardar inmediatamente el PackCompra 1; un Pack ×N puede guardarse al confirmar el valor con Enter o al perder foco, sin botón Guardar. El renglón debe mostrar `Guardando`, `Guardado` o el error reconciliado, y quedar compacto cuando el servidor confirme el estado.
+Los endpoints existentes no son suficientes para el circuito operativo: sólo guardan confirmaciones experimentales por factura y no escriben HFSQL ni aprendizaje PostgreSQL. La nueva pantalla debe reutilizar el sincronizador y el almacén por factura, pero llamar a una operación backend nueva que confirme coordinadamente la relación proveedor-artículo y PackCompra en HFSQL, el mapping correspondiente en PostgreSQL y el registro vigente de Laboratorio 2. Elegir `Unidades` puede confirmar PackCompra 1; un Pack ×N puede confirmarse con Enter o al perder foco, sin botón Guardar. El renglón debe mostrar `Guardando`, `Guardado`, conflicto o error reconciliado, y sólo quedar compacto cuando el servidor confirme todas las etapas necesarias.
 
 ### 4.3 Procesamiento actual
 
@@ -133,7 +133,7 @@ La pantalla actual mantiene las elecciones en estado React y las persiste juntas
 - exige que **todas** las incertidumbres de cantidad tengan alternativa elegida;
 - invalida funcionalmente esa confirmación cuando existe una ejecución posterior.
 
-Por eso, seleccionar hoy una cantidad o un tributo **no produce un guardado automático inmediato**, y una nueva ejecución no hereda automáticamente decisiones de la anterior. Este comportamiento es deliberado y está cubierto por el contrato vigente.
+Por eso, seleccionar hoy una cantidad o un tributo **no produce un guardado automático inmediato**, y una nueva ejecución no hereda automáticamente decisiones de la anterior. La decisión vigente conserva este comportamiento: no se implementará recuperación de borradores parciales de Review. Las decisiones se persisten juntas mediante la confirmación final existente y una ejecución nueva no hereda las anteriores.
 
 ### 4.6 Creación de artículos
 
@@ -219,7 +219,7 @@ No se mostrará la entrada JSON, el selector de interpretación, la imagen direc
 - elegir una alternativa actualiza inmediatamente la vista y elimina el bloqueo local;
 - la alternativa puede cambiarse mientras no se haya continuado al ingreso.
 
-Cada elección admitida se guardará automáticamente como borrador de la ejecución exacta. El estado visual distinguirá `Guardando`, `Guardado` y error; la elección no se presentará como persistida hasta recibir confirmación del servidor.
+Las elecciones permanecen en el estado de la revisión hasta la confirmación final existente. Esta etapa no incorpora persistencia parcial ni recuperación de borradores de Review.
 
 ### 6.3 Tributos
 
@@ -247,14 +247,13 @@ No se introducirán fórmulas nuevas: si un dato no existe en `resultadoFiscal`,
 
 La acción final se rotulará **Continuar al ingreso** y ejecutará el mecanismo actual:
 
-1. terminar y verificar los guardados de borrador pendientes;
-2. validar los pendientes con `motivoBloqueoReview`;
-3. ligar las decisiones a la ejecución vigente mediante `confirmarInterpretacionLabo2`;
-4. confirmar el documento mediante `confirmarRevision`;
-5. abrir el ingreso existente con el mismo DTO;
-6. no registrar automáticamente.
+1. validar los pendientes con `motivoBloqueoReview`;
+2. ligar juntas las decisiones a la ejecución vigente mediante `confirmarInterpretacionLabo2`;
+3. confirmar el documento mediante `confirmarRevision`;
+4. abrir el ingreso existente con el mismo DTO;
+5. no registrar automáticamente.
 
-Las confirmaciones explícitas de tipo, proveedor y total forman parte del mecanismo vigente y permanecen, presentadas de manera compacta junto al resumen. El borrador conserva decisiones semánticas; no convierte esas confirmaciones finales en confirmaciones heredables de otro operador.
+Las confirmaciones explícitas de tipo, proveedor y total forman parte del mecanismo vigente y permanecen, presentadas de manera compacta junto al resumen. Ninguna decisión ni confirmación se hereda entre ejecuciones.
 
 ## 7. Organización técnica propuesta
 
@@ -294,10 +293,11 @@ Servicios y persistencia aditivos recomendados:
 
 ```text
 backend/src/services/reservaTrabajoDocumentoService.js
-backend/src/services/borradorReviewLaboratorio2Service.js
+backend/src/services/matchingOperativoDocumentoService.js
+backend/src/services/articulosProveedoresWebDevService.js
 backend/src/middleware/exigirReservaDocumento.js
 backend/tests/reservaTrabajoDocumento.test.mjs
-backend/tests/borradorReviewLaboratorio2.test.mjs
+backend/tests/matchingOperativoDocumento.test.mjs
 ```
 
 ### 7.2 Reutilización obligatoria
@@ -315,39 +315,62 @@ La nueva interfaz debe consumir, sin duplicarlos:
 
 `preparacionFacturaEstado.js` y `revisionFacturaEstado.js` deberán limitarse a derivados de presentación: pendientes, filtros, columnas visibles, estados compactos y enriquecimiento de la vista con el costo de referencia. No podrán recalcular economía ni redefinir gates.
 
+### 7.3 Componentes y modificaciones mínimas
+
+| Componente existente | Reutilización o límite |
+| --- | --- |
+| `resolucionDocumentoComprasService.js` | reutilizar normalización y acceso a los mapeos; no aceptar su resolución PostgreSQL actual como autoridad suficiente del nuevo circuito |
+| `articulosService.js` y `BuscadorArticulos` | búsqueda y selección explícita contra el catálogo operativo |
+| `laboratorioIaPresentacionesService.js` | conservar el archivo por factura y su vigencia; seguirá siendo la tercera etapa de la confirmación, no el maestro |
+| `sincronizadorPresentaciones.js` | reutilizar la cola por renglón, reconciliación y estados de escritura |
+| `prepararLabo2` | gate final para consultar Terra después de que el matching operativo esté completo |
+| `revisionDocumentoComprasState.js` y helpers de Review | mantener decisiones y validaciones económicas existentes, sin agregar persistencia parcial |
+| middleware/servicio de reserva | exigir propiedad vigente y revalidarla antes de publicar la mutación; su simplificación se decide aparte |
+
+La modificación funcional mínima agrega un lector/reconciliador PostgreSQL–HFSQL, un cliente Node del procedimiento WebDev probado y un orquestador idempotente de las tres persistencias. No requiere tabla PostgreSQL nueva para matching: utiliza `compras_articulos_cache`, `compras_articulos_mapeo_codigo_proveedor` y `compras_articulos_mapeo_descripcion_proveedor`, además del almacén por factura existente. Tampoco requiere cambios en OCR, Terra, el DTO de hidratación o NuevoComprobante.
+
 ## 8. Decisiones funcionales definitivas
 
-### 8.1 Borradores de Review
+### 8.1 Autoridad y resolución del matching operativo
 
-Se autoriza un contrato aditivo de borrador parcial. Cada decisión individual admitida se guarda automáticamente, sin relajar ni sustituir la confirmación final. El borrador:
+HFSQL es el maestro de artículos y de relaciones proveedor-artículo. `compras_articulos_cache`, `compras_articulos_mapeo_codigo_proveedor` y `compras_articulos_mapeo_descripcion_proveedor` se conservan como aceleradores de búsqueda y memoria de decisiones, pero no pueden contradecir una relación vigente de HFSQL ni convertir por sí solas un renglón en resuelto.
 
-- pertenece a una sola empresa, factura y ejecución;
-- puede estar incompleto;
-- se recupera al reabrir la misma ejecución, también por otro operador;
-- no confirma tipo, proveedor, total ni la revisión completa;
-- no habilita edición económica libre;
-- no se copia a una ejecución nueva;
-- queda preservado junto a la identidad de su ejecución, aun cuando exista otra posterior.
+Para cada renglón del nuevo circuito operativo, el backend debe consultar el aprendizaje PostgreSQL y contrastarlo con HFSQL. Un código de proveedor se considera ausente si es `null`, vacío, sólo espacios o la cadena `"0"`. El resultado se resuelve así:
 
-Antes de reprocesar una factura con un borrador no vacío, la interfaz debe advertir que la nueva ejecución no heredará las decisiones. Confirmar la advertencia permite reprocesar; no borra la ejecución ni el borrador anteriores.
+| Evidencia disponible | Resultado operativo |
+| --- | --- |
+| PostgreSQL y una relación única de HFSQL identifican el mismo artículo | resolución automática |
+| HFSQL devuelve una relación única y PostgreSQL no tiene aprendizaje | resolución automática y aprendizaje en PostgreSQL |
+| PostgreSQL propone un artículo pero HFSQL no reconoce el código | mostrar como candidato aprendido; requiere confirmación del operador |
+| PostgreSQL y HFSQL identifican artículos distintos | prevalece HFSQL; actualizar el aprendizaje después de confirmar la resolución vigente |
+| HFSQL devuelve más de una relación posible | no resolver automáticamente; requiere decisión del operador |
+| no hay código utilizable | usar aprendizaje por descripción como candidato y verificar la relación proveedor-artículo del artículo elegido |
 
-### 8.2 Contrato y persistencia del borrador
+Un renglón sólo queda plenamente resuelto cuando existe una relación proveedor-artículo válida en HFSQL y un `PackCompra` positivo. La recuperación del PackCompra debe provenir de esa relación vigente; el valor aprendido en PostgreSQL no sustituye esa comprobación. Los renglones ya resueltos correctamente no requieren una reconfirmación artificial.
 
-Se recomienda una tabla PostgreSQL nueva, separada de la ejecución guardada en archivos, con clave única `(documento_id, ejecucion_id)`, `decisiones_json`, `version`, `actualizado_por_usuario_id`, `actualizado_en` y estado de finalización. La ejecución continúa siendo la autoridad de su interpretación y de la confirmación final; PostgreSQL aporta escritura multiusuario atómica y control de versión para el borrador.
+Estas reglas se aplican exclusivamente a las nuevas pantallas operativas. No se cambia retroactivamente el comportamiento de Laboratorio 2, Review ni de los circuitos históricos. Tampoco se amplía en esta etapa la sincronización general del catálogo: sus límites se documentan y prueban, pero no se convierten en un proyecto de réplica HFSQL–PostgreSQL.
 
-Endpoints aditivos recomendados:
+### 8.2 Persistencia anticipada al confirmar el matching
 
-- `GET /documentos/:id/ejecuciones/:ejecucionId/borrador-review`;
-- `PUT /documentos/:id/ejecuciones/:ejecucionId/borrador-review`, con fotografía parcial completa y `versionEsperada`;
-- la confirmación vigente admite opcionalmente `borradorVersion`; con ella verifica que no haya guardados pendientes o una versión obsoleta. Sin ese campo conserva compatibilidad con las pantallas originales.
+Cuando el operador confirma un artículo o PackCompra pendiente, una única operación backend debe coordinar, en este orden:
 
-El validador de borrador acepta incompletitud, pero no valores desconocidos ni decisiones ajenas a la ejecución. El validador final y `motivoBloqueoReview` permanecen intactos. La interfaz envía la fotografía completa de decisiones después de cada cambio, serializa guardados, conserva el último estado confirmado y no habilita Continuar mientras haya una escritura pendiente, fallida o con conflicto de versión.
+1. crear o actualizar en HFSQL la relación proveedor-artículo, el código utilizable y el PackCompra mediante el procedimiento WebDev ya probado;
+2. guardar o actualizar el aprendizaje correspondiente en PostgreSQL;
+3. persistir la confirmación por factura y renglón que consume Laboratorio 2.
+
+Si la relación HFSQL ya es inequívoca y correcta, la primera etapa se considera satisfecha sin reescribirla ni pedir confirmación: el backend completa automáticamente sólo el aprendizaje o el registro por factura que falten. El mismo principio de «ejecutar únicamente lo faltante» se aplica a los reintentos.
+
+La respuesta HTTP 200 de WebDev no basta: el backend debe validar también el `ok` funcional del cuerpo. Los conflictos, duplicados y reasignaciones deben conservar el contrato del procedimiento provisto; una reasignación requiere la autorización explícita prevista por ese contrato y no puede inferirse silenciosamente.
+
+No se introduce una transacción distribuida. Si una etapa posterior falla, se conserva lo que ya tuvo éxito, el renglón queda pendiente con un error visible y el reintento ejecuta únicamente lo que todavía falta. Las tres operaciones deben ser idempotentes. La interfaz sólo muestra el renglón como `Guardado` y lo compacta cuando el servidor verifica todas las etapas requeridas.
+
+La operación debe ejecutarse bajo la reserva vigente de la factura y reutilizar la serialización por renglón de `sincronizadorPresentaciones.js`. No se agrega un segundo lock PostgreSQL específico para matching. La protección frente a un propietario vencido o reemplazado pertenece al contrato transversal de reserva y debe validarse antes de aceptar o publicar cada mutación; esta planificación no da por resuelta esa garantía en los cambios funcionales sin consolidar.
 
 ### 8.3 Reserva exclusiva de trabajo
 
 La reserva es por empresa y factura, no por pantalla ni ejecución. Abarca desde la apertura de cualquier acceso operativo de la factura hasta la salida de NuevoComprobante, la cancelación o la registración. Las rutas nuevas, las rutas históricas de Laboratorio 2, Review V2 y los ingresos existentes deben pasar por el mismo guard de reserva. Los componentes históricos y NuevoComprobante no se modifican: la integración se realiza en el enrutamiento, el cliente HTTP y middleware backend.
 
-No se ofrece modo de sólo lectura. La bandeja puede seguir mostrando el documento y quién lo tiene reservado, pero entrar al circuito operativo requiere adquirir la reserva. Las lecturas técnicas indispensables pueden continuar, mientras todas las mutaciones sobre esa factura exigen un token de reserva vigente. Esto incluye matching, PackCompra, preparación/consulta de Terra, borrador, confirmación de Review, confirmación documental y las mutaciones del ingreso asociadas al documento. El middleware debe ser común para evitar una ruta alternativa sin control.
+No se ofrece modo de sólo lectura. La bandeja puede seguir mostrando el documento y quién lo tiene reservado, pero entrar al circuito operativo requiere adquirir la reserva. Las lecturas técnicas indispensables pueden continuar, mientras todas las mutaciones sobre esa factura exigen un token de reserva vigente. Esto incluye matching, PackCompra, preparación/consulta de Terra, confirmación de Review, confirmación documental y las mutaciones del ingreso asociadas al documento. El middleware debe ser común para evitar una ruta alternativa sin control.
 
 Cobertura mínima inventariada:
 
@@ -380,7 +403,7 @@ Una adquisición competidora devuelve `409` con un código estable y datos míni
 
 Se mantienen como valores iniciales configurables heartbeat del navegador cada **15 segundos** y vencimiento a los **120 segundos**. La relación 8:1 tolera pausas breves y throttling de pestañas en segundo plano; la contrapartida aceptada es que un cierre inesperado puede demorar hasta dos minutos en liberar la factura. Debe usarse tiempo del servidor. `pagehide`/`sendBeacon` puede solicitar liberación como optimización, pero el vencimiento es la garantía.
 
-Al vencer, la pestaña no puede seguir escribiendo. Puede intentar adquirir una reserva nueva; si otro operador ya la obtuvo, queda bloqueada. El borrador confirmado previamente permanece recuperable. El heartbeat no se suspende por `document.hidden`.
+Al vencer, la pestaña no puede seguir escribiendo. Puede intentar adquirir una reserva nueva; si otro operador ya la obtuvo, queda bloqueada. Las confirmaciones de matching ya completadas en el servidor permanecen disponibles. El heartbeat no se suspende por `document.hidden`.
 
 ### 8.5 Coordinación con Terra
 
@@ -402,33 +425,32 @@ No se promete recuperar la respuesta de Terra tras una caída del backend: con l
 
 ## 9. Orden de implementación recomendado
 
-### Fase 0 — Infraestructura transversal sin activar el nuevo acceso
+### Fase 0 — Cerrar la reserva transversal en una sesión separada
 
-1. Agregar las migraciones PostgreSQL de reserva y borrador.
-2. Implementar y probar el servicio transaccional de reserva, sus códigos 409, heartbeat, vencimiento y reconciliación.
-3. Incorporar el guard de ruta y la propagación del token mediante cabecera HTTP; usar identidad propia de la instancia de pestaña y coordinación `BroadcastChannel` para no compartir una reserva al duplicar una pestaña. `sessionStorage` puede conservar datos de recuperación, pero no debe convertir el token copiado en autorización de una segunda instancia. Envolver las rutas operativas históricas sin editar sus páginas.
-4. Proteger en backend todas las mutaciones de la factura y verificar que ninguna ruta operativa constituya un bypass.
-5. Integrar la marca de procesamiento con `consultarLabo2`, incluyendo éxito, error, desconexión HTTP simulada y caída de proceso simulada.
-6. Implementar el contrato de borrador, validación parcial, control de versión y compatibilidad del endpoint final.
-7. Mantener el acceso habitual sin cambios hasta completar pruebas de integración.
+1. Simplificar y validar el diseño de reserva exclusiva sin modificarlo en esta sesión documental.
+2. Resolver dentro de ese contrato la revalidación del propietario antes de persistir o publicar una operación iniciada con una reserva que luego venció o fue reemplazada.
+3. Validar exclusividad, heartbeat, vencimiento, procesamiento Terra, rutas cubiertas y PostgreSQL real.
+4. Separar de la futura consolidación de reserva cualquier implementación de borradores parciales de Review, porque dejó de integrar el alcance funcional aprobado.
+5. Mantener el acceso habitual sin cambios hasta completar las pruebas de integración.
 
 ### Fase 1 — Preparación de factura
 
-1. Crear los componentes operativos nuevos y el panel de documento, sin tocar `Labo2Page`.
-2. Componer contexto, matching, fichas y `usePresentacionesLaboratorio` existentes.
-3. Implementar lista compacta, orden original, filtro de pendientes y auto-guardado de artículo/PackCompra con el sincronizador vigente.
-4. Usar `prepararLabo2` como único gate y agregar Procesar factura, tiempo transcurrido y estados de error.
-5. Adquirir/renovar la reserva desde el guard y coordinarla con Terra según 8.5.
-6. Advertir antes de reprocesar cuando la ejecución vigente tenga borrador; no copiar ni borrar decisiones.
-7. Agregar la ruta nueva sin cambiar todavía la bandeja; validar con respuestas simuladas, sin consultas reales a IA.
+1. Implementar en backend la lectura y reconciliación PostgreSQL/HFSQL de 8.1, sin cambiar los circuitos históricos.
+2. Encapsular el contrato WebDev probado y la orquestación idempotente HFSQL → PostgreSQL → matching por factura de 8.2.
+3. Crear los componentes operativos nuevos y el panel de documento, sin tocar `Labo2Page`.
+4. Reutilizar contexto, buscador, candidatos, almacén por factura y serialización de `sincronizadorPresentaciones.js`; no reutilizar como autoridad definitiva una resolución PostgreSQL no contrastada.
+5. Implementar lista compacta, orden original, filtro de pendientes, confirmación anticipada y estados de guardado, conflicto y error parcial.
+6. Usar `prepararLabo2` como gate final y agregar Procesar factura, tiempo transcurrido y estados de error.
+7. Adquirir/renovar la reserva desde el guard ya validado y coordinarla con Terra según 8.5.
+8. Agregar la ruta nueva sin cambiar todavía la bandeja; validar con respuestas simuladas, sin consultas reales a IA.
 
 ### Fase 2 — Revisión de factura
 
 1. Crear `RevisionFacturaPage` sin tocar `Labo2ReviewPage`.
 2. Reutilizar preparación del DTO, vista, catálogos, adaptador y gates existentes.
 3. Integrar tabla, filtros, alternativas, tributos, resumen y las tres confirmaciones actuales.
-4. Cargar el borrador de la ejecución exacta y auto-guardar cada decisión con versión y feedback real.
-5. Exigir guardados resueltos antes de la confirmación final y conservar su validación estricta.
+4. Mantener las decisiones en memoria hasta la confirmación conjunta existente; no agregar borrador parcial.
+5. Conservar la validación estricta y la asociación de decisiones a la ejecución vigente.
 6. Mantener la reserva al continuar hacia el ingreso; liberar al finalizar o cancelar según el resultado.
 7. Validar igualdad de DTO y bloqueos respecto del Review original.
 
@@ -439,22 +461,25 @@ No se promete recuperar la respuesta de Terra tras una caída del backend: con l
 3. Conservar accesos históricos para investigación, siempre sujetos a la misma reserva.
 4. Ejecutar regresión completa y documentar resultados antes del commit funcional.
 
-Este orden introduce primero las garantías compartidas, evita duplicar concurrencia dentro de cada pantalla y permite validar cada ampliación sin cambiar todavía el acceso habitual.
+Este orden cierra primero la única garantía transversal de exclusividad, después incorpora el matching operativo en capas comprobables y recién entonces construye las pantallas. Permite validar cada ampliación sin cambiar todavía el acceso habitual.
 
 ## 10. Criterios de aceptación y pruebas
 
-### 10.1 Borradores
+### 10.1 Matching y persistencia anticipada
 
-- Cada decisión admitida genera un guardado real y visible; ningún éxito se simula con estado sólo local.
-- Cerrar y reabrir la misma ejecución restaura exactamente su borrador.
-- Otro operador que adquiere luego la reserva recupera esas decisiones, pero vuelve a confirmar tipo, proveedor y total.
-- Un borrador parcial no permite confirmar si los gates vigentes siguen bloqueando.
-- Una ejecución nueva nace sin decisiones; las anteriores continúan recuperables por su ID.
-- Reprocesar con decisiones guardadas exige advertencia explícita.
-- Un conflicto de versión no sobrescribe silenciosamente el estado más reciente.
-- La confirmación final usa la ejecución vigente, conserva sus validaciones y no cambia el DTO.
+- PostgreSQL y HFSQL coincidentes resuelven automáticamente el mismo artículo y PackCompra vigente.
+- Una relación única sólo existente en HFSQL resuelve y completa el aprendizaje PostgreSQL.
+- Un aprendizaje sólo existente en PostgreSQL se muestra como candidato y no como confirmación.
+- Ante contradicción, prevalece HFSQL; ante multiplicidad de HFSQL, interviene el operador.
+- `null`, vacío, espacios y `"0"` activan el aprendizaje por descripción únicamente en el nuevo circuito.
+- Ningún renglón se considera resuelto sin relación proveedor-artículo válida y PackCompra positivo.
+- Una relación ya correcta se acepta sin pedir una confirmación redundante.
+- La confirmación nueva persiste en orden HFSQL → PostgreSQL → factura y sólo entonces se muestra guardada.
+- Un HTTP 200 con `ok:false`, un conflicto o una reasignación no autorizada no se presentan como éxito.
+- Un fallo parcial conserva operaciones exitosas, deja el renglón pendiente y un reintento idempotente completa únicamente lo faltante.
+- La serialización por renglón evita dobles escrituras locales y la reserva rechaza resultados de propietarios vencidos o reemplazados.
 
-Pruebas: CRUD por ejecución; borrador parcial; recuperación entre usuarios; versión obsoleta; ejecución nueva; advertencia de reproceso; final compatible con y sin `borradorVersion`; decisiones inválidas; igualdad de gates y DTO.
+Pruebas: matriz de reconciliación PG/HFSQL; código ausente; PackCompra cero o ausente; duplicados HFSQL; conflicto y reasignación autorizada; HTTP 200 funcionalmente fallido; fallos después de cada etapa; reintentos; dos empresas; relación ya vigente; dos solicitudes serializadas. Queda pendiente una prueba simultánea real del endpoint WebDev antes de activar el circuito; no se rediseña el procedimiento sin evidencia de esa prueba.
 
 ### 10.2 Reserva y concurrencia
 
@@ -465,7 +490,7 @@ Pruebas: CRUD por ejecución; borrador parcial; recuperación entre usuarios; ve
 - Heartbeats renuevan con tiempo servidor; ocho intervalos perdidos producen vencimiento con los valores iniciales.
 - Salida normal libera; cierre, pérdida de red o suspensión liberan por vencimiento.
 - Una pestaña vencida no puede modificar después de que otra adquirió la factura.
-- El siguiente operador recupera los borradores ya confirmados por el servidor.
+- El siguiente operador recupera el matching y PackCompra ya confirmados por el servidor.
 - Rutas nuevas, Laboratorio 2 original, Review V2, Review original e ingreso quedan bajo la misma exclusión.
 
 Pruebas: dos usuarios; dos pestañas del mismo usuario; duplicación de pestaña con almacenamiento clonado; carreras de adquisición; renovación concurrente; liberación idempotente; reloj simulado; token cruzado; mutación tardía; reinicio de frontend; inspección automatizada de rutas protegidas.
@@ -484,9 +509,9 @@ Pruebas: cliente HTTP abortado; promesa Terra controlada; salida durante proceso
 ### 10.4 Regresión funcional y de interfaz
 
 - Las páginas originales no cambian y sus rutas permanecen accesibles para el titular de la reserva.
-- PDF, orden documental, matching y PackCompra se comportan igual.
+- PDF y orden documental se comportan igual; las nuevas reglas de matching y persistencia se limitan a la pantalla operativa nueva.
 - `prepararLabo2` y `motivoBloqueoReview` siguen siendo las autoridades.
-- PROMPT_8.8, OCR, matching, PackCompra, interpretación, verificaciones, tolerancias, hidratación y NuevoComprobante no cambian.
+- PROMPT_8.8, OCR, interpretación, verificaciones, tolerancias, hidratación y NuevoComprobante no cambian. Los circuitos históricos de matching y PackCompra tampoco se modifican.
 - No existe edición económica libre ni alta web de artículos.
 - Continuar hidrata el mismo DTO y nunca registra automáticamente.
 - Proveedor persistido/inferido, incompatibilidad 409 de ejecución, tributos, IVA, total calculado y alternativas mantienen sus pruebas previas.
@@ -496,15 +521,17 @@ Los archivos preexistentes sin versionar `backend/tests/laboratorio2EconomicaV2.
 
 ## 11. Riesgos, límites y condición de inicio
 
-No se detecta incompatibilidad entre las restricciones y las dos ampliaciones aprobadas si la reserva se implementa como capa transversal y el borrador como contrato aditivo. Los riesgos que deben controlarse durante la implementación son:
+No se detecta incompatibilidad entre las restricciones y la persistencia anticipada si la reserva se cierra como capa transversal antes de activar las pantallas. Los riesgos y dependencias que deben controlarse son:
 
 - que una mutación histórica quede fuera del middleware de reserva;
 - que una caída ocurra entre guardar la ejecución y cerrar la marca de proceso; la reconciliación debe ser idempotente;
 - que temporizadores del navegador sean ralentizados; el margen 15/120 reduce, pero no elimina, ese riesgo;
 - que un despliegue con varias instancias requiera que todas compartan PostgreSQL y respeten el mismo token de procesamiento;
 - que un proceso antiguo recupere conexión después de perder su token: antes de persistir o publicar el resultado debe revalidar su propiedad;
-- que los borradores crezcan sin política de retención. En esta etapa se conservan con sus ejecuciones y no se agrega borrado.
+- que una lectura acelerada de PostgreSQL se acepte sin contraste con HFSQL;
+- que un éxito HTTP de WebDev o un éxito parcial se confunda con la confirmación completa;
+- que la concurrencia real del procedimiento WebDev presente un comportamiento no observado todavía.
 
 Se acepta expresamente como límite de esta implementación **no recuperar el resultado de Terra después de una caída del backend**. No es posible con `store:false` y una llamada síncrona. El alcance aprobado recupera la disponibilidad, conserva resultados que sí llegaron al backend y deja diagnosticable la ejecución interrumpida. No se incorporarán cola durable, reintento automático ni almacenamiento remoto de respuestas.
 
-El responsable aprobó este diseño, la limitación anterior y el orden Fase 0 → Preparación → Review → activación controlada el 25/11/2026. Este documento consolida la planificación; no inicia la implementación. El próximo trabajo autorizado podrá comenzar por la Fase 0 mediante un microobjetivo separado.
+El responsable aprobó la autoridad de HFSQL, las reglas de reconciliación, la persistencia anticipada y el tratamiento de fallos parciales el 26/11/2026. La recuperación de borradores parciales de Review quedó fuera del alcance y la simplificación de la reserva se realizará en una sesión posterior. Este documento consolida la planificación; no inicia la implementación ni valida los cambios funcionales actualmente sin commit.

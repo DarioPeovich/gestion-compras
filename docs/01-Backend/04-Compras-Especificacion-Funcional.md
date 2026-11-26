@@ -278,13 +278,13 @@ El contrato `compras_documento_v2` preserva en `datos_json` dos capas de informa
 4. El código de barras no es criterio inicial para OCR de compras porque normalmente no aparece en las facturas de proveedor.
 5. IA/OCR tiene como responsabilidad principal la extracción estructurada.
 6. La equivalencia entre el artículo informado y el artículo SES es una decisión de SES; la IA no es fuente de verdad para esa decisión.
-7. Las equivalencias confirmadas por el operador alimentan mapeos persistidos y se reconstruyen automáticamente como confirmadas.
+7. Las equivalencias confirmadas por el operador alimentan mapeos persistidos y se reconstruyen automáticamente como confirmadas en los circuitos históricos.
 
 `compras_articulos_cache` sólo aporta candidatos fuzzy; no es fuente maestra ni reemplaza las búsquedas operativas contra WinDev/HFSQL. El crecimiento futuro del catálogo requerirá revisar la performance de esa búsqueda aproximada.
 
-El punto 7 se precisa en la sección siguiente: la equivalencia confirmada en pantalla no alimenta el mapeo de inmediato; el mapeo queda aprendido recién al confirmar la revisión completa.
+El punto 7 se precisa en la sección siguiente para los circuitos históricos: la equivalencia confirmada en pantalla no alimenta el mapeo de inmediato; el mapeo queda aprendido recién al confirmar la revisión completa. La futura pantalla operativa tiene un diseño aprobado diferente, documentado al final de esa sección, pero todavía no está implementado.
 
-### Cuándo se resuelve, persiste y aprende en Review
+### Cuándo se resuelve, persiste y aprende en los circuitos vigentes
 
 ```text
 DURANTE REVIEW SE RESUELVE.
@@ -310,9 +310,17 @@ Mientras el operador revisa un documento, cada decisión (tipo, proveedor, artí
 
 **Semántica de Cantidad.** La decisión pertenece primero al documento. En el contrato legacy puede convertirse en default del proveedor sólo si el operador elige explícitamente "guardar como predeterminado". El contrato V2 (`UNIDADES`, `PRESENTACION`, `OTRA`) no escribe `semantica_cantidad_default`: pertenece a esa factura y evita mezclar formatos distintos del mismo proveedor.
 
-**Pack Compra y código de proveedor.** Review puede persistir la decisión/flag de "actualizar" como parte de esta factura al confirmar. Usar UxB documental o aceptar el valor maestro para resolver una Presentación no activa ese flag. Review consulta la relación con el proveedor del comprobante (no la ficha general), no propone Pack Compra 1 por omisión (sin relación o con valor 0/vacío queda pendiente y el operador elige UNIDADES o PACK ×N) y deriva automáticamente si corresponde persistirlo (creación o valor distinto del vigente), sin casilla de autorización. La decisión confirmada en Review se guarda en PostgreSQL y se recupera al reabrir el documento. La actualización del maestro HFSQL se solicita al registrar la factura: Node transporta `actualizarPackCompra` y `packCompra` hacia WinDev dentro de `POST /apicompras/comprobantes/actualizar-articulos-stock`; ni Review ni una resolución documental o IA escriben el maestro. **La escritura efectiva en HFSQL sigue pendiente de comprobación mediante una prueba real.** La persistencia anticipada en HFSQL durante Review fue evaluada y queda pospuesta por complejidad, por decisión confirmada del responsable del proyecto; la conservación del trabajo ya está resuelta en PostgreSQL.
+**Pack Compra y código de proveedor.** Review puede persistir la decisión/flag de "actualizar" como parte de esta factura al confirmar. Usar UxB documental o aceptar el valor maestro para resolver una Presentación no activa ese flag. Review consulta la relación con el proveedor del comprobante (no la ficha general), no propone Pack Compra 1 por omisión (sin relación o con valor 0/vacío queda pendiente y el operador elige UNIDADES o PACK ×N) y deriva automáticamente si corresponde persistirlo (creación o valor distinto del vigente), sin casilla de autorización. La decisión confirmada en Review se guarda en PostgreSQL y se recupera al reabrir el documento. La actualización del maestro HFSQL se solicita al registrar la factura: Node transporta `actualizarPackCompra` y `packCompra` hacia WinDev dentro de `POST /apicompras/comprobantes/actualizar-articulos-stock`; ni Review ni una resolución documental o IA escriben el maestro. **La escritura efectiva de este camino histórico en HFSQL sigue pendiente de comprobación mediante una prueba real.** Esta descripción continúa vigente para Review y NuevoComprobante actuales; no debe confundirse con el diseño aún no implementado de la pantalla operativa siguiente.
 
 **Interpretación económica.** Lo que el operador confirma (fórmula de Precio de Costo, tributos) se persiste dentro del propio documento. Existe una lectura de configuración económica reutilizable por proveedor, pensada para proponer valores en futuras facturas del mismo proveedor, pero no se encontró ningún camino de código que la escriba: Review V1 no debe considerarse, por ahora, que aprenda esa configuración económica como default del proveedor.
+
+### Diseño aprobado para la futura Preparación operativa (26/11/2026; no implementado)
+
+HFSQL es la fuente maestra de artículos y relaciones proveedor-artículo. `compras_articulos_cache`, `compras_articulos_mapeo_codigo_proveedor` y `compras_articulos_mapeo_descripcion_proveedor` se conservan en PostgreSQL como aceleradores de búsqueda y aprendizaje, pero una asociación PostgreSQL no puede aceptarse como definitiva si contradice al maestro.
+
+La pantalla operativa contrastará el aprendizaje PostgreSQL con HFSQL. Si coinciden, resolverá automáticamente. Si sólo HFSQL encuentra una relación única por código, resolverá y completará el aprendizaje. Si sólo PostgreSQL propone un artículo, lo mostrará como candidato y exigirá confirmación. Ante contradicción prevalecerá HFSQL; ante varias relaciones HFSQL intervendrá el operador. `null`, vacío, espacios y `"0"` significan código ausente y habilitan el aprendizaje por descripción normalizada. Un renglón sólo estará completamente resuelto con relación proveedor-artículo válida y PackCompra positivo.
+
+Al confirmar un matching nuevo o corregido, Node coordinará de forma idempotente: (1) relación, código y PackCompra en HFSQL mediante el contrato WebDev probado; (2) aprendizaje PostgreSQL; (3) matching por factura utilizado por Laboratorio 2. No habrá rollback distribuido: un fallo parcial conservará éxitos, dejará el renglón pendiente y permitirá completar lo faltante. La operación reutilizará la serialización por renglón y dependerá de una reserva exclusiva vigente; no tendrá un lock PostgreSQL adicional propio. Los circuitos históricos, la hidratación y NuevoComprobante no se modifican. Detalle y pruebas: [Interfaces operativas de Laboratorio 2 y Review](../Frontend/Laboratorio2-Interfaces-Operativas.md).
 
 ### Regla de cierre funcional
 
