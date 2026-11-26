@@ -9,6 +9,11 @@ export const errorHandler = (err, req, res, next) => {
     return res.status(status).json({ ok: false, error: mensaje, code: err.code })
   }
 
+  // Reserva de trabajo por factura: 4xx de dominio con código estable y datos mínimos (titular, momento de adquisición, vencimiento).
+  if (err.name === 'ReservaDocumentoError') {
+    return res.status(err.status).json({ ok: false, error: err.message, code: err.code, ...(err.detalle ?? {}) })
+  }
+
   console.error(err.stack)
 
   const status = err.status || 500

@@ -16,6 +16,7 @@ import {
   reverificarEjecucion,
 } from '../controllers/laboratorioIa.controller.js'
 import autenticarRequest from '../middleware/autenticarRequest.js'
+import { exigirReservaEnMutaciones } from '../middleware/exigirReservaDocumento.js'
 import resolverContextoEmpresa from '../middleware/resolverContextoEmpresa.js'
 import resolverPrismaEmpresa from '../middleware/resolverPrismaEmpresa.js'
 
@@ -30,6 +31,8 @@ export const exigirLaboratorioIaHabilitado = ({ habilitado = laboratorioIaHabili
 const router = Router()
 
 router.use(exigirLaboratorioIaHabilitado(), autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa)
+// Reserva exclusiva de trabajo por factura (Etapa 1 de las interfaces operativas): toda mutación de una factura la valida (ver exigirReservaDocumento.js).
+router.use('/documentos/:id', exigirReservaEnMutaciones)
 router.get('/documentos', listarDocumentos)
 router.get('/documentos/:id/contexto', obtenerContexto)
 // Presentación documental (UNIDAD / PACK) confirmada por el operador: se guarda en un archivo JSON del laboratorio.

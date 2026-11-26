@@ -47,8 +47,10 @@ test('migración: tabla, restricciones e índices exactos; sin filas, sin empres
 
 test('migración: es la única nueva y la previa no cambia', async () => {
   const carpetas = (await readdir(new URL('../prisma/migrations/', import.meta.url))).filter((nombre) => /^\d{14}_/.test(nombre)).sort()
-  assert.equal(carpetas.at(-1), '20261016000000_tributos_identidad_empresa')
-  assert.equal(carpetas.at(-2), '20261011000000_tributos_destino_empresa')
+  // Posición relativa: migraciones posteriores (p. ej. la reserva de trabajo de la Etapa 1 de las interfaces operativas) no la desplazan ni la alteran.
+  const posicion = carpetas.indexOf('20261016000000_tributos_identidad_empresa')
+  assert.ok(posicion > 0, 'la migración existe')
+  assert.equal(carpetas[posicion - 1], '20261011000000_tributos_destino_empresa')
 })
 
 test('modelo Prisma: campos y tipos esperados, sin relaciones ni empresa_id', async () => {

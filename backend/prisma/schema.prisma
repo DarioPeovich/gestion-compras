@@ -512,3 +512,19 @@ model compras_perfil_interpretacion_factura {
 
   @@unique([proveedor_id, categoria, version_contrato], map: "uq_perfil_interpretacion_factura_prov_cat_ver")
 }
+
+/// Reserva exclusiva de trabajo por factura (interfaces operativas de Laboratorio 2). Una fila por documento mientras esté reservado;
+/// todos los tiempos son del servidor. Vence tras 30 minutos de inactividad.
+model compras_reservas_documento {
+  documento_id String   @id @db.Uuid
+  token        String   @db.VarChar(64)
+  instancia_id String   @db.VarChar(64)
+  usuario_id   String   @db.Uuid
+  login        String   @db.VarChar(255)
+  adquirida_en DateTime @db.Timestamptz(6)
+  renovada_en  DateTime @db.Timestamptz(6)
+  vence_en     DateTime @db.Timestamptz(6)
+  version      Int      @default(1)
+
+  @@index([vence_en], map: "ix_reservas_documento_vence")
+}

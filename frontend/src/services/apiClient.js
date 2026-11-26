@@ -23,6 +23,14 @@ const notificarSesionInvalida = () => {
   }
 }
 
+// Integración opcional con la reserva exclusiva de trabajo por factura (reservaDocumentoActual.js la instala sólo en el circuito operativo).
+// Sin integración instalada, o para peticiones que no pertenecen a una factura con reserva activa, apiClient se comporta exactamente como siempre.
+let integracionReserva = null
+export const instalarIntegracionReserva = (integracion) => {
+  integracionReserva = integracion
+  return () => { if (integracionReserva === integracion) integracionReserva = null }
+}
+
 export const apiClient = (path, options = {}) => {
   const {
     headers,
@@ -31,11 +39,18 @@ export const apiClient = (path, options = {}) => {
   } = options
   const normalizedPath = String(path).replace(/^\/+/, '')
 
+  const cabeceras = new Headers(headers)
+  const reserva = integracionReserva?.cabeceras(normalizedPath, options)
+  if (reserva != null) {
+    for (const [nombre, valor] of Object.entries(reserva)) if (!cabeceras.has(nombre)) cabeceras.set(nombre, valor)
+  }
+
   return fetch(`${API_URL}/${normalizedPath}`, {
     ...fetchOptions,
-    headers: new Headers(headers),
+    headers: cabeceras,
     credentials: 'include',
   }).then((response) => {
+    if (reserva != null) integracionReserva?.alResponder(normalizedPath, options, response)
     if (debeNotificarSesionInvalida && response.status === 401) {
       notificarSesionInvalida()
     }

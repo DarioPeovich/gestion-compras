@@ -55,6 +55,7 @@ import { crearEjecucionesLaboratorioIaStore } from './laboratorioIaEjecucionesSt
 import { CODIGO_CASO_NO_ADMITIDO, cargarFuenteDesdeEjecucionesGuardadas, cargarFuenteHidratacionLaboratorio2, esFamiliaPieFiscal, restablecerClasificacionRenglones } from './laboratorio2HidratacionService.js'
 import { crearModoDocumentalStore } from './laboratorio2ModoDocumentalStore.js'
 import laboratorioIaPresentacionesService from './laboratorioIaPresentacionesService.js'
+import { reservaTrabajoDocumentoService } from './reservaTrabajoDocumentoService.js'
 import laboratorioIaService from './laboratorioIaService.js'
 import { buscarProveedorUnicoPorCuit } from './resolucionDocumentoComprasService.js'
 import { ESTADO_IDENTIDAD_CONFIRMADA, ESTADO_IDENTIDAD_INCOMPATIBLE, resolverIdentidadProveedorLaboratorio2 } from '../domain/laboratorioIa/identidadProveedorLaboratorio2.js'
@@ -366,6 +367,8 @@ export const crearLaboratorio2Service = ({
   ejecuciones = crearEjecucionesLaboratorioIaStore({ obtenerDirectorio: () => join(directorioResultadosLaboratorioIa(), 'laboratorio-2') }),
   modosDocumentales = crearModoDocumentalStore({ obtenerDirectorio: () => join(directorioResultadosLaboratorioIa(), 'laboratorio-2') }),
   ahora = () => Date.now(),
+  // Reserva de trabajo por factura: revalida la propiedad antes de persistir el resultado de la consulta a Terra.
+  reservas = reservaTrabajoDocumentoService,
 } = {}) => {
   // Entrada dinámica para cualquier factura: evidencia OCR + datos maestros del artículo confirmado de cada renglón + Pack
   // Compra confirmado. Sólo se arma con lo que el servidor guardó; el navegador no aporta datos.
@@ -662,7 +665,12 @@ export const crearLaboratorio2Service = ({
     },
 
     // UNA consulta, sin reintentos. La ejecución se crea antes de llamar (INICIADA) y se completa con la respuesta íntegra.
-    consultar: async ({ db, id, cuerpo, windevApiUrl, empresaId, usuarioId }) => {
+    //
+    // Reserva de trabajo: `reserva` la deja el middleware cuando la petición trae un token vigente. La reserva NO se mantiene viva mientras Terra
+    // responde: si venció, se acepta perder el resultado y su costo. Antes de persistir o publicar se revalida la propiedad DENTRO de la sección
+    // serializada por documento (`conReservaVigente`), de modo que una respuesta tardía de un operador que perdió la reserva se descarta y nunca
+    // pisa el trabajo del nuevo operador. Sin reserva (pantallas originales, exigencia desactivada) el comportamiento es el de siempre.
+    consultar: async ({ db, id, cuerpo, windevApiUrl, empresaId, usuarioId, reserva = null }) => {
       if (consultaHabilitada() !== true) {
         throw new DocumentosComprasError('La consulta a la IA del laboratorio no está habilitada en el servidor', 403)
       }
@@ -736,6 +744,11 @@ export const crearLaboratorio2Service = ({
         },
       })
       const ubicacion = { empresaId, documentoId: documento.id, ejecucionId: iniciada.ejecucionId }
+      // Escribe sólo si la reserva sigue siendo de este operador (validación y escritura en la misma sección serializada). Sin reserva, escribe directo.
+      let titularVerificado = false
+      const comoTitular = (escritura) => (reserva == null
+        ? escritura()
+        : reservas.conReservaVigente({ db, empresaId, documentoId: id, token: reserva.token, instanciaId: reserva.instanciaId }, () => { titularVerificado = true; return escritura() }))
 
       const captura = {}
       let resultado
@@ -784,7 +797,7 @@ export const crearLaboratorio2Service = ({
           documentoId: documento.id,
         })
       } catch (error) {
-        await ejecuciones.actualizar({
+        await comoTitular(() => ejecuciones.actualizar({
           ...ubicacion,
           cambios: () => ({
             estado: 'FALLIDA',
@@ -793,7 +806,7 @@ export const crearLaboratorio2Service = ({
             respuestaProveedor: captura.respuestaProveedor ?? null,
             metricas: captura.usage == null && captura.duracionMs == null ? null : metricasDe(captura, seleccion),
           }),
-        }).catch(() => {})
+        })).catch(() => {})
         throw error
       }
       const { respuesta } = resultado
@@ -814,8 +827,13 @@ export const crearLaboratorio2Service = ({
         estructura,
       }
       try {
-        return { ...publico(await ejecuciones.actualizar({ ...ubicacion, cambios: () => cambios })), guardada: true }
-      } catch {
+        return { ...publico(await comoTitular(() => ejecuciones.actualizar({ ...ubicacion, cambios: () => cambios }))), guardada: true }
+      } catch (error) {
+        // Si no se pudo verificar que la reserva sigue siendo de este operador (venció, fue reemplazada o la verificación falló), el resultado se descarta
+        // sin persistirlo ni publicarlo (falla cerrado). Un fallo de la propia escritura conserva el comportamiento original.
+        if (reserva != null && !titularVerificado) {
+          throw new DocumentosComprasError('Tu reserva de la factura venció o fue reemplazada: el resultado de la consulta se descartó. Volvé a la bandeja', 409, 'LABO2_RESERVA_PERDIDA')
+        }
         return { ...publico({ ...iniciada, ...cambios }), guardada: false }
       }
     },

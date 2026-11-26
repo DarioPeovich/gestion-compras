@@ -261,6 +261,7 @@ const ejecutarController = async (controller, opciones) => {
     params = {},
     auth = { usuarioId: USUARIO_ID },
     fetchImpl = async () => { throw new Error('WinDev no esperado') },
+    reservaDocumento,
   } = opciones
   const windevApiUrl = Object.hasOwn(opciones, 'windevApiUrl')
     ? opciones.windevApiUrl
@@ -282,6 +283,7 @@ const ejecutarController = async (controller, opciones) => {
     query,
     params,
     auth,
+    ...(reservaDocumento === undefined ? {} : { reservaDocumento }),
   }
   const res = crearRes()
   let error
@@ -1584,5 +1586,87 @@ test('PackCompra: traduce el proveedor local a HFSQL de cada empresa y conserva 
     assert.equal(payload.items[0].proveedoresID, hfsql)
     if (cabecera?.operacion_id) assert.equal(payload.operacionID, cabecera.operacion_id)
     assert.equal(resultado.urls.length, 1)
+  }
+})
+
+// ── Reserva exclusiva de la factura en la registración (B1): el advisory lock se toma DENTRO de la transacción principal y se retiene hasta su cierre ──
+// Intervención acotada a la coordinación de la reserva; ninguna regla funcional de registración cambia.
+const crearReservasFalsas = ({ proteger = async () => {}, eventos = [] } = {}) => {
+  const llamadas = []
+  return {
+    llamadas,
+    protegerEnTransaccion: async (datos) => {
+      llamadas.push(['proteger', datos])
+      eventos.push(['reservaProteger'])
+      await proteger(datos)
+      return { liberar: async () => { llamadas.push(['liberar']); eventos.push(['reservaLiberar']) } }
+    },
+  }
+}
+const documentoDeReserva = () => ({ id: DOCUMENTO_ID, estado: 'PENDIENTE', proveedor_id: 10, comprobante_id: null, remito_id: null, datos_json: datosDocumentoConfirmado() })
+const cuerpoDocumento = () => bodyIntegrado({ documento_id: DOCUMENTO_ID })
+const RESERVA = { documentoId: DOCUMENTO_ID, token: 'token_valido_00000001', instanciaId: 'pestana_ana_1', usuarioId: USUARIO_ID, login: 'ana' }
+const respuestaAplicada = async () => respuestaWinDev({ ok: true, estado: 'APLICADA', stockMovId: 50 })
+const perdidaReserva = (codigo = 'RESERVA_VENCIDA') => Object.assign(new Error('reserva perdida'), { name: 'ReservaDocumentoError', code: codigo, status: 409 })
+const nombresEventos = (db) => db.eventos.map(([tipo]) => tipo)
+
+test('B1: registrar CON reserva toma el lock dentro de la transacción principal ANTES de toda escritura (con la transacción como cliente) y libera dentro del cierre, tras cerrar el documento', async () => {
+  const db = crearDb({ nombre: 'BD_A', documento: documentoDeReserva() })
+  const reservas = crearReservasFalsas({ eventos: db.eventos })
+  const resultado = await ejecutarController(crearRegistrarComprobante({ reservas }), { db, body: cuerpoDocumento(), reservaDocumento: RESERVA, fetchImpl: respuestaAplicada })
+  assert.equal(resultado.res.statusCode, 201)
+  assert.equal(resultado.res.body.estadoIntegracion, 'APLICADA')
+  assert.equal(resultado.urls.length, 1)
+  const [, datos] = reservas.llamadas[0]
+  assert.deepEqual([datos.documentoId, datos.token, datos.instanciaId], [DOCUMENTO_ID, RESERVA.token, RESERVA.instanciaId])
+  assert.ok(datos.tx != null && datos.tx !== db, 'el lock se toma con el cliente de la transacción, no con la base')
+  const eventos = nombresEventos(db)
+  const posicion = (nombre) => eventos.indexOf(nombre)
+  assert.ok(posicion('transaccion') < posicion('reservaProteger'), 'la protección ocurre dentro de la transacción principal')
+  assert.ok(posicion('reservaProteger') < posicion('crearCabecera'), 'antes de cualquier escritura')
+  assert.ok(posicion('actualizarDocumento') >= 0 && posicion('actualizarDocumento') < posicion('reservaLiberar'), 'la liberación va después de cerrar el documento')
+  assert.equal(eventos.filter((nombre) => nombre === 'reservaLiberar').length, 1)
+})
+
+test('B1: con la reserva perdida al abrir la transacción no se escribe nada, no se llama a WinDev y el error de dominio llega al errorHandler', async () => {
+  const db = crearDb({ nombre: 'BD_A', documento: documentoDeReserva() })
+  const perdida = perdidaReserva('RESERVA_INVALIDA')
+  const reservas = crearReservasFalsas({ proteger: async () => { throw perdida }, eventos: db.eventos })
+  const resultado = await ejecutarController(crearRegistrarComprobante({ reservas }), { db, body: cuerpoDocumento(), reservaDocumento: RESERVA, fetchImpl: respuestaAplicada })
+  assert.equal(resultado.error, perdida)
+  assert.equal(resultado.urls.length, 0, 'WinDev no se llamó')
+  assert.equal(nombresEventos(db).includes('crearCabecera'), false, 'no se creó ningún comprobante')
+  assert.equal(nombresEventos(db).includes('reservaLiberar'), false)
+})
+
+test('B1: si la registración falla (WinDev rechaza) la reserva NO se libera: la liberación sólo ocurre en el cierre satisfactorio', async () => {
+  const db = crearDb({ nombre: 'BD_A', documento: documentoDeReserva() })
+  const reservas = crearReservasFalsas({ eventos: db.eventos })
+  const resultado = await ejecutarController(crearRegistrarComprobante({ reservas }), {
+    db, body: cuerpoDocumento(), reservaDocumento: RESERVA,
+    fetchImpl: async () => respuestaWinDev({ ok: false, estado: 'ERROR', error: 'rechazado' }, 422),
+  })
+  assert.equal(resultado.res.statusCode, 502)
+  assert.equal(nombresEventos(db).includes('reservaLiberar'), false)
+})
+
+test('B1: registrar SIN reserva (pantallas originales, exigencia desactivada) no toca la reserva y se comporta como siempre', async () => {
+  const db = crearDb({ nombre: 'BD_A', documento: documentoDeReserva() })
+  const reservas = crearReservasFalsas({ eventos: db.eventos })
+  const resultado = await ejecutarController(crearRegistrarComprobante({ reservas }), { db, body: cuerpoDocumento(), fetchImpl: respuestaAplicada })
+  assert.equal(resultado.res.statusCode, 201)
+  assert.deepEqual(reservas.llamadas, [])
+})
+
+test('B1: la intervención en la registración se limita a la coordinación de la reserva: un único punto de protección y una liberación, ambos dentro de la transacción principal', async () => {
+  const fuente = await readFile(new URL('../src/controllers/comprobantes.controller.js', import.meta.url), 'utf8')
+  assert.equal((fuente.match(/reservas\.protegerEnTransaccion\(/g) ?? []).length, 1)
+  assert.equal((fuente.match(/proteccionReserva\?\.liberar\(\)/g) ?? []).length, 1)
+  assert.equal(/reservas\.(validar|liberar)\(/.test(fuente), false, 'ya no hay validación ni liberación fuera de la transacción principal')
+  const tx = fuente.indexOf('db.$transaction(async (tx) =>')
+  const cierre = fuente.indexOf('fin $transaction')
+  for (const marca of ['reservas.protegerEnTransaccion(', 'proteccionReserva?.liberar()']) {
+    const posicion = fuente.indexOf(marca)
+    assert.ok(posicion > tx && posicion < cierre, `${marca} está dentro de la transacción principal`)
   }
 })

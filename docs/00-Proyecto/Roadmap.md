@@ -1,13 +1,13 @@
 # ROADMAP
 
 Última actualización:
-2026-11-25
+2026-11-26
 
 Versión del producto:
 Compras v1.1.0
 
 Próximo objetivo:
-Diseño funcional y limpieza UI/UX de Laboratorio 2 y Review
+Persistencia anticipada del matching y PackCompra para las interfaces operativas
 
 Estado general:
 🟡 Desarrollo activo
@@ -460,7 +460,9 @@ Laboratorio 2 — PROMPT_8.8 como interpretación habitual (24/11/2026): tras se
 
 Laboratorio 2 — cierre de pruebas funcionales con PROMPT_8.8 (25/11/2026): el operador cerró satisfactoriamente la ronda de interpretación económica e hidratación a NuevoComprobante. En Giuseppe de la Toscana A 0026-00073210, Terra resolvió correctamente los tres Flynn Paff como 12 unidades físicas; las alternativas unitarias se aceptan como exceso de cautela y no motivan cambios en el prompt. Nanni y Bastari no pudieron completar el recorrido por capturas documentales incompletas y quedan fuera de la evidencia E2E. **Este cierre valida la hidratación observada, no la registración definitiva:** no se registraron comprobantes ni se validaron sus efectos persistentes. La planificación de la etapa siguiente quedó cerrada en el punto posterior; la implementación no comenzó. Detalle: [sección 50](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md#50-laboratorio-2--cierre-de-la-ronda-de-pruebas-funcionales-con-prompt_88-25112026).
 
-Interfaces operativas de Laboratorio 2 y Review — planificación actualizada (26/11/2026): diseño consolidado, **sin implementación de las pantallas ni de la persistencia anticipada**. La recuperación de borradores parciales de Review quedó fuera del alcance. La ampliación aprobada de Preparación reconcilia PostgreSQL con el maestro HFSQL y persiste anticipadamente relación/PackCompra, aprendizaje y matching por factura, con fallos parciales idempotentes. La reserva exclusiva continúa como dependencia transversal, sin un lock adicional de matching; su simplificación y la protección contra operaciones de propietarios vencidos se resolverán en una sesión separada antes de activar las pantallas. Después: backend de reconciliación/persistencia, Preparación, Review sin borradores y activación controlada. No habrá edición económica libre, alta web de artículos ni cambios en PROMPT_8.8, OCR, economía, hidratación o NuevoComprobante. Detalle: [Interfaces operativas de preparación y revisión](../Frontend/Laboratorio2-Interfaces-Operativas.md).
+Interfaces operativas de Laboratorio 2 y Review — planificación actualizada (26/11/2026): diseño consolidado, **sin implementación de las pantallas ni de la persistencia anticipada**. La recuperación de borradores parciales de Review quedó fuera del alcance. La ampliación aprobada de Preparación reconcilia PostgreSQL con el maestro HFSQL y persiste anticipadamente relación/PackCompra, aprendizaje y matching por factura, con fallos parciales idempotentes. La reserva exclusiva ya quedó implementada y validada como dependencia transversal, sin un lock adicional de matching. Próxima etapa: backend de reconciliación/persistencia; después, Preparación, Review sin borradores y activación controlada. No habrá edición económica libre, alta web de artículos ni cambios en PROMPT_8.8, OCR, economía, hidratación o NuevoComprobante. Detalle: [Interfaces operativas de preparación y revisión](../Frontend/Laboratorio2-Interfaces-Operativas.md).
+
+Reserva exclusiva de documentos de compras — cerrada (26/11/2026): una fila por factura y empresa, advisory lock PostgreSQL compartido por todas las instancias, token más identidad de pestaña, vencimiento a los 30 minutos de inactividad real y frontend sin renovaciones por tráfico genérico. Los resultados tardíos de Terra se descartan cuando se pierde la reserva. La registración mantiene el mismo lock durante WinDev y cierra documento y reserva en una única transacción, sin alterar sus reglas funcionales. Se retiraron borradores parciales y recuperación especial de Terra. Seis pruebas de integración con PostgreSQL real fueron satisfactorias; las bases desechables se eliminaron. La migración queda pendiente y la exigencia desactivada hasta integrar las pantallas.
 
 ---
 

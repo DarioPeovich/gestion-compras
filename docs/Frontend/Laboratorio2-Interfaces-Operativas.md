@@ -1,10 +1,10 @@
 # SES Compras — Interfaces operativas de preparación y revisión de facturas con IA
 
-**Estado:** diseño funcional y planificación técnica actualizados y aprobados; implementación de las pantallas y de la persistencia anticipada no iniciada
+**Estado:** reserva exclusiva implementada y validada; implementación de las pantallas y de la persistencia anticipada no iniciada
 
 **Fecha:** 26/11/2026
 
-**Punto de corte:** commit `0e74a72`; existen cambios funcionales sin consolidar de la Etapa 1 que esta actualización documental no modifica ni valida
+**Punto de corte:** diseño de persistencia anticipada consolidado en `6733cb5`; reserva exclusiva consolidada en el cierre del 26/11/2026
 
 **Alcance:** nuevas interfaces operativas construidas sobre el circuito consolidado de Laboratorio 2 con PROMPT_8.8, incorporando persistencia anticipada del matching y reserva exclusiva; sin modificar OCR, interpretación económica, verificación SES, hidratación ni NuevoComprobante
 
@@ -12,7 +12,7 @@
 
 La investigación y las pruebas funcionales de Laboratorio 2 con PROMPT_8.8 (`FISCAL_AUTONOMA_1`) están cerradas satisfactoriamente en los alcances de interpretación económica e hidratación de NuevoComprobante. Esta etapa diseña una experiencia operativa más compacta para ingresar facturas mediante IA, trabajando sobre excepciones y conservando visible el documento original.
 
-La etapa es exclusivamente de **diseño, análisis y planificación**. No implementa pantallas, no modifica rutas, componentes, servicios, contratos, persistencia ni pruebas. Tampoco consulta a la IA ni registra comprobantes.
+La planificación de las pantallas y de la persistencia anticipada continúa sin implementar. La única infraestructura transversal ya implementada es la reserva exclusiva descrita en 8.3 a 8.5; no modifica OCR, interpretación económica, matching, hidratación ni NuevoComprobante, no consulta a la IA y no registra comprobantes por sí misma.
 
 Las dos nuevas pantallas serán:
 
@@ -325,7 +325,7 @@ La nueva interfaz debe consumir, sin duplicarlos:
 | `sincronizadorPresentaciones.js` | reutilizar la cola por renglón, reconciliación y estados de escritura |
 | `prepararLabo2` | gate final para consultar Terra después de que el matching operativo esté completo |
 | `revisionDocumentoComprasState.js` y helpers de Review | mantener decisiones y validaciones económicas existentes, sin agregar persistencia parcial |
-| middleware/servicio de reserva | exigir propiedad vigente y revalidarla antes de publicar la mutación; su simplificación se decide aparte |
+| middleware/servicio de reserva | exigir propiedad vigente, cercar efectos tardíos y mantener la exclusión transaccional durante la registración |
 
 La modificación funcional mínima agrega un lector/reconciliador PostgreSQL–HFSQL, un cliente Node del procedimiento WebDev probado y un orquestador idempotente de las tres persistencias. No requiere tabla PostgreSQL nueva para matching: utiliza `compras_articulos_cache`, `compras_articulos_mapeo_codigo_proveedor` y `compras_articulos_mapeo_descripcion_proveedor`, además del almacén por factura existente. Tampoco requiere cambios en OCR, Terra, el DTO de hidratación o NuevoComprobante.
 
@@ -364,7 +364,7 @@ La respuesta HTTP 200 de WebDev no basta: el backend debe validar también el `o
 
 No se introduce una transacción distribuida. Si una etapa posterior falla, se conserva lo que ya tuvo éxito, el renglón queda pendiente con un error visible y el reintento ejecuta únicamente lo que todavía falta. Las tres operaciones deben ser idempotentes. La interfaz sólo muestra el renglón como `Guardado` y lo compacta cuando el servidor verifica todas las etapas requeridas.
 
-La operación debe ejecutarse bajo la reserva vigente de la factura y reutilizar la serialización por renglón de `sincronizadorPresentaciones.js`. No se agrega un segundo lock PostgreSQL específico para matching. La protección frente a un propietario vencido o reemplazado pertenece al contrato transversal de reserva y debe validarse antes de aceptar o publicar cada mutación; esta planificación no da por resuelta esa garantía en los cambios funcionales sin consolidar.
+La operación debe ejecutarse bajo la reserva vigente de la factura y reutilizar la serialización por renglón de `sincronizadorPresentaciones.js`. No se agrega un segundo lock PostgreSQL específico para matching. La protección frente a un propietario vencido o reemplazado pertenece al contrato transversal de reserva ya implementado: cada mutación valida sus credenciales y los efectos tardíos se cercan con el mismo advisory lock por documento.
 
 ### 8.3 Reserva exclusiva de trabajo
 
@@ -386,34 +386,25 @@ Cobertura mínima inventariada:
 
 Los GET de bandeja, estado y PDF pueden servir a listados o diagnóstico, pero no deben componerse como una pantalla operativa alternativa para otro operador. La UI bloqueada no ofrece controles ni continuidad en modo lectura.
 
-Se recomienda una tabla PostgreSQL de una fila por documento con: token aleatorio, usuario, instantánea de login visible, adquisición, última renovación, vencimiento, versión y, cuando corresponda, ejecución Terra activa, token de procesamiento, heartbeat del backend y solicitud de liberación al finalizar. `req.auth` aporta `usuarioId` y `login`, suficientes para identificar e informar al titular sin aceptar un nombre enviado por el navegador.
+La implementación utiliza `compras_reservas_documento`, una fila por documento en la base PostgreSQL de cada empresa, con token aleatorio, identidad de pestaña, usuario, instantánea de login, adquisición, última renovación, vencimiento y versión. No contiene borradores de Review, marcas de procesamiento Terra, heartbeat backend ni recuperación de ejecuciones. `req.auth` aporta `usuarioId` y `login`; el navegador no decide quién es el titular.
 
-Operaciones atómicas recomendadas:
-
-- adquirir o reanudar con el mismo token;
-- renovar;
-- liberar normalmente;
-- consultar titular/estado;
-- marcar inicio, heartbeat y final de procesamiento Terra;
-- validar token y vigencia en cada mutación.
+Adquirir, reanudar, renovar, liberar, consultar y validar se serializan mediante `pg_advisory_xact_lock(hashtextextended('reserva-documento:' || documentoId, 0))` y usan el reloj de PostgreSQL. Token e identidad de pestaña son obligatorios: una pestaña duplicada o una credencial vencida, reemplazada o ajena no puede escribir. `conReservaVigente` mantiene la validación y el efecto final breve dentro de la misma sección serializada, evitando que una operación tardía afecte al nuevo titular.
 
 Una adquisición competidora devuelve `409` con un código estable y datos mínimos del titular y vencimiento; una escritura con token vencido, reemplazado o ajeno devuelve otro `409` estable. El cliente HTTP debe conservar el estado y el código de dominio, y las pantallas operativas deben traducirlos a «factura en uso» o «reserva vencida», abandonar el estado editable y permitir volver a la bandeja. No se agrega desbloqueo forzado, administración ni transferencia.
 
 ### 8.4 Temporización y abandono
 
-Se mantienen como valores iniciales configurables heartbeat del navegador cada **15 segundos** y vencimiento a los **120 segundos**. La relación 8:1 tolera pausas breves y throttling de pestañas en segundo plano; la contrapartida aceptada es que un cierre inesperado puede demorar hasta dos minutos en liberar la factura. Debe usarse tiempo del servidor. `pagehide`/`sendBeacon` puede solicitar liberación como optimización, pero el vencimiento es la garantía.
+La reserva vence después de **30 minutos de inactividad real**, valor configurable y calculado con tiempo del servidor. No existe heartbeat periódico. La interfaz renueva con límite de frecuencia sólo ante clics, teclas, toques o una acción operativa explícita; el tráfico HTTP genérico, sondeos y respuestas tardías no renuevan. Un temporizador local conservador deshabilita la edición al cumplirse el plazo, pero el backend continúa siendo la autoridad definitiva y cada mutación vuelve a validar la reserva.
 
-Al vencer, la pestaña no puede seguir escribiendo. Puede intentar adquirir una reserva nueva; si otro operador ya la obtuvo, queda bloqueada. Las confirmaciones de matching ya completadas en el servidor permanecen disponibles. El heartbeat no se suspende por `document.hidden`.
+`pagehide` intenta liberar como mejor esfuerzo. Si el navegador se cierra, pierde conexión o el equipo se interrumpe, el vencimiento recupera automáticamente la disponibilidad. Al vencer, la pestaña pierde el derecho a escribir; puede intentar adquirir una reserva nueva y queda bloqueada si otro operador ya la obtuvo. El matching y PackCompra ya persistidos en el servidor permanecen disponibles. No se recuperan decisiones parciales de Review.
 
 ### 8.5 Coordinación con Terra
 
-Al iniciar una consulta se valida la reserva y se marca en PostgreSQL la ejecución activa. Mientras el backend mantenga un heartbeat de procesamiento reciente, la factura no se libera ni puede ser adquirida por otro operador, aunque haya vencido el heartbeat del navegador o se haya pedido salir.
+Terra no mantiene viva la reserva y no tiene una infraestructura especial de procesamiento o recuperación. Si la reserva vence durante la consulta, se acepta perder el resultado y su costo. Antes de persistir o publicar una respuesta, Laboratorio 2 revalida la propiedad dentro de `conReservaVigente`; una respuesta tardía de una reserva vencida o reemplazada se descarta sin tocar el trabajo del nuevo operador.
 
-Al completar o fallar Terra, primero se persiste el estado de la ejecución y después se cierra la marca de procesamiento. Si el operador ya abandonó o su reserva venció, la fila se libera; el resultado queda guardado y el siguiente operador puede recuperarlo. Si sigue presente, conserva su reserva.
+Si Node se interrumpe durante la llamada, la disponibilidad vuelve por vencimiento y la ejecución `INICIADA` puede quedar como evidencia diagnóstica histórica. No se intenta recuperar la respuesta perdida, no se agrega cola durable, almacenamiento remoto, heartbeat de proceso ni reconciliación automática.
 
-El heartbeat de proceso debe tener un plazo propio, menor que el bloqueo indefinido y mayor que varias renovaciones. Como punto inicial se propone 15 segundos de renovación y 60 segundos de gracia. Ante caída del backend, una tarea de reconciliación marca la consulta como interrumpida cuando el heartbeat de proceso queda obsoleto, libera la reserva y, si es posible, cambia la ejecución huérfana de `INICIADA` a `FALLIDA` con una causa técnica explícita.
-
-No se promete recuperar la respuesta de Terra tras una caída del backend: con la arquitectura actual y `store:false` no existe fuente de donde obtenerla. Convertir la inferencia en trabajo durable, cambiar el almacenamiento del proveedor o incorporar una cola persistente sería otra ampliación funcional/técnica y requiere autorización separada.
+Durante la registración, la transacción principal toma el mismo advisory lock antes de cualquier escritura, lo conserva durante la llamada a WinDev y hasta el commit o rollback, y elimina la reserva después del cierre satisfactorio del documento dentro de esa misma transacción. Un rollback conserva la reserva. Esta coordinación no cambia ninguna regla funcional de registración de compras, sus cálculos, integración, idempotencia ni condiciones de cierre.
 
 ### 8.6 Decisiones restantes cerradas
 
@@ -425,13 +416,9 @@ No se promete recuperar la respuesta de Terra tras una caída del backend: con l
 
 ## 9. Orden de implementación recomendado
 
-### Fase 0 — Cerrar la reserva transversal en una sesión separada
+### Fase 0 — Reserva transversal — completada el 26/11/2026
 
-1. Simplificar y validar el diseño de reserva exclusiva sin modificarlo en esta sesión documental.
-2. Resolver dentro de ese contrato la revalidación del propietario antes de persistir o publicar una operación iniciada con una reserva que luego venció o fue reemplazada.
-3. Validar exclusividad, heartbeat, vencimiento, procesamiento Terra, rutas cubiertas y PostgreSQL real.
-4. Separar de la futura consolidación de reserva cualquier implementación de borradores parciales de Review, porque dejó de integrar el alcance funcional aprobado.
-5. Mantener el acceso habitual sin cambios hasta completar las pruebas de integración.
+La reserva simplificada quedó implementada, auditada y validada con PostgreSQL real. Se retiraron los borradores parciales y la infraestructura especial de Terra; se verificaron exclusividad entre conexiones, advisory lock hasta commit, commit/rollback de la liberación, rechazo de credenciales reemplazadas, aislamiento multiempresa y atomicidad entre cierre documental y liberación. La migración queda pendiente de aplicación en las bases empresariales correspondientes. La bandera `SES_RESERVA_DOCUMENTO_EXIGIDA` permanece desactivada hasta integrar y validar las pantallas operativas.
 
 ### Fase 1 — Preparación de factura
 
@@ -441,7 +428,7 @@ No se promete recuperar la respuesta de Terra tras una caída del backend: con l
 4. Reutilizar contexto, buscador, candidatos, almacén por factura y serialización de `sincronizadorPresentaciones.js`; no reutilizar como autoridad definitiva una resolución PostgreSQL no contrastada.
 5. Implementar lista compacta, orden original, filtro de pendientes, confirmación anticipada y estados de guardado, conflicto y error parcial.
 6. Usar `prepararLabo2` como gate final y agregar Procesar factura, tiempo transcurrido y estados de error.
-7. Adquirir/renovar la reserva desde el guard ya validado y coordinarla con Terra según 8.5.
+7. Adquirir/renovar la reserva desde la infraestructura ya validada y coordinarla con Terra según 8.5.
 8. Agregar la ruta nueva sin cambiar todavía la bandeja; validar con respuestas simuladas, sin consultas reales a IA.
 
 ### Fase 2 — Revisión de factura
@@ -487,24 +474,24 @@ Pruebas: matriz de reconciliación PG/HFSQL; código ausente; PackCompra cero o 
 - El conflicto informa quién trabaja sin exponer datos innecesarios y no ofrece modo lectura.
 - La misma sesión en otra pestaña también queda bloqueada, incluso si se abrió duplicando una pestaña, porque la identidad incluye la instancia de página y no sólo el usuario o un valor copiable de `sessionStorage`.
 - Cada mutación rechaza token ausente, vencido, reemplazado o de otra factura.
-- Heartbeats renuevan con tiempo servidor; ocho intervalos perdidos producen vencimiento con los valores iniciales.
+- La actividad real y las acciones operativas explícitas renuevan con tiempo servidor; el tráfico HTTP genérico no renueva.
+- Treinta minutos sin actividad producen vencimiento y el temporizador local retira el acceso editable.
 - Salida normal libera; cierre, pérdida de red o suspensión liberan por vencimiento.
 - Una pestaña vencida no puede modificar después de que otra adquirió la factura.
 - El siguiente operador recupera el matching y PackCompra ya confirmados por el servidor.
 - Rutas nuevas, Laboratorio 2 original, Review V2, Review original e ingreso quedan bajo la misma exclusión.
 
-Pruebas: dos usuarios; dos pestañas del mismo usuario; duplicación de pestaña con almacenamiento clonado; carreras de adquisición; renovación concurrente; liberación idempotente; reloj simulado; token cruzado; mutación tardía; reinicio de frontend; inspección automatizada de rutas protegidas.
+Pruebas: dos usuarios; dos pestañas del mismo usuario; duplicación de pestaña; carreras de adquisición; renovación por actividad; liberación idempotente; reloj simulado; token cruzado; mutación tardía; reinicio de frontend; inspección automatizada de rutas protegidas. La validación con dos bases desechables y clientes Prisma independientes comprobó exclusividad distribuida, aislamiento multiempresa y atomicidad transaccional; ambas bases fueron eliminadas al finalizar.
 
-### 10.3 Terra y recuperación
+### 10.3 Terra, respuestas tardías y registración
 
-- Una sola reserva puede iniciar una ejecución y una segunda consulta concurrente es rechazada.
-- Si se corta HTTP pero Node continúa, Terra termina, la ejecución se guarda y la reserva se libera o conserva según la presencia del operador.
-- Si el navegador abandona durante Terra, no se habilita otro operador mientras el heartbeat backend esté vivo.
-- Si Terra termina después del abandono, el resultado se conserva y la factura queda disponible.
-- Si Node cae, el heartbeat de procesamiento vence, la disponibilidad se recupera y la ejecución huérfana queda diagnosticable; no se declara recuperada una respuesta inexistente.
-- Éxito, error, timeout y excepción al persistir limpian el estado de procesamiento mediante una secuencia verificable.
+- Una consulta sólo publica su resultado si la reserva sigue vigente y pertenece a la misma pestaña.
+- Si la reserva vence o es reemplazada durante Terra, el resultado tardío se descarta y no modifica al nuevo titular.
+- Si Node cae, la factura recupera disponibilidad por vencimiento; no se recupera la respuesta perdida ni se reconcilia una ejecución huérfana.
+- La registración toma el mismo advisory lock dentro de su transacción principal, lo conserva durante WinDev y libera al cerrar satisfactoriamente.
+- Un rollback conserva la reserva y ninguna regla funcional de registración cambia.
 
-Pruebas: cliente HTTP abortado; promesa Terra controlada; salida durante proceso; resultado tardío; proceso huérfano y reconciliación; dos instancias de servicio contra la misma PostgreSQL; fallo entre persistencia de ejecución y liberación.
+Pruebas: promesa Terra controlada; reserva vencida y reemplazada; fallo cerrado al no verificar propiedad; serialización entre persistencia y adquisición; tres clientes Prisma independientes con una pausa externa simulada; cierre documental y liberación en el mismo commit; rollback que conserva token y fila.
 
 ### 10.4 Regresión funcional y de interfaz
 
@@ -521,17 +508,16 @@ Los archivos preexistentes sin versionar `backend/tests/laboratorio2EconomicaV2.
 
 ## 11. Riesgos, límites y condición de inicio
 
-No se detecta incompatibilidad entre las restricciones y la persistencia anticipada si la reserva se cierra como capa transversal antes de activar las pantallas. Los riesgos y dependencias que deben controlarse son:
+No se detecta incompatibilidad entre las restricciones y la persistencia anticipada. La reserva ya está cerrada como capa transversal; los riesgos y dependencias restantes son:
 
 - que una mutación histórica quede fuera del middleware de reserva;
-- que una caída ocurra entre guardar la ejecución y cerrar la marca de proceso; la reconciliación debe ser idempotente;
-- que temporizadores del navegador sean ralentizados; el margen 15/120 reduce, pero no elimina, ese riesgo;
-- que un despliegue con varias instancias requiera que todas compartan PostgreSQL y respeten el mismo token de procesamiento;
-- que un proceso antiguo recupere conexión después de perder su token: antes de persistir o publicar el resultado debe revalidar su propiedad;
+- que temporizadores del navegador sean ralentizados; el backend sigue siendo la autoridad y rechaza toda credencial vencida;
+- que un despliegue con varias instancias requiera que todas compartan la misma PostgreSQL empresarial y respeten el advisory lock;
+- que un proceso antiguo recupere conexión después de perder su token: `conReservaVigente` debe seguir cercando cada efecto tardío;
 - que una lectura acelerada de PostgreSQL se acepte sin contraste con HFSQL;
 - que un éxito HTTP de WebDev o un éxito parcial se confunda con la confirmación completa;
 - que la concurrencia real del procedimiento WebDev presente un comportamiento no observado todavía.
 
-Se acepta expresamente como límite de esta implementación **no recuperar el resultado de Terra después de una caída del backend**. No es posible con `store:false` y una llamada síncrona. El alcance aprobado recupera la disponibilidad, conserva resultados que sí llegaron al backend y deja diagnosticable la ejecución interrumpida. No se incorporarán cola durable, reintento automático ni almacenamiento remoto de respuestas.
+Se acepta expresamente **no recuperar el resultado de Terra después de una caída del backend**. No es posible con `store:false` y una llamada síncrona. La disponibilidad vuelve por vencimiento y la ejecución iniciada puede quedar como diagnóstico; no se incorporan cola durable, reintento automático ni almacenamiento remoto de respuestas.
 
-El responsable aprobó la autoridad de HFSQL, las reglas de reconciliación, la persistencia anticipada y el tratamiento de fallos parciales el 26/11/2026. La recuperación de borradores parciales de Review quedó fuera del alcance y la simplificación de la reserva se realizará en una sesión posterior. Este documento consolida la planificación; no inicia la implementación ni valida los cambios funcionales actualmente sin commit.
+El responsable aprobó la autoridad de HFSQL, las reglas de reconciliación, la persistencia anticipada y el tratamiento de fallos parciales el 26/11/2026. La recuperación de borradores parciales de Review quedó fuera del alcance. La reserva simplificada fue implementada y validada el mismo día; la próxima etapa es la persistencia anticipada del matching, seguida por Preparación, Review y activación controlada. La migración de reserva aún no debe aplicarse ni la exigencia activarse hasta la integración operativa autorizada.

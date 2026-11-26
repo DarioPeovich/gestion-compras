@@ -2,6 +2,15 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Reserva exclusiva de documentos de compras — 26/11/2026
+
+- **Diseño simplificado.** Una factura admite una reserva por base empresarial, identificada por token aleatorio e instancia de pestaña. PostgreSQL serializa todas las operaciones mediante el mismo advisory lock por documento. No hay modo lectura, transferencia ni desbloqueo forzado.
+- **Inactividad real.** La reserva vence a los 30 minutos. Clics, teclas, toques y acciones operativas explícitas renuevan; el tráfico HTTP genérico no. El frontend deshabilita localmente la edición al vencer y el backend conserva la autoridad definitiva.
+- **Alcance retirado.** No se implementan borradores parciales de Review ni infraestructura de heartbeat, recuperación o reconciliación de ejecuciones Terra. Si la reserva vence durante Terra, el resultado tardío se descarta; una caída de Node puede dejar la ejecución iniciada como diagnóstico, sin recuperar su respuesta.
+- **Registración.** La transacción principal toma el advisory lock antes de escribir, lo mantiene durante WinDev y elimina la reserva después de cerrar satisfactoriamente el documento dentro del mismo commit. Un rollback conserva la reserva. No cambia ninguna regla económica, tributaria, de integración, idempotencia o cierre de la registración.
+- **Validación real.** Seis pruebas sobre dos bases PostgreSQL desechables y clientes Prisma independientes comprobaron exclusividad, retención del lock, commit/rollback, rechazo de credenciales reemplazadas, aislamiento multiempresa y atomicidad entre cierre documental y liberación. Las bases temporales fueron eliminadas.
+- **Activación pendiente.** La migración `20261125000000_reserva_trabajo_documento` aún no se aplicó en las bases empresariales y `SES_RESERVA_DOCUMENTO_EXIGIDA` permanece desactivada hasta integrar las nuevas interfaces. Próxima etapa: persistencia anticipada del matching y PackCompra.
+
 ## Laboratorio 2 — cierre de pruebas funcionales de PROMPT_8.8 — 25/11/2026
 
 - **Resultado.** El operador cerró satisfactoriamente la ronda de interpretación económica e hidratación a NuevoComprobante con PROMPT_8.8 (`FISCAL_AUTONOMA_1`). No se introducen cambios funcionales.

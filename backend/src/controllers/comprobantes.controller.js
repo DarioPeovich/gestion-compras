@@ -28,6 +28,7 @@ import {
   obtenerTotalComprobanteConfirmado,
 } from '../services/controlDiferenciaTotalComprasService.js'
 import { compararDecimal, restarDecimal, sumarDecimal } from '../utils/decimalCompras.js'
+import { reservaTrabajoDocumentoService } from '../services/reservaTrabajoDocumentoService.js'
 import {
   DocumentosComprasError,
   validarDocumentoId,
@@ -391,8 +392,13 @@ export const validarActualizacionPackCompra = (items) => {
 export const crearRegistrarComprobante = ({
   cargarCatalogoTributario = cargarCatalogoTributarioEmpresa,
   leerDestinosTributarios = leerDestinosTributariosEmpresa,
+  reservas = reservaTrabajoDocumentoService,
 } = {}) => async (req, res, next) => {
   const db = req.prismaEmpresa
+  // Reserva exclusiva de la factura (sólo cuando la petición trae el token de reserva; el middleware ya la validó al entrar). Dentro de la transacción
+  // principal se toma el advisory lock de la reserva, que se retiene hasta el commit o rollback, y la reserva se libera en el mismo cierre. No altera
+  // ninguna regla de registración: sin reserva este bloque no hace nada.
+  const reserva = req.reservaDocumento ?? null
   const {
     comprobante_tipo_id,
     proveedor_id,
@@ -556,6 +562,9 @@ export const crearRegistrarComprobante = ({
 
     // ── Transacción principal ─────────────────────────────────────────────
     const resultado = await db.$transaction(async (tx) => {
+      const proteccionReserva = reserva == null
+        ? null
+        : await reservas.protegerEnTransaccion({ tx, documentoId, token: reserva.token, instanciaId: reserva.instanciaId })
       let documento = null
       if (documentoId) {
         documento = await tx.compras_documentos.findUnique({
@@ -869,6 +878,8 @@ export const crearRegistrarComprobante = ({
           throw new CierreDocumentoError('El documento de compras fue procesado por otra operación')
         }
       }
+
+      await proteccionReserva?.liberar() // dentro del cierre satisfactorio: si la transacción se revierte, la reserva se conserva
 
       return {
         comprobante: comprobanteFinal,

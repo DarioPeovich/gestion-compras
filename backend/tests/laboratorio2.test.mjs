@@ -261,7 +261,10 @@ test('aislamiento: el servicio no escribe en la base ni en HFSQL ni toca registr
   // Sin accesos de escritura a la base ni llamadas a WinDev/HFSQL; la única llamada externa es la consulta a la IA.
   assert.doesNotMatch(fuente, /\.(upsert|delete|createMany|updateMany|deleteMany)\(|\$transaction|\$executeRaw|prisma|fetchWinDev|stock\/actualizar|comprobantes\.controller/)
   const rutas = readFileSync(new URL('../src/routes/laboratorio2.routes.js', import.meta.url), 'utf8')
-  assert.deepEqual([...rutas.matchAll(/router\.(\w+)\(/g)].map(([, metodo]) => metodo), ['use', 'get', 'get', 'put', 'post', 'get', 'get', 'put', 'put', 'post', 'get', 'post'])
+  assert.deepEqual([...rutas.matchAll(/router\.(\w+)\(/g)].map(([, metodo]) => metodo), [
+    // use: cadena empresarial + guardia de reserva de la factura.
+    'use', 'use', 'get', 'get', 'put', 'post', 'get', 'get', 'put', 'put', 'post', 'get', 'post',
+  ])
   assert.match(rutas, /router\.use\(exigirLaboratorioIaHabilitado\(\), autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa\)/)
 })
 

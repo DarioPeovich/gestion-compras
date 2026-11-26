@@ -24,6 +24,7 @@ import {
   verificarDocumentacion,
 } from '../controllers/documentosCompras.controller.js'
 import autenticarRequest from '../middleware/autenticarRequest.js'
+import { exigirReservaEnMutaciones } from '../middleware/exigirReservaDocumento.js'
 import { procesarUploadCapturaMovil } from '../middleware/capturaMovilUpload.js'
 import { procesarUploadDocumento } from '../middleware/documentosUpload.js'
 import resolverContextoEmpresa from '../middleware/resolverContextoEmpresa.js'
@@ -32,6 +33,8 @@ import resolverPrismaEmpresa from '../middleware/resolverPrismaEmpresa.js'
 const router = Router()
 
 router.use(autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa)
+// Reserva exclusiva de trabajo por factura (Etapa 1 de las interfaces operativas): toda mutación de una factura la valida (ver exigirReservaDocumento.js).
+router.use('/:id', exigirReservaEnMutaciones)
 router.post('/', procesarUploadDocumento, crear)
 router.post('/captura-movil', procesarUploadCapturaMovil, crearDesdeCapturaMovil)
 router.get('/', listar)

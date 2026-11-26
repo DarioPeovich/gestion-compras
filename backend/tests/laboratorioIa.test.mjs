@@ -157,7 +157,9 @@ test('rutas: cadena empresarial completa, lecturas y sin servicios de escritura'
   // Etapa 2: los POST reciben el matching elegido en pantalla y el PUT las decisiones; sólo escriben los
   // archivos JSON experimentales del laboratorio, nunca datos productivos. El último POST reverifica una
   // ejecución guardada sin escribir nada.
-  assert.deepEqual([...rutas.matchAll(/router\.(\w+)\(/g)].map(([, metodo]) => metodo), ['use', 'get', 'get', 'get', 'put', 'post', 'post', 'get', 'post', 'get', 'get', 'put', 'post'])
+  assert.deepEqual([...rutas.matchAll(/router\.(\w+)\(/g)].map(([, metodo]) => metodo), ['use', 'use', 'get', 'get', 'get', 'put', 'post', 'post', 'get', 'post', 'get', 'get', 'put', 'post'])
+  // El segundo `use` es la guardia de reserva de la factura (Etapa 1 de las interfaces operativas): sólo actúa sobre mutaciones.
+  assert.match(rutas, /router\.use\('\/documentos\/:id', exigirReservaEnMutaciones\)/)
   assert.match(indice, /app\.use\('\/api\/laboratorio-ia', laboratorioIaRouter\)/)
   for (const fuente of [servicioFuente, controlador]) {
     assert.doesNotMatch(fuente, /\.(create|update|upsert|delete|createMany|updateMany|deleteMany)\(|\$transaction|\$executeRaw|\$queryRaw/)
