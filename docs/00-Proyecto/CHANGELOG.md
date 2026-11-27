@@ -2,6 +2,15 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Experimentos PROMPT_8.8_SIN_PACK e INFERENCIA — 27/11/2026
+
+- **Decisión.** El propietario aprobó definitivamente eliminar `PackCompra` como requisito obligatorio del circuito OCR y como entrada de Terra, y adoptar `PROMPT_8.8_SIN_PACK` como base de la futura integración. No hay cambios en el circuito operativo: Preparación, matching, gate, `PROMPT_8.8` original, HFSQL y WinDev permanecen intactos.
+- **Variantes experimentales aisladas.** `PROMPT_8.8_SIN_PACK` (una línea de instrucciones distinta y cuatro campos de entrada menos) y `PROMPT_8.8_SIN_PACK_INFERENCIA` (SIN_PACK más un bloque que pide propuestas informativas de presentación de compra y una propiedad `propuestasPackCompra` en el esquema). No se registran como familias del servicio ni se exponen a endpoints o interfaces.
+- **Resultados.** Siete facturas reales con SIN_PACK: cantidad física coincidente en 77 de 80 renglones, total del comprobante igual en las siete (0,2680 USD). Giuseppe con el artículo SES 7394 para los tres Flynn Paff: 70 unidades a 75,947857 sin alternativas (0,0464 USD). Inferencia de packs en Giuseppe: cantidades, costos, netos, IVA y totales iguales, propuestas con justificación y ICL/ITC e IDC declarados como `INCIERTO` (0,0507 USD). Costo total 0,3651 USD.
+- **Auditoría de cierre.** Los metadatos reales de los archivos versionados se conservan por autorización expresa. El comparador `compararRespuestas` ahora incluye los impuestos del renglón (`fiscalLinea`), lo que hace reproducibles las cifras documentadas (59 renglones idénticos de 80) y corrige la comparación del segundo experimento.
+- **Continuidad.** Queda pospuesta la implementación de las propuestas de presentación (nunca bloquearán el procesamiento) y pendiente retirar la obligatoriedad de `PackCompra` en Preparación y en el gate previo a Terra.
+- **Reproducibilidad.** Módulos de dominio, scripts de experimento y pruebas versionados (los scripts requieren `git add -f`); los insumos y salidas con datos reales permanecen fuera del repositorio. Procedimiento en [Interfaces operativas](../Frontend/Laboratorio2-Interfaces-Operativas.md), sección 8.7.
+
 ## Persistencia anticipada del matching operativo — 26/11/2026
 
 - **Backend definitivo.** Se incorporaron el cliente Node del procedimiento WebDev de relación proveedor-artículo, la reconciliación por renglón y la confirmación anticipada bajo `/api/matching-operativo`. La ruta usa autenticación, contexto y Prisma empresariales y exige reserva aun con la bandera global desactivada.

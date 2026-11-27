@@ -1,13 +1,13 @@
 # ROADMAP
 
 Última actualización:
-2026-11-26
+2026-11-27
 
 Versión del producto:
 Compras v1.1.0
 
 Próximo objetivo:
-Construcción de la interfaz operativa de Preparación y su gate previo a Terra
+Construcción de la interfaz operativa de Preparación y su gate previo a Terra, sin exigir PackCompra (decisión del 27/11/2026)
 
 Estado general:
 🟡 Desarrollo activo
@@ -461,6 +461,8 @@ Laboratorio 2 — identidad del proveedor en hidratación (24/11/2026): la audit
 Laboratorio 2 — PROMPT_8.8 como interpretación habitual (24/11/2026): tras seis hidrataciones satisfactorias por interfaz hasta NuevoComprobante, sin registrar (Nanni excluida por captura incompleta), PROMPT_8.8 (`FISCAL_AUTONOMA_1`) reemplaza a PROMPT_8.2 como interpretación habitual y predeterminada; PROMPT_8.2 y las versiones anteriores se conservan seleccionables. Auditoría independiente de Codex: aprobado con observaciones, sin bloqueantes. Pendiente: evaluar la registración definitiva, la repetibilidad y los costos de referencia ausentes o no representativos; decidir la retención de las variantes 8.4 a 8.7 (sección 49 de la investigación).
 
 Laboratorio 2 — cierre de pruebas funcionales con PROMPT_8.8 (25/11/2026): el operador cerró satisfactoriamente la ronda de interpretación económica e hidratación a NuevoComprobante. En Giuseppe de la Toscana A 0026-00073210, Terra resolvió correctamente los tres Flynn Paff como 12 unidades físicas; las alternativas unitarias se aceptan como exceso de cautela y no motivan cambios en el prompt. Nanni y Bastari no pudieron completar el recorrido por capturas documentales incompletas y quedan fuera de la evidencia E2E. **Este cierre valida la hidratación observada, no la registración definitiva:** no se registraron comprobantes ni se validaron sus efectos persistentes. La planificación de la etapa siguiente quedó cerrada en el punto posterior; la implementación no comenzó. Detalle: [sección 50](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md#50-laboratorio-2--cierre-de-la-ronda-de-pruebas-funcionales-con-prompt_88-25112026).
+
+PackCompra fuera de la entrada de Terra y propuestas de presentación — experimentos cerrados (27/11/2026): el propietario aprobó definitivamente eliminar `PackCompra` como requisito obligatorio del circuito OCR y como entrada de Terra, adoptar `PROMPT_8.8_SIN_PACK` como base de la futura integración operativa (preservando `PROMPT_8.8`), mantener obligatorio el matching de artículos SES y conservar el costo de referencia, `PackCompra` en HFSQL y el endpoint de mantenimiento de WinDev. Respaldo: siete facturas reales con la cantidad física coincidente en 77 de 80 renglones y el total igual en todas (0,2680 USD), y el hallazgo de que los tres Flynn Paff de Giuseppe corresponden al artículo SES 7394. **Etapa posterior, aún no implementada:** retirar la obligatoriedad de `PackCompra` en Preparación y en el gate previo a Terra. **Etapa futura (pospuesta):** Terra podrá proponer posibles presentaciones de compra (`PROMPT_8.8_SIN_PACK_INFERENCIA`, resultado favorable en una corrida, 0,0507 USD, con una variación en la declaración de ICL/ITC e IDC a verificar) y el operador decidirá voluntariamente si las aprovecha; esta funcionalidad nunca deberá bloquear el procesamiento de una factura. Detalle: [Interfaces operativas de preparación y revisión](../Frontend/Laboratorio2-Interfaces-Operativas.md), sección 8.7.
 
 Interfaces operativas de Laboratorio 2 y Review — backend de matching cerrado (26/11/2026): diseño consolidado y persistencia anticipada implementada; **las pantallas todavía no comenzaron**. La recuperación de borradores parciales de Review quedó fuera del alcance. Preparación ya dispone de reconciliación con el maestro HFSQL y persistencia de relación/PackCompra, aprendizaje y matching por factura, con fallos parciales idempotentes. La reserva exclusiva sigue siendo la dependencia transversal, sin un lock adicional de matching. Próxima etapa: interfaz de Preparación y gate previo a Terra; después, Review sin borradores y activación controlada. No habrá edición económica libre, alta web de artículos ni cambios en PROMPT_8.8, OCR, economía, hidratación o NuevoComprobante. Detalle: [Interfaces operativas de preparación y revisión](../Frontend/Laboratorio2-Interfaces-Operativas.md).
 

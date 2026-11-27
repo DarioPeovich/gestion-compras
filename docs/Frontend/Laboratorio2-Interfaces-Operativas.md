@@ -346,7 +346,7 @@ Para cada renglón del nuevo circuito operativo, el backend debe consultar el ap
 | HFSQL devuelve más de una relación posible | no resolver automáticamente; requiere decisión del operador |
 | no hay código utilizable | usar aprendizaje por descripción como candidato y verificar la relación proveedor-artículo del artículo elegido |
 
-Un renglón sólo queda plenamente resuelto cuando existe una relación proveedor-artículo válida en HFSQL y un `PackCompra` **entero positivo** (decisión del propietario del 26/11/2026 para el nuevo circuito operativo: se valida antes de cualquier escritura en HFSQL y no altera la estructura de HFSQL ni los circuitos históricos). La recuperación del PackCompra debe provenir de esa relación vigente; el valor aprendido en PostgreSQL no sustituye esa comprobación. Los renglones ya resueltos correctamente no requieren una reconfirmación artificial.
+Un renglón sólo queda plenamente resuelto cuando existe una relación proveedor-artículo válida en HFSQL y un `PackCompra` **entero positivo** (decisión del propietario del 26/11/2026 para el nuevo circuito operativo: se valida antes de cualquier escritura en HFSQL y no altera la estructura de HFSQL ni los circuitos históricos). La recuperación del PackCompra debe provenir de esa relación vigente; el valor aprendido en PostgreSQL no sustituye esa comprobación. Los renglones ya resueltos correctamente no requieren una reconfirmación artificial. **Nota (27/11/2026):** esta exigencia de `PackCompra` queda sujeta a la decisión de la sección 8.7, que lo retira como entrada de Terra y como requisito obligatorio del circuito; la implementación vigente todavía no la aplica.
 
 Estas reglas se aplican exclusivamente a las nuevas pantallas operativas. No se cambia retroactivamente el comportamiento de Laboratorio 2, Review ni de los circuitos históricos. Tampoco se amplía en esta etapa la sincronización general del catálogo: sus límites se documentan y prueban, pero no se convierten en un proyecto de réplica HFSQL–PostgreSQL.
 
@@ -419,6 +419,86 @@ Durante la registración, la transacción principal toma el mismo advisory lock 
 - **Artículos:** se crean en WinDev y luego se buscan/vinculan desde SES Compras. No hay alta web.
 - **Confirmaciones:** tipo, proveedor y total conservan sus gates actuales.
 - **Pantallas históricas:** permanecen intactas, pero participan de la reserva mediante capas externas comunes.
+
+### 8.7 PackCompra fuera de la entrada de Terra: decisión, experimentos y reproducibilidad (27/11/2026)
+
+#### Decisión definitiva del propietario
+- **`PackCompra` deja de ser requisito obligatorio** del circuito OCR/operativo y deja de ser **información de entrada a Terra**.
+- **`PROMPT_8.8_SIN_PACK` es la base de la futura integración operativa.** `PROMPT_8.8` original se preserva sin cambios.
+- **El matching de artículos SES sigue siendo obligatorio** y se conserva el **costo de referencia** del artículo vinculado.
+- **Se conserva `PackCompra` en HFSQL** y el endpoint de mantenimiento desarrollado en WinDev (`POST /apicompras/articulos-proveedores/actualizar`).
+- **Pendiente de implementación posterior:** retirar la obligatoriedad de `PackCompra` en Preparación y en el gate previo a Terra (hoy el gate de `verificarMatchingCompleto`, la pantalla y `prepararLabo2` lo siguen exigiendo). **Esta decisión todavía no está implementada**: no se modificaron la pantalla de Preparación, el matching operativo, el gate, el circuito operativo ni WinDev.
+- **Propuestas de presentación de compra (futuro).** Terra podrá **proponer posibles presentaciones de compra** a partir de la evidencia documental y del artículo SES vinculado, y el operador decidirá **voluntariamente** si desea aprovecharlas. Esta funcionalidad **nunca deberá bloquear el procesamiento de una factura**: una factura se procesa con o sin propuestas, con o sin `PackCompra`. Su implementación se pospone a una etapa futura (`PROMPT_8.8_SIN_PACK_INFERENCIA`, experimental y aislado).
+
+#### Primer experimento: `PROMPT_8.8_SIN_PACK`
+**Variante.** Una sola línea cambia respecto de PROMPT_8.8 (la 5): `confirmadoPorOperador (la presentación de compra confirmada por el operador: es un dato dado)` pasa a `confirmadoPorOperador (el artículo SES confirmado por el operador: es un dato dado)`. De la entrada se eliminan cuatro campos: `confirmadoPorOperador.renglones[].packCompraConfirmadoRevision`, `unidadesPorPackConfirmadas` y `modoFacturacion`, y `conocidoPorSes.articulosPorRenglon[].maestro.unidadesPorPackCompra` (canal indirecto desde HFSQL). Se conservan el documento y el OCR (con los packs, cajas y presentaciones impresos), el matching, las descripciones, el costo de referencia, `unidadesPorPackVenta` (pack de venta, otro dato maestro), el contrato de respuesta y el resto del prompt. El esquema de respuesta conserva el valor `PACKS` en `interpretacion` de las alternativas: es vocabulario de salida y no se tocó.
+
+**Método.** Siete ejecuciones reales (una por factura, `gpt-6.1-terra`, razonamiento `low`, sin reintentos, tope 0,50 USD) reutilizando exactamente la entrada guardada, el OCR, el matching, los costos de referencia y el PDF (verificado por huella) de ejecuciones satisfactorias previas de PROMPT_8.8; no se consultaron los maestros actuales.
+
+| Factura | Renglones | Idénticos | Cantidad física igual | Total del comprobante | Costo real (USD) |
+| --- | --- | --- | --- | --- | --- |
+| Mayorista López 0006-00002169 | 18 | 4 | 18 | igual | 0,0467 |
+| Jorge Antonio Rojo 0002-00087250 | 9 | 9 | 9 | igual | 0,0357 |
+| Rojo Distribuciones 0002-00086372 | 18 | 17 | 18 | igual | 0,0423 |
+| Giuseppe de la Toscana 0026-00073210 | 12 | 7 | 9 | igual | 0,0404 |
+| BaiDist 0013-00044198 | 6 | 6 | 6 | igual | 0,0319 |
+| Lincoln 0004-00254179 | 11 | 10 | 11 | igual | 0,0375 |
+| Lincoln 0004-00245643 | 6 | 6 | 6 | igual | 0,0335 |
+| **Total** | 80 | 59 | 77 | 7 de 7 | **0,2680** |
+
+La cantidad física coincidió en 77 de 80 renglones y el total del comprobante, la suma de netos y el IVA del pie en las siete facturas. Las diferencias restantes fueron: precisión decimal del costo unitario (López, 14 renglones, 4 en lugar de 6 decimales; Lincoln 254179, renglón 10), un peso de IVA en un renglón de Rojo 86372 (donde SIN_PACK acertó), un desliz de IVA de 0,40 en un renglón de Giuseppe (que no se repitió en la corrida posterior) y diferencias de redacción o de clasificación del pie fiscal. La única diferencia sustantiva estuvo en los tres Flynn Paff de Giuseppe (renglones 9 a 11).
+
+**Hallazgo funcional: Flynn Paff.** Revisado en WinDev por el propietario, los códigos de proveedor 05725, 05726 y 05728 corresponden al mismo artículo SES **7394 «CARAMELOS FLYNN PAFF»**, vendido individualmente, con costo neto de referencia 67,61 y precio de venta 120,00. Los artículos vinculados antes (13387, 13241 y 13165) tenían costos de referencia incorrectos para la unidad comercial utilizada. Con esos artículos, 8.8 devolvía 12 unidades a 443,03 con alternativas e incertidumbres, y SIN_PACK devolvía 1 unidad a 5.316,35 (renglón 9) y 70 a 75,95 con alternativa (renglones 10 y 11). Con el matching corregido, SIN_PACK devolvió **70 unidades a 75,947857 en los tres renglones, sin alternativas ni incertidumbres**, con el mismo total, suma de netos e IVA del pie (costo real 0,0464 USD). El OCR conserva el «(12)» impreso en las tres descripciones. Con el mismo neto (5.316,35), asumir 1, 12, 70 u 840 unidades da costos de 5.316,35, 443,03, 75,95 y 6,33; sólo la lectura de 70 queda cerca de la referencia 67,61 (+12 %).
+
+#### Segundo experimento: `PROMPT_8.8_SIN_PACK_INFERENCIA`
+**Variante.** `PROMPT_8.8_SIN_PACK` intacto más un único bloque final que pide, por renglón de artículo, `propuestasPackCompra`: valores posibles de `PackCompra` inferidos de la evidencia documental y del artículo SES vinculado, con una justificación breve; admite varias presentaciones ante ambigüedad y una lista vacía cuando no hay evidencia; define `PackCompra` como las unidades de stock SES que contiene la presentación de compra y exige no confundirla con la cantidad facturada ni con el contenido del producto; aclara que las propuestas son informativas y no alteran los resultados económicos. El esquema de respuesta es el vigente más la propiedad informativa `propuestasPackCompra` (`unidadesPorPack` entero positivo como texto). No se envía `PackCompra` como entrada.
+
+**Método.** Una única llamada real (Giuseppe 0026-00073210 con el matching corregido al artículo 7394; misma entrada —con huella idéntica a la de la última corrida de SIN_PACK—, mismo PDF, modelo y razonamiento; sin reintentos). Costo real **0,0507 USD** (13.400 tokens de entrada y 7.451 de salida, 86 s), unos 800 tokens de salida más que la corrida de referencia.
+
+**Resultado económico.** Contra la última ejecución satisfactoria de SIN_PACK (con el comparador versionado, que incluye los impuestos del renglón): cantidad física, costo unitario, neto, impuesto interno del renglón e IVA (alícuota, base e importe) iguales en los 12 renglones, sin alternativas ni incertidumbres nuevas y con el mismo total (128.184,41), suma de netos (103.374,77) e IVA del pie. **Ningún renglón resulta «idéntico» con ese criterio**, porque Terra declaró el ICL/ITC y el IDC de los once renglones de artículo, y los impuestos internos ICL/ITC e IDC del pie, como `null` / `INCIERTO` (SIN_PACK los informaba `0.00` / `INFERIDO`), manteniendo el impuesto interno del renglón en `0.00`; en la percepción de IVA (renglón 12) el impuesto interno pasa además de `null` a `"0"`. Esa declaración ya varió entre ejecuciones de PROMPT_8.8 (por ejemplo, el pie de López en su corrida de referencia), por lo que no se atribuye sin más al bloque de propuestas; requiere evaluación y, si la funcionalidad se incorpora, una verificación explícita de que no degrada la declaración fiscal.
+
+**Propuestas.** Para los once renglones de artículo y ninguna para la percepción:
+
+| Renglón | Descripción impresa · cantidad | Cantidad física | Propuestas de PackCompra |
+| --- | --- | --- | --- |
+| 1 | MEDIA TARDE SANDWICH X 321 G. (16) · 16 | 16 | 16 |
+| 2 | MAURI VAINILLAS X 160 G. (32) · 6 | 6 | 32 |
+| 3 a 5 | DRF PAST X 23G. (12X12) · 12 | 12 | 12 o 144 |
+| 6 | FELFORT DOS CORAZONES X 26G. (20X12) · 20 | 20 | 20 o 240 |
+| 7 | FELFORT MARROC X 14G. (60X8) · 60 | 60 | 60 o 480 |
+| 8 | MENTOS X 1U. FRUTAS (12X24) · 12 | 12 | 12 o 288 |
+| 9 a 11 | FLYNN PAFF X 70 U. (12) · 1 | 70 | 70 o 840 |
+
+Cuando el descriptivo trae un solo número entre paréntesis, Terra lo propone; cuando trae dos (por ejemplo 12X12), propone el primer factor (presentación interior) y el producto (bulto exterior), cada una con su justificación. En los Flynn Paff distinguió el contenido de 70 caramelos del bulto de 12 presentaciones y no propuso nada para la percepción. En esta factura no confundió la cantidad facturada con el pack (renglón 2: cantidad 6, pack 32). Las justificaciones de los renglones 1 y 2 son imprecisas («la descripción del envase de stock indica presentación»). **Evaluación del propietario: favorable**, anterior a la corrección de la cifra de renglones idénticos descrita en la auditoría de cierre.
+
+**Limitaciones y cautelas.**
+- Una sola corrida sobre una sola factura: no mide estabilidad entre ejecuciones ni cobertura en otros proveedores.
+- No hay verdad de referencia automática. En las ejecuciones de referencia de PROMPT_8.8 el operador había confirmado `PackCompra` 1 en los renglones 1 a 8 y 12 en los Flynn Paff; ninguna propuesta coincide con esos valores, que dependían de otra interpretación. Qué presentación es comercialmente correcta lo decide el operador.
+- Las propuestas son informativas: no se persisten, no alimentan economía ni matching y no pueden bloquear una factura.
+
+#### Costo de los experimentos
+| Concepto | USD |
+| --- | --- |
+| Siete facturas con `PROMPT_8.8_SIN_PACK` | 0,2680 |
+| Giuseppe con el artículo 7394 | 0,0464 |
+| Giuseppe, `PROMPT_8.8_SIN_PACK_INFERENCIA` | 0,0507 |
+| **Total** | **0,3651** |
+
+#### Reproducibilidad
+**Código (versionado).** `backend/src/domain/laboratorioIa/promptsLaboratorio2FiscalAutonomaSinPack.js`, `entradaSinPackLaboratorio2.js` y `promptsLaboratorio2FiscalAutonomaSinPackInferencia.js`; pruebas `backend/tests/laboratorio2SinPack.test.mjs` y `laboratorio2SinPackInferencia.test.mjs`; scripts `backend/scripts/experimentos/laboratorio2SinPackExperimento.mjs` (siete facturas), `laboratorio2SinPackGiuseppe7394.mjs` y `laboratorio2SinPackInferenciaGiuseppe.mjs`. Ninguno está registrado como familia del servicio ni expuesto a un endpoint, y ninguno usa HFSQL, PostgreSQL ni endpoints. La carpeta `scripts/experimentos` está en `.gitignore`: los scripts se versionan con `git add -f`.
+
+**Huellas.** PROMPT_8.8: `7caaa4aafdc286f82eeec6def7e673bcf54c8560389fba60aceb8ce31ea38932`. SIN_PACK: `c80065f0c1317371ffbfb976b8044641394f8078d4c9b35435ed034a63324546`. INFERENCIA: instrucciones `949952e20fe61dcbfca4fe57c81c519c7d0eda6bff9af5ca1dbd2a082addad78`, esquema `2d9ff3e73b7fe423eb572de806a03ce6c280e618179b748b956bd960e9641571`. Manifiesto de las siete facturas: `064602b5c880b3f749e1942ca2098a1f44623f2e5c85c3d06d4d76f34250f73f`; solicitud Giuseppe con 7394: `1983f3c742be0fc19cfd21abd1775b3fbf52ae0750498ec2487c13692058a411`; solicitud de inferencia: `45cee682236766354d0a5c26d6666868835dce6647033fd24b16d00d9dced975`.
+
+**Insumos fuera del repositorio (contienen datos reales de la empresa).** Las ejecuciones de referencia de PROMPT_8.8 (identificadas por documento y ejecución en la constante `CASOS` del script y verificadas por huella antes de usarse) en `~/.ses-compras/laboratorio-ia/laboratorio-2/<empresa>/<documento>/<ejecución>.json`; los PDFs originales, que el script localiza por tamaño y huella SHA-256 en la raíz de documentos (`--documentos`); y, para las corridas con el artículo 7394, el archivo `maestro-7394.json` de la carpeta de salida, con la instantánea de sólo lectura del maestro (`procedencia` `MAESTRO_SES`, `descripcion` `CARAMELOS FLYNN PAFF`, `rubro` `Minimercado`, `subrubro` `Golosinas`, `esCombustible` falso, `alicuotaIva` `21`, `unidadesPorPackVenta` `1`, `relacionConProveedor` falso, `codigoProveedorEnMaestro` nulo y `precioCostoUnitarioReferenciaSes` `67.61`; leída el 27/11/2026 de `GET /apicompras/articulos/por-id/0/7394`). Salidas del experimento (solicitudes, respuestas íntegras, comparaciones y el informe con la evidencia por renglón) en `~/.ses-compras/experimentos/laboratorio-2-sin-pack`; conviene resguardar esa carpeta junto con las ejecuciones de referencia.
+
+**Procedimiento.** Desde `backend/scripts/experimentos`: (1) preparación sin OpenAI, `node laboratorio2SinPackExperimento.mjs --documentos <raíz>`, que audita la entrada, escribe las solicitudes y el manifiesto con su huella; (2) consulta real, sólo con `--ejecutar --confirmar-manifiesto <huella>` (una llamada por caso, sin reintentos, con tope de costo); (3) `--comparar` contra las ejecuciones de referencia. Para Giuseppe con 7394: `laboratorio2SinPackGiuseppe7394.mjs --documentos <raíz> [--ejecutar --confirmar <huella>]`; para la inferencia de packs: `laboratorio2SinPackInferenciaGiuseppe.mjs --documentos <raíz> [--ejecutar --confirmar <huella>]`. Las llamadas reales requieren `OPENAI_API_KEY` en el entorno.
+
+#### Auditoría de cierre (27/11/2026)
+**P1 — metadatos reales.** Los archivos versionados del experimento contienen metadatos reales de la empresa (nombres de proveedores y números de comprobante en las etiquetas de `CASOS`, identificadores de documentos y ejecuciones, huellas de PDFs, el artículo SES 7394 y su costo). El propietario autorizó expresamente conservarlos: no se realizó ningún cambio por este hallazgo. No se versionan ejecuciones, PDFs ni respuestas.
+
+**P2 — cifras documentadas y comparador.** La documentación informaba 17 renglones idénticos en Rojo 0002-00086372 y 7 en Giuseppe; el comparador versionado (`compararRespuestas`) producía 18 y 8. **Causa exacta:** las cifras documentadas se calcularon con un análisis de trabajo que, además de cantidad física, costo unitario, neto, impuesto interno, tipo de renglón y alternativas, comparaba los impuestos del renglón (`fiscalLinea`: IVA alícuota, base e importe, ICL/ITC, IDC y otro impuesto interno), mientras que el comparador versionado no los comparaba. Los dos renglones afectados son Rojo 86372, renglón 5 (IVA 2.574,99 en 8.8 contra 2.573,99 en SIN_PACK) y Giuseppe, renglón 1 (IVA 3.953,51 contra 3.953,11). **Corrección:** `compararRespuestas` compara ahora también esos seis campos fiscales del renglón, de forma numérica (`"21"` y `"21.00"` son el mismo valor; `null` y ausente son iguales; la procedencia y los textos de evidencia no se comparan). Con la corrección, el comparador versionado reproduce exactamente la tabla documentada: renglones idénticos 4, 9, 17, 7, 6, 10 y 6 (59 de 80, 21 con diferencias) y cantidad física igual en 18, 9, 18, 9, 6, 11 y 6. Una prueba lo verifica contra las respuestas guardadas cuando existen en la máquina. Los prompts, las solicitudes y las respuestas guardadas no se tocaron.
+
+**Consecuencia sobre el segundo experimento.** Con el comparador completo, la comparación de INFERENCIA contra la última SIN_PACK ya no da «11 de 12 renglones idénticos» sino ninguno idéntico, por la declaración de ICL/ITC e IDC descrita arriba; las cantidades físicas, los costos, los netos, el IVA y los totales siguen iguales. La sección del resultado económico quedó corregida y el punto queda a evaluación del propietario. No se modificaron las variantes experimentales.
 
 ## 9. Orden de implementación recomendado
 
