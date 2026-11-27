@@ -18,6 +18,7 @@ import documentosComprasRouter from './src/routes/documentosCompras.routes.js'
 import laboratorioIaRouter from './src/routes/laboratorioIa.routes.js'
 import laboratorio2Router from './src/routes/laboratorio2.routes.js'
 import reservasDocumentoRouter from './src/routes/reservasDocumento.routes.js'
+import matchingOperativoRouter from './src/routes/matchingOperativo.routes.js'
 import { crearCorsOptions } from './src/config/corsConfig.js'
 import { backendRuntime } from './src/config/backendRuntime.js'
 import { desconectarPrismasEmpresa } from './src/config/prismaEmpresaManager.js'
@@ -39,6 +40,7 @@ app.use('/api/documentos-compras', documentosComprasRouter)
 app.use('/api/laboratorio-ia', laboratorioIaRouter)
 app.use('/api/laboratorio-2', laboratorio2Router)
 app.use('/api/reservas-documento', reservasDocumentoRouter)
+app.use('/api/matching-operativo', matchingOperativoRouter)
 app.use('/api/proveedores', proveedoresRouter)
 app.use('/api/sync', syncRouter)
 app.use('/api/articulos', articulosRouter)

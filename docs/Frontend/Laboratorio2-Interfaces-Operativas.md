@@ -1,10 +1,10 @@
 # SES Compras — Interfaces operativas de preparación y revisión de facturas con IA
 
-**Estado:** reserva exclusiva implementada y validada; implementación de las pantallas y de la persistencia anticipada no iniciada
+**Estado:** reserva exclusiva y backend de persistencia anticipada implementados, validados y consolidados; pantallas operativas no iniciadas
 
 **Fecha:** 26/11/2026
 
-**Punto de corte:** diseño de persistencia anticipada consolidado en `6733cb5`; reserva exclusiva consolidada en el cierre del 26/11/2026
+**Punto de corte:** diseño de persistencia anticipada consolidado en `6733cb5`; reserva exclusiva y backend de matching operativo cerrados el 26/11/2026
 
 **Alcance:** nuevas interfaces operativas construidas sobre el circuito consolidado de Laboratorio 2 con PROMPT_8.8, incorporando persistencia anticipada del matching y reserva exclusiva; sin modificar OCR, interpretación económica, verificación SES, hidratación ni NuevoComprobante
 
@@ -12,7 +12,7 @@
 
 La investigación y las pruebas funcionales de Laboratorio 2 con PROMPT_8.8 (`FISCAL_AUTONOMA_1`) están cerradas satisfactoriamente en los alcances de interpretación económica e hidratación de NuevoComprobante. Esta etapa diseña una experiencia operativa más compacta para ingresar facturas mediante IA, trabajando sobre excepciones y conservando visible el documento original.
 
-La planificación de las pantallas y de la persistencia anticipada continúa sin implementar. La única infraestructura transversal ya implementada es la reserva exclusiva descrita en 8.3 a 8.5; no modifica OCR, interpretación económica, matching, hidratación ni NuevoComprobante, no consulta a la IA y no registra comprobantes por sí misma.
+La planificación de las pantallas continúa sin implementar. Ya están implementadas la reserva exclusiva descrita en 8.3 a 8.5 y la persistencia anticipada backend descrita en 8.1 y 8.2. Este cierre no modifica OCR, interpretación económica, hidratación ni NuevoComprobante, no consulta a la IA y no registra comprobantes por sí mismo.
 
 Las dos nuevas pantallas serán:
 
@@ -346,7 +346,7 @@ Para cada renglón del nuevo circuito operativo, el backend debe consultar el ap
 | HFSQL devuelve más de una relación posible | no resolver automáticamente; requiere decisión del operador |
 | no hay código utilizable | usar aprendizaje por descripción como candidato y verificar la relación proveedor-artículo del artículo elegido |
 
-Un renglón sólo queda plenamente resuelto cuando existe una relación proveedor-artículo válida en HFSQL y un `PackCompra` positivo. La recuperación del PackCompra debe provenir de esa relación vigente; el valor aprendido en PostgreSQL no sustituye esa comprobación. Los renglones ya resueltos correctamente no requieren una reconfirmación artificial.
+Un renglón sólo queda plenamente resuelto cuando existe una relación proveedor-artículo válida en HFSQL y un `PackCompra` **entero positivo** (decisión del propietario del 26/11/2026 para el nuevo circuito operativo: se valida antes de cualquier escritura en HFSQL y no altera la estructura de HFSQL ni los circuitos históricos). La recuperación del PackCompra debe provenir de esa relación vigente; el valor aprendido en PostgreSQL no sustituye esa comprobación. Los renglones ya resueltos correctamente no requieren una reconfirmación artificial.
 
 Estas reglas se aplican exclusivamente a las nuevas pantallas operativas. No se cambia retroactivamente el comportamiento de Laboratorio 2, Review ni de los circuitos históricos. Tampoco se amplía en esta etapa la sincronización general del catálogo: sus límites se documentan y prueban, pero no se convierten en un proyecto de réplica HFSQL–PostgreSQL.
 
@@ -365,6 +365,12 @@ La respuesta HTTP 200 de WebDev no basta: el backend debe validar también el `o
 No se introduce una transacción distribuida. Si una etapa posterior falla, se conserva lo que ya tuvo éxito, el renglón queda pendiente con un error visible y el reintento ejecuta únicamente lo que todavía falta. Las tres operaciones deben ser idempotentes. La interfaz sólo muestra el renglón como `Guardado` y lo compacta cuando el servidor verifica todas las etapas requeridas.
 
 La operación debe ejecutarse bajo la reserva vigente de la factura y reutilizar la serialización por renglón de `sincronizadorPresentaciones.js`. No se agrega un segundo lock PostgreSQL específico para matching. La protección frente a un propietario vencido o reemplazado pertenece al contrato transversal de reserva ya implementado: cada mutación valida sus credenciales y los efectos tardíos se cercan con el mismo advisory lock por documento.
+
+**Riesgo residual aceptado para esta operación.** El propietario aceptó expresamente el 26/11/2026 que, si la espera HTTP o la transacción PostgreSQL que retiene el advisory lock terminan antes que un procedimiento WebDev ya iniciado, esa escritura tardía todavía puede alcanzar HFSQL después de liberarse la reserva. La obligatoriedad de la reserva y el advisory lock existente se mantienen, pero no se incorporan coordinación distribuida, recuperación ni bloqueos adicionales: la naturaleza idempotente y acotada del mantenimiento de la relación proveedor-artículo, el código de proveedor y `PackCompra` no los justifica. Esta aceptación se limita a la persistencia anticipada del matching; **no modifica** las garantías transaccionales, de exclusividad ni de liberación exigidas para la registración de compras.
+
+**Cierre backend del 26/11/2026.** La reconciliación y la confirmación quedaron disponibles en `/api/matching-operativo/documentos/:id/renglones/:numeroLinea/reconciliacion` y `/api/matching-operativo/documentos/:id/renglones/:numeroLinea/confirmacion`, con autenticación, contexto y Prisma empresariales y reserva obligatoria. El cliente Node encapsula los tres contratos WebDev (`actualizar`, `por-id` y `por-proveedor`); la orquestación ejecuta HFSQL → aprendizaje PostgreSQL → matching por factura, conserva éxitos parciales y completa sólo lo faltante al reintentar. `PackCompra` se valida como entero positivo antes de escribir. B2 quedó resuelto verificando la unicidad del código incluso cuando la relación ya coincide; B3 exige coherencia entre la búsqueda por código y la ficha individual. B1 quedó cerrado por la reserva obligatoria y la aceptación funcional expresa del riesgo residual anterior.
+
+La suite focalizada aprobó 49/49 pruebas. La prueba real Node–WebDev en SES TEST E2E comprobó actualización, idempotencia, conflicto, reasignación y dos escenarios simultáneos, sin relaciones duplicadas ni múltiples titulares. Los valores iniciales se restauraron y los circuitos históricos permanecieron intactos.
 
 ### 8.3 Reserva exclusiva de trabajo
 
@@ -420,10 +426,10 @@ Durante la registración, la transacción principal toma el mismo advisory lock 
 
 La reserva simplificada quedó implementada, auditada y validada con PostgreSQL real. Se retiraron los borradores parciales y la infraestructura especial de Terra; se verificaron exclusividad entre conexiones, advisory lock hasta commit, commit/rollback de la liberación, rechazo de credenciales reemplazadas, aislamiento multiempresa y atomicidad entre cierre documental y liberación. La migración queda pendiente de aplicación en las bases empresariales correspondientes. La bandera `SES_RESERVA_DOCUMENTO_EXIGIDA` permanece desactivada hasta integrar y validar las pantallas operativas.
 
-### Fase 1 — Preparación de factura
+### Fase 1 — Preparación de factura — backend completado; interfaz pendiente
 
-1. Implementar en backend la lectura y reconciliación PostgreSQL/HFSQL de 8.1, sin cambiar los circuitos históricos.
-2. Encapsular el contrato WebDev probado y la orquestación idempotente HFSQL → PostgreSQL → matching por factura de 8.2.
+1. ✅ Backend de lectura y reconciliación PostgreSQL/HFSQL de 8.1, sin cambiar los circuitos históricos.
+2. ✅ Contrato WebDev y orquestación idempotente HFSQL → PostgreSQL → matching por factura de 8.2.
 3. Crear los componentes operativos nuevos y el panel de documento, sin tocar `Labo2Page`.
 4. Reutilizar contexto, buscador, candidatos, almacén por factura y serialización de `sincronizadorPresentaciones.js`; no reutilizar como autoridad definitiva una resolución PostgreSQL no contrastada.
 5. Implementar lista compacta, orden original, filtro de pendientes, confirmación anticipada y estados de guardado, conflicto y error parcial.
@@ -448,7 +454,7 @@ La reserva simplificada quedó implementada, auditada y validada con PostgreSQL 
 3. Conservar accesos históricos para investigación, siempre sujetos a la misma reserva.
 4. Ejecutar regresión completa y documentar resultados antes del commit funcional.
 
-Este orden cierra primero la única garantía transversal de exclusividad, después incorpora el matching operativo en capas comprobables y recién entonces construye las pantallas. Permite validar cada ampliación sin cambiar todavía el acceso habitual.
+Este orden cerró primero la garantía transversal de exclusividad y después el matching operativo backend. La etapa vigente comienza en el punto 3 de Fase 1: construir Preparación y su gate previo a Terra, sin cambiar todavía el acceso habitual.
 
 ## 10. Criterios de aceptación y pruebas
 
@@ -465,8 +471,9 @@ Este orden cierra primero la única garantía transversal de exclusividad, despu
 - Un HTTP 200 con `ok:false`, un conflicto o una reasignación no autorizada no se presentan como éxito.
 - Un fallo parcial conserva operaciones exitosas, deja el renglón pendiente y un reintento idempotente completa únicamente lo faltante.
 - La serialización por renglón evita dobles escrituras locales y la reserva rechaza resultados de propietarios vencidos o reemplazados.
+- Se conserva como limitación aceptada la posibilidad de una escritura HFSQL tardía después de finalizar la sección protegida; la prueba debe observar y documentar el resultado, sin exigir infraestructura adicional ni trasladar esta excepción a la registración de compras.
 
-Pruebas: matriz de reconciliación PG/HFSQL; código ausente; PackCompra cero o ausente; duplicados HFSQL; conflicto y reasignación autorizada; HTTP 200 funcionalmente fallido; fallos después de cada etapa; reintentos; dos empresas; relación ya vigente; dos solicitudes serializadas. Queda pendiente una prueba simultánea real del endpoint WebDev antes de activar el circuito; no se rediseña el procedimiento sin evidencia de esa prueba.
+Pruebas completadas: matriz de reconciliación PG/HFSQL; código ausente; PackCompra inválido; duplicados HFSQL; conflicto y reasignación autorizada; HTTP 200 funcionalmente fallido; fallos después de cada etapa; reintentos; dos empresas; relación ya vigente; solicitudes serializadas y concurrencia real del endpoint WebDev. La suite focalizada aprobó 49/49 y la prueba real no produjo duplicados ni múltiples titulares.
 
 ### 10.2 Reserva y concurrencia
 
@@ -516,8 +523,8 @@ No se detecta incompatibilidad entre las restricciones y la persistencia anticip
 - que un proceso antiguo recupere conexión después de perder su token: `conReservaVigente` debe seguir cercando cada efecto tardío;
 - que una lectura acelerada de PostgreSQL se acepte sin contraste con HFSQL;
 - que un éxito HTTP de WebDev o un éxito parcial se confunda con la confirmación completa;
-- que la concurrencia real del procedimiento WebDev presente un comportamiento no observado todavía.
+- que la concurrencia entre varias instancias Node exceda el escenario real validado desde un único proceso; el cupo compartido continúa siendo por proceso.
 
 Se acepta expresamente **no recuperar el resultado de Terra después de una caída del backend**. No es posible con `store:false` y una llamada síncrona. La disponibilidad vuelve por vencimiento y la ejecución iniciada puede quedar como diagnóstico; no se incorporan cola durable, reintento automático ni almacenamiento remoto de respuestas.
 
-El responsable aprobó la autoridad de HFSQL, las reglas de reconciliación, la persistencia anticipada y el tratamiento de fallos parciales el 26/11/2026. La recuperación de borradores parciales de Review quedó fuera del alcance. La reserva simplificada fue implementada y validada el mismo día; la próxima etapa es la persistencia anticipada del matching, seguida por Preparación, Review y activación controlada. La migración de reserva aún no debe aplicarse ni la exigencia activarse hasta la integración operativa autorizada.
+El responsable aprobó y cerró la autoridad de HFSQL, las reglas de reconciliación, la persistencia anticipada y el tratamiento de fallos parciales el 26/11/2026. La recuperación de borradores parciales de Review quedó fuera del alcance. La reserva simplificada y el backend de matching operativo están implementados y validados; la próxima etapa es construir Preparación y su gate previo a Terra, seguida por Review y activación controlada. La migración de reserva aún no debe aplicarse ni la exigencia global activarse hasta la integración operativa autorizada.

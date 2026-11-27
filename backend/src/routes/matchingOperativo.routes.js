@@ -1,0 +1,19 @@
+import { Router } from 'express'
+
+import { confirmarRenglon, reconciliarRenglon } from '../controllers/matchingOperativo.controller.js'
+import autenticarRequest from '../middleware/autenticarRequest.js'
+import { crearExigirReservaEnMutaciones } from '../middleware/exigirReservaDocumento.js'
+import resolverContextoEmpresa from '../middleware/resolverContextoEmpresa.js'
+import resolverPrismaEmpresa from '../middleware/resolverPrismaEmpresa.js'
+
+// Matching operativo con persistencia anticipada (nuevo circuito de Preparación). No sustituye ninguna ruta histórica.
+// La confirmación es una mutación: pasa por el guard común de reserva exclusiva, que aquí exige token siempre.
+const router = Router()
+
+router.use(autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa)
+// Exigencia SIEMPRE activa en este endpoint, independiente de SES_RESERVA_DOCUMENTO_EXIGIDA (que sólo gobierna a los circuitos históricos).
+router.use('/documentos/:id', crearExigirReservaEnMutaciones({ exigida: () => true }))
+router.get('/documentos/:id/renglones/:numeroLinea/reconciliacion', reconciliarRenglon)
+router.post('/documentos/:id/renglones/:numeroLinea/confirmacion', confirmarRenglon)
+
+export default router

@@ -2,6 +2,20 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Persistencia anticipada del matching operativo — 26/11/2026
+
+- **Backend definitivo.** Se incorporaron el cliente Node del procedimiento WebDev de relación proveedor-artículo, la reconciliación por renglón y la confirmación anticipada bajo `/api/matching-operativo`. La ruta usa autenticación, contexto y Prisma empresariales y exige reserva aun con la bandera global desactivada.
+- **Autoridad y secuencia.** HFSQL permanece como maestro. La confirmación ejecuta, en orden, relación/código/`PackCompra` en HFSQL → aprendizaje PostgreSQL → matching por factura. Cada reintento ejecuta sólo lo faltante; un fallo parcial conserva lo ya aplicado y deja el renglón pendiente.
+- **Contratos WebDev.** Node encapsula `POST /apicompras/articulos-proveedores/actualizar`, `GET /apicompras/articulos/por-id/:proveedor/:articulo` y `GET /apicompras/articulos/por-proveedor/:proveedor/:codigo`. HTTP 200 no implica éxito sin `ok:true` y `procesados:1`; los POST no se reintentan a ciegas y un resultado incierto se reconcilia primero contra HFSQL.
+- **Validación funcional.** En el nuevo circuito `PackCompra` debe ser entero positivo antes de cualquier escritura. Los decimales, cero, negativos y valores no numéricos quedan pendientes o se rechazan sin tocar HFSQL, PostgreSQL ni el matching por factura. Esta decisión no altera la estructura de HFSQL ni los circuitos históricos.
+- **Conflicto y reasignación.** Un código asignado a otro artículo queda pendiente y requiere autorización expresa; la relación anterior se conserva con código `"0"`. Los duplicados históricos no se resuelven automáticamente.
+- **B2 y B3.** B2 quedó resuelto verificando la unicidad del código aun cuando la relación ya coincide y WebDev no necesitaría reescribirlo. B3 exige coherencia entre la búsqueda `por-proveedor` y la ficha `por-id`; una divergencia no se declara resuelta.
+- **B1.** La ruta nueva exige reserva y mantiene el advisory lock durante la operación externa. El propietario cerró B1 por aceptación funcional expresa del riesgo residual de una escritura HFSQL tardía, limitado al mantenimiento del matching; no se reducen las garantías de registración de compras.
+- **Pruebas automatizadas.** `matchingOperativoDocumento.test.mjs`: 49/49 aprobadas. Cubren contrato, matriz HFSQL/PostgreSQL, orden de efectos, idempotencia, fallos parciales, reconciliación, conflicto/reasignación, PackCompra, reserva, B1/B2/B3, concurrencia local, multiempresa y preservación de alcance.
+- **Prueba real Node–WebDev.** En SES TEST E2E, proveedor 83, se aprobaron actualización (260,68 ms), repetición idéntica (115,88 ms), conflicto sin efectos parciales (116,55 ms), reasignación autorizada (133,42 ms), dos POST idénticos simultáneos (224,97 ms el par) y dos artículos compitiendo por el mismo código (241,14 ms el par: una aplicación y un conflicto). No hubo relaciones duplicadas ni múltiples titulares. Se restauraron exactamente las relaciones 10469 y 10470, incluidos código, PackCompra, costo cero y fechas vacías.
+- **Preservación de alcance.** No se modificaron OCR, Terra, economía, hidratación, NuevoComprobante, stock, costos, registración ni los circuitos históricos. Los tests históricos sin versionar `laboratorio2EconomicaV2.test.mjs` y `ocrLivianoTerra.test.mjs` permanecen fuera de esta consolidación.
+- **Continuidad.** La etapa backend queda cerrada. El siguiente bloque es construir la interfaz operativa de Preparación y su gate previo a Terra; todavía no se inicia Preparación, Review ni la activación controlada.
+
 ## Reserva exclusiva de documentos de compras — 26/11/2026
 
 - **Diseño simplificado.** Una factura admite una reserva por base empresarial, identificada por token aleatorio e instancia de pestaña. PostgreSQL serializa todas las operaciones mediante el mismo advisory lock por documento. No hay modo lectura, transferencia ni desbloqueo forzado.
@@ -9,7 +23,7 @@ No se asigna una nueva versión de producto en esta entrada; registra el estado 
 - **Alcance retirado.** No se implementan borradores parciales de Review ni infraestructura de heartbeat, recuperación o reconciliación de ejecuciones Terra. Si la reserva vence durante Terra, el resultado tardío se descarta; una caída de Node puede dejar la ejecución iniciada como diagnóstico, sin recuperar su respuesta.
 - **Registración.** La transacción principal toma el advisory lock antes de escribir, lo mantiene durante WinDev y elimina la reserva después de cerrar satisfactoriamente el documento dentro del mismo commit. Un rollback conserva la reserva. No cambia ninguna regla económica, tributaria, de integración, idempotencia o cierre de la registración.
 - **Validación real.** Seis pruebas sobre dos bases PostgreSQL desechables y clientes Prisma independientes comprobaron exclusividad, retención del lock, commit/rollback, rechazo de credenciales reemplazadas, aislamiento multiempresa y atomicidad entre cierre documental y liberación. Las bases temporales fueron eliminadas.
-- **Activación pendiente.** La migración `20261125000000_reserva_trabajo_documento` aún no se aplicó en las bases empresariales y `SES_RESERVA_DOCUMENTO_EXIGIDA` permanece desactivada hasta integrar las nuevas interfaces. Próxima etapa: persistencia anticipada del matching y PackCompra.
+- **Activación pendiente.** La migración `20261125000000_reserva_trabajo_documento` aún no se aplicó en las bases empresariales y `SES_RESERVA_DOCUMENTO_EXIGIDA` permanece desactivada hasta integrar las nuevas interfaces. El backend de matching ya exige reserva siempre; la próxima etapa es la interfaz operativa de Preparación y su gate previo a Terra.
 
 ## Laboratorio 2 — cierre de pruebas funcionales de PROMPT_8.8 — 25/11/2026
 

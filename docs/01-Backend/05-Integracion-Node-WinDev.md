@@ -169,6 +169,77 @@ La exclusión concurrente se aplica por `postgresDatabase`: solicitudes simultá
 
 La prueba controlada en **SES TEST E2E** cargó 12.339 IDs distintos en `compras_e2e`, con mínimo 1, máximo 13.378 y status completo; `compras_dev` conservó 12.339 registros. Permanecen pendientes la prueba incremental real y la revisión de la política histórica de automatización, periodicidad y mantenimiento de cachés para todas las empresas activas.
 
+## Actualización de la relación proveedor-artículo (contrato WebDev)
+
+Procedimiento implementado y probado directamente en WebDev por el propietario. Node no lo modifica ni amplía su contrato. Los identificadores corresponden a los maestros HFSQL. Cliente Node: `backend/src/services/articulosProveedoresWebDevService.js`; orquestación: `matchingOperativoDocumentoService.js` (ver [Interfaces operativas](../Frontend/Laboratorio2-Interfaces-Operativas.md), 8.1 y 8.2).
+
+```text
+POST /apicompras/articulos-proveedores/actualizar
+```
+
+El cuerpo contiene un array `items` que admite **exclusivamente un elemento por solicitud**.
+
+```json
+{ "items": [ { "articulosID": 12892, "proveedoresID": 83, "actualizarCodigoProveedor": true, "codigoProveedor": "TEST12892", "actualizarPackCompra": true, "packCompra": 12 } ] }
+```
+
+- `actualizarCodigoProveedor` y `actualizarPackCompra` determinan qué campos se autorizan a modificar. No se envía `codigoProveedor` cuando no corresponde actualizarlo; el valor `"0"` representa ausencia de código en HFSQL.
+- El código admite hasta 50 caracteres. `packCompra` debe ser positivo cuando se solicita su actualización. **Decisión funcional del nuevo circuito operativo (26/11/2026):** `PackCompra` es un número **entero positivo**. Node lo valida antes de cualquier escritura (decimal, cero, negativo o no numérico se rechazan sin llamar a WebDev, PostgreSQL ni al archivo por factura) y un valor decimal ya existente en HFSQL deja el renglón pendiente hasta que el operador informe un entero. No cambia la estructura de HFSQL ni las validaciones de los circuitos históricos.
+- El procedimiento actualiza la relación existente o crea una nueva si no existe. La repetición secuencial de una solicitud idéntica no genera relaciones duplicadas (probado con datos reales).
+
+| Respuesta (HTTP 200) | Significado |
+| --- | --- |
+| `{ "ok": true, "procesados": 1, "codigoReasignado": false }` | Aplicada. El éxito exige verificar el estado HTTP **y** `ok: true` con `procesados: 1`. |
+| `{ "ok": false, "error": "Pack de compra inválido para el artículo 12892" }` | Error funcional. HTTP 200 no significa que la operación se haya aplicado. |
+| `{ "conflictoCodigoProveedor": true, "codigoProveedor", "articuloActualID", "articuloSolicitadoID", "ok": false, "error" }` | El código pertenece a otro artículo SES. No modifica datos. |
+| `{ "ok": false, "conflictoCodigoProveedor": true, "duplicadosHistoricos": true, "codigoProveedor", "cantidadConflictos", "error" }` | El código está asignado a varios artículos. Contemplado en el procedimiento, **todavía no probado con datos reales**. |
+
+**Conflicto y reasignación.** Node traslada el conflicto al circuito operativo para que el operador decida expresamente; nunca autoriza automáticamente. Con autorización expresa se repite la solicitud agregando `autorizarReasignacionCodigo: true` y `articuloAnteriorID`, que es el artículo SES informado en `articuloActualID` (no el identificador de la relación). WebDev vuelve a verificar que el titular actual coincida; si cambió, devuelve el conflicto sin modificar datos. Si la reasignación resulta satisfactoria responde `codigoReasignado: true`; la relación anterior **no se elimina**: sólo se le desvincula el código (`"0"`) y conserva PackCompra, costos y fechas. Los duplicados históricos no se resuelven automáticamente ni se intentan transferencias masivas.
+
+**Verificación de la relación.** `GET /apicompras/articulos/por-id/{proveedorId}/{articuloId}` devuelve, entre otros datos, `relacion_existe`, `pack_compra` y el código de proveedor de la relación (`artic_proveed_id`). `relacion_existe` fue incorporado y validado expresamente en este endpoint: no se asume que los demás endpoints de artículos lo informen. Se usa para reconciliación y para verificar resultados inciertos.
+
+**Consulta por código de proveedor.** `GET /apicompras/articulos/por-proveedor/{proveedorId}/{codigo}` (procedimiento WebDev `obtenerArticuloPorCodigoProveedor`, consulta `QRY_ArticuloPorCodigoProveedor`) realiza un INNER JOIN entre `articulos` y `articulos_proveedores` con `proveedoresID = {par_ProveedorId} AND articProveedId = {par_Codigo}`. Normaliza los parámetros con `Val` y `NoSpace` y devuelve un array con **todos** los resultados, con los campos relevantes `articulos_id`, `descripcion`, `artic_proveed_id`, `pack_compra` y `precio_costo_proveedor`.
+
+- Un **array vacío** significa que no existen resultados o que los parámetros son inválidos.
+- Ante un error de ejecución o de lectura inicial de HFSQL puede devolver un **objeto con la propiedad `error`**: Node lo trata como lectura fallida (HFSQL no verificable) y **nunca** como ausencia de relaciones.
+- El procedimiento **no asigna `relacion_existe`**: Node no usa ese campo para descartar resultados de esta consulta. La existencia individual de una relación se verifica con `por-id`.
+- Varios resultados significan varias relaciones posibles: el renglón no se resuelve automáticamente y requiere decisión del operador.
+
+**Garantías y límites verificados.** El procedimiento usa bloqueo de escritura sobre `articulos_proveedores` y una transacción HFSQL. Se probaron con datos reales: actualización de relación existente, creación de relación nueva, repetición secuencial sin duplicación, actualización de PackCompra, conflicto sin autorización, reasignación autorizada, rechazo de una autorización con artículo anterior no coincidente y rollback de una reasignación cuando falla la actualización posterior. La validación real Node–WebDev del 26/11/2026 agregó dos solicitudes idénticas simultáneas y dos artículos compitiendo simultáneamente por un mismo código: no se generaron relaciones duplicadas ni múltiples titulares; en la competencia hubo una aplicación y un conflicto funcional. El endpoint no recibe identificador de operación idempotente: Node no inventa uno. Ante una respuesta incierta (fallo de transporte, HTTP distinto de 200, cuerpo inválido) **reconcilia contra HFSQL** (`por-id`) antes de decidir si corresponde reintentar y nunca reintenta el POST a ciegas.
+
+**Aceptación funcional de una escritura tardía.** Para la persistencia anticipada del matching, el propietario aceptó expresamente el 26/11/2026 que un procedimiento WebDev iniciado puede terminar su escritura en HFSQL después de que Node haya agotado su espera o PostgreSQL haya liberado el advisory lock de la reserva. Se mantienen la reserva obligatoria, el lock existente y la reconciliación de resultados inciertos, sin agregar coordinación distribuida, recuperación ni nuevos bloqueos. La aceptación comprende únicamente el mantenimiento de la relación proveedor-artículo, el código de proveedor y `PackCompra`; no reduce las garantías exigidas al circuito de registración de compras.
+
+### Orquestación Node del matching operativo
+
+El backend definitivo expone el circuito nuevo bajo `/api/matching-operativo`, con autenticación, contexto y Prisma empresariales y reserva obligatoria aun cuando la exigencia global de reserva esté desactivada:
+
+```text
+GET  /api/matching-operativo/documentos/:id/renglones/:numeroLinea/reconciliacion
+POST /api/matching-operativo/documentos/:id/renglones/:numeroLinea/confirmacion
+```
+
+La reconciliación es de sólo lectura. Contrasta el aprendizaje PostgreSQL con `por-proveedor` y `por-id`; HFSQL prevalece ante contradicción y un renglón sólo queda resuelto cuando la relación es coherente y su `PackCompra` es entero positivo. La confirmación ejecuta únicamente lo que falta y conserva este orden:
+
+```text
+HFSQL mediante WebDev
+        ↓
+aprendizaje PostgreSQL
+        ↓
+matching confirmado por factura y renglón
+```
+
+No existe una transacción distribuida. Un fallo posterior conserva las etapas ya aplicadas, deja el renglón pendiente y el reintento idempotente completa únicamente lo faltante. Un resultado WebDev incierto se reconcilia primero contra HFSQL; no se reenvía el POST a ciegas. Un conflicto requiere decisión expresa del operador y los duplicados históricos no se corrigen automáticamente.
+
+Los cierres de auditoría quedan incorporados al contrato:
+
+- **B2:** antes de aceptar como vigente un código que ya coincide en la relación, Node verifica su unicidad mediante `por-proveedor`; un duplicado histórico o una lectura no verificable deja el renglón pendiente sin escribir.
+- **B3:** la consulta por código y la ficha individual deben ser coherentes; si `por-id` ya no conserva el código encontrado, no se declara `RESUELTO`.
+- **B1:** la ruta nueva exige reserva y conserva el advisory lock durante la actualización externa. El riesgo residual de una escritura HFSQL tardía quedó cerrado por aceptación funcional expresa, sin agregar coordinación distribuida.
+
+Validación automatizada: `backend/tests/matchingOperativoDocumento.test.mjs`, 49/49 pruebas aprobadas. Cubre contratos, orden de etapas, idempotencia, fallos parciales, reconciliación, conflicto y reasignación, PackCompra entero positivo, reserva, B1/B2/B3, concurrencia dentro del proceso, multiempresa y preservación de los circuitos históricos.
+
+Validación real Node–WebDev en **SES TEST E2E**, proveedor 83, relaciones 10469/10470: actualización, repetición idéntica, conflicto sin efectos parciales, reasignación autorizada y ambos escenarios simultáneos fueron satisfactorios. Después de la prueba se restauraron `12892 → TEST12892 / PackCompra 12` y `12885 → "0" / PackCompra 24`; costos y fechas permanecieron intactos. Esta validación no involucró PostgreSQL, OCR, Terra, stock ni registración de compras.
+
 ## Clasificación de artículos combustibles
 
 Todos los endpoints de consulta de artículos devuelven los siguientes campos:
