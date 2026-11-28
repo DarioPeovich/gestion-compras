@@ -2,9 +2,9 @@
 
 **Estado:** reserva exclusiva, backend de persistencia anticipada y pantalla de Preparación de factura implementados y validados con una prueba E2E real (Lincoln 0004-00254179, 27/11/2026); Revisión de factura y activación desde la bandeja pendientes
 
-**Fecha:** 27/11/2026
+**Fecha:** 28/11/2026
 
-**Punto de corte:** `HEAD` `ad87f5f` (reserva exclusiva `9b3887b`, backend de matching `5eab3fd`, experimentos sin PackCompra `ad87f5f`). La pantalla de Preparación, el gate/procesamiento sin PackCompra, la corrección de reservas y las pruebas de 27/11/2026 están en el árbol de trabajo **sin commit** al momento de esta consolidación
+**Punto de corte:** commit `3c9e650` (28/11/2026), que consolida la pantalla de Preparación, el gate y procesamiento sin PackCompra, la corrección de reservas, sus pruebas y la documentación. Antecedentes: reserva exclusiva `9b3887b`, backend de matching `5eab3fd` y experimentos sin PackCompra `ad87f5f`
 
 **Alcance:** nuevas interfaces operativas construidas sobre el circuito consolidado de Laboratorio 2, incorporando persistencia anticipada del matching, reserva exclusiva y procesamiento con `PROMPT_8.8_SIN_PACK`; sin modificar OCR, interpretación económica, verificación SES, hidratación ni NuevoComprobante. Las decisiones vigentes que reemplazan a las anteriores están en 8.8; la implementación, la prueba E2E y los pendientes, en la sección 12
 
@@ -540,7 +540,7 @@ Cuando el descriptivo trae un solo número entre paréntesis, Terra lo propone; 
 
 La reserva simplificada quedó implementada, auditada y validada con PostgreSQL real. Se retiraron los borradores parciales y la infraestructura especial de Terra; se verificaron exclusividad entre conexiones, advisory lock hasta commit, commit/rollback de la liberación, rechazo de credenciales reemplazadas, aislamiento multiempresa y atomicidad entre cierre documental y liberación. La migración `20261125000000_reserva_trabajo_documento` se aplicó el 27/11/2026 **únicamente en `compras_e2e`** (SES TEST E2E), con autorización expresa; `compras_dev` y las demás bases empresariales siguen sin ella. La bandera `SES_RESERVA_DOCUMENTO_EXIGIDA` permanece desactivada hasta integrar y validar las pantallas operativas (la ruta nueva de matching y la pantalla de Preparación exigen la reserva igualmente).
 
-### Fase 1 — Preparación de factura — completada el 27/11/2026 (validada con una prueba E2E real; sin commit)
+### Fase 1 — Preparación de factura — completada el 27/11/2026 (validada con una prueba E2E real; consolidada en `3c9e650`)
 
 1. ✅ Backend de lectura y reconciliación PostgreSQL/HFSQL de 8.1, sin cambiar los circuitos históricos.
 2. ✅ Contrato WebDev y orquestación idempotente HFSQL → PostgreSQL → matching por factura de 8.2.
@@ -568,7 +568,7 @@ La reserva simplificada quedó implementada, auditada y validada con PostgreSQL 
 3. Conservar accesos históricos para investigación, siempre sujetos a la misma reserva.
 4. Ejecutar regresión completa y documentar resultados antes del commit funcional.
 
-Este orden cerró primero la garantía transversal de exclusividad, después el matching operativo backend y por último Preparación con su gate previo a Terra, sin cambiar todavía el acceso habitual. La etapa vigente es la Fase 2 (Revisión de factura); los pendientes están en 12.11.
+Este orden cerró primero la garantía transversal de exclusividad, después el matching operativo backend y por último Preparación con su gate previo a Terra, sin cambiar todavía el acceso habitual. La siguiente tarea es el ingreso opcional de códigos de barras faltantes en Preparación y, después, la Fase 2 (Revisión de factura); los pendientes están en 12.11.
 
 ## 10. Criterios de aceptación y pruebas
 
@@ -641,7 +641,7 @@ No se detecta incompatibilidad entre las restricciones y la persistencia anticip
 
 Se acepta expresamente **no recuperar el resultado de Terra después de una caída del backend**. No es posible con `store:false` y una llamada síncrona. La disponibilidad vuelve por vencimiento y la ejecución iniciada puede quedar como diagnóstico; no se incorporan cola durable, reintento automático ni almacenamiento remoto de respuestas.
 
-El responsable aprobó y cerró la autoridad de HFSQL, las reglas de reconciliación, la persistencia anticipada y el tratamiento de fallos parciales el 26/11/2026. La recuperación de borradores parciales de Review quedó fuera del alcance. La reserva simplificada, el backend de matching operativo y la pantalla de Preparación están implementados y validados (E2E real del 27/11/2026); la próxima etapa es Revisión de factura, seguida por la activación controlada desde la bandeja. La exigencia global de reserva permanece desactivada y la migración de reserva sólo se aplicó en `compras_e2e`.
+El responsable aprobó y cerró la autoridad de HFSQL, las reglas de reconciliación, la persistencia anticipada y el tratamiento de fallos parciales el 26/11/2026. La recuperación de borradores parciales de Review quedó fuera del alcance. La reserva simplificada, el backend de matching operativo y la pantalla de Preparación están implementados y validados (E2E real del 27/11/2026); antes de Revisión de factura se incorporará el código de barras faltante en Preparación; después, Revisión y la activación controlada desde la bandeja. La exigencia global de reserva permanece desactivada y la migración de reserva sólo se aplicó en `compras_e2e`.
 
 ## 12. Preparación de factura implementada y prueba E2E real (27/11/2026)
 
@@ -740,10 +740,10 @@ Circuitos históricos (Laboratorio 2, Review V2, Review original, NuevoComproban
 
 ### 12.11 Pendientes (no implementados)
 
-1. **Pantalla operativa de Revisión de factura** (Fase 2).
-2. **Ingreso de código de barras en Revisión** para artículos que no lo posean: pendiente de definición funcional detallada con el propietario.
+1. **Ingreso opcional de códigos de barras faltantes en Preparación**, antes de comenzar Review (definido el 28/11/2026; reemplaza su ubicación inicial en Revisión): ver [Recepción móvil y mantenimiento de artículos](Recepcion-Movil-y-Mantenimiento-de-Articulos.md), sección 3.
+2. **Pantalla operativa de Revisión de factura** (Fase 2).
 3. **Navegación automática de Preparación a Revisión** conservando la reserva documental (reemplazará el estado final «Factura procesada»).
 4. **Validación económica, confirmación del operador e hidratación a NuevoComprobante** desde el nuevo circuito (incluido que la hidratación y la verificación reconozcan la familia `FISCAL_AUTONOMA_SIN_PACK_1`).
 5. **Activación del nuevo circuito desde la bandeja de documentos** (Fase 3), incluida la activación de `SES_RESERVA_DOCUMENTO_EXIGIDA` y la aplicación de la migración de reserva en las demás bases empresariales.
 6. **Inferencia de PackCompra** (`PROMPT_8.8_SIN_PACK_INFERENCIA`) pospuesta a una etapa futura; sólo propondrá y nunca bloqueará una factura.
-7. Eliminación manual de las dos relaciones de prueba WebDev (12.6) y commit de esta etapa, que requieren autorización propia.
+7. Eliminación manual de las dos relaciones de prueba WebDev (12.6), que requiere autorización propia.
