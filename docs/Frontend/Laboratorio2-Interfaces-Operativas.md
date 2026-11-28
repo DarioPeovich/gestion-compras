@@ -1,22 +1,22 @@
 # SES Compras — Interfaces operativas de preparación y revisión de facturas con IA
 
-**Estado:** reserva exclusiva y backend de persistencia anticipada implementados, validados y consolidados; pantallas operativas no iniciadas
+**Estado:** reserva exclusiva, backend de persistencia anticipada y pantalla de Preparación de factura implementados y validados con una prueba E2E real (Lincoln 0004-00254179, 27/11/2026); Revisión de factura y activación desde la bandeja pendientes
 
-**Fecha:** 26/11/2026
+**Fecha:** 27/11/2026
 
-**Punto de corte:** diseño de persistencia anticipada consolidado en `6733cb5`; reserva exclusiva y backend de matching operativo cerrados el 26/11/2026
+**Punto de corte:** `HEAD` `ad87f5f` (reserva exclusiva `9b3887b`, backend de matching `5eab3fd`, experimentos sin PackCompra `ad87f5f`). La pantalla de Preparación, el gate/procesamiento sin PackCompra, la corrección de reservas y las pruebas de 27/11/2026 están en el árbol de trabajo **sin commit** al momento de esta consolidación
 
-**Alcance:** nuevas interfaces operativas construidas sobre el circuito consolidado de Laboratorio 2 con PROMPT_8.8, incorporando persistencia anticipada del matching y reserva exclusiva; sin modificar OCR, interpretación económica, verificación SES, hidratación ni NuevoComprobante
+**Alcance:** nuevas interfaces operativas construidas sobre el circuito consolidado de Laboratorio 2, incorporando persistencia anticipada del matching, reserva exclusiva y procesamiento con `PROMPT_8.8_SIN_PACK`; sin modificar OCR, interpretación económica, verificación SES, hidratación ni NuevoComprobante. Las decisiones vigentes que reemplazan a las anteriores están en 8.8; la implementación, la prueba E2E y los pendientes, en la sección 12
 
 ## 1. Propósito y límites
 
 La investigación y las pruebas funcionales de Laboratorio 2 con PROMPT_8.8 (`FISCAL_AUTONOMA_1`) están cerradas satisfactoriamente en los alcances de interpretación económica e hidratación de NuevoComprobante. Esta etapa diseña una experiencia operativa más compacta para ingresar facturas mediante IA, trabajando sobre excepciones y conservando visible el documento original.
 
-La planificación de las pantallas continúa sin implementar. Ya están implementadas la reserva exclusiva descrita en 8.3 a 8.5 y la persistencia anticipada backend descrita en 8.1 y 8.2. Este cierre no modifica OCR, interpretación económica, hidratación ni NuevoComprobante, no consulta a la IA y no registra comprobantes por sí mismo.
+Están implementadas la reserva exclusiva (8.3 a 8.5), la persistencia anticipada backend (8.1 y 8.2) y, desde el 27/11/2026, la pantalla **Preparación de factura** con su procesamiento sin PackCompra (8.8 y sección 12). La pantalla de **Revisión** y la activación desde la bandeja continúan sin implementar. Nada de esto modifica OCR, interpretación económica, hidratación ni NuevoComprobante, y la pantalla de Preparación sólo consulta a la IA cuando el operador pulsa Procesar factura y el gate lo permite; no registra comprobantes por sí misma.
 
 Las dos nuevas pantallas serán:
 
-1. **Preparación de factura**: identificación del artículo SES y confirmación de PackCompra.
+1. **Preparación de factura** (implementada el 27/11/2026): identificación y vinculación del artículo SES de cada renglón; el PackCompra no se pide ni se muestra.
 2. **Revisión de factura**: control económico y fiscal antes de hidratar NuevoComprobante.
 
 Las palabras «contrato aditivo» de este plan refieren únicamente a las nuevas APIs operativas de reserva y persistencia anticipada del matching. La recuperación de borradores parciales de Review queda fuera del alcance aprobado. No se alteran los contratos de OCR, interpretación económica, verificación SES, hidratación ni NuevoComprobante.
@@ -59,6 +59,8 @@ La protección debe quedar cubierta por pruebas que verifiquen que las rutas y c
 En escritorio, el panel del documento ocupará aproximadamente 40–45 % del ancho y el panel operativo el resto. Cada panel tendrá desplazamiento propio. En un ancho insuficiente, ambos paneles podrán apilarse sin eliminar el documento ni sus controles de navegación.
 
 ## 4. Diagnóstico de la implementación actual
+
+> **Antecedente histórico.** Este diagnóstico describe la situación **anterior** a la implementación (26/11/2026), que sirvió de base al diseño; «actual», «hoy» y «no existe» se refieren a esa fecha. Desde entonces se implementaron la reserva exclusiva, la persistencia anticipada del matching y la pantalla de Preparación: el estado vigente está en 8.8 y en la sección 12. Lo referido a la pantalla de Revisión operativa sigue pendiente.
 
 ### 4.1 Navegación y pantallas
 
@@ -170,11 +172,11 @@ La reserva aprobada debe resolver la exclusión y la recuperación de disponibil
 - encabezado con documento, contador `resueltos / requeridos` y filtro `Todos / Solo pendientes`;
 - lista compacta en orden documental;
 - número, código, descripción y cantidad impresa;
-- artículo SES y PackCompra operativo;
+- artículo SES vinculado (el PackCompra no se pide ni se muestra, ver 8.8);
 - conceptos no comerciales visibles en su posición, compactos y sin exigir artículo;
 - pendiente destacado; renglón confirmado compacto y editable mediante una acción secundaria;
 - selección de artículo mediante candidatos existentes y `BuscadorArticulos`;
-- elección `Unidades` o `Pack ×N` con guardado automático usando el sincronizador actual;
+- «Usar», «Elegir» o la selección en el buscador **confirman y persisten al instante** la vinculación (persistencia anticipada, sin botón Guardar), usando el sincronizador actual;
 - feedback discreto por renglón: guardando, guardado, error o estado desconocido;
 - después de resolver, foco o desplazamiento hacia el siguiente pendiente sin cambiar el orden.
 
@@ -183,12 +185,12 @@ No se mostrará la entrada JSON, el selector de interpretación, la imagen direc
 ### 5.2 Acción Procesar factura
 
 - única acción principal;
-- habilitada sólo cuando `prepararLabo2` informa `preparada: true` y no hay mutaciones por renglón pendientes o desconocidas;
+- habilitada sólo cuando todos los renglones requeridos están respaldados por HFSQL, `prepararLabo2` (con la familia sin PackCompra) informa `preparada: true` y no hay mutaciones por renglón pendientes o desconocidas; el gate definitivo lo vuelve a aplicar el servidor;
 - llamada sin selección de familia, modelo o contexto comercial, para que el backend use la interpretación habitual PROMPT_8.8;
 - durante la llamada: controles mutables deshabilitados, mensaje «Puede demorar más de un minuto» y contador real `mm:ss` basado en tiempo transcurrido;
 - sin porcentaje, pasos ficticios ni estimación de finalización;
-- ante éxito: navegación automática a Revisión de factura;
-- ante error: mensaje accionable y reintento, conservando matching y PackCompra ya confirmados en el servidor.
+- ante éxito, diseño final: navegación automática a Revisión de factura **conservando la reserva documental** (pendiente hasta implementar Revisión). Estado vigente: la pantalla informa «Factura procesada», bloquea Procesar factura y los controles de edición y conserva la reserva (guarda contra reprocesamiento, ver 12.3);
+- ante error: mensaje accionable y reintento, conservando el matching ya confirmado en el servidor. Un procesamiento fallido no bloquea el reintento.
 
 ## 6. Diseño de la pantalla Revisión de factura
 
@@ -256,6 +258,8 @@ La acción final se rotulará **Continuar al ingreso** y ejecutará el mecanismo
 Las confirmaciones explícitas de tipo, proveedor y total forman parte del mecanismo vigente y permanecen, presentadas de manera compacta junto al resumen. Ninguna decisión ni confirmación se hereda entre ejecuciones.
 
 ## 7. Organización técnica propuesta
+
+> **Propuesta previa a la implementación (26/11/2026).** Se conserva como referencia de diseño. Lo correspondiente a la reserva, el matching operativo y Preparación ya está implementado, con las diferencias que registran 8.8 y la sección 12 (que prevalecen, por ejemplo en lo relativo a PackCompra). Lo correspondiente a Revisión sigue siendo propuesta pendiente.
 
 ### 7.1 Nombres y rutas
 
@@ -346,15 +350,15 @@ Para cada renglón del nuevo circuito operativo, el backend debe consultar el ap
 | HFSQL devuelve más de una relación posible | no resolver automáticamente; requiere decisión del operador |
 | no hay código utilizable | usar aprendizaje por descripción como candidato y verificar la relación proveedor-artículo del artículo elegido |
 
-Un renglón sólo queda plenamente resuelto cuando existe una relación proveedor-artículo válida en HFSQL y un `PackCompra` **entero positivo** (decisión del propietario del 26/11/2026 para el nuevo circuito operativo: se valida antes de cualquier escritura en HFSQL y no altera la estructura de HFSQL ni los circuitos históricos). La recuperación del PackCompra debe provenir de esa relación vigente; el valor aprendido en PostgreSQL no sustituye esa comprobación. Los renglones ya resueltos correctamente no requieren una reconfirmación artificial. **Nota (27/11/2026):** esta exigencia de `PackCompra` queda sujeta a la decisión de la sección 8.7, que lo retira como entrada de Terra y como requisito obligatorio del circuito; la implementación vigente todavía no la aplica.
+**Vigencia (27/11/2026).** La exigencia de `PackCompra` entero positivo adoptada el 26/11/2026 quedó **reemplazada** por la decisión de 8.7 y 8.8: un renglón queda resuelto cuando existe una relación proveedor-artículo válida en HFSQL con el código coherente y único y el artículo está confirmado por el operador para la factura. El `PackCompra` no interviene en la resolución, la confirmación ni el gate. Los renglones ya resueltos correctamente no requieren una reconfirmación artificial.
 
 Estas reglas se aplican exclusivamente a las nuevas pantallas operativas. No se cambia retroactivamente el comportamiento de Laboratorio 2, Review ni de los circuitos históricos. Tampoco se amplía en esta etapa la sincronización general del catálogo: sus límites se documentan y prueban, pero no se convierten en un proyecto de réplica HFSQL–PostgreSQL.
 
 ### 8.2 Persistencia anticipada al confirmar el matching
 
-Cuando el operador confirma un artículo o PackCompra pendiente, una única operación backend debe coordinar, en este orden:
+Cuando el operador confirma un artículo pendiente (hasta el 26/11/2026 el diseño incluía además el PackCompra), una única operación backend debe coordinar, en este orden:
 
-1. crear o actualizar en HFSQL la relación proveedor-artículo, el código utilizable y el PackCompra mediante el procedimiento WebDev ya probado;
+1. crear o actualizar en HFSQL la relación proveedor-artículo y el código utilizable mediante el procedimiento WebDev ya probado (una relación **nueva** nace con PackCompra 1; una existente conserva su PackCompra íntegro, ver 8.8);
 2. guardar o actualizar el aprendizaje correspondiente en PostgreSQL;
 3. persistir la confirmación por factura y renglón que consume Laboratorio 2.
 
@@ -368,11 +372,13 @@ La operación debe ejecutarse bajo la reserva vigente de la factura y reutilizar
 
 **Riesgo residual aceptado para esta operación.** El propietario aceptó expresamente el 26/11/2026 que, si la espera HTTP o la transacción PostgreSQL que retiene el advisory lock terminan antes que un procedimiento WebDev ya iniciado, esa escritura tardía todavía puede alcanzar HFSQL después de liberarse la reserva. La obligatoriedad de la reserva y el advisory lock existente se mantienen, pero no se incorporan coordinación distribuida, recuperación ni bloqueos adicionales: la naturaleza idempotente y acotada del mantenimiento de la relación proveedor-artículo, el código de proveedor y `PackCompra` no los justifica. Esta aceptación se limita a la persistencia anticipada del matching; **no modifica** las garantías transaccionales, de exclusividad ni de liberación exigidas para la registración de compras.
 
-**Cierre backend del 26/11/2026.** La reconciliación y la confirmación quedaron disponibles en `/api/matching-operativo/documentos/:id/renglones/:numeroLinea/reconciliacion` y `/api/matching-operativo/documentos/:id/renglones/:numeroLinea/confirmacion`, con autenticación, contexto y Prisma empresariales y reserva obligatoria. El cliente Node encapsula los tres contratos WebDev (`actualizar`, `por-id` y `por-proveedor`); la orquestación ejecuta HFSQL → aprendizaje PostgreSQL → matching por factura, conserva éxitos parciales y completa sólo lo faltante al reintentar. `PackCompra` se valida como entero positivo antes de escribir. B2 quedó resuelto verificando la unicidad del código incluso cuando la relación ya coincide; B3 exige coherencia entre la búsqueda por código y la ficha individual. B1 quedó cerrado por la reserva obligatoria y la aceptación funcional expresa del riesgo residual anterior.
+**Cierre backend del 26/11/2026.** La reconciliación y la confirmación quedaron disponibles en `/api/matching-operativo/documentos/:id/renglones/:numeroLinea/reconciliacion` y `/api/matching-operativo/documentos/:id/renglones/:numeroLinea/confirmacion`, con autenticación, contexto y Prisma empresariales y reserva obligatoria. El cliente Node encapsula los tres contratos WebDev (`actualizar`, `por-id` y `por-proveedor`); la orquestación ejecuta HFSQL → aprendizaje PostgreSQL → matching por factura, conserva éxitos parciales y completa sólo lo faltante al reintentar. `PackCompra` se validaba como entero positivo antes de escribir (regla reemplazada el 27/11/2026, ver 8.8). B2 quedó resuelto verificando la unicidad del código incluso cuando la relación ya coincide; B3 exige coherencia entre la búsqueda por código y la ficha individual. B1 quedó cerrado por la reserva obligatoria y la aceptación funcional expresa del riesgo residual anterior.
 
-La suite focalizada aprobó 49/49 pruebas. La prueba real Node–WebDev en SES TEST E2E comprobó actualización, idempotencia, conflicto, reasignación y dos escenarios simultáneos, sin relaciones duplicadas ni múltiples titulares. Los valores iniciales se restauraron y los circuitos históricos permanecieron intactos.
+(Cifra del 26/11/2026; la suite vigente tiene 60 pruebas, ver 12.5.) La suite focalizada aprobó 49/49 pruebas. La prueba real Node–WebDev en SES TEST E2E comprobó actualización, idempotencia, conflicto, reasignación y dos escenarios simultáneos, sin relaciones duplicadas ni múltiples titulares. Los valores iniciales se restauraron y los circuitos históricos permanecieron intactos.
 
 ### 8.3 Reserva exclusiva de trabajo
+
+> **Alcance vigente (27/11/2026).** Lo que sigue es la regla de diseño completa. Hoy la reserva la adquiere sólo el circuito operativo (pantalla de Preparación); las rutas backend mutantes ya tienen el guard, que valida todo token recibido, pero las pantallas históricas todavía no adquieren reserva y, con `SES_RESERVA_DOCUMENTO_EXIGIDA` desactivada, sus mutaciones sin token siguen funcionando como antes. La exclusión sobre todos los accesos (incluida la cobertura de la tabla y el criterio correspondiente de 10.2) se completa con la activación controlada, pendiente.
 
 La reserva es por empresa y factura, no por pantalla ni ejecución. Abarca desde la apertura de cualquier acceso operativo de la factura hasta la salida de NuevoComprobante, la cancelación o la registración. Las rutas nuevas, las rutas históricas de Laboratorio 2, Review V2 y los ingresos existentes deben pasar por el mismo guard de reserva. Los componentes históricos y NuevoComprobante no se modifican: la integración se realiza en el enrutamiento, el cliente HTTP y middleware backend.
 
@@ -427,7 +433,7 @@ Durante la registración, la transacción principal toma el mismo advisory lock 
 - **`PROMPT_8.8_SIN_PACK` es la base de la futura integración operativa.** `PROMPT_8.8` original se preserva sin cambios.
 - **El matching de artículos SES sigue siendo obligatorio** y se conserva el **costo de referencia** del artículo vinculado.
 - **Se conserva `PackCompra` en HFSQL** y el endpoint de mantenimiento desarrollado en WinDev (`POST /apicompras/articulos-proveedores/actualizar`).
-- **Pendiente de implementación posterior:** retirar la obligatoriedad de `PackCompra` en Preparación y en el gate previo a Terra (hoy el gate de `verificarMatchingCompleto`, la pantalla y `prepararLabo2` lo siguen exigiendo). **Esta decisión todavía no está implementada**: no se modificaron la pantalla de Preparación, el matching operativo, el gate, el circuito operativo ni WinDev.
+- **Implementada el 27/11/2026:** se retiró la obligatoriedad de `PackCompra` en la pantalla de Preparación, en el matching operativo, en el gate previo a Terra y en `prepararLabo2` (con la familia nueva), y se integró `PROMPT_8.8_SIN_PACK` al procesamiento de la factura. WinDev no se modificó. Detalle en 8.8 y 12.
 - **Propuestas de presentación de compra (futuro).** Terra podrá **proponer posibles presentaciones de compra** a partir de la evidencia documental y del artículo SES vinculado, y el operador decidirá **voluntariamente** si desea aprovecharlas. Esta funcionalidad **nunca deberá bloquear el procesamiento de una factura**: una factura se procesa con o sin propuestas, con o sin `PackCompra`. Su implementación se pospone a una etapa futura (`PROMPT_8.8_SIN_PACK_INFERENCIA`, experimental y aislado).
 
 #### Primer experimento: `PROMPT_8.8_SIN_PACK`
@@ -500,24 +506,52 @@ Cuando el descriptivo trae un solo número entre paréntesis, Terra lo propone; 
 
 **Consecuencia sobre el segundo experimento.** Con el comparador completo, la comparación de INFERENCIA contra la última SIN_PACK ya no da «11 de 12 renglones idénticos» sino ninguno idéntico, por la declaración de ICL/ITC e IDC descrita arriba; las cantidades físicas, los costos, los netos, el IVA y los totales siguen iguales. La sección del resultado económico quedó corregida y el punto queda a evaluación del propietario. No se modificaron las variantes experimentales.
 
+### 8.8 PackCompra en el circuito operativo y HFSQL como verdad del matching: decisiones vigentes (27/11/2026)
+
+**PackCompra fuera del circuito.** Ni la pantalla, ni la reconciliación, ni la confirmación, ni el gate previo a Terra, ni `prepararLabo2` con la familia nueva piden, calculan, comparan o envían `PackCompra`. La confirmación rechaza con `MATCHING_SOLICITUD_INVALIDA` un cuerpo que lo incluya (sólo admite `articuloId` y `reasignacion`).
+
+**PackCompra 1 para relaciones nuevas; conservación íntegra de las existentes.**
+- Si la relación proveedor-artículo **no existe** en HFSQL, el backend la crea con el código utilizable (si lo hay) y `PackCompra` 1 (constante `PACK_COMPRA_RELACION_NUEVA`).
+- Si **existe**, nunca se envía `actualizarPackCompra`: se conserva cualquier valor (0, decimal, 1, 12, 24…). Sólo se actualiza el código, con `actualizarPackCompra: false`, y si el código ya coincide no se escribe nada.
+- Una reasignación autorizada de código conserva el `PackCompra` de ambos artículos; un artículo de destino sin relación se crea con 1.
+- Verificado con tres pruebas reales WebDev autorizadas el 27/11/2026 (12.6) y con la prueba E2E de Lincoln (12.8).
+
+**HFSQL es la fuente de verdad; PostgreSQL acelera.**
+- Un renglón sólo se muestra **Guardado** cuando la confirmación vigente del documento está **respaldada por HFSQL**: la reconciliación la encuentra `RESUELTA` con el mismo artículo, o el servidor acaba de confirmarla en esa sesión tras verificar HFSQL. Una confirmación histórica vigente **por sí sola no alcanza**: puede provenir del flujo anterior de sólo matching (estado `PENDIENTE`, `matchingCorrecto: true`, sin relación en HFSQL).
+- Al cargar Preparación se reconcilian **todos** los renglones requeridos (lectura; de a dos por la capacidad de WinDev), incluidos los que ya tienen confirmación histórica.
+- Un aprendizaje PostgreSQL sin relación en HFSQL se muestra como **candidato pendiente de confirmación** (origen `APRENDIZAJE_NO_RESPALDADO_POR_HFSQL`; si sólo existe la confirmación del documento, origen `CONFIRMACION_PREVIA`). Al pulsar «Usar» se ejecuta la persistencia anticipada de 8.2.
+- Una lectura en curso, un error de lectura o de reconciliación nunca se interpretan como vinculación verificada. El contador de resueltos y la habilitación de Procesar reflejan este estado real.
+- Tras una confirmación satisfactoria del servidor el renglón conserva el estado Guardado sin depender de una reconciliación anterior desfasada.
+
+**Gate previo a Terra (`verificarMatchingCompleto`).** Para cada renglón obligatorio exige confirmación vigente con artículo, relación existente en HFSQL, código coherente con el del documento y único para el proveedor. No compara `PackCompra`. Es la protección definitiva: el 27/11/2026 rechazó nueve renglones que la pantalla mostraba como guardados y evitó consultar a Terra (12.4).
+
+**Persistencia por factura (etapa 3).** Se guarda `{ articuloSesId, confirmado: false, matchingCorrecto: true, modoFacturacion: null, unidadesPorPack: null }`. `confirmado: false` en ese almacén **no** significa «matching sin confirmar»: indica que no hay presentación (UNIDAD/PACK) confirmada, dato que este circuito no usa. No se sobrescribe un registro vigente del mismo artículo (la etapa se informa como omitida).
+
+**PROMPT_8.8_SIN_PACK integrado al procesamiento.**
+- Familia `FISCAL_AUTONOMA_SIN_PACK_1` en `laboratorio2Service.js` (versión `LABORATORIO_2_PROMPT_8_8_SIN_PACK_FISCAL_AUTONOMA_1`, huella `c80065f0c1317371ffbfb976b8044641394f8078d4c9b35435ed034a63324546`, el mismo contrato de respuesta `LABORATORIO_2_RESPUESTA_FISCAL_INCERTIDUMBRE_1`). El texto del prompt y su huella **no se modificaron**; PROMPT_8.8 y todas las versiones anteriores se preservan.
+- La familia la fija el servidor en `POST /api/matching-operativo/documentos/:id/procesar`, después del gate; la pantalla no elige familia, modelo ni contexto comercial.
+- La entrada se arma con el constructor consolidado (`construirEntradaSinPack`) y se audita antes de enviar (`auditarEntradaSinPack`; si algún PackCompra sobrevive, la consulta no se arma: `LABO2_PACK_EN_ENTRADA`). Se eliminan los cuatro canales (`packCompraConfirmadoRevision`, `unidadesPorPackConfirmadas`, `modoFacturacion` y el PackCompra del maestro) y se conservan el OCR, el matching, el costo de referencia y `unidadesPorPackVenta`. Sin modalidad ni contexto comercial.
+- Las pantallas históricas siguen exigiendo PackCompra y muestran como «Pack pendiente» los renglones confirmados por este circuito; la familia nueva no se ofrece en sus selectores, aunque el parámetro `familia` de la consulta histórica la acepta técnicamente.
+- La hidratación y la futura Revisión todavía **no** reconocen esta familia (el mapeo de familias de la hidratación no se modificó): es trabajo de la etapa de Revisión.
+
 ## 9. Orden de implementación recomendado
 
 ### Fase 0 — Reserva transversal — completada el 26/11/2026
 
-La reserva simplificada quedó implementada, auditada y validada con PostgreSQL real. Se retiraron los borradores parciales y la infraestructura especial de Terra; se verificaron exclusividad entre conexiones, advisory lock hasta commit, commit/rollback de la liberación, rechazo de credenciales reemplazadas, aislamiento multiempresa y atomicidad entre cierre documental y liberación. La migración queda pendiente de aplicación en las bases empresariales correspondientes. La bandera `SES_RESERVA_DOCUMENTO_EXIGIDA` permanece desactivada hasta integrar y validar las pantallas operativas.
+La reserva simplificada quedó implementada, auditada y validada con PostgreSQL real. Se retiraron los borradores parciales y la infraestructura especial de Terra; se verificaron exclusividad entre conexiones, advisory lock hasta commit, commit/rollback de la liberación, rechazo de credenciales reemplazadas, aislamiento multiempresa y atomicidad entre cierre documental y liberación. La migración `20261125000000_reserva_trabajo_documento` se aplicó el 27/11/2026 **únicamente en `compras_e2e`** (SES TEST E2E), con autorización expresa; `compras_dev` y las demás bases empresariales siguen sin ella. La bandera `SES_RESERVA_DOCUMENTO_EXIGIDA` permanece desactivada hasta integrar y validar las pantallas operativas (la ruta nueva de matching y la pantalla de Preparación exigen la reserva igualmente).
 
-### Fase 1 — Preparación de factura — backend completado; interfaz pendiente
+### Fase 1 — Preparación de factura — completada el 27/11/2026 (validada con una prueba E2E real; sin commit)
 
 1. ✅ Backend de lectura y reconciliación PostgreSQL/HFSQL de 8.1, sin cambiar los circuitos históricos.
 2. ✅ Contrato WebDev y orquestación idempotente HFSQL → PostgreSQL → matching por factura de 8.2.
-3. Crear los componentes operativos nuevos y el panel de documento, sin tocar `Labo2Page`.
-4. Reutilizar contexto, buscador, candidatos, almacén por factura y serialización de `sincronizadorPresentaciones.js`; no reutilizar como autoridad definitiva una resolución PostgreSQL no contrastada.
-5. Implementar lista compacta, orden original, filtro de pendientes, confirmación anticipada y estados de guardado, conflicto y error parcial.
-6. Usar `prepararLabo2` como gate final y agregar Procesar factura, tiempo transcurrido y estados de error.
-7. Adquirir/renovar la reserva desde la infraestructura ya validada y coordinarla con Terra según 8.5.
-8. Agregar la ruta nueva sin cambiar todavía la bandeja; validar con respuestas simuladas, sin consultas reales a IA.
+3. ✅ Componentes operativos nuevos y panel de documento, sin tocar `Labo2Page`.
+4. ✅ Reutilización de contexto, buscador, candidatos, almacén por factura y serialización de `sincronizadorPresentaciones.js`; una resolución PostgreSQL no contrastada nunca es autoridad.
+5. ✅ Lista compacta, orden original, filtro de pendientes, confirmación anticipada y estados de guardado, conflicto y error parcial.
+6. ✅ `prepararLabo2` (familia sin PackCompra) y el gate del servidor; Procesar factura con tiempo transcurrido, estados de error y protección contra procesamiento duplicado.
+7. ✅ Reserva adquirida y renovada con la infraestructura validada (con la corrección de doble adquisición de 12.2).
+8. ✅ Ruta nueva `/documentos-compras/:documentoId/preparacion-factura` sin cambiar la bandeja; validada con respuestas simuladas y con una prueba E2E real autorizada (12.8).
 
-### Fase 2 — Revisión de factura
+### Fase 2 — Revisión de factura — pendiente
 
 1. Crear `RevisionFacturaPage` sin tocar `Labo2ReviewPage`.
 2. Reutilizar preparación del DTO, vista, catálogos, adaptador y gates existentes.
@@ -527,25 +561,25 @@ La reserva simplificada quedó implementada, auditada y validada con PostgreSQL 
 6. Mantener la reserva al continuar hacia el ingreso; liberar al finalizar o cancelar según el resultado.
 7. Validar igualdad de DTO y bloqueos respecto del Review original.
 
-### Fase 3 — Activación controlada
+### Fase 3 — Activación controlada — pendiente
 
 1. Probar rutas nuevas e históricas con la reserva activa.
 2. Cambiar `rutaRegistroDocumento` sólo después de validar ambas pantallas.
 3. Conservar accesos históricos para investigación, siempre sujetos a la misma reserva.
 4. Ejecutar regresión completa y documentar resultados antes del commit funcional.
 
-Este orden cerró primero la garantía transversal de exclusividad y después el matching operativo backend. La etapa vigente comienza en el punto 3 de Fase 1: construir Preparación y su gate previo a Terra, sin cambiar todavía el acceso habitual.
+Este orden cerró primero la garantía transversal de exclusividad, después el matching operativo backend y por último Preparación con su gate previo a Terra, sin cambiar todavía el acceso habitual. La etapa vigente es la Fase 2 (Revisión de factura); los pendientes están en 12.11.
 
 ## 10. Criterios de aceptación y pruebas
 
 ### 10.1 Matching y persistencia anticipada
 
-- PostgreSQL y HFSQL coincidentes resuelven automáticamente el mismo artículo y PackCompra vigente.
+- PostgreSQL y HFSQL coincidentes resuelven automáticamente el mismo artículo (el PackCompra no interviene, 8.8).
 - Una relación única sólo existente en HFSQL resuelve y completa el aprendizaje PostgreSQL.
 - Un aprendizaje sólo existente en PostgreSQL se muestra como candidato y no como confirmación.
 - Ante contradicción, prevalece HFSQL; ante multiplicidad de HFSQL, interviene el operador.
 - `null`, vacío, espacios y `"0"` activan el aprendizaje por descripción únicamente en el nuevo circuito.
-- Ningún renglón se considera resuelto sin relación proveedor-artículo válida y PackCompra positivo.
+- Ningún renglón se considera resuelto sin relación proveedor-artículo válida en HFSQL y artículo confirmado; una confirmación histórica no respaldada por HFSQL no alcanza (8.8).
 - Una relación ya correcta se acepta sin pedir una confirmación redundante.
 - La confirmación nueva persiste en orden HFSQL → PostgreSQL → factura y sólo entonces se muestra guardada.
 - Un HTTP 200 con `ok:false`, un conflicto o una reasignación no autorizada no se presentan como éxito.
@@ -553,7 +587,7 @@ Este orden cerró primero la garantía transversal de exclusividad y después el
 - La serialización por renglón evita dobles escrituras locales y la reserva rechaza resultados de propietarios vencidos o reemplazados.
 - Se conserva como limitación aceptada la posibilidad de una escritura HFSQL tardía después de finalizar la sección protegida; la prueba debe observar y documentar el resultado, sin exigir infraestructura adicional ni trasladar esta excepción a la registración de compras.
 
-Pruebas completadas: matriz de reconciliación PG/HFSQL; código ausente; PackCompra inválido; duplicados HFSQL; conflicto y reasignación autorizada; HTTP 200 funcionalmente fallido; fallos después de cada etapa; reintentos; dos empresas; relación ya vigente; solicitudes serializadas y concurrencia real del endpoint WebDev. La suite focalizada aprobó 49/49 y la prueba real no produjo duplicados ni múltiples titulares.
+Pruebas completadas (26/11/2026; las de PackCompra entero positivo fueron reemplazadas el 27/11/2026, ver 12.5): matriz de reconciliación PG/HFSQL; código ausente; PackCompra inválido; duplicados HFSQL; conflicto y reasignación autorizada; HTTP 200 funcionalmente fallido; fallos después de cada etapa; reintentos; dos empresas; relación ya vigente; solicitudes serializadas y concurrencia real del endpoint WebDev. La suite focalizada aprobó 49/49 y la prueba real no produjo duplicados ni múltiples titulares.
 
 ### 10.2 Reserva y concurrencia
 
@@ -565,7 +599,7 @@ Pruebas completadas: matriz de reconciliación PG/HFSQL; código ausente; PackCo
 - Treinta minutos sin actividad producen vencimiento y el temporizador local retira el acceso editable.
 - Salida normal libera; cierre, pérdida de red o suspensión liberan por vencimiento.
 - Una pestaña vencida no puede modificar después de que otra adquirió la factura.
-- El siguiente operador recupera el matching y PackCompra ya confirmados por el servidor.
+- El siguiente operador recupera el matching ya confirmado por el servidor.
 - Rutas nuevas, Laboratorio 2 original, Review V2, Review original e ingreso quedan bajo la misma exclusión.
 
 Pruebas: dos usuarios; dos pestañas del mismo usuario; duplicación de pestaña; carreras de adquisición; renovación por actividad; liberación idempotente; reloj simulado; token cruzado; mutación tardía; reinicio de frontend; inspección automatizada de rutas protegidas. La validación con dos bases desechables y clientes Prisma independientes comprobó exclusividad distribuida, aislamiento multiempresa y atomicidad transaccional; ambas bases fueron eliminadas al finalizar.
@@ -607,4 +641,109 @@ No se detecta incompatibilidad entre las restricciones y la persistencia anticip
 
 Se acepta expresamente **no recuperar el resultado de Terra después de una caída del backend**. No es posible con `store:false` y una llamada síncrona. La disponibilidad vuelve por vencimiento y la ejecución iniciada puede quedar como diagnóstico; no se incorporan cola durable, reintento automático ni almacenamiento remoto de respuestas.
 
-El responsable aprobó y cerró la autoridad de HFSQL, las reglas de reconciliación, la persistencia anticipada y el tratamiento de fallos parciales el 26/11/2026. La recuperación de borradores parciales de Review quedó fuera del alcance. La reserva simplificada y el backend de matching operativo están implementados y validados; la próxima etapa es construir Preparación y su gate previo a Terra, seguida por Review y activación controlada. La migración de reserva aún no debe aplicarse ni la exigencia global activarse hasta la integración operativa autorizada.
+El responsable aprobó y cerró la autoridad de HFSQL, las reglas de reconciliación, la persistencia anticipada y el tratamiento de fallos parciales el 26/11/2026. La recuperación de borradores parciales de Review quedó fuera del alcance. La reserva simplificada, el backend de matching operativo y la pantalla de Preparación están implementados y validados (E2E real del 27/11/2026); la próxima etapa es Revisión de factura, seguida por la activación controlada desde la bandeja. La exigencia global de reserva permanece desactivada y la migración de reserva sólo se aplicó en `compras_e2e`.
+
+## 12. Preparación de factura implementada y prueba E2E real (27/11/2026)
+
+### 12.1 Implementación
+
+**Pantalla.** Ruta nueva `/documentos-compras/:documentoId/preparacion-factura` (sólo con `laboratorioIaHabilitado()`), independiente de las pantallas históricas: `Labo2Page`, `Labo2ReviewPage`, sus rutas y la bandeja **no se modificaron** y la bandeja todavía no apunta a la ruta nueva. Distribución de 5.1: documento original a la izquierda; a la derecha, contador `resueltos / requeridos`, filtro `Todos / Solo pendientes`, renglones en orden documental con sugerencias, «Usar» / «Elegir», búsqueda de otro artículo, «Cambiar» en lo guardado, conflicto de código con reasignación expresa del operador, reintento y Procesar factura con tiempo transcurrido real.
+
+**Frontend (archivos nuevos o modificados).** `PreparacionFacturaPage.jsx`, `PreparacionRenglon.jsx`, `DocumentoFacturaPanel.jsx`, `usePreparacionFactura.js`, `preparacionFacturaEstado.js` (estado derivado puro), `matchingOperativoService.js` (cliente de las tres rutas), `AppRouter.jsx` (ruta), `reservaDocumentoService.js` (la integración con `apiClient` reconoce `/matching-operativo/documentos/:id`; corrección de 12.2). `useReservaDocumento.js` ya existía desde la reserva consolidada.
+
+**Backend.** `matchingOperativoDocumentoService.js` (reconciliación, confirmación y gate sin PackCompra), `laboratorio2Service.js` (familia `FISCAL_AUTONOMA_SIN_PACK_1`, aditiva), `matchingOperativo.controller.js` y `matchingOperativo.routes.js`: `POST /api/matching-operativo/documentos/:id/procesar` (gate y, sólo si es completo, la consulta económica existente con la familia sin PackCompra; ante vinculaciones pendientes responde `409 MATCHING_INCOMPLETO` con la lista y **no** consulta a Terra). Sin migraciones nuevas.
+
+**Componentes y servicios reutilizados sin modificar:** `sincronizadorPresentaciones` (serialización por renglón), `BuscadorArticulos`, candidatos fuzzy (`obtenerCandidatos`), `obtenerPdf`, `obtenerContextoLaboratorio`, `articulosService`, `prepararLabo2` (la pantalla pasa la familia como parámetro; el servicio compartido no cambió) y los módulos de ad87f5f (`entradaSinPackLaboratorio2.js`, `promptsLaboratorio2FiscalAutonomaSinPack.js`). La reserva se integra por capas externas comunes.
+
+### 12.2 Reserva documental y doble adquisición bajo React StrictMode
+
+**Migración.** `20261125000000_reserva_trabajo_documento` se aplicó el 27/11/2026, con autorización expresa, **únicamente en `compras_e2e`** (SES TEST E2E): antes de ejecutarla se verificó que la conexión apuntara a `compras_e2e` y que fuera la única migración pendiente (13 aplicadas y 14 carpetas, ninguna fallida). Quedó registrada con un paso aplicado y la tabla `compras_reservas_documento` con sus nueve columnas obligatorias y los índices `compras_reservas_documento_pkey` e `ix_reservas_documento_vence`. `compras_dev` y las demás bases no se tocaron y siguen sin ella.
+
+**Defecto.** La primera apertura real mostró «Factura en uso» con el propio usuario como titular. Causa raíz (evidencia: fila persistida con `version = 1`, sin renovaciones, y reproducción con el servicio real del backend en memoria): `main.jsx` envuelve la aplicación en `StrictMode`, que en desarrollo ejecuta el efecto de `useReservaDocumento` dos veces; `registro.adquirir` salía dos veces con la misma instancia y `token: null`; el servidor aceptaba el primero y rechazaba el segundo con `409 FACTURA_EN_USO` (comportamiento correcto), y la respuesta de rechazo sobrescribía en el cliente el estado `ACTIVA`. El defecto era del registro de reservas del frontend (mecanismo general), no del servidor ni de la integración de Preparación.
+
+**Corrección mínima.** `crearRegistroReservas.adquirir` reutiliza la **adquisición en curso del mismo documento** (misma promesa); al terminar, con éxito o con fallo, la entrada se descarta y un reintento sale como pedido nuevo. Sólo `reservaDocumentoService.js`: el backend, StrictMode y la exclusividad no cambiaron. Otra pestaña (otra `instanciaId`) u otro operador sigue recibiendo `FACTURA_EN_USO`. Renovación, vencimiento y liberación conservan su comportamiento.
+
+### 12.3 Protección contra procesamiento duplicado
+
+Hallazgo P1 de la auditoría de Codex: tras una interpretación exitosa se podía pulsar de nuevo Procesar factura. Corrección (sólo frontend): `crearGuardaProcesar` permite una sola invocación en curso y ninguna después de un éxito (devuelve `null`), y se libera ante un fallo; la página bloquea Procesar y los controles de edición una vez procesada y muestra «La factura ya fue procesada.»; la reserva se conserva. Cuando se implemente Revisión, este estado final se reemplazará por la navegación automática.
+
+### 12.4 Defecto de reconciliación detectado en la prueba E2E
+
+Con Lincoln, Preparación mostró 11/11 «Guardado» y habilitó Procesar, pero el gate rechazó nueve renglones («HFSQL no tiene la relación proveedor-artículo») sin consultar a Terra. Causa raíz, verificada en sólo lectura: los 11 renglones tenían una confirmación histórica del 20/11 (flujo anterior de sólo matching: `matchingCorrecto: true`, estado `PENDIENTE`) y las relaciones de nueve de esos artículos **no existían** en HFSQL; la regla de «Guardado» de la pantalla, simplificada al retirar el PackCompra, aceptaba la confirmación sin contrastarla con la reconciliación. La verificación previa (`prepararLabo2`) no consulta HFSQL por diseño y el gate actuó correctamente. Corrección (sólo frontend): la regla de 8.8 (HFSQL como verdad; reconciliación de todos los renglones al cargar; candidato pendiente cuando sólo existe el aprendizaje). Resultado verificado en lectura con el documento real: 2 renglones guardados (artículos 526 y 7035, con relación en HFSQL) y 9 pendientes con su artículo sugerido.
+
+### 12.5 Pruebas automatizadas
+
+- `matchingOperativoDocumento.test.mjs`: 60 pruebas (relación nueva con PackCompra 1; relación existente que conserva 1, 12, 0, 2,5 y 144; sólo código con `actualizarPackCompra: false`; sin escritura si el código ya coincide; rechazo de `packCompra` en el cuerpo; reasignación que conserva ambos packs; gate sin PackCompra).
+- `preparacionSinPackIntegracion.test.mjs`: 7 pruebas de integración con el servicio de matching, el almacén por factura (directorio temporal) y `crearLaboratorio2Service` reales y doble de OpenAI y WebDev: reproducen el defecto latente (la familia habitual devolvía `PACK_COMPRA_PENDIENTE` en los renglones que la familia nueva prepara), verifican la ausencia de los cuatro canales y el procesamiento de punta a punta.
+- `laboratorio2SinPack.test.mjs` y `laboratorio2SinPackInferencia.test.mjs`: 21 pruebas (la de aislamiento se actualizó: el servicio referencia por diseño la familia nueva, no INFERENCIA).
+- `preparacionFacturaOperativa.test.mjs`: 23 pruebas (estado derivado, regla de Guardado con respaldo HFSQL, caso Lincoln 2/11, guarda contra reprocesamiento con un único POST, clientes HTTP, independencia de las pantallas históricas y ausencia de PackCompra en la interfaz).
+- `reservaFacturaOperativa.test.mjs`: 30 pruebas, ocho nuevas (un solo POST ante dos adquisiciones simultáneas, StrictMode, fallo y reintento, competidores, renovación/vencimiento/liberación e integración con el servicio real del backend en memoria).
+- Regresión completa: backend 2627 pruebas, 2599 pasan, 24 omitidas y 4 fallan (las mismas que ya fallaban: «ningún nombre de proveedor decide economía en el código productivo» y tres de «aislamiento PostgreSQL real»); frontend 1287 pruebas, 1286 pasan y falla «Nanni (ejecución guardada)», también preexistente. ESLint sin errores nuevos en los archivos de esta etapa; quedan dos errores preexistentes que no se corrigieron: `'Layout' is defined but never used` en `AppRouter.jsx` (archivo al que esta etapa sólo agregó la ruta nueva) y `'numero' is assigned a value but never used` en `adaptadorLaboratorio2Comprobante.js` (no modificado).
+
+### 12.6 Pruebas reales con WebDev (27/11/2026)
+
+Tres pruebas reales autorizadas contra el procedimiento de actualización de relación, en SES TEST E2E (proveedor 83, artículos 12892 y 12885): (1) creación de una relación con PackCompra 1; (2) actualización sólo del código con `actualizarPackCompra: false`, que conservó el PackCompra 12 existente; (3) reasignación autorizada de código, que conservó ambos PackCompra (12 y 1) y dejó el código `"0"` en la relación anterior. Todas devolvieron `ok: true` y `procesados: 1`, sin duplicados ni múltiples titulares. **Las dos relaciones de prueba (12892–83 con código `TESTPK-B2` y PackCompra 1, y 12885–83 con código `"0"` y PackCompra 12) permanecen en HFSQL pendientes de eliminación manual por el propietario.** Registro de la prueba en `~/.ses-compras/experimentos/webdev-pack-pruebas/registro-pruebas.json` (fuera del repositorio).
+
+### 12.7 Dictámenes de Codex y correcciones realizadas durante las pruebas
+
+- Auditoría de cierre de los experimentos sin PackCompra (27/11/2026): P1 y P2 resueltos o aceptados (8.7).
+- Auditoría de Preparación: **favorable**, salvo el hallazgo P1 (reprocesamiento accidental) que se corrigió (12.3); con ello Codex lo declaró **cerrado**. El hallazgo P3 era esta actualización documental.
+- Correcciones surgidas durante la prueba E2E: doble adquisición de la reserva bajo StrictMode (12.2); confirmaciones históricas mostradas como guardadas sin respaldo en HFSQL (12.4).
+
+### 12.8 Resultado de la prueba E2E real: Lincoln 0004-00254179
+
+**Entorno y documento.** SES TEST E2E (`compras_e2e`), operador `operador_e2e`; documento `5003c96d-99a1-4704-b8ba-da925f3c2935`, Factura A 0004-00254179 del 10/09/2026, proveedor Lincoln Refrescos (SES 149), OCR liviano Terra ya realizado (no se repitió); frontend en el puerto 4174 y backend real en el 3001.
+
+**Matching y HFSQL.** Resultado inicial 2/11 resueltos (renglones 1 y 10) y 9 pendientes con sus artículos sugeridos. El propietario confirmó los nueve desde la pantalla. Verificación posterior en sólo lectura contra una referencia previa de los ocho artículos pendientes: las 11 relaciones existen con el código del documento y código único; las nueve nuevas quedaron con `PackCompra` 1; las preexistentes conservaron su valor (artículo 526 = 0, artículo 7035 = 24); **0 diferencias** en 23 campos económicos por artículo (descripción, costo, utilidades 1 a 5, familia de precios, IVA, impuestos internos y de combustible, moneda, costo de proveedor y última compra). El aprendizaje PostgreSQL ya existía y coincidía (13 mapeos, sin códigos duplicados, sin modificaciones) y las confirmaciones documentales coincidían con HFSQL.
+
+**Ejecución.** Una única ejecución nueva, `68890444-a620-4fb2-be6b-870648a552dd`, `COMPLETADA`, creada el 27/11/2026 a las 18:45 (hora local): `LABORATORIO_2_PROMPT_8_8_SIN_PACK_FISCAL_AUTONOMA_1` (huella de las instrucciones enviadas verificada contra `c80065f0…324546`), esquema `LABORATORIO_2_RESPUESTA_FISCAL_INCERTIDUMBRE_1`, `gpt-6.1-terra` con razonamiento `low` (solicitado y utilizado), PDF como imagen directa en alta calidad, matching de los 11 artículos. La solicitud efectiva contiene **cero** apariciones de los cuatro canales de PackCompra (y de `packCompra`, `pack_compra` y `unidadesPorPack`); conserva `unidadesPorPackVenta` y el costo de referencia.
+
+**Resultado económico.**
+
+| Ren | Artículo | Cantidad | Costo unitario | Neto | Impuesto interno |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 526 | 6 | 1998,1583 | 11.988,95 | 1.072,69 |
+| 2 | 522 | 12 | 2059,5733 | 24.714,88 | 1.060,80 |
+| 3 | 5004 | 6 | 2033,66 | 12.201,96 | 0,00 |
+| 4 | 5015 | 6 | 2033,66 | 12.201,96 | 0,00 |
+| 5 | 5343 | 6 | 0,00 | 0,00 | 0,00 |
+| 6 | 13379 | 6 | 0,00 | 0,00 | 0,00 |
+| 7 | 6881 | 24 | 1358,7425 | 32.609,82 | 4.294,52 |
+| 8 | 4973 | 12 | 901,405 | 10.816,86 | 915,68 |
+| 9 | 5072 | 12 | 929,235 | 11.150,82 | 452,77 |
+| 10 | 7035 | 18 | 772,3728 | 13.902,71 | 1.183,78 |
+| 11 | 13319 | 6 | 715,655 | 4.293,93 | 574,85 |
+
+Los renglones 5 y 6 son packs totalmente bonificados (P.UNIT igual a BONIF.). Pie fiscal: subtotal 133.881,88; impuestos internos 9.555,09 (igual a la suma de los renglones); IVA 21 % 28.115,20; percepción IIBB 0,00; percepción 5329 4.016,46; **total 175.568,63** (diferencia de conciliación 0,00). La suma de netos por renglón (133.881,89) y la del IVA por renglón (28.115,19) difieren en 0,01 del pie por redondeo. Sin alternativas de cantidad. Advertencias: en los renglones 10 y 11 el OCR trae `0.018` y `0.006` sin unidad explícita y Terra los interpretó como 18 y 6 unidades; ICL/ITC e IDC quedaron sin importe con origen `INCIERTO`; el IVA por renglón es `INFERIDO`.
+
+**Comparación con las ejecuciones anteriores de Lincoln (nueve).** Cantidad física, neto e impuesto interno por renglón y total del pie coinciden con todas las ejecuciones que usaron la misma interpretación, incluida la última con PROMPT_8.8 habitual y PackCompra (`b4090a67`); las únicas diferencias son de precisión decimal del costo unitario y de formato (`0` frente a `0.00`). Dos ejecuciones antiguas con el prompt de modalidad (8.4) leyeron el renglón 10 como 0,018 o 0,432 unidades y el 11 como 0,006 o 0,144; esta ejecución no.
+
+**Costo y tiempo.** Costo **estimado** USD 0,0361 con la tarifa configurada (1 por millón de entrada y 5 por millón de salida; no es el costo facturado, que no se verificó): 12.400 tokens de entrada, 4.748 de salida y 516 de razonamiento. Duración 55,3 s. La ejecución habitual anterior con PackCompra costó USD 0,0368 y usó 12.768 tokens de entrada.
+
+**Reserva y registro.** La reserva siguió vigente para `operador_e2e` durante toda la prueba (renovada por la actividad) y se conserva tras el procesamiento. El documento permaneció `PENDIENTE`, con `comprobante_id` y `remito_id` nulos y sin comprobantes creados ese día: **no se registró ningún comprobante**. La validación económica y la verificación de la ejecución quedan para Revisión (los campos `validacion` y `verificacion` de la ejecución están vacíos en esta etapa).
+
+### 12.9 Limitaciones de las verificaciones realizadas
+
+- Una sola factura, un proveedor y un operador; evidencia en una empresa de prueba. No mide repetibilidad ni otros proveedores.
+- El costo informado es una estimación con la tarifa configurada; no se contrastó con la facturación del proveedor de IA.
+- La ficha de WebDev no informa el precio de venta: sólo se compararon costo, utilidades, familia de precios e impuestos. Los datos que sí se ven no cambiaron.
+- La comparación económica antes y después usó la referencia tomada inmediatamente antes de las confirmaciones; la verificación del renglón 2 (confirmado antes) se hizo con evidencia indirecta (no había foto previa).
+- Las respuestas de Terra se comparan entre sí, no contra una verdad documental independiente por renglón.
+- La verificación de «sin registro de comprobante» se limita al estado del documento y al conteo de comprobantes de la empresa de prueba ese día.
+- Las dos relaciones de prueba WebDev del 27/11/2026 siguen en HFSQL (12.6).
+- Riesgo residual de creación concurrente: dos operadores que crearan simultáneamente la relación de un mismo artículo podrían, en teoría, pisar con 1 un PackCompra recién cargado por otro; la reserva por factura lo mitiga, pero dos facturas distintas del mismo proveedor y artículo no están cubiertas.
+- La hidratación a NuevoComprobante y la nueva familia: el adaptador de NuevoComprobante lee `packCompraConfirmadoRevision`; debe verificarse al implementar Revisión.
+
+### 12.10 Preservación
+
+Circuitos históricos (Laboratorio 2, Review V2, Review original, NuevoComprobante, hidratación, OCR), WinDev, `PROMPT_8.8` y todas las versiones anteriores de los prompts, y `PROMPT_8.8_SIN_PACK_INFERENCIA` (aislado y sin integrar) no se modificaron.
+
+### 12.11 Pendientes (no implementados)
+
+1. **Pantalla operativa de Revisión de factura** (Fase 2).
+2. **Ingreso de código de barras en Revisión** para artículos que no lo posean: pendiente de definición funcional detallada con el propietario.
+3. **Navegación automática de Preparación a Revisión** conservando la reserva documental (reemplazará el estado final «Factura procesada»).
+4. **Validación económica, confirmación del operador e hidratación a NuevoComprobante** desde el nuevo circuito (incluido que la hidratación y la verificación reconozcan la familia `FISCAL_AUTONOMA_SIN_PACK_1`).
+5. **Activación del nuevo circuito desde la bandeja de documentos** (Fase 3), incluida la activación de `SES_RESERVA_DOCUMENTO_EXIGIDA` y la aplicación de la migración de reserva en las demás bases empresariales.
+6. **Inferencia de PackCompra** (`PROMPT_8.8_SIN_PACK_INFERENCIA`) pospuesta a una etapa futura; sólo propondrá y nunca bloqueará una factura.
+7. Eliminación manual de las dos relaciones de prueba WebDev (12.6) y commit de esta etapa, que requieren autorización propia.

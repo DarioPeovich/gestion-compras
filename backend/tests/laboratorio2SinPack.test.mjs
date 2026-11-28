@@ -235,11 +235,15 @@ test('la comparación mide coincidencia de cantidades físicas, costos, alternat
 })
 
 // ── Aislamiento: nada de producción cambió ni se expone ─────────────────────────────────────────────────────────────────────────────────
-test('la variante no se registra en el servicio ni en las rutas, el prompt 8.8 no la importa y el experimento no usa base de datos ni endpoints', async () => {
+test('PROMPT_8.8_SIN_PACK se integra de forma aditiva (desde el 27/11/2026, sólo en el servicio, importando los módulos consolidados), no toca el prompt 8.8 ni las rutas históricas, y el experimento no usa base de datos ni endpoints', async () => {
   const leer = (ruta) => readFile(new URL(ruta, import.meta.url), 'utf8')
-  for (const archivo of ['../src/services/laboratorio2Service.js', '../src/controllers/laboratorio2.controller.js', '../src/routes/laboratorio2.routes.js', '../src/domain/laboratorioIa/promptsLaboratorio2FiscalAutonoma.js']) {
-    assert.equal(/SIN_PACK|SinPack/.test(await leer(archivo)), false, archivo)
+  for (const archivo of ['../src/controllers/laboratorio2.controller.js', '../src/routes/laboratorio2.routes.js', '../src/domain/laboratorioIa/promptsLaboratorio2FiscalAutonoma.js', '../src/domain/laboratorioIa/promptsLaboratorio2FiscalAutonomaSinPack.js']) {
+    assert.equal(/FISCAL_AUTONOMA_SIN_PACK_1/.test(await leer(archivo)), false, archivo)
   }
+  const servicio = await leer('../src/services/laboratorio2Service.js')
+  assert.ok(servicio.includes("from '../domain/laboratorioIa/promptsLaboratorio2FiscalAutonomaSinPack.js'"))
+  assert.ok(servicio.includes("from '../domain/laboratorioIa/entradaSinPackLaboratorio2.js'"))
+  assert.equal(/Propuestas de PackCompra|propuestasPackCompra|INFERENCIA/.test(servicio), false, 'INFERENCIA no se integra')
   const experimento = await leer('../scripts/experimentos/laboratorio2SinPackExperimento.mjs')
   assert.equal(/prisma|\$queryRaw|windev|hfsql|express|app\.use/i.test(experimento.replace(/\/\/.*$/gm, '')), false, 'sin base de datos, WinDev ni endpoints')
   assert.ok(experimento.includes("import('../../src/services/clienteOpenAIContextual.js')"), 'OpenAI sólo se importa dentro de la rama --ejecutar')

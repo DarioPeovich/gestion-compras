@@ -2,6 +2,7 @@ import { DocumentosComprasError } from './documentosComprasService.js'
 import articulosProveedoresWebDevService, {
   RESULTADOS_ACTUALIZACION, codigoProveedorUtilizable, construirItemActualizacion,
 } from './articulosProveedoresWebDevService.js'
+import { renglonesRequeridos } from '../domain/laboratorioIa/preparacionEntradaIntegral5.js'
 import laboratorioIaPresentacionesService from './laboratorioIaPresentacionesService.js'
 import laboratorioIaService from './laboratorioIaService.js'
 import { ReservaDocumentoError, reservaTrabajoDocumentoService } from './reservaTrabajoDocumentoService.js'
@@ -9,10 +10,12 @@ import { normalizarCodigoProveedor, normalizarDescripcionProveedor } from '../ut
 
 // Matching operativo con persistencia anticipada (nuevo circuito de Preparación). Dos operaciones:
 //  - `reconciliarRenglon` (sólo lectura): contrasta el aprendizaje PostgreSQL con HFSQL según la matriz de decisiones aprobada.
-//  - `confirmarRenglon`: persiste, en este orden y de forma idempotente, (1) relación/código/PackCompra en HFSQL por el procedimiento
-//    WebDev, (2) aprendizaje en PostgreSQL y (3) la confirmación por factura que consume Laboratorio 2. No hay transacción
+//  - `confirmarRenglon`: persiste, en este orden y de forma idempotente, (1) la relación proveedor-artículo y su código en HFSQL por el procedimiento
+//    WebDev, (2) aprendizaje en PostgreSQL y (3) el artículo confirmado por factura que consume Laboratorio 2. No hay transacción
 //    distribuida: un fallo conserva lo ya logrado, deja el renglón pendiente y el reintento ejecuta sólo lo que falta.
-// HFSQL es el maestro; PostgreSQL es acelerador. Un renglón sólo está RESUELTO con relación válida en HFSQL y PackCompra positivo.
+// HFSQL es el maestro; PostgreSQL es acelerador. Un renglón sólo está RESUELTO con una relación válida en HFSQL cuyo código coincide.
+// PackCompra NO interviene (decisión del 27/11/2026): una relación NUEVA se crea con PackCompra = 1; una relación EXISTENTE conserva el suyo,
+// cualquiera sea su valor (nunca se envía ni se compara), también al actualizar su código o reasignarlo. El PackCompra se mantiene desde la importación de catálogos.
 // Reserva: las etapas 2 y 3 se ejecutan dentro de `conReservaVigente` (un propietario vencido o reemplazado no escribe); la etapa 1
 // valida la reserva antes de llamar a WebDev. Sin reserva (exigencia global desactivada y sin token) no se fuerza ninguna.
 
@@ -26,16 +29,17 @@ export const MOTIVOS_PENDIENTE = Object.freeze({
   LECTURAS_HFSQL_INCOMPATIBLES: 'LECTURAS_HFSQL_INCOMPATIBLES',
   RESULTADO_INCIERTO: 'RESULTADO_INCIERTO',
   NO_APLICADA: 'NO_APLICADA',
-  PACK_REQUERIDO: 'PACK_REQUERIDO',
-  PACK_NO_ENTERO: 'PACK_NO_ENTERO',
   ERROR_APRENDIZAJE: 'ERROR_APRENDIZAJE',
   ERROR_FACTURA: 'ERROR_FACTURA',
+  SIN_CONFIRMACION: 'SIN_CONFIRMACION',
+  RELACION_NO_COINCIDE: 'RELACION_NO_COINCIDE',
+  NO_VERIFICADA: 'NO_VERIFICADA',
 })
 
 const enteroPositivo = (valor) => Number.isSafeInteger(valor) && valor > 0
-const numeroPositivo = (valor) => typeof valor === 'number' && Number.isFinite(valor) && valor > 0
-const mismoNumero = (a, b) => a != null && b != null && Number(a) === Number(b)
 const errorDominio = (mensaje, status, codigo) => new DocumentosComprasError(mensaje, status, codigo)
+// PackCompra con el que se inicializa una relación proveedor-artículo NUEVA (decisión del propietario).
+export const PACK_COMPRA_RELACION_NUEVA = 1
 
 export const crearMatchingOperativoDocumentoService = ({
   webdev = articulosProveedoresWebDevService,
@@ -53,17 +57,22 @@ export const crearMatchingOperativoDocumentoService = ({
     return actual.finally(() => { if (colas.get(clave) === actual) colas.delete(clave) })
   }
 
-  const cargarRenglon = async ({ db, documentoId, numeroLinea }) => {
+  const cargarContexto = async ({ db, documentoId }) => {
     const contexto = await contextoService.obtenerContexto({ db, id: documentoId })
-    const linea = Number(numeroLinea)
-    const renglon = Number.isSafeInteger(linea) ? contexto.matching.find((item) => item.numeroLinea === linea) : null
-    if (renglon == null) throw errorDominio('El renglón no existe en el documento', 404)
     const proveedorId = contexto.documento.proveedor?.id ?? null
     if (!enteroPositivo(proveedorId)) throw errorDominio('El documento no tiene un proveedor identificado', 422, 'PROVEEDOR_NO_IDENTIFICADO')
     const proveedor = await db.compras_proveedores.findUnique({ where: { id: proveedorId }, select: { hfsql_proveedores_id: true } })
     const proveedorHfsqlId = Number(proveedor?.hfsql_proveedores_id)
     if (!enteroPositivo(proveedorHfsqlId)) throw errorDominio('El proveedor no tiene un ID HFSQL válido asociado', 422, 'PROVEEDOR_SIN_HFSQL')
-    return { contexto, renglon, proveedorId, proveedorHfsqlId, documentoId: contexto.documento.id }
+    return { contexto, proveedorId, proveedorHfsqlId, documentoId: contexto.documento.id }
+  }
+
+  const cargarRenglon = async ({ db, documentoId, numeroLinea }) => {
+    const cargado = await cargarContexto({ db, documentoId })
+    const linea = Number(numeroLinea)
+    const renglon = Number.isSafeInteger(linea) ? cargado.contexto.matching.find((item) => item.numeroLinea === linea) : null
+    if (renglon == null) throw errorDominio('El renglón no existe en el documento', 404)
+    return { ...cargado, renglon }
   }
 
   const leerAprendizaje = async ({ db, proveedorId, renglon }) => {
@@ -108,17 +117,15 @@ export const crearMatchingOperativoDocumentoService = ({
       if (!codigoCoincide) {
         return { ...base, estado: ESTADOS_RENGLON_MATCHING.PENDIENTE, origen: 'HFSQL_LECTURAS_INCOMPATIBLES', articuloId, candidatos: [articuloId], relacion, motivo: MOTIVOS_PENDIENTE.LECTURAS_HFSQL_INCOMPATIBLES, error: 'La relación individual del artículo no conserva el código de proveedor con el que fue encontrado' }
       }
-      const respaldada = relacion.packCompra != null
       return {
         ...base,
-        estado: respaldada ? ESTADOS_RENGLON_MATCHING.RESUELTO : ESTADOS_RENGLON_MATCHING.PENDIENTE,
+        estado: ESTADOS_RENGLON_MATCHING.RESUELTO,
         origen,
         articuloId,
         candidatos: [articuloId],
         relacion,
         // La resolución automática completa después el aprendizaje y el registro por factura que falten (confirmarRenglon los ejecuta).
         aprendizajePendiente: !coincide,
-        ...(respaldada ? {} : { motivo: MOTIVOS_PENDIENTE.PACK_REQUERIDO }),
       }
     } catch (error) {
       if (error?.name === 'ArticulosProveedoresWebDevError') return { ...base, estado: ESTADOS_RENGLON_MATCHING.PENDIENTE, origen: 'HFSQL_NO_VERIFICABLE', articuloId: null, candidatos: [], motivo: MOTIVOS_PENDIENTE.HFSQL_NO_VERIFICABLE, error: error.message }
@@ -127,7 +134,9 @@ export const crearMatchingOperativoDocumentoService = ({
   }
 
   // ── Etapa 1: HFSQL ──
-  const etapaHfsql = async ({ windevApiUrl, proveedorHfsqlId, renglon, articuloId, packSolicitado, reasignacion }) => {
+  // Sin PackCompra: una relación que no existe se CREA con PackCompra = 1 (junto con el código, si lo hay); una que existe conserva su PackCompra sea cual sea
+  // (nunca se envía `actualizarPackCompra`), incluso cuando sólo se actualiza su código o se reasigna. Verificado con pruebas reales contra WebDev (proveedor 83).
+  const etapaHfsql = async ({ windevApiUrl, proveedorHfsqlId, renglon, articuloId, reasignacion }) => {
     let relacion
     try {
       relacion = await webdev.consultarRelacion({ windevApiUrl, proveedorHfsqlId, articuloId })
@@ -136,15 +145,9 @@ export const crearMatchingOperativoDocumentoService = ({
     }
     const usable = codigoProveedorUtilizable(renglon.codigoProveedor)
     const codigo = usable ? String(renglon.codigoProveedor).trim() : null
-    const packFinal = packSolicitado ?? relacion.packCompra
-    // PackCompra entero positivo en el nuevo circuito: se valida ANTES de cualquier escritura en HFSQL (un valor decimal ya existente en HFSQL también bloquea).
-    if (!enteroPositivo(packFinal)) {
-      const decimal = numeroPositivo(packFinal)
-      return { etapa: { estado: ESTADOS_ETAPA.PENDIENTE, motivo: decimal ? MOTIVOS_PENDIENTE.PACK_NO_ENTERO : MOTIVOS_PENDIENTE.PACK_REQUERIDO, error: decimal ? 'El PackCompra vigente en HFSQL no es un entero: el operador debe informar un PackCompra entero positivo' : 'La relación no tiene PackCompra positivo: el operador debe informarlo' } }
-    }
     const necesitaCodigo = usable && (relacion.codigoProveedor == null || normalizarCodigoProveedor(relacion.codigoProveedor) !== normalizarCodigoProveedor(codigo))
-    const necesitaPack = !relacion.existe || !mismoNumero(relacion.packCompra, packFinal)
-    const resultadoEtapa = { packCompra: packFinal, relacionExistia: relacion.existe }
+    const creaRelacion = !relacion.existe
+    const resultadoEtapa = { relacionExistia: relacion.existe, relacionCreada: creaRelacion }
     // B2: si la relación ya conserva el código, WebDev no lo verificaría al escribir (o no habría escritura): se comprueba la unicidad vigente del
     // código ANTES de cualquier decisión. Duplicados históricos impiden declarar el renglón confirmado (sin resolverlos).
     if (usable && !necesitaCodigo) {
@@ -163,15 +166,15 @@ export const crearMatchingOperativoDocumentoService = ({
       }
     }
 
-    if (!necesitaCodigo && !necesitaPack) return { packFinal, etapa: { estado: ESTADOS_ETAPA.OMITIDA, ...resultadoEtapa } }
+    if (!necesitaCodigo && !creaRelacion) return { etapa: { estado: ESTADOS_ETAPA.OMITIDA, ...resultadoEtapa } }
 
     const solicitud = construirItemActualizacion({
-      articuloId, proveedorHfsqlId, actualizarCodigo: necesitaCodigo, codigoProveedor: codigo, actualizarPack: necesitaPack, packCompra: packFinal,
+      articuloId, proveedorHfsqlId, actualizarCodigo: necesitaCodigo, codigoProveedor: codigo, actualizarPack: creaRelacion, packCompra: creaRelacion ? PACK_COMPRA_RELACION_NUEVA : undefined,
       reasignacion: necesitaCodigo ? reasignacion : null,
     })
     const respuesta = await webdev.actualizarRelacion({ windevApiUrl, item: solicitud })
     if (respuesta.estado === RESULTADOS_ACTUALIZACION.APLICADA) {
-      return { packFinal, etapa: { estado: ESTADOS_ETAPA.APLICADA, ...resultadoEtapa, codigoReasignado: respuesta.codigoReasignado, codigoActualizado: necesitaCodigo, packActualizado: necesitaPack } }
+      return { etapa: { estado: ESTADOS_ETAPA.APLICADA, ...resultadoEtapa, codigoReasignado: respuesta.codigoReasignado, codigoActualizado: necesitaCodigo } }
     }
     if (respuesta.estado === RESULTADOS_ACTUALIZACION.CONFLICTO_CODIGO) {
       return { etapa: { estado: ESTADOS_ETAPA.PENDIENTE, motivo: MOTIVOS_PENDIENTE.CONFLICTO_CODIGO, error: respuesta.error, requiereAutorizacion: true, conflicto: { codigo: respuesta.codigo, articuloActualId: respuesta.articuloActualId, articuloSolicitadoId: respuesta.articuloSolicitadoId } } }
@@ -186,8 +189,7 @@ export const crearMatchingOperativoDocumentoService = ({
     try {
       const despues = await webdev.consultarRelacion({ windevApiUrl, proveedorHfsqlId, articuloId })
       const codigoOk = !necesitaCodigo || (despues.codigoProveedor != null && normalizarCodigoProveedor(despues.codigoProveedor) === normalizarCodigoProveedor(codigo))
-      const packOk = despues.existe && mismoNumero(despues.packCompra, packFinal)
-      if (despues.existe && codigoOk && packOk) return { packFinal, etapa: { estado: ESTADOS_ETAPA.RECONCILIADA, ...resultadoEtapa, codigoActualizado: necesitaCodigo, packActualizado: necesitaPack } }
+      if (despues.existe && codigoOk) return { etapa: { estado: ESTADOS_ETAPA.RECONCILIADA, ...resultadoEtapa, codigoActualizado: necesitaCodigo } }
       return { etapa: { estado: ESTADOS_ETAPA.PENDIENTE, motivo: MOTIVOS_PENDIENTE.NO_APLICADA, error: `WebDev no confirmó la operación (${respuesta.motivo}) y HFSQL no refleja el resultado: puede reintentarse`, reintentable: true } }
     } catch {
       return { etapa: { estado: ESTADOS_ETAPA.PENDIENTE, motivo: MOTIVOS_PENDIENTE.RESULTADO_INCIERTO, error: `WebDev no confirmó la operación (${respuesta.motivo}) y HFSQL no pudo verificarse` } }
@@ -215,16 +217,18 @@ export const crearMatchingOperativoDocumentoService = ({
     return { estado: ESTADOS_ETAPA.APLICADA, tipo: 'DESCRIPCION' }
   }
 
-  // ── Etapa 3: confirmación por factura y renglón (archivo que consume Laboratorio 2) ──
-  const etapaFactura = async ({ db, empresaId, documentoId, numeroLinea, articuloId, packFinal }) => {
-    if (!enteroPositivo(packFinal)) return { estado: ESTADOS_ETAPA.PENDIENTE, motivo: MOTIVOS_PENDIENTE.PACK_NO_ENTERO, error: 'La confirmación por factura exige unidades por pack enteras; el PackCompra de HFSQL no lo es' }
+  // ── Etapa 3: artículo confirmado por factura y renglón (archivo que consume Laboratorio 2) ──
+  // Se guarda el artículo con `matchingCorrecto: true`: el operador lo confirmó. `confirmado: false` en ese almacén NO significa «matching sin confirmar» sino
+  // «presentación (UNIDAD / PACK) sin confirmar», un dato que este circuito ya no utiliza; sin modo ni unidades. Laboratorio 2 prepara la entrada con
+  // `matchingCorrecto` y la vigencia de la evidencia. Si la factura ya tiene confirmado ese artículo (por este circuito o por el histórico, con o sin
+  // presentación) no se reescribe: un registro histórico conserva su presentación.
+  const etapaFactura = async ({ db, empresaId, documentoId, numeroLinea, articuloId }) => {
     const guardado = await presentaciones.obtener({ db, id: documentoId, empresaId })
     const previo = guardado.renglones.find((item) => item.numeroLinea === numeroLinea)
-    if (previo?.vigencia?.vigente === true && previo.estado === 'CONFIRMADO' && previo.articuloSesId === articuloId
-      && previo.modoFacturacion === 'PACK' && previo.unidadesPorPack === packFinal) return { estado: ESTADOS_ETAPA.OMITIDA }
+    if (previo?.vigencia?.vigente === true && previo.matchingCorrecto === true && previo.articuloSesId === articuloId) return { estado: ESTADOS_ETAPA.OMITIDA }
     await presentaciones.guardar({
       db, id: documentoId, empresaId, numeroLinea,
-      cuerpo: { articuloSesId: articuloId, confirmado: true, matchingCorrecto: true, modoFacturacion: 'PACK', unidadesPorPack: packFinal },
+      cuerpo: { articuloSesId: articuloId, confirmado: false, matchingCorrecto: true, modoFacturacion: null, unidadesPorPack: null },
     })
     return { estado: ESTADOS_ETAPA.APLICADA }
   }
@@ -232,11 +236,10 @@ export const crearMatchingOperativoDocumentoService = ({
   const confirmarRenglon = async ({ db, empresaId, windevApiUrl, documentoId, numeroLinea, usuarioId, reserva = null, cuerpo }) => {
     const entrada = cuerpo ?? {}
     if (typeof entrada !== 'object' || Array.isArray(entrada)) throw errorDominio('El cuerpo debe ser un objeto', 400, 'MATCHING_SOLICITUD_INVALIDA')
-    const permitidas = new Set(['articuloId', 'packCompra', 'reasignacion'])
+    const permitidas = new Set(['articuloId', 'reasignacion'])
     if (Object.keys(entrada).some((clave) => !permitidas.has(clave))) throw errorDominio('El cuerpo contiene campos no admitidos', 400, 'MATCHING_SOLICITUD_INVALIDA')
-    const { articuloId, packCompra = null, reasignacion = null } = entrada
+    const { articuloId, reasignacion = null } = entrada
     if (!enteroPositivo(articuloId)) throw errorDominio('«articuloId» debe ser un entero mayor que cero', 400, 'MATCHING_SOLICITUD_INVALIDA')
-    if (packCompra !== null && !enteroPositivo(packCompra)) throw errorDominio('«packCompra» debe ser un número entero positivo', 400, 'MATCHING_SOLICITUD_INVALIDA')
     if (reasignacion !== null && (typeof reasignacion !== 'object' || Array.isArray(reasignacion) || reasignacion.autorizada !== true || !enteroPositivo(reasignacion.articuloAnteriorId))) {
       throw errorDominio('La reasignación requiere «autorizada: true» y «articuloAnteriorId»', 400, 'MATCHING_SOLICITUD_INVALIDA')
     }
@@ -254,7 +257,7 @@ export const crearMatchingOperativoDocumentoService = ({
       // B1: las tres etapas corren dentro de UNA sección `conReservaVigente`: valida la propiedad y retiene el advisory lock documental de la reserva
       // durante la actualización externa en HFSQL y los efectos posteriores. Mientras dura, nadie puede adquirir ni reemplazar la factura.
       return reservas.conReservaVigente(credenciales, async () => {
-        const hfsql = await etapaHfsql({ windevApiUrl, proveedorHfsqlId, renglon, articuloId, packSolicitado: packCompra, reasignacion })
+        const hfsql = await etapaHfsql({ windevApiUrl, proveedorHfsqlId, renglon, articuloId, reasignacion })
         etapas.hfsql = hfsql.etapa
         if (hfsql.etapa.estado === ESTADOS_ETAPA.PENDIENTE) {
           return resultado(ESTADOS_RENGLON_MATCHING.PENDIENTE, { error: hfsql.etapa.error, motivo: hfsql.etapa.motivo, ...(hfsql.etapa.conflicto ? { conflicto: hfsql.etapa.conflicto, requiereAutorizacion: hfsql.etapa.requiereAutorizacion } : {}) })
@@ -268,18 +271,63 @@ export const crearMatchingOperativoDocumentoService = ({
         }
 
         try {
-          etapas.factura = await etapaFactura({ db, empresaId, documentoId: documentoReal, numeroLinea: renglon.numeroLinea, articuloId, packFinal: hfsql.packFinal })
+          etapas.factura = await etapaFactura({ db, empresaId, documentoId: documentoReal, numeroLinea: renglon.numeroLinea, articuloId })
         } catch (error) {
           etapas.factura = { estado: ESTADOS_ETAPA.ERROR, motivo: MOTIVOS_PENDIENTE.ERROR_FACTURA, error: error?.message ?? 'No se pudo guardar la confirmación por factura' }
           return resultado(ESTADOS_RENGLON_MATCHING.PENDIENTE, { error: etapas.factura.error, motivo: MOTIVOS_PENDIENTE.ERROR_FACTURA })
         }
         if (etapas.factura.estado === ESTADOS_ETAPA.PENDIENTE) return resultado(ESTADOS_RENGLON_MATCHING.PENDIENTE, { error: etapas.factura.error, motivo: etapas.factura.motivo })
-        return resultado(ESTADOS_RENGLON_MATCHING.GUARDADO, { packCompra: hfsql.packFinal })
+        return resultado(ESTADOS_RENGLON_MATCHING.GUARDADO)
       })
     })
   }
 
-  return { reconciliarRenglon, confirmarRenglon }
+  // ── Gate previo a Terra (sólo lectura) ──
+  // Una factura sólo se procesa si TODO renglón obligatorio tiene el artículo confirmado por factura (vigente) Y HFSQL lo respalda ahora: la relación
+  // existe, conserva el código del documento (si lo hay) y ese código es único. El PackCompra no se exige ni se compara. Una lectura de HFSQL que no
+  // se pueda completar deja el renglón como NO_VERIFICADA (nunca se asume). Tiene que ser verdad en este momento, no sólo al confirmar.
+  const verificarRenglonConfirmado = async ({ windevApiUrl, proveedorHfsqlId, renglon, registro }) => {
+    const sinConfirmar = (motivo, error) => ({ numeroLinea: renglon.numeroLinea, motivo, error })
+    const vigente = registro?.vigencia?.vigente === true && registro.matchingCorrecto === true
+    const articuloId = registro?.articuloSesId
+    if (!vigente || !enteroPositivo(articuloId)) return sinConfirmar(MOTIVOS_PENDIENTE.SIN_CONFIRMACION, 'El renglón no tiene el artículo SES confirmado')
+    try {
+      const relacion = await webdev.consultarRelacion({ windevApiUrl, proveedorHfsqlId, articuloId })
+      if (!relacion.existe) return sinConfirmar(MOTIVOS_PENDIENTE.RELACION_NO_COINCIDE, 'HFSQL no tiene la relación proveedor-artículo')
+      if (codigoProveedorUtilizable(renglon.codigoProveedor)) {
+        if (relacion.codigoProveedor == null || normalizarCodigoProveedor(relacion.codigoProveedor) !== normalizarCodigoProveedor(renglon.codigoProveedor)) {
+          return sinConfirmar(MOTIVOS_PENDIENTE.RELACION_NO_COINCIDE, 'La relación en HFSQL no conserva el código de proveedor del documento')
+        }
+        const titulares = await webdev.buscarArticulosPorCodigo({ windevApiUrl, proveedorHfsqlId, codigoProveedor: String(renglon.codigoProveedor).trim() })
+        if (titulares.length !== 1 || titulares[0] !== articuloId) return sinConfirmar(MOTIVOS_PENDIENTE.DUPLICADOS_HISTORICOS, 'El código de proveedor no es único en HFSQL')
+      }
+      return null
+    } catch (error) {
+      if (error?.name === 'ArticulosProveedoresWebDevError') return sinConfirmar(MOTIVOS_PENDIENTE.NO_VERIFICADA, 'No se pudo verificar la relación contra HFSQL')
+      throw error
+    }
+  }
+
+  const verificarMatchingCompleto = async ({ db, empresaId, windevApiUrl, documentoId }) => {
+    const { contexto, proveedorHfsqlId, documentoId: documentoReal } = await cargarContexto({ db, documentoId })
+    const requeridos = renglonesRequeridos(contexto.matching)
+    const guardado = await presentaciones.obtener({ db, id: documentoReal, empresaId })
+    const registros = new Map(guardado.renglones.map((registro) => [registro.numeroLinea, registro]))
+    const pendientes = []
+    // Hasta 2 renglones a la vez: WinDev atiende pocas conexiones simultáneas.
+    const cola = [...requeridos]
+    const trabajador = async () => {
+      for (let renglon = cola.shift(); renglon != null; renglon = cola.shift()) {
+        const pendiente = await verificarRenglonConfirmado({ windevApiUrl, proveedorHfsqlId, renglon, registro: registros.get(renglon.numeroLinea) })
+        if (pendiente != null) pendientes.push(pendiente)
+      }
+    }
+    await Promise.all([trabajador(), trabajador()])
+    pendientes.sort((a, b) => a.numeroLinea - b.numeroLinea)
+    return { completo: pendientes.length === 0, requeridos: requeridos.length, pendientes }
+  }
+
+  return { reconciliarRenglon, confirmarRenglon, verificarMatchingCompleto }
 }
 
 export const matchingOperativoDocumentoService = crearMatchingOperativoDocumentoService()

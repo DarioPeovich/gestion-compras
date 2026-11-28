@@ -562,6 +562,17 @@ Mismo control de acceso que Laboratorio IA (`SES_LABORATORIO_IA_HABILITADO=true`
 
 Versiones de prompt: PROMPT_2 (base histórica), PROMPT_3 (+ impuesto interno de combustibles), PROMPT_5 (modo de facturación documental confirmado) y PROMPT_6 (+ interpretación de impuestos internos). Detalle: [Laboratorio 2](08-Investigacion-IA-Contextual-Review-V2.md#38-laboratorio-2--modo-documental-prompt_5-prompt_6-y-e2e-mayorista-lópez-1516112026).
 
+## Circuito operativo de Laboratorio 2: reserva y matching (27/11/2026)
+
+Rutas de las interfaces operativas. Todas exigen autenticación y contexto empresarial; no modifican las rutas históricas. Detalle funcional: [Interfaces operativas](../Frontend/Laboratorio2-Interfaces-Operativas.md).
+
+**Reserva exclusiva de trabajo por factura** (`/api/reservas-documento`): `GET /:id` (estado público mínimo: quién la tiene y desde cuándo), `POST /:id` (adquirir o reanudar; cuerpo `{ instanciaId, token? }`), `PUT /:id/renovacion` (con las cabeceras `X-Reserva-Token` y `X-Reserva-Instancia`) y `POST /:id/liberacion` (con token e instancia en el cuerpo). Respuestas `409` estables: `FACTURA_EN_USO` (otra reserva vigente; informa titular y vencimiento), `RESERVA_VENCIDA`, `RESERVA_INVALIDA` y `RESERVA_REQUERIDA`. La reserva vence a los 30 minutos de inactividad con el reloj de PostgreSQL. Requiere la tabla `compras_reservas_documento` (migración `20261125000000`, aplicada hasta ahora sólo en `compras_e2e`).
+
+**Matching operativo** (`/api/matching-operativo`; exige la reserva siempre):
+- `GET /documentos/:id/renglones/:numeroLinea/reconciliacion`: sólo lectura; contrasta aprendizaje PostgreSQL con HFSQL.
+- `POST /documentos/:id/renglones/:numeroLinea/confirmacion`: cuerpo `{ articuloId, reasignacion?: { autorizada: true, articuloAnteriorId } }`. Persistencia anticipada HFSQL → aprendizaje → confirmación por factura, idempotente. Una relación nueva se crea con PackCompra 1 y una existente conserva el suyo; un cuerpo con `packCompra` se rechaza con `MATCHING_SOLICITUD_INVALIDA`.
+- `POST /documentos/:id/procesar`: gate previo a Terra y, si es completo, la consulta económica con `PROMPT_8.8_SIN_PACK` (familia `FISCAL_AUTONOMA_SIN_PACK_1`, fijada por el servidor). Con pendientes responde `409 MATCHING_INCOMPLETO` con la lista y no consulta a la IA.
+
 ## IA contextual integral para Facturas
 
 > Retirada del recorrido activo de Review el 14/10/2026 en favor de la IA por etapas; los endpoints se conservan.
@@ -586,7 +597,7 @@ El alta manual continúa aceptando su contrato histórico. El flujo documental a
 - `202`: comprobante persistido con integración WinDev `PENDIENTE`.
 - `409` con código `DOCUMENTO_CIERRE_CONFLICTO`: el documento ya fue procesado o fue tomado concurrentemente; es distinto del `409` por duplicado fiscal.
 
-Si la reconciliación elimina posteriormente un comprobante `PENDIENTE` por resultado WinDev `ERROR` o `NO_ENCONTRADA`, libera en la misma transacción el documento vinculado y lo devuelve a `PENDIENTE`. La protección vigente evita el doble cierre, pero no implementa todavía reserva/claim previo por operador.
+Si la reconciliación elimina posteriormente un comprobante `PENDIENTE` por resultado WinDev `ERROR` o `NO_ENCONTRADA`, libera en la misma transacción el documento vinculado y lo devuelve a `PENDIENTE`. La protección vigente evita el doble cierre. Aparte, la reserva exclusiva por documento se implementó el 26/11/2026; hoy la usa el circuito operativo de Preparación, la exigencia global sigue desactivada y la migración sólo está aplicada en `compras_e2e` (ver «Circuito operativo de Laboratorio 2: reserva y matching»).
 
 Los valores económicos del alta se normalizan con `decimal.js`, seis decimales y `ROUND_HALF_UP`. Para `modo_ingreso = detallado | simplificado`, `subtotal`, `total`, `iva_detalle_manual` y `pie_otros` representan el pie fiscal confirmado. `total` es el Total Final Documental y alimenta cabecera, saldo y cuenta corriente; los `items` se recalculan aparte y conservan la verdad operativa. En OCR v2, backend exige que `total` coincida con el `TOTAL_COMPROBANTE` canónico confirmado en Review y rechaza una discrepancia manipulada.
 

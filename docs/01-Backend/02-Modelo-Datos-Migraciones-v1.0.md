@@ -614,6 +614,8 @@ Después del despliegue, `prisma migrate status` informó `Database schema is up
 
 `20260912000000_tributos_roles_comprobante` agrega `tributos_roles_id INTEGER NULL` al detalle de tributos. La nulabilidad preserva registros históricos; las altas v2 informan el rol resuelto y backend valida los IDs soportados sin crear una FK local al catálogo WinDev.
 
+`20261125000000_reserva_trabajo_documento` agrega `compras_reservas_documento` en la base de cada empresa: una fila por documento (`documento_id` UUID, clave primaria) con `token`, `instancia_id`, `usuario_id`, `login`, `adquirida_en`, `renovada_en`, `vence_en` y `version`, más el índice `ix_reservas_documento_vence`. Es aditiva (sólo crea la tabla; no inserta ni modifica filas) y su reversión manual es `DROP TABLE "compras_reservas_documento"`. Sostiene la reserva exclusiva de trabajo por factura (ver [Interfaces operativas](../Frontend/Laboratorio2-Interfaces-Operativas.md), 8.3). **Estado de aplicación (27/11/2026): aplicada únicamente en `compras_e2e` (SES TEST E2E)**, con autorización expresa y verificada (registrada en `_prisma_migrations`, tabla de nueve columnas y dos índices); `compras_dev` y las demás bases empresariales **no la tienen todavía**.
+
 ## 8.6 Flujo oficial para cambios futuros
 
 ```text
@@ -737,7 +739,7 @@ Se prevé incorporar:
 - Recepciones.
 - Pagos a Proveedores.
 - Libro IVA Compras.
-- Captura móvil y reserva multiusuario de documentos.
+- Captura móvil y reserva multiusuario de documentos (la reserva por documento ya se incorporó con `20261125000000_reserva_trabajo_documento`; resta extender su aplicación y uso).
 - Conciliación automática Node–WinDev.
 
 ## 10.3 Principios de crecimiento

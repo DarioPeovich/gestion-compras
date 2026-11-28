@@ -304,3 +304,132 @@ test('B2: el backend sigue siendo la autoridad: un 409 del servidor cierra la ed
   assert.equal(registro.obtener(DOC).editable, true)
   assert.equal(registro.notificarRespuesta(DOC, { status: 409, codigo: CODIGOS_RESERVA.INVALIDA }).editable, false)
 })
+
+// ── Adquisición simultánea desde una misma instancia (React StrictMode) ─────────────────────────────────────────────────────────────────
+test('dos adquisiciones simultáneas del mismo documento y la misma instancia generan un único POST y la reserva queda ACTIVA con su token', async () => {
+  const { registro, cliente } = crear()
+  const [a, b] = await Promise.all([registro.adquirir(DOC), registro.adquirir(DOC)])
+  assert.equal(cliente.llamadas.filter(([operacion]) => operacion === 'adquirir').length, 1)
+  assert.equal(a, b, 'se reutiliza la misma promesa / resultado')
+  const actual = registro.obtener(DOC)
+  assert.deepEqual([actual.estado, actual.editable, actual.token], [ESTADOS_RESERVA.ACTIVA, true, 'token_servidor_00000001'])
+  assert.deepEqual(registro.cabeceras(DOC), { 'X-Reserva-Token': 'token_servidor_00000001', 'X-Reserva-Instancia': 'pestana_ana_1' })
+})
+
+test('montaje, limpieza y remontaje de StrictMode (dos efectos seguidos) no pierden la reserva; un nuevo pedido posterior reanuda con el token', async () => {
+  const { registro, cliente } = crear()
+  registro.adquirir(DOC).catch(() => {}) // efecto
+  registro.adquirir(DOC).catch(() => {}) // remontaje
+  await registro.adquirir(DOC)
+  assert.equal(registro.obtener(DOC).estado, ESTADOS_RESERVA.ACTIVA)
+  await registro.adquirir(DOC) // ya terminada: no es una adquisición en curso, se reanuda con el token vigente
+  const pedidos = cliente.llamadas.filter(([operacion]) => operacion === 'adquirir')
+  assert.deepEqual(pedidos.map(([, , datos]) => datos.token), [null, 'token_servidor_00000001'])
+  assert.equal(registro.obtener(DOC).estado, ESTADOS_RESERVA.ACTIVA)
+})
+
+test('ante un fallo de la adquisición en curso ambas llamadas fallan igual, el estado es ERROR y se puede reintentar', async () => {
+  let fallar = true
+  const cliente = crearClienteFalso({ adquirir: async (id, datos) => { if (fallar) throw new Error('sin red'); return reservaServidor({ instanciaId: datos.instanciaId }) } })
+  const { registro } = crear({ cliente })
+  const resultados = await Promise.allSettled([registro.adquirir(DOC), registro.adquirir(DOC)])
+  assert.deepEqual(resultados.map(({ status }) => status), ['rejected', 'rejected'])
+  assert.equal(registro.obtener(DOC).estado, ESTADOS_RESERVA.ERROR)
+  assert.equal(cliente.llamadas.length, 1, 'un solo pedido pese a las dos llamadas')
+  fallar = false
+  assert.equal((await registro.adquirir(DOC)).estado, ESTADOS_RESERVA.ACTIVA)
+  assert.equal(cliente.llamadas.length, 2, 'el reintento sale como pedido nuevo')
+})
+
+test('otro operador sigue recibiendo EN_USO aunque la pestaña propia reutilice su adquisición; documentos distintos no se mezclan', async () => {
+  const cliente = crearClienteFalso({ adquirir: async (id) => { if (id === OTRO_DOC) throw falla(CODIGOS_RESERVA.EN_USO, 409, { titular: { login: 'beto' }, adquiridaEn: '2026-11-26T11:59:00.000Z' }); return reservaServidor() } })
+  const { registro } = crear({ cliente })
+  await Promise.all([registro.adquirir(DOC), registro.adquirir(OTRO_DOC), registro.adquirir(OTRO_DOC)])
+  assert.equal(registro.obtener(DOC).estado, ESTADOS_RESERVA.ACTIVA)
+  const ajeno = registro.obtener(OTRO_DOC)
+  assert.deepEqual([ajeno.estado, ajeno.editable, ajeno.titular.login], [ESTADOS_RESERVA.EN_USO, false, 'beto'])
+  assert.equal(cliente.llamadas.filter(([, id]) => id === OTRO_DOC).length, 1)
+})
+
+test('renovación, vencimiento y liberación siguen funcionando después de una adquisición reutilizada', async () => {
+  const { registro, cliente, reloj } = crear()
+  await Promise.all([registro.adquirir(DOC), registro.adquirir(DOC)])
+  reloj.ms += 4 * MIN
+  await registro.registrarActividad(DOC)
+  assert.equal(cliente.llamadas.filter(([operacion]) => operacion === 'renovar').length, 1)
+  const liberada = await registro.liberar(DOC)
+  assert.equal(liberada.liberada, true)
+  assert.equal(registro.obtener(DOC), null)
+  const nueva = crear()
+  await Promise.all([nueva.registro.adquirir(DOC), nueva.registro.adquirir(DOC)])
+  nueva.reloj.ms += 31 * MIN
+  nueva.dispararTemporizadores()
+  assert.equal(nueva.registro.obtener(DOC).estado, ESTADOS_RESERVA.PERDIDA)
+})
+
+test('un documentoId inválido sigue rechazándose', async () => {
+  const { registro } = crear()
+  await assert.rejects(registro.adquirir('no-es-uuid'), TypeError)
+})
+
+// ── Integración con el servicio REAL del backend (almacén en memoria con advisory lock simulado) ─────────────────────────────────────────
+const { crearReservaTrabajoDocumentoService } = await import('../../backend/src/services/reservaTrabajoDocumentoService.js')
+const { crearAlmacenReservasMemoria } = await import('../../backend/tests/helpers/almacenesReservaMemoria.mjs')
+
+const montarServidorReal = () => {
+  const almacen = crearAlmacenReservasMemoria()
+  let n = 0
+  const servicio = crearReservaTrabajoDocumentoService({ obtenerAlmacen: () => almacen, tomarEnTransaccion: almacen.tomarEnTransaccion, temporizacion: () => ({ vencimientoMs: 30 * MIN }), nuevoToken: () => `token_real_${String(++n).padStart(12, '0')}` })
+  const posts = []
+  const clienteDe = (usuario) => ({
+    adquirir: async (id, { instanciaId, token }) => {
+      const pedido = { instanciaId, token, respuesta: null }
+      posts.push(pedido)
+      try {
+        const r = await servicio.adquirir({ db: {}, empresaId: 'e', documentoId: id, ...usuario, instanciaId, token })
+        pedido.respuesta = `OK v${r.version}`
+        return r
+      } catch (error) {
+        pedido.respuesta = error.code
+        throw new ReservaDocumentoClienteError(error.message, { codigo: error.code, status: error.status, detalle: error.detalle })
+      }
+    },
+    renovar: async (id, { token, instanciaId }) => servicio.renovar({ db: {}, empresaId: 'e', documentoId: id, token, instanciaId }),
+    liberar: async (id, { token, instanciaId }) => servicio.liberar({ db: {}, empresaId: 'e', documentoId: id, token, instanciaId }),
+  })
+  const pestana = (usuario, instanciaId) => crearRegistroReservas({ cliente: clienteDe(usuario), instanciaId })
+  return { posts, pestana, servicio }
+}
+const OPERADOR = { usuarioId: '22222222-2222-4222-8222-222222222222', login: 'operador_e2e' }
+const OTRO = { usuarioId: '33333333-3333-4333-8333-333333333333', login: 'otro_operador' }
+
+test('integración con el backend real: la doble adquisición de StrictMode deja ACTIVA la reserva (antes: EN_USO contra sí misma)', async () => {
+  const { posts, pestana } = montarServidorReal()
+  const registro = pestana(OPERADOR, 'pestana_e2e_00000001')
+  await Promise.all([registro.adquirir(DOC), registro.adquirir(DOC)])
+  assert.deepEqual(posts.map(({ respuesta }) => respuesta), ['OK v1'], 'un solo POST, aceptado')
+  const actual = registro.obtener(DOC)
+  assert.deepEqual([actual.estado, actual.editable, actual.titular.login], [ESTADOS_RESERVA.ACTIVA, true, 'operador_e2e'])
+  assert.ok(actual.token)
+})
+
+test('integración con el backend real: otra pestaña del mismo usuario y otro operador reciben FACTURA_EN_USO; la renovación y la liberación del titular funcionan', async () => {
+  const { posts, pestana } = montarServidorReal()
+  const titular = pestana(OPERADOR, 'pestana_e2e_00000001')
+  await Promise.all([titular.adquirir(DOC), titular.adquirir(DOC)])
+  const segundaPestana = pestana(OPERADOR, 'pestana_e2e_00000002')
+  const ajeno = pestana(OTRO, 'pestana_otro_0000001')
+  await Promise.all([segundaPestana.adquirir(DOC), segundaPestana.adquirir(DOC), ajeno.adquirir(DOC), ajeno.adquirir(DOC)])
+  for (const registro of [segundaPestana, ajeno]) {
+    const r = registro.obtener(DOC)
+    assert.deepEqual([r.estado, r.editable], [ESTADOS_RESERVA.EN_USO, false])
+    assert.equal(r.titular.login, 'operador_e2e')
+  }
+  assert.deepEqual(posts.map(({ respuesta }) => respuesta), ['OK v1', 'FACTURA_EN_USO', 'FACTURA_EN_USO'], 'cada pestaña distinta hace su propio pedido y los competidores son rechazados')
+  assert.equal(titular.obtener(DOC).estado, ESTADOS_RESERVA.ACTIVA)
+  await titular.registrarActividad(DOC, { accion: true })
+  assert.equal(titular.obtener(DOC).estado, ESTADOS_RESERVA.ACTIVA)
+  assert.equal((await titular.liberar(DOC)).liberada, true)
+  // Con la reserva liberada otra pestaña puede adquirirla.
+  assert.equal((await ajeno.adquirir(DOC)).estado, ESTADOS_RESERVA.ACTIVA)
+})

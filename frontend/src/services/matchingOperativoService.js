@@ -1,0 +1,43 @@
+import apiClient from './apiClient.js'
+import { DocumentosComprasServiceError } from './documentosComprasService.js'
+
+// Cliente del matching operativo con persistencia anticipada y del procesamiento de la factura (nuevo circuito de Preparación). El servidor
+// coordina HFSQL → aprendizaje PostgreSQL → confirmación por factura; la reserva viaja en cabeceras (apiClient). No decide nada por su cuenta.
+
+export class MatchingOperativoError extends DocumentosComprasServiceError {
+  constructor(mensaje, status, codigo = null, extra = {}) {
+    super(mensaje, status, codigo)
+    this.name = 'MatchingOperativoError'
+    this.pendientes = Array.isArray(extra.pendientes) ? extra.pendientes : []
+  }
+}
+
+const ruta = (documentoId, resto) => `/matching-operativo/documentos/${encodeURIComponent(documentoId)}/${resto}`
+
+const llamar = async (path, opciones, mensaje) => {
+  const response = await apiClient(path, opciones)
+  let data = null
+  try { data = await response.json() } catch { /* sin JSON: mensaje seguro */ }
+  if (!response.ok || data?.ok !== true) {
+    throw new MatchingOperativoError(typeof data?.error === 'string' && data.error.trim() ? data.error : mensaje, response.status, data?.code ?? null, data ?? {})
+  }
+  return data
+}
+const envio = (cuerpo) => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo ?? {}) })
+
+// Sólo lectura: contrasta aprendizaje PostgreSQL y HFSQL de un renglón (matriz de decisiones aprobada).
+export const reconciliarRenglonOperativo = async (documentoId, numeroLinea) => (
+  (await llamar(ruta(documentoId, `renglones/${encodeURIComponent(numeroLinea)}/reconciliacion`), undefined, 'No se pudo verificar el artículo del renglón.')).renglon
+)
+
+// Confirma un renglón: { articuloId, reasignacion?: { autorizada: true, articuloAnteriorId } }. El resultado trae `estado`
+// (GUARDADO | PENDIENTE), el motivo y, si corresponde, el conflicto de código que el operador debe resolver.
+export const confirmarRenglonOperativo = async (documentoId, numeroLinea, decision) => (
+  (await llamar(ruta(documentoId, `renglones/${encodeURIComponent(numeroLinea)}/confirmacion`), envio(decision), 'No se pudo guardar el artículo del renglón.')).renglon
+)
+
+// Gate del servidor + consulta económica habitual. Con vinculaciones pendientes o no verificadas responde 409 MATCHING_INCOMPLETO (con `pendientes`)
+// y NO consulta a la IA.
+export const procesarFacturaOperativa = async (documentoId) => (
+  await llamar(ruta(documentoId, 'procesar'), envio({}), 'La factura no se pudo procesar.')
+)

@@ -23,7 +23,7 @@ export const ESTADOS_RESERVA = Object.freeze({
 })
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const SEGMENTO_DOCUMENTO = /^\/?(?:documentos-compras|laboratorio-ia\/documentos|laboratorio-2\/documentos)\/([0-9a-f-]{36})(?:[/?#]|$)/i
+const SEGMENTO_DOCUMENTO = /^\/?(?:documentos-compras|laboratorio-ia\/documentos|laboratorio-2\/documentos|matching-operativo\/documentos)\/([0-9a-f-]{36})(?:[/?#]|$)/i
 const nuevaInstancia = () => `pestana_${(globalThis.crypto?.randomUUID?.() ?? `${Date.now()}${Math.random()}`).replace(/[^A-Za-z0-9]/g, '').slice(0, 32)}`
 
 export class ReservaDocumentoClienteError extends Error {
@@ -70,6 +70,7 @@ export const crearRegistroReservas = ({
   const reservas = new Map()
   const oyentes = new Set()
   const temporizadores = new Map()
+  const adquisicionesEnCurso = new Map()
   const cancelarTemporizador = (documentoId) => { temporizadores.get(documentoId)?.(); temporizadores.delete(documentoId) }
   const notificar = (documentoId) => { for (const oyente of oyentes) { try { oyente(documentoId, reservas.get(documentoId) ?? null) } catch { /* un oyente no altera el registro */ } } }
   const cambiar = (documentoId, cambios) => {
@@ -124,18 +125,27 @@ export const crearRegistroReservas = ({
     suscribir: (oyente) => { oyentes.add(oyente); return () => oyentes.delete(oyente) },
 
     // Adquiere (o reanuda con el mismo token) la reserva de la factura. Con la factura en uso por otro operador deja el estado EN_USO con el titular y el momento.
-    adquirir: async (documentoId) => {
-      if (!UUID.test(String(documentoId))) throw new TypeError('documentoId inválido')
-      const previa = reservas.get(documentoId)
-      cambiar(documentoId, { estado: ESTADOS_RESERVA.ADQUIRIENDO })
-      const inicio = ahora()
-      try {
-        return aplicar(documentoId, await cliente.adquirir(documentoId, { instanciaId, token: previa?.token ?? null }), inicio)
-      } catch (error) {
-        if (error?.code === CODIGOS_RESERVA.EN_USO) return perder(documentoId, error)
-        cambiar(documentoId, { estado: ESTADOS_RESERVA.ERROR, error: error?.message ?? 'No se pudo adquirir la reserva' })
-        throw error
-      }
+    // Una adquisición ya EN CURSO del mismo documento se reutiliza (misma promesa): dos pedidos simultáneos de la misma pestaña (p. ej. el montaje, la limpieza y el
+    // remontaje de React StrictMode) saldrían sin token con la misma instancia y el segundo recibiría FACTURA_EN_USO contra la reserva recién obtenida por esta misma
+    // pestaña. La reutilización es sólo dentro de esta instancia: otra pestaña u otro operador sigue siendo un competidor y recibe EN_USO del servidor.
+    adquirir: (documentoId) => {
+      if (!UUID.test(String(documentoId))) return Promise.reject(new TypeError('documentoId inválido'))
+      const enCurso = adquisicionesEnCurso.get(documentoId)
+      if (enCurso) return enCurso
+      const promesa = (async () => {
+        const previa = reservas.get(documentoId)
+        cambiar(documentoId, { estado: ESTADOS_RESERVA.ADQUIRIENDO })
+        const inicio = ahora()
+        try {
+          return aplicar(documentoId, await cliente.adquirir(documentoId, { instanciaId, token: previa?.token ?? null }), inicio)
+        } catch (error) {
+          if (error?.code === CODIGOS_RESERVA.EN_USO) return perder(documentoId, error)
+          cambiar(documentoId, { estado: ESTADOS_RESERVA.ERROR, error: error?.message ?? 'No se pudo adquirir la reserva' })
+          throw error
+        }
+      })().finally(() => { adquisicionesEnCurso.delete(documentoId) }) // al terminar (con éxito o con fallo) se puede volver a adquirir / reintentar
+      adquisicionesEnCurso.set(documentoId, promesa)
+      return promesa
     },
 
     // Renueva por actividad REAL del operador (eventos de interacción) o por una acción operativa explícita (`accion: true`, que ignora el límite de
@@ -191,7 +201,7 @@ export const crearRegistroReservas = ({
 }
 
 // ── Integración con apiClient ────────────────────────────────────────────────────────────────────────────────────────────────────────────
-// Documento al que pertenece una petición: por la ruta (/documentos-compras/:id, /laboratorio-ia/documentos/:id, /laboratorio-2/documentos/:id) o,
+// Documento al que pertenece una petición: por la ruta (/documentos-compras/:id, /laboratorio-ia/documentos/:id, /laboratorio-2/documentos/:id, /matching-operativo/documentos/:id) o,
 // para registrar un comprobante, por el `documento_id` del cuerpo.
 export const documentoIdDePeticion = (path, options = {}) => {
   const normalizada = String(path ?? '')

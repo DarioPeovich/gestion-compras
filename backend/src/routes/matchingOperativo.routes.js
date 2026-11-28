@@ -1,6 +1,6 @@
 import { Router } from 'express'
 
-import { confirmarRenglon, reconciliarRenglon } from '../controllers/matchingOperativo.controller.js'
+import { confirmarRenglon, procesarFactura, reconciliarRenglon } from '../controllers/matchingOperativo.controller.js'
 import autenticarRequest from '../middleware/autenticarRequest.js'
 import { crearExigirReservaEnMutaciones } from '../middleware/exigirReservaDocumento.js'
 import resolverContextoEmpresa from '../middleware/resolverContextoEmpresa.js'
@@ -15,5 +15,7 @@ router.use(autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa)
 router.use('/documentos/:id', crearExigirReservaEnMutaciones({ exigida: () => true }))
 router.get('/documentos/:id/renglones/:numeroLinea/reconciliacion', reconciliarRenglon)
 router.post('/documentos/:id/renglones/:numeroLinea/confirmacion', confirmarRenglon)
+// Gate previo a Terra + consulta económica habitual. La reserva se exige igual que en la confirmación.
+router.post('/documentos/:id/procesar', procesarFactura)
 
 export default router

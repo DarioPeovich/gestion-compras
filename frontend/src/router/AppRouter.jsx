@@ -19,6 +19,7 @@ import Labo2Page from '../components/labo2/Labo2Page.jsx'
 import Labo2ImagenDirectaPage from '../components/labo2/Labo2ImagenDirecta.jsx'
 import IngresoLabo2ComprobantePage from '../components/labo2/IngresoLabo2ComprobantePage.jsx'
 import Labo2ReviewPage from '../components/labo2/Labo2ReviewPage.jsx'
+import PreparacionFacturaPage from '../components/facturasIa/PreparacionFacturaPage.jsx'
 import { laboratorioIaHabilitado } from '../components/laboratorioIa/laboratorioIaEstado.js'
 import ProveedoresList from '../components/proveedores/ProveedoresList.jsx'
 import ArticulosList from '../components/articulos/ArticulosList.jsx'
@@ -510,6 +511,19 @@ export default function AppRouter() {
             element={
               <SESLayout>
                 <Labo2ImagenDirectaPage />
+              </SESLayout>
+            }
+          />
+        )}
+
+        {/* Circuito operativo: Preparación de factura. Pantalla NUEVA e independiente; Labo2Page, Labo2ReviewPage y sus rutas /labo-2… se conservan
+            íntegras como referencia histórica y no se redirigen. La bandeja todavía no apunta a esta ruta. */}
+        {laboratorioIaHabilitado() && (
+          <Route
+            path="/documentos-compras/:documentoId/preparacion-factura"
+            element={
+              <SESLayout>
+                <PreparacionFacturaPage />
               </SESLayout>
             }
           />

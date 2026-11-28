@@ -184,7 +184,7 @@ El cuerpo contiene un array `items` que admite **exclusivamente un elemento por 
 ```
 
 - `actualizarCodigoProveedor` y `actualizarPackCompra` determinan qué campos se autorizan a modificar. No se envía `codigoProveedor` cuando no corresponde actualizarlo; el valor `"0"` representa ausencia de código en HFSQL.
-- El código admite hasta 50 caracteres. `packCompra` debe ser positivo cuando se solicita su actualización. **Decisión funcional del nuevo circuito operativo (26/11/2026):** `PackCompra` es un número **entero positivo**. Node lo valida antes de cualquier escritura (decimal, cero, negativo o no numérico se rechazan sin llamar a WebDev, PostgreSQL ni al archivo por factura) y un valor decimal ya existente en HFSQL deja el renglón pendiente hasta que el operador informe un entero. No cambia la estructura de HFSQL ni las validaciones de los circuitos históricos.
+- El código admite hasta 50 caracteres. `packCompra` debe ser positivo cuando se solicita su actualización. **Vigencia en el circuito operativo (27/11/2026):** el circuito operativo no pide, valida ni compara `PackCompra`. Una relación **nueva** se crea con `actualizarPackCompra: true` y `packCompra: 1`; en una relación **existente** nunca se envía `actualizarPackCompra` (el cuerpo lleva `actualizarPackCompra: false`) y se conserva su valor, sea cual sea (0, decimal, 1, 12, 24…). La regla de «entero positivo» adoptada el 26/11/2026 quedó reemplazada. El cliente Node conserva su validación de «positivo cuando se solicita la actualización». No cambia la estructura de HFSQL ni las validaciones de los circuitos históricos.
 - El procedimiento actualiza la relación existente o crea una nueva si no existe. La repetición secuencial de una solicitud idéntica no genera relaciones duplicadas (probado con datos reales).
 
 | Respuesta (HTTP 200) | Significado |
@@ -216,9 +216,10 @@ El backend definitivo expone el circuito nuevo bajo `/api/matching-operativo`, c
 ```text
 GET  /api/matching-operativo/documentos/:id/renglones/:numeroLinea/reconciliacion
 POST /api/matching-operativo/documentos/:id/renglones/:numeroLinea/confirmacion
+POST /api/matching-operativo/documentos/:id/procesar
 ```
 
-La reconciliación es de sólo lectura. Contrasta el aprendizaje PostgreSQL con `por-proveedor` y `por-id`; HFSQL prevalece ante contradicción y un renglón sólo queda resuelto cuando la relación es coherente y su `PackCompra` es entero positivo. La confirmación ejecuta únicamente lo que falta y conserva este orden:
+La reconciliación es de sólo lectura. Contrasta el aprendizaje PostgreSQL con `por-proveedor` y `por-id`; HFSQL prevalece ante contradicción y un renglón sólo queda resuelto cuando la relación existe, es coherente y el código es único (el `PackCompra` no interviene desde el 27/11/2026; ver [Interfaces operativas](../Frontend/Laboratorio2-Interfaces-Operativas.md), 8.8). La confirmación ejecuta únicamente lo que falta y conserva este orden:
 
 ```text
 HFSQL mediante WebDev
@@ -236,9 +237,13 @@ Los cierres de auditoría quedan incorporados al contrato:
 - **B3:** la consulta por código y la ficha individual deben ser coherentes; si `por-id` ya no conserva el código encontrado, no se declara `RESUELTO`.
 - **B1:** la ruta nueva exige reserva y conserva el advisory lock durante la actualización externa. El riesgo residual de una escritura HFSQL tardía quedó cerrado por aceptación funcional expresa, sin agregar coordinación distribuida.
 
-Validación automatizada: `backend/tests/matchingOperativoDocumento.test.mjs`, 49/49 pruebas aprobadas. Cubre contratos, orden de etapas, idempotencia, fallos parciales, reconciliación, conflicto y reasignación, PackCompra entero positivo, reserva, B1/B2/B3, concurrencia dentro del proceso, multiempresa y preservación de los circuitos históricos.
+**Procesamiento (27/11/2026).** `POST …/procesar` aplica el gate `verificarMatchingCompleto` (sólo lectura contra HFSQL: confirmación vigente, relación existente, código coherente y único; no compara `PackCompra`) y, únicamente si es completo, ejecuta la consulta económica existente de Laboratorio 2 con la familia `FISCAL_AUTONOMA_SIN_PACK_1` (`PROMPT_8.8_SIN_PACK`), fijada por el servidor. Con vinculaciones pendientes responde `409 MATCHING_INCOMPLETO` con la lista de pendientes y no consulta a la IA. La confirmación sólo admite `articuloId` y `reasignacion`; un cuerpo con `packCompra` se rechaza (`MATCHING_SOLICITUD_INVALIDA`). Una relación nueva se crea con `PackCompra` 1; una existente conserva el suyo.
+
+Validación automatizada: `backend/tests/matchingOperativoDocumento.test.mjs`, 49/49 pruebas aprobadas el 26/11/2026 (60 pruebas tras la simplificación sin PackCompra del 27/11/2026). Cubre contratos, orden de etapas, idempotencia, fallos parciales, reconciliación, conflicto y reasignación, PackCompra (entero positivo hasta el 26/11; relación nueva con 1 y existente conservada desde el 27/11), reserva, B1/B2/B3, concurrencia dentro del proceso, multiempresa y preservación de los circuitos históricos.
 
 Validación real Node–WebDev en **SES TEST E2E**, proveedor 83, relaciones 10469/10470: actualización, repetición idéntica, conflicto sin efectos parciales, reasignación autorizada y ambos escenarios simultáneos fueron satisfactorios. Después de la prueba se restauraron `12892 → TEST12892 / PackCompra 12` y `12885 → "0" / PackCompra 24`; costos y fechas permanecieron intactos. Esta validación no involucró PostgreSQL, OCR, Terra, stock ni registración de compras.
+
+**Validación real del 27/11/2026 (SES TEST E2E).** Tres pruebas autorizadas con el proveedor 83 y los artículos 12892 y 12885: creación con `PackCompra` 1; actualización sólo del código con `actualizarPackCompra: false`, que conservó el `PackCompra` 12; y reasignación autorizada, que conservó los de ambos artículos. Todas respondieron `ok: true` con `procesados: 1`, sin duplicados ni múltiples titulares. Las dos relaciones de prueba **no se restauraron**: permanecen en HFSQL (12892–83 con código `TESTPK-B2` y `PackCompra` 1; 12885–83 con código `"0"` y `PackCompra` 12) y su eliminación manual queda pendiente. Después, la prueba E2E de Preparación con Lincoln 0004-00254179 creó nueve relaciones reales (proveedor 149) con `PackCompra` 1 y conservó las preexistentes (artículo 526 = 0 y 7035 = 24), sin diferencias en costos, utilidades, familias de precios ni impuestos informados por la ficha. Detalle en [Interfaces operativas](../Frontend/Laboratorio2-Interfaces-Operativas.md), sección 12.
 
 ## Clasificación de artículos combustibles
 
@@ -696,7 +701,7 @@ que el documento siga `PENDIENTE`, corresponda al proveedor y tenga revisión
 confirmada. Luego de crear el comprobante, lo vincula y marca el documento
 `PROCESADO`. La actualización condicional evita el doble cierre concurrente;
 un conflicto devuelve `409` con `DOCUMENTO_CIERRE_CONFLICTO`, distinto del
-duplicado fiscal. La reserva o claim previo por operador no está implementada.
+duplicado fiscal. Además de este cierre condicionado, la reserva exclusiva por documento se implementó el 26/11/2026; hoy la usa el circuito operativo de Preparación, la exigencia global sigue desactivada y la migración sólo está aplicada en `compras_e2e`. La registración de un documento reservado toma el mismo advisory lock y libera la reserva en su transacción; las altas sin reserva no cambian.
 
 La semántica HTTP no cambia por el origen documental: `201` corresponde a
 `NO_REQUIERE` o `APLICADA`; `202` conserva comprobante y documento procesado
