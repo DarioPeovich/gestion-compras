@@ -53,7 +53,7 @@ const crearDb = () => {
   return new Proxy({}, { get: (_, nombre) => { if (!(nombre in modelos)) throw new Error(`acceso no permitido: ${String(nombre)}`); return modelos[nombre] } })
 }
 
-const armar = () => {
+const armar = ({ extraFicha = {} } = {}) => {
   const dir = mkdtempSync(join(tmpdir(), 'preparacion-sin-pack-'))
   const db = crearDb()
   const contextoService = { obtenerContexto: async () => contextoFactura(), leerPdfOriginal: async () => pdfFactura() }
@@ -70,7 +70,7 @@ const armar = () => {
     crearCliente: () => { throw new Error('la preparación no debe consultar a la IA') },
     obtenerConfig: () => { throw new Error('sin configuración') },
     // Ficha de WinDev CON PackCompra en el maestro (canal indirecto) y costo de referencia.
-    fetchImpl: async (url) => ({ ok: true, json: async () => [{ ...fichaWinDev(Number(String(url).split('/').pop())), pack_compra: 12, precio_costo: 100, precio_costo_proveedor: 666666.66 }] }),
+    fetchImpl: async (url) => ({ ok: true, json: async () => [{ ...fichaWinDev(Number(String(url).split('/').pop())), pack_compra: 12, precio_costo: 100, precio_costo_proveedor: 666666.66, ...extraFicha }] }),
     ejecuciones: crearEjecucionesLaboratorioIaStore({ obtenerDirectorio: () => dir }),
   })
   const llamadas = []
@@ -150,6 +150,47 @@ test('la entrada a Terra excluye los cuatro canales de PackCompra y es EXACTAMEN
   const habitual = (await historico.preparar(undefined)).entrada
   assert.equal(CANALES_PACK.test(JSON.stringify(habitual)), true, 'la entrada habitual SÍ trae el PackCompra (control)')
   assert.deepEqual(sinPack, construirEntradaSinPack(habitual))
+})
+
+test('el código de barras del maestro no viaja a Terra: la entrada es la misma con y sin código en la ficha', async () => {
+  const entradaCon = async (extraFicha) => {
+    const t = armar({ extraFicha })
+    await t.confirmarTodo()
+    return (await t.preparar(FAMILIA_FISCAL_AUTONOMA_SIN_PACK)).entrada
+  }
+  const con = await entradaCon({ cod_barras: '9990000000001' })
+  assert.equal(/9990000000001|cod_?barras/i.test(JSON.stringify(con)), false)
+  assert.deepEqual(con, await entradaCon({ cod_barras: '' }))
+})
+
+test('código de barras: se admite para un artículo guardado en la factura y se rechaza uno ajeno sin llamar a WebDev', async () => {
+  const t = armar()
+  assert.equal((await t.confirmar(2)).estado, 'GUARDADO')
+  const enviadas = []
+  const controlador = crearMatchingOperativoController({
+    servicio: t.matching, laboratorio2: t.laboratorio2,
+    articulos: { incorporarCodigoBarras: async ({ cuerpo }) => { enviadas.push(cuerpo); return { estado: 'INCORPORADO' } } },
+  })
+  const incorporar = async (articuloId) => {
+    const res = { body: null, json(cuerpo) { this.body = cuerpo } }
+    let error = null
+    await controlador.incorporarCodigoBarras({
+      params: { id: DOCUMENTO_ID }, body: { articuloId, codigoBarras: '9990000000001' },
+      prismaEmpresa: t.db, contextoEmpresa: { empresaId: EMPRESA, windevApiUrl: URL_WEBDEV },
+    }, res, (causa) => { error = causa })
+    return { res, error }
+  }
+
+  const legitimo = await incorporar(ARTICULOS[2])
+  assert.equal(legitimo.error, null, legitimo.error?.message)
+  assert.deepEqual(legitimo.res.body, { ok: true, resultado: { estado: 'INCORPORADO' } })
+
+  // Un artículo cualquiera y uno de un renglón de esta factura que todavía no se guardó.
+  for (const ajeno of [999999, ARTICULOS[3]]) {
+    const rechazo = await incorporar(ajeno)
+    assert.deepEqual([rechazo.error?.status, rechazo.error?.code, rechazo.res.body], [422, 'ARTICULO_NO_ASOCIADO_A_FACTURA', null])
+  }
+  assert.deepEqual(enviadas, [{ articuloId: ARTICULOS[2], codigoBarras: '9990000000001' }])
 })
 
 test('procesar de punta a punta: el gate real y la consulta REAL de Laboratorio 2 envían a Terra PROMPT_8.8_SIN_PACK intacto, el esquema vigente y una entrada sin PackCompra', async () => {

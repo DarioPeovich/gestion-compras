@@ -327,7 +327,14 @@ export const crearMatchingOperativoDocumentoService = ({
     return { completo: pendientes.length === 0, requeridos: requeridos.length, pendientes }
   }
 
-  return { reconciliarRenglon, confirmarRenglon, verificarMatchingCompleto }
+  // El código de barras escribe en el MAESTRO: sólo se admite para un artículo con asociación guardada y vigente en la factura (sólo lectura).
+  const exigirArticuloAsociado = async ({ db, empresaId, documentoId, articuloId }) => {
+    const { renglones } = await presentaciones.obtener({ db, id: documentoId, empresaId })
+    const asociado = renglones.some((registro) => registro.vigencia?.vigente === true && registro.matchingCorrecto === true && registro.articuloSesId === articuloId)
+    if (!asociado) throw errorDominio('El artículo no está asociado a ningún renglón guardado de esta factura', 422, 'ARTICULO_NO_ASOCIADO_A_FACTURA')
+  }
+
+  return { reconciliarRenglon, confirmarRenglon, verificarMatchingCompleto, exigirArticuloAsociado }
 }
 
 export const matchingOperativoDocumentoService = crearMatchingOperativoDocumentoService()

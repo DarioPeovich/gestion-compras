@@ -1,9 +1,10 @@
+import articulosWebDevService, { validarSolicitudCodigoBarras } from '../services/articulosWebDevService.js'
 import laboratorio2Service, { FAMILIA_FISCAL_AUTONOMA_SIN_PACK } from '../services/laboratorio2Service.js'
 import matchingOperativoDocumentoService from '../services/matchingOperativoDocumentoService.js'
 
 // Matching operativo con persistencia anticipada. La reserva ya fue validada por el guard de ruta (`req.reservaDocumento`);
 // el servicio vuelve a cercar sus efectos con `conReservaVigente`.
-export const crearMatchingOperativoController = ({ servicio = matchingOperativoDocumentoService, laboratorio2 = laboratorio2Service } = {}) => {
+export const crearMatchingOperativoController = ({ servicio = matchingOperativoDocumentoService, laboratorio2 = laboratorio2Service, articulos = articulosWebDevService } = {}) => {
   const base = (req) => ({
     db: req.prismaEmpresa,
     empresaId: req.contextoEmpresa.empresaId,
@@ -28,6 +29,19 @@ export const crearMatchingOperativoController = ({ servicio = matchingOperativoD
             ...base(req), usuarioId: req.auth?.usuarioId, reserva: req.reservaDocumento ?? null, cuerpo: req.body,
           }),
         })
+      } catch (error) {
+        next(error)
+      }
+    },
+
+    // Incorpora el código de barras faltante de un artículo (dato del MAESTRO, no del documento): la ruta cuelga de la factura sólo para exigir su
+    // reserva y comprobar que el artículo esté asociado en esa factura (sólo lectura). No modifica el matching, la confirmación por factura ni PostgreSQL,
+    // y su resultado no interviene en el gate ni en la consulta económica.
+    incorporarCodigoBarras: async (req, res, next) => {
+      try {
+        const cuerpo = validarSolicitudCodigoBarras(req.body)
+        await servicio.exigirArticuloAsociado({ ...base(req), articuloId: cuerpo.articuloId })
+        res.json({ ok: true, resultado: await articulos.incorporarCodigoBarras({ windevApiUrl: req.contextoEmpresa.windevApiUrl, cuerpo }) })
       } catch (error) {
         next(error)
       }
@@ -59,4 +73,4 @@ export const crearMatchingOperativoController = ({ servicio = matchingOperativoD
   }
 }
 
-export const { reconciliarRenglon, confirmarRenglon, procesarFactura } = crearMatchingOperativoController()
+export const { reconciliarRenglon, confirmarRenglon, incorporarCodigoBarras, procesarFactura } = crearMatchingOperativoController()

@@ -7,7 +7,7 @@ Versión del producto:
 Compras v1.1.0
 
 Próximo objetivo:
-Ingreso opcional de códigos de barras faltantes en Preparación de factura y, a continuación, la pantalla operativa de Revisión de factura (Review). La pantalla de Preparación y su gate previo a Terra, sin exigir PackCompra, ya están implementados, probados (27/11/2026) y consolidados en el commit 3c9e650 (28/11/2026)
+La pantalla operativa de Revisión de factura (Review). El ingreso opcional de códigos de barras faltantes en Preparación ya está implementado y validado (29/11/2026, sin commit). La pantalla de Preparación y su gate previo a Terra, sin exigir PackCompra, ya están implementados, probados (27/11/2026) y consolidados en el commit 3c9e650 (28/11/2026)
 
 Estado general:
 🟡 Desarrollo activo
@@ -385,9 +385,9 @@ Matching operativo de Preparación — **vigente (27/11/2026):** la interfaz de 
 
 ## Códigos de barras faltantes en Preparación (alcance inmediato aprobado, 28/11/2026)
 
-Estado: **APROBADO / NO IMPLEMENTADO**.
+Estado: **IMPLEMENTADO Y VALIDADO EN REAL (29/11/2026) / SIN COMMIT**.
 
-Ingreso **opcional** de códigos de barras faltantes en la pantalla de Preparación de factura, incluso en artículos ya resueltos. **Se incorpora antes de comenzar Review.** No permite modificar códigos existentes ni reasignar códigos de otros artículos; un duplicado se informa identificando el artículo propietario; la ausencia o un error de persistencia no bloquean el matching ni el procesamiento económico; el código no se envía a Terra. Pendiente: evaluar la reutilización de endpoints existentes o un endpoint WebDev independiente; los contratos no están diseñados. La prioridad sigue siendo finalizar SES Compras y ponerlo en producción. Detalle: [Recepción móvil y mantenimiento de artículos](../Frontend/Recepcion-Movil-y-Mantenimiento-de-Articulos.md), sección 3.
+Ingreso **opcional** de códigos de barras faltantes en la pantalla de Preparación de factura, incluso en artículos ya resueltos. **Se incorpora antes de comenzar Review.** No permite modificar códigos existentes ni reasignar códigos de otros artículos; un duplicado se informa identificando el artículo propietario; la ausencia o un error de persistencia no bloquean el matching ni el procesamiento económico; el código no se envía a Terra. Se implementó con un endpoint WebDev independiente. La prioridad sigue siendo finalizar SES Compras y ponerlo en producción. Detalle: [Recepción móvil y mantenimiento de artículos](../Frontend/Recepcion-Movil-y-Mantenimiento-de-Articulos.md), sección 3.
 
 ## Visión futura: Recepción móvil de mercadería y mantenimiento asistido de artículos
 

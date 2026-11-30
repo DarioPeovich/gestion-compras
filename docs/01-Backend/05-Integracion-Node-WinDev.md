@@ -245,6 +245,57 @@ Validación real Node–WebDev en **SES TEST E2E**, proveedor 83, relaciones 104
 
 **Validación real del 27/11/2026 (SES TEST E2E).** Tres pruebas autorizadas con el proveedor 83 y los artículos 12892 y 12885: creación con `PackCompra` 1; actualización sólo del código con `actualizarPackCompra: false`, que conservó el `PackCompra` 12; y reasignación autorizada, que conservó los de ambos artículos. Todas respondieron `ok: true` con `procesados: 1`, sin duplicados ni múltiples titulares. Las dos relaciones de prueba **no se restauraron**: permanecen en HFSQL (12892–83 con código `TESTPK-B2` y `PackCompra` 1; 12885–83 con código `"0"` y `PackCompra` 12) y su eliminación manual queda pendiente. Después, la prueba E2E de Preparación con Lincoln 0004-00254179 creó nueve relaciones reales (proveedor 149) con `PackCompra` 1 y conservó las preexistentes (artículo 526 = 0 y 7035 = 24), sin diferencias en costos, utilidades, familias de precios ni impuestos informados por la ficha. Detalle en [Interfaces operativas](../Frontend/Laboratorio2-Interfaces-Operativas.md), sección 12.
 
+## Incorporación de código de barras faltante (contrato WebDev)
+
+Estado: endpoint **implementado y probado en WebDev por el propietario**; **integración Node y pantalla implementadas el 29/11/2026** y validadas ese día con una incorporación E2E real. Cliente Node: `backend/src/services/articulosWebDevService.js`. Alcance funcional: [Recepción móvil y mantenimiento de artículos](../Frontend/Recepcion-Movil-y-Mantenimiento-de-Articulos.md), sección 3.
+
+```text
+POST /apicompras/articulos/incorporar-codigo-barras
+Procedimiento WLanguage: articulo_incorporarCodigoBarras()
+```
+
+```json
+{ "articulosID": 8286, "codigoBarras": "9990000000001" }
+```
+
+El endpoint responde **HTTP 200 tanto en el éxito como en los rechazos funcionales**: se interpreta el campo `ok`.
+
+```json
+{ "ok": true, "articulosID": 8286, "codigoBarras": "9990000000001" }
+```
+
+Duplicidad (`articuloActualID` y `descripcionArticuloActual` identifican al propietario; ejemplo informado por el propietario del proyecto):
+
+```json
+{ "ok": false, "conflictoCodigoBarras": true, "articuloActualID": 8286, "descripcionArticuloActual": "ACEITE PUMA 10W30 (20) TRACTOR TRANSMISS (4202098)", "error": "Código de barras asignado a otro artículo" }
+```
+
+**Maestro HFSQL.** Archivo `articulos`, campo `codBarras`: texto de **15 caracteres**, clave **con duplicados**. La ausencia de código es el campo vacío. El procedimiento actualiza `codBarras` y `FechaActualizacion`.
+
+**Reglas.** No sobrescribe un código existente. Repetir la solicitud con el mismo artículo y código devuelve éxito. No requiere proveedor ni identificador de operación.
+
+**Probado en real por el propietario:** incorporación, rechazo de sobrescritura, rechazo por duplicidad identificando al propietario, repetición, persistencia verificada en WDMap y limpieza del código ficticio.
+
+**Límites conocidos.** No se probaron concurrencia simultánea ni todas las entradas inválidas. El procedimiento **no garantiza unicidad ante escrituras concurrentes**.
+
+Rechazo por sobrescritura de un código existente (probado por el propietario):
+
+```json
+{ "ok": false, "error": "El artículo ya tiene código de barras" }
+```
+
+Código vacío o de más de 15 caracteres (definido en WLanguage, **todavía no probado**):
+
+```json
+{ "ok": false, "error": "Código de barras inválido" }
+```
+
+**Orquestación Node.** `POST /api/matching-operativo/documentos/:id/codigo-barras` (reserva obligatoria) recibe `{ articuloId, codigoBarras }` y responde `{ ok: true, resultado: { estado, articuloId, codigoBarras, error?, propietario? } }` con `estado` `INCORPORADO`, `CONFLICTO`, `RECHAZADO` o `INCIERTO`. Una solicitud inválida responde `400 CODIGO_BARRAS_SOLICITUD_INVALIDA` y un artículo sin asociación guardada y vigente en la factura reservada responde `422 ARTICULO_NO_ASOCIADO_A_FACTURA`, en ambos casos sin llamar a WebDev. El éxito exige `ok: true` con el mismo artículo y código; el POST no se reintenta automáticamente.
+
+**Lectura del dato.** La ficha `GET /apicompras/articulos/por-id/{proveedorId}/{articuloId}` informa `cod_barras` (cadena vacía cuando no tiene). La caché `compras_articulos_cache.cod_barras` es sólo una proyección que se refresca con la sincronización incremental de artículos; que una incorporación llegue a la caché por esa vía **no está verificado**.
+
+**Validación real Node–WebDev (29/11/2026, SES TEST E2E).** El propietario incorporó desde Preparación el código `7791813403036` al artículo 13379: la ficha `por-id` lo devuelve y la consulta incremental informa `fecha_actualizacion` `2026-11-29T18:56:05.328`. Detalle y alcance de la evidencia: [Recepción móvil y mantenimiento de artículos](../Frontend/Recepcion-Movil-y-Mantenimiento-de-Articulos.md), 3.6.
+
 ## Clasificación de artículos combustibles
 
 Todos los endpoints de consulta de artículos devuelven los siguientes campos:

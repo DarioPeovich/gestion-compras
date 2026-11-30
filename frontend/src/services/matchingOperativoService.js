@@ -36,6 +36,12 @@ export const confirmarRenglonOperativo = async (documentoId, numeroLinea, decisi
   (await llamar(ruta(documentoId, `renglones/${encodeURIComponent(numeroLinea)}/confirmacion`), envio(decision), 'No se pudo guardar el artículo del renglón.')).renglon
 )
 
+// Incorpora el código de barras faltante de un artículo SES. El resultado trae `estado` (INCORPORADO | CONFLICTO | RECHAZADO | INCIERTO),
+// el mensaje y, ante un duplicado, el artículo propietario.
+export const incorporarCodigoBarrasOperativo = async (documentoId, { articuloId, codigoBarras }) => (
+  (await llamar(ruta(documentoId, 'codigo-barras'), envio({ articuloId, codigoBarras }), 'No se pudo guardar el código de barras.')).resultado
+)
+
 // Gate del servidor + consulta económica habitual. Con vinculaciones pendientes o no verificadas responde 409 MATCHING_INCOMPLETO (con `pendientes`)
 // y NO consulta a la IA.
 export const procesarFacturaOperativa = async (documentoId) => (

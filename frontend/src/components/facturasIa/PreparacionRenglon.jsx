@@ -4,8 +4,9 @@ import { Pencil, Search } from 'lucide-react'
 import BuscadorArticulos from '../comprobantes/BuscadorArticulos'
 import SESBadge from '../ui/feedback/SESBadge'
 import SESButton from '../ui/actions/SESButton'
+import CodigoBarrasArticulo from './CodigoBarrasArticulo'
 import { articuloDesdeBusqueda } from '../laboratorioIa/laboratorioIaEstado'
-import { ESTADOS_FILA, ETIQUETAS_ORIGEN, MENSAJES_MOTIVO } from './preparacionFacturaEstado'
+import { ESTADOS_FILA, ETIQUETAS_ORIGEN, MENSAJES_MOTIVO, vistaCodigoBarras } from './preparacionFacturaEstado'
 
 // Un renglón de la Preparación de factura, compacto y en el orden documental. Archivo nuevo: Labo2Page / Labo2ReviewPage se conservan íntegras.
 //  - GUARDADO: una línea con el artículo; «Cambiar» abre la selección.
@@ -72,19 +73,21 @@ function Editor({ fila, articulos, deshabilitado, proveedorId, candidatosDe, onE
   return (
     <div className="mt-2 space-y-2 rounded-md border border-slate-200 bg-slate-50 p-2" data-editor-renglon={fila.numeroLinea}>
       <Sugerencias fila={fila} articulos={articulos} deshabilitado={deshabilitado} candidatosDe={candidatosDe} onElegir={onElegir} />
-      {buscando ? (
-        <div className="max-w-md">
-          <BuscadorArticulos proveedorId={proveedorId ?? 0} mostrarCosto={false} onSeleccionar={(seleccionado) => { const articulo = articuloDesdeBusqueda(seleccionado); if (articulo != null) onElegir({ articuloId: articulo.articuloId }) }} />
-        </div>
-      ) : (
-        <SESButton variant="ghost" size="sm" disabled={deshabilitado} onClick={() => setBuscando(true)}><Search className="h-4 w-4" aria-hidden="true" /> Buscar otro artículo</SESButton>
-      )}
+      <div className="rounded-md border border-blue-300 bg-blue-50 p-1" data-busqueda-articulo>
+        {buscando ? (
+          <div className="max-w-md [&_input]:bg-white [&_select]:bg-white">
+            <BuscadorArticulos proveedorId={proveedorId ?? 0} mostrarCosto={false} onSeleccionar={(seleccionado) => { const articulo = articuloDesdeBusqueda(seleccionado); if (articulo != null) onElegir({ articuloId: articulo.articuloId }) }} />
+          </div>
+        ) : (
+          <SESButton variant="ghost" size="sm" className="text-blue-800 hover:bg-blue-100" disabled={deshabilitado} onClick={() => setBuscando(true)}><Search className="h-4 w-4" aria-hidden="true" /> Buscar otro artículo</SESButton>
+        )}
+      </div>
       {onCancelar && <SESButton variant="ghost" size="sm" onClick={onCancelar}>Cancelar</SESButton>}
     </div>
   )
 }
 
-export default function PreparacionRenglon({ fila, articulos, deshabilitado, proveedorId, candidatosDe, onConfirmar, onReintentar }) {
+export default function PreparacionRenglon({ fila, articulos, deshabilitado, proveedorId, candidatosDe, onConfirmar, onReintentar, estadoCodigoBarras, onGuardarCodigoBarras }) {
   const [editando, setEditando] = useState(false)
   const [ultimoIntento, setUltimoIntento] = useState(null)
   const [badgeVariante, badgeTexto] = BADGES[fila.estado] ?? ['default', '']
@@ -93,6 +96,7 @@ export default function PreparacionRenglon({ fila, articulos, deshabilitado, pro
   const articuloFila = fila.articuloId == null ? null : textoArticulo(articulos, fila.articuloId)
   const hayConflicto = fila.conflicto != null && fila.motivo === 'CONFLICTO_CODIGO' && fila.requiereAutorizacion === true
   const mensaje = MENSAJES_MOTIVO[fila.motivo] ?? null
+  const codigoBarras = vistaCodigoBarras(fila, articulos[fila.articuloId])
 
   const confirmar = (decision) => {
     setUltimoIntento(decision)
@@ -106,7 +110,7 @@ export default function PreparacionRenglon({ fila, articulos, deshabilitado, pro
 
   return (
     <li
-      className={`rounded-lg border px-3 py-2 ${esPendiente ? 'border-amber-300 bg-amber-50/60' : 'border-slate-200 bg-white'} ${fila.esConcepto ? 'opacity-80' : ''}`}
+      className={`rounded-lg border px-3 py-2 ${esPendiente ? 'border-amber-500 bg-amber-50/60' : 'border-slate-400 bg-white'} ${fila.esConcepto ? 'opacity-80' : ''}`}
       data-renglon={fila.numeroLinea}
       data-estado={fila.estado}
     >
@@ -124,6 +128,14 @@ export default function PreparacionRenglon({ fila, articulos, deshabilitado, pro
               </p>
             )
           )}
+          <CodigoBarrasArticulo
+            key={fila.articuloId ?? 'sin-articulo'}
+            vista={codigoBarras}
+            numeroLinea={fila.numeroLinea}
+            deshabilitado={deshabilitado}
+            estado={estadoCodigoBarras}
+            onGuardar={(codigo) => onGuardarCodigoBarras(fila.articuloId, codigo)}
+          />
         </div>
         {!fila.esConcepto && (
           <div className="flex shrink-0 items-center gap-2">
@@ -138,7 +150,7 @@ export default function PreparacionRenglon({ fila, articulos, deshabilitado, pro
       </div>
 
       {(fila.error || mensaje) && esPendiente && !hayConflicto && (
-        <p className={`mt-1 text-xs ${fila.estado === ESTADOS_FILA.ERROR || MOTIVOS_DE_FALLO.has(fila.motivo) ? 'text-red-700' : 'text-amber-800'}`} role="alert">{[mensaje, fila.error && fila.error !== mensaje ? fila.error : null].filter(Boolean).join(' ')}</p>
+        <p className={`mt-1 text-xs ${fila.estado === ESTADOS_FILA.ERROR || MOTIVOS_DE_FALLO.has(fila.motivo) ? 'text-red-700' : fila.motivo === 'HFSQL_MULTIPLE' ? 'font-bold text-slate-900' : 'text-amber-800'}`} role="alert">{[mensaje, fila.error && fila.error !== mensaje ? fila.error : null].filter(Boolean).join(' ')}</p>
       )}
       {hayConflicto && (
         <div className="mt-1 flex flex-wrap items-center gap-2 rounded border border-amber-300 bg-white p-2 text-xs" data-conflicto-renglon={fila.numeroLinea}>

@@ -133,6 +133,66 @@ export const motivoProcesarDeshabilitado = ({ editable, cargado, filas, preparac
   return null
 }
 
+// ── Código de barras del artículo (maestro SES) ─────────────────────────────────────────────────────────────────────────────────────────
+// Es un dato del artículo, independiente del renglón: no cambia su estado, no cuenta para «Procesar factura» ni viaja a la IA.
+export const LONGITUD_MAXIMA_CODIGO_BARRAS = 15
+
+// `cod_barras` de la ficha viva: '' = el artículo no tiene; undefined = no se sabe (no se ofrece cargarlo).
+export const codigoBarrasDeFicha = (ficha) => (typeof ficha?.cod_barras === 'string' ? ficha.cod_barras.trim() : undefined)
+
+export const errorCodigoBarras = (codigo) => {
+  if (codigo === '') return 'Ingresá el código de barras.'
+  if (codigo.length > LONGITUD_MAXIMA_CODIGO_BARRAS) return `Código de barras inválido: admite hasta ${LONGITUD_MAXIMA_CODIGO_BARRAS} caracteres.`
+  return ''
+}
+
+// Qué se muestra debajo del artículo: el código existente; el campo, sólo con el renglón GUARDADO y sin código; o nada.
+export const vistaCodigoBarras = (fila, articulo) => {
+  if (fila.esConcepto || fila.articuloId == null || articulo?.codBarras === undefined) return null
+  if (articulo.codBarras !== '') return { tipo: 'CODIGO', codigo: articulo.codBarras }
+  return fila.estado === ESTADOS_FILA.GUARDADO ? { tipo: 'CAMPO' } : null
+}
+
+// Una incorporación: un solo POST por artículo a la vez (el mismo artículo puede estar en varios renglones). Si el servidor no confirma el alta
+// se relee la ficha: puede haberse aplicado igual, o el artículo puede tener ya otro código. Nunca reenvía por su cuenta.
+export const crearIncorporadorCodigoBarras = ({ incorporar, releerCodigo, alCambiar }) => {
+  const enCurso = new Set()
+  return async (articuloId, ingresado) => {
+    const codigoBarras = String(ingresado ?? '').trim()
+    const invalido = errorCodigoBarras(codigoBarras)
+    if (invalido) { alCambiar(articuloId, { guardando: false, error: invalido }); return false }
+    if (enCurso.has(articuloId)) return false
+    enCurso.add(articuloId)
+    alCambiar(articuloId, { guardando: true, error: '' })
+    try {
+      let resultado
+      try {
+        resultado = await incorporar({ articuloId, codigoBarras })
+      } catch (causa) {
+        resultado = { estado: 'ERROR', error: causa?.message || 'No se pudo guardar el código de barras.' }
+      }
+      if (resultado?.estado === 'INCORPORADO') {
+        alCambiar(articuloId, { guardando: false, error: '' }, codigoBarras)
+        return true
+      }
+      let actual
+      try { actual = await releerCodigo(articuloId) } catch { actual = undefined }
+      if (actual === codigoBarras) {
+        alCambiar(articuloId, { guardando: false, error: '' }, actual)
+        return true
+      }
+      const propietario = resultado?.estado === 'CONFLICTO' ? resultado.propietario : null
+      const error = propietario?.articuloId != null
+        ? `${resultado.error}: ${propietario.descripcion ?? 'Sin descripción'} · SES ${propietario.articuloId}`
+        : resultado?.error || 'No se pudo guardar el código de barras.'
+      alCambiar(articuloId, { guardando: false, error }, actual || undefined)
+      return false
+    } finally {
+      enCurso.delete(articuloId)
+    }
+  }
+}
+
 // Guarda contra el reprocesamiento accidental: una sola invocación en curso y ninguna después de un procesamiento exitoso (la interpretación ya quedó
 // guardada). Tras un fallo se libera, así que el operador puede reintentar. La guarda es independiente del botón: protege también ante dobles clics,
 // Enter repetido o cualquier otra invocación programática.
@@ -170,7 +230,7 @@ export const ETIQUETAS_ORIGEN = Object.freeze({
 })
 
 export const MENSAJES_MOTIVO = Object.freeze({
-  HFSQL_MULTIPLE: 'El código tiene más de un artículo posible: elegí el correcto.',
+  HFSQL_MULTIPLE: 'ARTÍCULOS POSIBLES A ASOCIAR',
   HFSQL_LECTURAS_INCOMPATIBLES: 'Los datos de SES no son consistentes para este código: verificá o elegí el artículo.',
   HFSQL_NO_VERIFICABLE: 'No se pudo verificar contra SES. Reintentá.',
   CONFLICTO_CODIGO: 'El código de proveedor pertenece a otro artículo.',

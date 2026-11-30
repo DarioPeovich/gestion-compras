@@ -2,6 +2,13 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Códigos de barras faltantes en Preparación y prueba E2E real — 29/11/2026
+
+- **Funcionalidad.** Ingreso opcional del código de barras faltante en Preparación (`POST /api/matching-operativo/documentos/:id/codigo-barras`, reserva obligatoria), mediante el endpoint WebDev independiente. No modifica códigos existentes, no bloquea el procesamiento y no se envía a Terra.
+- **Hallazgo de auditoría (Codex) corregido.** El servidor admite sólo artículos con asociación guardada y vigente en la factura reservada; en otro caso responde `422 ARTICULO_NO_ASOCIADO_A_FACTURA` sin llamar a WebDev.
+- **Prueba E2E real (SES TEST E2E, Lincoln A 0004-00254179).** Artículo 13379, código `7791813403036`: persistido en HFSQL con `FechaActualizacion` actualizada; documento `PENDIENTE`, sin comprobante ni ejecución nueva de Terra. Realizada antes de agregar la verificación del punto anterior.
+- **Estado.** Sin commit. Alcance de la evidencia: [detalle](../Frontend/Recepcion-Movil-y-Mantenimiento-de-Articulos.md), sección 3.
+
 ## Preparación de factura operativa sin PackCompra y prueba E2E real con Lincoln — 27/11/2026
 
 - **Pantalla.** Nueva pantalla `/documentos-compras/:documentoId/preparacion-factura` (`PreparacionFacturaPage`, `PreparacionRenglon`, `DocumentoFacturaPanel`, `usePreparacionFactura`, `preparacionFacturaEstado`, `matchingOperativoService`), independiente de `Labo2Page`, `Labo2ReviewPage` y la bandeja, que no se modificaron. Documento original, contador `resueltos / requeridos`, filtro de pendientes, sugerencias y búsqueda, conflicto de código con reasignación expresa y Procesar factura con tiempo transcurrido real.

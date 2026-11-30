@@ -4,10 +4,12 @@ import { articulosService } from '../../services/articulosService'
 import { obtenerCandidatos, obtenerPdf } from '../../services/documentosComprasService'
 import { obtenerContextoLaboratorio, obtenerPresentacionesLaboratorio } from '../../services/laboratorioIaService'
 import { prepararLabo2 } from '../../services/laboratorio2Service'
-import { confirmarRenglonOperativo, procesarFacturaOperativa, reconciliarRenglonOperativo } from '../../services/matchingOperativoService'
+import { confirmarRenglonOperativo, incorporarCodigoBarrasOperativo, procesarFacturaOperativa, reconciliarRenglonOperativo } from '../../services/matchingOperativoService'
 import { articuloDesdeBusqueda } from '../laboratorioIa/laboratorioIaEstado'
 import { crearSincronizadorPresentaciones, estadoInicialPresentaciones } from '../laboratorioIa/sincronizadorPresentaciones'
-import { ESTADOS_FILA, construirFilas, crearApiSincronizacion, crearGuardaProcesar, filasParaGuardadoAutomatico } from './preparacionFacturaEstado'
+import {
+  ESTADOS_FILA, codigoBarrasDeFicha, construirFilas, crearApiSincronizacion, crearGuardaProcesar, crearIncorporadorCodigoBarras, filasParaGuardadoAutomatico,
+} from './preparacionFacturaEstado'
 
 // Familia del circuito operativo: PROMPT_8.8 sin PackCompra (definida en el servidor).
 const FAMILIA_SIN_PACK = 'FISCAL_AUTONOMA_SIN_PACK_1'
@@ -31,6 +33,7 @@ export default function usePreparacionFactura(documentoId, { activa }) {
   const [resultados, setResultados] = useState({})
   const [verificados, setVerificados] = useState({})
   const [articulos, setArticulos] = useState({})
+  const [codigosBarras, setCodigosBarras] = useState({}) // { [articuloId]: { guardando, error } }
   const [preparacion, setPreparacion] = useState({ cargando: false, datos: null, error: '' })
   const sincronizador = useRef(null)
   const intentadosAuto = useRef(new Set())
@@ -146,7 +149,7 @@ export default function usePreparacionFactura(documentoId, { activa }) {
         const visual = articuloDesdeBusqueda(lista[0])
         setArticulos((actual) => ({
           ...actual,
-          [articuloId]: visual?.articuloId !== articuloId ? { error: 'No se pudo leer el artículo.' } : visual,
+          [articuloId]: visual?.articuloId !== articuloId ? { error: 'No se pudo leer el artículo.' } : { ...visual, codBarras: codigoBarrasDeFicha(lista[0]) },
         }))
       })
       .catch(() => setArticulos((actual) => ({ ...actual, [articuloId]: { error: 'No se pudo leer el artículo.' } })))
@@ -159,6 +162,20 @@ export default function usePreparacionFactura(documentoId, { activa }) {
       for (const id of fila.candidatos) cargarArticulo(id)
     }
   }, [contexto, filas, cargarArticulo])
+
+  // Código de barras faltante: se guarda en el maestro y se refleja en la ficha ya leída, así lo ven todos los renglones del mismo artículo.
+  const guardarCodigoBarras = useMemo(() => crearIncorporadorCodigoBarras({
+    incorporar: (solicitud) => incorporarCodigoBarrasOperativo(documentoId, solicitud),
+    releerCodigo: async (articuloId) => {
+      const respuesta = await articulosService.buscarPorId(articuloId, proveedorId ?? 0)
+      const lista = Array.isArray(respuesta?.data) ? respuesta.data : respuesta?.data == null ? [] : [respuesta.data]
+      return codigoBarrasDeFicha(lista.find((ficha) => Number(ficha?.articulos_id) === articuloId))
+    },
+    alCambiar: (articuloId, estado, codBarras) => {
+      setCodigosBarras((actual) => ({ ...actual, [articuloId]: estado }))
+      if (codBarras !== undefined) setArticulos((actual) => ({ ...actual, [articuloId]: { ...actual[articuloId], codBarras } }))
+    },
+  }), [documentoId, proveedorId])
 
   // Entrada que recibiría Terra con la familia sin PackCompra del circuito operativo (autoridad: `prepararLabo2`): sólo se consulta cuando el estado está estable y todo está guardado.
   const ocupado = filas.some((fila) => fila.estado === ESTADOS_FILA.GUARDANDO || fila.estado === ESTADOS_FILA.VERIFICANDO)
@@ -189,6 +206,6 @@ export default function usePreparacionFactura(documentoId, { activa }) {
 
   return {
     contexto, errorContexto, pdf, sincronizacion, cargado, filas, articulos, preparacion, proveedorId,
-    guardar, reintentarRenglon, reintentarCarga, candidatosDe, procesar, refrescar,
+    guardar, reintentarRenglon, reintentarCarga, candidatosDe, procesar, refrescar, codigosBarras, guardarCodigoBarras,
   }
 }

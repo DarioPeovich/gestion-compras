@@ -99,6 +99,11 @@ export default function PreparacionFacturaPage() {
     return datos.guardar(numeroLinea, decision)
   }, [reserva, datos])
 
+  const guardarCodigoBarras = useCallback((articuloId, codigo) => {
+    reserva.registrarAccion().catch(() => {})
+    return datos.guardarCodigoBarras(articuloId, codigo)
+  }, [reserva, datos])
+
   const procesar = async () => {
     if (proceso.procesando || procesada || datos.procesar.procesada()) return
     reserva.registrarAccion().catch(() => {})
@@ -176,6 +181,8 @@ export default function PreparacionFacturaPage() {
                       candidatosDe={datos.candidatosDe}
                       onConfirmar={confirmar}
                       onReintentar={datos.reintentarRenglon}
+                      estadoCodigoBarras={datos.codigosBarras[fila.articuloId]}
+                      onGuardarCodigoBarras={guardarCodigoBarras}
                     />
                   ))}
                 </ul>
