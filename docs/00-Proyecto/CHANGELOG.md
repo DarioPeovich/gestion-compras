@@ -2,12 +2,29 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Consolidación del circuito operativo de facturas — 01/12/2026
+
+Trabajo posterior al commit `924450e`, consolidado en el commit `f928cda` (código, migración, pruebas y simulador de desarrollo `frontend/simulador/`, ver [Operación](../01-Backend/06-Operacion-Despliegue-Pruebas.md), sección 10). Detalle y estado definitivo: [Estado-Actual](Estado-Actual.md), sección «Consolidación del circuito operativo (01/12/2026)».
+
+- **Circuito.** Bandeja → Preparación → Revisión de factura (`/revision-factura`, `POST /api/matching-operativo/documentos/:id/revision`) → ingreso (`/ingreso-factura`) → registración. La bandeja resuelve el destino por la última ejecución de la familia `FISCAL_AUTONOMA_SIN_PACK_1`; las rutas de Preparación, Revisión e ingreso no dependen del Laboratorio IA. La consulta operativa se habilita con `SES_CONSULTA_IA_OPERATIVA_HABILITADA`.
+- **Independencia y aislamiento del Laboratorio IA.** Rutas del laboratorio que usa el circuito (`entrada` con la familia operativa, `hidratacion-compacta`, `confirmacion-review`, `contexto`, `presentaciones`) disponibles sin la bandera. **Hallazgo bloqueante de Codex corregido:** con el laboratorio deshabilitado ya no se leen ni se confirman ejecuciones experimentales (404); confirmar una ejecución operativa exige siempre la reserva. El botón «Laboratorio IA», las seis rutas experimentales y el «Recorrido experimental» de Review V2 dependen de `laboratorioIaHabilitado()`; `VITE_LABORATORIO_IA_HABILITADO=false` también los oculta en el servidor de desarrollo.
+- **Reservas multioperador (etapa B).** Reserva en Review V2, «Eliminar», «Procesar» y los circuitos históricos (`RutaConReserva`). `SES_RESERVA_DOCUMENTO_EXIGIDA=true` activada el 01/12/2026 sólo en el entorno local de desarrollo. Pruebas reales con dos operadores superadas.
+- **Netos fiscales.** Migración `20261130000000_netos_fiscales_comprobante` (`neto_gravado`, `neto_no_gravado`, `neto_exento`, `iva_total`, nulas, `DECIMAL(18,6)`).
+- **Errores de integración WebDev y log persistente.** `integracionWinDevLog.js`, `integracionLogConfig.js` (`SES_LOG_DIR`), éxito sólo con APLICADA/NO_REQUIERE, diálogo de aceptación para PENDIENTE, errores con causa y referencia, retención de 24 meses sin borrado automático. `errorHandler` expone `code` sólo para `DocumentosComprasError` 4xx.
+- **PackCompra** deja de exigirse en el ingreso del circuito operativo; **artículos repetidos:** un solo costo por artículo.
+- **Migraciones.** `compras_dev` migrada el 01/12/2026 (respaldo previo, sin cambios en sus datos); ambas bases al día (15 migraciones).
+- **E2E reales (SES TEST E2E).** Lincoln A 0004-00254179 (30/11): comprobante 15 APLICADA, `stockMovId` 14344. Nexo A 0002-00019353 (01/12, circuito completo con reservas exigidas): comprobante 16 APLICADA, total $67.962,47, `stockMovId` 14345, 7 renglones, 6 costos. Verificación del propietario del artículo 5407 en Gestión Ventas.
+- **Incidente WebDev.** `actualizarArticulosStock()` había sido sobrescrito con el código de `actualizarArticuloProveedor()`; se restauró la versión del 06/11/2026, se compiló y se publicó; reconciliación y segundo registro correctos.
+- **Auditorías.** Codex: auditoría con un hallazgo bloqueante y una observación menor, ambos corregidos; reauditoría focalizada favorable, sin hallazgos críticos, altos ni bloqueantes pendientes.
+- **Pruebas.** Nuevas: `laboratorioDeshabilitadoHttp` (14), `visibilidadLaboratorioIa` (5), `erroresDominioHttp` (5), `reservaMultioperador`, `reservaOperacionesLargas`, `integracionWinDevLog`, entre otras. La prueba B1 de `matchingOperativoDocumento` quedó independiente de `SES_RESERVA_DOCUMENTO_EXIGIDA` (60/60 con la bandera en `true`, en `false` y con el `.env`). Fallas preexistentes: frontend 1 («Nanni»), backend 5.
+- **Pendientes y limitaciones** sin implementar: ver Estado-Actual y Roadmap.
+
 ## Códigos de barras faltantes en Preparación y prueba E2E real — 29/11/2026
 
 - **Funcionalidad.** Ingreso opcional del código de barras faltante en Preparación (`POST /api/matching-operativo/documentos/:id/codigo-barras`, reserva obligatoria), mediante el endpoint WebDev independiente. No modifica códigos existentes, no bloquea el procesamiento y no se envía a Terra.
 - **Hallazgo de auditoría (Codex) corregido.** El servidor admite sólo artículos con asociación guardada y vigente en la factura reservada; en otro caso responde `422 ARTICULO_NO_ASOCIADO_A_FACTURA` sin llamar a WebDev.
 - **Prueba E2E real (SES TEST E2E, Lincoln A 0004-00254179).** Artículo 13379, código `7791813403036`: persistido en HFSQL con `FechaActualizacion` actualizada; documento `PENDIENTE`, sin comprobante ni ejecución nueva de Terra. Realizada antes de agregar la verificación del punto anterior.
-- **Estado.** Sin commit. Alcance de la evidencia: [detalle](../Frontend/Recepcion-Movil-y-Mantenimiento-de-Articulos.md), sección 3.
+- **Estado.** Consolidado en el commit `924450e`. Alcance de la evidencia: [detalle](../Frontend/Recepcion-Movil-y-Mantenimiento-de-Articulos.md), sección 3.
 
 ## Preparación de factura operativa sin PackCompra y prueba E2E real con Lincoln — 27/11/2026
 

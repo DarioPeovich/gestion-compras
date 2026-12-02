@@ -1,13 +1,13 @@
 # ROADMAP
 
 Última actualización:
-2026-11-28
+2026-12-01
 
 Versión del producto:
 Compras v1.1.0
 
 Próximo objetivo:
-La pantalla operativa de Revisión de factura (Review). El ingreso opcional de códigos de barras faltantes en Preparación ya está implementado y validado (29/11/2026, sin commit). La pantalla de Preparación y su gate previo a Terra, sin exigir PackCompra, ya están implementados, probados (27/11/2026) y consolidados en el commit 3c9e650 (28/11/2026)
+Commit de la consolidación del circuito operativo (con autorización del propietario) y su despliegue. El circuito bandeja → Preparación → Revisión → ingreso → registración quedó implementado, auditado por Codex y validado con dos pruebas E2E reales (Lincoln y Nexo, 30/11 y 01/12/2026); ver la sección «Circuito operativo de facturas: consolidación (01/12/2026)». Los pendientes registrados están en la sección «Pendientes registrados tras la consolidación».
 
 Estado general:
 🟡 Desarrollo activo
@@ -383,9 +383,41 @@ Matching operativo de Preparación — **vigente (27/11/2026):** la interfaz de 
 
 *Antecedente histórico (26/11/2026, no vigente en lo que difiera del párrafo anterior):* ese día se consolidó el backend, con la interfaz todavía sin construir. El circuito contrasta las fuentes: coincidencia o relación HFSQL única resuelven; un aprendizaje PostgreSQL sin respaldo maestro requiere operador; HFSQL prevalece ante contradicción y una respuesta múltiple no se elige sola; sin código (`null`, vacío, espacios o `"0"`) se usa aprendizaje por descripción. En esa fecha un renglón exigía además `PackCompra` entero positivo (**regla reemplazada el 27/11/2026**) y la etapa siguiente prevista era construir la interfaz y su gate previo a Terra (**cumplida el 27/11/2026**). No se modificó el circuito histórico ni se amplió la sincronización del catálogo.
 
+## Circuito operativo de facturas: consolidación (01/12/2026)
+
+Estado: **IMPLEMENTADO, AUDITADO (Codex, favorable) Y VALIDADO CON DOS E2E REALES / COMMIT `f928cda`**. Fuente detallada: [Estado-Actual](Estado-Actual.md), sección «Consolidación del circuito operativo (01/12/2026)».
+
+✔ Bandeja → Preparación de factura → Revisión de factura → ingreso (NuevoComprobante) → registración, independiente del Laboratorio IA.
+
+✔ OCR liviano Terra Low, matching con HFSQL como verdad y persistencia anticipada, códigos de barras faltantes en Preparación, PackCompra fuera del circuito operativo, interpretación económica `PROMPT_8.8_SIN_PACK`, Review económica e hidratación de NuevoComprobante.
+
+✔ Netos fiscales del comprobante (migración `20261130000000_netos_fiscales_comprobante`), costo único por artículo repetido.
+
+✔ Reservas multioperador (etapa B) con exigencia global activada en el entorno local de desarrollo; aislamiento de ejecuciones operativas y experimentales; Laboratorio IA experimental y no requerido.
+
+✔ Tratamiento de errores de integración WebDev y logs persistentes por empresa (retención de 24 meses).
+
+✔ `compras_dev` y `compras_e2e` al día con las 15 migraciones.
+
+✔ E2E reales: Lincoln A 0004-00254179 (`stockMovId` 14344) y Nexo A 0002-00019353 (`stockMovId` 14345). Incidente de WebDev (`actualizarArticulosStock` sobrescrito) recuperado y validado.
+
+## Pendientes registrados tras la consolidación (sin autorización de implementar)
+
+- Selector compacto cuando existan tres o más candidatos SES para un renglón en Preparación.
+- Advertencia de impuestos internos inferidos en cero sin indicios documentales.
+- **Parametrización centralizada por empresa.** Hoy no existe ningún parámetro funcional por empresa (por ejemplo, el IVA 21 % predeterminado del ingreso simplificado está fijo). Se diseñará como un sistema único; a él se asocia la habilitación por empresa (y eventualmente por rol) de la consulta a la IA del circuito operativo, hoy sólo la bandera global `SES_CONSULTA_IA_OPERATIVA_HABILITADA`.
+- Pantalla operativa de consulta de comprobantes registrados (la pantalla Comprobantes no tiene listado).
+- Riesgos de integración de remitos (eliminación aunque HFSQL pudiera haber aplicado el stock; sin log persistente) y de notas internas (reintento tras resultado incierto sin control de duplicados).
+- Mejora futura de utilidad y precio de venta durante el ingreso.
+- Identificación tributaria inteligente mediante catálogos SES (PROMPT_8.3): experimento suspendido.
+- Verificaciones no completadas: peticiones autenticadas contra el backend operativo y pantallas históricas con la exigencia de reservas activa; concurrencia con navegadores reales; existencias por depósito en los E2E.
+- Fallas preexistentes de pruebas automatizadas y base descartable de PostgreSQL atrasada.
+- Retención de logs: borrado manual de los archivos de más de 24 meses (no hay eliminación automática).
+- Despliegue: configuración de producción (laboratorio deshabilitado, `SES_CONSULTA_IA_OPERATIVA_HABILITADA` y `SES_RESERVA_DOCUMENTO_EXIGIDA` activas, `SES_LOG_DIR`) y migración de cualquier otra base empresarial.
+
 ## Códigos de barras faltantes en Preparación (alcance inmediato aprobado, 28/11/2026)
 
-Estado: **IMPLEMENTADO Y VALIDADO EN REAL (29/11/2026) / SIN COMMIT**.
+Estado: **IMPLEMENTADO Y VALIDADO EN REAL (29/11/2026); consolidado en el commit `924450e`**.
 
 Ingreso **opcional** de códigos de barras faltantes en la pantalla de Preparación de factura, incluso en artículos ya resueltos. **Se incorpora antes de comenzar Review.** No permite modificar códigos existentes ni reasignar códigos de otros artículos; un duplicado se informa identificando el artículo propietario; la ausencia o un error de persistencia no bloquean el matching ni el procesamiento económico; el código no se envía a Terra. Se implementó con un endpoint WebDev independiente. La prioridad sigue siendo finalizar SES Compras y ponerlo en producción. Detalle: [Recepción móvil y mantenimiento de artículos](../Frontend/Recepcion-Movil-y-Mantenimiento-de-Articulos.md), sección 3.
 

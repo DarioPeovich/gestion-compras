@@ -184,3 +184,55 @@ Pantalla de solo lectura para revisar el contexto documental y el matching de un
 - **Producción:** no habilitar.
 - **Uso:** Documentos de Compras → «Laboratorio IA» → elegir una factura pendiente o procesada → «Abrir laboratorio». Las correcciones de matching son locales y se pierden al salir.
 
+
+## 8. Circuito operativo de facturas (Preparación → Revisión → ingreso)
+
+- **Consulta a la IA:** `SES_CONSULTA_IA_OPERATIVA_HABILITADA=true` en `backend/.env` y reinicio de Node. Apagada por omisión; solo el valor exacto `true` la enciende. Sin ella, «Procesar factura» responde 403 (`CONSULTA_OPERATIVA_NO_HABILITADA`). Es independiente de las banderas del Laboratorio IA: no habilita consultas experimentales y apagar las del laboratorio no la apaga. Cada consulta tiene costo. Siguen vigentes la sesión y la empresa, la reserva de la factura, el control de vinculaciones, el límite de concurrencia y `OPENAI_API_KEY`. No hay habilitación por empresa ni por rol.
+- **Datos operativos que deben conservarse:** las ejecuciones económicas y las **confirmaciones** del circuito operativo se guardan en `<SES_LAB_RESULTADOS_DIR o ~/.ses-compras/laboratorio-ia>/laboratorio-2/<empresaId>/<documentoId>/`. Aunque el nombre diga «laboratorio», **no es descartable**: borrarlo o no incluirlo en los respaldos pierde interpretaciones ya pagadas y confirmaciones de facturas pendientes. En el mismo directorio conviven ejecuciones experimentales. No se versiona.
+
+### 8.1 Configuración por entorno (01/12/2026)
+
+| Variable | Desarrollo | Producción |
+|---|---|---|
+| `SES_LABORATORIO_IA_HABILITADO` (backend) | `true` | `false` |
+| `VITE_LABORATORIO_IA_HABILITADO` (frontend, al compilar) | `true` o sin definir | `false` o sin definir |
+| `SES_LABORATORIO_IA_CONSULTA_HABILITADA` | según necesidad | `false` |
+| `SES_CONSULTA_IA_OPERATIVA_HABILITADA` | `true` | `true` |
+| `SES_RESERVA_DOCUMENTO_EXIGIDA` | `true` (activada el 01/12/2026) | `true` antes de habilitar a más de un operador |
+| `SES_LOG_DIR` | opcional | recomendada (ruta absoluta fuera del repositorio) |
+
+- Es la configuración **prevista**; no se modificó ningún `.env` ni se desplegó nada en la consolidación. Estado local actual de `backend/.env`: laboratorio y consulta del laboratorio habilitados, consulta operativa `true`, exigencia de reservas `true`; `frontend/.env.local`: `VITE_LABORATORIO_IA_HABILITADO=true`.
+- Con el laboratorio apagado el circuito operativo y Review V2 siguen funcionando; lo experimental responde 404 en el backend. La variable del frontend sólo oculta pantallas (en el servidor de desarrollo de Vite se muestran salvo que valga `false`; en el build de producción se ocultan salvo que valga `true`) y debe mantenerse coherente a mano con la del backend.
+- Una pestaña abierta antes de activar la exigencia no tiene token de reserva: hay que recargar los navegadores.
+- Cada consulta a Terra tiene costo; la ejecución de Nexo costó USD 0,0302 estimados (tarifa configurada, no facturado).
+
+### 8.2 Despliegue y reversión de las reservas (etapa B)
+
+1. Commit aprobado y respaldo de cada base empresarial y de la carpeta `laboratorio-ia/laboratorio-2`.
+2. Migrar cada base que no esté al día (`prisma migrate deploy` con el `DATABASE_URL` de esa base); en `compras_dev` y `compras_e2e` ya está hecho (15 migraciones).
+3. Verificar en sólo lectura que cada base activa tenga `compras_reservas_documento` y las columnas de netos de `compras_comprobantes`.
+4. Publicar backend y frontend con la bandera apagada, validar y recién entonces definir `SES_RESERVA_DOCUMENTO_EXIGIDA=true` y reiniciar Node (pedir recargar los navegadores).
+5. Reversión: sólo la exigencia, quitar la bandera (o `false`) y reiniciar; el código, volver a la versión anterior (la tabla de reservas es aditiva y sus filas vencen solas). No revertir migraciones a mano sin necesidad expresa.
+
+### 8.3 Logs de integración
+
+Ver [Integración Node–WinDev](05-Integracion-Node-WinDev.md), sección 18: `SES_LOG_DIR`, rotación mensual, retención de 24 meses y borrado manual de los archivos más antiguos. La carpeta contiene datos comerciales de cada empresa: no se versiona ni se publica.
+
+## 9. Pruebas y validación (01/12/2026)
+
+- Comandos: `node --test tests/*.test.mjs` desde `backend/` y desde `frontend/`; `npx vite build` en `frontend/`. La suite del backend incluye pruebas que usan las bases PostgreSQL de desarrollo, escritas para revertir sus transacciones; no consultan a Terra ni registran comprobantes.
+- Resultado de la consolidación final (01/12/2026, con el `.env` local con la exigencia de reservas activa): frontend 1364 pruebas, 1363 pasan y 1 falla (preexistente); backend 2651 pruebas, 2622 pasan, 5 fallan (preexistentes) y 24 omitidas. `npx vite build` compila. ESLint de los archivos del frontend tocados: sólo el error preexistente `Layout` sin usar en `AppRouter.jsx` (también en `HEAD`); el backend no tiene configuración de ESLint.
+- **Fallas preexistentes (no regresiones):** frontend, «Nanni» de `labo2PieEstructurado` (lee la ejecución local más reciente); backend, el guard «ningún nombre de proveedor decide economía», `contingenciaReview.test.mjs` y tres de «aislamiento PostgreSQL real» (requieren una base descartable migrada; la base de pruebas está atrasada).
+- **Prueba B1 de `matchingOperativoDocumento`:** ahora fija explícitamente `SES_RESERVA_DOCUMENTO_EXIGIDA` en `false` y en `true` y restaura el valor original; pasa con cualquier configuración local (60/60 con la bandera en `true`, en `false` y con el `.env`). Antes fallaba con la bandera activa porque Prisma carga `backend/.env` en el proceso de pruebas.
+- Pruebas HTTP con usuarios autenticados: los routers, controladores, guard de reserva, servicio y `errorHandler` reales, sustituyendo sólo sesión, empresa, base y almacén de reservas (`frontend/tests/helpers/redirigirModulos.mjs`). Las de visibilidad del frontend leen el código fuente (no hay entorno de renderizado de React).
+- **No verificado en la aplicación real:** peticiones autenticadas contra el backend del puerto 3001 con la exigencia activa, pantallas históricas con la exigencia activa y carreras entre navegadores reales.
+
+## 10. Simulador del circuito operativo (herramienta de desarrollo)
+
+Versionado en `frontend/simulador/` (`servidor.mjs`, `escenario.mjs`, `main.jsx`, `index.html`) por decisión del propietario del 01/12/2026, como herramienta de desarrollo para conservar y aprovechar en futuras implementaciones. No forma parte del producto ni se despliega.
+
+- **Finalidad:** evaluar la interfaz y la operatoria de las pantallas **reales** del circuito operativo sin sesión, bases de datos, HFSQL, WinDev ni OpenAI, y servir de base de las pruebas HTTP que reproducen contratos reales (`aislamientoEjecucionesOperativas`, `erroresDominioHttp`, `laboratorioDeshabilitadoHttp` y `revisionFacturaOperativa`, que importan `simulador/escenario.mjs`).
+- **Cómo ejecutarlo:** desde `frontend/`, `node simulador/servidor.mjs` y abrir `http://localhost:4176/` (puerto configurable con `PUERTO_SIMULADOR`). Usa Vite con las dependencias ya declaradas en `frontend/package.json` y módulos versionados del backend; no requiere `.env`. Se puede reiniciar el estado desde la página inicial.
+- **Qué permite validar:** Preparación (`/preparacion-factura`), Revisión (`/revision-factura`) e ingreso, con seis facturas ficticias: mercadería (cantidad ambigua, bonificación, IVA incoherente, percepciones), combustible (ICL/IDC y total que no cierra), exento en renglón y pie, no gravado sólo en el pie, mixto y totalmente exento. La interpretación, la vigencia, las correcciones, la verificación y la confirmación son las del servicio real de Laboratorio 2 con dobles en memoria; los errores pasan por el `errorHandler` real.
+- **Garantías:** datos ficticios (proveedor «DISTRIBUIDORA FICTICIA S.A.», empresa y usuario de prueba); los archivos de ejecución se escriben en un directorio temporal del sistema; no consulta a Terra ni registra comprobantes; la reserva es simulada (un token fijo).
+- **Limitaciones actuales:** sólo cubre Preparación, Revisión e ingreso (no Review V2, Laboratorio 2 ni la bandeja); seis escenarios fijos; la reserva no reproduce la exclusividad entre operadores; «Procesar» no consulta a ninguna IA, las facturas vienen ya procesadas; el registro final calcula los netos con el servicio real y responde 409 «NO se registró» mostrando lo que se guardaría, sin persistir nada; no está enlazado en los scripts de `package.json`; no se verificó su arranque desde un clon limpio con una instalación nueva de dependencias.

@@ -409,9 +409,20 @@ Los importes no cero de ICL, IDC o impuesto interno exigen destinos empresariale
 - El modo simplificado no puede identificar comprobantes mixtos por ausencia de artículos.
 - La tolerancia derivada de Review cubre patrones V1 conocidos; no es un propagador genérico de expresiones.
 - Retenciones no están soportadas para registración.
-- No existe reserva previa del documento por operador; el cierre condicionado protege la escritura final.
+- *Histórico:* no existía reserva previa del documento por operador. Desde el 01/12/2026 existe la reserva documental (ver la sección 20); el cierre condicionado sigue protegiendo la escritura final.
 - La IA integral está implementada sólo para Facturas. Notas de Crédito y Débito siguen fuera de alcance. Las advertencias de IA no se persisten, la guarda es por proceso y no distribuida y el E2E integral llegó hasta la precarga, sin registrar el comprobante.
 - El cambio de modo detallado/simplificado todavía usa `window.confirm`.
+
+## 20. Ingreso desde el circuito operativo y consolidación (01/12/2026)
+
+- **Origen.** El circuito bandeja → Preparación → Revisión → `/documentos-compras/:id/ingreso-factura` hidrata `NuevoComprobante` por el mismo ingreso que los demás orígenes; `NuevoComprobante` no incorpora conocimiento del circuito. La hidratación reconoce la familia `FISCAL_AUTONOMA_SIN_PACK_1`.
+- **PackCompra.** El ingreso desde el circuito operativo **no exige PackCompra** (decisión del propietario durante la prueba de Lincoln). El recorrido normal del Wizard V2 y el ingreso desde otros orígenes conservan sus reglas de las secciones anteriores.
+- **Netos fiscales.** El comprobante registra `neto_gravado`, `neto_no_gravado`, `neto_exento` e `iva_total` en su cabecera (migración `20261130000000_netos_fiscales_comprobante`; nulos en comprobantes anteriores y en los que no tienen pie fiscal con netos: facturas B y C, notas de débito sin artículos, notas internas y remitos). Comprobante de Nexo: 56.167,33 / 11.795,14 / total 67.962,47, diferencia de cálculo 0,0007.
+- **Artículos repetidos.** Las líneas no se consolidan (todas participan en cantidad, stock, impuestos y cálculo) y se aplica **un único costo por artículo**: Nexo registró 7 renglones y 6 actualizaciones de costo (artículo 5407 en dos renglones, cantidades 4 y 3) y un solo registro de histórico en la ficha del artículo.
+- **Resultado de integración.** El operador sólo ve éxito con integración APLICADA o NO_REQUIERE. PENDIENTE abre un diálogo de aceptación obligatoria (Escape no lo cierra); un error confirmado muestra causa y referencia; un resultado incierto pide verificar antes de reintentar. Los eventos quedan en el log persistente de integración (ver [Integración Node–WinDev](../01-Backend/05-Integracion-Node-WinDev.md)).
+- **Reserva.** La registración exige la reserva vigente del documento, la mantiene durante la llamada a WinDev y la libera dentro de la misma transacción.
+- **Impuestos internos.** Los importes no cero de ICL, IDC o impuesto interno exigen destinos empresariales vigentes. Un impuesto interno inferido en cero sin indicios documentales **no** se advierte todavía (pendiente).
+- **Pendientes y limitaciones:** pantalla operativa de consulta de comprobantes registrados (la pantalla Comprobantes no tiene listado); utilidad y precio de venta durante el ingreso (mejora futura); riesgos de remitos y notas internas ante resultados inciertos; verificación de existencias por depósito en los E2E.
 
 ## 19. Referencias de implementación
 
@@ -421,6 +432,7 @@ Los importes no cero de ICL, IDC o impuesto interno exigen destinos empresariale
 - `frontend/src/components/comprobantes/nuevoComprobantePrecarga.js`
 - `frontend/src/services/adaptadorDocumentoComprobante.js`
 - `frontend/src/components/documentos/RevisionDocumentoComprasPage.jsx`
+- `frontend/src/components/facturasIa/IngresoFacturaPage.jsx`
 - `backend/src/services/evaluadorEconomicoDocumentoComprasService.js`
 - `backend/src/services/resolucionEconomicaRevisionDocumentoComprasService.js`
 - `backend/src/services/calculoComprobanteComprasService.js`

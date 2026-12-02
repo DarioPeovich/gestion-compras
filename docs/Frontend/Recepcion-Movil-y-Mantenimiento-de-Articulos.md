@@ -12,7 +12,7 @@ Este documento registra dos cosas distintas, que no deben mezclarse:
 
 | Alcance | Naturaleza | Estado |
 | --- | --- | --- |
-| **A. Ingreso opcional de códigos de barras faltantes en Preparación de factura** (sección 3) | alcance inmediato **aprobado**, a incorporar **antes de comenzar Review** | implementado y validado en real el 29/11/2026 (sin commit) |
+| **A. Ingreso opcional de códigos de barras faltantes en Preparación de factura** (sección 3) | alcance inmediato **aprobado**, a incorporar **antes de comenzar Review** | implementado y validado en real el 29/11/2026 (commit `924450e`) |
 | **B. Recepción móvil de mercadería y mantenimiento asistido de artículos** (sección 4) | **visión** de evolución futura | sin diseño aprobado ni autorización |
 
 **La prioridad vigente sigue siendo finalizar SES Compras y ponerlo en producción.** Nada de este documento modifica esa prioridad ni autoriza a implementar.

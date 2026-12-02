@@ -551,7 +551,7 @@ La reserva simplificada quedó implementada, auditada y validada con PostgreSQL 
 7. ✅ Reserva adquirida y renovada con la infraestructura validada (con la corrección de doble adquisición de 12.2).
 8. ✅ Ruta nueva `/documentos-compras/:documentoId/preparacion-factura` sin cambiar la bandeja; validada con respuestas simuladas y con una prueba E2E real autorizada (12.8).
 
-### Fase 2 — Revisión de factura — pendiente
+### Fase 2 — Revisión de factura — completada el 01/12/2026 (commit `f928cda`)
 
 1. Crear `RevisionFacturaPage` sin tocar `Labo2ReviewPage`.
 2. Reutilizar preparación del DTO, vista, catálogos, adaptador y gates existentes.
@@ -561,7 +561,7 @@ La reserva simplificada quedó implementada, auditada y validada con PostgreSQL 
 6. Mantener la reserva al continuar hacia el ingreso; liberar al finalizar o cancelar según el resultado.
 7. Validar igualdad de DTO y bloqueos respecto del Review original.
 
-### Fase 3 — Activación controlada — pendiente
+### Fase 3 — Activación controlada — completada el 01/12/2026 (commit `f928cda`)
 
 1. Probar rutas nuevas e históricas con la reserva activa.
 2. Cambiar `rutaRegistroDocumento` sólo después de validar ambas pantallas.
@@ -647,7 +647,7 @@ El responsable aprobó y cerró la autoridad de HFSQL, las reglas de reconciliac
 
 ### 12.1 Implementación
 
-**Pantalla.** Ruta nueva `/documentos-compras/:documentoId/preparacion-factura` (sólo con `laboratorioIaHabilitado()`), independiente de las pantallas históricas: `Labo2Page`, `Labo2ReviewPage`, sus rutas y la bandeja **no se modificaron** y la bandeja todavía no apunta a la ruta nueva. Distribución de 5.1: documento original a la izquierda; a la derecha, contador `resueltos / requeridos`, filtro `Todos / Solo pendientes`, renglones en orden documental con sugerencias, «Usar» / «Elegir», búsqueda de otro artículo, «Cambiar» en lo guardado, conflicto de código con reasignación expresa del operador, reintento y Procesar factura con tiempo transcurrido real.
+**Pantalla.** Ruta nueva `/documentos-compras/:documentoId/preparacion-factura` (sólo con `laboratorioIaHabilitado()`), independiente de las pantallas históricas: `Labo2Page`, `Labo2ReviewPage`, sus rutas y la bandeja **no se modificaron** y la bandeja todavía no apuntaba a la ruta nueva (*histórico:* desde el 01/12/2026 la bandeja apunta al circuito operativo; ver la sección 13). Distribución de 5.1: documento original a la izquierda; a la derecha, contador `resueltos / requeridos`, filtro `Todos / Solo pendientes`, renglones en orden documental con sugerencias, «Usar» / «Elegir», búsqueda de otro artículo, «Cambiar» en lo guardado, conflicto de código con reasignación expresa del operador, reintento y Procesar factura con tiempo transcurrido real.
 
 **Frontend (archivos nuevos o modificados).** `PreparacionFacturaPage.jsx`, `PreparacionRenglon.jsx`, `DocumentoFacturaPanel.jsx`, `usePreparacionFactura.js`, `preparacionFacturaEstado.js` (estado derivado puro), `matchingOperativoService.js` (cliente de las tres rutas), `AppRouter.jsx` (ruta), `reservaDocumentoService.js` (la integración con `apiClient` reconoce `/matching-operativo/documentos/:id`; corrección de 12.2). `useReservaDocumento.js` ya existía desde la reserva consolidada.
 
@@ -740,6 +740,8 @@ Circuitos históricos (Laboratorio 2, Review V2, Review original, NuevoComproban
 
 ### 12.11 Pendientes (no implementados)
 
+> **Actualización del 01/12/2026:** los puntos 1 a 5 de esta lista fueron implementados (códigos de barras en `924450e`; Revisión, navegación, hidratación y activación desde la bandeja en la consolidación de la sección 13). Los pendientes vigentes están en la sección 13.6. La lista siguiente conserva lo registrado el 27/11/2026.
+
 1. **Ingreso opcional de códigos de barras faltantes en Preparación**, antes de comenzar Review (definido el 28/11/2026; reemplaza su ubicación inicial en Revisión): ver [Recepción móvil y mantenimiento de artículos](Recepcion-Movil-y-Mantenimiento-de-Articulos.md), sección 3.
 2. **Pantalla operativa de Revisión de factura** (Fase 2).
 3. **Navegación automática de Preparación a Revisión** conservando la reserva documental (reemplazará el estado final «Factura procesada»).
@@ -747,3 +749,38 @@ Circuitos históricos (Laboratorio 2, Review V2, Review original, NuevoComproban
 5. **Activación del nuevo circuito desde la bandeja de documentos** (Fase 3), incluida la activación de `SES_RESERVA_DOCUMENTO_EXIGIDA` y la aplicación de la migración de reserva en las demás bases empresariales.
 6. **Inferencia de PackCompra** (`PROMPT_8.8_SIN_PACK_INFERENCIA`) pospuesta a una etapa futura; sólo propondrá y nunca bloqueará una factura.
 7. Eliminación manual de las dos relaciones de prueba WebDev (12.6), que requiere autorización propia.
+
+## 13. Consolidación del circuito operativo (01/12/2026)
+
+Esta sección es la **referencia vigente**: describe el estado final del circuito y prevalece sobre lo que las secciones 8 a 12 describen como pendiente o futuro. Esas secciones conservan el diseño y la historia. Estado de Git: consolidado en el commit `f928cda`.
+
+### 13.1 Circuito y rutas
+
+Bandeja → **Preparación** (`/documentos-compras/:id/preparacion-factura`) → **Revisión** (`/documentos-compras/:id/revision-factura`) → **ingreso** (`/documentos-compras/:id/ingreso-factura`, que hidrata `NuevoComprobante` sin cambiar su contrato) → registración. Ninguna de esas rutas depende de `SES_LABORATORIO_IA_HABILITADO`. `Labo2Page`, `Labo2ReviewPage` y sus rutas `/labo-2…` se conservan sin cambios de comportamiento como referencia experimental. Review V2 (`/revisar`) no depende del laboratorio.
+
+La bandeja decide el destino con `resolverRutaDocumento` (`rutaRegistroDocumento.js`), usando la última ejecución de la familia `FISCAL_AUTONOMA_SIN_PACK_1` (las experimentales no la desplazan): sin ejecución → Preparación; ejecución sin confirmar → Revisión; ejecución confirmada con decisiones ligadas → ingreso. Los documentos resueltos por Review V2 (`listoParaRegistrar`) o confirmados en el Laboratorio 2 histórico conservan su camino; un error indeterminado no navega y pide reintentar.
+
+### 13.2 Pantalla de Revisión
+
+`RevisionFacturaPage` (`useRevisionFactura`, `revisionFacturaEstado`, `RevisionRenglones`, `TributosRevision`, `EvidenciaDocumental`): presenta el resultado de Terra sin recalcularlo; SES verifica, informa diferencias en lenguaje del operador y bloquea las materiales. Las correcciones del operador las aplica y verifica el servidor (`POST /api/matching-operativo/documentos/:id/revision`, sólo lectura con cuerpo). La confirmación (`PUT /api/laboratorio-2/documentos/:id/ejecuciones/:ejecucionId/confirmacion-review`) queda atada a la ejecución vigente. Las decisiones persisten juntas en esa confirmación final; no hay borradores parciales.
+
+### 13.3 Reserva
+
+Preparación, Revisión e ingreso usan la reserva documental (`useReservaDocumento`, `AvisoReservaFactura`); las pantallas históricas y Review V2 se envuelven con `RutaConReserva`. Con `SES_RESERVA_DOCUMENTO_EXIGIDA=true` toda mutación sobre una factura exige token e instancia; el matching operativo y la confirmación de una ejecución operativa la exigen siempre. Pruebas reales con dos operadores (01/12/2026): «Factura en uso» en Preparación y en Laboratorio IA histórico, «Eliminar» rechazado con reserva ajena, traspaso entre usuarios y liberación verificada en la base. La reserva se libera al salir y al registrar (dentro de la misma transacción).
+
+### 13.4 Independencia del Laboratorio IA y aislamiento
+
+- Rutas del laboratorio disponibles sin la bandera porque las usa el circuito: `GET /api/laboratorio-2/documentos/:id/entrada` (sólo con `familia=FISCAL_AUTONOMA_SIN_PACK_1`), `GET …/hidratacion-compacta`, `PUT …/ejecuciones/:id/confirmacion-review`, `GET /api/laboratorio-ia/documentos/:id/contexto` y `…/presentaciones`. El resto responde 404.
+- **Aislamiento (hallazgo bloqueante de Codex, resuelto):** con el laboratorio deshabilitado, `laboratorio2Service` restringe la hidratación sin `familia` a la familia operativa y rechaza con 404 la confirmación de una ejecución no operativa o inexistente. Con el laboratorio habilitado el acceso experimental no cambia. La confirmación de una ejecución operativa exige siempre la reserva (409 `RESERVA_REQUERIDA` sin ella).
+- Frontend: el botón «Laboratorio IA», las seis rutas experimentales y el «Recorrido experimental» de Review V2 dependen de `laboratorioIaHabilitado()` (producción: sólo con `VITE_LABORATORIO_IA_HABILITADO=true`; desarrollo: salvo que valga `false`). Es una comodidad: la protección es la del backend.
+- Las ejecuciones operativas y experimentales conviven en `laboratorio-ia/laboratorio-2/<empresaId>/<documentoId>/` y se distinguen por familia. Ese directorio **no es descartable**.
+
+### 13.5 Validación
+
+- Pruebas automáticas relevantes: `laboratorioDeshabilitadoHttp` (14, routers, controladores, guard, servicio y `errorHandler` reales con usuarios autenticados y reservas en memoria), `visibilidadLaboratorioIa` (5, sobre el código fuente), `bandejaCircuitoOperativo`, `aislamientoEjecucionesOperativas`, `reservaMultioperador`, `revisionFacturaOperativa`, `erroresDominioHttp`. Con la corrección removida en memoria, 8 de las 14 pruebas HTTP fallan (control de que detectan el defecto).
+- E2E reales: Lincoln A 0004-00254179 (comprobante 15, `stockMovId` 14344) y Nexo A 0002-00019353 (comprobante 16, `stockMovId` 14345) con el circuito completo y la exigencia de reservas activa.
+- Auditoría de Codex favorable (con el hallazgo bloqueante corregido) y reauditoría focalizada favorable.
+
+### 13.6 Pendientes y limitaciones (sin implementar)
+
+Selector compacto con tres o más candidatos SES en Preparación; advertencia de impuestos internos inferidos en cero sin indicios documentales; mejora futura de utilidad y precio de venta durante el ingreso; reservas y concurrencia no verificadas en la aplicación real (peticiones autenticadas contra el puerto 3001, pantallas históricas con la exigencia activa); el diálogo «Eliminar documento» permanece abierto tras un rechazo (observación menor de UX); existencias por depósito de los E2E sin verificar. Ver [Estado-Actual](../00-Proyecto/Estado-Actual.md) para la lista completa.

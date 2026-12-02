@@ -752,7 +752,7 @@ que el documento siga `PENDIENTE`, corresponda al proveedor y tenga revisión
 confirmada. Luego de crear el comprobante, lo vincula y marca el documento
 `PROCESADO`. La actualización condicional evita el doble cierre concurrente;
 un conflicto devuelve `409` con `DOCUMENTO_CIERRE_CONFLICTO`, distinto del
-duplicado fiscal. Además de este cierre condicionado, la reserva exclusiva por documento se implementó el 26/11/2026; hoy la usa el circuito operativo de Preparación, la exigencia global sigue desactivada y la migración sólo está aplicada en `compras_e2e`. La registración de un documento reservado toma el mismo advisory lock y libera la reserva en su transacción; las altas sin reserva no cambian.
+duplicado fiscal. Además de este cierre condicionado, la reserva exclusiva por documento se implementó el 26/11/2026 y hoy la usan el circuito operativo y las pantallas históricas; `SES_RESERVA_DOCUMENTO_EXIGIDA=true` está activada desde el 01/12/2026 sólo en el entorno local de desarrollo y la migración está aplicada en `compras_dev` y `compras_e2e` (*histórico:* hasta el 27/11/2026 sólo en `compras_e2e` y con la exigencia desactivada). La registración de un documento reservado toma el mismo advisory lock y libera la reserva en su transacción; las altas sin reserva no cambian.
 
 La semántica HTTP no cambia por el origen documental: `201` corresponde a
 `NO_REQUIERE` o `APLICADA`; `202` conserva comprobante y documento procesado
@@ -1060,3 +1060,36 @@ React no debe acoplarse al mecanismo físico de WinDev: interactuará con una op
 La salida enriquecida del análisis IA no será el contrato de integración con WinDev. El DTO de alta contendrá sólo datos confirmados y deberá respetar los campos, validaciones y reglas del ABM actual de Artículos, que será relevado antes de diseñar el contrato definitivo. La revisión humana será obligatoria; no se prevé alta automática desde fotografías.
 
 Para consultas de artículos existentes, la lectura EAN/UPC desde el dispositivo puede evitar IA y consultar directamente a través de Node/WinDev. Esto corresponde a Consulta/Auditoría en Góndola, no a Alta Inteligente ni al OCR de facturas.
+
+# 18. Tratamiento de errores de integración, log persistente e incidente de WebDev (01/12/2026)
+
+## Resultado mostrado al operador
+
+Sin cambios en WebDev, la reconciliación ni la idempotencia: éxito sólo con integración `APLICADA` o `NO_REQUIERE`; `PENDIENTE` con un diálogo de aceptación obligatoria; error confirmado con causa y referencia; resultado incierto con el pedido de verificar antes de reintentar. El operador no ve explicaciones sobre reconciliación.
+
+## Log persistente por empresa
+
+- Código: `backend/src/services/integracionWinDevLog.js` y `backend/src/config/integracionLogConfig.js`; lo invoca `comprobantes.controller.js` (registración y reconciliación). Nunca altera el resultado de la petición (un fallo del log no cambia la registración).
+- Ubicación: `<SES_LOG_DIR>/integracion-windev/<empresaId>/AAAA-MM.jsonl`. `SES_LOG_DIR` debe ser una ruta absoluta fuera del repositorio, del almacenamiento de documentos (`SES_DOCUMENT_STORAGE_ROOT`) y de cualquier directorio público (`wwwroot`, `htdocs`, `public`); por omisión `<home>/.ses-compras/logs`. Si Node corre como servicio conviene fijarla (el home es el de la cuenta del servicio). Los permisos de la carpeta no se configuran.
+- Aislamiento multiempresa: la empresa sale sólo del contexto autenticado (`empresaId`, razón social, base) y cada empresa tiene su carpeta.
+- Eventos relevantes: `INTEGRACION_ERROR` (WinDev rechazó; PostgreSQL revertido), `INCIDENTE_APLICADA_SIN_PERSISTIR` e `INCIDENTE_SIN_CONFIRMAR_Y_SIN_PERSISTIR` (críticos: la operación pudo quedar en HFSQL sin comprobante en PostgreSQL), `RECONCILIACION_APLICADA` e `INCIDENTE_RECONCILIACION_SIN_PERSISTIR`. Se conserva el payload, la respuesta (recortada a 65536 caracteres) y el diagnóstico; las credenciales se excluyen por nombre de campo y patrones de texto (no es una garantía absoluta).
+- Rotación mensual y **retención de 24 meses sin eliminación automática**: los archivos más antiguos se borran a mano. Escritura síncrona, pensada para disco local.
+- No se anotan las registraciones exitosas ni lo que ocurra si Node cae entre la respuesta de WinDev y el guardado; `INTEGRACION_NO_INICIADA` no tiene JSON (no se llegó a armar); remitos no usa este log.
+
+## Incidente: `actualizarArticulosStock` sobrescrito (30/11/2026)
+
+En el primer registro de Lincoln la operación quedó `PENDIENTE`. Causa (hallada por el propietario): el procedimiento `actualizarArticulosStock()` publicado en WebDev había sido sobrescrito con el código de `actualizarArticuloProveedor()`. Recuperación: se restauró el procedimiento del 06/11/2026, se compiló y se publicó; con respaldo previo de `compras_e2e`, la reconciliación (`NO_ENCONTRADA`) eliminó el comprobante 14 y su movimiento; el segundo registro, desde la interpretación guardada y sin consultar a Terra, quedó `APLICADA` (comprobante 15, `stockMovId` 14344). El registro de Nexo (01/12/2026, comprobante 16, `stockMovId` 14345) confirmó el procedimiento restaurado. Node no cambió por el incidente. Verificar el procedimiento publicado ante un `PENDIENTE` sin causa visible. Endpoint: `/apicompras/comprobantes/actualizar-articulos-stock`.
+
+## Evidencia de las pruebas reales (SES TEST E2E)
+
+| Comprobante | Operación | stockMovId | Renglones | Costos aplicados |
+|---|---|---|---|---|
+| 15 — Lincoln A 0004-00254179, total 175.568,63 | `6af5c02b-a5ca-4c52-82e8-a79c342d429a` | 14344 | 11 (114 unidades) | 9 |
+| 16 — Nexo A 0002-00019353, total 67.962,47 | `8b7338c2-6f13-4400-a680-7241625dc91f` | 14345 | 7 (35 unidades) | 6 (artículo 5407 repetido: un solo costo) |
+
+Ambos `APLICADA`, con detalle, IVA, tributos, cuenta corriente y documento `PROCESADO` en PostgreSQL, y reserva liberada. Verificado el stock por el propietario en WDMap (`StockMov`/`StockMov_Detalle`) para Lincoln; para Nexo se informan los datos para comprobar en WDMap y el propietario verificó la ficha del artículo 5407 en Gestión Ventas. **No verificado:** existencias por depósito y precios de venta de los demás artículos (la API de lectura no los entrega).
+
+## Pendientes y riesgos
+
+- No probado contra WebDev real con registraciones adicionales; si WebDev aplica y el documento ya estaba procesado, el operador ve un 409 (el log lo marca como incidente crítico); la advertencia de pendiente se pierde si se recarga antes de aceptarla.
+- **Remitos:** si no se confirma la actualización de stock, el remito se elimina aunque HFSQL pudiera haberla aplicado. **Notas internas:** numeración automática; un reintento tras un resultado incierto no lo frena el control de duplicados. La pantalla Comprobantes no tiene listado operativo.
