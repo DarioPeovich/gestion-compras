@@ -1,7 +1,7 @@
 # ROADMAP
 
 Última actualización:
-2026-12-01
+2026-12-02
 
 Versión del producto:
 Compras v1.1.0
@@ -401,11 +401,21 @@ Estado: **IMPLEMENTADO, AUDITADO (Codex, favorable) Y VALIDADO CON DOS E2E REALE
 
 ✔ E2E reales: Lincoln A 0004-00254179 (`stockMovId` 14344) y Nexo A 0002-00019353 (`stockMovId` 14345). Incidente de WebDev (`actualizarArticulosStock` sobrescrito) recuperado y validado.
 
+## Diseño en curso: parametrización centralizada por empresa y futuro despliegue (02/12/2026)
+
+Estado: **SÓLO DISEÑO DOCUMENTADO / NADA IMPLEMENTADO / IMPLEMENTACIÓN CONDICIONADA A LA APROBACIÓN EXPRESA DEL PROPIETARIO**. Fuente única de las decisiones, propuestas y puntos abiertos: [09 - Parametrización por empresa y futuro despliegue](../01-Backend/09-Parametrizacion-por-Empresa-y-Despliegue.md).
+
+- **Acordado:** servidor centralizado único con una versión común y bases PostgreSQL por empresa; parametrización independiente de SES Ventas, de los permisos y de las preferencias de usuario; administrada por el instalador; un parámetro = un concepto funcional con un único valor; catálogo de definiciones en el código del backend; valores en la base de cada empresa; inicialización integral automática sin sobrescribir valores existentes; consulta separada de la inicialización; sin migración por parámetro.
+- **Propuesto, pendiente de aprobación:** tabla genérica con valor JSONB, catálogo con tipos y validaciones, pantalla por secciones, acceso de `ADMIN_SES` a la empresa seleccionada (limitado a ese fin) e inicialización al publicar versiones y al dar de alta empresas. **El momento de la inicialización no está resuelto.**
+- **No autorizado:** el OCR habilitable/inhabilitable por contrato y la alícuota de IVA predeterminada son ejemplos de necesidades, no parámetros aprobados.
+- **Despliegue y mantenimiento seguro:** ideas registradas como propuestas (ventana de mantenimiento, aviso y bloqueo de operaciones nuevas, distinción entre conectados, operadores trabajando y procesos críticos, reutilización de las reservas, respaldos, migraciones e inicialización antes de habilitar una versión). Directriz del propietario: solución sencilla y proporcional, sin un sistema de despliegue complejo.
+- **Orden:** consolidar documentación (hecho) → completar el diseño de parametrización → implementar tras aprobación → diseñar el despliegue → integrar la inicialización al procedimiento acordado.
+
 ## Pendientes registrados tras la consolidación (sin autorización de implementar)
 
 - Selector compacto cuando existan tres o más candidatos SES para un renglón en Preparación.
 - Advertencia de impuestos internos inferidos en cero sin indicios documentales.
-- **Parametrización centralizada por empresa.** Hoy no existe ningún parámetro funcional por empresa (por ejemplo, el IVA 21 % predeterminado del ingreso simplificado está fijo). Se diseñará como un sistema único; a él se asocia la habilitación por empresa (y eventualmente por rol) de la consulta a la IA del circuito operativo, hoy sólo la bandera global `SES_CONSULTA_IA_OPERATIVA_HABILITADA`.
+- **Parametrización centralizada por empresa.** Hoy no existe ningún parámetro funcional por empresa (por ejemplo, el IVA 21 % predeterminado del ingreso simplificado está fijo). Diseño documentado en [09](../01-Backend/09-Parametrizacion-por-Empresa-y-Despliegue.md) (ver la sección anterior); a él se asocia la habilitación por empresa (y eventualmente por rol) de la consulta a la IA del circuito operativo, hoy sólo la bandera global `SES_CONSULTA_IA_OPERATIVA_HABILITADA`. Sin implementar.
 - Pantalla operativa de consulta de comprobantes registrados (la pantalla Comprobantes no tiene listado).
 - Riesgos de integración de remitos (eliminación aunque HFSQL pudiera haber aplicado el stock; sin log persistente) y de notas internas (reintento tras resultado incierto sin control de duplicados).
 - Mejora futura de utilidad y precio de venta durante el ingreso.

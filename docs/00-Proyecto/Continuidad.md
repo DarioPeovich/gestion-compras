@@ -1,6 +1,6 @@
 # Continuidad — SES Compras / Laboratorio 2
 
-Última actualización: 01/12/2026. **El circuito operativo completo (bandeja → Preparación → Revisión → ingreso → registración) está implementado, auditado por Codex (auditoría y reauditoría focalizada favorables) y validado con dos pruebas E2E reales (Lincoln 0004-00254179 y Nexo 0002-00019353) en SES TEST E2E.** Es independiente del Laboratorio IA, que queda como herramienta experimental. La reserva multioperador está activada (`SES_RESERVA_DOCUMENTO_EXIGIDA=true`) **sólo en el entorno local de desarrollo**; `compras_dev` y `compras_e2e` están al día con las 15 migraciones. El circuito operativo quedó consolidado en el commit `f928cda` (01/12/2026). El estado definitivo y los pendientes están en [Estado-Actual](Estado-Actual.md), sección «Consolidación del circuito operativo (01/12/2026)»; los párrafos de esta página que hablan de Revisión, bandeja o exigencia global como pendientes son históricos y se corrigieron más abajo.
+Última actualización: 02/12/2026 (diseño documental de la parametrización por empresa; ver la sección 9). **El circuito operativo completo (bandeja → Preparación → Revisión → ingreso → registración) está implementado, auditado por Codex (auditoría y reauditoría focalizada favorables) y validado con dos pruebas E2E reales (Lincoln 0004-00254179 y Nexo 0002-00019353) en SES TEST E2E.** Es independiente del Laboratorio IA, que queda como herramienta experimental. La reserva multioperador está activada (`SES_RESERVA_DOCUMENTO_EXIGIDA=true`) **sólo en el entorno local de desarrollo**; `compras_dev` y `compras_e2e` están al día con las 15 migraciones. El circuito operativo quedó consolidado en el commit `f928cda` (01/12/2026). El estado definitivo y los pendientes están en [Estado-Actual](Estado-Actual.md), sección «Consolidación del circuito operativo (01/12/2026)»; los párrafos de esta página que hablan de Revisión, bandeja o exigencia global como pendientes son históricos y se corrigieron más abajo.
 
 Este documento permite iniciar una nueva conversación (ChatGPT, Codex o Claude Code) sin reconstruir la historia. **No reemplaza** a la documentación vigente: resume el estado, fija las decisiones rectoras, clasifica la agenda con evidencia y apunta al detalle. Si contradice a [Roadmap](Roadmap.md), [Estado-Actual](Estado-Actual.md) o a la documentación técnica, prevalece esa documentación y este documento debe corregirse. Las reglas de trabajo para agentes están en `AGENTS.md` y en [Guía de Desarrollo con IA](Guia-Desarrollo-IA.md).
 
@@ -94,7 +94,7 @@ Clasificación verificada contra el código y la documentación al 22/11/2026. �
 Ya **no** están pendientes: la pantalla de Revisión, la navegación automática, la hidratación desde el nuevo circuito, la activación desde la bandeja y los códigos de barras (implementados; ver Estado-Actual). Pendientes vigentes:
 - **Selector compacto** cuando existan tres o más candidatos SES en un renglón de Preparación.
 - **Advertencia de impuestos internos** inferidos en cero sin indicios documentales.
-- **Parametrización centralizada por empresa** (ver Roadmap).
+- **Parametrización centralizada por empresa:** sólo diseño documentado, sin implementar (sección 9 y [documento 09](../01-Backend/09-Parametrizacion-por-Empresa-y-Despliegue.md)).
 - **Pantalla operativa de consulta de comprobantes registrados** (la pantalla Comprobantes no tiene listado).
 - **Remitos y notas internas:** riesgos de integración ante resultados inciertos (el remito se elimina aunque HFSQL pudiera haber aplicado el stock; las notas internas no tienen control de duplicados efectivo). Remitos no usa el log persistente.
 - **Mejora futura de utilidad y precio de venta** durante el ingreso.
@@ -160,6 +160,19 @@ Al 01/12/2026: frontend, 1 falla («Nanni»); backend, 5 fallas (el guard de nom
 5. La Identificación Tributaria Inteligente continúa suspendida (sección 4).
 
 ## 8. Cómo retomar
+- Para parametrización o despliegue, leer además el [documento 09](../01-Backend/09-Parametrizacion-por-Empresa-y-Despliegue.md).
 - Leer primero: [Guía de Desarrollo con IA](Guia-Desarrollo-IA.md), este documento, [Roadmap](Roadmap.md) y [Estado-Actual](Estado-Actual.md); luego las secciones 49 y 50 de [Investigación de IA contextual en Review V2](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md) y [NuevoComprobante — flujo funcional](../Frontend/NuevoComprobante-Flujo-Funcional.md).
 - Pruebas: `node --test tests/*.test.mjs` desde `backend/` y desde `frontend/`; compilación: `npx vite build` en `frontend/`.
 - Próximo bloque: a definir por el propietario tras el commit de la consolidación. No activar la exigencia global de reserva en otros entornos, no aplicar migraciones en otras bases, no consultar a OpenAI ni registrar comprobantes sin autorización expresa de esa acción.
+
+## 9. Diseño en curso: parametrización por empresa y futuro despliegue (02/12/2026)
+
+Todo el detalle, con cada afirmación clasificada, está en [09 - Parametrización por empresa y futuro despliegue](../01-Backend/09-Parametrizacion-por-Empresa-y-Despliegue.md). Resumen para retomar sin el historial de conversación:
+
+- **Implementado:** nada de esto. Sólo existen las banderas de entorno, las dos listas de empresas en `.env` (`SES_PIE_V2_EMPRESAS_HABILITADAS`, `SES_IA_CONTEXTUAL_EMPRESAS_HABILITADAS`) y las tablas tributarias por empresa, sin interfaz.
+- **Acordado (criterio de diseño, no autorización):** servidor único con versión común y bases por empresa; parámetros independientes de Ventas/WinDev, de los permisos y de las preferencias; un parámetro = un concepto con un único valor; catálogo de definiciones en el código Node; valores en la base de cada empresa; inicialización integral que persiste y nunca sobrescribe; consulta sin valores por defecto ni altas implícitas; sin migración por parámetro.
+- **Propuesto, pendiente de aprobación:** tabla genérica JSONB, catálogo tipado con validaciones, pantalla por secciones, acceso de `ADMIN_SES` a la empresa seleccionada e inicialización al publicar y al dar de alta empresas. **El momento de inicializar sigue abierto.**
+- **Hallazgos del relevamiento a recordar:** `ADMIN_SES` no tiene hoy acceso al contexto de una empresa; no hay runner automático de migraciones multiempresa; el alta de empresa no crea ni migra su base; las pruebas multiempresa sobre PostgreSQL real dependen de una base descartable atrasada.
+- **No autorizado:** el OCR habilitable/inhabilitable y la alícuota de IVA predeterminada son ejemplos, no parámetros aprobados.
+- **Despliegue y mantenimiento:** propuestas de la sección 4 del documento 09; directriz del propietario de evitar un sistema complejo.
+- **Orden:** completar el diseño → implementar sólo con aprobación expresa del propietario → diseñar el despliegue → integrar la inicialización.
