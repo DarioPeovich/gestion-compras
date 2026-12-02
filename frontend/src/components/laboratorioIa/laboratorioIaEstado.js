@@ -1,8 +1,9 @@
 // Laboratorio IA (experimental): habilitación y estado LOCAL de las correcciones de matching. El estado React no viaja al
 // circuito productivo; al reabrir sólo se reconstruyen las asociaciones respaldadas por confirmaciones experimentales vigentes.
 
-// Sólo en el servidor de desarrollo de Vite o con VITE_LABORATORIO_IA_HABILITADO=true en el build.
-export const laboratorioIaHabilitado = (env = import.meta.env) => env?.DEV === true || env?.VITE_LABORATORIO_IA_HABILITADO === 'true'
+// Sólo en el servidor de desarrollo de Vite o con VITE_LABORATORIO_IA_HABILITADO=true en el build. Un VITE_LABORATORIO_IA_HABILITADO=false explícito lo
+// oculta también en el servidor de desarrollo (para igualar la configuración del backend, SES_LABORATORIO_IA_HABILITADO). Sólo oculta: la protección real es la del backend.
+export const laboratorioIaHabilitado = (env = import.meta.env) => env?.VITE_LABORATORIO_IA_HABILITADO !== 'false' && (env?.DEV === true || env?.VITE_LABORATORIO_IA_HABILITADO === 'true')
 
 const DESCONOCIDO = null
 const texto = (valor) => (typeof valor === 'string' && valor.trim() !== '' ? valor.trim() : null)

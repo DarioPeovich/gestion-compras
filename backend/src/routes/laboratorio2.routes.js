@@ -8,13 +8,22 @@ import autenticarRequest from '../middleware/autenticarRequest.js'
 import { exigirReservaEnMutaciones } from '../middleware/exigirReservaDocumento.js'
 import resolverContextoEmpresa from '../middleware/resolverContextoEmpresa.js'
 import resolverPrismaEmpresa from '../middleware/resolverPrismaEmpresa.js'
-import { exigirLaboratorioIaHabilitado } from './laboratorioIa.routes.js'
+import { FAMILIA_FISCAL_AUTONOMA_SIN_PACK } from '../services/laboratorio2Service.js'
+import { exigirLaboratorioSalvoOperativas } from './laboratorioIa.routes.js'
 
 // Laboratorio 2 (experimental). Misma bandera y misma cadena empresarial que el Laboratorio IA. El contexto documental, el PDF,
 // la búsqueda de artículos y el guardado de matching / Pack Compra reutilizan las rutas existentes (/api/laboratorio-ia/...).
+// Disponibles sin la bandera porque las usa el circuito operativo. La preparación de la entrada, sólo con su familia; consultar a la IA,
+// las ejecuciones, las evaluaciones y la imagen directa siguen siendo experimentales.
+const OPERATIVAS = [
+  { metodo: 'GET', ruta: /^\/documentos\/[^/]+\/entrada$/, admite: (req) => req.query?.familia === FAMILIA_FISCAL_AUTONOMA_SIN_PACK },
+  { metodo: 'GET', ruta: /^\/documentos\/[^/]+\/hidratacion-compacta$/ },
+  { metodo: 'PUT', ruta: /^\/documentos\/[^/]+\/ejecuciones\/[^/]+\/confirmacion-review$/ },
+]
+
 const router = Router()
 
-router.use(exigirLaboratorioIaHabilitado(), autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa)
+router.use(exigirLaboratorioSalvoOperativas(OPERATIVAS), autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa)
 // Reserva exclusiva de trabajo por factura (Etapa 1 de las interfaces operativas): toda mutación de una factura la valida (ver exigirReservaDocumento.js).
 router.use('/documentos/:id', exigirReservaEnMutaciones)
 router.get('/documentos/:id/entrada', preparar)

@@ -18,6 +18,7 @@ import { VERSION_INSTRUCCIONES_PROMPT_8_5_FISCAL_ORIENTATIVA_1 } from '../domain
 import { VERSION_INSTRUCCIONES_PROMPT_8_6_FISCAL_ORIENTATIVA_2 } from '../domain/laboratorioIa/promptsLaboratorio2FiscalOrientativa2.js'
 import { VERSION_INSTRUCCIONES_PROMPT_8_7_FISCAL_ORIENTATIVA_3 } from '../domain/laboratorioIa/promptsLaboratorio2FiscalOrientativa3.js'
 import { VERSION_INSTRUCCIONES_PROMPT_8_8_FISCAL_AUTONOMA_1 } from '../domain/laboratorioIa/promptsLaboratorio2FiscalAutonoma.js'
+import { VERSION_INSTRUCCIONES_PROMPT_8_8_SIN_PACK } from '../domain/laboratorioIa/promptsLaboratorio2FiscalAutonomaSinPack.js'
 import { DocumentosComprasError } from './documentosComprasService.js'
 
 const VERSION_RESPUESTA = 'LABORATORIO_2_RESPUESTA_COMPACTA_1'
@@ -168,9 +169,11 @@ export const PROMPT_COMPACTA_2 = 'LABORATORIO_2_PROMPT_7_VOCABULARIO'
 // FISCAL_EXPERIMENTAL_1: COMPACTA_2 + fiscalLinea + resultadoFiscal (la IA entrega la interpretación fiscal completa; SES la verifica y la transporta).
 export const PROMPT_FISCAL_EXPERIMENTAL_1 = VERSION_INSTRUCCIONES_PROMPT_7_FISCAL_EXPERIMENTAL_1
 // Familias cuya respuesta lleva el pie fiscal estructurado (la vigente de un documento es la más reciente de cualquiera de ellas).
-export const FAMILIAS_PIE_FISCAL = Object.freeze(['COMPACTA_2', 'FISCAL_EXPERIMENTAL_1', 'FISCAL_CLASIFICADO_1', 'FISCAL_INCERTIDUMBRE_1', 'FISCAL_MODALIDAD_1', 'FISCAL_ORIENTATIVA_1', 'FISCAL_ORIENTATIVA_2', 'FISCAL_ORIENTATIVA_3', 'FISCAL_AUTONOMA_1'])
+export const FAMILIAS_PIE_FISCAL = Object.freeze(['COMPACTA_2', 'FISCAL_EXPERIMENTAL_1', 'FISCAL_CLASIFICADO_1', 'FISCAL_INCERTIDUMBRE_1', 'FISCAL_MODALIDAD_1', 'FISCAL_ORIENTATIVA_1', 'FISCAL_ORIENTATIVA_2', 'FISCAL_ORIENTATIVA_3', 'FISCAL_AUTONOMA_1', 'FISCAL_AUTONOMA_SIN_PACK_1'])
 export const esFamiliaPieFiscal = (familia) => FAMILIAS_PIE_FISCAL.includes(familia)
 const PROMPTS_COMPACTA_1 = ['LABORATORIO_2_PROMPT_3', 'LABORATORIO_2_PROMPT_5', 'LABORATORIO_2_PROMPT_6']
+
+export const familiaDeEjecucion = (registro) => familiaDe(registro)
 
 const familiaDe = (registro) => {
   const prompt = registro.versiones?.instrucciones
@@ -192,8 +195,27 @@ const familiaDe = (registro) => {
   if (prompt === VERSION_INSTRUCCIONES_PROMPT_8_7_FISCAL_ORIENTATIVA_3 && esquema === VERSION_RESPUESTA_FISCAL_INCERTIDUMBRE_1) return 'FISCAL_ORIENTATIVA_3'
   // PROMPT_8.8 (experimental): mismo contrato que PROMPT_8.2, derivado de 8.7 sin orientación de modalidad; se identifica aparte por su prompt.
   if (prompt === VERSION_INSTRUCCIONES_PROMPT_8_8_FISCAL_AUTONOMA_1 && esquema === VERSION_RESPUESTA_FISCAL_INCERTIDUMBRE_1) return 'FISCAL_AUTONOMA_1'
+  // PROMPT_8.8_SIN_PACK (circuito operativo): mismo contrato que PROMPT_8.2; la entrada no lleva PackCompra.
+  if (prompt === VERSION_INSTRUCCIONES_PROMPT_8_8_SIN_PACK && esquema === VERSION_RESPUESTA_FISCAL_INCERTIDUMBRE_1) return 'FISCAL_AUTONOMA_SIN_PACK_1'
   if (PROMPTS_COMPACTA_1.includes(prompt) && esquema === VERSION_RESPUESTA) return 'COMPACTA_1'
   return null
+}
+
+// Verificación de SES de una respuesta con pie fiscal. Cada familia tiene su propio verificador económico. COMPACTA_2 verifica el pie por apariciones
+// (analizarPieFiscal). FISCAL_EXPERIMENTAL_1 NO lo ejecuta: el pie final lo entrega la IA en resultadoFiscal y su coherencia (netos, IVA, impuestos
+// internos, percepciones y total) la verifica sólo verificarResultadoFiscal, sin corregirlo. La estructura (cobertura, identidad, referencias) es la
+// misma para todas. Las familias con alternativas de cantidad verifican sobre la forma de 8.1 (sin alternativasCantidad, sin alterar la respuesta) y
+// además las alternativas declaradas por Terra. La revisión operativa la usa también sobre la respuesta con las correcciones del operador.
+const FAMILIAS_CON_ALTERNATIVAS = ['FISCAL_INCERTIDUMBRE_1', 'FISCAL_MODALIDAD_1', 'FISCAL_ORIENTATIVA_1', 'FISCAL_ORIENTATIVA_2', 'FISCAL_ORIENTATIVA_3', 'FISCAL_AUTONOMA_1', 'FISCAL_AUTONOMA_SIN_PACK_1']
+export const verificarRespuestaPieFiscal = ({ familia, json, estructura }) => {
+  if (familia === 'FISCAL_EXPERIMENTAL_1') return { estructura, fiscalCompleto: verificarResultadoFiscal({ json }) }
+  if (FAMILIAS_CON_ALTERNATIVAS.includes(familia)) {
+    const comoClasificado = comoFiscalClasificado1(json)
+    return { estructura, fiscalCompleto: verificarResultadoFiscal({ json: comoFiscalExperimental1(comoClasificado) }), clasificacion: verificarClasificacionRenglones({ json: comoClasificado }), alternativas: verificarAlternativasCantidad({ json }) }
+  }
+  // Mismo verificador fiscal (sobre la forma de FISCAL_EXPERIMENTAL_1) y verificación de las referencias estructuradas.
+  if (familia === 'FISCAL_CLASIFICADO_1') return { estructura, fiscalCompleto: verificarResultadoFiscal({ json: comoFiscalExperimental1(json) }), clasificacion: verificarClasificacionRenglones({ json }) }
+  return { estructura, pieFiscal: analizarPieFiscal({ json }) }
 }
 
 const FUENTE_SIN_EJECUCION = () => new DocumentosComprasError(
@@ -202,7 +224,9 @@ const FUENTE_SIN_EJECUCION = () => new DocumentosComprasError(
   'LABO2_HIDRATACION_SIN_EJECUCION',
 )
 
-export const cargarFuenteDesdeEjecucionesGuardadas = async ({ ejecuciones, empresaId, documentoId, pdfSha256, soloCompacta2 = false }) => {
+// `familia` (circuito operativo): sólo cuentan las ejecuciones de esa familia; las de otras no la desplazan, no la reemplazan ni se usan en su lugar.
+// Sin `familia` rige la selección de los circuitos históricos y experimentales.
+export const cargarFuenteDesdeEjecucionesGuardadas = async ({ ejecuciones, empresaId, documentoId, pdfSha256, soloCompacta2 = false, familia: soloFamilia = null }) => {
   if (pdfSha256 == null) {
     throw new DocumentosComprasError('El documento no informa la huella de su PDF', 409, 'LABO2_HIDRATACION_PDF_MODIFICADO')
   }
@@ -219,7 +243,8 @@ export const cargarFuenteDesdeEjecucionesGuardadas = async ({ ejecuciones, empre
   const registros = await ejecuciones.listar({ empresaId, documentoId })
   // Una ejecución COMPACTA_2 completada de este PDF es la interpretación vigente: si no es utilizable se informa, NUNCA se la
   // reemplaza en silencio por una anterior (COMPACTA_1 histórica u otra COMPACTA_2).
-  const vigente = registros.find((registro) => registro.estado === 'COMPLETADA' && esFamiliaPieFiscal(familiaDe(registro)) && mismoPdf(registro))
+  const admitida = (registro) => (soloFamilia == null ? esFamiliaPieFiscal(familiaDe(registro)) : familiaDe(registro) === soloFamilia)
+  const vigente = registros.find((registro) => registro.estado === 'COMPLETADA' && admitida(registro) && mismoPdf(registro))
   let registro = null
   if (vigente != null) {
     if (!esValida(vigente)) {
@@ -232,6 +257,8 @@ export const cargarFuenteDesdeEjecucionesGuardadas = async ({ ejecuciones, empre
     registro = vigente
   } else if (soloCompacta2) {
     return null
+  } else if (soloFamilia != null) {
+    throw FUENTE_SIN_EJECUCION()
   } else {
     registro = registros.find((candidata) => familiaDe(candidata) === 'COMPACTA_1' && esValida(candidata)) ?? null
   }
@@ -257,26 +284,7 @@ export const cargarFuenteDesdeEjecucionesGuardadas = async ({ ejecuciones, empre
     versiones: registro.versiones ?? null,
     // Confirmación del operador en Review, ligada a ESTA ejecución (null si todavía no la confirmó). La respuesta original no se toca.
     confirmacionReview: registro.confirmacionReview ?? null,
-    // Verificación de SES (aparte de la respuesta de la IA, que no se toca). Sólo COMPACTA_2 tiene pie fiscal que analizar.
-    verificacionSes: esCompacta2
-      ? {
-          estructura: registro.estructura,
-          // Cada familia tiene su propio verificador económico. COMPACTA_2 verifica el pie por apariciones (analizarPieFiscal). FISCAL_EXPERIMENTAL_1
-          // NO lo ejecuta: el pie final lo entrega la IA en resultadoFiscal y su coherencia (netos, IVA, impuestos internos, percepciones y total) la
-          // verifica sólo verificarResultadoFiscal, sin corregirlo. La estructura (cobertura, identidad, referencias) es la misma para ambas.
-          ...(familia === 'FISCAL_EXPERIMENTAL_1'
-            ? { fiscalCompleto: verificarResultadoFiscal({ json: registro.respuestaOriginal.json }) }
-            : (familia === 'FISCAL_INCERTIDUMBRE_1' || familia === 'FISCAL_MODALIDAD_1' || familia === 'FISCAL_ORIENTATIVA_1' || familia === 'FISCAL_ORIENTATIVA_2' || familia === 'FISCAL_ORIENTATIVA_3' || familia === 'FISCAL_AUTONOMA_1')
-              // Verifica sobre la forma de 8.1 (sin alternativasCantidad, sin alterar la respuesta) y además las alternativas de cantidad declaradas por Terra.
-              ? (() => {
-                  const comoClasificado = comoFiscalClasificado1(registro.respuestaOriginal.json)
-                  return { fiscalCompleto: verificarResultadoFiscal({ json: comoFiscalExperimental1(comoClasificado) }), clasificacion: verificarClasificacionRenglones({ json: comoClasificado }), alternativas: verificarAlternativasCantidad({ json: registro.respuestaOriginal.json }) }
-                })()
-            : familia === 'FISCAL_CLASIFICADO_1'
-              // Mismo verificador fiscal (sobre la forma de FISCAL_EXPERIMENTAL_1, sin alterar la respuesta) y verificación de las referencias estructuradas.
-              ? { fiscalCompleto: verificarResultadoFiscal({ json: comoFiscalExperimental1(registro.respuestaOriginal.json) }), clasificacion: verificarClasificacionRenglones({ json: registro.respuestaOriginal.json }) }
-              : { pieFiscal: analizarPieFiscal({ json: registro.respuestaOriginal.json }) }),
-        }
-      : null,
+    // Verificación de SES (aparte de la respuesta de la IA, que no se toca). Sólo COMPACTA_2 y posteriores tienen pie fiscal que analizar.
+    verificacionSes: esCompacta2 ? verificarRespuestaPieFiscal({ familia, json: registro.respuestaOriginal.json, estructura: registro.estructura }) : null,
   }
 }

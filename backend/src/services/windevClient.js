@@ -11,8 +11,7 @@ const esperar = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 export const fetchConTimeout = (url, options, timeoutMs) =>
   fetchWinDev(url, options, { timeoutMs });
 
-export const leerJsonSeguro = async (response) => {
-  const texto = await response.text();
+const interpretarJsonWinDev = (texto) => {
   if (!texto.trim()) throw new Error("WinDev devolvió un cuerpo vacío");
   try {
     return JSON.parse(texto);
@@ -20,6 +19,24 @@ export const leerJsonSeguro = async (response) => {
     throw new Error("WinDev devolvió un JSON inválido");
   }
 };
+
+export const leerJsonSeguro = async (response) =>
+  interpretarJsonWinDev(await response.text());
+
+// Diagnóstico: deja en `observacion` el estado HTTP y el cuerpo recibidos ANTES de interpretarlos, para que no se pierdan si la respuesta no sirve.
+// No cambia cómo se clasifica el resultado.
+const leerRespuestaObservada = async (response, observacion) => {
+  observacion.httpStatus = response.status ?? null;
+  const texto = await response.text();
+  observacion.cuerpo = texto;
+  return interpretarJsonWinDev(texto);
+};
+
+const describirError = (error) => ({
+  nombre: error?.name ?? null,
+  codigo: error?.cause?.code ?? (typeof error?.code === "string" ? error.code : null),
+  mensaje: error?.name === "AbortError" ? "Tiempo de espera agotado" : String(error?.message ?? error),
+});
 
 export const consultarStatusWinDev = async (windevUrl) => {
   try {
@@ -93,10 +110,12 @@ export const consultarStatusWinDev = async (windevUrl) => {
   }
 };
 
-export const consultarOperacionWinDev = async (windevUrl, operacionId) => {
+export const consultarOperacionWinDev = async (windevUrl, operacionId, consultas = []) => {
   let ultimoError = "No se pudo confirmar la operación en WinDev";
 
   for (let intento = 1; intento <= INTENTOS_CONFIRMACION_WINDEV; intento++) {
+    const observacion = { intento };
+    consultas.push(observacion);
     try {
       const response = await fetchConTimeout(
         `${windevUrl}/apicompras/operaciones/${encodeURIComponent(
@@ -105,7 +124,7 @@ export const consultarOperacionWinDev = async (windevUrl, operacionId) => {
         {},
         TIMEOUT_GET_WINDEV_MS
       );
-      const resultado = await leerJsonSeguro(response);
+      const resultado = await leerRespuestaObservada(response, observacion);
 
       if (!response.ok) {
         ultimoError = `WinDev respondió HTTP ${response.status} al consultar la operación`;
@@ -137,6 +156,7 @@ export const consultarOperacionWinDev = async (windevUrl, operacionId) => {
           "WinDev devolvió una respuesta inesperada al consultar la operación";
       }
     } catch (error) {
+      observacion.error = describirError(error);
       ultimoError =
         error.name === "AbortError"
           ? "Timeout al consultar la operación en WinDev"
@@ -151,14 +171,13 @@ export const consultarOperacionWinDev = async (windevUrl, operacionId) => {
   return { estado: "INCIERTA", error: ultimoError };
 };
 
-export const consultarOperacionWinDevParaReconciliacion = async (
-  windevUrl,
-  operacionId
-) => {
+const consultarParaReconciliacion = async (windevUrl, operacionId, consultas) => {
   let ultimoError = "No se pudo confirmar la operación en WinDev";
   let ultimoEstadoConfiable = null;
 
   for (let intento = 1; intento <= INTENTOS_CONFIRMACION_WINDEV; intento++) {
+    const observacion = { intento };
+    consultas.push(observacion);
     try {
       const response = await fetchConTimeout(
         `${windevUrl}/apicompras/operaciones/${encodeURIComponent(
@@ -167,7 +186,7 @@ export const consultarOperacionWinDevParaReconciliacion = async (
         {},
         TIMEOUT_GET_WINDEV_MS
       );
-      const resultado = await leerJsonSeguro(response);
+      const resultado = await leerRespuestaObservada(response, observacion);
 
       if (!response.ok) {
         ultimoEstadoConfiable = null;
@@ -204,6 +223,7 @@ export const consultarOperacionWinDevParaReconciliacion = async (
           "WinDev devolvió una respuesta inesperada al consultar la operación";
       }
     } catch (error) {
+      observacion.error = describirError(error);
       ultimoEstadoConfiable = null;
       ultimoError =
         error.name === "AbortError"
@@ -225,6 +245,15 @@ export const consultarOperacionWinDevParaReconciliacion = async (
     estadoWinDev: ultimoEstadoConfiable,
     error: ultimoError,
   };
+};
+
+export const consultarOperacionWinDevParaReconciliacion = async (
+  windevUrl,
+  operacionId
+) => {
+  const consultas = [];
+  const resultado = await consultarParaReconciliacion(windevUrl, operacionId, consultas);
+  return { ...resultado, diagnostico: { consultas } };
 };
 
 export const consultarOperacionWinDevLegacy = async (
@@ -249,6 +278,14 @@ export const ejecutarOperacionWinDev = async ({
   operacionId,
   payload,
 }) => {
+  const envio = { httpStatus: null, cuerpo: null };
+  const consultas = [];
+  const inicio = Date.now();
+  const conDiagnostico = (resultado) => {
+    envio.duracionMs ??= Date.now() - inicio;
+    return { ...resultado, diagnostico: { envio, consultas } };
+  };
+
   try {
     const response = await fetchConTimeout(
       `${windevUrl}${endpoint}`,
@@ -259,7 +296,7 @@ export const ejecutarOperacionWinDev = async ({
       },
       TIMEOUT_POST_WINDEV_MS
     );
-    const resultado = await leerJsonSeguro(response);
+    const resultado = await leerRespuestaObservada(response, envio);
     const operacionIdCoincide =
       resultado.operacionID == null || resultado.operacionID === operacionId;
 
@@ -269,21 +306,23 @@ export const ejecutarOperacionWinDev = async ({
       resultado.estado === "APLICADA" &&
       operacionIdCoincide
     ) {
-      return { estado: "APLICADA", resultado };
+      return conDiagnostico({ estado: "APLICADA", resultado });
     }
     if (resultado.estado === "ERROR" && operacionIdCoincide) {
-      return {
+      return conDiagnostico({
         estado: "ERROR",
         error:
           resultado.error ||
           resultado.mensajeError ||
           "WinDev informó un error al procesar la operación",
         resultado,
-      };
+      });
     }
-  } catch {
+  } catch (error) {
     // El POST pudo aplicarse aunque su respuesta se haya perdido.
+    envio.error = describirError(error);
   }
 
-  return consultarOperacionWinDev(windevUrl, operacionId);
+  envio.duracionMs = Date.now() - inicio;
+  return conDiagnostico(await consultarOperacionWinDev(windevUrl, operacionId, consultas));
 };

@@ -73,37 +73,23 @@ test('A. documento V2 confirmado y completo: DTO vigente, sin materialización V
   assert.equal(hidratado.totalManual, valorDe(final, 'TOTAL'))
 })
 
-test('PackCompra por Pie V2: primera vinculación llega pendiente; el confirmado en Review viaja y se hidrata sin pisarse', async () => {
+test('Pie V2: el ingreso no lleva PackCompra, con o sin decisión de Review', async () => {
   const datos = await factura({ netos: [80750, 20000], percepcion: 1000 })
   const { final } = await confirmarConOperador({ datos })
   const sinRelacion = (id) => ({ ...ficha(id), relacion_existe: false, pack_compra: null, artic_proveed_id: null })
-  const articulos = { 101: sinRelacion(101), 202: sinRelacion(202) }
-  const armar = (decision) => crearDtoNuevoComprobanteDesdeRevisionV2({
+  const dto = crearDtoNuevoComprobanteDesdeRevisionV2({
     ...parametros({
       ...final,
-      lineas: final.lineas.map((linea) => (linea.tipoLinea === 'ARTICULO' && decision
-        ? { ...linea, actualizacionArticuloProveedor: decision }
+      lineas: final.lineas.map((linea) => (linea.tipoLinea === 'ARTICULO'
+        ? { ...linea, actualizacionArticuloProveedor: { actualizarCodigoProveedor: false, usarPackCompra: true, packCompra: '6.000000' } }
         : linea)),
     }),
-    articulosPorId: articulos,
+    articulosPorId: { 101: sinRelacion(101), 202: sinRelacion(202) },
   })
-
-  const pendiente = armar(null).formulario.items
-  assert.ok(pendiente.length > 0)
-  for (const item of pendiente) {
-    assert.equal(item.packCompra, null, 'no se atribuye ni se propone un PackCompra')
-    assert.equal(item.actualizarPackCompra, false)
-  }
-
-  const dto = armar({ actualizarCodigoProveedor: false, usarPackCompra: true, packCompra: '6.000000' })
-  for (const item of dto.formulario.items) {
-    assert.equal(item.packCompra, 6)
-    assert.equal(item.actualizarPackCompra, true)
-  }
-  const hidratado = hidratar(dto)
-  for (const item of hidratado.items) {
-    assert.equal(item.packCompra, 6)
-    assert.equal(item.actualizarPackCompra, true)
+  const items = hidratar(dto).items
+  assert.ok(items.length > 0)
+  for (const item of items) {
+    for (const campo of ['packCompra', 'packCompraMaestro', 'packCompraModo', 'actualizarPackCompra']) assert.equal(Object.hasOwn(item, campo), false, campo)
   }
 })
 

@@ -20,6 +20,9 @@ import Labo2ImagenDirectaPage from '../components/labo2/Labo2ImagenDirecta.jsx'
 import IngresoLabo2ComprobantePage from '../components/labo2/IngresoLabo2ComprobantePage.jsx'
 import Labo2ReviewPage from '../components/labo2/Labo2ReviewPage.jsx'
 import PreparacionFacturaPage from '../components/facturasIa/PreparacionFacturaPage.jsx'
+import RevisionFacturaPage from '../components/facturasIa/RevisionFacturaPage.jsx'
+import IngresoFacturaPage from '../components/facturasIa/IngresoFacturaPage.jsx'
+import RutaConReserva from '../components/reservas/RutaConReserva.jsx'
 import { laboratorioIaHabilitado } from '../components/laboratorioIa/laboratorioIaEstado.js'
 import ProveedoresList from '../components/proveedores/ProveedoresList.jsx'
 import ArticulosList from '../components/articulos/ArticulosList.jsx'
@@ -467,7 +470,9 @@ export default function AppRouter() {
           path="/documentos-compras/:documentoId/revisar"
           element={
             <SESLayout>
-              <RevisionDocumentoComprasPage />
+              <RutaConReserva>
+                <RevisionDocumentoComprasPage />
+              </RutaConReserva>
             </SESLayout>
           }
         />
@@ -476,7 +481,9 @@ export default function AppRouter() {
           path="/documentos-compras/:documentoId/ingresar"
           element={
             <SESLayout>
-              <IngresoDocumentoComprasPage />
+              <RutaConReserva>
+                <IngresoDocumentoComprasPage />
+              </RutaConReserva>
             </SESLayout>
           }
         />
@@ -498,7 +505,9 @@ export default function AppRouter() {
             path="/documentos-compras/:documentoId/laboratorio-ia"
             element={
               <SESLayout>
-                <LaboratorioIaPage />
+                <RutaConReserva>
+                  <LaboratorioIaPage />
+                </RutaConReserva>
               </SESLayout>
             }
           />
@@ -516,25 +525,44 @@ export default function AppRouter() {
           />
         )}
 
-        {/* Circuito operativo: Preparación de factura. Pantalla NUEVA e independiente; Labo2Page, Labo2ReviewPage y sus rutas /labo-2… se conservan
-            íntegras como referencia histórica y no se redirigen. La bandeja todavía no apunta a esta ruta. */}
-        {laboratorioIaHabilitado() && (
-          <Route
-            path="/documentos-compras/:documentoId/preparacion-factura"
-            element={
-              <SESLayout>
-                <PreparacionFacturaPage />
-              </SESLayout>
-            }
-          />
-        )}
+        {/* Circuito operativo principal: Preparación de factura. No depende del Laboratorio IA; la bandeja llega acá (rutaRegistroDocumento.js).
+            Labo2Page, Labo2ReviewPage y sus rutas /labo-2… se conservan como referencia experimental. */}
+        <Route
+          path="/documentos-compras/:documentoId/preparacion-factura"
+          element={
+            <SESLayout>
+              <PreparacionFacturaPage />
+            </SESLayout>
+          }
+        />
+
+        {/* Circuito operativo: Revisión de factura e ingreso (NuevoComprobante sin cambios). */}
+        <Route
+          path="/documentos-compras/:documentoId/revision-factura"
+          element={
+            <SESLayout>
+              <RevisionFacturaPage />
+            </SESLayout>
+          }
+        />
+
+        <Route
+          path="/documentos-compras/:documentoId/ingreso-factura"
+          element={
+            <SESLayout>
+              <IngresoFacturaPage />
+            </SESLayout>
+          }
+        />
 
         {laboratorioIaHabilitado() && (
           <Route
             path="/documentos-compras/:documentoId/labo-2"
             element={
               <SESLayout>
-                <Labo2Page />
+                <RutaConReserva>
+                  <Labo2Page />
+                </RutaConReserva>
               </SESLayout>
             }
           />
@@ -545,7 +573,9 @@ export default function AppRouter() {
             path="/documentos-compras/:documentoId/labo-2/review"
             element={
               <SESLayout>
-                <Labo2ReviewPage />
+                <RutaConReserva>
+                  <Labo2ReviewPage />
+                </RutaConReserva>
               </SESLayout>
             }
           />
@@ -556,7 +586,9 @@ export default function AppRouter() {
             path="/documentos-compras/:documentoId/labo-2/ingreso"
             element={
               <SESLayout>
-                <IngresoLabo2ComprobantePage />
+                <RutaConReserva>
+                  <IngresoLabo2ComprobantePage />
+                </RutaConReserva>
               </SESLayout>
             }
           />

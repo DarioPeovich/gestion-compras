@@ -265,8 +265,11 @@ export const calcularTotalFiscalVisual = ({
   pieOtros = {},
   tributosAdicionales = [],
   exclusionesPorIdSes = true,
+  // Neto no gravado y exento del pie: forman parte del total y no tienen fila de IVA.
+  netosSinIva = [],
 }) => decimalAString6(
   sumar(filasIva.map((fila) => fila.base_imponible))
+    .plus(sumar(netosSinIva))
     .plus(sumar(filasIva.map((fila) => fila.importe_iva)))
     .plus(decimalSeguro(pieOtros.imp_interno))
     .plus(decimalSeguro(pieOtros.iibb))
@@ -277,6 +280,18 @@ export const calcularTotalFiscalVisual = ({
         .map((tributo) => tributo.importe),
     )),
 )
+
+// Con netos en el pie, los renglones al 0 % no generan fila de IVA: una alícuota 0 % no implica por sí sola que sea gravada, no gravada o exenta.
+export const calcularIvaGravadoDesdeItemsVisual = (items) => calcularIvaAgrupadoVisual(items)
+  .filter((fila) => !decimalSeguro(fila.alicuota).isZero())
+
+export const calcularNetoSinIvaDeItemsVisual = (items) => decimalAString6(
+  sumar(items.filter((item) => decimalSeguro(item.alicuota_iva).isZero()).map((item) => item.importe_linea)),
+)
+
+// Tipo de IVA de una fila nueva del ingreso simplificado: el de 21 %, buscado por porcentaje (el identificador varía entre empresas). Si el catálogo no
+// lo tiene, el primero, como antes.
+export const tipoIvaPredeterminado = (tiposIva = []) => tiposIva.find((tipo) => decimalSeguro(tipo.alicuota).minus(21).abs().lt('0.01')) ?? tiposIva[0] ?? null
 
 export const calcularResumenVisual = ({
   items,

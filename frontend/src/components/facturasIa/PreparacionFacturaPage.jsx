@@ -11,7 +11,7 @@ import { ESTADOS_RESERVA } from '../../services/reservaDocumentoService.js'
 import DocumentoFacturaPanel from './DocumentoFacturaPanel'
 import PreparacionRenglon from './PreparacionRenglon'
 import {
-  FILTROS_RENGLONES, filtrarFilas, formatearTranscurrido, motivoProcesarDeshabilitado, resumirFilas, siguientePendiente,
+  FILTROS_RENGLONES, VIGENCIA, filtrarFilas, formatearTranscurrido, motivoProcesarDeshabilitado, resumirFilas, siguientePendiente,
 } from './preparacionFacturaEstado'
 import usePreparacionFactura from './usePreparacionFactura'
 import useReservaDocumento from './useReservaDocumento'
@@ -76,6 +76,8 @@ export default function PreparacionFacturaPage() {
   const visibles = useMemo(() => filtrarFilas(filas, filtro), [filas, filtro])
   const motivoDeshabilitado = motivoProcesarDeshabilitado({ editable: reserva.editable, cargado, filas, preparacion, procesando: proceso.procesando, procesada: procesada })
   const controlesBloqueados = !reserva.editable || proceso.procesando || procesada
+  const interpretacionVigente = datos.vigencia === VIGENCIA.VIGENTE
+  const irARevision = () => navigate(`/documentos-compras/${encodeURIComponent(documentoId)}/revision-factura`)
 
   // Tiempo transcurrido REAL de la consulta (sin porcentaje ni estimación).
   useEffect(() => {
@@ -114,6 +116,7 @@ export default function PreparacionFacturaPage() {
       // `null`: la guarda del hook ignoró una invocación duplicada; el estado vigente no se toca.
       if (resultado == null) return
       setProceso({ procesando: false, desde: null, error: '', pendientes: [], resultado })
+      irARevision()
     } catch (causa) {
       setProceso({ procesando: false, desde: null, error: causa?.message || 'La factura no se pudo procesar.', pendientes: causa?.pendientes ?? [], resultado: null })
       if (causa?.code === 'MATCHING_INCOMPLETO') void datos.refrescar()
@@ -141,7 +144,7 @@ export default function PreparacionFacturaPage() {
       {datos.errorContexto && <p className="text-sm text-red-700" role="alert">{datos.errorContexto}</p>}
 
       <div className="grid gap-3 lg:h-[calc(100vh-10.5rem)] lg:grid-cols-[minmax(0,42%)_minmax(0,1fr)]">
-        <DocumentoFacturaPanel documento={contexto?.documento ?? null} pdf={datos.pdf} onAmpliar={() => setPdfAmpliado(true)} />
+        <DocumentoFacturaPanel documento={contexto?.documento ?? null} evidencia={contexto?.evidencia ?? null} cargando={contexto == null && !datos.errorContexto} pdf={datos.pdf} onAmpliar={() => setPdfAmpliado(true)} />
 
         <section className="flex min-h-0 flex-col overflow-hidden rounded-lg border border-slate-200 bg-white" aria-label="Artículos y presentaciones">
           {!reserva.editable ? (
@@ -203,16 +206,25 @@ export default function PreparacionFacturaPage() {
                     <p className="text-slate-600">Lo ya guardado se conserva. Podés corregir y volver a procesar.</p>
                   </div>
                 )}
-                {proceso.resultado && (
+                {interpretacionVigente && !proceso.procesando && (
                   <p className="text-xs text-emerald-800" role="status" data-factura-procesada>
-                    <SESBadge variant="success" size="sm">Factura procesada</SESBadge> La interpretación económica quedó guardada. La revisión del resultado se habilita en la próxima etapa.
+                    <SESBadge variant="success" size="sm">Factura procesada</SESBadge> Las vinculaciones no cambiaron: podés volver a la Revisión sin procesar de nuevo.
+                  </p>
+                )}
+                {datos.vigencia === VIGENCIA.DESCONOCIDA && (
+                  <p className="text-xs text-red-700" role="alert">
+                    No se pudo comprobar si la factura ya está procesada. <button type="button" className="underline" onClick={datos.reintentarVigencia}>Reintentar</button>
                   </p>
                 )}
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs text-slate-600" data-motivo-deshabilitado>{motivoDeshabilitado && !proceso.procesando ? motivoDeshabilitado : ''}</p>
-                  <SESButton disabled={motivoDeshabilitado != null} onClick={() => { void procesar() }}>
-                    {proceso.procesando ? 'Procesando…' : 'Procesar factura'}
-                  </SESButton>
+                  <p className="text-xs text-slate-600" data-motivo-deshabilitado>{motivoDeshabilitado && !proceso.procesando && !interpretacionVigente ? motivoDeshabilitado : ''}</p>
+                  {interpretacionVigente ? (
+                    <SESButton disabled={controlesBloqueados} onClick={irARevision}>Ir a Revisión</SESButton>
+                  ) : (
+                    <SESButton disabled={motivoDeshabilitado != null || datos.vigencia !== VIGENCIA.SIN_EJECUCION} onClick={() => { void procesar() }}>
+                      {proceso.procesando ? 'Procesando…' : 'Procesar factura'}
+                    </SESButton>
+                  )}
                 </div>
               </footer>
             </>

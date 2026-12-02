@@ -329,6 +329,8 @@ export const construirVistaReview = ({ dto, fuente }) => {
   const itemsPorRenglon = new Map((dto.formulario.items ?? []).map((item) => [Number(/^labo2-(\d+)-/.exec(String(item?._uid ?? ''))?.[1]), item]))
   const fiscales = new Map((dto.metadataDocumental?.conceptosFiscalesLaboratorio2 ?? []).map((concepto) => [concepto.numeroLinea, concepto]))
   const comprobante = fuente?.entrada?.observadoEnDocumento?.comprobante ?? {}
+  // El ítem del ingreso no lleva PackCompra: el que se muestra acá es el confirmado al interpretar.
+  const packsConfirmados = new Map((fuente?.entrada?.confirmadoPorOperador?.renglones ?? []).map((renglon) => [renglon.numeroLinea, Number(renglon.packCompraConfirmadoRevision) || null]))
   const inciertasPorRenglon = new Map((dto.metadataDocumental?.incertidumbreCantidadLaboratorio2 ?? []).map((incierta) => [incierta.numeroLinea, incierta]))
   const todosLosRenglones = observados.map((observado) => {
     const fiscal = fiscales.get(observado.numeroLinea) ?? null
@@ -349,7 +351,7 @@ export const construirVistaReview = ({ dto, fuente }) => {
       descripcionImpresa: observado.descripcionImpresa ?? null,
       cantidadImpresa: observado.cantidadImpresa ?? null,
       articulo: esConcepto ? null : { id: item.hfsql_articulos_id ?? null, codigo: item.articulo_codigo ?? item.cod_ses ?? null, descripcion: item.descripcion ?? null },
-      packCompra: esConcepto ? null : (item.packCompra ?? null),
+      packCompra: esConcepto ? null : (packsConfirmados.get(observado.numeroLinea) ?? null),
       // Cantidad incierta (PROMPT_8.2): hasta que el operador elija no se muestra una cantidad como si estuviera determinada.
       cantidadIncierta: incierta != null,
       cantidadPendiente: incierta != null && incierta.elegida == null,

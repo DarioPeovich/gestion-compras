@@ -28,7 +28,7 @@ export class ProveedorLaboratorio2RequeridoError extends Error {
 }
 
 // `fuenteGuardada` (opcional): la fuente COMPACTA_1 ya cargada por quien llama (Review), para no pedirla dos veces.
-export const prepararPrecargaLaboratorio2Comprobante = async (documentoId, { proveedorId: proveedorIdOperador = null, fuenteGuardada = null } = {}) => {
+export const cargarInsumosPrecargaLaboratorio2 = async (documentoId, { proveedorId: proveedorIdOperador = null, fuenteGuardada = null } = {}) => {
   const [fuente, contexto, tiposComprobante, tiposIva, catalogoTributario, tributosRoles] = await Promise.all([
     fuenteGuardada ?? obtenerFuenteHidratacionLabo2(documentoId),
     obtenerContextoLaboratorio(documentoId),
@@ -55,8 +55,10 @@ export const prepararPrecargaLaboratorio2Comprobante = async (documentoId, { pro
     ),
   ]))
 
-  return crearDtoNuevoComprobanteDesdeLaboratorio2({
+  return {
     fuente,
+    // Lectura documental (OCR) del contexto, para consulta en la revisión operativa; el adaptador no la usa.
+    evidencia: contexto.evidencia ?? null,
     documento,
     proveedor,
     articulosPorId: Object.fromEntries(fichas),
@@ -64,5 +66,9 @@ export const prepararPrecargaLaboratorio2Comprobante = async (documentoId, { pro
     tiposIva,
     tributos: normalizarCatalogoTributos(catalogoTributario),
     tributosRoles,
-  })
+  }
 }
+
+export const prepararPrecargaLaboratorio2Comprobante = async (documentoId, opciones) => (
+  crearDtoNuevoComprobanteDesdeLaboratorio2(await cargarInsumosPrecargaLaboratorio2(documentoId, opciones))
+)

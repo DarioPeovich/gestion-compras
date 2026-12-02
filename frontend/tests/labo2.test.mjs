@@ -13,11 +13,12 @@ import { consultarLabo2, evaluarEjecucionLabo2, listarEjecucionesLabo2, obtenerF
 
 const leer = (ruta) => readFile(new URL(ruta, import.meta.url), 'utf8')
 
-test('acceso: el botón habitual de la bandeja abre el circuito de Laboratorio 2 por la ruta de rutaRegistroDocumento; las rutas siguen declaradas', async () => {
+test('acceso: el botón habitual de la bandeja usa rutaRegistroDocumento; las rutas históricas siguen declaradas', async () => {
   const pagina = await leer('../src/components/documentos/DocumentosComprasPage.jsx')
-  assert.match(pagina, /import \{ rutaRegistroDocumento \} from '\.\.\/labo2\/rutaRegistroDocumento\.js'/)
-  assert.equal((pagina.match(/navigate\(rutaRegistroDocumento\(documento, \{ laboratorio2Habilitado: laboratorioIaHabilitado\(\) \}\)\)/g) ?? []).length, 2, 'Registrar en Compras y Completar ingreso')
-  assert.doesNotMatch(pagina, /navigate\(`\/documentos-compras\/\$\{documento\.id\}\/(revisar|ingresar)`\)/, 'ya no navega directo al Wizard V2')
+  assert.match(pagina, /import \{ resolverRutaDocumento \} from '\.\.\/labo2\/rutaRegistroDocumento\.js'/)
+  assert.equal((pagina.match(/continuarDocumento\(documento\)/g) ?? []).length, 2, 'Registrar en Compras y Completar ingreso')
+  // Review V2 es una alternativa voluntaria; el ingreso nunca se abre salteando la resolución.
+  assert.doesNotMatch(pagina, /navigate\(`\/documentos-compras\/\$\{documento\.id\}\/ingresar`\)/)
   for (const existente of ['Registrar en Compras', 'Completar ingreso', 'Ver\\b', 'Eliminar', 'Laboratorio IA']) assert.match(pagina, new RegExp(existente))
   const router = await leer('../src/router/AppRouter.jsx')
   assert.match(router, /path="\/documentos-compras\/:documentoId\/labo-2"/)

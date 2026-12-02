@@ -97,7 +97,7 @@ test('transporte por Pie V2: la preparación y su confirmación comparten la mis
   )
 })
 
-test('CONTINGENCIA: PackCompra pendiente no bloquea la salida ni se inventa un valor (NuevoComprobante lo exige al registrar)', () => {
+test('CONTINGENCIA: PackCompra pendiente no bloquea la salida ni se inventa un valor', () => {
   const estado = crearEstado({ packCompra: 0 })
   assert.equal(motivoNoPuedeContinuarEnContingencia(estado, SIN_DUPLICADO()), null)
   const payload = construirPayloadContingencia({ documento: DOCUMENTO, estado, duplicado: SIN_DUPLICADO(), motivos: ['DECISION_OPERADOR'] })

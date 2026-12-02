@@ -132,6 +132,7 @@ export const crearDocumentosComprasController = ({
         db: req.prismaEmpresa,
         empresaId: req.contextoEmpresa.empresaId,
         id: req.params.id,
+        ...(req.reservaDocumento == null ? {} : { reserva: req.reservaDocumento }),
       })
       res.json({ ok: true })
     } catch (error) {
@@ -146,6 +147,7 @@ export const crearDocumentosComprasController = ({
         empresaId: req.contextoEmpresa.empresaId,
         usuarioId: req.auth.usuarioId,
         id: req.params.id,
+        ...(req.reservaDocumento == null ? {} : { reserva: req.reservaDocumento }),
       })
       res.json({ ok: true, ...resultado })
     } catch (error) {

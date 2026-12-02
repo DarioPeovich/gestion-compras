@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import { mkdtemp, readdir, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 
@@ -275,7 +278,7 @@ const ejecutarController = async (controller, opciones) => {
   const req = {
     prismaEmpresa: db,
     contextoEmpresa: {
-      empresaId: `empresa-${db.nombre}`,
+      empresaId: opciones.empresaId ?? `empresa-${db.nombre}`,
       postgresDatabase: db.nombre,
       windevApiUrl,
     },
@@ -1668,5 +1671,194 @@ test('B1: la intervención en la registración se limita a la coordinación de l
   for (const marca of ['reservas.protegerEnTransaccion(', 'proteccionReserva?.liberar()']) {
     const posicion = fuente.indexOf(marca)
     assert.ok(posicion > tx && posicion < cierre, `${marca} está dentro de la transacción principal`)
+  }
+})
+
+// ── Totales fiscales en la cabecera ─────────────────────────────────────────────────────────────────────────────────────────────────
+const TIPO_FACTURA_A = { ...TIPO_FISCAL, letra: 'A' }
+const itemFiscal = (neto, alicuota, ivaTipo) => ({
+  ...bodyIntegrado().items[0], hfsql_articulos_id: -99, cantidad: 1, precio_costo: neto, importe_linea: neto, alicuota_iva: alicuota,
+  iva_tipo_id: ivaTipo, importe_iva: Math.round(neto * alicuota) / 100, actualizar_costo: false,
+})
+const filaIva = (base, alicuota, ivaTipo) => ({ iva_tipo_id: ivaTipo, alicuota, base_imponible: base, importe_iva: Math.round(base * alicuota) / 100 })
+const registrarFiscal = async ({ tipo = TIPO_FACTURA_A, ...cambios }) => {
+  const db = crearDb({ nombre: 'BD_A', tipo })
+  const { res, error } = await ejecutarController(registrarComprobante, {
+    db, windevApiUrl: URL_A, body: bodyIntegrado({ actualizar_stock: false, subtotal: 999999, ...cambios }), fetchImpl: async () => respuestaWinDev({ ok: true }),
+  })
+  const dato = (nombre) => db.eventos.find(([evento]) => evento === nombre)?.[1]
+  return { res, error, cabecera: dato('crearCabecera'), iva: dato('crearIva')?.data ?? [] }
+}
+const netosDe = (cabecera) => ['neto_gravado', 'neto_no_gravado', 'neto_exento', 'iva_total', 'subtotal', 'total'].map((campo) => Number(cabecera[campo]))
+
+const CASOS_FISCALES = [
+  ['gravado con 21 % y 10,5 %', {
+    items: [itemFiscal(1000, 21, 3), itemFiscal(500, 10.5, 2)], iva_detalle_manual: [filaIva(1000, 21, 3), filaIva(500, 10.5, 2)],
+    netos_fiscales: { no_gravado: 0, exento: 0 }, total: 1762.5,
+  }, [1500, 0, 0, 262.5, 1500, 1762.5], 2],
+  ['exento en un renglón y en el pie: una sola vez', {
+    items: [itemFiscal(1000, 21, 3), itemFiscal(300, 0, 1)], iva_detalle_manual: [filaIva(1000, 21, 3)],
+    netos_fiscales: { no_gravado: 0, exento: 300 }, total: 1510,
+  }, [1000, 0, 300, 210, 1300, 1510], 1],
+  ['no gravado sólo en el pie', {
+    items: [itemFiscal(1000, 21, 3)], iva_detalle_manual: [filaIva(1000, 21, 3)], netos_fiscales: { no_gravado: 250, exento: 0 }, total: 1460,
+  }, [1000, 250, 0, 210, 1250, 1460], 1],
+  ['totalmente exento', {
+    items: [itemFiscal(800, 0, 1)], iva_detalle_manual: [], netos_fiscales: { no_gravado: 0, exento: 800 }, total: 800,
+  }, [0, 0, 800, 0, 800, 800], 0],
+  ['base gravada al 0 % identificada en el desglose: se conserva', {
+    items: [itemFiscal(1000, 21, 3), itemFiscal(400, 0, 1)], iva_detalle_manual: [filaIva(1000, 21, 3), filaIva(400, 0, 1)],
+    netos_fiscales: { no_gravado: 0, exento: 0 }, total: 1610,
+  }, [1400, 0, 0, 210, 1400, 1610], 2],
+  ['ingreso simplificado mixto', {
+    modo_ingreso: 'simplificado', items: [], iva_detalle_manual: [filaIva(1000, 21, 3)], netos_fiscales: { no_gravado: 100, exento: 300 }, total: 1610,
+  }, [1000, 100, 300, 210, 1400, 1610], 1],
+]
+for (const [nombre, cambios, esperado, filas] of CASOS_FISCALES) {
+  test(`totales fiscales: ${nombre}`, async () => {
+    const { res, error, cabecera, iva } = await registrarFiscal(cambios)
+    assert.equal(error, undefined, error?.message)
+    assert.ok(res.statusCode < 300, JSON.stringify(res.body))
+    assert.deepEqual(netosDe(cabecera), esperado, 'el servidor calcula la cabecera desde el pie y no usa el subtotal del navegador')
+    assert.equal(iva.length, filas)
+  })
+}
+
+test('totales fiscales: B, C, notas de débito y comprobantes sin letra A conservan su tratamiento (campos sin informar)', async () => {
+  for (const tipo of [{ ...TIPO_FISCAL, descrip_abrev: 'FacCmp_B', letra: 'B' }, { ...TIPO_FISCAL, descrip_abrev: 'FacCmp_C', letra: 'C' }, TIPO_FISCAL]) {
+    const { cabecera, iva } = await registrarFiscal({ tipo, subtotal: 20, total: 24.2, netos_fiscales: { no_gravado: 500, exento: 500 } })
+    assert.equal('neto_gravado' in cabecera || 'neto_exento' in cabecera || 'iva_total' in cabecera, false, tipo.descrip_abrev)
+    assert.equal(Number(cabecera.subtotal), 20)
+    assert.equal(iva.length, 1)
+  }
+})
+
+// ── Diagnóstico de la integración: qué queda anotado (WebDev simulado) ──────────────────────────────────────────────────────────────────
+const { crearReconciliarPendientes } = await import('../src/controllers/comprobantes.controller.js')
+const { crearRegistroIntegracionWinDev } = await import('../src/services/integracionWinDevLog.js')
+
+const registroEnMemoria = () => {
+  const entradas = []
+  return { entradas, registrar: (entrada) => { entradas.push(entrada) } }
+}
+const sinEsperas = async (accion) => {
+  const anterior = globalThis.setTimeout
+  globalThis.setTimeout = (callback) => { callback(); return 1 }
+  try { return await accion() } finally { globalThis.setTimeout = anterior }
+}
+// Caso real: HTTP 200 con un rechazo que no informa `estado`, y la operación nunca registrada.
+const rechazoSinEstado = async (url, options) => (options?.method === 'POST'
+  ? respuestaWinDev({ ok: false, error: 'Sólo se admite un artículo' })
+  : respuestaWinDev({ ok: false, encontrada: false, estado: 'NO_ENCONTRADA', operacionID: String(url).split('/').pop() }))
+const registrarCon = (registro, opciones) => sinEsperas(() => ejecutarController(crearRegistrarComprobante({ registro }), opciones))
+
+test('integración PENDIENTE: se anota el envío completo, la respuesta, la operación y la transacción confirmada', async () => {
+  const registro = registroEnMemoria()
+  const resultado = await registrarCon(registro, { db: crearDb({ nombre: 'BD_A' }), body: bodyIntegrado(), fetchImpl: rechazoSinEstado })
+  assert.equal(resultado.res.statusCode, 202)
+  assert.equal(registro.entradas.length, 1)
+  const [entrada] = registro.entradas
+  const enviado = JSON.parse(resultado.urls[0].options.body)
+  assert.deepEqual(entrada.payload, enviado, 'el JSON anotado es el que se envió')
+  assert.deepEqual([entrada.evento, entrada.transaccionPostgresql, entrada.estadoIntegracion], ['INTEGRACION_PENDIENTE', 'CONFIRMADA', 'INCIERTA'])
+  assert.equal(entrada.operacionId, enviado.operacionID)
+  assert.equal(entrada.comprobante.id, 101)
+  assert.equal(entrada.empresa.empresaId, 'empresa-BD_A')
+  assert.equal(entrada.diagnostico.envio.httpStatus, 200)
+  assert.match(entrada.diagnostico.envio.cuerpo, /Sólo se admite un artículo/)
+  assert.equal(entrada.diagnostico.consultas.length, 5)
+})
+
+test('ERROR de WinDev: se anota con la transacción revertida y la respuesta HTTP no cambia', async () => {
+  const registro = registroEnMemoria()
+  const resultado = await registrarCon(registro, {
+    db: crearDb({ nombre: 'BD_A' }), body: bodyIntegrado(),
+    fetchImpl: async () => respuestaWinDev({ ok: false, estado: 'ERROR', error: 'operacionID es requerido' }),
+  })
+  assert.equal(resultado.res.statusCode, 502)
+  assert.equal(resultado.res.body.detalle, 'operacionID es requerido')
+  assert.equal(Object.hasOwn(resultado.res.body, 'diagnostico'), false)
+  assert.deepEqual(registro.entradas.map((e) => [e.evento, e.critico, e.transaccionPostgresql]), [['INTEGRACION_ERROR', false, 'REVERTIDA']])
+  assert.equal(registro.entradas[0].detalle, 'operacionID es requerido')
+})
+
+test('integración APLICADA o no requerida: no se anota nada', async () => {
+  const registro = registroEnMemoria()
+  const aplicada = await registrarCon(registro, { db: crearDb({ nombre: 'BD_A' }), body: bodyIntegrado(), fetchImpl: async () => respuestaWinDev({ ok: true, estado: 'APLICADA' }) })
+  const sinIntegracion = await registrarCon(registro, { db: crearDb({ nombre: 'BD_A' }), body: bodyIntegrado({ actualizar_stock: false, items: [] }) })
+  assert.deepEqual([aplicada.res.statusCode, sinIntegracion.res.statusCode], [201, 201])
+  assert.equal(registro.entradas.length, 0)
+})
+
+test('incidente crítico: WinDev aplicó y PostgreSQL no pudo completar la registración', async () => {
+  const registro = registroEnMemoria()
+  const documento = { id: DOCUMENTO_ID, estado: 'PENDIENTE', proveedor_id: 10, comprobante_id: null, remito_id: null, datos_json: datosDocumentoConfirmado() }
+  const resultado = await registrarCon(registro, {
+    db: crearDb({ nombre: 'BD_A', documento, cierreDocumentoCount: 0 }),
+    body: bodyIntegrado({ documento_id: DOCUMENTO_ID }),
+    fetchImpl: async () => respuestaWinDev({ ok: true, estado: 'APLICADA' }),
+  })
+  assert.equal(resultado.res.statusCode, 409)
+  const [entrada] = registro.entradas
+  assert.deepEqual([entrada.evento, entrada.critico, entrada.transaccionPostgresql, entrada.estadoIntegracion],
+    ['INCIDENTE_APLICADA_SIN_PERSISTIR', true, 'NO_CONFIRMADA', 'APLICADA'])
+  assert.ok(entrada.errorPostgresql.mensaje)
+  assert.ok(entrada.payload.items.length > 0)
+})
+
+test('un fallo del log no altera el resultado de la registración ni de la integración', async () => {
+  const roto = { registrar: () => { throw new Error('disco lleno') } }
+  const pendiente = await registrarCon(roto, { db: crearDb({ nombre: 'BD_A' }), body: bodyIntegrado(), fetchImpl: rechazoSinEstado })
+  const error = await registrarCon(roto, { db: crearDb({ nombre: 'BD_A' }), body: bodyIntegrado(), fetchImpl: async () => respuestaWinDev({ ok: false, estado: 'ERROR', error: 'x' }) })
+  assert.deepEqual([pendiente.res.statusCode, pendiente.res.body.estadoIntegracion, pendiente.error], [202, 'PENDIENTE', undefined])
+  assert.deepEqual([error.res.statusCode, error.error], [502, undefined])
+})
+
+const comprobantePendiente = (id, operacion) => ({
+  id, punto_venta: 1, numero_comprobante: 100 + id, fecha: new Date('2026-08-18'), total: 10, proveedor_id: 10, comprobante_tipo_id: 1,
+  operacion_id: operacion, compras_proveedores: { razon_social: 'Proveedor A' }, compras_comprobantes_tipo: { descrip_abrev: 'FacCmp_A' },
+})
+
+test('reconciliación: se anota el comprobante eliminado y el motivo, y lo que quedó aplicado', async () => {
+  const OPERACION = '22222222-2222-4222-8222-222222222222'
+  for (const [estado, evento, motivo] of [
+    ['NO_ENCONTRADA', 'RECONCILIACION_COMPROBANTE_ELIMINADO', 'NO_ENCONTRADA'],
+    ['ERROR', 'RECONCILIACION_COMPROBANTE_ELIMINADO', 'ERROR'],
+    ['APLICADA', 'RECONCILIACION_APLICADA', undefined],
+    ['PROCESANDO', 'RECONCILIACION_SIN_RESOLVER', undefined],
+  ]) {
+    const registro = registroEnMemoria()
+    const db = crearDb({ nombre: 'BD_A', pendientes: [comprobantePendiente(91, OPERACION)] })
+    const resultado = await sinEsperas(() => ejecutarController(crearReconciliarPendientes({ registro }), {
+      db, fetchImpl: async () => respuestaWinDev({ ok: estado === 'APLICADA', estado, operacionID: OPERACION }),
+    }))
+    assert.equal(resultado.res.body.ok, true)
+    const [entrada] = registro.entradas
+    assert.deepEqual([registro.entradas.length, entrada.evento, entrada.motivo, entrada.operacionId, entrada.comprobante.id], [1, evento, motivo, OPERACION, 91], estado)
+    assert.ok(entrada.diagnostico.consultas.length >= 1)
+  }
+})
+
+test('multiempresa con archivos reales: cada empresa escribe sólo en su carpeta, con el empresaId del contexto autenticado', async () => {
+  const raiz = await mkdtemp(join(tmpdir(), 'ses-log-ctrl-'))
+  const A = 'aaaaaaaa-1111-4111-8111-111111111111'
+  const B = 'bbbbbbbb-2222-4222-8222-222222222222'
+  try {
+    const registro = crearRegistroIntegracionWinDev({ obtenerDirectorio: () => raiz, consola: { warn: () => {}, error: () => {} } })
+    for (const [empresaId, nombre] of [[A, 'BD_A'], [B, 'BD_B']]) {
+      // El cuerpo intenta señalar otra empresa: no tiene ningún efecto sobre la carpeta.
+      await registrarCon(registro, { db: crearDb({ nombre }), empresaId, body: bodyIntegrado({ empresaId: B, empresa_id: B }), fetchImpl: rechazoSinEstado })
+    }
+    assert.deepEqual((await readdir(join(raiz, 'integracion-windev'))).sort(), [A, B])
+    for (const [empresaId, ajena, comprobanteId] of [[A, B, 101], [B, A, 202]]) {
+      const carpeta = join(raiz, 'integracion-windev', empresaId)
+      const [archivo] = await readdir(carpeta)
+      const lineas = (await readFile(join(carpeta, archivo), 'utf8')).trim().split('\n').map((linea) => JSON.parse(linea))
+      assert.equal(lineas.length, 1)
+      assert.deepEqual([lineas[0].empresa.empresaId, lineas[0].comprobante.id], [empresaId, comprobanteId])
+      assert.equal(JSON.stringify(lineas[0].empresa).includes(ajena), false)
+    }
+  } finally {
+    await rm(raiz, { recursive: true, force: true })
   }
 })

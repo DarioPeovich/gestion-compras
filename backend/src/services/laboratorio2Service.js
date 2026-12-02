@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import {
   consultaLaboratorioIaHabilitada,
   directorioResultadosLaboratorioIa,
+  laboratorioIaHabilitado,
   preciosLaboratorio2,
 } from '../config/laboratorioIaConfig.js'
 import { obtenerOpenAIIntegralConfig } from '../config/openaiIntegralConfig.js'
@@ -54,11 +55,13 @@ import laboratorioIaInterpretacionService, {
   contenidoConsultaLaboratorioIa, estimarCostoUsd,
 } from './laboratorioIaInterpretacionService.js'
 import { crearEjecucionesLaboratorioIaStore } from './laboratorioIaEjecucionesStore.js'
-import { CODIGO_CASO_NO_ADMITIDO, cargarFuenteDesdeEjecucionesGuardadas, cargarFuenteHidratacionLaboratorio2, esFamiliaPieFiscal, restablecerClasificacionRenglones } from './laboratorio2HidratacionService.js'
+import { CODIGO_CASO_NO_ADMITIDO, cargarFuenteDesdeEjecucionesGuardadas, cargarFuenteHidratacionLaboratorio2, esFamiliaPieFiscal, familiaDeEjecucion, restablecerClasificacionRenglones, verificarRespuestaPieFiscal } from './laboratorio2HidratacionService.js'
 import { crearModoDocumentalStore } from './laboratorio2ModoDocumentalStore.js'
 import laboratorioIaPresentacionesService from './laboratorioIaPresentacionesService.js'
-import { reservaTrabajoDocumentoService } from './reservaTrabajoDocumentoService.js'
+import { ReservaDocumentoError, reservaTrabajoDocumentoService } from './reservaTrabajoDocumentoService.js'
+import { consultaIaOperativaHabilitada } from '../config/consultaOperativaIaConfig.js'
 import laboratorioIaService from './laboratorioIaService.js'
+import { aplicarCorrecciones, validarCorrecciones } from '../domain/laboratorioIa/correccionesRevisionLaboratorio2.js'
 import { buscarProveedorUnicoPorCuit } from './resolucionDocumentoComprasService.js'
 import { ESTADO_IDENTIDAD_CONFIRMADA, ESTADO_IDENTIDAD_INCOMPATIBLE, resolverIdentidadProveedorLaboratorio2 } from '../domain/laboratorioIa/identidadProveedorLaboratorio2.js'
 
@@ -378,6 +381,9 @@ export const crearLaboratorio2Service = ({
   guardaIA = guardaIAContextualProceso,
   registrarIA = registradorIAConsola,
   consultaHabilitada = consultaLaboratorioIaHabilitada,
+  // Habilitación del Laboratorio IA (SES_LABORATORIO_IA_HABILITADO). Deshabilitado, sólo la familia operativa puede leerse y confirmarse (ver fuenteHidratacion y confirmarRevision).
+  laboratorioHabilitado = laboratorioIaHabilitado,
+  consultaOperativaHabilitada = consultaIaOperativaHabilitada,
   precios = preciosLaboratorio2,
   cargarFuenteHidratacion = cargarFuenteHidratacionLaboratorio2,
   // Evidencia OCR del documento (sólo lectura): de ahí sale la clasificación que el OCR dejó en cada concepto del pie.
@@ -575,6 +581,7 @@ export const crearLaboratorio2Service = ({
       motivos.push(...motivosDesactualizacion({
         usados: fuente.entrada?.confirmadoPorOperador?.renglones,
         actuales,
+        sinPack: fuente.contrato?.familia === FAMILIA_FISCAL_AUTONOMA_SIN_PACK,
         requeridos: renglonesRequeridos(contexto.matching).map(({ numeroLinea }) => numeroLinea),
       }))
     }
@@ -636,33 +643,79 @@ export const crearLaboratorio2Service = ({
     return buscarProveedorUnicoPorCuit(db, cuit)
   }
 
+  // La fuente guardada vigente, con la respuesta ORIGINAL de la IA (sin las correcciones del operador).
+  // `familia`: la fuente vigente de ESA familia (circuito operativo), sin casos fijos ni ejecuciones de otras familias.
+  const cargarFuenteVigente = async ({ db, id, empresaId, familia = null }) => {
+    const contexto = await contextoService.obtenerContexto({ db, id })
+    const pdfSha256 = contexto?.documento?.pdfSha256 ?? contexto?.documento?.pdf?.sha256 ?? null
+    // Los casos de prueba originales conservan su fuente; cualquier otro documento usa su última ejecución guardada de Laboratorio 2.
+    // Una interpretación COMPACTA_2 guardada por la pantalla es la vigente y tiene prioridad: ni siquiera a los casos de prueba
+    // originales se les sustituye en silencio por su ejecución histórica.
+    let fuente = familia != null
+      ? await cargarFuenteDesdeEjecucionesGuardadas({ ejecuciones, empresaId, documentoId: id, pdfSha256, familia })
+      : pdfSha256 == null ? null : await cargarFuenteDesdeEjecucionesGuardadas({ ejecuciones, empresaId, documentoId: id, pdfSha256, soloCompacta2: true })
+    if (fuente == null) {
+      try {
+        fuente = await cargarFuenteHidratacion({ documentoId: id, pdfSha256 })
+      } catch (error) {
+        if (error?.code !== CODIGO_CASO_NO_ADMITIDO) throw error
+        fuente = await cargarFuenteDesdeEjecucionesGuardadas({ ejecuciones, empresaId, documentoId: id, pdfSha256 })
+      }
+    }
+    if (esFamiliaPieFiscal(fuente.contrato?.familia)) await exigirInterpretacionVigente({ db, id, empresaId, fuente, contexto })
+    // La evidencia enviada a la IA no lleva la clasificación ARTICULO/CONCEPTO de cada renglón: se restablece desde la que SES ya tiene.
+    fuente = restablecerClasificacionRenglones({ fuente, contexto })
+    const cuit = fuente.entrada?.observadoEnDocumento?.comprobante?.proveedorImpreso?.cuit ?? null
+    // La identidad SES del proveedor (la del documento y la de la ejecución) tiene prioridad sobre el CUIT extraído por el OCR; el CUIT sólo es el fallback.
+    const proveedorId = await resolverProveedorHidratacion({ db, empresaId, id, fuente, contexto, cuit })
+    return { ...fuente, proveedor: { cuit, proveedorId, requiereOperador: proveedorId == null } }
+  }
+
+  // Copia de la fuente con las correcciones del operador aplicadas y verificada de nuevo con los verificadores existentes. No escribe.
+  const conCorrecciones = (fuente, correcciones) => {
+    if (correcciones == null || Object.keys(correcciones).length === 0) return fuente
+    const aplicadas = aplicarCorrecciones({ json: fuente.respuesta, correcciones })
+    if (aplicadas.error) throw new DocumentosComprasError(aplicadas.error, 422, 'CORRECCION_INVALIDA')
+    return {
+      ...fuente,
+      respuesta: aplicadas.json,
+      verificacionSes: verificarRespuestaPieFiscal({ familia: fuente.contrato.familia, json: aplicadas.json, estructura: fuente.verificacionSes?.estructura ?? null }),
+    }
+  }
+
   const servicio = {
     CONFIG: CONFIG_LABORATORIO_2,
 
     // Prueba local y de sólo lectura: reutiliza la entrada Luna mínima y la respuesta COMPACTA_1
     // ya guardadas. No prepara ni ejecuta una consulta nueva.
-    fuenteHidratacion: async ({ db, id, empresaId }) => {
-      const contexto = await contextoService.obtenerContexto({ db, id })
-      const pdfSha256 = contexto?.documento?.pdfSha256 ?? contexto?.documento?.pdf?.sha256 ?? null
-      // Los casos de prueba originales conservan su fuente; cualquier otro documento usa su última ejecución guardada de Laboratorio 2.
-      // Una interpretación COMPACTA_2 guardada por la pantalla es la vigente y tiene prioridad: ni siquiera a los casos de prueba
-      // originales se les sustituye en silencio por su ejecución histórica.
-      let fuente = pdfSha256 == null ? null : await cargarFuenteDesdeEjecucionesGuardadas({ ejecuciones, empresaId, documentoId: id, pdfSha256, soloCompacta2: true })
-      if (fuente == null) {
-        try {
-          fuente = await cargarFuenteHidratacion({ documentoId: id, pdfSha256 })
-        } catch (error) {
-          if (error?.code !== CODIGO_CASO_NO_ADMITIDO) throw error
-          fuente = await cargarFuenteDesdeEjecucionesGuardadas({ ejecuciones, empresaId, documentoId: id, pdfSha256 })
-        }
+    fuenteHidratacion: async ({ db, id, empresaId, familia = null }) => {
+      if (familia != null && familia !== FAMILIA_FISCAL_AUTONOMA_SIN_PACK) {
+        throw new DocumentosComprasError('Sólo se puede pedir la interpretación de la familia del circuito operativo', 400, 'FAMILIA_NO_ADMITIDA')
       }
-      if (esFamiliaPieFiscal(fuente.contrato?.familia)) await exigirInterpretacionVigente({ db, id, empresaId, fuente, contexto })
-      // La evidencia enviada a la IA no lleva la clasificación ARTICULO/CONCEPTO de cada renglón: se restablece desde la que SES ya tiene.
-      fuente = restablecerClasificacionRenglones({ fuente, contexto })
-      const cuit = fuente.entrada?.observadoEnDocumento?.comprobante?.proveedorImpreso?.cuit ?? null
-      // La identidad SES del proveedor (la del documento y la de la ejecución) tiene prioridad sobre el CUIT extraído por el OCR; el CUIT sólo es el fallback.
-      const proveedorId = await resolverProveedorHidratacion({ db, empresaId, id, fuente, contexto, cuit })
-      return { ...fuente, proveedor: { cuit, proveedorId, requiereOperador: proveedorId == null } }
+      // Con el Laboratorio IA deshabilitado la lectura sin familia (selección de los circuitos históricos y experimentales) no puede devolver una ejecución
+      // experimental ni un caso de prueba: se restringe a la familia operativa, que no depende del laboratorio.
+      const fuente = await cargarFuenteVigente({ db, id, empresaId, familia: familia ?? (laboratorioHabilitado() ? null : FAMILIA_FISCAL_AUTONOMA_SIN_PACK) })
+      // Lo confirmado en la revisión operativa es lo que se hidrata, en cualquier pantalla que continúe desde esta ejecución.
+      return fuente.contrato?.familia === FAMILIA_FISCAL_AUTONOMA_SIN_PACK ? conCorrecciones(fuente, fuente.confirmacionReview?.correcciones) : fuente
+    },
+
+    // Revisión operativa: SÓLO la última ejecución del circuito sin PackCompra (las de otras familias no cuentan), con las correcciones pedidas
+    // (o, si no se piden, las ya confirmadas). Sólo lee: no consulta a la IA ni escribe.
+    revisionOperativa: async ({ db, id, empresaId, cuerpo }) => {
+      let fuente
+      try {
+        fuente = await cargarFuenteVigente({ db, id, empresaId, familia: FAMILIA_FISCAL_AUTONOMA_SIN_PACK })
+      } catch (error) {
+        if (error?.code !== 'LABO2_HIDRATACION_SIN_EJECUCION') throw error
+        throw new DocumentosComprasError('La factura no tiene una interpretación vigente de este circuito: procesala desde Preparación', 409, 'REVISION_SIN_EJECUCION')
+      }
+      let correcciones = fuente.confirmacionReview?.correcciones ?? {}
+      if (cuerpo?.correcciones !== undefined) {
+        const validadas = validarCorrecciones(cuerpo.correcciones)
+        if (validadas.error) throw new DocumentosComprasError(validadas.error, 400, 'CORRECCION_INVALIDA')
+        correcciones = validadas.correcciones
+      }
+      return { ...conCorrecciones(fuente, correcciones), correcciones, respuestaOriginal: fuente.respuesta }
     },
 
     // Sólo lectura: la entrada exacta que recibiría la IA, o los renglones que faltan. No consulta a la IA ni escribe.
@@ -698,8 +751,19 @@ export const crearLaboratorio2Service = ({
     // responde: si venció, se acepta perder el resultado y su costo. Antes de persistir o publicar se revalida la propiedad DENTRO de la sección
     // serializada por documento (`conReservaVigente`), de modo que una respuesta tardía de un operador que perdió la reserva se descarta y nunca
     // pisa el trabajo del nuevo operador. Sin reserva (pantallas originales, exigencia desactivada) el comportamiento es el de siempre.
-    consultar: async ({ db, id, cuerpo, windevApiUrl, empresaId, usuarioId, reserva = null }) => {
-      if (consultaHabilitada() !== true) {
+    //
+    // `operativa` la fija SÓLO el controlador del circuito operativo (nunca sale del cuerpo ni de la petición): se rige por su propia bandera, exige
+    // la reserva y admite únicamente su familia. El resto de las consultas se sigue rigiendo por la bandera del laboratorio.
+    consultar: async ({ db, id, cuerpo, windevApiUrl, empresaId, usuarioId, reserva = null, operativa = false }) => {
+      if (operativa === true) {
+        if (consultaOperativaHabilitada() !== true) {
+          throw new DocumentosComprasError('La consulta a la IA del circuito operativo no está habilitada en el servidor', 403, 'CONSULTA_OPERATIVA_NO_HABILITADA')
+        }
+        if (reserva == null) throw new ReservaDocumentoError('La operación requiere la reserva de la factura', 'RESERVA_REQUERIDA')
+        if (cuerpo?.familia !== FAMILIA_FISCAL_AUTONOMA_SIN_PACK) {
+          throw new DocumentosComprasError('El circuito operativo sólo consulta con su propia interpretación', 400, 'FAMILIA_NO_ADMITIDA')
+        }
+      } else if (consultaHabilitada() !== true) {
         throw new DocumentosComprasError('La consulta a la IA del laboratorio no está habilitada en el servidor', 403)
       }
       // El contexto comercial es lo único, además del modelo, que aporta el navegador: aplica sólo a esta consulta de este documento.
@@ -888,10 +952,19 @@ export const crearLaboratorio2Service = ({
     // Confirmación del Review: liga las decisiones del operador (tributo/rol del pie, importes como IVA, total calculado) a ESTA ejecución.
     // Sólo se acepta sobre la interpretación COMPACTA_2 vigente (la más reciente y no desactualizada): una anterior o diferente se rechaza.
     // Guarda la confirmación junto a la ejecución; no consulta a la IA, no cambia la respuesta original ni toca la base.
-    confirmarRevision: async ({ db, id, empresaId, usuarioId, ejecucionId, cuerpo }) => {
+    //
+    // `reserva` la deja el middleware cuando la petición trae un token vigente. Confirmar una ejecución OPERATIVA exige siempre la reserva de la factura (como
+    // la consulta operativa y el matching operativo), esté o no activada la exigencia global. Con el Laboratorio IA deshabilitado sólo se confirman ejecuciones
+    // operativas: cualquier otra se responde como inexistente (404, igual que el resto de lo experimental).
+    confirmarRevision: async ({ db, id, empresaId, usuarioId, ejecucionId, cuerpo, reserva = null }) => {
       const validado = validarConfirmacionReview(cuerpo)
       if (validado.error) throw new DocumentosComprasError(validado.error, 400, 'CONFIRMACION_REVIEW_INVALIDA')
-      const fuente = await servicio.fuenteHidratacion({ db, id, empresaId })
+      // Una ejecución operativa se confirma contra la última de SU familia; las demás, como hasta ahora.
+      const objetivo = (await ejecuciones.listar({ empresaId, documentoId: id })).find((registro) => registro.ejecucionId === ejecucionId)
+      const operativa = objetivo != null && familiaDeEjecucion(objetivo) === FAMILIA_FISCAL_AUTONOMA_SIN_PACK
+      if (!operativa && !laboratorioHabilitado()) throw new DocumentosComprasError('No encontrado', 404)
+      if (operativa && reserva == null) throw new ReservaDocumentoError('La operación requiere la reserva de la factura', 'RESERVA_REQUERIDA')
+      const fuente = await cargarFuenteVigente({ db, id, empresaId, familia: operativa ? FAMILIA_FISCAL_AUTONOMA_SIN_PACK : null })
       if (!esFamiliaPieFiscal(fuente.contrato?.familia)) {
         throw new DocumentosComprasError('Sólo se confirma una interpretación COMPACTA_2 con Terra Low', 422, 'LABO2_CONFIRMACION_NO_COMPACTA_2')
       }
@@ -903,9 +976,17 @@ export const crearLaboratorio2Service = ({
         )
       }
       const { confirmacion } = validado
+      const esSinPack = fuente.contrato?.familia === FAMILIA_FISCAL_AUTONOMA_SIN_PACK
+      if (!esSinPack && confirmacion.correcciones != null && Object.keys(confirmacion.correcciones).length > 0) {
+        throw new DocumentosComprasError('Esta interpretación no admite correcciones económicas', 400, 'CONFIRMACION_REVIEW_INVALIDA')
+      }
+      // Sin «correcciones» en el cuerpo se conservan las ya confirmadas para esta ejecución: no se pierden en silencio.
+      const correcciones = esSinPack ? confirmacion.correcciones ?? fuente.confirmacionReview?.correcciones ?? {} : {}
+      // La cantidad se valida sobre la respuesta ya corregida: un renglón corregido a mano deja de estar pendiente.
+      const respuestaEfectiva = conCorrecciones(fuente, correcciones).respuesta
       // PROMPT_8.2: una cantidad que Terra declaró incierta no se confirma sin una elección explícita que corresponda a una de sus alternativas.
-      if (fuente.contrato?.familia === FAMILIA_FISCAL_INCERTIDUMBRE || fuente.contrato?.familia === FAMILIA_FISCAL_AUTONOMA || varianteModalidadDe(fuente.contrato?.familia) != null) {
-        const motivo = motivoDecisionesCantidadInvalidas({ json: fuente.respuesta, cantidades: confirmacion.decisiones.cantidades })
+      if (fuente.contrato?.familia === FAMILIA_FISCAL_INCERTIDUMBRE || esFamiliaAutonoma(fuente.contrato?.familia) || varianteModalidadDe(fuente.contrato?.familia) != null) {
+        const motivo = motivoDecisionesCantidadInvalidas({ json: respuestaEfectiva, cantidades: confirmacion.decisiones.cantidades })
         if (motivo != null) throw new DocumentosComprasError(motivo, 422, 'LABO2_CANTIDAD_SIN_ELEGIR')
       } else if (confirmacion.decisiones.cantidades != null) {
         throw new DocumentosComprasError('Esta interpretación no admite elegir cantidades', 400, 'CONFIRMACION_REVIEW_INVALIDA')
@@ -920,6 +1001,7 @@ export const crearLaboratorio2Service = ({
             usuarioId: typeof usuarioId === 'string' ? usuarioId : null,
             proveedorId: confirmacion.proveedorId,
             decisiones: confirmacion.decisiones,
+            ...(Object.keys(correcciones).length === 0 ? {} : { correcciones }),
             // Identifica la interpretación confirmada: el PDF, la solicitud y la entrada exactas y el matching / Pack Compra recibidos.
             vinculo: {
               pdfSha256: fuente.pdfSha256,

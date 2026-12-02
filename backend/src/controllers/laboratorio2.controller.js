@@ -16,13 +16,13 @@ export const crearLaboratorio2Controller = ({ service = laboratorio2Service, ima
   }
   return {
     preparar: envolver((req) => service.preparar({ ...base(req), familia: req.query?.familia })),
-    fuenteHidratacion: envolver((req) => service.fuenteHidratacion(base(req))),
+    fuenteHidratacion: envolver((req) => service.fuenteHidratacion({ ...base(req), familia: req.query?.familia })),
     guardarModoDocumental: envolver((req) => service.guardarModoDocumental({ ...base(req), cuerpo: req.body })),
     // `reserva` la deja el middleware exigirReservaDocumento cuando la petición trae un token vigente: se revalida antes de persistir el resultado.
     consultar: envolver((req) => service.consultar({ ...base(req), cuerpo: req.body, usuarioId: req.auth.usuarioId, reserva: req.reservaDocumento ?? null })),
     listar: envolver(async (req) => ({ ejecuciones: await service.listar(base(req)) })),
     obtener: envolver(async (req) => ({ ejecucion: await service.obtener({ ...base(req), ejecucionId: req.params.ejecucionId }) })),
-    confirmarRevision: envolver(async (req) => service.confirmarRevision({ ...base(req), ejecucionId: req.params.ejecucionId, usuarioId: req.auth.usuarioId, cuerpo: req.body })),
+    confirmarRevision: envolver(async (req) => service.confirmarRevision({ ...base(req), ejecucionId: req.params.ejecucionId, usuarioId: req.auth.usuarioId, cuerpo: req.body, reserva: req.reservaDocumento ?? null })),
     evaluar: envolver(async (req) => ({ ejecucion: await service.evaluar({ ...base(req), ejecucionId: req.params.ejecucionId, usuarioId: req.auth.usuarioId, cuerpo: req.body }) })),
     // Recorrido experimental «imagen directa» (separado del OCR actual): una llamada a Terra con el original, el estado de esa interpretación y su composición.
     interpretarImagenDirecta: async (req, res, next) => {

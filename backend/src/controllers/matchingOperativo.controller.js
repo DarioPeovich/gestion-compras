@@ -47,6 +47,15 @@ export const crearMatchingOperativoController = ({ servicio = matchingOperativoD
       }
     },
 
+    // Revisión de factura: la ejecución económica vigente del circuito, con las correcciones del operador. Sólo lectura (POST porque lleva cuerpo).
+    revisar: async (req, res, next) => {
+      try {
+        res.json({ ok: true, ...(await laboratorio2.revisionOperativa({ db: req.prismaEmpresa, id: req.params.id, empresaId: req.contextoEmpresa.empresaId, cuerpo: req.body })) })
+      } catch (error) {
+        next(error)
+      }
+    },
+
     // Procesar factura (Preparación): GATE efectivo previo a Terra y, sólo si todo renglón obligatorio tiene su artículo confirmado Y respaldado por HFSQL,
     // la consulta económica EXISTENTE con PROMPT_8.8_SIN_PACK (la familia la fija el servidor; no se informa modelo ni contexto comercial y NO viaja
     // PackCompra). No es un motor nuevo.
@@ -63,7 +72,7 @@ export const crearMatchingOperativoController = ({ servicio = matchingOperativoD
           })
         }
         const ejecucion = await laboratorio2.consultar({
-          db: parametros.db, id: parametros.documentoId, cuerpo: { familia: FAMILIA_FISCAL_AUTONOMA_SIN_PACK }, windevApiUrl: parametros.windevApiUrl, empresaId: parametros.empresaId, usuarioId: req.auth.usuarioId, reserva: req.reservaDocumento ?? null,
+          db: parametros.db, id: parametros.documentoId, cuerpo: { familia: FAMILIA_FISCAL_AUTONOMA_SIN_PACK }, windevApiUrl: parametros.windevApiUrl, empresaId: parametros.empresaId, usuarioId: req.auth.usuarioId, reserva: req.reservaDocumento ?? null, operativa: true,
         })
         return res.json({ ok: true, ...ejecucion })
       } catch (error) {
@@ -73,4 +82,4 @@ export const crearMatchingOperativoController = ({ servicio = matchingOperativoD
   }
 }
 
-export const { reconciliarRenglon, confirmarRenglon, incorporarCodigoBarras, procesarFactura } = crearMatchingOperativoController()
+export const { reconciliarRenglon, confirmarRenglon, incorporarCodigoBarras, procesarFactura, revisar } = crearMatchingOperativoController()

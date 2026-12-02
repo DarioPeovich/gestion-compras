@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { ENV_CONSULTA_IA_OPERATIVA_HABILITADA, consultaIaOperativaHabilitada } from '../src/config/consultaOperativaIaConfig.js'
+import { crearLaboratorio2Controller } from '../src/controllers/laboratorio2.controller.js'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -53,7 +55,8 @@ const crearDb = () => {
   return new Proxy({}, { get: (_, nombre) => { if (!(nombre in modelos)) throw new Error(`acceso no permitido: ${String(nombre)}`); return modelos[nombre] } })
 }
 
-const armar = ({ extraFicha = {} } = {}) => {
+const armar = ({ extraFicha = {}, operativaHabilitada = true, laboratorioHabilitado = false } = {}) => {
+  const clientes = []
   const dir = mkdtempSync(join(tmpdir(), 'preparacion-sin-pack-'))
   const db = crearDb()
   const contextoService = { obtenerContexto: async () => contextoFactura(), leerPdfOriginal: async () => pdfFactura() }
@@ -84,15 +87,16 @@ const armar = ({ extraFicha = {} } = {}) => {
     cerrar: async () => {},
   }
   const laboratorio2 = crearLaboratorio2Service({
-    contextoService, presentacionesService: presentaciones, interpretacionService: interpretacion, crearCliente: () => cliente,
+    contextoService, presentacionesService: presentaciones, interpretacionService: interpretacion, crearCliente: () => { clientes.push(1); return cliente },
     obtenerConfig: () => ({ apiKey: 'clave-sintetica' }), guardaIA: { ejecutar: async (_ctx, accion) => accion() }, registrarIA: () => {},
-    consultaHabilitada: () => true, cargarDatosOcr: async () => null, precios: () => null,
+    consultaHabilitada: () => laboratorioHabilitado, consultaOperativaHabilitada: () => operativaHabilitada, cargarDatosOcr: async () => null, precios: () => null,
+    reservas: { conReservaVigente: async (_, operacion) => operacion() },
     ejecuciones: crearEjecucionesLaboratorioIaStore({ obtenerDirectorio: () => join(dir, 'laboratorio-2') }),
     modosDocumentales: crearModoDocumentalStore({ obtenerDirectorio: () => join(dir, 'laboratorio-2') }),
   })
   const base = { db, empresaId: EMPRESA, windevApiUrl: URL_WEBDEV }
   return {
-    db, dir, presentaciones, webdevSim, matching, laboratorio2, llamadas,
+    db, dir, presentaciones, webdevSim, matching, laboratorio2, llamadas, clientes,
     confirmar: (numeroLinea, cuerpo = { articuloId: ARTICULOS[numeroLinea] }) => matching.confirmarRenglon({ ...base, documentoId: DOCUMENTO_ID, numeroLinea, usuarioId: USUARIO, cuerpo, reserva: RESERVA }),
     confirmarTodo: async function confirmarTodo() { for (const n of REQUERIDOS) assert.equal((await this.confirmar(n)).estado, 'GUARDADO', `línea ${n}`) },
     preparar: (familia) => laboratorio2.preparar({ ...base, id: DOCUMENTO_ID, familia }),
@@ -200,7 +204,7 @@ test('procesar de punta a punta: el gate real y la consulta REAL de Laboratorio 
   const res = { statusCode: 200, body: null, status(c) { this.statusCode = c; return this }, json(b) { this.body = b; return this } }
   let error = null
   await controlador.procesarFactura({
-    params: { id: DOCUMENTO_ID }, body: {}, auth: { usuarioId: USUARIO }, reservaDocumento: null,
+    params: { id: DOCUMENTO_ID }, body: {}, auth: { usuarioId: USUARIO }, reservaDocumento: RESERVA,
     prismaEmpresa: t.db, contextoEmpresa: { empresaId: EMPRESA, windevApiUrl: URL_WEBDEV },
   }, res, (causa) => { error = causa })
   assert.equal(error, null, error?.message)
@@ -255,4 +259,61 @@ test('la preparación sin pack no cambia las familias históricas: el resto de l
     assert.equal(r.preparada, false, familia)
     assert.equal(r.problemas.some(({ codigo }) => codigo === 'PACK_COMPRA_PENDIENTE'), true, familia)
   }
+})
+
+// ── Bandera propia de la consulta operativa (cliente de IA simulado) ──────────────────────────────────────────────────────────────────
+const procesarCon = async (t, extra = {}) => {
+  const controlador = crearMatchingOperativoController({ servicio: t.matching, laboratorio2: t.laboratorio2 })
+  const res = { statusCode: 200, body: null, status(c) { this.statusCode = c; return this }, json(b) { this.body = b; return this } }
+  let error = null
+  await controlador.procesarFactura({
+    params: { id: DOCUMENTO_ID }, body: {}, auth: { usuarioId: USUARIO }, reservaDocumento: RESERVA,
+    prismaEmpresa: t.db, contextoEmpresa: { empresaId: EMPRESA, windevApiUrl: URL_WEBDEV }, ...extra,
+  }, res, (causa) => { error = causa })
+  return { res, error }
+}
+
+test('bandera operativa: apagada por omisión y sólo con el valor exacto true', () => {
+  assert.equal(consultaIaOperativaHabilitada({}), false)
+  for (const valor of ['', 'false', 'TRUE', '1', 'si']) assert.equal(consultaIaOperativaHabilitada({ [ENV_CONSULTA_IA_OPERATIVA_HABILITADA]: valor }), false, valor)
+  assert.equal(consultaIaOperativaHabilitada({ [ENV_CONSULTA_IA_OPERATIVA_HABILITADA]: 'true' }), true)
+  assert.equal(consultaIaOperativaHabilitada({ SES_LABORATORIO_IA_HABILITADO: 'true', SES_LABORATORIO_IA_CONSULTA_HABILITADA: 'true' }), false, 'no hereda las del laboratorio')
+})
+
+test('operativa apagada y laboratorio encendido: 403 propio, sin crear el cliente de IA', async () => {
+  const t = armar({ operativaHabilitada: false, laboratorioHabilitado: true })
+  await t.confirmarTodo()
+  const { error } = await procesarCon(t, { body: { operativa: false, familia: 'COMPACTA_2' } })
+  assert.deepEqual([error?.status, error?.code], [403, 'CONSULTA_OPERATIVA_NO_HABILITADA'])
+  assert.deepEqual([t.clientes.length, t.llamadas.length], [0, 0])
+})
+
+test('la bandera operativa no habilita consultas experimentales y el cuerpo no puede declararse operativo', async () => {
+  const t = armar({ operativaHabilitada: true, laboratorioHabilitado: false })
+  await t.confirmarTodo()
+  const consulta = (extra) => t.laboratorio2.consultar({ ...t.base, id: DOCUMENTO_ID, usuarioId: USUARIO, reserva: RESERVA, ...extra })
+  for (const cuerpo of [{}, { familia: FAMILIA_FISCAL_AUTONOMA_SIN_PACK }, { familia: FAMILIA_FISCAL_AUTONOMA_SIN_PACK, operativa: true }]) {
+    await assert.rejects(consulta({ cuerpo }), { status: 403, message: /del laboratorio/ })
+  }
+  await assert.rejects(consulta({ cuerpo: { familia: FAMILIA_FISCAL_AUTONOMA_SIN_PACK }, operativa: 'true' }), { status: 403, message: /del laboratorio/ })
+  await assert.rejects(consulta({ cuerpo: { familia: 'COMPACTA_2' }, operativa: true }), { status: 400, code: 'FAMILIA_NO_ADMITIDA' })
+  assert.deepEqual([t.clientes.length, t.llamadas.length], [0, 0])
+  // El controlador experimental arma la llamada sin «operativa», venga lo que venga en la petición.
+  const recibidos = []
+  const experimental = crearLaboratorio2Controller({ service: { consultar: async (parametros) => { recibidos.push(parametros); return {} } } })
+  await experimental.consultar({ params: { id: DOCUMENTO_ID }, body: { operativa: true }, query: { operativa: 'true' }, auth: { usuarioId: USUARIO }, prismaEmpresa: t.db, contextoEmpresa: { empresaId: EMPRESA, windevApiUrl: URL_WEBDEV } }, { json: () => {} }, () => {})
+  assert.equal(Object.hasOwn(recibidos[0], 'operativa'), false)
+})
+
+test('sin reserva no se consulta; con vinculaciones incompletas el gate sigue respondiendo antes que la bandera', async () => {
+  const t = armar()
+  await t.confirmarTodo()
+  const { error } = await procesarCon(t, { reservaDocumento: null })
+  assert.deepEqual([error?.status, error?.code], [409, 'RESERVA_REQUERIDA'])
+  assert.equal(t.clientes.length, 0)
+
+  const incompleta = armar({ operativaHabilitada: false })
+  const { res } = await procesarCon(incompleta)
+  assert.deepEqual([res.statusCode, res.body.code], [409, 'MATCHING_INCOMPLETO'])
+  assert.equal(incompleta.clientes.length, 0)
 })

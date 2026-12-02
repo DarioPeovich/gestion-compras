@@ -214,6 +214,22 @@ export const crearGuardaProcesar = (ejecutar) => {
   return guarda
 }
 
+// Sólo una ejecución terminada, guardada y estructuralmente válida habilita la Revisión.
+export const exigirEjecucionUtilizable = (resultado) => {
+  const utilizable = resultado?.estado === 'COMPLETADA' && resultado.guardada === true
+    && resultado.estructura?.valida === true && resultado.estructura?.cobertura?.completa === true
+  if (!utilizable) throw new Error('La interpretación no quedó completa, guardada y válida: no se puede revisar. Volvé a procesar la factura.')
+  return resultado
+}
+
+// Vigencia de la interpretación ya guardada frente a las asociaciones actuales (la decide el servidor).
+export const VIGENCIA = Object.freeze({ VERIFICANDO: 'VERIFICANDO', VIGENTE: 'VIGENTE', SIN_EJECUCION: 'SIN_EJECUCION', DESCONOCIDA: 'DESCONOCIDA' })
+// Un rechazo del servidor (4xx con código) significa que no hay una interpretación utilizable; una falla de red o del servidor no permite saberlo.
+export const vigenciaDeError = (error) => (error?.status >= 400 && error.status < 500 && error.code != null ? VIGENCIA.SIN_EJECUCION : VIGENCIA.DESCONOCIDA)
+// Cambia sólo cuando cambia una asociación guardada (incorporar un código de barras no la altera).
+export const huellaAsociaciones = (registros) => JSON.stringify(Object.values(registros ?? {})
+  .map((registro) => [registro.numeroLinea, registro.articuloSesId ?? null]).sort((a, b) => a[0] - b[0]))
+
 // Tiempo transcurrido real, mm:ss (sin porcentajes ni estimaciones).
 export const formatearTranscurrido = (ms) => {
   const segundos = Math.max(0, Math.floor((Number.isFinite(ms) ? ms : 0) / 1000))

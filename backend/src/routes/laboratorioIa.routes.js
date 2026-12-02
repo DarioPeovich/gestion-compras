@@ -28,9 +28,25 @@ export const exigirLaboratorioIaHabilitado = ({ habilitado = laboratorioIaHabili
   habilitado() ? next() : res.status(404).json({ ok: false, error: 'No encontrado' })
 )
 
+// El circuito operativo (Preparación, Revisión e ingreso) usa algunas rutas que viven en los routers del laboratorio. Sólo ésas quedan disponibles
+// sin la bandera; todo lo demás sigue siendo experimental. La autenticación, el contexto de empresa y la reserva no cambian.
+export const exigirLaboratorioSalvoOperativas = (operativas, opciones) => {
+  const exigir = exigirLaboratorioIaHabilitado(opciones)
+  return (req, res, next) => (
+    operativas.some(({ metodo, ruta, admite = () => true }) => req.method === metodo && ruta.test(req.path) && admite(req))
+      ? next()
+      : exigir(req, res, next)
+  )
+}
+
+const OPERATIVAS = [
+  { metodo: 'GET', ruta: /^\/documentos\/[^/]+\/contexto$/ },
+  { metodo: 'GET', ruta: /^\/documentos\/[^/]+\/presentaciones$/ },
+]
+
 const router = Router()
 
-router.use(exigirLaboratorioIaHabilitado(), autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa)
+router.use(exigirLaboratorioSalvoOperativas(OPERATIVAS), autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa)
 // Reserva exclusiva de trabajo por factura (Etapa 1 de las interfaces operativas): toda mutación de una factura la valida (ver exigirReservaDocumento.js).
 router.use('/documentos/:id', exigirReservaEnMutaciones)
 router.get('/documentos', listarDocumentos)

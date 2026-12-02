@@ -265,7 +265,7 @@ test('aislamiento: el servicio no escribe en la base ni en HFSQL ni toca registr
     // use: cadena empresarial + guardia de reserva de la factura.
     'use', 'use', 'get', 'get', 'put', 'post', 'get', 'get', 'put', 'put', 'post', 'get', 'post',
   ])
-  assert.match(rutas, /router\.use\(exigirLaboratorioIaHabilitado\(\), autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa\)/)
+  assert.match(rutas, /router\.use\(exigirLaboratorioSalvoOperativas\(OPERATIVAS\), autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa\)/)
 })
 
 test('hidratación: reutiliza la resolución SES por CUIT exacto y sólo acepta una coincidencia', async () => {

@@ -45,7 +45,10 @@ export const apiClient = (path, options = {}) => {
     for (const [nombre, valor] of Object.entries(reserva)) if (!cabeceras.has(nombre)) cabeceras.set(nombre, valor)
   }
 
-  return fetch(`${API_URL}/${normalizedPath}`, {
+  // Modificación en vuelo de una factura: la reserva no se suelta hasta que termine (con respuesta o con error).
+  const terminar = integracionReserva?.alIniciar?.(normalizedPath, options)
+
+  const peticion = fetch(`${API_URL}/${normalizedPath}`, {
     ...fetchOptions,
     headers: cabeceras,
     credentials: 'include',
@@ -56,6 +59,7 @@ export const apiClient = (path, options = {}) => {
     }
     return response
   })
+  return terminar == null ? peticion : peticion.finally(terminar)
 }
 
 export default apiClient

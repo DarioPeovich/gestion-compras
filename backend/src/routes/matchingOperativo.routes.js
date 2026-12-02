@@ -1,6 +1,6 @@
 import { Router } from 'express'
 
-import { confirmarRenglon, incorporarCodigoBarras, procesarFactura, reconciliarRenglon } from '../controllers/matchingOperativo.controller.js'
+import { confirmarRenglon, incorporarCodigoBarras, procesarFactura, reconciliarRenglon, revisar } from '../controllers/matchingOperativo.controller.js'
 import autenticarRequest from '../middleware/autenticarRequest.js'
 import { crearExigirReservaEnMutaciones } from '../middleware/exigirReservaDocumento.js'
 import resolverContextoEmpresa from '../middleware/resolverContextoEmpresa.js'
@@ -19,5 +19,7 @@ router.post('/documentos/:id/renglones/:numeroLinea/confirmacion', confirmarReng
 router.post('/documentos/:id/codigo-barras', incorporarCodigoBarras)
 // Gate previo a Terra + consulta económica habitual. La reserva se exige igual que en la confirmación.
 router.post('/documentos/:id/procesar', procesarFactura)
+// Revisión de factura (sólo lectura de la ejecución vigente, con las correcciones del operador).
+router.post('/documentos/:id/revision', revisar)
 
 export default router

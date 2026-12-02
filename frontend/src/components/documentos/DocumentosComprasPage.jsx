@@ -16,7 +16,10 @@ import {
 } from '../../services/documentosComprasService'
 import PdfPreviewDialog from './PdfPreviewDialog'
 import { laboratorioIaHabilitado } from '../laboratorioIa/laboratorioIaEstado'
-import { rutaRegistroDocumento } from '../labo2/rutaRegistroDocumento.js'
+import { resolverRutaDocumento } from '../labo2/rutaRegistroDocumento.js'
+import { obtenerFuenteHidratacionLabo2 } from '../../services/laboratorio2Service.js'
+import { ejecutarConReserva } from '../../services/accionConReserva.js'
+import { registroReservas } from '../../services/reservaDocumentoActual.js'
 import {
   etiquetaOrigen,
   formatearBytes,
@@ -50,6 +53,9 @@ export default function DocumentosComprasPage() {
   const blobUrlRef = useRef(null)
   const solicitudPdfRef = useRef(0)
   const extraccionesEnCursoRef = useRef(new Set())
+  const continuandoRef = useRef(false)
+  const montadaRef = useRef(true)
+  const [continuandoId, setContinuandoId] = useState(null)
   const [documentos, setDocumentos] = useState([])
   const [cargando, setCargando] = useState(true)
   const [errorCarga, setErrorCarga] = useState('')
@@ -138,6 +144,27 @@ export default function DocumentosComprasPage() {
     if (inputArchivoRef.current) inputArchivoRef.current.value = ''
   }
 
+  useEffect(() => {
+    montadaRef.current = true
+    return () => { montadaRef.current = false }
+  }, [])
+
+  // Retomar un documento: se averigua en qué paso quedó (sólo lectura, sin consultar a la IA) y se abre esa pantalla.
+  const continuarDocumento = async (documento) => {
+    if (continuandoRef.current) return
+    continuandoRef.current = true
+    setContinuandoId(documento.id)
+    try {
+      const destino = await resolverRutaDocumento(documento, { obtenerFuente: obtenerFuenteHidratacionLabo2, laboratorioHabilitado: laboratorioIaHabilitado() })
+      if (!montadaRef.current) return
+      if (destino.ruta) navigate(destino.ruta)
+      else showToast({ type: 'error', message: destino.mensaje })
+    } finally {
+      continuandoRef.current = false
+      if (montadaRef.current) setContinuandoId(null)
+    }
+  }
+
   const procesarDocumento = useCallback(async (documentoId) => {
     if (!reservarExtraccion(extraccionesEnCursoRef.current, documentoId)) return
     setEstadoExtraccionPorId((actual) => ({
@@ -146,7 +173,8 @@ export default function DocumentosComprasPage() {
     }))
 
     try {
-      const resultado = await extraerDocumento(documentoId)
+      // Procesar (o reprocesar) modifica el documento: se hace con la reserva tomada.
+      const resultado = await ejecutarConReserva(registroReservas, documentoId, () => extraerDocumento(documentoId))
       setDocumentos((actuales) => actuales.map((documento) => (
         documento.id === documentoId
           ? { ...documento, ...resultado.documento, tieneJson: true }
@@ -158,7 +186,17 @@ export default function DocumentosComprasPage() {
         return siguiente
       })
       showToast({ type: 'success', message: 'Datos extraídos correctamente.' })
-    } catch {
+    } catch (error) {
+      if (error?.code === 'FACTURA_EN_USO') {
+        // No hubo un intento fallido: el documento lo está trabajando otro.
+        setEstadoExtraccionPorId((actual) => {
+          const siguiente = { ...actual }
+          delete siguiente[documentoId]
+          return siguiente
+        })
+        showToast({ type: 'error', message: error.message })
+        return
+      }
       setEstadoExtraccionPorId((actual) => ({
         ...actual,
         [documentoId]: ESTADO_EXTRACCION.ERROR,
@@ -195,14 +233,14 @@ export default function DocumentosComprasPage() {
 
     setEliminando(true)
     try {
-      await eliminarDocumento(documentoEliminar.id)
+      await ejecutarConReserva(registroReservas, documentoEliminar.id, () => eliminarDocumento(documentoEliminar.id))
       setDocumentoEliminar(null)
       showToast({ type: 'success', message: 'Documento eliminado correctamente.' })
       await cargarDocumentos()
     } catch (error) {
       showToast({
         type: 'error',
-        message: mensajeSeguro(error, 'No se pudo eliminar el documento.'),
+        message: error?.code === 'FACTURA_EN_USO' ? error.message : mensajeSeguro(error, 'No se pudo eliminar el documento.'),
       })
     } finally {
       setEliminando(false)
@@ -339,18 +377,18 @@ export default function DocumentosComprasPage() {
                     {listoParaRegistrar && documento.listoParaCompletarEnIngreso === true ? (
                       <SESButton
                         size="sm"
-                        onClick={() => navigate(rutaRegistroDocumento(documento, { laboratorio2Habilitado: laboratorioIaHabilitado() }))}
-                        disabled={cargandoPdf || eliminando}
+                        onClick={() => void continuarDocumento(documento)}
+                        disabled={cargandoPdf || eliminando || continuandoId != null}
                       >
-                        Completar ingreso
+                        {continuandoId === documento.id ? 'Abriendo…' : 'Completar ingreso'}
                       </SESButton>
                     ) : listoParaRegistrar ? (
                       <SESButton
                         size="sm"
-                        onClick={() => navigate(rutaRegistroDocumento(documento, { laboratorio2Habilitado: laboratorioIaHabilitado() }))}
-                        disabled={cargandoPdf || eliminando}
+                        onClick={() => void continuarDocumento(documento)}
+                        disabled={cargandoPdf || eliminando || continuandoId != null}
                       >
-                        Registrar en Compras
+                        {continuandoId === documento.id ? 'Abriendo…' : 'Registrar en Compras'}
                       </SESButton>
                     ) : !extrayendo && (
                       <SESButton
@@ -359,6 +397,17 @@ export default function DocumentosComprasPage() {
                         disabled={cargandoPdf || eliminando}
                       >
                         {estadoExtraccion === ESTADO_EXTRACCION.ERROR ? 'Reintentar' : 'Procesar'}
+                      </SESButton>
+                    )}
+                    {/* Alternativa voluntaria. No se ofrece sobre lo confirmado en la revisión económica, para no pisarlo. */}
+                    {listoParaRegistrar && documento.revisadoEnLaboratorio2 !== true && (
+                      <SESButton
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => navigate(`/documentos-compras/${documento.id}/revisar`)}
+                        disabled={cargandoPdf || eliminando || continuandoId != null}
+                      >
+                        Review V2
                       </SESButton>
                     )}
                     <SESButton

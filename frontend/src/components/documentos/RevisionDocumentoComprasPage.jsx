@@ -83,6 +83,7 @@ import {
   verificarDuplicadoDocumento,
 } from '../../services/documentosComprasService.js'
 import { guardarPresentacionLaboratorio, obtenerPresentacionesLaboratorio } from '../../services/laboratorioIaService.js'
+import { laboratorioIaHabilitado } from '../laboratorioIa/laboratorioIaEstado.js'
 import {
   evaluarTraspasoLaboratorio,
   navegacionNormalPermitida,
@@ -1916,7 +1917,7 @@ export default function RevisionDocumentoComprasPage() {
         </div>
       </div>
 
-      {(pasoWizardActual === 'CORRESPONDENCIA_ARTICULOS'
+      {laboratorioIaHabilitado() && (pasoWizardActual === 'CORRESPONDENCIA_ARTICULOS'
         || (pasoWizardActual === 'PACK_COMPRA_ARTICULOS' && recorridoExperimental)) && (
         <div
           data-recorrido-experimental

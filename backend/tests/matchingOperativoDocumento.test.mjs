@@ -533,15 +533,24 @@ test('verificación individual: la relación se lee de por-id (relacion_existe),
   assert.ok(rutas.some((ruta) => ruta.endsWith("/por-id/83/12892")))
 })
 
-test('B1: la confirmación SIN reserva se rechaza (RESERVA_REQUERIDA) aunque la exigencia global esté desactivada, antes de cualquier llamada o escritura', async () => {
-  assert.notEqual(process.env.SES_RESERVA_DOCUMENTO_EXIGIDA, 'true', 'la bandera global está desactivada en esta prueba')
-  const t = montar()
-  for (const reserva of [null, undefined, {}, { token: '' }]) {
-    await assert.rejects(t.confirmar(1, { articuloId: 12892}, { reserva }), { code: 'RESERVA_REQUERIDA', status: 409 })
+test('B1: la confirmación SIN reserva se rechaza (RESERVA_REQUERIDA) con la exigencia global activada o desactivada, antes de cualquier llamada o escritura', async () => {
+  const original = process.env.SES_RESERVA_DOCUMENTO_EXIGIDA
+  try {
+    // La condición se fija explícitamente: el resultado no depende de la configuración local (.env) del entorno.
+    for (const bandera of ['false', 'true']) {
+      process.env.SES_RESERVA_DOCUMENTO_EXIGIDA = bandera
+      const t = montar()
+      for (const reserva of [null, undefined, {}, { token: '' }]) {
+        await assert.rejects(t.confirmar(1, { articuloId: 12892}, { reserva }), { code: 'RESERVA_REQUERIDA', status: 409 }, `bandera ${bandera}`)
+      }
+      assert.equal(t.webdevSim.llamadas.length, 0)
+      assert.equal(t.escrituras.length, 0)
+      assert.equal(t.presentaciones.guardado.size, 0)
+    }
+  } finally {
+    if (original === undefined) delete process.env.SES_RESERVA_DOCUMENTO_EXIGIDA
+    else process.env.SES_RESERVA_DOCUMENTO_EXIGIDA = original
   }
-  assert.equal(t.webdevSim.llamadas.length, 0)
-  assert.equal(t.escrituras.length, 0)
-  assert.equal(t.presentaciones.guardado.size, 0)
 })
 
 test('B1: el guard de la ruta nueva exige el token SIEMPRE (bandera global desactivada) y las lecturas siguen pasando', async () => {

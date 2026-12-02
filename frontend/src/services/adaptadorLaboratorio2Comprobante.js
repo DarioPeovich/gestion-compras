@@ -1,7 +1,6 @@
 import Decimal from 'decimal.js'
 
 import { calcularImportesItemPrecarga } from './adaptadorDocumentoComprobante.js'
-import { packCompraPrecargado } from './packCompraArticulo.js'
 import { inicializarActualizacionCosto } from '../utils/actualizacionCostoComprobante.js'
 import { prepararPeriodoFiscal } from '../utils/periodoFiscal.js'
 
@@ -235,9 +234,13 @@ const resumenFiscalCompleto = ({ resultado, renglones = [], totalDocumental, con
     else sinInformar.push(nombre)
     return new Decimal(0)
   }
-  const neto = requerido(resultado.netos?.gravado, 'el neto gravado')
   const noGravado = opcional(resultado.netos?.noGravado, 'netos.noGravado')
   const exento = opcional(resultado.netos?.exento, 'netos.exento')
+  // Un comprobante sin nada gravado (todo exento o no gravado) puede no informar neto gravado: sólo si ninguna fila de IVA tiene alícuota positiva.
+  const sinGravado = (resultado.netos?.gravado == null || resultado.netos.gravado === '')
+    && noGravado.plus(exento).greaterThan(0)
+    && !(resultado.ivaPorAlicuota ?? []).some((fila) => fila.alicuota != null && fila.alicuota !== '' && decimal(fila.alicuota, 'alícuota fiscal').greaterThan(0))
+  const neto = sinGravado ? new Decimal(0) : requerido(resultado.netos?.gravado, 'el neto gravado')
   // Una alícuota con importe 0 y SIN base informada es una alícuota sin operaciones gravadas (p. ej. «IVA 10,5: $ 0,00» impreso en el pie): no hay
   // una base que transportar y no se inventa una (null no se convierte en 0). Se omite de las filas de IVA sólo si ningún renglón de la IA ni
   // otra fila de la misma alícuota informa un importe o una base positivos para ella (evidencia contradictoria); con IVA positivo, o si el
@@ -257,15 +260,25 @@ const resumenFiscalCompleto = ({ resultado, renglones = [], totalDocumental, con
     const iva = resolverIva({ alicuota: requerido(fila.alicuota, `la alícuota del IVA ${i + 1}`), tiposIva })
     return { iva, base: requerido(fila.base, `la base del IVA ${i + 1}`), importe: requerido(fila.importe, `el importe del IVA ${i + 1}`) }
   })
-  if (filas.length === 0) throw new Error('El resultado fiscal de la IA no informa IVA por alícuota')
+  if (filas.length === 0 && !neto.isZero()) throw new Error('El resultado fiscal de la IA no informa IVA por alícuota')
+  // Bases al 0 %: una alícuota 0 % no dice por sí sola si es gravada, exenta o no gravada; manda el pie. Sólo es gravada al 0 % cuando el neto gravado
+  // declarado la incluye (bases con IVA + bases al 0 %). Si no, ese importe ya está en el no gravado o el exento y no se cuenta otra vez.
+  const alCero = (fila) => decimal(fila.iva.alicuota_iva, 'alícuota').isZero()
+  const baseConIva = sumaImportes(filas.filter((fila) => !alCero(fila)).map((fila) => fila.base))
+  const baseAlCero = sumaImportes(filas.filter(alCero).map((fila) => fila.base))
+  const ceroEsGravado = baseAlCero.greaterThan(0)
+    && neto.minus(baseConIva.plus(baseAlCero)).abs().lte(TOLERANCIA_NETO)
+    && neto.minus(baseConIva).abs().greaterThan(TOLERANCIA_NETO)
+  const filasGravadas = ceroEsGravado ? filas : filas.filter((fila) => !alCero(fila))
+  const ceroSinIdentificar = !ceroEsGravado && baseAlCero.minus(noGravado.plus(exento)).greaterThan(TOLERANCIA_NETO) ? baseAlCero : null
   const porAlicuota = new Map()
-  for (const fila of filas) {
+  for (const fila of filasGravadas) {
     const actual = porAlicuota.get(fila.iva.alicuota_iva) ?? { ...fila.iva, base: new Decimal(0), importe: new Decimal(0) }
     actual.base = actual.base.plus(fila.base)
     actual.importe = actual.importe.plus(fila.importe)
     porAlicuota.set(fila.iva.alicuota_iva, actual)
   }
-  const iva = sumaImportes(filas.map((fila) => fila.importe))
+  const iva = sumaImportes(filasGravadas.map((fila) => fila.importe))
   const icl = opcional(resultado.impuestosInternos?.iclItc?.importe, 'impuestosInternos.iclItc')
   const idc = opcional(resultado.impuestosInternos?.idc?.importe, 'impuestosInternos.idc')
   const impuestoInterno = opcional(resultado.impuestosInternos?.otros?.importe, 'impuestosInternos.otros')
@@ -284,6 +297,7 @@ const resumenFiscalCompleto = ({ resultado, renglones = [], totalDocumental, con
       base_imponible: fila.base.toNumber(), importe_iva: fila.importe.toNumber(), _importeEditado: true,
     })),
     sinInformar, sinResolver, pendientesPercepciones,
+    netosSinIva: { noGravado, exento }, ceroSinIdentificar,
   }
 }
 
@@ -452,7 +466,7 @@ const conceptoFiscalDe = ({ observado, economico, pie, usados, respaldado = fals
 // se rechaza para que se resuelva explícitamente. Los importes ICL/IDC e impuestos internos de cada renglón se acumulan para armar el pie.
 // `fiscal` (sólo FISCAL_EXPERIMENTAL_1): { linea: fiscalLinea de la IA, diferenciasMaestro }. La alícuota, el ICL/ITC, el IDC y el impuesto interno del
 // renglón salen de lo que la IA informó; la alícuota del maestro SES sólo se compara (una diferencia queda como advertencia, no se corrige).
-const crearItem = ({ observado, conocido, confirmado, economico, ficha, tiposIva, indice, c2 = null, fiscal = null }) => {
+const crearItem = ({ observado, conocido, economico, ficha, tiposIva, indice, c2 = null, fiscal = null }) => {
   const concepto = observado.clasificacion === 'CONCEPTO'
   const cantidad = concepto ? decimal(cantidadDocumental(observado.cantidadImpresa), `cantidad del renglón ${observado.numeroLinea}`) : decimal(economico.cantidadFisica, `cantidad física del renglón ${observado.numeroLinea}`)
   if (!cantidad.isPositive()) throw new Error(`El renglón ${observado.numeroLinea} no tiene una cantidad positiva`)
@@ -509,7 +523,6 @@ const crearItem = ({ observado, conocido, confirmado, economico, ficha, tiposIva
     cod_proveedor: concepto ? null : ficha.cod_proveedor ?? ficha.codigo_proveedor ?? null,
     codigoProveedor: concepto ? null : observado.codigoImpreso,
     actualizarCodigoProveedor: false,
-    ...(concepto ? {} : packCompraPrecargado({ usarPackCompra: true, packCompra: confirmado.packCompraConfirmadoRevision }, ficha)),
     cod_ses: concepto ? null : ficha.cod_ses ?? ficha.codigo_ses ?? ficha.articulos_id,
     articulo_codigo: concepto ? null : ficha.cod_ses ?? ficha.codigo_ses ?? ficha.cod_barras ?? ficha.articulos_id,
     cantidad: cantidad.toNumber(),
@@ -605,13 +618,13 @@ export const crearDtoNuevoComprobanteDesdeLaboratorio2 = ({
     const ficha = conocido?.articuloSesId == null ? null : articulosPorId[conocido.articuloSesId]
     if (conocido?.articuloSesId != null && (ficha == null || Number(ficha.articulos_id) !== conocido.articuloSesId || confirmado == null)) throw new Error(`El artículo o PackCompra del renglón ${observado.numeroLinea} no está disponible`)
     if (resultadoFiscal != null && economico.fiscalLinea == null) throw new Error(`La IA no informó fiscalLinea para el renglón ${observado.numeroLinea}`)
-    items.push(crearItem({ observado: observadoEfectivo, conocido, confirmado, economico, ficha, tiposIva, indice, c2, fiscal: resultadoFiscal == null ? null : { linea: economico.fiscalLinea, diferenciasMaestro: fiscalCtx.diferenciasMaestro } }))
+    items.push(crearItem({ observado: observadoEfectivo, conocido, economico, ficha, tiposIva, indice, c2, fiscal: resultadoFiscal == null ? null : { linea: economico.fiscalLinea, diferenciasMaestro: fiscalCtx.diferenciasMaestro } }))
     if (incertidumbre && Array.isArray(economico.alternativasCantidad)) {
       // Un ítem por alternativa, armado con el mismo camino que el ítem habitual (sólo cambian la cantidad y el costo físicos; el neto es el mismo).
       // El ítem que queda en el DTO usa el valor provisional de Terra y NO es una elección: Review bloquea hasta que el operador decida.
       const itemsDeAlternativas = economico.alternativasCantidad.map((alternativa) => ({
         alternativa,
-        item: crearItem({ observado: observadoEfectivo, conocido, confirmado, economico: { ...economico, cantidadFisica: alternativa.cantidadFisica, costoUnitarioFisico: alternativa.costoUnitarioFisico }, ficha, tiposIva, indice, c2: null, fiscal: { linea: economico.fiscalLinea, diferenciasMaestro: [] } }),
+        item: crearItem({ observado: observadoEfectivo, conocido, economico: { ...economico, cantidadFisica: alternativa.cantidadFisica, costoUnitarioFisico: alternativa.costoUnitarioFisico }, ficha, tiposIva, indice, c2: null, fiscal: { linea: economico.fiscalLinea, diferenciasMaestro: [] } }),
       }))
       cantidadesInciertas.push({ numeroLinea: observado.numeroLinea, posicion: items.length - 1, itemsDeAlternativas })
     }
@@ -648,7 +661,7 @@ export const crearDtoNuevoComprobanteDesdeLaboratorio2 = ({
   const origen = incertidumbre ? 'LABORATORIO_2_FISCAL_INCERTIDUMBRE_1' : clasificado ? 'LABORATORIO_2_FISCAL_CLASIFICADO_1' : resultadoFiscal != null ? 'LABORATORIO_2_FISCAL_EXPERIMENTAL_1' : pieFiscal == null ? 'LABORATORIO_2_COMPACTA_1' : 'LABORATORIO_2_COMPACTA_2'
   const filasIva = resultadoFiscal != null ? fiscal.filasIva : proyeccion == null ? null : filasIvaCompacta2({ proyeccion, tiposIva, items })
   const ivaItem = items.find((item) => Number(item.alicuota_iva) > 0)
-  if (ivaItem == null) throw new Error('No se pudo determinar el IVA del comprobante')
+  if (ivaItem == null && filasIva == null) throw new Error('No se pudo determinar el IVA del comprobante')
   const tipo = resolverTipo({ documento, entrada, tiposComprobante })
   const fecha = comprobante.fechaEmision ?? documento?.fechaEmision ?? ''
   const periodoFiscal = prepararPeriodoFiscal({ fechaEmision: fecha, ahora }).seleccionado
@@ -691,6 +704,8 @@ export const crearDtoNuevoComprobanteDesdeLaboratorio2 = ({
       }],
       pieOtros: { icl: fiscal.icl.toNumber(), idc: fiscal.idc.toNumber(), imp_interno: (resultadoFiscal == null ? fiscal.impuestoInterno : fiscal.impuestoInternoTotal).toNumber(), iibb: 0, munic: 0 },
       pieFiscalOrigen: { iva: true, icl: true, idc: true, imp_interno: true },
+      // Neto no gravado y exento del pie (importes de la factura): van a su campo y no generan filas de IVA.
+      ...(resultadoFiscal == null ? {} : { netosFiscales: { noGravado: fiscal.netosSinIva.noGravado.toNumber(), exento: fiscal.netosSinIva.exento.toNumber() } }),
       tributosAdicionales: pendienteTributario,
       referenciasEstructurales: [],
       totalManual: fiscal.total.toNumber(),
@@ -741,6 +756,7 @@ export const crearDtoNuevoComprobanteDesdeLaboratorio2 = ({
       ...(fiscal.origenNeto !== 'RENGLONES' ? [] : [{ codigo: 'BASE_NETO_DESDE_RENGLONES', mensaje: 'El pie de la IA no determina el neto gravado: se usó la suma de los netos de los renglones de la IA.' }]),
       ...(fiscal.origenIva !== 'RENGLONES' ? [] : [{ codigo: 'IVA_DESDE_RENGLONES', mensaje: 'El pie de la IA no informa IVA a registrar: se usó la suma del IVA informado en los renglones de la IA.' }]),
       ...(resultadoFiscal == null ? [] : [
+        ...(fiscal.ceroSinIdentificar == null ? [] : [{ codigo: 'BASE_CERO_SIN_IDENTIFICAR', mensaje: `El pie informa una base al 0 % de ${fiscal.ceroSinIdentificar.toFixed(2)} que no figura como gravada, exenta ni no gravada: indicá dónde corresponde en el registro del comprobante.` }]),
         ...(fiscal.sinResolver.length === 0 ? [] : [{ codigo: 'FISCAL_COMPONENTE_SIN_RESOLVER', bloquea: true, mensaje: `La IA no resolvió ${fiscal.sinResolver.map((c) => c.nombre).join(', ')}, pero entregó importes de ese componente (${fiscal.sinResolver.map((c) => c.evidencia.map((e) => `${e.fuente === 'fiscalLinea' ? `renglón ${e.numeroLinea}` : `pie «${e.etiqueta}»`} ${e.importe}`).join(', ')).join('; ')}). Queda pendiente de revisión aunque el total concilie: volvé a consultar o resolvelo antes de continuar.` }]),
         ...(fiscalCtx.diferenciasMaestro.length === 0 ? [] : [{ codigo: 'ALICUOTA_DIFIERE_MAESTRO', mensaje: `La alícuota de IVA que informó la IA difiere de la del maestro SES en el renglón ${fiscalCtx.diferenciasMaestro.map((d) => `${d.numeroLinea} (IA ${d.ia} %, maestro ${d.maestro} %)`).join('; ')}. Se transportó la de la IA: verificala.` }]),
         ...(delResultado.sinImporte.length === 0 ? [] : [{ codigo: 'PERCEPCION_SIN_IMPORTE', mensaje: `La IA no determinó el importe de: ${delResultado.sinImporte.map((p) => `«${p.etiqueta ?? 'percepción'}»`).join('; ')}. No se agregó como tributo: resolvelo antes de registrar.` }]),

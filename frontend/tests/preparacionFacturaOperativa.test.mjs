@@ -301,7 +301,7 @@ test('la ruta nueva existe y las rutas y componentes originales siguen declarado
   }
   for (const componente of ['<Labo2Page />', '<Labo2ReviewPage />', '<IngresoLabo2ComprobantePage />']) assert.ok(router.includes(componente), componente)
   const bandeja = await readFile(new URL('../src/components/labo2/rutaRegistroDocumento.js', import.meta.url), 'utf8')
-  assert.equal(bandeja.includes('preparacion-factura'), false, 'la bandeja todavía no apunta a la nueva pantalla')
+  assert.ok(bandeja.includes('preparacion-factura'), 'la bandeja entra al circuito operativo')
 })
 
 test('la Preparación es independiente: no importa ni reemplaza Labo2Page / Labo2ReviewPage y no toca NuevoComprobante', async () => {
@@ -375,7 +375,7 @@ test('la página bloquea Procesar y los controles de edición tras el éxito y l
   assert.ok(pagina.includes('procesada: procesada'), 'el motivo de deshabilitado conoce el éxito')
   assert.ok(pagina.includes('if (proceso.procesando || procesada || datos.procesar.procesada()) return'))
   const hook = await readFile(new URL('../src/components/facturasIa/usePreparacionFactura.js', import.meta.url), 'utf8')
-  assert.ok(hook.includes('crearGuardaProcesar(() => procesarFacturaOperativa(documentoId))'))
+  assert.ok(hook.includes('crearGuardaProcesar(async () => exigirEjecucionUtilizable(await procesarFacturaOperativa(documentoId)))'), 'la guarda sólo da por exitosa una ejecución utilizable')
 })
 
 test('el hook reconcilia todos los renglones requeridos al cargar (sin excluir los que ya tienen confirmación histórica) y no guarda nada por su cuenta salvo lo respaldado', async () => {

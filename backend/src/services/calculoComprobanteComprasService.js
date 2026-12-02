@@ -5,6 +5,7 @@ import {
   compararDecimal,
   decimalAString6,
   decimalDesde,
+  restarDecimal,
   sumarDecimal,
   sumarNetosLineas,
   sumarTotalesTributos,
@@ -133,7 +134,8 @@ const calcularItem = (item, indice) => {
   }
 }
 
-const normalizarIvaManual = (filas) => filas
+// `conservarBaseSinIva` (pie fiscal con netos): una base al 0 % cargada en la tabla de IVA es una base gravada identificada como tal y se conserva.
+const normalizarIvaManual = (filas, { conservarBaseSinIva = false } = {}) => filas
   .map((fila, indice) => ({
     iva_tipo_id: normalizarIdEnteroPositivo(
       fila.iva_tipo_id,
@@ -143,7 +145,7 @@ const normalizarIvaManual = (filas) => filas
     base_imponible: normalizarEconomico(fila.base_imponible, `iva_detalle_manual[${indice}].base_imponible`, '0'),
     importe_iva: normalizarEconomico(fila.importe_iva, `iva_detalle_manual[${indice}].importe_iva`, '0'),
   }))
-  .filter((fila) => compararDecimal(fila.importe_iva, '0') > 0)
+  .filter((fila) => compararDecimal(fila.importe_iva, '0') > 0 || (conservarBaseSinIva && compararDecimal(fila.base_imponible, '0') > 0))
 
 const normalizarTributos = (tributos, { legado = false } = {}) => {
   const campo = legado ? 'percepciones' : 'tributos'
@@ -181,6 +183,20 @@ const normalizarTributos = (tributos, { legado = false } = {}) => {
   })
 }
 
+// Importe del pie sin IVA (no gravado, exento y bases al 0 %) que NO está en ningún renglón al 0 %: es lo único que se suma al total reconstruido
+// desde los renglones. Lo que ya está en un renglón no se cuenta dos veces.
+export const netoSinIvaNoRepresentado = ({ netos, ivaDetalle = [], itemsCalculados = [] }) => {
+  const delPie = sumarDecimal(
+    netos.neto_no_gravado,
+    netos.neto_exento,
+    ...ivaDetalle.filter((fila) => compararDecimal(fila.alicuota, '0') === 0).map((fila) => fila.base_imponible),
+  )
+  const enRenglones = sumarDecimal(...itemsCalculados
+    .filter((item) => compararDecimal(item.alicuota_iva, '0') === 0)
+    .map((item) => item.importe_linea))
+  return compararDecimal(delPie, enRenglones) > 0 ? restarDecimal(delPie, enRenglones) : '0.000000'
+}
+
 export const calcularComprobanteCompras = ({
   items = [],
   percepciones = [],
@@ -191,6 +207,8 @@ export const calcularComprobanteCompras = ({
   totalInformado,
   usarPieFiscalConfirmado = false,
   subtotalIndependiente = false,
+  // Pie fiscal con netos ({ no_gravado, exento }) o null para conservar el tratamiento anterior. Sólo con el pie fiscal confirmado.
+  netosFiscales = null,
 }) => {
   const itemsCalculados = items.map(calcularItem)
   const esDetallado = itemsCalculados.length > 0
@@ -200,11 +218,7 @@ export const calcularComprobanteCompras = ({
   const percepcionesCalculadas = tributosCalculados
     .filter((tributo) => tributo.tributos_roles_id === ROL_PERCEPCION)
   const subtotalCalculadoLineas = sumarNetosLineas(itemsCalculados)
-  const subtotal = usarPieFiscalConfirmado
-    ? exigirNoNegativo(normalizarEconomico(subtotalInformado, 'subtotal'), 'subtotal')
-    : esDetallado
-      ? subtotalCalculadoLineas
-      : normalizarEconomico(subtotalInformado, 'subtotal', '0')
+  const conNetos = usarPieFiscalConfirmado && netosFiscales != null
   const ivaDetalleCalculado = esDetallado && !usarPieFiscalConfirmado
     ? agruparIvaDecimal(itemsCalculados
       .filter((item) => compararDecimal(item.importe_iva, '0') !== 0)
@@ -214,7 +228,7 @@ export const calcularComprobanteCompras = ({
         importe_linea: item.importe_linea,
         importe_iva: item.importe_iva,
       })))
-    : normalizarIvaManual(ivaDetalleManual)
+    : normalizarIvaManual(ivaDetalleManual, { conservarBaseSinIva: netosFiscales != null })
   const ivaDetalle = ivaDetalleCalculado.map((fila, indice) => ({
     ...fila,
     iva_tipo_id: normalizarIdEnteroPositivo(
@@ -223,6 +237,22 @@ export const calcularComprobanteCompras = ({
     ),
   }))
   const totalIva = sumarDecimal(...ivaDetalle.map((fila) => fila.importe_iva))
+  // Con netos, la cabecera sale del pie fiscal y la calcula el servidor: gravado = bases del desglose de IVA; subtotal = los tres netos. El subtotal que
+  // envía el navegador no se usa y los renglones nunca se suman encima del pie.
+  const netoDelPie = (campo) => exigirNoNegativo(normalizarEconomico(netosFiscales?.[campo], `netos_fiscales.${campo}`, '0'), `netos_fiscales.${campo}`)
+  const netos = !conNetos ? null : {
+    neto_gravado: sumarDecimal(...ivaDetalle.map((fila) => fila.base_imponible)),
+    neto_no_gravado: netoDelPie('no_gravado'),
+    neto_exento: netoDelPie('exento'),
+    iva_total: totalIva,
+  }
+  const subtotal = conNetos
+    ? sumarDecimal(netos.neto_gravado, netos.neto_no_gravado, netos.neto_exento)
+    : usarPieFiscalConfirmado
+      ? exigirNoNegativo(normalizarEconomico(subtotalInformado, 'subtotal'), 'subtotal')
+      : esDetallado
+        ? subtotalCalculadoLineas
+        : normalizarEconomico(subtotalInformado, 'subtotal', '0')
   const totalesTributosCalculadosLineas = sumarTotalesTributos(itemsCalculados)
   const totalesTributos = esDetallado && !usarPieFiscalConfirmado
     ? totalesTributosCalculadosLineas
@@ -285,6 +315,7 @@ export const calcularComprobanteCompras = ({
       : [],
     totalesTributosCalculadosLineas,
     subtotal,
+    netos,
     totalIva,
     ...totalesTributos,
     percepcionIibb,

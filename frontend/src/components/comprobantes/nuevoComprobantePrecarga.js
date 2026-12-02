@@ -181,6 +181,10 @@ export const prepararDatosInicialesNuevoComprobante = ({
       iibb: Number(pieOtros.iibb ?? 0),
       munic: Number(pieOtros.munic ?? 0),
     },
+    netosFiscales: {
+      noGravado: Math.max(0, Number(formulario.netosFiscales?.noGravado) || 0),
+      exento: Math.max(0, Number(formulario.netosFiscales?.exento) || 0),
+    },
     pieFiscalOrigen: { ...(formulario.pieFiscalOrigen ?? {}) },
     tributosAdicionales: tributosAdicionales.map((tributo) => ({ ...tributo })),
     referenciasEstructurales: Array.isArray(formulario.referenciasEstructurales)

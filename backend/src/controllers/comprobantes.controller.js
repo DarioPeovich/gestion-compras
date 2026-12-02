@@ -3,6 +3,7 @@ import {
   consultarOperacionWinDevParaReconciliacion,
   ejecutarOperacionWinDev,
 } from '../services/windevClient.js'
+import { describirErrorRegistrable, registroIntegracionWinDev } from '../services/integracionWinDevLog.js'
 import {
   NumeracionInternaError,
   ValidacionNotaInternaError,
@@ -12,6 +13,7 @@ import {
 import {
   CalculoComprobanteComprasError,
   calcularComprobanteCompras,
+  netoSinIvaNoRepresentado,
 } from '../services/calculoComprobanteComprasService.js'
 import {
   documentoComprasListoParaCompletarEnIngreso,
@@ -49,6 +51,43 @@ const TRIBUTO_IVA         = 1
 const TIMEOUT_TRANSACCION_COMPROBANTE_MS = 40000
 const TIPOS_NOTA_INTERNA = new Set(['NDInt_Cmp', 'NCInt_Cmp'])
 const CODIGO_CONFLICTO_CIERRE_DOCUMENTO = 'DOCUMENTO_CIERRE_CONFLICTO'
+const ENDPOINT_ACTUALIZAR_ARTICULOS_STOCK = '/apicompras/comprobantes/actualizar-articulos-stock'
+
+// Diagnóstico de la integración (integracionWinDevLog.js). La empresa sale sólo del contexto autenticado. Nunca altera el resultado de la petición.
+const anotarIntegracion = (registro, req, entrada) => {
+  try {
+    const { empresaId, razonSocial, postgresDatabase } = req.contextoEmpresa ?? {}
+    registro.registrar({ empresa: { empresaId, razonSocial, postgresDatabase }, ...entrada })
+  } catch {
+    // Un fallo del log no cambia la registración, la integración ni la reconciliación.
+  }
+}
+
+// Qué pasó cuando la registración falló DESPUÉS de haber enviado la operación a WinDev. Un ERROR de WinDev revierte limpiamente; cualquier otro
+// fallo puede dejar HFSQL modificado sin comprobante en PostgreSQL.
+const incidenteTrasEnvio = (envio, error) => {
+  if (error instanceof WinDevIntegrationError) {
+    return { evento: 'INTEGRACION_ERROR', critico: false, transaccionPostgresql: 'REVERTIDA' }
+  }
+  const aplicada = envio.integracion?.estado === 'APLICADA'
+  return {
+    evento: aplicada ? 'INCIDENTE_APLICADA_SIN_PERSISTIR' : 'INCIDENTE_SIN_CONFIRMAR_Y_SIN_PERSISTIR',
+    critico: true,
+    transaccionPostgresql: 'NO_CONFIRMADA',
+    errorPostgresql: describirErrorRegistrable(error),
+  }
+}
+
+const datosDeEnvio = (envio) => ({
+  operacionId: envio.operacionId,
+  endpoint: envio.endpoint,
+  comprobante: envio.comprobante,
+  estadoIntegracion: envio.integracion?.estado ?? 'SIN_RESPUESTA',
+  detalle: envio.integracion?.error ?? null,
+  respuesta: envio.integracion?.resultado ?? null,
+  payload: envio.payload,
+  diagnostico: envio.integracion?.diagnostico ?? null,
+})
 
 const obtenerWindevUrlEmpresarial = (windevApiUrl) => {
   if (typeof windevApiUrl !== 'string' || windevApiUrl.trim() === '') {
@@ -250,7 +289,7 @@ const eliminarComprobantePendiente = async (db, comprobanteId) => {
 // =============================================================================
 // GET /api/comprobantes/reconciliar-pendientes
 // =============================================================================
-export const reconciliarPendientes = async (req, res, next) => {
+export const crearReconciliarPendientes = ({ registro = registroIntegracionWinDev } = {}) => async (req, res, next) => {
   try {
     const db = req.prismaEmpresa
     const pendientes = await db.compras_comprobantes.findMany({
@@ -289,6 +328,33 @@ export const reconciliarPendientes = async (req, res, next) => {
         windevUrl,
         comprobante.operacion_id
       )
+      const anotar = (entrada) => anotarIntegracion(registro, req, {
+        operacionId: comprobante.operacion_id,
+        comprobante: {
+          id: comprobante.id,
+          tipoId: comprobante.comprobante_tipo_id,
+          tipo: comprobante.compras_comprobantes_tipo?.descrip_abrev ?? null,
+          proveedorId: comprobante.proveedor_id,
+          proveedor: comprobante.compras_proveedores?.razon_social ?? null,
+          puntoVenta: comprobante.punto_venta,
+          numero: comprobante.numero_comprobante,
+          fecha: comprobante.fecha,
+          total: comprobante.total?.toString?.() ?? null,
+        },
+        estadoIntegracion: resultado.estado,
+        detalle: resultado.error ?? null,
+        respuesta: resultado.resultado ?? null,
+        diagnostico: resultado.diagnostico ?? null,
+        ...entrada,
+      })
+      const persistir = async (accion) => {
+        try {
+          await accion()
+        } catch (error) {
+          anotar({ evento: 'INCIDENTE_RECONCILIACION_SIN_PERSISTIR', critico: true, transaccionPostgresql: 'NO_CONFIRMADA', errorPostgresql: describirErrorRegistrable(error) })
+          throw error
+        }
+      }
 
       if (resultado.estado === 'APLICADA') {
         const resultadoWinDev = resultado.resultado
@@ -296,23 +362,26 @@ export const reconciliarPendientes = async (req, res, next) => {
           Number(resultadoWinDev?.stockMovId || 0) > 0 ||
           Number(resultadoWinDev?.itemsStockProcesados || 0) > 0
 
-        await db.compras_comprobantes.update({
+        await persistir(() => db.compras_comprobantes.update({
           where: { id: comprobante.id },
           data: {
             estado_integracion: 'APLICADA',
             fecha_actualizacion_stock: actualizoStock ? new Date() : null,
           },
-        })
+        }))
+        anotar({ evento: 'RECONCILIACION_APLICADA', transaccionPostgresql: 'CONFIRMADA' })
         resueltos.push({ id: comprobante.id, estado: 'APLICADA' })
         continue
       }
 
       if (resultado.estado === 'ERROR' || resultado.estado === 'NO_ENCONTRADA') {
-        await eliminarComprobantePendiente(db, comprobante.id)
+        await persistir(() => eliminarComprobantePendiente(db, comprobante.id))
+        anotar({ evento: 'RECONCILIACION_COMPROBANTE_ELIMINADO', motivo: resultado.estado, transaccionPostgresql: 'CONFIRMADA' })
         resueltos.push({ id: comprobante.id, estado: resultado.estado, eliminado: true })
         continue
       }
 
+      anotar({ evento: 'RECONCILIACION_SIN_RESOLVER' })
       noResueltos.push(formatearComprobantePendiente(comprobante))
     }
 
@@ -326,6 +395,8 @@ export const reconciliarPendientes = async (req, res, next) => {
     next(error)
   }
 }
+
+export const reconciliarPendientes = crearReconciliarPendientes()
 
 const formatearComprobantePendiente = (comprobante) => ({
   id: comprobante.id,
@@ -393,8 +464,12 @@ export const crearRegistrarComprobante = ({
   cargarCatalogoTributario = cargarCatalogoTributarioEmpresa,
   leerDestinosTributarios = leerDestinosTributariosEmpresa,
   reservas = reservaTrabajoDocumentoService,
+  registro = registroIntegracionWinDev,
 } = {}) => async (req, res, next) => {
   const db = req.prismaEmpresa
+  // Rastro de lo enviado a WinDev, disponible también si la transacción falla.
+  let envioWinDev = null
+  let transaccionConfirmada = false
   // Reserva exclusiva de la factura (sólo cuando la petición trae el token de reserva; el middleware ya la validó al entrar). Dentro de la transacción
   // principal se toma el advisory lock de la reserva, que se retiene hasta el commit o rollback, y la reserva se libera en el mismo cierre. No altera
   // ninguna regla de registración: sin reserva este bloque no hace nada.
@@ -420,6 +495,7 @@ export const crearRegistrarComprobante = ({
     periodo_fiscal,          // 'MM/YYYY' — período de imputación fiscal
     documento_id,
     acepta_diferencia_calculo,
+    netos_fiscales,          // { no_gravado, exento } — importes del pie sin IVA (sólo comprobantes con pie fiscal con netos)
   } = req.body
 
   if (Object.hasOwn(req.body, 'tributos') && Object.hasOwn(req.body, 'percepciones')) {
@@ -481,7 +557,12 @@ export const crearRegistrarComprobante = ({
     }
     const errorPackCompra = validarActualizacionPackCompra(items)
     if (errorPackCompra) return res.status(400).json({ ok: false, error: errorPackCompra })
+    // Netos en la cabecera: comprobantes fiscales A con pie (con artículos o simplificado). B, C, notas de débito sin artículos, notas internas y
+    // remitos conservan su tratamiento y dejan los campos en NULL.
+    const conNetosFiscales = esFiscal === true && tipo.letra === 'A' && !String(tipo.descrip_abrev).startsWith('NDCmp_')
+      && (modo_ingreso === 'simplificado' || (modo_ingreso === 'detallado' && items.length > 0))
     const calculo = calcularComprobanteCompras({
+      netosFiscales: conNetosFiscales ? (netos_fiscales ?? {}) : null,
       items,
       percepciones,
       tributos,
@@ -512,7 +593,15 @@ export const crearRegistrarComprobante = ({
       proveedorHfsqlId = proveedor?.hfsql_proveedores_id
     }
     let windevUrl = null
+    const anotarNoIniciada = (motivo) => anotarIntegracion(registro, req, {
+      evento: 'INTEGRACION_NO_INICIADA',
+      operacionId,
+      detalle: motivo,
+      comprobante: { tipoId: Number(comprobante_tipo_id), proveedorId: Number(proveedor_id), puntoVenta: punto_venta, numero: numero_comprobante, documentoId },
+      transaccionPostgresql: 'NO_INICIADA',
+    })
     if (hayIntegracionWinDev && (!hfsqlTipoId || !proveedorHfsqlId)) {
+      anotarNoIniciada('No se encontró la configuración HFSQL del tipo de comprobante o del proveedor')
       return res.status(502).json({
         ok: false,
         error: 'No se pudo iniciar la integración con WinDev',
@@ -525,6 +614,7 @@ export const crearRegistrarComprobante = ({
       try {
         windevUrl = obtenerWindevUrlEmpresarial(req.contextoEmpresa.windevApiUrl)
       } catch {
+        anotarNoIniciada('La API WinDev no está configurada')
         return res.status(502).json({
           ok: false,
           error: 'No se pudo iniciar la integración con WinDev',
@@ -625,6 +715,16 @@ export const crearRegistrarComprobante = ({
         // El control de diferencia compara el total impreso con el reconstruido desde los ítems
         // completados (no desde el pie fiscal informado), para que un dato mal completado no pase.
         calculoControl = calcularComprobanteCompras({ items, percepciones, tributos, pieOtros: pie_otros })
+        // Lo no gravado o exento que sólo figura en el pie no está en los renglones: se suma una vez al total reconstruido.
+        if (calculo.netos != null) {
+          calculoControl = {
+            ...calculoControl,
+            totalReconstruido: sumarDecimal(
+              calculoControl.totalReconstruido,
+              netoSinIvaNoRepresentado({ netos: calculo.netos, ivaDetalle: calculo.ivaDetalle, itemsCalculados: calculoControl.itemsCalculados }),
+            ),
+          }
+        }
       }
       // En contingencia la referencia es el total impreso confirmado en Review (el resto del pie
       // lo completa el operador en el ingreso); el control de diferencia se aplica igual.
@@ -668,6 +768,7 @@ export const crearRegistrarComprobante = ({
           fecha_vto:           fecha_vto ? new Date(fecha_vto) : null,
           periodo_fiscal:      periodo_fiscal || null,
           subtotal:            subtotalCalc,
+          ...(calculo.netos ?? {}),
           total:               totalCalc,
           saldo:               totalCalc,
           total_calculado_control: controlDiferencia?.totalCalculadoControl ?? null,
@@ -829,12 +930,29 @@ export const crearRegistrarComprobante = ({
           }),
         }
 
+        envioWinDev = {
+          operacionId,
+          endpoint: ENDPOINT_ACTUALIZAR_ARTICULOS_STOCK,
+          payload,
+          comprobante: {
+            id: comprobante.id,
+            tipoId: Number(comprobante_tipo_id),
+            tipo: tipo.descrip_abrev,
+            proveedorId: Number(proveedor_id),
+            puntoVenta: puntoVentaAsignado,
+            numero: numeroAsignado,
+            total: totalCalc,
+            documentoId,
+          },
+          integracion: null,
+        }
         integracion = await ejecutarOperacionWinDev({
           windevUrl,
-          endpoint: '/apicompras/comprobantes/actualizar-articulos-stock',
+          endpoint: ENDPOINT_ACTUALIZAR_ARTICULOS_STOCK,
           operacionId,
           payload,
         })
+        envioWinDev.integracion = integracion
 
         if (integracion.estado === 'ERROR') {
           throw new WinDevIntegrationError(
@@ -889,6 +1007,14 @@ export const crearRegistrarComprobante = ({
           : 'NO_REQUIERE',
       }
     }, { timeout: TIMEOUT_TRANSACCION_COMPROBANTE_MS }) // fin $transaction
+    transaccionConfirmada = true
+    if (envioWinDev != null && resultado.estadoIntegracion === 'PENDIENTE') {
+      anotarIntegracion(registro, req, {
+        evento: 'INTEGRACION_PENDIENTE',
+        transaccionPostgresql: 'CONFIRMADA',
+        ...datosDeEnvio(envioWinDev),
+      })
+    }
 
     // ── Respuesta ─────────────────────────────────────────────────────────
     const comprobanteRespuesta = {
@@ -929,6 +1055,9 @@ export const crearRegistrarComprobante = ({
     })
 
   } catch (error) {
+    if (envioWinDev != null && !transaccionConfirmada) {
+      anotarIntegracion(registro, req, { ...incidenteTrasEnvio(envioWinDev, error), ...datosDeEnvio(envioWinDev) })
+    }
     if (error instanceof CierreDocumentoError) {
       return res.status(error.status).json({
         ok: false,

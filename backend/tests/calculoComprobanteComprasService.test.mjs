@@ -365,3 +365,15 @@ test('admite valores negativos matemáticos cuando no contradicen tributos', () 
   assert.equal(resultado.subtotal, '-20.000000')
   assert.equal(resultado.total, '-24.200000')
 })
+
+test('lo no gravado o exento del pie se suma al control sólo en la parte que no está en renglones al 0 %', async () => {
+  const { netoSinIvaNoRepresentado } = await import('../src/services/calculoComprobanteComprasService.js')
+  const netos = { neto_no_gravado: '100', neto_exento: '300' }
+  const renglon = (importe, alicuota) => ({ importe_linea: importe, alicuota_iva: alicuota })
+  const resto = (items, ivaDetalle = []) => netoSinIvaNoRepresentado({ netos, ivaDetalle, itemsCalculados: items })
+  assert.equal(resto([renglon('1000', '21')]), '400.000000', 'todo está sólo en el pie')
+  assert.equal(resto([renglon('1000', '21'), renglon('300', '0')]), '100.000000', 'el exento ya está en un renglón')
+  assert.equal(resto([renglon('400', '0')]), '0.000000')
+  assert.equal(resto([renglon('900', '0')]), '0.000000', 'nunca resta')
+  assert.equal(resto([renglon('450', '0')], [{ alicuota: '0', base_imponible: '50' }]), '0.000000', 'la base gravada al 0 % también cuenta una vez')
+})

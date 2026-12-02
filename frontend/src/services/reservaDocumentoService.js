@@ -71,6 +71,11 @@ export const crearRegistroReservas = ({
   const oyentes = new Set()
   const temporizadores = new Map()
   const adquisicionesEnCurso = new Map()
+  const liberacionesEnCurso = new Map()
+  // Último token que tuvo esta pestaña y ya liberó: una modificación tardía lo envía para que el servidor la RECHACE (en vez de salir sin token).
+  const retiradas = new Map()
+  const operacionesEnCurso = new Map() // modificaciones en vuelo por documento
+  const porLiberar = new Set() // documentos abandonados que se liberan cuando terminan sus modificaciones
   const cancelarTemporizador = (documentoId) => { temporizadores.get(documentoId)?.(); temporizadores.delete(documentoId) }
   const notificar = (documentoId) => { for (const oyente of oyentes) { try { oyente(documentoId, reservas.get(documentoId) ?? null) } catch { /* un oyente no altera el registro */ } } }
   const cambiar = (documentoId, cambios) => {
@@ -102,6 +107,7 @@ export const crearRegistroReservas = ({
   }
   const aplicar = (documentoId, reserva, inicio) => {
     cancelarTemporizador(documentoId)
+    retiradas.delete(documentoId)
     const venceLocalEn = vencimientoLocal(reserva, inicio)
     const aplicada = cambiar(documentoId, {
       estado: ESTADOS_RESERVA.ACTIVA,
@@ -119,6 +125,13 @@ export const crearRegistroReservas = ({
     return aplicada
   }
 
+  // Libera un documento abandonado, pero nunca mientras haya una adquisición o una modificación en curso (su resultado se perdería).
+  const liberarSiCorresponde = (documentoId) => {
+    if (!porLiberar.has(documentoId) || adquisicionesEnCurso.has(documentoId) || (operacionesEnCurso.get(documentoId) ?? 0) > 0) return
+    porLiberar.delete(documentoId)
+    registro.liberar(documentoId).catch(() => {}) // si no llega, la reserva vence sola
+  }
+
   const registro = {
     instanciaId,
     obtener: (documentoId) => verificarVencimiento(documentoId),
@@ -130,11 +143,18 @@ export const crearRegistroReservas = ({
     // pestaña. La reutilización es sólo dentro de esta instancia: otra pestaña u otro operador sigue siendo un competidor y recibe EN_USO del servidor.
     adquirir: (documentoId) => {
       if (!UUID.test(String(documentoId))) return Promise.reject(new TypeError('documentoId inválido'))
+      porLiberar.delete(documentoId) // se volvió a la factura: ya no hay que soltarla
       const enCurso = adquisicionesEnCurso.get(documentoId)
       if (enCurso) return enCurso
       const promesa = (async () => {
-        const previa = reservas.get(documentoId)
-        cambiar(documentoId, { estado: ESTADOS_RESERVA.ADQUIRIENDO })
+        // Con una liberación en vuelo se espera a que termine: si no, la liberación podría borrar la reserva recién reanudada. Sin ella no hay
+        // espera (ver el comentario siguiente: el estado ACTIVO no puede cambiar antes de las peticiones de la pantalla).
+        const liberando = liberacionesEnCurso.get(documentoId)
+        if (liberando) await liberando.catch(() => {})
+        // Una reserva todavía ACTIVA (y no vencida) se revalida sin dejar de estarlo: las peticiones que salen mientras tanto (p. ej. la carga de la
+        // pantalla siguiente del circuito) siguen llevando el token, que el servidor valida. Si la revalidación se rechaza o falla, se pierde la edición.
+        const previa = verificarVencimiento(documentoId)
+        if (previa?.estado !== ESTADOS_RESERVA.ACTIVA) cambiar(documentoId, { estado: ESTADOS_RESERVA.ADQUIRIENDO })
         const inicio = ahora()
         try {
           return aplicar(documentoId, await cliente.adquirir(documentoId, { instanciaId, token: previa?.token ?? null }), inicio)
@@ -143,7 +163,7 @@ export const crearRegistroReservas = ({
           cambiar(documentoId, { estado: ESTADOS_RESERVA.ERROR, error: error?.message ?? 'No se pudo adquirir la reserva' })
           throw error
         }
-      })().finally(() => { adquisicionesEnCurso.delete(documentoId) }) // al terminar (con éxito o con fallo) se puede volver a adquirir / reintentar
+      })().finally(() => { adquisicionesEnCurso.delete(documentoId); liberarSiCorresponde(documentoId) }) // al terminar (con éxito o con fallo) se puede volver a adquirir / reintentar
       adquisicionesEnCurso.set(documentoId, promesa)
       return promesa
     },
@@ -175,17 +195,54 @@ export const crearRegistroReservas = ({
       return reservas.get(documentoId) ?? null
     },
 
-    // Cancelación definitiva (o fin del circuito): libera en el servidor y olvida las credenciales.
-    liberar: async (documentoId) => {
+    // Cancelación definitiva (o fin del circuito): libera en el servidor y olvida las credenciales. La edición se cierra ANTES de esperar al servidor.
+    liberar: (documentoId) => {
+      const enCurso = liberacionesEnCurso.get(documentoId)
+      if (enCurso) return enCurso
+      porLiberar.delete(documentoId)
       const actual = reservas.get(documentoId)
-      if (actual?.token == null) { reservas.delete(documentoId); return { liberada: false } }
-      try {
-        return await cliente.liberar(documentoId, { token: actual.token, instanciaId })
-      } finally {
-        cambiar(documentoId, { estado: ESTADOS_RESERVA.LIBERADA, token: null })
-        reservas.delete(documentoId)
-        notificar(documentoId)
+      if (actual?.token == null) { reservas.delete(documentoId); return Promise.resolve({ liberada: false }) }
+      retiradas.set(documentoId, actual.token)
+      cambiar(documentoId, { estado: ESTADOS_RESERVA.LIBERADA, token: null })
+      const promesa = (async () => {
+        try {
+          return await cliente.liberar(documentoId, { token: actual.token, instanciaId })
+        } finally {
+          liberacionesEnCurso.delete(documentoId)
+          if (reservas.get(documentoId)?.estado === ESTADOS_RESERVA.LIBERADA) { reservas.delete(documentoId); notificar(documentoId) }
+        }
+      })()
+      liberacionesEnCurso.set(documentoId, promesa)
+      return promesa
+    },
+
+    // El operador dejó de trabajar la factura: se libera ya, o apenas terminen la adquisición y las modificaciones en curso.
+    abandonar: (documentoId) => {
+      porLiberar.add(documentoId)
+      liberarSiCorresponde(documentoId)
+    },
+    abandonada: (documentoId) => porLiberar.has(documentoId),
+
+    // Marca una modificación en vuelo; devuelve la función que la da por terminada.
+    iniciarOperacion: (documentoId) => {
+      operacionesEnCurso.set(documentoId, (operacionesEnCurso.get(documentoId) ?? 0) + 1)
+      let terminada = false
+      return () => {
+        if (terminada) return
+        terminada = true
+        const restantes = (operacionesEnCurso.get(documentoId) ?? 1) - 1
+        if (restantes > 0) operacionesEnCurso.set(documentoId, restantes)
+        else operacionesEnCurso.delete(documentoId)
+        liberarSiCorresponde(documentoId)
       }
+    },
+
+    // Credenciales que esta pestaña tuvo y ya no son válidas (perdida, vencida, con error o liberada).
+    credencialesPerdidas: (documentoId) => {
+      const actual = verificarVencimiento(documentoId)
+      if (actual?.estado === ESTADOS_RESERVA.ACTIVA) return null
+      const token = actual?.token ?? retiradas.get(documentoId)
+      return token == null ? null : { 'X-Reserva-Token': token, 'X-Reserva-Instancia': instanciaId }
     },
 
     // Al cerrar o recargar la pestaña: libera lo que esta pestaña tiene (mejor esfuerzo; si no llega, la reserva vence sola).
@@ -220,10 +277,20 @@ export const documentoIdDePeticion = (path, options = {}) => {
 // de reserva vencida o reemplazada. NO renueva la reserva: el tráfico HTTP genérico (lecturas, reintentos, sondeos, respuestas tardías) no es actividad
 // del operador. La renovación sólo la origina la actividad real (eventos de interacción en el hook) o una acción operativa explícita
 // (`registro.registrarActividad(id, { accion: true })`).
+// Una modificación de una factura cuya reserva esta pestaña PERDIÓ viaja con las credenciales viejas: el servidor la rechaza siempre, esté o no
+// activada la exigencia global (que sólo gobierna a las peticiones sin token).
+const METODOS_DE_LECTURA = new Set(['GET', 'HEAD', 'OPTIONS'])
+const esModificacion = (options) => !METODOS_DE_LECTURA.has(String(options?.method ?? 'GET').toUpperCase())
+
 export const crearIntegracionApiClient = (registro) => ({
   cabeceras: (path, options) => {
     const documentoId = documentoIdDePeticion(path, options)
-    return documentoId == null ? null : registro.cabeceras(documentoId)
+    if (documentoId == null) return null
+    return registro.cabeceras(documentoId) ?? (esModificacion(options) ? registro.credencialesPerdidas(documentoId) : null)
+  },
+  alIniciar: (path, options) => {
+    const documentoId = documentoIdDePeticion(path, options)
+    return documentoId == null || !esModificacion(options) ? null : registro.iniciarOperacion(documentoId)
   },
   alResponder: (path, options, response) => {
     if (response.status !== 409) return

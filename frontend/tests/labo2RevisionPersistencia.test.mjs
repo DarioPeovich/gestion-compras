@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 
-import { rutaRegistroDocumento } from '../src/components/labo2/rutaRegistroDocumento.js'
 
 // Integración operativa de Laboratorio 2: enrutamiento de la bandeja y pantalla de confirmación del Review. Sin red ni IA. La lógica de
 // persistencia (payload, reanudación, reconfirmación y registro) se prueba contra los servicios reales en backend/tests/
@@ -12,24 +11,7 @@ const leer = (ruta) => readFile(new URL(ruta, import.meta.url), 'utf8')
 const ID = '33333333-3333-4333-8333-333333333333'
 const base = `/documentos-compras/${ID}`
 
-test('bandeja: con Laboratorio 2 habilitado el botón habitual abre el circuito nuevo y no el Wizard V2', () => {
-  const habilitado = { laboratorio2Habilitado: true }
-  assert.equal(rutaRegistroDocumento({ id: ID, listoParaCompletarEnIngreso: false }, habilitado), `${base}/labo-2`)
-  assert.equal(rutaRegistroDocumento({ id: ID }, habilitado), `${base}/labo-2`)
-})
-
-test('bandeja: un documento revisado en Laboratorio 2 se reanuda en su Review; una contingencia del Wizard V2 no se redirige', () => {
-  const habilitado = { laboratorio2Habilitado: true }
-  assert.equal(rutaRegistroDocumento({ id: ID, listoParaCompletarEnIngreso: true, revisadoEnLaboratorio2: true }, habilitado), `${base}/labo-2/review`)
-  assert.equal(rutaRegistroDocumento({ id: ID, listoParaCompletarEnIngreso: true, revisadoEnLaboratorio2: false }, habilitado), `${base}/ingresar`)
-  assert.equal(rutaRegistroDocumento({ id: ID, listoParaCompletarEnIngreso: true }, habilitado), `${base}/ingresar`)
-})
-
-test('bandeja: sin el circuito habilitado rige exactamente el comportamiento anterior', () => {
-  assert.equal(rutaRegistroDocumento({ id: ID, listoParaCompletarEnIngreso: false }), `${base}/revisar`)
-  assert.equal(rutaRegistroDocumento({ id: ID, listoParaCompletarEnIngreso: true, revisadoEnLaboratorio2: true }, { laboratorio2Habilitado: false }), `${base}/ingresar`)
-  assert.equal(rutaRegistroDocumento({ id: ID, listoParaCompletarEnIngreso: true }, { laboratorio2Habilitado: false }), `${base}/ingresar`)
-})
+// La navegación desde la bandeja se prueba en bandejaCircuitoOperativo.test.mjs.
 
 test('Review: tipo, proveedor y total se confirman explícitamente y recién entonces se persiste y se continúa', async () => {
   const pantalla = await leer('../src/components/labo2/Labo2ReviewPage.jsx')

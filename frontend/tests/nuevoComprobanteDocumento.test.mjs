@@ -5,6 +5,10 @@ import test from 'node:test'
 import {
   agregarDocumentoAlPayload,
   completarRegistroExitoso,
+  MENSAJE_RESULTADO_INCIERTO,
+  RESULTADOS_REGISTRO,
+  clasificarRegistro,
+  mensajeErrorIntegracion,
   esConflictoCierreDocumento,
 } from '../src/components/comprobantes/nuevoComprobanteDocumento.js'
 
@@ -200,14 +204,63 @@ test('NuevoComprobante registra tributos adicionales con su identidad SES', asyn
   assert.match(source, /\{ percepciones: percepcionesBody \}/)
 })
 
-test('NuevoComprobante conserva 201/202 como éxito y sale ante 409 documental', async () => {
+test('NuevoComprobante sólo informa éxito con la integración confirmada y sale ante 409 documental', async () => {
   const source = await readFile(
     new URL('../src/components/comprobantes/NuevoComprobante.jsx', import.meta.url),
     'utf8',
   )
   assert.match(source, /agregarDocumentoAlPayload\(body, documentoId\)/)
-  assert.match(source, /if \(!res\.ok \|\| !data\.ok\)/)
+  assert.match(source, /const tipoResultado = clasificarRegistro\(\{ status: res\?\.status, data \}\)/)
   assert.match(source, /esConflictoCierreDocumento\(res\.status, data\.codigo, documentoId\).*onCancelar\(\)/)
   assert.match(source, /showToast\([\s\S]*completarRegistroExitoso\(\{ resultado: data, onRegistrado, onCancelar \}\)/)
   assert.doesNotMatch(source, /if \(esOCR\)/)
+})
+
+// ── Resultado de la registración e integración con SES Gestión Ventas ──────────────────────────────────────────────────────────────────
+test('sólo APLICADA o NO_REQUIERE son éxito; 202 / PENDIENTE es advertencia', () => {
+  const { EXITO, PENDIENTE } = RESULTADOS_REGISTRO
+  assert.equal(clasificarRegistro({ status: 201, data: { ok: true, estadoIntegracion: 'APLICADA' } }), EXITO)
+  assert.equal(clasificarRegistro({ status: 201, data: { ok: true, estadoIntegracion: 'NO_REQUIERE' } }), EXITO)
+  assert.equal(clasificarRegistro({ status: 202, data: { ok: true, registrado: true, estadoIntegracion: 'PENDIENTE' } }), PENDIENTE)
+  assert.equal(clasificarRegistro({ status: 202, data: { ok: true } }), PENDIENTE)
+  assert.equal(clasificarRegistro({ status: 201, data: { ok: true, estadoIntegracion: 'PENDIENTE' } }), PENDIENTE)
+})
+
+test('error confirmado de integración, rechazo de validación y resultado incierto se distinguen', () => {
+  const { ERROR_INTEGRACION, RECHAZADO, INCIERTO } = RESULTADOS_REGISTRO
+  assert.equal(clasificarRegistro({ status: 502, data: { ok: false, estadoIntegracion: 'ERROR' } }), ERROR_INTEGRACION)
+  for (const status of [400, 404, 409, 422, 503]) assert.equal(clasificarRegistro({ status, data: { ok: false, error: 'x' } }), RECHAZADO)
+  for (const caso of [
+    {}, // corte de red: no hubo respuesta
+    { status: 201, data: null }, // cuerpo ilegible
+    { status: 502, data: null }, // página de error de un intermediario
+    { status: 500, data: { ok: false, error: 'Error interno del servidor' } },
+    { status: 504, data: { ok: false } },
+    { status: 200, data: { cualquier: 'cosa' } },
+  ]) assert.equal(clasificarRegistro(caso), INCIERTO, JSON.stringify(caso))
+})
+
+test('los mensajes informan causa y operación, y piden verificar antes de reintentar', () => {
+  const mensaje = mensajeErrorIntegracion({ error: 'WinDev rechazó la actualización', detalle: 'operacionID es requerido', operacionID: 'abc-123' })
+  assert.match(mensaje, /NO se registró/)
+  assert.match(mensaje, /Causa: operacionID es requerido/)
+  assert.match(mensaje, /Referencia de la operación: abc-123/)
+  assert.doesNotMatch(mensajeErrorIntegracion({}), /Causa|Referencia|undefined/)
+  assert.match(MENSAJE_RESULTADO_INCIERTO, /verificá si fue registrado/)
+})
+
+test('la advertencia de integración pendiente es obligatoria, sin éxito y sin explicar la reconciliación', async () => {
+  const source = await readFile(new URL('../src/components/comprobantes/NuevoComprobante.jsx', import.meta.url), 'utf8')
+  const rama = /if \(tipoResultado === RESULTADOS_REGISTRO\.PENDIENTE\) \{([\s\S]*?)\r?\n      \}\r?\n      showToast/.exec(source)?.[1]
+  assert.ok(rama, 'la rama pendiente sale antes del aviso de éxito')
+  assert.match(rama, /setIntegracionPendiente\(/)
+  assert.match(rama, /return;/)
+  assert.doesNotMatch(rama, /showToast|completarRegistroExitoso/)
+  const dialogo = /<SESConfirmDialog\s+open=\{integracionPendiente != null\}([\s\S]*?)\/>\s+<SESConfirmDialog/.exec(source)?.[1]
+  assert.match(dialogo, /dismissible=\{false\}/)
+  assert.match(dialogo, /registrado en Compras, pero no se pudo confirmar su integración con SES Gestión Ventas/)
+  assert.match(dialogo, /Los costos y el stock podrían no haberse actualizado/)
+  assert.match(dialogo, /No vuelvas a registrar este comprobante\. Comunicate con el responsable del sistema/)
+  assert.doesNotMatch(dialogo, /reconcili|WinDev|HFSQL/i)
+  assert.match(source, /if \(integracionPendiente\) return;/)
 })

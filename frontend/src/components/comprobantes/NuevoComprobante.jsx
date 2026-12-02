@@ -30,9 +30,6 @@ import {
   validarIngresoContingencia,
 } from "./nuevoComprobanteContingencia.js";
 import { evaluarActualizacionCosto } from "../../utils/actualizacionCostoComprobante.js";
-import {
-  editarPackCompraItem, elegirModoPackCompraItem, packCompraValido,
-} from "../../services/packCompraArticulo.js";
 import { obtenerTiposIva } from "../../services/precargaDocumentoComprobanteService.js";
 import {
   AJUSTE_PRECISION_NETO_CERO,
@@ -48,6 +45,9 @@ import {
   actualizarTributoFiscalVisual,
   calcularDiferenciaVisual,
   calcularImporteIvaFiscalPropuesto,
+  calcularIvaGravadoDesdeItemsVisual,
+  calcularNetoSinIvaDeItemsVisual,
+  tipoIvaPredeterminado,
   calcularImportesLineaVisual,
   calcularIvaAgrupadoVisual,
   calcularResumenVisual,
@@ -61,9 +61,13 @@ import {
   sincronizarTributosFiscalesVisual,
 } from "./nuevoComprobanteCalculosVisuales.js";
 import {
+  MENSAJE_RESULTADO_INCIERTO,
+  RESULTADOS_REGISTRO,
   agregarDocumentoAlPayload,
+  clasificarRegistro,
   completarRegistroExitoso,
   esConflictoCierreDocumento,
+  mensajeErrorIntegracion,
 } from "./nuevoComprobanteDocumento.js";
 import {
   confirmarCargaDesdeDocumento,
@@ -218,6 +222,7 @@ const calcularImportesLinea = calcularImportesLineaVisual;
 
 // ─── IVA agrupado desde items ─────────────────────────────────────────────────
 const calcularIvaAgrupado = calcularIvaAgrupadoVisual;
+const NETOS_INICIALES = { noGravado: 0, exento: 0 };
 
 // ─── Estado inicial pie ───────────────────────────────────────────────────────
 const PIE_OTROS_INICIAL = { icl: 0, idc: 0, imp_interno: 0, iibb: 0, munic: 0 };
@@ -282,6 +287,7 @@ export default function NuevoComprobante({
 
   // ── Pie Otros Tributos (solo editables: iibb, munic, imp_interno simplificado)
   const [pieOtros, setPieOtros] = useState({ ...PIE_OTROS_INICIAL });
+  const [netosFiscales, setNetosFiscales] = useState({ ...NETOS_INICIALES });
   const [tributosAdicionales, setTributosAdicionales] = useState([]);
   const [referenciasEstructurales, setReferenciasEstructurales] = useState([]);
 
@@ -297,6 +303,8 @@ export default function NuevoComprobante({
   const [confirmacionSinStockAbierta, setConfirmacionSinStockAbierta] = useState(false);
   const [confirmacionDiferenciaAbierta, setConfirmacionDiferenciaAbierta] = useState(false);
   const [bloqueoDiferenciaAbierto, setBloqueoDiferenciaAbierto] = useState(false);
+  // Comprobante registrado cuya integración no se confirmó: aviso que el operador debe aceptar.
+  const [integracionPendiente, setIntegracionPendiente] = useState(null);
   const [sucursales, setSucursales] = useState([]);
   const [sucursalId, setSucursalId] = useState("");
   const [depositos, setDepositos] = useState([]);
@@ -349,6 +357,10 @@ export default function NuevoComprobante({
   const esNotaInterna = ["NDInt_Cmp", "NCInt_Cmp"].includes(
     tipoSeleccionado?.descrip_abrev
   );
+  // Netos fiscales en el pie: sólo comprobantes fiscales A con pie. B, C, notas de débito, notas internas y remitos no cambian.
+  const conNetosFiscales = llevaItems && !esRemito && !esNotaInterna
+    && tipoSeleccionado?.cbte_fiscal === true && tipoSeleccionado?.letra === "A";
+  const ivaAgrupadoDeItems = conNetosFiscales ? calcularIvaGravadoDesdeItemsVisual : calcularIvaAgrupado;
   const usaIngresoDetallado = modoIngreso === "detallado";
   const usaIngresoSimplificado = modoIngreso === "simplificado";
   const muestraFormularioSinItems = proveedorId && !llevaItems && categoria !== "";
@@ -376,6 +388,7 @@ export default function NuevoComprobante({
           toNum(fila.base_imponible) !== 0 || toNum(fila.importe_iva) !== 0
       )) ||
     Object.values(pieOtros).some((valor) => toNum(valor) !== 0) ||
+    Object.values(netosFiscales).some((valor) => toNum(valor) !== 0) ||
     tributosAdicionales.some((tributo) => toNum(tributo.importe) !== 0) ||
     toNum(totalManual) !== 0 ||
     motivo.trim() !== "" ||
@@ -419,7 +432,10 @@ export default function NuevoComprobante({
     tributosAdicionales,
   });
   const subtotalNeto = resumenDetallado.subtotal;
-  const ivaFilasCalculadas = calcularIvaAgrupado(items);
+  const ivaFilasCalculadas = ivaAgrupadoDeItems(items);
+  const netoSinIvaDeItems = conNetosFiscales ? calcularNetoSinIvaDeItemsVisual(items) : 0;
+  const netoNoGravado = conNetosFiscales ? toNum(netosFiscales.noGravado) : 0;
+  const netoExento = conNetosFiscales ? toNum(netosFiscales.exento) : 0;
   const totalesIvaCalculados = calcularTotalesIvaVisual(ivaFilasCalculadas);
   const totalICL_det = items.reduce((s, i) => s + toNum(i.importe_icl), 0);
   const totalIDC_det = items.reduce((s, i) => s + toNum(i.importe_idc), 0);
@@ -460,6 +476,7 @@ export default function NuevoComprobante({
     pieOtros,
     tributosAdicionales,
     exclusionesPorIdSes: !esContingencia,
+    netosSinIva: [netoNoGravado, netoExento],
   });
 
   const diferencia = totalManual > 0
@@ -477,11 +494,11 @@ export default function NuevoComprobante({
     if (!usaIngresoDetallado || !llevaItems) return;
     setIvaFilas((actuales) => sincronizarIvaFiscalVisual({
       filasFiscales: actuales,
-      filasCalculadas: calcularIvaAgrupado(items),
+      filasCalculadas: ivaAgrupadoDeItems(items),
       baseIntervenida: ivaFiscalEditadoRef.current.base,
       importeIntervenido: ivaFiscalEditadoRef.current.importe,
     }));
-  }, [items, usaIngresoDetallado, llevaItems]);
+  }, [items, usaIngresoDetallado, llevaItems, ivaAgrupadoDeItems]);
 
   useEffect(() => {
     if (!usaIngresoDetallado || !llevaItems) return;
@@ -557,6 +574,7 @@ export default function NuevoComprobante({
         })));
         setIvaFilas(precarga.ivaFilas);
         setPieOtros({ ...PIE_OTROS_INICIAL, ...precarga.pieOtros });
+        setNetosFiscales({ ...NETOS_INICIALES, ...precarga.netosFiscales });
         setTributosAdicionales(precarga.tributosAdicionales);
         setReferenciasEstructurales(precarga.referenciasEstructurales);
         setTotalManual(precarga.totalManual);
@@ -609,6 +627,7 @@ export default function NuevoComprobante({
     setItems([]);
     setIvaFilas([]);
     setPieOtros({ ...PIE_OTROS_INICIAL });
+    setNetosFiscales({ ...NETOS_INICIALES });
     setTributosAdicionales([]);
     setReferenciasEstructurales([]);
     setTotalManual(0);
@@ -638,7 +657,7 @@ export default function NuevoComprobante({
     setModoIngreso(modo);
     resetForm();
     if (modo === "simplificado" && tiposIva.length > 0) {
-      const td = tiposIva[0];
+      const td = tipoIvaPredeterminado(tiposIva);
       setIvaFilas([
         {
           _uid: nextUid(),
@@ -683,19 +702,6 @@ export default function NuevoComprobante({
         return updated;
       })
     );
-  };
-
-  // PackCompra de la relación proveedor-artículo (sólo facturas): el operador define UNIDADES (1) o PACK (N); lo
-  // confirmado se persiste al registrar si crea la relación o difiere del vigente (sin segunda autorización).
-  const handleModoPackCompra = (idx, modo) => {
-    setItems((prev) => prev.map((item, i) => (
-      i !== idx ? item : { ...item, ...elegirModoPackCompraItem(item, modo) }
-    )));
-  };
-  const handlePackCompra = (idx, valor) => {
-    setItems((prev) => prev.map((item, i) => (
-      i !== idx ? item : { ...item, ...editarPackCompraItem(item, valor) }
-    )));
   };
 
   const handleActualizarCosto = (idx, checked) => {
@@ -758,7 +764,7 @@ export default function NuevoComprobante({
   // ── IVA filas simplificado ────────────────────────────────────────────────────
   const addIvaFila = () => {
     ivaFiscalEditadoRef.current = { base: true, importe: true };
-    const td = tiposIva[0] || { ivaTiposID: "", alicuota: 0 };
+    const td = tipoIvaPredeterminado(tiposIva) ?? { ivaTiposID: "", alicuota: 0 };
     setIvaFilas((prev) => [
       ...prev,
       {
@@ -896,9 +902,9 @@ export default function NuevoComprobante({
           else if (subtotalNeto <= 0) errs.items = "El subtotal debe ser mayor a cero";
         }
       } else {
-        if (totalBaseFilas <= 0) errs.ivaFilas = "Ingresá la base imponible del IVA";
+        if (totalBaseFilas + netoNoGravado + netoExento <= 0) errs.ivaFilas = "Ingresá la base imponible del IVA";
       }
-      if (totalBaseFilas <= 0) errs.ivaFilas = "Ingresá el neto fiscal del comprobante";
+      if (totalBaseFilas + netoNoGravado + netoExento <= 0) errs.ivaFilas = "Ingresá el neto fiscal del comprobante";
       if (!Number.isFinite(totalManual) || totalManual <= 0) {
         errs.totalManual = "Ingresá el Total impreso.";
       }
@@ -954,19 +960,6 @@ export default function NuevoComprobante({
     if (actualizarStock && hayItemsReales) {
       if (!sucursalId) errs.sucursalId = "Seleccioná la sucursal";
       if (!depositoId) errs.depositoId = "Seleccioná el depósito";
-    }
-  };
-
-  // Un artículo vinculado de una factura exige PackCompra definido y positivo: 0/pendiente nunca se registra.
-  const validarPackCompra = (errs) => {
-    if (categoria !== "Factura") return;
-    const invalido = items.some((item) => (
-      Number(item.hfsql_articulos_id) !== -99
-      && Object.hasOwn(item, "packCompra")
-      && packCompraValido(item.packCompra) == null
-    ));
-    if (invalido && !errs.items) {
-      errs.items = "Indicá si el proveedor factura cada artículo por Unidades o por Pack (con sus unidades).";
     }
   };
 
@@ -1091,7 +1084,6 @@ export default function NuevoComprobante({
     validarImpuestosFiscales(errs);
 
     validarActualizacionCosto(errs);
-    validarPackCompra(errs);
 
     if (esContingencia) {
       const pendiente = validarIngresoContingencia({
@@ -1184,8 +1176,10 @@ export default function NuevoComprobante({
       const esDocumentoOcrV2 = datosIniciales?.metadataDocumental?.schemaVersion
         === "compras_documento_v2";
 
+      const filaIvaARegistrar = (f) => toNum(f.importe_iva) > 0 || (conNetosFiscales && toNum(f.base_imponible) > 0);
+
       if (llevaItems && modoIngreso === "detallado") {
-        subtotal = toNum(totalBaseFilas);
+        subtotal = toNum(totalBaseFilas) + netoNoGravado + netoExento;
         total = totalManual;
         itemsBody = items.map((i) => ({
           hfsql_articulos_id: i.hfsql_articulos_id,
@@ -1208,12 +1202,6 @@ export default function NuevoComprobante({
           actualizar_costo: i.actualizar_costo,
           codigo_proveedor: i.codigoProveedor,
           actualizar_codigo_proveedor: i.actualizarCodigoProveedor === true,
-          ...(categoria === "Factura" && Object.hasOwn(i, "packCompra")
-            ? {
-                pack_compra: packCompraValido(i.packCompra),
-                actualizar_pack_compra: i.actualizarPackCompra === true,
-              }
-            : {}),
         }));
         const percepcionesFormulario = [
           toNum(pieOtros.iibb) > 0
@@ -1240,9 +1228,9 @@ export default function NuevoComprobante({
               }
             : null
         )).filter(Boolean) : null;
-        ivaDetalleBody = ivaFilas.filter((f) => toNum(f.importe_iva) > 0);
+        ivaDetalleBody = ivaFilas.filter(filaIvaARegistrar);
       } else if (llevaItems && modoIngreso === "simplificado") {
-        subtotal = totalBaseFilas;
+        subtotal = totalBaseFilas + netoNoGravado + netoExento;
         total = totalManual;
         itemsBody = [];
         const percepcionesFormulario = [
@@ -1268,7 +1256,7 @@ export default function NuevoComprobante({
               }
             : null
         )).filter(Boolean) : null;
-        ivaDetalleBody = ivaFilas.filter((f) => toNum(f.importe_iva) > 0);
+        ivaDetalleBody = ivaFilas.filter(filaIvaARegistrar);
       } else {
         subtotal = toNum(importeTotal);
         total = toNum(importeTotal);
@@ -1279,6 +1267,7 @@ export default function NuevoComprobante({
       }
 
       const body = {
+        ...(conNetosFiscales ? { netos_fiscales: { no_gravado: netoNoGravado, exento: netoExento } } : {}),
         comprobante_tipo_id: Number(tipoId),
         proveedor_id: Number(proveedorId),
         punto_venta: esNotaInterna ? null : Number(puntoVenta) || 0,
@@ -1311,14 +1300,30 @@ export default function NuevoComprobante({
       };
 
       const bodyRegistro = agregarDocumentoAlPayload(body, documentoId);
-      const res = await apiClient("/comprobantes/registrar", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(bodyRegistro),
-      });
-      const data = await res.json();
+      // Un fallo desde el envío en adelante no permite saber si el servidor llegó a registrar.
+      let res = null;
+      let data = null;
+      try {
+        res = await apiClient("/comprobantes/registrar", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(bodyRegistro),
+        });
+        data = await res.json();
+      } catch {
+        data = null;
+      }
+      const tipoResultado = clasificarRegistro({ status: res?.status, data });
 
-      if (!res.ok || !data.ok) {
+      if (tipoResultado === RESULTADOS_REGISTRO.INCIERTO) {
+        alert(MENSAJE_RESULTADO_INCIERTO);
+        return;
+      }
+      if (tipoResultado === RESULTADOS_REGISTRO.ERROR_INTEGRACION) {
+        alert(mensajeErrorIntegracion(data));
+        return;
+      }
+      if (tipoResultado === RESULTADOS_REGISTRO.RECHAZADO) {
         alert(data.error || "Error al registrar el comprobante");
         if (esConflictoCierreDocumento(res.status, data.codigo, documentoId)) onCancelar();
         return;
@@ -1333,6 +1338,17 @@ export default function NuevoComprobante({
       const nombreDocumento = esNotaInterna
         ? categoria
         : `${categoria}${tipoSeleccionado?.letra ? ` ${tipoSeleccionado.letra}` : ""}`;
+      if (tipoResultado === RESULTADOS_REGISTRO.PENDIENTE) {
+        // Sin aviso de éxito: se sale recién cuando el operador acepta la advertencia.
+        setIntegracionPendiente({
+          data,
+          nombreDocumento,
+          numero: numeroDefinitivo,
+          total: data.comprobante.total,
+          operacionId: data.operacionID,
+        });
+        return;
+      }
       showToast({
         type: "success",
         duration: 8000,
@@ -1352,7 +1368,13 @@ export default function NuevoComprobante({
     }
   };
 
+  const aceptarIntegracionPendiente = () => {
+    completarRegistroExitoso({ resultado: integracionPendiente.data, onRegistrado, onCancelar });
+  };
+
   const handleConfirmar = async () => {
+    // Ya está registrado: no se vuelve a enviar mientras se muestra la advertencia.
+    if (integracionPendiente) return;
     const esValido = await validar();
     if (!esValido) {
       showToast({
@@ -1515,9 +1537,6 @@ export default function NuevoComprobante({
           mostrarImpInt={mostrarImpInt}
           updateItem={updateItem}
           handleActualizarCosto={handleActualizarCosto}
-          handlePackCompra={handlePackCompra}
-          handleModoPackCompra={handleModoPackCompra}
-          mostrarPackCompra={categoria === "Factura"}
           NumInput={NumInput}
           gridInputCls={gridInputCls}
           fmt3={fmt3}
@@ -1586,6 +1605,12 @@ export default function NuevoComprobante({
             pieIDC={pieIDC}
             pieImpInterno={pieImpInterno}
             totalBaseFilas={totalBaseFilas}
+            netosFiscales={conNetosFiscales ? {
+              noGravado: netosFiscales.noGravado,
+              exento: netosFiscales.exento,
+              sinIvaDeItems: netoSinIvaDeItems,
+              onCambiar: (campo, valor) => setNetosFiscales((actual) => ({ ...actual, [campo]: valor })),
+            } : null}
             totalIvaFilas={totalIvaFilas}
             toNum={toNum}
             totalCalculado={totalCalculado}
@@ -1628,12 +1653,41 @@ export default function NuevoComprobante({
       <SESFooterActions
         onCancelar={onCancelar}
         handleConfirmar={handleConfirmar}
-        cargando={cargando}
+        cargando={cargando || integracionPendiente != null}
         tieneDatosIngresados={tieneDatosIngresados}
         confirmarLabel={esRemito ? "Confirmar remito" : "Confirmar comprobante"}
         cancelarLabel={datosIniciales?.metadataDocumental?.schemaVersion === "compras_documento_v2"
           ? "Volver a revisión"
           : "Cancelar"}
+      />
+
+      <SESConfirmDialog
+        open={integracionPendiente != null}
+        variant="danger"
+        dismissible={false}
+        title="Integración no confirmada"
+        message={integracionPendiente && (
+          <>
+            El comprobante fue registrado en Compras, pero no se pudo confirmar su integración con SES Gestión Ventas.
+            Los costos y el stock podrían no haberse actualizado.
+            <br /><br />
+            <span className="font-semibold text-red-700">
+              No vuelvas a registrar este comprobante. Comunicate con el responsable del sistema.
+            </span>
+            <br /><br />
+            {integracionPendiente.nombreDocumento} {integracionPendiente.numero}
+            <br />
+            Total: $ {fmt2(integracionPendiente.total)}
+            {integracionPendiente.operacionId && (
+              <>
+                <br />
+                Referencia de la operación: {integracionPendiente.operacionId}
+              </>
+            )}
+          </>
+        )}
+        confirmLabel="Entendido"
+        onConfirm={aceptarIntegracionPendiente}
       />
 
       <SESConfirmDialog

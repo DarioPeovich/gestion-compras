@@ -42,6 +42,11 @@ export const incorporarCodigoBarrasOperativo = async (documentoId, { articuloId,
   (await llamar(ruta(documentoId, 'codigo-barras'), envio({ articuloId, codigoBarras }), 'No se pudo guardar el código de barras.')).resultado
 )
 
+// Revisión de factura: la ejecución económica vigente del circuito con las correcciones pedidas (sin pedirlas, las ya confirmadas). Sólo lectura.
+export const obtenerRevisionOperativa = async (documentoId, correcciones) => (
+  await llamar(ruta(documentoId, 'revision'), envio(correcciones === undefined ? {} : { correcciones }), 'No se pudo cargar la revisión de la factura.')
+)
+
 // Gate del servidor + consulta económica habitual. Con vinculaciones pendientes o no verificadas responde 409 MATCHING_INCOMPLETO (con `pendientes`)
 // y NO consulta a la IA.
 export const procesarFacturaOperativa = async (documentoId) => (

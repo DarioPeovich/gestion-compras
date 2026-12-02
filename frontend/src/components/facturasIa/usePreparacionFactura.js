@@ -4,11 +4,11 @@ import { articulosService } from '../../services/articulosService'
 import { obtenerCandidatos, obtenerPdf } from '../../services/documentosComprasService'
 import { obtenerContextoLaboratorio, obtenerPresentacionesLaboratorio } from '../../services/laboratorioIaService'
 import { prepararLabo2 } from '../../services/laboratorio2Service'
-import { confirmarRenglonOperativo, incorporarCodigoBarrasOperativo, procesarFacturaOperativa, reconciliarRenglonOperativo } from '../../services/matchingOperativoService'
+import { confirmarRenglonOperativo, incorporarCodigoBarrasOperativo, obtenerRevisionOperativa, procesarFacturaOperativa, reconciliarRenglonOperativo } from '../../services/matchingOperativoService'
 import { articuloDesdeBusqueda } from '../laboratorioIa/laboratorioIaEstado'
 import { crearSincronizadorPresentaciones, estadoInicialPresentaciones } from '../laboratorioIa/sincronizadorPresentaciones'
 import {
-  ESTADOS_FILA, codigoBarrasDeFicha, construirFilas, crearApiSincronizacion, crearGuardaProcesar, crearIncorporadorCodigoBarras, filasParaGuardadoAutomatico,
+  ESTADOS_FILA, VIGENCIA, codigoBarrasDeFicha, exigirEjecucionUtilizable, huellaAsociaciones, vigenciaDeError, construirFilas, crearApiSincronizacion, crearGuardaProcesar, crearIncorporadorCodigoBarras, filasParaGuardadoAutomatico,
 } from './preparacionFacturaEstado'
 
 // Familia del circuito operativo: PROMPT_8.8 sin PackCompra (definida en el servidor).
@@ -194,7 +194,23 @@ export default function usePreparacionFactura(documentoId, { activa }) {
   const candidatosDe = useCallback((numeroLinea) => obtenerCandidatos(documentoId, numeroLinea, proveedorId), [documentoId, proveedorId])
 
   // Un solo POST por procesamiento exitoso: la guarda ignora toda invocación posterior (devuelve null) y se libera si el servidor falla.
-  const procesar = useMemo(() => crearGuardaProcesar(() => procesarFacturaOperativa(documentoId)), [documentoId])
+  const procesar = useMemo(() => crearGuardaProcesar(async () => exigirEjecucionUtilizable(await procesarFacturaOperativa(documentoId))), [documentoId])
+  // ¿La interpretación guardada sigue correspondiendo a las asociaciones? Se vuelve a preguntar sólo cuando cambia alguna.
+  const [vigencia, setVigencia] = useState({ estado: VIGENCIA.VERIFICANDO, huella: null })
+  const [intentoVigencia, setIntentoVigencia] = useState(0)
+  const asociaciones = huellaAsociaciones(sincronizacion.registros)
+  const guardando = Object.values(sincronizacion.lineas ?? {}).some((linea) => linea?.ocupado)
+  useEffect(() => {
+    if (!activa || !sincronizacion.cargado || guardando) return undefined
+    let vigente = true
+    setVigencia({ estado: VIGENCIA.VERIFICANDO, huella: asociaciones })
+    obtenerRevisionOperativa(documentoId)
+      .then(() => { if (vigente) setVigencia({ estado: VIGENCIA.VIGENTE, huella: asociaciones }) })
+      .catch((error) => { if (vigente) setVigencia({ estado: vigenciaDeError(error), huella: asociaciones }) })
+    return () => { vigente = false }
+  }, [documentoId, activa, sincronizacion.cargado, guardando, asociaciones, intentoVigencia])
+  const estadoVigencia = vigencia.huella === asociaciones && !guardando ? vigencia.estado : VIGENCIA.VERIFICANDO
+
   const refrescar = useCallback(() => {
     intentadosAuto.current = new Set()
     reconciliados.current = new Set()
@@ -206,6 +222,6 @@ export default function usePreparacionFactura(documentoId, { activa }) {
 
   return {
     contexto, errorContexto, pdf, sincronizacion, cargado, filas, articulos, preparacion, proveedorId,
-    guardar, reintentarRenglon, reintentarCarga, candidatosDe, procesar, refrescar, codigosBarras, guardarCodigoBarras,
+    guardar, reintentarRenglon, reintentarCarga, candidatosDe, procesar, refrescar, vigencia: estadoVigencia, reintentarVigencia: () => setIntentoVigencia((n) => n + 1), codigosBarras, guardarCodigoBarras,
   }
 }

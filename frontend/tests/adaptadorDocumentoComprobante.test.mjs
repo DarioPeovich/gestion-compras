@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 
 import {
@@ -1480,109 +1481,19 @@ test('sin relación confirmada el documento se adapta exactamente como antes', (
   assert.deepEqual(precarga.metadataDocumental.renglonesAbsorbidos, [])
 })
 
-// ── PackCompra confirmado: camino normal y CONTINGENCIA ─────────────────────────────────────────────
-const conDecisionPack = (decision) => {
+// ── El ingreso no depende de PackCompra ─────────────────────────────────────────────
+test('el ingreso desde documento no precarga PackCompra, aunque Review lo haya decidido o el maestro lo tenga', () => {
   const linea = lineaArticulo(1, 6)
-  linea.actualizacionArticuloProveedor = { actualizarCodigoProveedor: false, ...decision }
-  return datosBase([linea])
-}
-const comoContingencia = (datos) => resolverEstructuralesV2({
-  ...datos,
-  schemaVersion: 'compras_documento_v2',
-  resultadoRevision: { version: 1, estado: 'CONTINGENCIA', confirmadoPorOperador: true, motivosContingencia: [] },
-})
-const itemsPrecarga = (datos, articulos) => crear({ datos, articulos }).formulario.items
-
-test('PackCompra: la corrección confirmada en Review viaja y no la pisa el valor recuperado de HFSQL', () => {
-  const datos = conDecisionPack({ usarPackCompra: true, packCompra: '12.000000', actualizarPackCompra: true })
-  const [item] = itemsPrecarga(datos, { 6: ficha(6, { pack_compra: 6, relacion_existe: true }) })
-  assert.equal(item.packCompra, 12)
-  assert.equal(item.actualizarPackCompra, true)
-  assert.equal(item.packCompraMaestro, 6)
-  assert.equal(item.pack_compra, 6)
-})
-
-test('PackCompra: relación existente sin corrección conserva el valor y no pide actualizar', () => {
-  const [item] = itemsPrecarga(datosBase(), { 6: ficha(6, { pack_compra: 6, relacion_existe: true }) })
-  assert.equal(item.packCompra, 6)
-  assert.equal(item.actualizarPackCompra, false)
-})
-
-test('PackCompra: sin relación ni decisión queda PENDIENTE (no se propone 1) y no escribe', () => {
-  for (const f of [
-    { pack_compra: null, relacion_existe: false },
-    { pack_compra: 0, relacion_existe: true },
-    { pack_compra: '', relacion_existe: true },
-  ]) {
-    const [item] = itemsPrecarga(datosBase(), { 6: ficha(6, f) })
-    assert.equal(item.packCompra, null)
-    assert.equal(item.packCompraModo, null)
-    assert.equal(item.actualizarPackCompra, false)
-    assert.equal(item.packCompraMaestro, null)
+  linea.actualizacionArticuloProveedor = { actualizarCodigoProveedor: false, usarPackCompra: true, packCompra: '12.000000', actualizarPackCompra: true }
+  for (const maestro of [{ pack_compra: 6, relacion_existe: true }, { pack_compra: 0, relacion_existe: true }, { pack_compra: null, relacion_existe: false }]) {
+    const [item] = crear({ datos: datosBase([linea]), articulos: { 6: ficha(6, maestro) } }).formulario.items
+    for (const campo of ['packCompra', 'packCompraMaestro', 'packCompraModo', 'actualizarPackCompra']) assert.equal(Object.hasOwn(item, campo), false, campo)
   }
 })
 
-test('PackCompra: decisión confirmada sin relación existente (6) escribe aunque el flag histórico sea false', () => {
-  for (const flag of [false, true]) {
-    const datos = conDecisionPack({ usarPackCompra: true, packCompra: '6.000000', actualizarPackCompra: flag })
-    const [item] = itemsPrecarga(datos, { 6: ficha(6, { pack_compra: null, relacion_existe: false }) })
-    assert.equal(item.packCompra, 6)
-    assert.equal(item.packCompraModo, 'PACK')
-    assert.equal(item.actualizarPackCompra, true)
+test('NuevoComprobante no muestra, valida ni envía PackCompra', async () => {
+  const leer = (ruta) => readFile(new URL(`../src/components/comprobantes/${ruta}`, import.meta.url), 'utf8')
+  for (const archivo of ['NuevoComprobante.jsx', 'SESItemsFactura.jsx']) {
+    assert.doesNotMatch(await leer(archivo), /packCompra|PackCompra|actualizar_pack_compra|Presentación de compra/, archivo)
   }
-})
-
-test('PackCompra: maestro 6 y confirmado 12 con flag histórico false escribe; confirmado 6 no escribe', () => {
-  const maestro = { 6: ficha(6, { pack_compra: 6, relacion_existe: true }) }
-  const corregido = itemsPrecarga(conDecisionPack({ usarPackCompra: true, packCompra: '12.000000', actualizarPackCompra: false }), maestro)[0]
-  assert.equal(corregido.packCompra, 12)
-  assert.equal(corregido.actualizarPackCompra, true)
-  for (const flag of [false, true]) {
-    const igual = itemsPrecarga(conDecisionPack({ usarPackCompra: true, packCompra: '6.000000', actualizarPackCompra: flag }), maestro)[0]
-    assert.equal(igual.packCompra, 6)
-    assert.equal(igual.actualizarPackCompra, false, 'sin escritura redundante aunque el flag histórico sea true')
-  }
-})
-
-test('PackCompra: UNIDADES confirmado (1) se distingue de PACK y una decisión inválida no se interpreta', () => {
-  const sinRelacion = { 6: ficha(6, { pack_compra: null, relacion_existe: false }) }
-  const unidades = itemsPrecarga(conDecisionPack({ usarPackCompra: true, packCompra: '1.000000', actualizarPackCompra: true }), sinRelacion)[0]
-  assert.equal(unidades.packCompra, 1)
-  assert.equal(unidades.packCompraModo, 'UNIDADES')
-  assert.equal(unidades.actualizarPackCompra, true)
-  const invalida = itemsPrecarga(conDecisionPack({ usarPackCompra: true, packCompra: '0.000000', actualizarPackCompra: true }), sinRelacion)[0]
-  assert.equal(invalida.packCompra, null)
-  assert.equal(invalida.actualizarPackCompra, false)
-})
-
-test('PackCompra: el camino CONTINGENCIA transporta la misma decisión', () => {
-  const precargar = (datos) => crearPrecargaComprobanteDesdeDocumento({
-    destinosTributarios: DESTINOS_EMPRESA_A,
-    documento: { id: 'doc-1', estado: 'PENDIENTE' },
-    datos: comoContingencia(datos),
-    tiposComprobante: [tipo],
-    tiposIva,
-    proveedor,
-    articulosPorId: { 6: ficha(6, { pack_compra: 6, relacion_existe: true }) },
-    generarUid: (linea) => `uid-${linea.numeroLinea}`,
-    ahora: new Date(2026, 7, 25),
-  })
-  const corregida = precargar(conDecisionPack({ usarPackCompra: true, packCompra: '12.000000', actualizarPackCompra: true }))
-  assert.equal(corregida.modo, 'CONTINGENCIA')
-  assert.equal(corregida.formulario.items[0].packCompra, 12)
-  assert.equal(corregida.formulario.items[0].actualizarPackCompra, true)
-  const historica = precargar(conDecisionPack({ usarPackCompra: true, packCompra: '12.000000', actualizarPackCompra: false }))
-  assert.equal(historica.formulario.items[0].actualizarPackCompra, true, 'el flag histórico false no descarta la decisión')
-  const sinDecision = precargar(datosBase())
-  assert.equal(sinDecision.formulario.items[0].packCompra, 6)
-  assert.equal(sinDecision.formulario.items[0].actualizarPackCompra, false)
-})
-
-test('PackCompra: un concepto no recibe campos de Pack Compra', () => {
-  const datos = datosBase([lineaArticulo(1, 6), lineaConcepto(2)])
-  const items = itemsPrecarga(datos, { 6: ficha(6, { pack_compra: 6, relacion_existe: true }) })
-  const concepto = items.find((item) => item.hfsql_articulos_id === -99)
-  assert.ok(concepto)
-  assert.equal(Object.hasOwn(concepto, 'packCompra'), false)
-  assert.equal(Object.hasOwn(concepto, 'actualizarPackCompra'), false)
 })

@@ -69,7 +69,7 @@ test('DTO real: usa el contrato de NuevoComprobante y conserva pendiente el trib
   })
   const precarga = prepararDatosInicialesNuevoComprobante({ datosIniciales: dto, categorias: { Factura: { filtroTipo: () => true } }, tiposTodos: [tipo], tiposIva: [iva] })
   assert.equal(precarga.items[0].ajuste_precision_neto, '0.000000')
-  assert.equal(precarga.items[0].packCompra, 2)
+  assert.equal(Object.hasOwn(precarga.items[0], 'packCompra'), false, 'el ingreso no lleva PackCompra aunque la ejecución lo tenga confirmado')
   assert.equal(precarga.tributosAdicionales[0].importe, 5)
   assert.equal(precarga.tributosAdicionales[0].tributoSesId, null)
   assert.equal(precarga.totalManual, 136)

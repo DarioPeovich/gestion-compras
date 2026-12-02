@@ -7,14 +7,12 @@ import SESButton from "../ui/actions/SESButton";
 import SESIconButton from "../ui/actions/SESIconButton";
 import SESCheckbox from "../ui/forms/SESCheckbox";
 import BuscadorArticulos from "./BuscadorArticulos.jsx";
-import { estadoInicialPackCompra } from "../../services/packCompraArticulo.js";
 
 export default function SESItemsFactura({
   proveedorId, modoIngreso, handleCambiarModo, tiposIva, toNum, setItems,
   nextUid, calcularImportesLinea, setErrores, agregarConceptoManual, ErrMsg,
   items, mostrarICL, mostrarIDC, mostrarImpInt, updateItem, NumInput,
-  gridInputCls, fmt3, handleActualizarCosto, handlePackCompra,
-  handleModoPackCompra, mostrarPackCompra,
+  gridInputCls, fmt3, handleActualizarCosto,
 }) {
   const columnasItems = [
     "14ch", "14ch", "16ch", "12ch", "14ch",
@@ -72,7 +70,6 @@ export default function SESItemsFactura({
                   actualizar_costo: false,
                   codigoProveedor: null,
                   actualizarCodigoProveedor: false,
-                  ...(mostrarPackCompra ? estadoInicialPackCompra(articulo) : {}),
                   iva_tipo_id: String(
                     articulo.IvaTiposID ?? articulo.iva_tipos_id ??
                     tiposIva.find(
@@ -157,32 +154,6 @@ export default function SESItemsFactura({
                               <div className="font-medium text-gray-800 leading-snug truncate">
                                 {item.descripcion}
                               </div>
-                              {mostrarPackCompra && Object.hasOwn(item, "packCompra") && (
-                                <div className="mt-1 flex items-center gap-2 text-xs text-gray-600">
-                                  <span>Presentación de compra</span>
-                                  <select
-                                    aria-label="Presentación de compra"
-                                    value={item.packCompraModo ?? ""}
-                                    onChange={(e) => handleModoPackCompra(idx, e.target.value)}
-                                    className={`border rounded px-1 py-0.5 text-xs ${item.packCompraModo ? "border-gray-300" : "border-amber-400 bg-amber-50 ring-1 ring-amber-400"}`}
-                                  >
-                                    {!item.packCompraModo && <option value="">Pendiente (0)</option>}
-                                    <option value="UNIDADES">Unidades (1)</option>
-                                    <option value="PACK">Pack</option>
-                                  </select>
-                                  {item.packCompraModo === "PACK" && (
-                                    <>
-                                      <NumInput
-                                        value={item.packCompra ?? ""}
-                                        placeholder="0"
-                                        onValueChange={(v) => handlePackCompra(idx, v.floatValue ?? null)}
-                                        className={`${gridInputCls()} w-20`}
-                                      />
-                                      <span>unidades por pack</span>
-                                    </>
-                                  )}
-                                </div>
-                              )}
                               {datosSecundarios.length > 0 && (
                                 <div className="text-xs text-gray-500 leading-tight mt-0.5">
                                   {datosSecundarios.join(" | ")}

@@ -21,8 +21,13 @@ export const errorHandler = (err, req, res, next) => {
     ? 'Error interno del servidor'
     : err.message || 'Error interno del servidor'
 
+  // El código estable de los rechazos de dominio de Documentos de Compras viaja al cliente: con él distingue los estados del documento
+  // (sin interpretación vigente, desactualizada, etc.). Sólo para esa clase y en 4xx: ni otros errores ni los 5xx exponen su código.
+  const codigoDeDominio = err.name === 'DocumentosComprasError' && status < 500 && typeof err.code === 'string'
+
   res.status(status).json({
     ok: false,
-    error: message
+    error: message,
+    ...(codigoDeDominio ? { code: err.code } : {})
   })
 }

@@ -208,7 +208,8 @@ test('las pantallas históricas no importan la infraestructura de reserva: su co
   const archivos = []
   for (const carpeta of ['components/labo2', 'components/laboratorioIa', 'components/documentos', 'components/comprobantes']) {
     for (const nombre of await readdir(new URL(`../src/${carpeta}/`, import.meta.url)).catch(() => [])) {
-      if (/\.jsx?$/.test(nombre)) archivos.push(new URL(`../src/${carpeta}/${nombre}`, import.meta.url))
+      // La bandeja sí toma la reserva para «Procesar» y «Eliminar» (etapa B). Las pantallas históricas la reciben desde el enrutador.
+      if (/\.jsx?$/.test(nombre) && nombre !== 'DocumentosComprasPage.jsx') archivos.push(new URL(`../src/${carpeta}/${nombre}`, import.meta.url))
     }
   }
   assert.ok(archivos.length > 5, 'se inspeccionaron las pantallas históricas')
@@ -432,4 +433,68 @@ test('integración con el backend real: otra pestaña del mismo usuario y otro o
   assert.equal((await titular.liberar(DOC)).liberada, true)
   // Con la reserva liberada otra pestaña puede adquirirla.
   assert.equal((await ajeno.adquirir(DOC)).estado, ESTADOS_RESERVA.ACTIVA)
+})
+
+// ── Revalidación de una reserva activa (transición entre pantallas del circuito: Preparación → Revisión → ingreso) ───────────────────────
+// Adquiere la reserva y deja la revalidación siguiente en suspenso, para observar qué pasa mientras el servidor todavía no respondió.
+const revalidacionEnCurso = async () => {
+  let pendiente = null
+  let primera = true
+  const cliente = crearClienteFalso({
+    adquirir: (id, datos) => {
+      if (primera) { primera = false; return reservaServidor({ instanciaId: datos.instanciaId }) }
+      return new Promise((resolve, reject) => { pendiente = { resolve, reject } })
+    },
+  })
+  const contexto = crear({ cliente })
+  await contexto.registro.adquirir(DOC)
+  const promesa = contexto.registro.adquirir(DOC)
+  return { ...contexto, promesa, responder: () => pendiente.resolve(reservaServidor()), rechazar: (error) => pendiente.reject(error) }
+}
+const CREDENCIALES = { 'X-Reserva-Token': 'token_servidor_00000001', 'X-Reserva-Instancia': 'pestana_ana_1' }
+
+test('revalidar una reserva activa no le quita el token a las peticiones que salen mientras tanto', async () => {
+  const { registro, cliente, promesa, responder } = await revalidacionEnCurso()
+  assert.deepEqual([registro.obtener(DOC).estado, registro.obtener(DOC).editable], [ESTADOS_RESERVA.ACTIVA, true])
+  assert.deepEqual(registro.cabeceras(DOC), CREDENCIALES)
+  assert.deepEqual(cliente.llamadas.at(-1), ['adquirir', DOC, { instanciaId: 'pestana_ana_1', token: 'token_servidor_00000001' }], 'se revalida en el servidor con el token vigente')
+  responder()
+  await promesa
+  assert.deepEqual(registro.cabeceras(DOC), CREDENCIALES)
+})
+
+test('si el servidor rechaza la revalidación porque la factura está en uso, se pierde la edición y no se envía más el token', async () => {
+  const { registro, promesa, rechazar } = await revalidacionEnCurso()
+  rechazar(falla(CODIGOS_RESERVA.EN_USO, 409, { titular: { login: 'beto' } }))
+  await promesa
+  const actual = registro.obtener(DOC)
+  assert.deepEqual([actual.estado, actual.editable, actual.titular.login], [ESTADOS_RESERVA.EN_USO, false, 'beto'])
+  assert.equal(registro.cabeceras(DOC), null)
+})
+
+test('cualquier otro rechazo o fallo de la revalidación también cierra la edición', async () => {
+  const { registro, promesa, rechazar } = await revalidacionEnCurso()
+  rechazar(falla('RESERVA_INSTANCIA_INVALIDA', 400))
+  await assert.rejects(promesa)
+  assert.deepEqual([registro.obtener(DOC).estado, registro.obtener(DOC).editable], [ESTADOS_RESERVA.ERROR, false])
+  assert.equal(registro.cabeceras(DOC), null)
+})
+
+test('la revalidación en curso no extiende el vencimiento local: cumplido el plazo, se pierde la edición', async () => {
+  const { registro, reloj, dispararTemporizadores } = await revalidacionEnCurso()
+  reloj.ms += 30 * MIN
+  dispararTemporizadores()
+  assert.equal(registro.obtener(DOC).estado, ESTADOS_RESERVA.PERDIDA)
+  assert.equal(registro.cabeceras(DOC), null)
+})
+
+test('una reserva vencida o perdida no conserva el token mientras se vuelve a adquirir', async () => {
+  let primera = true
+  const cliente = crearClienteFalso({ adquirir: (id, datos) => { if (primera) { primera = false; return reservaServidor({ instanciaId: datos.instanciaId }) } return new Promise(() => {}) } })
+  const { registro, reloj } = crear({ cliente })
+  await registro.adquirir(DOC)
+  reloj.ms += 30 * MIN // venció sin que nadie lo consultara
+  registro.adquirir(DOC)
+  assert.deepEqual([registro.obtener(DOC).estado, registro.obtener(DOC).editable], [ESTADOS_RESERVA.ADQUIRIENDO, false])
+  assert.equal(registro.cabeceras(DOC), null)
 })

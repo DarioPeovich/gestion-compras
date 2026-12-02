@@ -89,6 +89,10 @@ model compras_comprobantes {
   fecha                                 DateTime                                @db.Date
   fecha_vto                             DateTime?                               @db.Date
   subtotal                              Decimal                                 @default(0) @db.Decimal(18, 6)
+  neto_gravado                          Decimal?                                @db.Decimal(18, 6)
+  neto_no_gravado                       Decimal?                                @db.Decimal(18, 6)
+  neto_exento                           Decimal?                                @db.Decimal(18, 6)
+  iva_total                             Decimal?                                @db.Decimal(18, 6)
   total                                 Decimal                                 @default(0) @db.Decimal(18, 6)
   saldo                                 Decimal                                 @default(0) @db.Decimal(18, 6)
   total_calculado_control               Decimal?                                @db.Decimal(18, 6)

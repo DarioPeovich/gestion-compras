@@ -4,6 +4,8 @@
 // inequívocamente a esa ejecución de Terra Low. Una ejecución posterior nace sin confirmación y la anterior deja de ser la vigente, de modo
 // que una interpretación vieja nunca se usa después de confirmar otra. La respuesta original de la IA no se toca ni se borra.
 
+import { validarCorrecciones } from './correccionesRevisionLaboratorio2.js'
+
 const MAX_ENTRADAS = 100
 const objeto = (valor) => valor != null && typeof valor === 'object' && !Array.isArray(valor)
 const idTexto = (valor) => (valor == null || valor === '' ? null : /^\d{1,12}$/.test(String(valor)) ? String(valor) : undefined)
@@ -49,7 +51,11 @@ export const validarConfirmacionReview = (cuerpo) => {
   }
   const proveedorId = cuerpo.proveedorId == null ? null : Number(cuerpo.proveedorId)
   if (proveedorId != null && !(Number.isSafeInteger(proveedorId) && proveedorId > 0)) return { error: '«proveedorId» debe ser un entero positivo' }
-  return { confirmacion: { decisiones, proveedorId } }
+  // Correcciones económicas del operador (revisión operativa). Ausente: no se informan (se conservan las ya confirmadas).
+  if (cuerpo.correcciones === undefined) return { confirmacion: { decisiones, proveedorId } }
+  const validadas = validarCorrecciones(cuerpo.correcciones)
+  if (validadas.error) return { error: validadas.error }
+  return { confirmacion: { decisiones, proveedorId, correcciones: validadas.correcciones } }
 }
 
 const mismoPack = (a, b) => a === b || (a != null && b != null && Number(a) === Number(b))
@@ -58,7 +64,8 @@ const mismoPack = (a, b) => a === b || (a != null && b != null && Number(a) === 
 //  usados:   renglones que recibió la IA (entrada.confirmadoPorOperador.renglones).
 //  actuales: renglones guardados hoy ({ numeroLinea, articuloSesId, matchingCorrecto, packCompraConfirmadoRevision, vigencia }).
 //  requeridos: números de línea que hoy exigen artículo.
-export const motivosDesactualizacion = ({ usados, actuales, requeridos }) => {
+//  sinPack:    la interpretación no recibió PackCompra (circuito operativo): no se compara; sólo cuentan el artículo y la evidencia.
+export const motivosDesactualizacion = ({ usados, actuales, requeridos, sinPack = false }) => {
   const motivos = []
   const delUso = new Map((usados ?? []).map((renglon) => [renglon.numeroLinea, renglon]))
   const hoy = new Map((actuales ?? []).map((renglon) => [renglon.numeroLinea, renglon]))
@@ -69,7 +76,7 @@ export const motivosDesactualizacion = ({ usados, actuales, requeridos }) => {
     const actual = hoy.get(numeroLinea)
     if (actual == null || actual.vigencia?.vigente !== true) motivos.push({ numeroLinea, codigo: 'EVIDENCIA_OCR_MODIFICADA' })
     else if (actual.matchingCorrecto !== true || actual.articuloSesId !== usado.articuloSesId) motivos.push({ numeroLinea, codigo: 'ARTICULO_CAMBIADO' })
-    else if (!mismoPack(actual.packCompraConfirmadoRevision, usado.packCompraConfirmadoRevision)) motivos.push({ numeroLinea, codigo: 'PACKCOMPRA_CAMBIADO' })
+    else if (!sinPack && !mismoPack(actual.packCompraConfirmadoRevision, usado.packCompraConfirmadoRevision)) motivos.push({ numeroLinea, codigo: 'PACKCOMPRA_CAMBIADO' })
   }
   return motivos
 }

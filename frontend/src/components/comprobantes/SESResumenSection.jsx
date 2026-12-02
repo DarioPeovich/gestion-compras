@@ -27,6 +27,7 @@ export default function SESResumenSection({
   pieIDC,
   pieImpInterno,
   totalBaseFilas,
+  netosFiscales = null,
   totalIvaFilas,
   toNum,
   totalCalculado,
@@ -377,6 +378,28 @@ export default function SESResumenSection({
             </div>
             {modoIngreso === "detallado" && (
               <div className="text-right text-xs text-gray-400">Calculado: $ {fmt3(netoCalculado)}</div>
+            )}
+            {netosFiscales && (
+              <>
+                {[["noGravado", "Neto no gravado"], ["exento", "Neto exento"]].map(([campo, etiqueta]) => (
+                  <div key={campo} className="flex items-center justify-between gap-3 text-sm">
+                    <span className="text-gray-600">{etiqueta}:</span>
+                    <div className="w-36">
+                      <NumInput
+                        value={netosFiscales[campo]}
+                        onValueChange={(v, sourceInfo) => {
+                          if (sourceInfo?.source === "prop") return;
+                          netosFiscales.onCambiar(campo, v.floatValue ?? 0);
+                        }}
+                        className={gridInputCls()}
+                      />
+                    </div>
+                  </div>
+                ))}
+                {toNum(netosFiscales.sinIvaDeItems) > 0 && (
+                  <div className="text-right text-xs text-gray-400">Renglones sin IVA: $ {fmt3(netosFiscales.sinIvaDeItems)}</div>
+                )}
+              </>
             )}
             <div className="flex justify-between text-sm">
               <span className="text-gray-600">IVA:</span>

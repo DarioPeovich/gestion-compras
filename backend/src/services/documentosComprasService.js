@@ -214,6 +214,7 @@ export const crearDocumentosComprasService = ({
   resolverDocumentoCompras = resolucionDocumentoComprasService.resolverDocumento,
   generarPdfCaptura = generarPdfCapturaDefault,
   validarPdfCaptura = validarPdfCapturaGenerado,
+  reservas = null,
   logger = console,
 } = {}) => {
   const extraccionesEnCurso = new Map()
@@ -379,7 +380,7 @@ export const crearDocumentosComprasService = ({
     }
   }
 
-  const eliminarPendiente = async ({ db, empresaId, id }) => {
+  const eliminarPendiente = async ({ db, empresaId, id, reserva = null }) => {
     const documentoId = validarDocumentoId(id)
     const documento = await db.compras_documentos.findUnique({
       where: { id: documentoId },
@@ -396,8 +397,13 @@ export const crearDocumentosComprasService = ({
       storageKey: documento.pdf_storage_key,
     })
 
+    const protectorReserva = reserva == null ? null : await obtenerReservas()
     try {
       await db.$transaction(async (tx) => {
+        // Mismo cierre que la registración: se toma el lock de la reserva dentro de ESTA transacción y, si sigue siendo propia, se borra con ella.
+        const proteccion = protectorReserva == null
+          ? null
+          : await protectorReserva.protegerEnTransaccion({ tx, documentoId, token: reserva.token, instanciaId: reserva.instanciaId })
         const actual = await tx.compras_documentos.findUnique({
           where: { id: documentoId },
           select: { estado: true },
@@ -413,6 +419,7 @@ export const crearDocumentosComprasService = ({
         if (resultado.count !== 1) {
           throw new DocumentosComprasError('El Documento ya no está pendiente', 409)
         }
+        await proteccion?.liberar()
       })
     } catch (error) {
       try {
@@ -434,7 +441,10 @@ export const crearDocumentosComprasService = ({
     }
   }
 
-  const ejecutarExtraccion = async ({ db, empresaId, usuarioId, documentoId }) => {
+  // Reserva de trabajo por factura, ya existente. Se importa al usarla porque ese módulo importa a éste (validarDocumentoId).
+  const obtenerReservas = async () => reservas ?? (await import('./reservaTrabajoDocumentoService.js')).reservaTrabajoDocumentoService
+
+  const ejecutarExtraccion = async ({ db, empresaId, usuarioId, documentoId, reserva }) => {
     const documento = await db.compras_documentos.findUnique({
       where: { id: documentoId },
       select: SELECT_EXTRACCION,
@@ -471,7 +481,8 @@ export const crearDocumentosComprasService = ({
       updated_at: fecha,
     }
 
-    const actualizado = await db.compras_documentos.updateMany({
+    // El OCR tarda: la reserva se revalida DENTRO de la sección serializada en la que se escribe. Si se perdió, el resultado no se publica.
+    const escribir = () => db.compras_documentos.updateMany({
       where: {
         id: documentoId,
         estado: 'PENDIENTE',
@@ -479,6 +490,9 @@ export const crearDocumentosComprasService = ({
       },
       data: metadata,
     })
+    const actualizado = reserva == null
+      ? await escribir()
+      : await (await obtenerReservas()).conReservaVigente({ db, empresaId, documentoId, token: reserva.token, instanciaId: reserva.instanciaId }, escribir)
 
     if (actualizado.count !== 1) {
       const vigente = await db.compras_documentos.findUnique({
@@ -501,7 +515,7 @@ export const crearDocumentosComprasService = ({
     }
   }
 
-  const extraerPendiente = async ({ db, empresaId, usuarioId, id }) => {
+  const extraerPendiente = async ({ db, empresaId, usuarioId, id, reserva = null }) => {
     const documentoId = validarDocumentoId(id)
     const key = `${empresaId}:${documentoId}`
     const existente = extraccionesEnCurso.get(key)
@@ -510,7 +524,7 @@ export const crearDocumentosComprasService = ({
       return { ...resultado, reutilizado: true }
     }
 
-    const extraccion = ejecutarExtraccion({ db, empresaId, usuarioId, documentoId })
+    const extraccion = ejecutarExtraccion({ db, empresaId, usuarioId, documentoId, reserva })
     extraccionesEnCurso.set(key, extraccion)
     try {
       return await extraccion
