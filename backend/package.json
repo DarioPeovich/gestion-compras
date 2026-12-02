@@ -11,6 +11,7 @@
     "prisma:generate:global": "prisma generate --schema prisma/global/schema.prisma",
     "prisma:generate": "npm run prisma:generate:compras && npm run prisma:generate:global",
     "review:reset-learning": "node --env-file=.env scripts/resetReviewLearning.mjs",
+    "parametros:inicializar": "node --env-file=.env scripts/inicializarParametros.mjs",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [],

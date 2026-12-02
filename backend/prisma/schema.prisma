@@ -532,3 +532,15 @@ model compras_reservas_documento {
 
   @@index([vence_en], map: "ix_reservas_documento_vence")
 }
+
+/// Parámetros funcionales de Compras de la empresa (base de cada empresa). Una fila por parámetro con SÓLO el valor vigente:
+/// el catálogo de definiciones (nombre, tipo, valor predeterminado, validaciones, nivel de acceso) vive en el código del backend
+/// (`src/domain/parametros`). Nunca se borra una fila: las claves que dejan de pertenecer al catálogo quedan almacenadas y sin uso.
+/// `updated_at` es el control de modificación concurrente: ambas fechas son `timestamptz(3)` (milisegundos, la precisión de JavaScript),
+/// de modo que la versión leída se puede comparar sin pérdida aunque la fila la haya escrito el valor por defecto de la base.
+model compras_parametros {
+  clave      String   @id @db.VarChar(120)
+  valor      Json     @db.JsonB
+  created_at DateTime @default(now()) @db.Timestamptz(3)
+  updated_at DateTime @default(now()) @db.Timestamptz(3)
+}

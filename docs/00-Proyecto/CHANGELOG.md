@@ -2,6 +2,16 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Parametrización por empresa — Etapa 1 (núcleo) — 02/12/2026
+
+Implementación autorizada de la Etapa 1 del diseño cerrado en el commit `1e2b250` ([documento 09](../01-Backend/09-Parametrizacion-por-Empresa-y-Despliegue.md), sección 9).
+
+- **Qué se agregó.** Tabla `compras_parametros` (`clave`, `valor` JSONB, `created_at`, `updated_at` en `timestamptz(3)`) y migración `20261202000000_parametros_empresa`; catálogo de definiciones con validación de los cinco tipos (booleano, entero, decimal, texto y selección) y niveles de acceso; servicio de parámetros (inicialización integral, verificación, consulta, listado y actualización con control de concurrencia por `updated_at`); lógica exportable de inicialización/verificación y script independiente `scripts/inicializarParametros.mjs` (`npm run parametros:inicializar`).
+- **Decisiones técnicas.** `timestamptz(3)` para que la versión leída se compare sin pérdida (con `(6)` una fila con `now()` daría 409 permanente); restricciones de integridad de la clave y del valor JSONB; la inicialización nunca sobrescribe, corrige ni borra; la consulta no usa predeterminados ni crea parámetros; sin caché ni historial de modificaciones.
+- **Pruebas.** 16 unitarias y 15 sobre PostgreSQL real (bases descartables `ses_parametros_test_*`, opt-in con `SES_PARAMETROS_PG_REAL=1`), todas favorables: persistencia JSONB, idempotencia, preservación, obsoletos, concurrencia, aislamiento multiempresa, restricciones, tabla ausente y recorrido completo de escritura del script con un catálogo ficticio. `prisma migrate deploy` aplicó el historial completo en una base nueva y descartable.
+- **Suite general del backend.** 2583 pasan, 5 fallan y 39 quedan omitidas. Los cinco fallos son **preexistentes** (idénticos en una copia limpia del commit `1e2b250`): `contingenciaReview`, «ningún nombre de proveedor decide economía en el código productivo» y tres pruebas de «aislamiento PostgreSQL real». No se corrigieron.
+- **Registrado explícitamente.** El catálogo operativo **permanece vacío** (sin parámetros funcionales reales). La migración **no se aplicó** sobre `compras_dev`, `compras_e2e` ni otras bases existentes. La integración de `ParametrosError` con `errorHandler` queda pendiente para la Etapa 2. La inicialización integral está implementada y probada, pero **su integración al procedimiento de despliegue sigue pendiente**. **La próxima etapa es la administración de parámetros.**
+
 ## Consolidación del circuito operativo de facturas — 01/12/2026
 
 Trabajo posterior al commit `924450e`, consolidado en el commit `f928cda` (código, migración, pruebas y simulador de desarrollo `frontend/simulador/`, ver [Operación](../01-Backend/06-Operacion-Despliegue-Pruebas.md), sección 10). Detalle y estado definitivo: [Estado-Actual](Estado-Actual.md), sección «Consolidación del circuito operativo (01/12/2026)».

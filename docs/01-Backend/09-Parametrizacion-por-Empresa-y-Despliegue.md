@@ -1,6 +1,6 @@
 # 09 - Parametrización por empresa y futuro despliegue (diseño)
 
-Documento de diseño, **cerrado en lo funcional y técnico el 02/12/2026** tras la revisión de la evaluación técnica con el propietario (sección 2.12). Registra las decisiones acordadas entre el propietario y ChatGPT, el relevamiento y la evaluación técnica de la infraestructura existente, la secuencia de implementación propuesta y las propuestas todavía abiertas. **Nada de lo descripto como parametrización o como procedimiento de despliegue está implementado**: no existen tablas, migraciones, endpoints, pantallas ni parámetros. Redactado el 02/12/2026 y ampliado el mismo día con las decisiones de persistencia, catálogo, servicio, administración, consumo e integridad y con la evaluación técnica; el relevamiento corresponde al estado posterior a los commits `f928cda` y `b62a727`.
+Documento de diseño, **cerrado en lo funcional y técnico el 02/12/2026** tras la revisión de la evaluación técnica con el propietario (sección 2.12). Registra las decisiones acordadas entre el propietario y ChatGPT, el relevamiento y la evaluación técnica de la infraestructura existente, la secuencia de implementación propuesta y las propuestas todavía abiertas. **Implementado hasta ahora: sólo la Etapa 1 (núcleo, sección 9).** Siguen sin existir endpoints, pantallas, parámetros funcionales ni procedimiento de despliegue. Redactado el 02/12/2026 y ampliado el mismo día con las decisiones de persistencia, catálogo, servicio, administración, consumo e integridad y con la evaluación técnica; el relevamiento corresponde al estado posterior a los commits `f928cda` y `b62a727`.
 
 Cada afirmación está clasificada con una de estas etiquetas:
 
@@ -306,11 +306,11 @@ Evaluación de sólo lectura. Los hechos son **EXISTENTE** (verificados en el c�
 
 ## 6. Etapas de implementación
 
-**ACORDADO** (organización definida por el propietario el 02/12/2026). **Ninguna etapa está autorizada a implementarse todavía**: cada una requiere aprobación expresa, y la creación y aplicación de migraciones requiere además autorización específica. Los ejemplos de 2.11 no se implementan.
+**ACORDADO** (organización definida por el propietario el 02/12/2026). **La Etapa 1 fue autorizada e implementada; las Etapas 2 a 4 no están autorizadas todavía**: cada una requiere aprobación expresa, y la aplicación de migraciones sobre bases existentes requiere además autorización específica. Los ejemplos de 2.11 no se implementan.
 
 | Etapa | Contenido | Pruebas |
 | --- | --- | --- |
-| **1. Núcleo de parametrización** | Persistencia (tabla de cuatro campos y una migración), catálogo, validadores por tipo (booleano, entero, decimal, texto, selección), servicio con consulta, listado, actualización validada con control por fecha de última modificación e **inicialización integral** ejecutable de forma independiente (script, con modo de sólo verificación), y clase de error propia. | Unitarias con base inyectada (validación por tipo y rango, consulta sin altas implícitas ni valores predeterminados, inicialización sin sobrescribir, informe de valores inválidos). **PostgreSQL real:** persistencia JSONB (incluida precisión de decimales y `null`), idempotencia de la inicialización, preservación de valores modificados y de registros obsoletos, aislamiento entre dos empresas. |
+| **1. Núcleo de parametrización** (**implementada el 02/12/2026**, sección 9) | Persistencia (tabla de cuatro campos y una migración), catálogo, validadores por tipo (booleano, entero, decimal, texto, selección), servicio con consulta, listado, actualización validada con control por fecha de última modificación e **inicialización integral** ejecutable de forma independiente (script, con modo de sólo verificación), y clase de error propia. | Unitarias con base inyectada (validación por tipo y rango, consulta sin altas implícitas ni valores predeterminados, inicialización sin sobrescribir, informe de valores inválidos). **PostgreSQL real:** persistencia JSONB (incluida precisión de decimales y `null`), idempotencia de la inicialización, preservación de valores modificados y de registros obsoletos, aislamiento entre dos empresas. |
 | **2. Administración** | Autorización por roles: rutas de `ADMIN_EMPRESA` (sólo parámetros autorizados, sin los exclusivos del Supervisor) y de `ADMIN_SES` con middleware acotado a la empresa seleccionada; pantalla dinámica por secciones con guardado explícito, reutilizada por ambos roles; entrega al frontend de las claves y valores vigentes por el contexto de empresa. | Controladores y middleware con implementaciones inyectadas; **PostgreSQL real:** autorizaciones (`USUARIO` 403, claves de Supervisor ausentes y rechazadas para `ADMIN_EMPRESA`, `ADMIN_SES` sobre la empresa elegida), 409 por concurrencia; frontend con pruebas de fuente de texto más verificación manual con datos de prueba. |
 | **3. Integración funcional** | Incorporación de los **primeros parámetros reales expresamente autorizados** y de sus consumidores. | Pruebas del consumidor con el parámetro en cada valor, incluido el comportamiento ante un parámetro faltante o inválido, que decide cada funcionalidad. |
 | **4. Consolidación** | Pruebas E2E, auditoría independiente, documentación y versionado. | E2E sobre el circuito completo; auditoría independiente; actualización documental y commit autorizados. |
@@ -320,7 +320,7 @@ Dependencias técnicas internas a tener en cuenta (sin cambiar las etapas): el a
 ## 7. Orden de continuidad
 
 1. Consolidar esta documentación y **cerrar el diseño funcional y técnico** (**hecho** el 02/12/2026).
-2. Implementar la parametrización en las cuatro etapas de la sección 6, **únicamente** tras la aprobación expresa del propietario para cada una.
+2. Implementar la parametrización en las cuatro etapas de la sección 6, **únicamente** tras la aprobación expresa del propietario para cada una: **Etapa 1 hecha (02/12/2026); la próxima es la Etapa 2, administración de parámetros.**
 3. **Siguiente proyecto, posterior al cierre de la parametrización:** diseñar el despliegue y el mantenimiento seguro (sección 4), donde se resuelven el momento de la inicialización y las empresas inactivas.
 4. Integrar la inicialización integral al procedimiento definitivo que se acuerde.
 
@@ -328,13 +328,57 @@ Dependencias técnicas internas a tener en cuenta (sin cambiar las etapas): el a
 
 | Elemento | Estado |
 | --- | --- |
-| Catálogo de definiciones de parámetros | No implementado |
-| Tabla de valores (JSONB) y migración | No implementada |
-| Inicialización integral (servicio y script independiente) | No implementada |
-| Función de consulta | No implementada |
-| Pantalla de administración | No implementada |
-| Acceso de `ADMIN_SES` a la empresa seleccionada | No implementado |
-| Entrega de valores al frontend (etapa 2) | No implementada |
-| Parámetros concretos (OCR, alícuota de IVA) | No implementados ni autorizados |
+| Catálogo de definiciones (estructura, validación de definiciones y de los cinco tipos) | **Implementado** (Etapa 1); **catálogo operativo vacío** |
+| Tabla de valores (JSONB) y migración `20261202000000_parametros_empresa` | **Implementadas** y verificadas sobre bases descartables; **no aplicada sobre bases existentes** |
+| Inicialización integral (servicio y script independiente) | **Implementada y probada** (Etapa 1); integración al procedimiento de despliegue **pendiente** |
+| Función de consulta, listado y actualización con control de concurrencia | **Implementadas** (Etapa 1) |
+| Integración de `ParametrosError` con `errorHandler` | Pendiente (Etapa 2) |
+| Endpoints y pantalla de administración | No implementados (Etapa 2) |
+| Acceso de `ADMIN_SES` a la empresa seleccionada | No implementado (Etapa 2) |
+| Entrega de valores al frontend | No implementada (Etapa 2) |
+| Parámetros concretos (OCR, alícuota de IVA) | No implementados ni autorizados (Etapa 3) |
+| Pruebas E2E, auditoría independiente y versionado final | Pendientes (Etapa 4) |
 | Procedimiento de despliegue y mantenimiento | No diseñado ni implementado |
 | Banderas de entorno y listas de empresas del apartado 3.1 | Implementadas (sin cambios) |
+
+## 9. Implementación de la Etapa 1 (02/12/2026)
+
+**EXISTENTE.** Alcance autorizado: núcleo de parametrización. Fuera de alcance y no implementado: endpoints, pantallas React, integración con `ADMIN_SES`/`ADMIN_EMPRESA`, parámetros reales, despliegue y migraciones sobre bases existentes.
+
+### 9.1 Componentes
+
+| Componente | Archivo |
+| --- | --- |
+| Modelo y migración | `backend/prisma/schema.prisma` (`compras_parametros`), `backend/prisma/migrations/20261202000000_parametros_empresa/migration.sql` |
+| Catálogo, tipos, niveles de acceso, validación y `ParametrosError` | `backend/src/domain/parametros/catalogoParametros.js` |
+| Servicio | `backend/src/services/parametrosEmpresaService.js` |
+| Lógica de inicialización/verificación (exportable) | `backend/src/services/inicializacionParametrosEmpresas.js` |
+| Envoltura de línea de comandos | `backend/scripts/inicializarParametros.mjs` (atajo `npm run parametros:inicializar`) |
+| Pruebas | `backend/tests/parametrosEmpresa.test.mjs` (16, unitarias), `backend/tests/parametrosPostgresReal.test.mjs` (15, PostgreSQL real) |
+
+### 9.2 Decisiones técnicas aprobadas
+
+- **Tabla de cuatro campos:** `clave` VARCHAR(120) (clave primaria), `valor` JSONB, `created_at` y `updated_at` `TIMESTAMPTZ(3)`. Restricciones de integridad (aprobadas): la clave no puede ser vacía ni tener espacios en los extremos y el valor no puede ser `null` JSON.
+- **`timestamptz(3)` (milisegundos).** Con `(6)` PostgreSQL guarda microsegundos y JavaScript sólo llega a milisegundos: una fila con el valor por defecto `now()` no podría usarse como versión (409 permanente). Con `(3)` la versión leída se compara sin pérdida. Se midió en una base descartable.
+- **Control de concurrencia:** la versión es `updated_at` (ISO); `actualizar` exige la versión leída y escribe con `UPDATE … WHERE clave AND updated_at = versión`; si no coincide, error `PARAMETRO_MODIFICADO` (409). La nueva versión crece estrictamente aunque dos escrituras caigan en el mismo milisegundo.
+- **Inicialización:** inserta sólo las claves faltantes (`createMany` con `skipDuplicates`), nunca sobrescribe, no corrige valores inválidos y no borra obsoletos; informa `faltantes`, `invalidos` y `obsoletos`. Es idempotente y tolera ejecuciones simultáneas.
+- **Consulta:** directa a PostgreSQL, sin caché, sin valores predeterminados y sin altas implícitas. Ausente → `PARAMETRO_AUSENTE`; valor almacenado inválido → `PARAMETRO_ALMACENADO_INVALIDO`; clave fuera del catálogo → `PARAMETRO_DESCONOCIDO`; tabla inexistente → `PARAMETROS_ALMACEN_NO_DISPONIBLE`. Las inconsistencias se registran por el mecanismo existente (`console.error`).
+- **Script independiente:** sin `--execute` sólo verifica y no escribe. Escribir exige `--confirm-database <base>` (o `--confirm-all` con `--empresas-activas`). No crea la tabla. Termina con código 1 si alguna base queda inconsistente o con error; una base sin la tabla se informa sin frenar a las demás. La lógica está en una función exportable y el archivo de línea de comandos es una envoltura mínima.
+
+### 9.3 Verificación (02/12/2026)
+
+- **Unitarias:** 16 de 16 (base en memoria; parámetros ficticios).
+- **PostgreSQL real:** 15 de 15, sobre bases descartables `ses_parametros_test_a/_b/_c` que la propia prueba crea y borra. Opt-in: requieren `SES_PARAMETROS_PG_REAL=1`, `DATABASE_URL` y permiso `CREATE DATABASE` (`node --env-file=.env --test tests/parametrosPostgresReal.test.mjs`); sin eso quedan omitidas. Cubren persistencia JSONB de los cinco tipos, idempotencia, preservación de valores, obsoletos, inicializaciones y escrituras simultáneas, aislamiento entre empresas, restricciones de la base, tabla ausente, precisión `timestamptz(3)` y el recorrido completo de escritura del script (verificación sin escribir, confirmaciones, repetición idempotente, varias empresas y parámetro nuevo sin migración) con un catálogo ficticio inyectado.
+- **Historial de migraciones:** `prisma migrate deploy` aplicó todas las migraciones, incluida la nueva, sobre una base nueva y descartable (borrada después).
+- **Suite general del backend** (sin las dos pruebas experimentales sin versionar): 2583 pasan, **5 fallan** y 39 quedan omitidas. Los cinco fallos son **preexistentes**: se reprodujeron idénticos sobre una copia limpia del commit `1e2b250` sin ningún archivo de la Etapa 1. Son: `contingenciaReview` (no encuentra `frontend/src/services/packCompraArticulo.js`, eliminado en `f928cda`); «ningún nombre de proveedor decide economía en el código productivo» (`blindajePlanBArquitectura`, archivos de `laboratorioIa` y `laboratorio2*`); y tres pruebas de «aislamiento PostgreSQL real» (base descartable atrasada). No se corrigieron: fuera de alcance.
+
+### 9.4 Registro explícito, limitaciones y pendientes
+
+- **El catálogo operativo (`CATALOGO_PARAMETROS`) permanece vacío.** Las pruebas usan parámetros ficticios.
+- **La migración no fue aplicada sobre `compras_dev`, `compras_e2e` ni otras bases existentes.** Hasta que se autorice, el servicio informa `PARAMETROS_ALMACEN_NO_DISPONIBLE` en ellas.
+- **Pendiente (Etapa 2):** integrar `ParametrosError` con `errorHandler` (hoy no figura en la lista de errores que exponen su `code`; no hay endpoints todavía).
+- **El mecanismo de inicialización integral está implementado y probado, pero su integración al procedimiento de despliegue y al alta técnica de empresas sigue pendiente** (proyecto de despliegue, sección 4).
+- Una fila insertada a mano con `now()` queda con milisegundos (por `timestamptz(3)`) y es versionable.
+- Sin registro histórico de modificaciones ni caché, por decisión.
+- Las pruebas de PostgreSQL real son opt-in y no corren en la ejecución normal.
+- **Próxima etapa:** **administración de parámetros** (Etapa 2).
