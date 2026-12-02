@@ -1,4 +1,4 @@
-import { Building2, LogOut, Pencil, Plus, Power, Users } from 'lucide-react'
+import { Building2, LogOut, Pencil, Plus, Power, SlidersHorizontal, Users } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 
 import {
@@ -16,6 +16,7 @@ import useSESToast from '../ui/feedback/useSESToast.js'
 import SESPage from '../ui/layout/SESPage.jsx'
 import SESSection from '../ui/layout/SESSection.jsx'
 import EmpresaForm from './EmpresaForm.jsx'
+import ParametrosAdmin from './ParametrosAdmin.jsx'
 import UsuariosAdmin from './UsuariosAdmin.jsx'
 
 const mensajeOperacion = (error, fallback) => {
@@ -167,6 +168,14 @@ export default function AdminPage({ usuario, onCerrarSesion }) {
         >
           Usuarios
         </SESButton>
+        <SESButton
+          variant={seccion === 'parametros' ? 'primary' : 'ghost'}
+          icon={SlidersHorizontal}
+          onClick={() => cambiarSeccion('parametros')}
+          aria-current={seccion === 'parametros' ? 'page' : undefined}
+        >
+          Parámetros
+        </SESButton>
       </nav>
 
       {seccion === 'empresas' && <>
@@ -274,6 +283,8 @@ export default function AdminPage({ usuario, onCerrarSesion }) {
       </>}
 
       {seccion === 'usuarios' && <UsuariosAdmin />}
+
+      {seccion === 'parametros' && <ParametrosAdmin />}
     </SESPage>
   )
 }

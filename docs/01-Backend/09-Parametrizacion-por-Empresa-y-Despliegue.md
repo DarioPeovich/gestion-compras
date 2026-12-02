@@ -332,10 +332,10 @@ Dependencias técnicas internas a tener en cuenta (sin cambiar las etapas): el a
 | Tabla de valores (JSONB) y migración `20261202000000_parametros_empresa` | **Implementadas** y verificadas sobre bases descartables; **no aplicada sobre bases existentes** |
 | Inicialización integral (servicio y script independiente) | **Implementada y probada** (Etapa 1); integración al procedimiento de despliegue **pendiente** |
 | Función de consulta, listado y actualización con control de concurrencia | **Implementadas** (Etapa 1) |
-| Integración de `ParametrosError` con `errorHandler` | Pendiente (Etapa 2) |
-| Endpoints y pantalla de administración | No implementados (Etapa 2) |
-| Acceso de `ADMIN_SES` a la empresa seleccionada | No implementado (Etapa 2) |
-| Entrega de valores al frontend | No implementada (Etapa 2) |
+| Integración de `ParametrosError` con `errorHandler` | **Implementada** (Etapa 2) |
+| Endpoints y pantalla de administración | **Implementados** (Etapa 2); sin parámetros reales que administrar |
+| Acceso de `ADMIN_SES` a la empresa seleccionada | **Implementado** (Etapa 2), limitado a la parametrización |
+| Entrega de valores al frontend | Sólo a la pantalla de administración (Etapa 2); el consumo operativo desde React **no está implementado** (Etapa 3) |
 | Parámetros concretos (OCR, alícuota de IVA) | No implementados ni autorizados (Etapa 3) |
 | Pruebas E2E, auditoría independiente y versionado final | Pendientes (Etapa 4) |
 | Procedimiento de despliegue y mantenimiento | No diseñado ni implementado |
@@ -381,4 +381,33 @@ Dependencias técnicas internas a tener en cuenta (sin cambiar las etapas): el a
 - Una fila insertada a mano con `now()` queda con milisegundos (por `timestamptz(3)`) y es versionable.
 - Sin registro histórico de modificaciones ni caché, por decisión.
 - Las pruebas de PostgreSQL real son opt-in y no corren en la ejecución normal.
-- **Próxima etapa:** **administración de parámetros** (Etapa 2).
+- **Próxima etapa (al cierre de la Etapa 1):** administración de parámetros (Etapa 2, implementada: ver la sección 10).
+
+## 10. Implementación de la Etapa 2: administración (02/12/2026)
+
+### 10.1 Componentes
+
+- **Servicio:** `definicionDe`, `listar` y `actualizar` aceptan un conjunto de niveles permitidos; una clave fuera de él se informa como inexistente (`PARAMETRO_DESCONOCIDO`, 404) para no revelar su existencia.
+- **Rutas (sólo `GET /` y `PUT /:clave`; no hay alta, baja ni inicialización desde la administración):**
+  - `/api/parametros` — `ADMIN_EMPRESA`, niveles `EMPRESA`, sobre la base de su propia empresa (cadena `autenticarRequest` → `resolverContextoEmpresa` → `requerirAdminEmpresa` → `resolverPrismaEmpresa`).
+  - `/api/admin/empresas/:empresaId/parametros` — `ADMIN_SES`, niveles `SUPERVISOR` y `EMPRESA`, sobre la empresa elegida. El middleware `resolverEmpresaSeleccionada` fija sólo `req.empresaSeleccionada` y `req.prismaEmpresa` (nunca `req.contextoEmpresa`) y se usa únicamente en estas rutas, por lo que `ADMIN_SES` no obtiene acceso al resto de los datos de la empresa. Las empresas inactivas devuelven 409 (criterio definitivo diferido al despliegue).
+  - `USUARIO` no accede a ninguna.
+- **Concurrencia:** la versión es el `updated_at` (ISO, milisegundos); `PUT` exige `valor` y `version`; si cambió, 409 `PARAMETRO_MODIFICADO`. Otros códigos: `PARAMETRO_VALOR_INVALIDO` 422, `PARAMETRO_VERSION_REQUERIDA` 422, `PARAMETRO_AUSENTE` y `PARAMETRO_ALMACENADO_INVALIDO` 500, `PARAMETROS_ALMACEN_NO_DISPONIBLE` 500. `errorHandler` expone código y mensaje de `ParametrosError`. La protección existente se considera suficiente para la naturaleza administrativa de la parametrización; no se investigan mecanismos adicionales.
+- **Pantalla:** `PanelParametros` (única y dinámica, reutilizada por ambos roles), armada por secciones con lo que informa el backend, sin claves fijas; controles para booleano, entero, decimal, texto y selección; guardado explícito («Guardar cambios»/«Descartar»); aviso de conflicto con «Recargar valores»; un parámetro no inicializado se muestra como «No inicializado» y no se edita; un valor almacenado inválido se muestra como «Valor inválido» y se puede corregir. `ADMIN_EMPRESA`: ruta `/parametros` y enlace en el menú. `ADMIN_SES`: sección «Parámetros» dentro de la administración, con selector de empresa (las inactivas, deshabilitadas) e insignia «Sólo Supervisor».
+- **Simulador:** `frontend/simulador/parametros.mjs` expone `/parametros` y `/admin-parametros` con el código real del backend sobre bases en memoria y parámetros ficticios.
+
+### 10.2 Verificación (02/12/2026)
+
+- **Parametrización:** 52 de 52 pruebas favorables con las de PostgreSQL real habilitadas: 13 unitarias/de autorización de administración (rutas reales montadas con autenticación y base global simuladas), 8 sobre PostgreSQL real de administración (bases descartables `ses_parametros_admin_a/_b/_c`, creadas y borradas por la prueba; migraciones aplicadas sólo allí) y las 31 de la Etapa 1; en la ejecución normal (sin `SES_PARAMETROS_PG_REAL`) 29 pasan y 23 quedan omitidas. Frontend: 11 pruebas propias favorables.
+- **Suite backend completa** (sin las dos pruebas experimentales sin versionar): 2596 pasan, **5 fallan** (los mismos cinco preexistentes de la sección 9.3) y 47 quedan omitidas.
+- **Suite frontend completa:** 1374 pasan y **1 falla**: `Nanni (ejecución guardada)…` de `frontend/tests/labo2PieEstructurado.test.mjs` (`TypeError … reading 'etiqueta'`). **Se considera presumiblemente ajena a esta etapa** (la prueba lee una ejecución guardada del equipo en `~/.ses-compras/laboratorio-ia/…` y sólo importa servicios de comprobantes, `labo2` y del Laboratorio 2 del backend, que la Etapa 2 no modificó). **No se confirmó sobre el commit anterior**: el intento en una copia limpia de `fd19824` no llegó a ejecutarla por falta de dependencias. No se corrigió.
+- **Verificación visual con el simulador** (navegador integrado): vista de `ADMIN_EMPRESA` (sólo parámetros de nivel `EMPRESA`, por secciones); vista de `ADMIN_SES` (selector de empresa con la inactiva deshabilitada, todos los parámetros e insignia «Sólo Supervisor»); los cinco tipos de control con validación local y del servidor; guardado explícito y descartar; conflicto de concurrencia con recarga; estados «No inicializado» y «Valor inválido»; vista móvil (se corrigió la barra de acciones, que apretaba el título). No se guardaron capturas como archivos.
+
+### 10.3 Registro explícito, limitaciones y pendientes
+
+- **El catálogo operativo sigue vacío**: en producción la pantalla mostraría «No hay parámetros configurables». Las pruebas y el simulador usan parámetros ficticios.
+- **La migración `20261202000000` sigue sin aplicarse sobre `compras_dev`, `compras_e2e` ni otras bases existentes.**
+- La administración **no inicializa** parámetros; la inicialización sigue siendo el mecanismo independiente de la Etapa 1, con su integración al despliegue pendiente.
+- Sin historial de modificaciones, por decisión.
+- Sin consumo operativo de parámetros desde React ni parámetros reales (Etapa 3). No se tocaron OCR ni NuevoComprobante.
+- **Próxima etapa:** integración funcional (Etapa 3), con parámetros reales expresamente autorizados.

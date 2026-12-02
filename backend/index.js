@@ -14,6 +14,7 @@ import statusRouter from './src/routes/status.routes.js'
 import authRouter from './src/routes/auth.routes.js'
 import adminRouter from './src/routes/admin.routes.js'
 import usuariosEmpresaRouter from './src/routes/usuariosEmpresa.routes.js'
+import parametrosRouter from './src/routes/parametros.routes.js'
 import documentosComprasRouter from './src/routes/documentosCompras.routes.js'
 import laboratorioIaRouter from './src/routes/laboratorioIa.routes.js'
 import laboratorio2Router from './src/routes/laboratorio2.routes.js'
@@ -36,6 +37,7 @@ app.use('/api/status', statusRouter)
 app.use('/api/auth', authRouter)
 app.use('/api/admin', adminRouter)
 app.use('/api/usuarios', usuariosEmpresaRouter)
+app.use('/api/parametros', parametrosRouter)
 app.use('/api/documentos-compras', documentosComprasRouter)
 app.use('/api/laboratorio-ia', laboratorioIaRouter)
 app.use('/api/laboratorio-2', laboratorio2Router)

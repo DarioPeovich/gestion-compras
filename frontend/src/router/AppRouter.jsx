@@ -10,6 +10,7 @@ import SESCapturaNoEncontradaPage from '../components/captura/SESCapturaNoEncont
 import SESCapturaSinEmpresaPage from '../components/captura/SESCapturaSinEmpresaPage.jsx'
 import CapturaComprobantePage from '../components/captura/comprobantes/CapturaComprobantePage.jsx'
 import UsuariosEmpresaPage from '../components/usuarios/UsuariosEmpresaPage.jsx'
+import ParametrosEmpresaPage from '../components/parametros/ParametrosEmpresaPage.jsx'
 import DocumentosComprasPage from '../components/documentos/DocumentosComprasPage.jsx'
 import RevisionDocumentoComprasPage from '../components/documentos/RevisionDocumentoComprasPage.jsx'
 import IngresoDocumentoComprasPage from '../components/documentos/IngresoDocumentoComprasPage.jsx'
@@ -433,6 +434,19 @@ export default function AppRouter() {
               ? (
                   <SESLayout>
                     <UsuariosEmpresaPage />
+                  </SESLayout>
+                )
+              : <Navigate to="/" replace />
+          }
+        />
+
+        <Route
+          path="/parametros"
+          element={
+            usuario?.rol === 'ADMIN_EMPRESA'
+              ? (
+                  <SESLayout>
+                    <ParametrosEmpresaPage />
                   </SESLayout>
                 )
               : <Navigate to="/" replace />

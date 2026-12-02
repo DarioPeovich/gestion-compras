@@ -82,9 +82,11 @@ export const crearServicioParametros = ({ db, catalogo = CATALOGO_PARAMETROS, re
     return informe(despues, { creados: antes.faltantes.filter((clave) => !despues.faltantes.includes(clave)) })
   }
 
-  const definicionDe = (clave) => {
+  // `niveles` (opcional) restringe a los niveles de acceso administrativo permitidos al llamador: un parámetro de otro nivel se trata
+  // exactamente como una clave inexistente (mismo error), para no revelar su existencia a quien no puede administrarlo.
+  const definicionDe = (clave, niveles = null) => {
     const definicion = catalogo.porClave.get(clave)
-    if (!definicion) throw new ParametrosError(C.DESCONOCIDO, `El parámetro «${clave}» no pertenece al catálogo.`, 404)
+    if (!definicion || (niveles && !niveles.includes(definicion.nivelAcceso))) throw new ParametrosError(C.DESCONOCIDO, `El parámetro «${clave}» no pertenece al catálogo.`, 404)
     return definicion
   }
 
@@ -103,9 +105,9 @@ export const crearServicioParametros = ({ db, catalogo = CATALOGO_PARAMETROS, re
     return fila.valor
   }
 
-  const listar = async () => {
+  const listar = async ({ niveles = null } = {}) => {
     const porClave = new Map((await leerFilas()).map((fila) => [fila.clave, fila]))
-    return catalogo.definiciones.map((definicion) => {
+    return catalogo.definiciones.filter((definicion) => !niveles || niveles.includes(definicion.nivelAcceso)).map((definicion) => {
       const fila = porClave.get(definicion.clave)
       const verificacion = fila ? valorAlmacenValido(definicion, fila.valor) : null
       return {
@@ -124,8 +126,8 @@ export const crearServicioParametros = ({ db, catalogo = CATALOGO_PARAMETROS, re
     })
   }
 
-  const actualizar = async (clave, valor, versionEsperada) => {
-    const definicion = definicionDe(clave)
+  const actualizar = async (clave, valor, versionEsperada, { niveles = null } = {}) => {
+    const definicion = definicionDe(clave, niveles)
     const verificacion = validarValorParametro(definicion, valor)
     if (!verificacion.ok) throw new ParametrosError(C.VALOR_INVALIDO, `Valor inválido para «${clave}»: ${verificacion.motivo}`, 422)
     const versionAnterior = typeof versionEsperada === 'string' ? new Date(versionEsperada) : null

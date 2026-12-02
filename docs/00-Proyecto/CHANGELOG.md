@@ -2,6 +2,15 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Parametrización por empresa — Etapa 2 (administración) — 02/12/2026
+
+Implementación autorizada de la Etapa 2, sobre el commit `fd19824` ([documento 09](../01-Backend/09-Parametrizacion-por-Empresa-y-Despliegue.md), sección 10).
+
+- **Qué se agregó.** Rutas `/api/parametros` (`ADMIN_EMPRESA`, parámetros de nivel `EMPRESA` de su empresa) y `/api/admin/empresas/:empresaId/parametros` (`ADMIN_SES`, todos los parámetros de la empresa seleccionada), sólo `GET` y `PUT` (sin alta ni baja); middleware `resolverEmpresaSeleccionada` limitado a la parametrización; filtrado por niveles en el servicio; integración de `ParametrosError` con `errorHandler`; pantalla dinámica única por secciones (cinco tipos, guardado explícito, aviso de conflicto con recarga, estados «No inicializado» y «Valor inválido»), ruta `/parametros` y enlace de menú para `ADMIN_EMPRESA`, y sección «Parámetros» en la administración de `ADMIN_SES`; simulador `/parametros` y `/admin-parametros`.
+- **Decisiones.** Concurrencia optimista por `updated_at` (409 `PARAMETRO_MODIFICADO`), considerada suficiente para la naturaleza administrativa; las claves fuera del nivel permitido se informan como inexistentes; la administración no inicializa ni crea parámetros; empresas inactivas no administrables por `ADMIN_SES` (409), criterio definitivo diferido al despliegue.
+- **Pruebas.** Parametrización: 52 de 52 favorables con PostgreSQL real habilitado (bases descartables `ses_parametros_admin_*`); frontend: 11 propias favorables. Suite backend: 2596 pasan, 5 fallan (los mismos cinco preexistentes) y 47 omitidas. Suite frontend: 1374 pasan y 1 falla (`Nanni (ejecución guardada)…`, `labo2PieEstructurado.test.mjs`), **presumiblemente ajena a esta etapa, sin confirmar sobre el commit anterior** (la copia limpia no pudo ejecutarla por falta de dependencias). Verificación visual con el simulador de ambos roles, los cinco controles, el conflicto, los estados especiales y la vista móvil.
+- **Registrado explícitamente.** El catálogo operativo **sigue vacío**; la migración **no se aplicó** sobre `compras_dev`, `compras_e2e` ni otras bases existentes; sin consumo operativo desde React ni parámetros reales; no se modificaron OCR ni NuevoComprobante. La integración de la inicialización al despliegue sigue pendiente. **La próxima etapa es la integración funcional (Etapa 3).**
+
 ## Parametrización por empresa — Etapa 1 (núcleo) — 02/12/2026
 
 Implementación autorizada de la Etapa 1 del diseño cerrado en el commit `1e2b250` ([documento 09](../01-Backend/09-Parametrizacion-por-Empresa-y-Despliegue.md), sección 9).

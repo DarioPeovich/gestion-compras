@@ -8,6 +8,8 @@ import SESToastProvider from '../src/components/ui/feedback/SESToastProvider.jsx
 import PreparacionFacturaPage from '../src/components/facturasIa/PreparacionFacturaPage.jsx'
 import RevisionFacturaPage from '../src/components/facturasIa/RevisionFacturaPage.jsx'
 import IngresoFacturaPage from '../src/components/facturasIa/IngresoFacturaPage.jsx'
+import ParametrosAdmin from '../src/components/admin/ParametrosAdmin.jsx'
+import ParametrosEmpresaPage from '../src/components/parametros/ParametrosEmpresaPage.jsx'
 
 // Entrada del simulador: las pantallas REALES del circuito operativo sin sesión ni backend. Datos ficticios (ver servidor.mjs).
 const FACTURAS = [
@@ -38,6 +40,14 @@ function Inicio() {
           </p>
         </div>
       ))}
+      <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <p className="font-semibold text-slate-900">Administración de parámetros</p>
+        <p className="text-sm text-slate-600">Parámetros ficticios (el catálogo operativo está vacío). Usa el código real del backend; sólo la base y las empresas son simuladas.</p>
+        <p className="mt-2 flex gap-4 text-sm">
+          <Link className="text-sky-700 underline" to="/parametros">Como administrador de empresa</Link>
+          <Link className="text-sky-700 underline" to="/admin-parametros">Como Supervisor (elige la empresa)</Link>
+        </p>
+      </div>
       <button type="button" className="text-sm text-slate-600 underline" onClick={() => { void reiniciar() }}>Reiniciar el simulador</button>
     </div>
   )
@@ -58,6 +68,8 @@ createRoot(document.getElementById('root')).render(
                 <Route path="/documentos-compras/:documentoId/preparacion-factura" element={<PreparacionFacturaPage />} />
                 <Route path="/documentos-compras/:documentoId/revision-factura" element={<RevisionFacturaPage />} />
                 <Route path="/documentos-compras/:documentoId/ingreso-factura" element={<IngresoFacturaPage />} />
+                <Route path="/parametros" element={<div className="mx-auto max-w-5xl"><ParametrosEmpresaPage /></div>} />
+                <Route path="/admin-parametros" element={<div className="mx-auto max-w-5xl"><ParametrosAdmin /></div>} />
                 <Route path="*" element={<Inicio />} />
               </Routes>
             </main>

@@ -14,6 +14,12 @@ export const errorHandler = (err, req, res, next) => {
     return res.status(err.status).json({ ok: false, error: err.message, code: err.code, ...(err.detalle ?? {}) })
   }
 
+  // Parámetros por empresa: el código estable y el mensaje (propio del servicio, sin datos sensibles) viajan al cliente en 4xx y 5xx; el servicio ya
+  // registró la inconsistencia, de modo que no se genera un segundo log con stack.
+  if (err.name === 'ParametrosError') {
+    return res.status(err.status).json({ ok: false, error: err.message, code: err.code })
+  }
+
   console.error(err.stack)
 
   const status = err.status || 500

@@ -14,10 +14,12 @@ import {
 } from '../controllers/admin.controller.js'
 import autenticarRequest from '../middleware/autenticarRequest.js'
 import requerirAdminSes from '../middleware/requerirAdminSes.js'
+import adminParametrosRouter from './adminParametros.routes.js'
 
 const router = Router()
 
 router.use(autenticarRequest, requerirAdminSes)
+router.use('/empresas/:empresaId/parametros', adminParametrosRouter)
 router.get('/empresas', listarEmpresas)
 router.get('/empresas/:id', obtenerEmpresa)
 router.post('/empresas', altaEmpresa)

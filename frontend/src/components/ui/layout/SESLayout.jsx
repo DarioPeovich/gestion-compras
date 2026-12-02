@@ -9,6 +9,7 @@ import {
   Truck,
   BarChart3,
   Users,
+  SlidersHorizontal,
   ChevronLeft,
   X,
 } from "lucide-react";
@@ -50,6 +51,26 @@ function EnlacesMenu({ onNavigate }) {
       </NavLink>
     );
   });
+}
+
+function EnlaceParametros({ onNavigate }) {
+  return (
+    <NavLink
+      to="/parametros"
+      onClick={onNavigate}
+      className={({ isActive }) =>
+        cn(
+          "flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium transition",
+          isActive
+            ? "bg-blue-600 text-white shadow-[0_8px_18px_rgba(37,99,235,.35)]"
+            : "text-slate-300 hover:bg-slate-800 hover:text-white"
+        )
+      }
+    >
+      <SlidersHorizontal size={19} />
+      <span>Parámetros</span>
+    </NavLink>
+  );
 }
 
 function EnlaceUsuarios({ onNavigate }) {
@@ -143,6 +164,7 @@ export default function SESLayout({ children }) {
                 Configuración
               </div>
               <EnlaceUsuarios />
+              <EnlaceParametros />
             </>
           )}
 
@@ -197,6 +219,7 @@ export default function SESLayout({ children }) {
                   Configuración
                 </div>
                 <EnlaceUsuarios onNavigate={cerrarMenuMovil} />
+                <EnlaceParametros onNavigate={cerrarMenuMovil} />
               </div>
             )}
           </aside>

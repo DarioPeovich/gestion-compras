@@ -10,6 +10,7 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
 import { calcularComprobanteCompras } from '../../backend/src/services/calculoComprobanteComprasService.js'
+import { crearRutasParametros, reiniciarParametros } from './parametros.mjs'
 import { CATALOGOS, ESCENARIOS, contextoDe, crearEstadoSimulado, escenarioDe, fichaDe, pdfDe, responderErrorComoBackend, revisionDocumentoDe, todosLosArticulos } from './escenario.mjs'
 
 const PUERTO = Number(process.env.PUERTO_SIMULADOR ?? 4176)
@@ -31,7 +32,8 @@ const reserva = (instanciaId) => ({
 const asociacion = (documentoId, linea) => estado.asociaciones.get(documentoId).get(Number(linea))
 
 const RUTAS = [
-  ['POST', /^\/simulador\/reiniciar$/, async () => { await reiniciar(); return { ok: true } }],
+  ...crearRutasParametros(),
+  ['POST', /^\/simulador\/reiniciar$/, async () => { await reiniciar(); await reiniciarParametros(); return { ok: true } }],
   ['GET', /^\/reservas-documento\/[^/]+$/, () => ({ ok: true, reserva: null })],
   ['POST', /^\/reservas-documento\/[^/]+$/, ({ cuerpo }) => ({ ok: true, reserva: reserva(cuerpo.instanciaId) })],
   ['PUT', /^\/reservas-documento\/[^/]+\/renovacion$/, ({ req }) => ({ ok: true, reserva: reserva(req.headers['x-reserva-instancia']) })],
