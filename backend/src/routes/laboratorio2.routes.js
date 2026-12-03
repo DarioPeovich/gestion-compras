@@ -15,10 +15,12 @@ import { exigirLaboratorioSalvoOperativas, exigirOcrEnOperativas } from './labor
 // la búsqueda de artículos y el guardado de matching / Pack Compra reutilizan las rutas existentes (/api/laboratorio-ia/...).
 // Disponibles sin la bandera porque las usa el circuito operativo. La preparación de la entrada, sólo con su familia; consultar a la IA,
 // las ejecuciones, las evaluaciones y la imagen directa siguen siendo experimentales.
+// Los patrones toleran la barra final y no distinguen mayúsculas, igual que el enrutador de Express: toda variante de URL que Express enruta a una ruta
+// operativa debe clasificarse como operativa (y así quedar sujeta a la barrera OCR).
 const OPERATIVAS = [
-  { metodo: 'GET', ruta: /^\/documentos\/[^/]+\/entrada$/, admite: (req) => req.query?.familia === FAMILIA_FISCAL_AUTONOMA_SIN_PACK },
-  { metodo: 'GET', ruta: /^\/documentos\/[^/]+\/hidratacion-compacta$/ },
-  { metodo: 'PUT', ruta: /^\/documentos\/[^/]+\/ejecuciones\/[^/]+\/confirmacion-review$/ },
+  { metodo: 'GET', ruta: /^\/documentos\/[^/]+\/entrada\/?$/i, admite: (req) => req.query?.familia === FAMILIA_FISCAL_AUTONOMA_SIN_PACK },
+  { metodo: 'GET', ruta: /^\/documentos\/[^/]+\/hidratacion-compacta\/?$/i },
+  { metodo: 'PUT', ruta: /^\/documentos\/[^/]+\/ejecuciones\/[^/]+\/confirmacion-review\/?$/i },
 ]
 
 const router = Router()

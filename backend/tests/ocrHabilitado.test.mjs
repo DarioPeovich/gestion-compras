@@ -204,3 +204,23 @@ test('no se tocan las banderas de entorno existentes ni se agrega ninguna nueva'
   const fuente = readFileSync(new URL('../src/middleware/exigirOcrHabilitado.js', import.meta.url), 'utf8')
   assert.doesNotMatch(fuente, /process\.env|SES_[A-Z_]+/)
 })
+
+test('laboratorios: las variantes de URL que Express enruta (barra final, mayúsculas) también quedan sujetas a la barrera OCR', async () => {
+  const DOC = '66666666-6666-4666-8666-666666666666'
+  const EJE = '77777777-7777-4777-8777-777777777777'
+  const casos = [
+    [laboratorio2Router, 'GET', `/documentos/${DOC}/entrada`, { query: { familia: FAMILIA_FISCAL_AUTONOMA_SIN_PACK } }],
+    [laboratorio2Router, 'GET', `/documentos/${DOC}/hidratacion-compacta`],
+    [laboratorio2Router, 'PUT', `/documentos/${DOC}/ejecuciones/${EJE}/confirmacion-review`],
+    [laboratorioIaRouter, 'GET', `/documentos/${DOC}/contexto`],
+    [laboratorioIaRouter, 'GET', `/documentos/${DOC}/presentaciones`],
+  ]
+  for (const [router, metodo, ruta, extra] of casos) {
+    const { capa } = capaOcr(router)
+    const mayusculas = ruta.replace(/\/([a-z-]+)/g, (_, s) => `/${s.toUpperCase()}`)
+    for (const variante of [ruta, `${ruta}/`, mayusculas, `${mayusculas}/`]) {
+      assert.equal((await bloquea(capa, peticion(metodo, variante, dbCon(false), extra))).cuerpo?.code, CODIGOS_OCR.DESHABILITADO, `${metodo} ${variante}`)
+      assert.equal(await ejecutar(capa.handle, peticion(metodo, variante, dbCon(true), extra)), undefined, `${metodo} ${variante}`)
+    }
+  }
+})

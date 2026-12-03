@@ -42,9 +42,10 @@ export const exigirLaboratorioSalvoOperativas = (operativas, opciones) => {
 // experimentales siguen gobernadas sólo por su bandera. Se coloca después de resolverPrismaEmpresa.
 export const exigirOcrEnOperativas = (operativas, opciones) => exigirOcrSoloSi((req) => coincideConOperativa(operativas, req), opciones)
 
+// Los patrones toleran la barra final y no distinguen mayúsculas, igual que el enrutador de Express (ver laboratorio2.routes.js).
 const OPERATIVAS = [
-  { metodo: 'GET', ruta: /^\/documentos\/[^/]+\/contexto$/ },
-  { metodo: 'GET', ruta: /^\/documentos\/[^/]+\/presentaciones$/ },
+  { metodo: 'GET', ruta: /^\/documentos\/[^/]+\/contexto\/?$/i },
+  { metodo: 'GET', ruta: /^\/documentos\/[^/]+\/presentaciones\/?$/i },
 ]
 
 const router = Router()

@@ -318,3 +318,79 @@ test('OCR deshabilitado: las rutas experimentales no consultan el parámetro (si
   ocrDeLaEmpresa = true
   assert.equal((await hidratacion(FAMILIA)).status, 200)
 })
+
+// --- Regresión: variantes de URL de las rutas operativas (hallazgo de la auditoría de parametrización) -------------------------------------------------------
+// Express 5 enruta con y sin barra final y sin distinguir mayúsculas; toda variante que llegue a un manejador operativo debe pasar por la barrera OCR.
+// Una variante que Express no enruta responde con su 404 por defecto (no JSON) y no cuenta.
+const crudo = async (metodo, ruta, { cuerpo } = {}) => {
+  const respuesta = await respaldoFetch(destino + ruta, {
+    method: metodo,
+    headers: { 'content-type': 'application/json', 'x-prueba-usuario': 'operador_a' },
+    body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo),
+  })
+  const texto = await respuesta.text()
+  let json = null
+  try { json = JSON.parse(texto) } catch { /* 404 por defecto de Express */ }
+  return { status: respuesta.status, json }
+}
+const ES_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const variantes = (ruta) => {
+  const [camino, consulta] = ruta.split('?')
+  const cambiarSegmentos = (fn) => camino.split('/').map((s) => (s === '' || ES_ID.test(s) ? s : fn(s))).join('/')
+  const mayus = cambiarSegmentos((s) => s.toUpperCase())
+  const capital = cambiarSegmentos((s) => s[0].toUpperCase() + s.slice(1))
+  return [camino, `${camino}/`, `${camino}//`, mayus, `${mayus}/`, capital, `${capital}/`].map((p) => (consulta ? `${p}?${consulta}` : p))
+}
+
+test('OCR deshabilitado con la bandera del laboratorio habilitada: toda variante de URL operativa (barra final, mayúsculas) queda bloqueada', async () => {
+  const { operativaId } = await preparar({ laboratorio: 'true' })
+  const cuerpo = await cuerpoConfirmacion()
+  ocrDeLaEmpresa = false
+  const operativas = [
+    ['GET', `/api/laboratorio-2/documentos/${DOC}/entrada${FAMILIA}`],
+    ['GET', `/api/laboratorio-2/documentos/${DOC}/hidratacion-compacta${FAMILIA}`],
+    ['GET', `/api/laboratorio-2/documentos/${DOC}/hidratacion-compacta`],
+    ['PUT', `/api/laboratorio-2/documentos/${DOC}/ejecuciones/${operativaId}/confirmacion-review`, cuerpo],
+    ['GET', `/api/laboratorio-ia/documentos/${DOC}/contexto`],
+    ['GET', `/api/laboratorio-ia/documentos/${DOC}/presentaciones`],
+  ]
+  let enrutadas = 0
+  const fallas = []
+  for (const [metodo, ruta, cuerpoPeticion] of operativas) {
+    for (const variante of variantes(ruta)) {
+      const { status, json } = await crudo(metodo, variante, { cuerpo: cuerpoPeticion })
+      if (json === null) continue // no enrutada por Express
+      enrutadas += 1
+      if (status !== 403 || json.code !== 'OCR_DESHABILITADO') fallas.push(`${metodo} ${variante.replace(DOC, '<doc>').replace(operativaId, '<ejec>')} -> ${status}`)
+    }
+  }
+  assert.deepEqual(fallas, [], 'variantes que eluden la barrera')
+  assert.ok(enrutadas >= operativas.length * 3, `se esperaban al menos las variantes con barra final y en mayúsculas (enrutadas: ${enrutadas})`)
+  assert.equal(archivo(operativaId).confirmacionReview, undefined, 'ninguna variante confirmó la ejecución')
+})
+
+test('OCR habilitado: las variantes de URL operativas siguen respondiendo como la canónica', async () => {
+  const { operativaId } = await preparar({ laboratorio: 'true' })
+  for (const ruta of [`/api/laboratorio-2/documentos/${DOC}/hidratacion-compacta${FAMILIA}`, `/api/laboratorio-ia/documentos/${DOC}/contexto`]) {
+    const canonica = await crudo('GET', ruta)
+    assert.equal(canonica.status, 200, ruta)
+    for (const variante of variantes(ruta)) {
+      const { status, json } = await crudo('GET', variante)
+      if (json === null) continue
+      assert.notEqual(json.code, 'OCR_DESHABILITADO', variante)
+      assert.equal(status, 200, variante)
+    }
+  }
+  assert.ok(operativaId)
+})
+
+test('rutas experimentales: con OCR deshabilitado ninguna variante de URL se bloquea por el parámetro', async () => {
+  const { experimentalId } = await preparar({ laboratorio: 'true' })
+  ocrDeLaEmpresa = false
+  for (const ruta of [`/api/laboratorio-2/documentos/${DOC}/ejecuciones`, `/api/laboratorio-2/documentos/${DOC}/ejecuciones/${experimentalId}`, `/api/laboratorio-ia/documentos`]) {
+    for (const variante of variantes(ruta)) {
+      const { json } = await crudo('GET', variante)
+      assert.notEqual(json?.code, 'OCR_DESHABILITADO', variante)
+    }
+  }
+})

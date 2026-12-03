@@ -2,6 +2,25 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Parametrización por empresa — reauditoría de Codex y cierre del módulo — 03/12/2026
+
+Sobre las correcciones de la auditoría ([documento 09](../01-Backend/09-Parametrizacion-por-Empresa-y-Despliegue.md), secciones 12.6 y 12.7).
+
+- **Reauditoría independiente de Codex: satisfactoria.** El hallazgo bloqueante quedó resuelto, sin regresiones funcionales ni cambios fuera del alcance; **86 de 86 pruebas focalizadas** favorables.
+- **Cierre definitivo del módulo de parametrización por empresa.** Auditoría integral completada, hallazgo bloqueante corregido y reauditoría satisfactoria. Quedan **dos parámetros operativos**: alícuota de IVA predeterminada (Etapa 3.1) y habilitación del OCR (Etapa 3.2).
+- **Coherencia documental del documento 09.** Revisión integral de su coherencia temporal: se distinguieron los antecedentes históricos (preservados y marcados) del estado vigente (cabecera, secciones 2.8, 2.9, 2.11, 6, 7, 8 y 9; nueva sección 12.7).
+- **Próxima etapa:** diseño del despliegue, el mantenimiento y la actualización segura de versiones (sin autorización de implementar).
+- **Sin cambios:** código funcional, bases de datos, fallos de prueba preexistentes y los dos tests experimentales sin versionar.
+
+## Parametrización por empresa — correcciones de la auditoría de Codex — 03/12/2026
+
+Sobre el commit `b3ed757` ([documento 09](../01-Backend/09-Parametrizacion-por-Empresa-y-Despliegue.md), sección 12.6). La auditoría independiente resultó favorable respecto de la infraestructura general de parametrización; identificó un defecto bloqueante y inconsistencias documentales.
+
+- **Defecto corregido.** Con `SES_LABORATORIO_IA_HABILITADO=true` y el OCR deshabilitado, las rutas operativas de `laboratorio-2` (`entrada`, `hidratacion-compacta`, `confirmacion-review`) y `laboratorio-ia` (`contexto`, `presentaciones`) eludían la barrera con una barra final en la URL. Reproducido antes de corregir: además de la barra final eludían la barrera las variantes con mayúsculas (Express 5 no distingue mayúsculas); la doble barra final no la enruta Express. Corrección localizada: los cinco patrones de `OPERATIVAS` toleran la barra final y no distinguen mayúsculas. Con la bandera del laboratorio apagada, esas variantes se tratan ahora como la ruta canónica.
+- **Pruebas de regresión.** Tres pruebas HTTP (routers, reservas y `errorHandler` reales; variantes canónicas, con barra final y en mayúsculas; OCR deshabilitado, habilitado y rutas experimentales) y una unitaria. Antes de la corrección fallaban con 30 variantes eludiendo la barrera; después pasan. Intactos: OCR habilitado, rutas experimentales, autenticación, aislamiento multiempresa y reservas.
+- **Documentación corregida.** Cabecera y secciones del documento 09 que afirmaban «sólo la Etapa 1», «OCR sin autorización» o «un único parámetro», y el comentario inicial de `catalogoParametros.js`.
+- **Sin cambios:** bases existentes, infraestructura, errores de lint preexistentes y los dos tests experimentales sin versionar. **La validación final independiente de Codex sigue pendiente.**
+
 ## Parametrización por empresa — Etapa 3.2 (habilitación del OCR) — 03/12/2026
 
 Implementación autorizada sobre el commit `07db3be` ([documento 09](../01-Backend/09-Parametrizacion-por-Empresa-y-Despliegue.md), sección 12). Segundo parámetro funcional real.

@@ -1,6 +1,6 @@
 // Catálogo de definiciones de los parámetros funcionales de Compras por empresa (diseño: docs/01-Backend/09-Parametrizacion-por-Empresa-y-Despliegue.md).
 // Vive en el código y se versiona con el software; la base de cada empresa guarda SÓLO el valor vigente de cada clave.
-// El catálogo real contiene únicamente los parámetros funcionales expresamente autorizados (hoy, uno: la alícuota de IVA predeterminada, Etapa 3.1);
+// El catálogo real contiene únicamente los parámetros funcionales expresamente autorizados (hoy, dos: la alícuota de IVA predeterminada, Etapa 3.1, y la habilitación del OCR, Etapa 3.2);
 // las pruebas usan catálogos ficticios.
 
 export const TIPOS_PARAMETRO = Object.freeze({

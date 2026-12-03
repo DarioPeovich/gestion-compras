@@ -1,6 +1,6 @@
 # 09 - Parametrización por empresa y futuro despliegue (diseño)
 
-Documento de diseño, **cerrado en lo funcional y técnico el 02/12/2026** tras la revisión de la evaluación técnica con el propietario (sección 2.12). Registra las decisiones acordadas entre el propietario y ChatGPT, el relevamiento y la evaluación técnica de la infraestructura existente, la secuencia de implementación propuesta y las propuestas todavía abiertas. **Implementado hasta ahora: sólo la Etapa 1 (núcleo, sección 9).** Siguen sin existir endpoints, pantallas, parámetros funcionales ni procedimiento de despliegue. Redactado el 02/12/2026 y ampliado el mismo día con las decisiones de persistencia, catálogo, servicio, administración, consumo e integridad y con la evaluación técnica; el relevamiento corresponde al estado posterior a los commits `f928cda` y `b62a727`.
+Documento de diseño, **cerrado en lo funcional y técnico el 02/12/2026** tras la revisión de la evaluación técnica con el propietario (sección 2.12). Registra las decisiones acordadas entre el propietario y ChatGPT, el relevamiento y la evaluación técnica de la infraestructura existente, la secuencia de implementación propuesta y las propuestas todavía abiertas. **Implementado hasta ahora: las Etapas 1 (núcleo, sección 9), 2 (administración, sección 10), 3.1 (alícuota de IVA predeterminada, sección 11) y 3.2 (habilitación del OCR, sección 12).** Existen los endpoints y la pantalla de administración y el catálogo operativo contiene dos parámetros; sigue sin existir el procedimiento de despliegue. La auditoría de Codex de la parametrización fue favorable en lo general y su hallazgo bloqueante (variantes de URL que eludían la barrera OCR) se corrigió (sección 12.6); **la reauditoría independiente de Codex fue satisfactoria (86/86 pruebas focalizadas) y el módulo de parametrización por empresa quedó cerrado**. **Convención temporal:** el estado vigente está en la sección 8; las secciones 1 a 7 conservan el diseño y las decisiones del 02/12/2026 (antecedentes, marcados como tales donde su alcance cambió) y las secciones 9 a 12 registran cada etapa tal como quedó al cerrarla, con sus cierres posteriores indicados. Redactado el 02/12/2026 y ampliado el mismo día con las decisiones de persistencia, catálogo, servicio, administración, consumo e integridad y con la evaluación técnica; el relevamiento corresponde al estado posterior a los commits `f928cda` y `b62a727`.
 
 Cada afirmación está clasificada con una de estas etiquetas:
 
@@ -115,7 +115,7 @@ Reglas:
 - **La funcionalidad consumidora decide** cómo actuar según el significado del parámetro.
 - **No se desarrollan** mecanismos genéricos de bloqueo, criticidad o contingencia.
 
-### 2.8 Despliegue (alcance de esta etapa)
+### 2.8 Despliegue (alcance de la etapa de diseño)
 
 **ACORDADO**
 
@@ -127,7 +127,7 @@ Reglas:
 **PROPUESTA**
 
 - **Ejecutar la inicialización integral durante la publicación de nuevas versiones y durante el alta técnica de empresas.** Se resuelve junto con el diseño de despliegue (2.10).
-- Valores del nivel de acceso administrativo: «sólo Supervisor» y «Empresa» (este último administrable por `ADMIN_SES` y `ADMIN_EMPRESA`). Los nombres definitivos se fijan al implementar la etapa 1.
+- Valores del nivel de acceso administrativo: «sólo Supervisor» y «Empresa» (este último administrable por `ADMIN_SES` y `ADMIN_EMPRESA`). Los nombres definitivos se fijaron al implementar la Etapa 1 (`SUPERVISOR` y `EMPRESA`; sección 9).
 
 ### 2.10 Puntos abiertos
 
@@ -142,8 +142,8 @@ Reglas:
 
 **NO AUTORIZADO**
 
-- **OCR.** Intención comercial del propietario: permitir inicialmente el uso de OCR y poder inhabilitarlo después si el cliente decide no contratar esa tecnología.
-- **Alícuota de IVA predeterminada** del ingreso de comprobantes (antes fija en 21 %): **aprobada e implementada** en la Etapa 3.1 (sección 11). El OCR habilitable/inhabilitable sigue sin autorización.
+- **OCR.** Intención comercial del propietario: permitir inicialmente el uso de OCR y poder inhabilitarlo después si el cliente decide no contratar esa tecnología. *Antecedente del 02/12/2026:* se registró como ejemplo no autorizado; **fue aprobado e implementado después como `ocr.habilitado` (Etapa 3.2, sección 12).**
+- **Alícuota de IVA predeterminada** del ingreso de comprobantes (antes fija en 21 %): **aprobada e implementada** en la Etapa 3.1 (sección 11). La **habilitación del OCR** (`ocr.habilitado`) también fue **aprobada e implementada** (Etapa 3.2, sección 12). Cualquier otro parámetro sigue sin autorización.
 
 Son ejemplos de necesidades funcionales. **No constituyen autorización para implementar esos parámetros**; tampoco se define aquí ningún parámetro particular. La habilitación por empresa (y eventualmente por rol) de la consulta a la IA del circuito operativo se evaluará con esta parametrización.
 
@@ -306,22 +306,22 @@ Evaluación de sólo lectura. Los hechos son **EXISTENTE** (verificados en el c�
 
 ## 6. Etapas de implementación
 
-**ACORDADO** (organización definida por el propietario el 02/12/2026). **La Etapa 1 fue autorizada e implementada; las Etapas 2 a 4 no están autorizadas todavía**: cada una requiere aprobación expresa, y la aplicación de migraciones sobre bases existentes requiere además autorización específica. Los ejemplos de 2.11 no se implementan.
+**ACORDADO** (organización definida por el propietario el 02/12/2026). *Antecedente del 02/12/2026:* sólo la Etapa 1 estaba autorizada. **Estado vigente:** las Etapas 1, 2, 3 (con los parámetros 3.1 y 3.2) y 4 fueron autorizadas por separado, implementadas y cerradas (ver la sección 8 y el cierre en la sección 12.7). Cada etapa requirió aprobación expresa, y la aplicación de migraciones sobre bases existentes requirió además autorización específica. De los ejemplos de 2.11 sólo se implementaron los dos aprobados (IVA predeterminado y OCR).
 
 | Etapa | Contenido | Pruebas |
 | --- | --- | --- |
 | **1. Núcleo de parametrización** (**implementada el 02/12/2026**, sección 9) | Persistencia (tabla de cuatro campos y una migración), catálogo, validadores por tipo (booleano, entero, decimal, texto, selección), servicio con consulta, listado, actualización validada con control por fecha de última modificación e **inicialización integral** ejecutable de forma independiente (script, con modo de sólo verificación), y clase de error propia. | Unitarias con base inyectada (validación por tipo y rango, consulta sin altas implícitas ni valores predeterminados, inicialización sin sobrescribir, informe de valores inválidos). **PostgreSQL real:** persistencia JSONB (incluida precisión de decimales y `null`), idempotencia de la inicialización, preservación de valores modificados y de registros obsoletos, aislamiento entre dos empresas. |
-| **2. Administración** | Autorización por roles: rutas de `ADMIN_EMPRESA` (sólo parámetros autorizados, sin los exclusivos del Supervisor) y de `ADMIN_SES` con middleware acotado a la empresa seleccionada; pantalla dinámica por secciones con guardado explícito, reutilizada por ambos roles; entrega al frontend de las claves y valores vigentes por el contexto de empresa. | Controladores y middleware con implementaciones inyectadas; **PostgreSQL real:** autorizaciones (`USUARIO` 403, claves de Supervisor ausentes y rechazadas para `ADMIN_EMPRESA`, `ADMIN_SES` sobre la empresa elegida), 409 por concurrencia; frontend con pruebas de fuente de texto más verificación manual con datos de prueba. |
-| **3. Integración funcional** | Incorporación de los **primeros parámetros reales expresamente autorizados** y de sus consumidores. | Pruebas del consumidor con el parámetro en cada valor, incluido el comportamiento ante un parámetro faltante o inválido, que decide cada funcionalidad. |
-| **4. Consolidación** | Pruebas E2E, auditoría independiente, documentación y versionado. | E2E sobre el circuito completo; auditoría independiente; actualización documental y commit autorizados. |
+| **2. Administración** (**implementada el 02/12/2026**, sección 10) | Autorización por roles: rutas de `ADMIN_EMPRESA` (sólo parámetros autorizados, sin los exclusivos del Supervisor) y de `ADMIN_SES` con middleware acotado a la empresa seleccionada; pantalla dinámica por secciones con guardado explícito, reutilizada por ambos roles; entrega al frontend de las claves y valores vigentes por el contexto de empresa. | Controladores y middleware con implementaciones inyectadas; **PostgreSQL real:** autorizaciones (`USUARIO` 403, claves de Supervisor ausentes y rechazadas para `ADMIN_EMPRESA`, `ADMIN_SES` sobre la empresa elegida), 409 por concurrencia; frontend con pruebas de fuente de texto más verificación manual con datos de prueba. |
+| **3. Integración funcional** (**implementada**: 3.1 IVA predeterminado y 3.2 habilitación del OCR, secciones 11 y 12) | Incorporación de los **primeros parámetros reales expresamente autorizados** y de sus consumidores. | Pruebas del consumidor con el parámetro en cada valor, incluido el comportamiento ante un parámetro faltante o inválido, que decide cada funcionalidad. |
+| **4. Consolidación** (**cerrada el 03/12/2026**, sección 12.7: auditoría independiente y reauditoría satisfactorias, verificación funcional real del propietario y documentación consolidada) | Pruebas E2E, auditoría independiente, documentación y versionado. | E2E sobre el circuito completo; auditoría independiente; actualización documental y commit autorizados. |
 
 Dependencias técnicas internas a tener en cuenta (sin cambiar las etapas): el acceso de `ADMIN_SES` a la base de una empresa (I1) y la aplicación del nivel de acceso en el backend (I4) pertenecen a la etapa 2; la migración y el script de inicialización (I2, I5) a la etapa 1. La integración del script al procedimiento de despliegue y al alta técnica de empresas pertenece al **proyecto de despliegue**, posterior.
 
 ## 7. Orden de continuidad
 
 1. Consolidar esta documentación y **cerrar el diseño funcional y técnico** (**hecho** el 02/12/2026).
-2. Implementar la parametrización en las cuatro etapas de la sección 6, **únicamente** tras la aprobación expresa del propietario para cada una: **Etapa 1 hecha (02/12/2026); la próxima es la Etapa 2, administración de parámetros.**
-3. **Siguiente proyecto, posterior al cierre de la parametrización:** diseñar el despliegue y el mantenimiento seguro (sección 4), donde se resuelven el momento de la inicialización y las empresas inactivas.
+2. Implementar la parametrización en las cuatro etapas de la sección 6, **únicamente** tras la aprobación expresa del propietario para cada una: **hecho** (Etapa 1 el 02/12/2026; Etapa 2 el 02/12/2026; Etapas 3.1 y 3.2 el 03/12/2026; cierre y auditoría el 03/12/2026). *Antecedente del 02/12/2026:* «Etapa 1 hecha; la próxima es la Etapa 2».
+3. **Siguiente proyecto (próxima etapa, posterior al cierre de la parametrización, que ya ocurrió):** diseñar el despliegue y el mantenimiento seguro (sección 4), donde se resuelven el momento de la inicialización y las empresas inactivas.
 4. Integrar la inicialización integral al procedimiento definitivo que se acuerde.
 
 ## 8. Estado de implementación
@@ -329,22 +329,22 @@ Dependencias técnicas internas a tener en cuenta (sin cambiar las etapas): el a
 | Elemento | Estado |
 | --- | --- |
 | Catálogo de definiciones (estructura, validación de definiciones y de los cinco tipos) | **Implementado** (Etapa 1); catálogo operativo con **dos** parámetros (Etapas 3.1 y 3.2) |
-| Tabla de valores (JSONB) y migración `20261202000000_parametros_empresa` | **Implementadas** y verificadas sobre bases descartables; **no aplicada sobre bases existentes** |
+| Tabla de valores (JSONB) y migración `20261202000000_parametros_empresa` | **Implementadas** y verificadas sobre bases descartables; **aplicada sobre `compras_dev`** (03/12/2026, con respaldo); **no aplicada sobre `compras_e2e` ni otras bases existentes** |
 | Inicialización integral (servicio y script independiente) | **Implementada y probada** (Etapa 1); integración al procedimiento de despliegue **pendiente** |
 | Función de consulta, listado y actualización con control de concurrencia | **Implementadas** (Etapa 1) |
 | Integración de `ParametrosError` con `errorHandler` | **Implementada** (Etapa 2) |
-| Endpoints y pantalla de administración | **Implementados** (Etapa 2); sin parámetros reales que administrar |
+| Endpoints y pantalla de administración | **Implementados** (Etapa 2); administran los dos parámetros reales (Etapas 3.1 y 3.2) |
 | Acceso de `ADMIN_SES` a la empresa seleccionada | **Implementado** (Etapa 2), limitado a la parametrización |
 | Entrega de valores al frontend | A la pantalla de administración (Etapa 2) y, desde la Etapa 3.1, a la aplicación por `GET /api/auth/contexto-empresa` (`parametros`) |
 | Parámetros concretos | **Alícuota de IVA predeterminada** (Etapa 3.1, sección 11) y **habilitación del OCR** (Etapa 3.2, sección 12). Cualquier otro: no autorizado |
 | Migración e inicialización en bases existentes | Ejecutadas sobre `compras_dev` (migración con respaldo y primer parámetro el 03/12/2026; `ocr.habilitado` ese mismo día). `compras_e2e` y las demás bases **sin modificar** |
-| Pruebas E2E, auditoría independiente y versionado final | Pendientes (Etapa 4) |
-| Procedimiento de despliegue y mantenimiento | No diseñado ni implementado |
+| Auditoría independiente, reauditoría y cierre (Etapa 4) | **Completadas** (03/12/2026): auditoría de Codex favorable en lo general, hallazgo bloqueante corregido y reauditoría satisfactoria (86/86). Módulo **cerrado** (sección 12.7) |
+| Procedimiento de despliegue, mantenimiento y actualización segura de versiones | No diseñado ni implementado; **próxima etapa de diseño** |
 | Banderas de entorno y listas de empresas del apartado 3.1 | Implementadas (sin cambios) |
 
 ## 9. Implementación de la Etapa 1 (02/12/2026)
 
-**EXISTENTE.** Alcance autorizado: núcleo de parametrización. Fuera de alcance y no implementado: endpoints, pantallas React, integración con `ADMIN_SES`/`ADMIN_EMPRESA`, parámetros reales, despliegue y migraciones sobre bases existentes.
+**EXISTENTE.** *(Registro de la Etapa 1 al 02/12/2026; el estado vigente está en la sección 8.)* Alcance autorizado: núcleo de parametrización. Fuera de alcance y no implementado **en esa etapa**: endpoints, pantallas React, integración con `ADMIN_SES`/`ADMIN_EMPRESA`, parámetros reales, despliegue y migraciones sobre bases existentes.
 
 ### 9.1 Componentes
 
@@ -375,9 +375,9 @@ Dependencias técnicas internas a tener en cuenta (sin cambiar las etapas): el a
 
 ### 9.4 Registro explícito, limitaciones y pendientes
 
-- **Al cierre de la Etapa 1 el catálogo operativo (`CATALOGO_PARAMETROS`) permanecía vacío** (desde la Etapa 3.1 contiene un único parámetro: sección 11). Las pruebas usan parámetros ficticios.
+- **Al cierre de la Etapa 1 el catálogo operativo (`CATALOGO_PARAMETROS`) permanecía vacío** (desde las Etapas 3.1 y 3.2 contiene dos parámetros: secciones 11 y 12). Las pruebas usan parámetros ficticios.
 - **Al cierre de la Etapa 1 la migración no había sido aplicada sobre `compras_dev`, `compras_e2e` ni otras bases existentes** (desde el 03/12/2026 está aplicada sobre `compras_dev`: sección 11.2). En las bases sin ella, el servicio informa `PARAMETROS_ALMACEN_NO_DISPONIBLE` en ellas.
-- **Pendiente (Etapa 2):** integrar `ParametrosError` con `errorHandler` (hoy no figura en la lista de errores que exponen su `code`; no hay endpoints todavía).
+- *Pendiente al cierre de la Etapa 1, resuelto en la Etapa 2:* integrar `ParametrosError` con `errorHandler` (entonces no figuraba en la lista de errores que exponen su `code` y no había endpoints).
 - **El mecanismo de inicialización integral está implementado y probado, pero su integración al procedimiento de despliegue y al alta técnica de empresas sigue pendiente** (proyecto de despliegue, sección 4).
 - Una fila insertada a mano con `now()` queda con milisegundos (por `timestamptz(3)`) y es versionable.
 - Sin registro histórico de modificaciones ni caché, por decisión.
@@ -406,7 +406,7 @@ Dependencias técnicas internas a tener en cuenta (sin cambiar las etapas): el a
 
 ### 10.3 Registro explícito, limitaciones y pendientes
 
-- **Al cierre de la Etapa 2 el catálogo operativo seguía vacío** (la pantalla habría mostrado «No hay parámetros configurables»); desde la Etapa 3.1 tiene un único parámetro (sección 11). Las pruebas y el simulador usan además parámetros ficticios.
+- **Al cierre de la Etapa 2 el catálogo operativo seguía vacío** (la pantalla habría mostrado «No hay parámetros configurables»); desde las Etapas 3.1 y 3.2 tiene dos parámetros (secciones 11 y 12). Las pruebas y el simulador usan además parámetros ficticios.
 - **Al cierre de la Etapa 2 la migración `20261202000000` seguía sin aplicarse sobre bases existentes**; desde el 03/12/2026 está aplicada sobre `compras_dev` (sección 11.2) y `compras_e2e` permanece sin modificar.
 - La administración **no inicializa** parámetros; la inicialización sigue siendo el mecanismo independiente de la Etapa 1, con su integración al despliegue pendiente.
 - Sin historial de modificaciones, por decisión.
@@ -458,7 +458,7 @@ Completadas satisfactoriamente: acceso a la parametrización desde Supervisor; v
 - **Hallazgo (sin resolver):** un artículo cuya ficha no informa IVA puede quedar con el tipo de IVA vacío y, como antes de esta etapa, se registra con tipo nulo. Ahora se ve resaltado «Seleccionar IVA»; no se bloqueó por estar fuera del alcance.
 - El catálogo de IVA de Puma 7 y 50 sólo tiene 0, 10,5 y 21 %: el selector no ofrece otras alícuotas.
 - Sin sincronización en tiempo real: el valor llega al ingresar o recargar la aplicación.
-- No se incorporó ningún otro parámetro; el OCR habilitable/inhabilitable sigue sin autorización.
+- No se incorporó ningún otro parámetro en la Etapa 3.1 (la habilitación del OCR se autorizó e implementó después, en la Etapa 3.2, sección 12).
 - **Próximo:** consolidar el resto de la Etapa 3 sólo con parámetros reales expresamente autorizados, y la Etapa 4 (E2E, auditoría independiente y versionado final).
 
 ## 12. Implementación de la Etapa 3.2: habilitación del OCR por empresa (03/12/2026)
@@ -500,5 +500,23 @@ Siete pruebas satisfactorias: visualización de ambos parámetros desde Supervis
 - `hidratacion-compacta` es operativa con o sin familia (lista `OPERATIVAS` preexistente) y queda gobernada por el parámetro.
 - El simulador reproduce el cableado de rutas sin ejecutar el `AppRouter` real; ese cableado se verifica con pruebas estáticas.
 - Las tareas en curso de un documento al apagar el OCR no se cancelan ni se recuperan (sin mecanismo especial, por decisión).
-- **Auditoría integral del módulo de parametrización por Codex: pendiente.**
+- **Auditoría integral de Codex:** favorable respecto de la infraestructura general, con un hallazgo bloqueante y algunas inconsistencias documentales, corregidos en la sección 12.6. *Pendiente al 03/12/2026 (corrección):* la validación final independiente, **completada después (sección 12.7)**.
 - **Próximo:** más parámetros sólo con autorización expresa; Etapa 4 (E2E, auditoría independiente y versionado final); proyecto de despliegue y mantenimiento (ver «Infraestructura transversal de SES» en el Roadmap).
+
+### 12.6 Auditoría independiente de Codex y correcciones (03/12/2026)
+
+- **Resultado de la auditoría:** favorable respecto de la infraestructura general de parametrización; identificó un defecto bloqueante y algunas inconsistencias documentales.
+- **Hallazgo bloqueante:** con `SES_LABORATORIO_IA_HABILITADO=true`, las rutas operativas de `laboratorioIa.routes.js` y `laboratorio2.routes.js` se podían usar con el OCR deshabilitado agregando una barra final a la URL: Express 5 enruta ambas variantes, pero los patrones que clasifican una ruta como operativa (`OPERATIVAS`) exigían el final exacto, de modo que la barrera OCR no intervenía.
+- **Reproducción (antes de corregir):** prueba HTTP con los routers, la guardia de reserva y el `errorHandler` reales, OCR deshabilitado y la bandera del laboratorio habilitada. Eludían la barrera las **cinco rutas** con barra final y, además, con **mayúsculas** (Express 5 no distingue mayúsculas por defecto, también en el prefijo `/api/...`) y con ambas a la vez: 30 variantes de URL respondieron 200, 409 o 500 en lugar de 403 (por ejemplo `GET .../hidratacion-compacta/` → 200 con la hidratación; `PUT .../confirmacion-review/` → 409 de la reserva). La doble barra final (`//`) no la enruta Express (404 propio) y no es un vector.
+- **Corrección (localizada):** los cinco patrones de `OPERATIVAS` ahora toleran la barra final y no distinguen mayúsculas (`\/?$/i`). No se modificó la barrera, la infraestructura ni las rutas experimentales. **Efecto colateral deliberado:** como `exigirLaboratorioSalvoOperativas` comparte la lista, con la bandera del laboratorio apagada esas variantes de URL pasan a tratarse como la ruta canónica (operativa) en lugar de responder 404, y quedan sujetas a la autenticación, la empresa, la reserva y la barrera OCR.
+- **Pruebas de regresión:** tres pruebas HTTP en `laboratorioDeshabilitadoHttp.test.mjs` (OCR deshabilitado: ninguna variante enrutada elude la barrera ni confirma la ejecución; OCR habilitado: las variantes responden igual que la canónica; rutas experimentales: ninguna variante se bloquea por el parámetro) y una unitaria en `ocrHabilitado.test.mjs`.
+- **Correcciones documentales:** cabecera y secciones 3.x/8/9/10/11 de este documento (afirmaciones de «sólo la Etapa 1», «OCR sin autorización» y «un único parámetro») y comentario inicial de `catalogoParametros.js`.
+- *Pendiente al momento de la corrección:* validación final independiente de Codex; **completada (sección 12.7)**.
+
+### 12.7 Reauditoría independiente y cierre del módulo de parametrización (03/12/2026)
+
+- **Reauditoría de Codex sobre las correcciones: satisfactoria.** El hallazgo bloqueante quedó resuelto; no se encontraron regresiones funcionales ni modificaciones fuera del alcance autorizado; las **86 pruebas focalizadas** resultaron satisfactorias.
+- **Documentación:** Codex identificó afirmaciones temporalmente desactualizadas en este documento (entre ellas las de la sección 6, el orden de continuidad de la sección 7 y las filas de la sección 8). Se revisó el documento completo: se distinguieron los **antecedentes históricos** (preservados y marcados como tales: estados al 02/12/2026 de las secciones 2, 6 y 7 y los registros por etapa de las secciones 9 a 12) del **estado vigente** (sección 8 y este cierre).
+- **Cierre definitivo:** auditoría integral completada, hallazgo bloqueante corregido, reauditoría satisfactoria. **El módulo de parametrización por empresa queda cerrado** con **dos parámetros operativos**: `comprobantes.iva_alicuota_predeterminada` (Etapa 3.1) y `ocr.habilitado` (Etapa 3.2). Cualquier parámetro nuevo requiere autorización expresa.
+- **Pendientes que no pertenecen al módulo:** integración de la inicialización al procedimiento de despliegue; migración e inicialización de `compras_e2e` y de las demás bases antes de usar esta versión; fallos de prueba preexistentes (cinco en el backend y `Nanni (ejecución guardada)…` en el frontend); hallazgos fuera de alcance de las secciones 11.5 y 12.5.
+- **Próxima etapa:** diseño del despliegue, el mantenimiento y la actualización segura de versiones (sección 4 y «Infraestructura transversal de SES» del Roadmap). Sin autorización de implementar.
