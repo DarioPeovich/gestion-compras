@@ -9,7 +9,7 @@ import { exigirReservaEnMutaciones } from '../middleware/exigirReservaDocumento.
 import resolverContextoEmpresa from '../middleware/resolverContextoEmpresa.js'
 import resolverPrismaEmpresa from '../middleware/resolverPrismaEmpresa.js'
 import { FAMILIA_FISCAL_AUTONOMA_SIN_PACK } from '../services/laboratorio2Service.js'
-import { exigirLaboratorioSalvoOperativas } from './laboratorioIa.routes.js'
+import { exigirLaboratorioSalvoOperativas, exigirOcrEnOperativas } from './laboratorioIa.routes.js'
 
 // Laboratorio 2 (experimental). Misma bandera y misma cadena empresarial que el Laboratorio IA. El contexto documental, el PDF,
 // la búsqueda de artículos y el guardado de matching / Pack Compra reutilizan las rutas existentes (/api/laboratorio-ia/...).
@@ -23,7 +23,7 @@ const OPERATIVAS = [
 
 const router = Router()
 
-router.use(exigirLaboratorioSalvoOperativas(OPERATIVAS), autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa)
+router.use(exigirLaboratorioSalvoOperativas(OPERATIVAS), autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa, exigirOcrEnOperativas(OPERATIVAS))
 // Reserva exclusiva de trabajo por factura (Etapa 1 de las interfaces operativas): toda mutación de una factura la valida (ver exigirReservaDocumento.js).
 router.use('/documentos/:id', exigirReservaEnMutaciones)
 router.get('/documentos/:id/entrada', preparar)

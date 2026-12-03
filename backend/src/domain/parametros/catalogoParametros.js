@@ -130,8 +130,9 @@ export const crearCatalogoParametros = (definiciones) => {
 }
 
 export const CLAVE_IVA_ALICUOTA_PREDETERMINADA = 'comprobantes.iva_alicuota_predeterminada'
+export const CLAVE_OCR_HABILITADO = 'ocr.habilitado'
 
-// Parámetros funcionales reales de Compras. Único autorizado (Etapa 3.1): la alícuota de IVA predeterminada del ingreso de comprobantes.
+// Parámetros funcionales reales de Compras. Autorizados: la alícuota de IVA predeterminada del ingreso de comprobantes (Etapa 3.1) y la habilitación del OCR (Etapa 3.2).
 export const CATALOGO_PARAMETROS = crearCatalogoParametros([
   {
     clave: CLAVE_IVA_ALICUOTA_PREDETERMINADA,
@@ -142,5 +143,14 @@ export const CATALOGO_PARAMETROS = crearCatalogoParametros([
     origenOpciones: ORIGENES_OPCIONES.IVA_ALICUOTAS,
     nivelAcceso: NIVELES_ACCESO.EMPRESA,
     valorPredeterminado: '21',
+  },
+  {
+    clave: CLAVE_OCR_HABILITADO,
+    nombre: 'Habilitar OCR',
+    descripcion: 'Habilita el circuito operativo de OCR de Documentos de Compras (carga y captura de documentos, Preparación, Revisión y ejecuciones de IA). Deshabilitado, se bloquea su uso; el ingreso manual y la consulta de comprobantes no se modifican y no se elimina ningún documento ni resultado.',
+    seccion: 'OCR',
+    tipo: TIPOS_PARAMETRO.BOOLEANO,
+    nivelAcceso: NIVELES_ACCESO.SUPERVISOR,
+    valorPredeterminado: true,
   },
 ])

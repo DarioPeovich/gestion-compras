@@ -20,6 +20,9 @@ const respaldoFetch = globalThis.fetch
 
 let estado = null
 let almacen = null
+// Parámetro ocr.habilitado de la empresa simulada (Etapa 3.2): las rutas operativas lo consultan en la base de la empresa. Por omisión habilitado.
+let ocrDeLaEmpresa = true
+const parametrosDePrueba = { findUnique: async ({ where }) => (where.clave === 'ocr.habilitado' && ocrDeLaEmpresa !== undefined ? { clave: where.clave, valor: ocrDeLaEmpresa } : null) }
 const raizTemporal = mkdtempSync(join(tmpdir(), 'lab-deshabilitado-'))
 process.env.SES_LAB_RESULTADOS_DIR = raizTemporal
 
@@ -42,7 +45,7 @@ globalThis.__pruebas = {
     req.contextoEmpresa = { empresaId: EMPRESA_SIMULADA, postgresDatabase: 'prueba', windevApiUrl: 'http://127.0.0.1:9' }
     return next()
   },
-  'middleware/resolverPrismaEmpresa.js': (req, _res, next) => { req.prismaEmpresa = { ...estado.parametros(DOC).db, almacen }; next() },
+  'middleware/resolverPrismaEmpresa.js': (req, _res, next) => { req.prismaEmpresa = { ...estado.parametros(DOC).db, almacen, compras_parametros: parametrosDePrueba }; next() },
   'services/laboratorioIaService.js': { obtenerContexto: async ({ id }) => contextoDe(escenarioDe(id)) },
   'services/laboratorioIaPresentacionesService.js': {
     obtener: async ({ id }) => ({
@@ -97,6 +100,7 @@ const preparar = async ({ operativa = true, experimental = true, laboratorio, ex
   process.env.SES_LAB_RESULTADOS_DIR = directorio
   estado = await crearEstadoSimulado({ directorio: join(directorio, 'laboratorio-2'), procesados: false })
   almacen = crearAlmacenReservasMemoria()
+  ocrDeLaEmpresa = true
   if (laboratorio == null) delete process.env.SES_LABORATORIO_IA_HABILITADO; else process.env.SES_LABORATORIO_IA_HABILITADO = String(laboratorio)
   if (exigida == null) delete process.env.SES_RESERVA_DOCUMENTO_EXIGIDA; else process.env.SES_RESERVA_DOCUMENTO_EXIGIDA = String(exigida)
   let operativaId = null
@@ -266,4 +270,51 @@ test('laboratorio habilitado: confirmar una ejecución experimental llega al ser
   assert.notDeepEqual([respuesta.status, respuesta.cuerpo], [404, NO_ENCONTRADO])
   assert.notEqual(respuesta.status, 401)
   assert.equal(archivo(experimentalId).confirmacionReview === undefined || respuesta.status === 200, true)
+})
+
+// --- OCR por empresa (Etapa 3.2) ----------------------------------------------------------------------------------------------------------------------------
+// Mismos routers, guard de reserva y errorHandler REALES. Con ocr.habilitado = false (o imposible de verificar) las rutas operativas se bloquean; las
+// experimentales siguen gobernadas sólo por su bandera.
+test('OCR deshabilitado: las rutas operativas de los laboratorios y matching-operativo responden 403 OCR_DESHABILITADO, aun con reserva válida', async () => {
+  const { operativaId } = await preparar({ laboratorio: 'true' })
+  const titular = await adquirir('operador_a')
+  ocrDeLaEmpresa = false
+  for (const respuesta of [
+    await hidratacion(FAMILIA),
+    await pedir('GET', `/api/laboratorio-2/documentos/${DOC}/entrada${FAMILIA}`),
+    await pedir('GET', `/api/laboratorio-ia/documentos/${DOC}/contexto`),
+    await pedir('GET', `/api/laboratorio-ia/documentos/${DOC}/presentaciones`),
+    await confirmar(operativaId, { cabeceras: titular }),
+    await pedir('POST', `/api/matching-operativo/documentos/${DOC}/procesar`, { cabeceras: titular, cuerpo: {} }),
+    await pedir('GET', `/api/matching-operativo/documentos/${DOC}/renglones/1/reconciliacion`),
+  ]) {
+    assert.equal(respuesta.status, 403, JSON.stringify(respuesta.cuerpo))
+    assert.equal(respuesta.cuerpo.code, 'OCR_DESHABILITADO')
+  }
+  assert.equal(archivo(operativaId).confirmacionReview, undefined, 'no se confirmó nada')
+  // Sin sesión sigue siendo 401 (la autenticación precede a la barrera).
+  assert.equal((await hidratacion(FAMILIA, { usuario: null })).status, 401)
+})
+
+test('OCR imposible de verificar (parámetro ausente): fail-closed 503 OCR_NO_VERIFICABLE en las rutas operativas', async () => {
+  await preparar({ laboratorio: 'true' })
+  ocrDeLaEmpresa = undefined
+  const respuesta = await hidratacion(FAMILIA)
+  assert.equal(respuesta.status, 503)
+  assert.equal(respuesta.cuerpo.code, 'OCR_NO_VERIFICABLE')
+})
+
+test('OCR deshabilitado: las rutas experimentales no consultan el parámetro (siguen sólo con su bandera) y el estado de lo ya guardado no cambia', async () => {
+  const { operativaId, experimentalId } = await preparar({ laboratorio: 'true' })
+  const antes = JSON.stringify([archivo(operativaId), archivo(experimentalId)])
+  ocrDeLaEmpresa = false
+  const lista = await pedir('GET', `/api/laboratorio-2/documentos/${DOC}/ejecuciones`)
+  assert.equal(lista.status, 200)
+  assert.equal((await pedir('GET', `/api/laboratorio-2/documentos/${DOC}/ejecuciones/${experimentalId}`)).status, 200)
+  // La hidratación compacta es operativa con o sin familia (no depende de la bandera del laboratorio): también la gobierna el parámetro.
+  assert.equal((await hidratacion('')).status, 403)
+  assert.equal(JSON.stringify([archivo(operativaId), archivo(experimentalId)]), antes, 'ninguna ejecución cambió')
+  // Rehabilitado, el circuito operativo vuelve sin otra acción.
+  ocrDeLaEmpresa = true
+  assert.equal((await hidratacion(FAMILIA)).status, 200)
 })

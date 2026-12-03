@@ -328,7 +328,7 @@ Dependencias técnicas internas a tener en cuenta (sin cambiar las etapas): el a
 
 | Elemento | Estado |
 | --- | --- |
-| Catálogo de definiciones (estructura, validación de definiciones y de los cinco tipos) | **Implementado** (Etapa 1); **catálogo operativo vacío** |
+| Catálogo de definiciones (estructura, validación de definiciones y de los cinco tipos) | **Implementado** (Etapa 1); catálogo operativo con **dos** parámetros (Etapas 3.1 y 3.2) |
 | Tabla de valores (JSONB) y migración `20261202000000_parametros_empresa` | **Implementadas** y verificadas sobre bases descartables; **no aplicada sobre bases existentes** |
 | Inicialización integral (servicio y script independiente) | **Implementada y probada** (Etapa 1); integración al procedimiento de despliegue **pendiente** |
 | Función de consulta, listado y actualización con control de concurrencia | **Implementadas** (Etapa 1) |
@@ -336,8 +336,8 @@ Dependencias técnicas internas a tener en cuenta (sin cambiar las etapas): el a
 | Endpoints y pantalla de administración | **Implementados** (Etapa 2); sin parámetros reales que administrar |
 | Acceso de `ADMIN_SES` a la empresa seleccionada | **Implementado** (Etapa 2), limitado a la parametrización |
 | Entrega de valores al frontend | A la pantalla de administración (Etapa 2) y, desde la Etapa 3.1, a la aplicación por `GET /api/auth/contexto-empresa` (`parametros`) |
-| Parámetros concretos | **Alícuota de IVA predeterminada implementada** (Etapa 3.1, sección 11; única en el catálogo). OCR habilitable: no autorizado |
-| Migración e inicialización en bases existentes | Ejecutadas sobre `compras_dev` (con respaldo, 03/12/2026). `compras_e2e` y las demás bases **sin modificar** |
+| Parámetros concretos | **Alícuota de IVA predeterminada** (Etapa 3.1, sección 11) y **habilitación del OCR** (Etapa 3.2, sección 12). Cualquier otro: no autorizado |
+| Migración e inicialización en bases existentes | Ejecutadas sobre `compras_dev` (migración con respaldo y primer parámetro el 03/12/2026; `ocr.habilitado` ese mismo día). `compras_e2e` y las demás bases **sin modificar** |
 | Pruebas E2E, auditoría independiente y versionado final | Pendientes (Etapa 4) |
 | Procedimiento de despliegue y mantenimiento | No diseñado ni implementado |
 | Banderas de entorno y listas de empresas del apartado 3.1 | Implementadas (sin cambios) |
@@ -460,3 +460,45 @@ Completadas satisfactoriamente: acceso a la parametrización desde Supervisor; v
 - Sin sincronización en tiempo real: el valor llega al ingresar o recargar la aplicación.
 - No se incorporó ningún otro parámetro; el OCR habilitable/inhabilitable sigue sin autorización.
 - **Próximo:** consolidar el resto de la Etapa 3 sólo con parámetros reales expresamente autorizados, y la Etapa 4 (E2E, auditoría independiente y versionado final).
+
+## 12. Implementación de la Etapa 3.2: habilitación del OCR por empresa (03/12/2026)
+
+Segundo parámetro funcional real. Habilita o deshabilita por completo el circuito operativo de OCR de una empresa. No autoriza ningún otro parámetro.
+
+### 12.1 Componentes y decisiones
+
+- **Parámetro:** `ocr.habilitado`, «Habilitar OCR», booleano, nivel `SUPERVISOR` (invisible e inmodificable para `ADMIN_EMPRESA`), sección «OCR», valor inicial `true`.
+- **Alcance del bloqueo (deshabilitado):** no se ofrece Documentos de Compras ni el circuito (Preparación, Revisión, ingreso de factura, captura móvil, «Importar PDF»); el backend impide su uso, incluidos los accesos directos; no se admiten nuevas ejecuciones de IA del circuito; **sin excepciones para documentos pendientes**; no se elimina ni modifica ningún documento, resultado, estado ni reserva; sin cancelación especial, período de gracia, licencias ni recuperación de pendientes. Siguen disponibles el ingreso manual y la consulta de comprobantes registrados.
+- **Barrera del backend:** `middleware/exigirOcrHabilitado.js` lee `ocr.habilitado` con el servicio de parámetros en cada petición (sin caché) y se coloca tras `resolverPrismaEmpresa` y antes de la reserva. Cubre `/api/documentos-compras` (carga, captura móvil, listado, PDF, extracción, revisión, sugerencias de IA, interpretación, pie v2, confirmación y baja), `/api/matching-operativo`, `/api/reservas-documento`, las rutas operativas de `/api/laboratorio-2` (`entrada` con la familia sin pack, `hidratacion-compacta`, `confirmacion-review`) y de `/api/laboratorio-ia` (`contexto`, `presentaciones`) —se reutiliza la lista `OPERATIVAS` ya existente— y `POST /api/comprobantes/registrar` sólo cuando informa `documento_id` (mismo criterio que el controlador: `documento_id == null` es alta manual). Las rutas experimentales de los laboratorios siguen gobernadas únicamente por su bandera y no consultan el parámetro.
+- **Respuestas:** `false` → 403 `OCR_DESHABILITADO`; valor imposible de determinar (parámetro ausente, valor almacenado inválido, tabla inexistente o base caída) → 503 `OCR_NO_VERIFICABLE` (**fail-closed**, decisión del propietario). La autenticación y la empresa preceden a la barrera (sin sesión sigue siendo 401). El motivo técnico se registra y no se expone.
+- **Frontend:** `ocrHabilitado(parametros)` (sólo el valor exacto `true` habilita; `null`, ausente u otro valor no), `useOcrHabilitado` y `RutaOcr`. Se filtra la entrada «Documentos de Compras» del menú; se envuelven con `RutaOcr` la bandeja, revisión e ingreso (por fuera de `RutaConReserva`, de modo que no se adquiere reserva), Preparación, Revisión de factura, ingreso de factura y la captura móvil (con su inicio); se oculta «Importar PDF». No se modificaron las rutas experimentales del frontend.
+- **Bandera global existente:** `SES_CONSULTA_IA_OPERATIVA_HABILITADA` y las demás banderas y listas de empresas no se tocaron; el parámetro es una barrera adicional por empresa.
+
+### 12.2 Operaciones sobre `compras_dev` (03/12/2026, autorizadas expresamente)
+
+- Destino verificado: `127.0.0.1:5432/compras_dev` (`current_database()` = `compras_dev`). La migración `20261202000000_parametros_empresa` ya estaba aplicada y terminada; no había migraciones pendientes ni nuevas.
+- Verificación previa (sólo lectura): faltaba únicamente `ocr.habilitado`. Inicialización integral con `--execute --confirm-database compras_dev`: creó `ocr.habilitado` (JSONB `true`). El IVA predeterminado permaneció en `"21"` con la misma fecha de modificación. Reverificación: consistente, sin faltantes, inválidos ni obsoletos.
+- No se hizo un respaldo adicional (sin migración; se insertó una fila). `compras_e2e` y las demás bases siguen sin modificar.
+
+### 12.3 Pruebas funcionales reales del propietario (compras_dev)
+
+Siete pruebas satisfactorias: visualización de ambos parámetros desde Supervisor; inhabilitación del OCR; ocultamiento del parámetro OCR para `ADMIN_EMPRESA`; ocultamiento de «Documentos de Compras» y de «Importar PDF» con el formulario de ingreso manual disponible; bloqueo del acceso directo por URL; bloqueo de la captura móvil; rehabilitación y recuperación de la bandeja con el documento anterior (Trafigura) intacto. El parámetro quedó habilitado.
+
+### 12.4 Pruebas automatizadas y verificación en el simulador
+
+- **Backend:** `ocrHabilitado.test.mjs` (13: definición, true/false, fail-closed en seis causas, registro del motivo, y ejecución de la capa real de cada router: barrera previa a toda ruta, rutas operativas frente a experimentales, registrar con y sin `documento_id`) y `ocrHabilitadoPostgresReal.test.mjs` (8, bases descartables `ses_parametros_ocr_a/_b`: ausente → 503, inicialización, cambio rige en la petición siguiente, nivel `EMPRESA` sin acceso, el resto del almacén no cambia, valor inválido o fila eliminada → 503, sin tabla → 503, contexto). Suite completa con PostgreSQL real habilitado (sin las dos pruebas experimentales sin versionar): 2658 pasan, 5 fallan (preexistentes: tres «aislamiento PostgreSQL real», `contingenciaReview`, «ningún nombre de proveedor…») y 24 se omiten.
+- **Frontend:** `ocrHabilitado.test.mjs` (8) y tres pruebas HTTP en `laboratorioDeshabilitadoHttp.test.mjs` con routers, guardia de reserva y `errorHandler` reales (403 en las rutas operativas aun con reserva válida, 503 sin parámetro, experimentales sin consulta y sin cambios en lo guardado). Suite completa: 1394 pasan y 1 falla (`Nanni (ejecución guardada)…`, presumiblemente ajeno, no confirmado sobre el commit anterior).
+- **Pruebas existentes modificadas** por el comportamiento nuevo: seis aserciones de cantidad de parámetros y valores vigentes (incluida la del script independiente de la Etapa 1, que pasa), tres de texto sobre la cadena de middleware, la del botón «desde documento» y el stub de base del arnés HTTP de laboratorio.
+- **Simulador** (`/?ocr=habilitado|deshabilitado|ausente`, `/menu`, `/captura`, `/nuevo-comprobante`, `/admin-parametros`): menú con y sin la entrada; rutas de Preparación y Revisión con el aviso y sin llamadas a `/api/`; captura móvil; «Importar PDF» presente sólo con el OCR habilitado; el parámetro visible para el Supervisor.
+- **ESLint:** sin errores nuevos (`AppRouter.jsx` conserva el preexistente `Layout` sin usar).
+
+### 12.5 Limitaciones, hallazgos fuera de alcance y pendientes
+
+- **Orden de despliegue:** una base sin la migración y la inicialización bloquea el OCR con 503 (fail-closed, por decisión): `compras_e2e` y cualquier otra necesitan ambas. La integración de la inicialización al despliegue sigue pendiente.
+- **Frontend sin sincronización en tiempo real:** el valor llega al ingresar o recargar; el backend bloquea de inmediato.
+- **Laboratorios del frontend:** las rutas experimentales (`labo-2`, `laboratorio-ia`, `imagen-directa`) no tienen aviso propio; con el OCR apagado mostrarían errores 403 del backend.
+- `hidratacion-compacta` es operativa con o sin familia (lista `OPERATIVAS` preexistente) y queda gobernada por el parámetro.
+- El simulador reproduce el cableado de rutas sin ejecutar el `AppRouter` real; ese cableado se verifica con pruebas estáticas.
+- Las tareas en curso de un documento al apagar el OCR no se cancelan ni se recuperan (sin mecanismo especial, por decisión).
+- **Auditoría integral del módulo de parametrización por Codex: pendiente.**
+- **Próximo:** más parámetros sólo con autorización expresa; Etapa 4 (E2E, auditoría independiente y versionado final); proyecto de despliegue y mantenimiento (ver «Infraestructura transversal de SES» en el Roadmap).

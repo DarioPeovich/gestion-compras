@@ -9,13 +9,15 @@ import {
 import autenticarRequest from '../middleware/autenticarRequest.js'
 import { exigirReservaDocumentoDeCuerpo } from '../middleware/exigirReservaDocumento.js'
 import resolverContextoEmpresa from '../middleware/resolverContextoEmpresa.js'
+import { exigirOcrEnRegistroConDocumento } from '../middleware/exigirOcrHabilitado.js'
 import resolverPrismaEmpresa from '../middleware/resolverPrismaEmpresa.js'
 
 const router = Router()
 
 router.use(autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa)
 // Registrar desde un documento (documento_id en el cuerpo) exige la misma reserva; el alta manual no.
-router.use('/registrar', exigirReservaDocumentoDeCuerpo)
+// Registrar desde un documento OCR exige además el OCR habilitado (parámetro ocr.habilitado); el alta manual no lo exige.
+router.use('/registrar', exigirOcrEnRegistroConDocumento(), exigirReservaDocumentoDeCuerpo)
 
 router.get('/tipos',      getTiposComprobante)
 router.get('/reconciliar-pendientes', reconciliarPendientes)

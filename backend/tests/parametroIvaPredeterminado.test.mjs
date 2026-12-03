@@ -43,7 +43,7 @@ const servicio = (db, resolverOpciones) => crearServicioParametros({ db, resolve
 const conCatalogo = (porcentajes = ['0', '10.5', '21', '27']) => async (origen) => { assert.equal(origen, ORIGENES_OPCIONES.IVA_ALICUOTAS); return porcentajes }
 
 test('definición real: selección con origen IVA_ALICUOTAS, nivel EMPRESA, inicial "21", sección «Ingreso de comprobantes» y sin opciones copiadas en Node', () => {
-  assert.equal(CATALOGO_PARAMETROS.definiciones.length, 1)
+  assert.ok(CATALOGO_PARAMETROS.porClave.has(CLAVE))
   assert.equal(DEFINICION.tipo, 'seleccion')
   assert.equal(DEFINICION.origenOpciones, 'IVA_ALICUOTAS')
   assert.equal(DEFINICION.nivelAcceso, 'EMPRESA')
@@ -96,7 +96,7 @@ test('inicializa con "21" y los valores vigentes lo entregan sin consultar el ca
   const svc = servicio(db, async () => { consultas += 1; return ['21'] })
   await svc.inicializar()
   assert.equal(db.filas.get(CLAVE).valor, '21')
-  assert.deepEqual(await svc.valoresVigentes(), { [CLAVE]: '21' })
+  assert.equal((await svc.valoresVigentes())[CLAVE], '21')
   assert.equal(consultas, 0)
 })
 

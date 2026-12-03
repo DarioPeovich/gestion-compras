@@ -56,8 +56,8 @@ const crearServicio = (db, extra = {}) => {
 }
 const rechaza = (promesa, codigo) => assert.rejects(promesa, (error) => error instanceof ParametrosError && error.code === codigo)
 
-test('el catálogo real tiene un único parámetro funcional autorizado: la alícuota de IVA predeterminada (ver parametroIvaPredeterminado.test.mjs)', () => {
-  assert.equal(CATALOGO_PARAMETROS.definiciones.length, 1)
+test('el catálogo real tiene sólo los parámetros funcionales autorizados: IVA predeterminado y habilitación del OCR (ver parametroIvaPredeterminado.test.mjs y ocrHabilitado.test.mjs)', () => {
+  assert.equal(CATALOGO_PARAMETROS.definiciones.length, 2)
 })
 
 test('validación por tipo: booleano, entero, decimal, texto y selección', () => {

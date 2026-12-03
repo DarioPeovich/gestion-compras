@@ -54,7 +54,7 @@ test('rutas documentales montan la cadena empresarial y no exponen filesystem', 
     readFile(new URL('../index.js', import.meta.url), 'utf8'),
   ])
 
-  assert.match(routes, /router\.use\(autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa\)/)
+  assert.match(routes, /router\.use\(autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa, exigirOcrHabilitado\)/)
   assert.match(routes, /router\.post\('\/', procesarUploadDocumento, crear\)/)
   assert.match(routes, /router\.post\('\/captura-movil', procesarUploadCapturaMovil, crearDesdeCapturaMovil\)/)
   assert.match(routes, /router\.get\('\/:id\/pdf', abrirPdf\)/)

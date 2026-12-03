@@ -122,8 +122,8 @@ const versionDe = (lista, clave) => lista.find((p) => p.clave === clave).version
 const RUTA_A = `/api/admin/empresas/${EMPRESA_A}/parametros`
 const RUTA_B = `/api/admin/empresas/${EMPRESA_B}/parametros`
 
-test('el catálogo operativo tiene un único parámetro (alícuota de IVA predeterminada); estas pruebas usan catálogos ficticios', () => {
-  assert.deepEqual(CATALOGO_PARAMETROS.definiciones.map((definicion) => definicion.clave), ['comprobantes.iva_alicuota_predeterminada'])
+test('el catálogo operativo tiene los parámetros autorizados (IVA predeterminado y habilitación del OCR); estas pruebas usan catálogos ficticios', () => {
+  assert.deepEqual(CATALOGO_PARAMETROS.definiciones.map((definicion) => definicion.clave), ['comprobantes.iva_alicuota_predeterminada', 'ocr.habilitado'])
 })
 
 test('sin sesión: 401; USUARIO: 403 en la administración de su empresa; los roles de empresa no entran a la ruta de ADMIN_SES', async () => {

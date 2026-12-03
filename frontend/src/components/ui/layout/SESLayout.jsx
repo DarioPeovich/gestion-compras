@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { NavLink } from "react-router-dom";
 import SESTopBar from "@/components/ui/layout/SESTopBar.jsx";
 import { useAuth } from "@/context/AuthContext.jsx";
+import { filtrarMenuPorOcr } from "@/components/ocr/ocrHabilitado.js";
+import { useOcrHabilitado } from "@/components/ocr/useOcrHabilitado.js";
 import {
   ShoppingCart,
   FileText,
@@ -19,7 +21,7 @@ import { cn } from "@/lib/utils";
 const menuPrincipal = [
   { label: "Nuevo comprobante", to: "/comprobantes/nuevo", icon: FileText, end: true },
   { label: "Comprobantes", to: "/comprobantes", icon: FileText, end: true },
-  { label: "Documentos de Compras", to: "/documentos-compras", icon: FileText },
+  { label: "Documentos de Compras", to: "/documentos-compras", icon: FileText, requiereOcr: true },
   { label: "Órdenes de compra", to: "/ordenes-compra", icon: ShoppingCart },
   { label: "Recepciones", to: "/recepciones", icon: Package },
   { label: "Proveedores", to: "/proveedores", icon: Truck },
@@ -28,7 +30,9 @@ const menuPrincipal = [
 ];
 
 function EnlacesMenu({ onNavigate }) {
-  return menuPrincipal.map((item) => {
+  // Con el OCR deshabilitado (parámetro ocr.habilitado) o sin poder saberlo no se ofrece Documentos de Compras.
+  const ocrHabilitado = useOcrHabilitado();
+  return filtrarMenuPorOcr(menuPrincipal, ocrHabilitado).map((item) => {
     const Icon = item.icon;
 
     return (

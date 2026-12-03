@@ -12,12 +12,19 @@ import IngresoFacturaPage from '../src/components/facturasIa/IngresoFacturaPage.
 import NuevoComprobante from '../src/components/comprobantes/NuevoComprobante.jsx'
 import ParametrosAdmin from '../src/components/admin/ParametrosAdmin.jsx'
 import ParametrosEmpresaPage from '../src/components/parametros/ParametrosEmpresaPage.jsx'
+import RutaOcr from '../src/components/ocr/RutaOcr.jsx'
+import SESLayout from '../src/components/ui/layout/SESLayout.jsx'
+import SESCapturaInicioPage from '../src/components/captura/SESCapturaInicioPage.jsx'
 
 // Parametrización simulada de la empresa: ?iva=21 (predeterminado), 10.5, 0, 5 (no existe en el catálogo) o ausente (parámetros no disponibles).
 const PARAMETRO_IVA = new URLSearchParams(window.location.search).get('iva') ?? '21'
+// OCR simulado de la empresa: ?ocr=habilitado (predeterminado), deshabilitado o ausente (parámetros no disponibles: se trata como no habilitado).
+const PARAMETRO_OCR = new URLSearchParams(window.location.search).get('ocr') ?? 'habilitado'
 const EMPRESA_SIMULADA = {
   id: 'simulada', razonSocial: 'EMPRESA SIMULADA', cuit: '30700000001',
-  parametros: PARAMETRO_IVA === 'ausente' ? null : { 'comprobantes.iva_alicuota_predeterminada': PARAMETRO_IVA },
+  parametros: PARAMETRO_IVA === 'ausente' || PARAMETRO_OCR === 'ausente'
+    ? null
+    : { 'comprobantes.iva_alicuota_predeterminada': PARAMETRO_IVA, 'ocr.habilitado': PARAMETRO_OCR !== 'deshabilitado' },
 }
 
 // Entrada del simulador: las pantallas REALES del circuito operativo sin sesión ni backend. Datos ficticios (ver servidor.mjs).
@@ -58,6 +65,18 @@ function Inicio() {
         </p>
       </div>
       <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <p className="font-semibold text-slate-900">OCR por empresa (parámetro ocr.habilitado): hoy «{PARAMETRO_OCR}»</p>
+        <p className="text-sm text-slate-600">Cambia el escenario con la dirección. Deshabilitado o ausente: el menú no ofrece Documentos de Compras, las rutas del circuito (incluida la captura móvil) muestran el aviso y «Nuevo comprobante» no ofrece cargar desde un documento.</p>
+        <p className="mt-2 flex flex-wrap gap-4 text-sm">
+          {['habilitado', 'deshabilitado', 'ausente'].map((valor) => <a key={valor} className="text-sky-700 underline" href={`/?ocr=${valor}`}>{valor}</a>)}
+        </p>
+        <p className="mt-2 flex flex-wrap gap-4 text-sm">
+          <Link className="text-sky-700 underline" to="/menu">Menú real (SESLayout)</Link>
+          <Link className="text-sky-700 underline" to="/documentos-compras">Bandeja Documentos de Compras</Link>
+          <Link className="text-sky-700 underline" to="/captura">Captura móvil</Link>
+        </p>
+      </div>
+      <div className="rounded-lg border border-slate-200 bg-white p-3">
         <p className="font-semibold text-slate-900">Administración de parámetros</p>
         <p className="text-sm text-slate-600">Parámetros ficticios, más el de IVA predeterminado. Usa el código real del backend; sólo la base y las empresas son simuladas.</p>
         <p className="mt-2 flex gap-4 text-sm">
@@ -74,7 +93,7 @@ createRoot(document.getElementById('root')).render(
   <StrictMode>
     <QueryClientProvider client={new QueryClient()}>
       <SESToastProvider>
-        <AuthContext.Provider value={{ empresa: EMPRESA_SIMULADA }}>
+        <AuthContext.Provider value={{ empresa: EMPRESA_SIMULADA, usuario: { login: 'operador.simulado', rol: 'USUARIO' }, cerrarSesion: async () => {} }}>
         <BrowserRouter>
           <div className="min-h-screen bg-slate-50">
             <nav className="flex items-center gap-3 bg-amber-100 px-4 py-1.5 text-xs text-amber-950">
@@ -83,10 +102,13 @@ createRoot(document.getElementById('root')).render(
             </nav>
             <main className="p-3">
               <Routes>
-                <Route path="/documentos-compras/:documentoId/preparacion-factura" element={<PreparacionFacturaPage />} />
-                <Route path="/documentos-compras/:documentoId/revision-factura" element={<RevisionFacturaPage />} />
-                <Route path="/documentos-compras/:documentoId/ingreso-factura" element={<IngresoFacturaPage />} />
-                <Route path="/nuevo-comprobante" element={<div className="mx-auto max-w-6xl"><NuevoComprobante /></div>} />
+                <Route path="/documentos-compras/:documentoId/preparacion-factura" element={<RutaOcr><PreparacionFacturaPage /></RutaOcr>} />
+                <Route path="/documentos-compras/:documentoId/revision-factura" element={<RutaOcr><RevisionFacturaPage /></RutaOcr>} />
+                <Route path="/documentos-compras/:documentoId/ingreso-factura" element={<RutaOcr><IngresoFacturaPage /></RutaOcr>} />
+                <Route path="/documentos-compras" element={<RutaOcr><div className="rounded bg-white p-4 text-sm">Bandeja de Documentos de Compras (simulada): el OCR está habilitado.</div></RutaOcr>} />
+                <Route path="/menu" element={<SESLayout><div className="rounded bg-white p-4 text-sm">Contenido simulado: observá el menú lateral.</div></SESLayout>} />
+                <Route path="/captura" element={<div className="mx-auto max-w-md"><SESCapturaInicioPage /></div>} />
+                <Route path="/nuevo-comprobante" element={<div className="mx-auto max-w-6xl"><NuevoComprobante onDesdeDocumento={PARAMETRO_OCR === 'habilitado' ? () => {} : undefined} /></div>} />
                 <Route path="/parametros" element={<div className="mx-auto max-w-5xl"><ParametrosEmpresaPage /></div>} />
                 <Route path="/admin-parametros" element={<div className="mx-auto max-w-5xl"><ParametrosAdmin /></div>} />
                 <Route path="*" element={<Inicio />} />

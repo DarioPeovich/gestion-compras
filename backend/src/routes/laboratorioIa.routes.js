@@ -18,6 +18,7 @@ import {
 import autenticarRequest from '../middleware/autenticarRequest.js'
 import { exigirReservaEnMutaciones } from '../middleware/exigirReservaDocumento.js'
 import resolverContextoEmpresa from '../middleware/resolverContextoEmpresa.js'
+import { exigirOcrSoloSi } from '../middleware/exigirOcrHabilitado.js'
 import resolverPrismaEmpresa from '../middleware/resolverPrismaEmpresa.js'
 
 // Laboratorio IA (experimental, sólo lectura). Sin la bandera, 404 antes de autenticar o leer nada.
@@ -30,14 +31,16 @@ export const exigirLaboratorioIaHabilitado = ({ habilitado = laboratorioIaHabili
 
 // El circuito operativo (Preparación, Revisión e ingreso) usa algunas rutas que viven en los routers del laboratorio. Sólo ésas quedan disponibles
 // sin la bandera; todo lo demás sigue siendo experimental. La autenticación, el contexto de empresa y la reserva no cambian.
+const coincideConOperativa = (operativas, req) => operativas.some(({ metodo, ruta, admite = () => true }) => req.method === metodo && ruta.test(req.path) && admite(req))
+
 export const exigirLaboratorioSalvoOperativas = (operativas, opciones) => {
   const exigir = exigirLaboratorioIaHabilitado(opciones)
-  return (req, res, next) => (
-    operativas.some(({ metodo, ruta, admite = () => true }) => req.method === metodo && ruta.test(req.path) && admite(req))
-      ? next()
-      : exigir(req, res, next)
-  )
+  return (req, res, next) => (coincideConOperativa(operativas, req) ? next() : exigir(req, res, next))
 }
+
+// Las rutas operativas del laboratorio pertenecen al circuito OCR: además de la sesión y la empresa exigen el parámetro ocr.habilitado. Las
+// experimentales siguen gobernadas sólo por su bandera. Se coloca después de resolverPrismaEmpresa.
+export const exigirOcrEnOperativas = (operativas, opciones) => exigirOcrSoloSi((req) => coincideConOperativa(operativas, req), opciones)
 
 const OPERATIVAS = [
   { metodo: 'GET', ruta: /^\/documentos\/[^/]+\/contexto$/ },
@@ -46,7 +49,7 @@ const OPERATIVAS = [
 
 const router = Router()
 
-router.use(exigirLaboratorioSalvoOperativas(OPERATIVAS), autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa)
+router.use(exigirLaboratorioSalvoOperativas(OPERATIVAS), autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa, exigirOcrEnOperativas(OPERATIVAS))
 // Reserva exclusiva de trabajo por factura (Etapa 1 de las interfaces operativas): toda mutación de una factura la valida (ver exigirReservaDocumento.js).
 router.use('/documentos/:id', exigirReservaEnMutaciones)
 router.get('/documentos', listarDocumentos)

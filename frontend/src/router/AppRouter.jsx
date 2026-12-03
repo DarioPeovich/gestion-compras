@@ -24,6 +24,8 @@ import PreparacionFacturaPage from '../components/facturasIa/PreparacionFacturaP
 import RevisionFacturaPage from '../components/facturasIa/RevisionFacturaPage.jsx'
 import IngresoFacturaPage from '../components/facturasIa/IngresoFacturaPage.jsx'
 import RutaConReserva from '../components/reservas/RutaConReserva.jsx'
+import RutaOcr from '../components/ocr/RutaOcr.jsx'
+import { useOcrHabilitado } from '../components/ocr/useOcrHabilitado.js'
 import { laboratorioIaHabilitado } from '../components/laboratorioIa/laboratorioIaEstado.js'
 import ProveedoresList from '../components/proveedores/ProveedoresList.jsx'
 import ArticulosList from '../components/articulos/ArticulosList.jsx'
@@ -147,6 +149,7 @@ function Layout({ children }) {
 }
 
 function ComprobantesPage({ iniciarAlta = false }) {
+  const ocrHabilitado = useOcrHabilitado()
 
   const navigate = useNavigate()
   const [modo, setModo] = useState('lista')
@@ -249,9 +252,9 @@ function ComprobantesPage({ iniciarAlta = false }) {
     return (
       <NuevoComprobante
         onCancelar={volverALista}
-        onDesdeDocumento={() => navigate('/documentos-compras', {
+        onDesdeDocumento={ocrHabilitado ? () => navigate('/documentos-compras', {
           state: { origen: ORIGEN_NUEVO_COMPROBANTE },
-        })}
+        }) : undefined}
       />
     )
   }
@@ -457,7 +460,7 @@ export default function AppRouter() {
           path="/captura/comprobantes/nueva"
           element={
             <SESCapturaLayout>
-              <CapturaComprobantePage />
+              <RutaOcr destino="/captura" textoEnlace="Volver al inicio"><CapturaComprobantePage /></RutaOcr>
             </SESCapturaLayout>
           }
         />
@@ -475,7 +478,7 @@ export default function AppRouter() {
           path="/documentos-compras"
           element={
             <SESLayout>
-              <DocumentosComprasPage />
+              <RutaOcr><DocumentosComprasPage /></RutaOcr>
             </SESLayout>
           }
         />
@@ -484,9 +487,9 @@ export default function AppRouter() {
           path="/documentos-compras/:documentoId/revisar"
           element={
             <SESLayout>
-              <RutaConReserva>
+              <RutaOcr><RutaConReserva>
                 <RevisionDocumentoComprasPage />
-              </RutaConReserva>
+              </RutaConReserva></RutaOcr>
             </SESLayout>
           }
         />
@@ -495,9 +498,9 @@ export default function AppRouter() {
           path="/documentos-compras/:documentoId/ingresar"
           element={
             <SESLayout>
-              <RutaConReserva>
+              <RutaOcr><RutaConReserva>
                 <IngresoDocumentoComprasPage />
-              </RutaConReserva>
+              </RutaConReserva></RutaOcr>
             </SESLayout>
           }
         />
@@ -545,7 +548,7 @@ export default function AppRouter() {
           path="/documentos-compras/:documentoId/preparacion-factura"
           element={
             <SESLayout>
-              <PreparacionFacturaPage />
+              <RutaOcr><PreparacionFacturaPage /></RutaOcr>
             </SESLayout>
           }
         />
@@ -555,7 +558,7 @@ export default function AppRouter() {
           path="/documentos-compras/:documentoId/revision-factura"
           element={
             <SESLayout>
-              <RevisionFacturaPage />
+              <RutaOcr><RevisionFacturaPage /></RutaOcr>
             </SESLayout>
           }
         />
@@ -564,7 +567,7 @@ export default function AppRouter() {
           path="/documentos-compras/:documentoId/ingreso-factura"
           element={
             <SESLayout>
-              <IngresoFacturaPage />
+              <RutaOcr><IngresoFacturaPage /></RutaOcr>
             </SESLayout>
           }
         />

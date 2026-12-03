@@ -28,11 +28,13 @@ import { exigirReservaEnMutaciones } from '../middleware/exigirReservaDocumento.
 import { procesarUploadCapturaMovil } from '../middleware/capturaMovilUpload.js'
 import { procesarUploadDocumento } from '../middleware/documentosUpload.js'
 import resolverContextoEmpresa from '../middleware/resolverContextoEmpresa.js'
+import exigirOcrHabilitado from '../middleware/exigirOcrHabilitado.js'
 import resolverPrismaEmpresa from '../middleware/resolverPrismaEmpresa.js'
 
 const router = Router()
 
-router.use(autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa)
+// OCR por empresa (parámetro ocr.habilitado): bloquea todo este router, incluidos los accesos directos, cuando está deshabilitado o no puede verificarse.
+router.use(autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa, exigirOcrHabilitado)
 // Reserva exclusiva de trabajo por factura (Etapa 1 de las interfaces operativas): toda mutación de una factura la valida (ver exigirReservaDocumento.js).
 router.use('/:id', exigirReservaEnMutaciones)
 router.post('/', procesarUploadDocumento, crear)

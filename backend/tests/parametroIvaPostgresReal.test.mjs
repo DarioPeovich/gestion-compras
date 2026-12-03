@@ -47,11 +47,11 @@ after(async () => {
 
 pg('la inicialización con el catálogo REAL crea el parámetro con "21" como texto JSONB y es idempotente', async () => {
   const informe = await servicio(dbs.a).inicializar()
-  assert.deepEqual(informe.creados, [CLAVE])
+  assert.deepEqual(informe.creados, [CLAVE, 'ocr.habilitado'])
   const [fila] = await dbs.a.$queryRaw`SELECT valor::text AS texto, jsonb_typeof(valor) AS tipo FROM compras_parametros WHERE clave = ${CLAVE}`
   assert.deepEqual({ texto: fila.texto, tipo: fila.tipo }, { texto: '"21"', tipo: 'string' })
   assert.deepEqual((await servicio(dbs.a).inicializar()).creados, [])
-  assert.equal(CATALOGO_PARAMETROS.definiciones.length, 1)
+  assert.equal(CATALOGO_PARAMETROS.definiciones.length, 2)
 })
 
 pg('la verificación (sólo lectura) reconoce el parámetro real como consistente', async () => {
@@ -66,10 +66,10 @@ pg('listar, actualizar y valores vigentes sobre la base real, con el catálogo d
   assert.equal(parametro.valor, '21')
   await assert.rejects(svc.actualizar(CLAVE, '5', parametro.version), (e) => e instanceof ParametrosError && e.code === C.VALOR_INVALIDO)
   await assert.rejects(servicio(dbs.a).actualizar(CLAVE, '10.5', parametro.version), (e) => e.code === C.OPCIONES_NO_DISPONIBLES)
-  assert.deepEqual(await svc.valoresVigentes(), { [CLAVE]: '21' })
+  assert.deepEqual(await svc.valoresVigentes(), { [CLAVE]: '21', 'ocr.habilitado': true })
   const guardado = await svc.actualizar(CLAVE, '10.5', parametro.version)
   assert.equal(guardado.valor, '10.5')
-  assert.deepEqual(await svc.valoresVigentes(), { [CLAVE]: '10.5' })
+  assert.deepEqual(await svc.valoresVigentes(), { [CLAVE]: '10.5', 'ocr.habilitado': true })
   await assert.rejects(svc.actualizar(CLAVE, '27', parametro.version), (e) => e.code === C.MODIFICADO, 'versión vieja: conflicto')
 })
 
@@ -89,7 +89,7 @@ pg('contexto de la empresa sobre la base real: con tabla entrega los valores; si
     return cuerpo
   }
   const conTabla = await responder(BASES.a)
-  assert.deepEqual(conTabla.parametros, { [CLAVE]: '10.5' })
+  assert.deepEqual(conTabla.parametros, { [CLAVE]: '10.5', 'ocr.habilitado': true })
   const sinTabla = await responder(BASES.b)
   assert.equal(sinTabla.parametros, null)
   assert.equal(sinTabla.parametrosError, C.ALMACEN_NO_DISPONIBLE)
@@ -97,7 +97,7 @@ pg('contexto de la empresa sobre la base real: con tabla entrega los valores; si
 
 pg('un valor almacenado inválido (por ejemplo, número en lugar de texto canónico) no se entrega como vigente', async () => {
   await dbs.a.$executeRawUnsafe(`UPDATE compras_parametros SET valor = '21'::jsonb WHERE clave = '${CLAVE}'`)
-  assert.deepEqual(await servicio(dbs.a).valoresVigentes(), {})
+  assert.deepEqual(await servicio(dbs.a).valoresVigentes(), { 'ocr.habilitado': true })
   const [parametro] = await servicio(dbs.a, opciones(['21'])).listar()
   assert.equal(parametro.estado, 'INVALIDO')
 })

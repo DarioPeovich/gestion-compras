@@ -75,7 +75,7 @@ test('sólo el contenedor manual conecta la ruta documental', async () => {
     'utf8',
   )
 
-  assert.match(router, /onDesdeDocumento=\{\(\) => navigate\('\/documentos-compras', \{[\s\S]*state: \{ origen: ORIGEN_NUEVO_COMPROBANTE \}/)
+  assert.match(router, /onDesdeDocumento=\{ocrHabilitado \? \(\) => navigate\('\/documentos-compras', \{[\s\S]*state: \{ origen: ORIGEN_NUEVO_COMPROBANTE \}/)
   assert.doesNotMatch(ingreso, /onDesdeDocumento=/)
 })
 

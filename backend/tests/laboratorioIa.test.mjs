@@ -151,7 +151,7 @@ test('rutas: cadena empresarial completa, lecturas y sin servicios de escritura'
     readFile(new URL('../src/services/laboratorioIaService.js', import.meta.url), 'utf8'),
     readFile(new URL('../src/controllers/laboratorioIa.controller.js', import.meta.url), 'utf8'),
   ])
-  assert.match(rutas, /router\.use\(exigirLaboratorioSalvoOperativas\(OPERATIVAS\), autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa\)/)
+  assert.match(rutas, /router\.use\(exigirLaboratorioSalvoOperativas\(OPERATIVAS\), autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa, exigirOcrEnOperativas\(OPERATIVAS\)\)/)
   // Presentaciones UNIDAD / PACK (Laboratorio 1, paso 1): un GET para recuperarlas, un PUT por renglón y un POST que informa el cambio de artículo, todos sobre el
   // archivo JSON del laboratorio.
   // Etapa 2: los POST reciben el matching elegido en pantalla y el PUT las decisiones; sólo escriben los
