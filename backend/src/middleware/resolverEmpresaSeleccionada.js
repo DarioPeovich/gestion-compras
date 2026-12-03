@@ -19,13 +19,14 @@ export const crearResolverEmpresaSeleccionada = ({ db = prismaGlobal, obtenerPri
 
       const empresa = await db.sesEmpresa.findUnique({
         where: { id: empresaId },
-        select: { id: true, razonSocial: true, postgresDatabase: true, activa: true },
+        select: { id: true, razonSocial: true, postgresDatabase: true, windevApiUrl: true, activa: true },
       })
       if (!empresa) throw errorHttp(404, 'Empresa no encontrada')
       // El tratamiento de empresas inactivas queda para la etapa de despliegue (docs/01-Backend/09, 2.10): por ahora no se administran.
       if (empresa.activa !== true) throw errorHttp(409, 'La empresa está inactiva.')
 
-      req.empresaSeleccionada = { empresaId: empresa.id, razonSocial: empresa.razonSocial }
+      // windevApiUrl sólo sirve para leer las opciones del catálogo de IVA que validan un parámetro de selección (no abre otro acceso a WinDev).
+      req.empresaSeleccionada = { empresaId: empresa.id, razonSocial: empresa.razonSocial, windevApiUrl: empresa.windevApiUrl }
       req.prismaEmpresa = obtenerPrisma(empresa.postgresDatabase)
       next()
     } catch (error) {

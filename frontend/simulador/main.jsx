@@ -5,11 +5,20 @@ import { BrowserRouter, Link, Route, Routes } from 'react-router-dom'
 
 import '../src/index.css'
 import SESToastProvider from '../src/components/ui/feedback/SESToastProvider.jsx'
+import AuthContext from '../src/context/AuthContext.jsx'
 import PreparacionFacturaPage from '../src/components/facturasIa/PreparacionFacturaPage.jsx'
 import RevisionFacturaPage from '../src/components/facturasIa/RevisionFacturaPage.jsx'
 import IngresoFacturaPage from '../src/components/facturasIa/IngresoFacturaPage.jsx'
+import NuevoComprobante from '../src/components/comprobantes/NuevoComprobante.jsx'
 import ParametrosAdmin from '../src/components/admin/ParametrosAdmin.jsx'
 import ParametrosEmpresaPage from '../src/components/parametros/ParametrosEmpresaPage.jsx'
+
+// Parametrización simulada de la empresa: ?iva=21 (predeterminado), 10.5, 0, 5 (no existe en el catálogo) o ausente (parámetros no disponibles).
+const PARAMETRO_IVA = new URLSearchParams(window.location.search).get('iva') ?? '21'
+const EMPRESA_SIMULADA = {
+  id: 'simulada', razonSocial: 'EMPRESA SIMULADA', cuit: '30700000001',
+  parametros: PARAMETRO_IVA === 'ausente' ? null : { 'comprobantes.iva_alicuota_predeterminada': PARAMETRO_IVA },
+}
 
 // Entrada del simulador: las pantallas REALES del circuito operativo sin sesión ni backend. Datos ficticios (ver servidor.mjs).
 const FACTURAS = [
@@ -41,8 +50,16 @@ function Inicio() {
         </div>
       ))}
       <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <p className="font-semibold text-slate-900">IVA predeterminado (parámetro de la empresa): hoy «{PARAMETRO_IVA}»</p>
+        <p className="text-sm text-slate-600">Cambia el valor con la dirección (se aplica al abrir Ingreso, en modo simplificado o con «Agregar concepto manual»). El catálogo de IVA simulado es 0, 10,5, 21 y 27.</p>
+        <p className="mt-2 text-sm"><Link className="text-sky-700 underline" to="/nuevo-comprobante">Abrir «Nuevo comprobante» (carga manual)</Link></p>
+        <p className="mt-2 flex flex-wrap gap-4 text-sm">
+          {['21', '10.5', '0', '5', 'ausente'].map((valor) => <a key={valor} className="text-sky-700 underline" href={`/?iva=${valor}`}>{valor === '5' ? '5 (no existe en el catálogo)' : valor}</a>)}
+        </p>
+      </div>
+      <div className="rounded-lg border border-slate-200 bg-white p-3">
         <p className="font-semibold text-slate-900">Administración de parámetros</p>
-        <p className="text-sm text-slate-600">Parámetros ficticios (el catálogo operativo está vacío). Usa el código real del backend; sólo la base y las empresas son simuladas.</p>
+        <p className="text-sm text-slate-600">Parámetros ficticios, más el de IVA predeterminado. Usa el código real del backend; sólo la base y las empresas son simuladas.</p>
         <p className="mt-2 flex gap-4 text-sm">
           <Link className="text-sky-700 underline" to="/parametros">Como administrador de empresa</Link>
           <Link className="text-sky-700 underline" to="/admin-parametros">Como Supervisor (elige la empresa)</Link>
@@ -57,6 +74,7 @@ createRoot(document.getElementById('root')).render(
   <StrictMode>
     <QueryClientProvider client={new QueryClient()}>
       <SESToastProvider>
+        <AuthContext.Provider value={{ empresa: EMPRESA_SIMULADA }}>
         <BrowserRouter>
           <div className="min-h-screen bg-slate-50">
             <nav className="flex items-center gap-3 bg-amber-100 px-4 py-1.5 text-xs text-amber-950">
@@ -68,6 +86,7 @@ createRoot(document.getElementById('root')).render(
                 <Route path="/documentos-compras/:documentoId/preparacion-factura" element={<PreparacionFacturaPage />} />
                 <Route path="/documentos-compras/:documentoId/revision-factura" element={<RevisionFacturaPage />} />
                 <Route path="/documentos-compras/:documentoId/ingreso-factura" element={<IngresoFacturaPage />} />
+                <Route path="/nuevo-comprobante" element={<div className="mx-auto max-w-6xl"><NuevoComprobante /></div>} />
                 <Route path="/parametros" element={<div className="mx-auto max-w-5xl"><ParametrosEmpresaPage /></div>} />
                 <Route path="/admin-parametros" element={<div className="mx-auto max-w-5xl"><ParametrosAdmin /></div>} />
                 <Route path="*" element={<Inicio />} />
@@ -75,6 +94,7 @@ createRoot(document.getElementById('root')).render(
             </main>
           </div>
         </BrowserRouter>
+        </AuthContext.Provider>
       </SESToastProvider>
     </QueryClientProvider>
   </StrictMode>,

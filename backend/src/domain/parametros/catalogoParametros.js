@@ -1,6 +1,7 @@
 // Catálogo de definiciones de los parámetros funcionales de Compras por empresa (diseño: docs/01-Backend/09-Parametrizacion-por-Empresa-y-Despliegue.md).
 // Vive en el código y se versiona con el software; la base de cada empresa guarda SÓLO el valor vigente de cada clave.
-// Etapa 1: el catálogo real está vacío a propósito (no hay parámetros funcionales autorizados); las pruebas usan catálogos ficticios.
+// El catálogo real contiene únicamente los parámetros funcionales expresamente autorizados (hoy, uno: la alícuota de IVA predeterminada, Etapa 3.1);
+// las pruebas usan catálogos ficticios.
 
 export const TIPOS_PARAMETRO = Object.freeze({
   BOOLEANO: 'booleano',
@@ -12,6 +13,15 @@ export const TIPOS_PARAMETRO = Object.freeze({
 
 // Nivel de acceso ADMINISTRATIVO (quién puede editar el parámetro). No decide qué valores recibe el frontend.
 export const NIVELES_ACCESO = Object.freeze({ SUPERVISOR: 'SUPERVISOR', EMPRESA: 'EMPRESA' })
+
+// Orígenes de opciones para parámetros de selección cuyas opciones NO viven en el catálogo de Node sino en un catálogo existente de la empresa.
+// Hoy hay uno solo y es una lista cerrada en el código (no es una infraestructura de catálogos dinámicos): IVA_ALICUOTAS = porcentajes
+// del catálogo de IVA de cada empresa (WinDev). El valor guardado es el porcentaje como texto canónico (por ejemplo "21", "10.5"), nunca un identificador.
+export const ORIGENES_OPCIONES = Object.freeze({ IVA_ALICUOTAS: 'IVA_ALICUOTAS' })
+
+// Porcentaje canónico: sin ceros a la izquierda ni decimales finales, hasta 3 decimales, entre 0 y 100.
+const PORCENTAJE_CANONICO = /^(?:0|[1-9][0-9]?|100)(?:\.[0-9]{0,2}[1-9])?$/
+export const esPorcentajeCanonico = (valor) => typeof valor === 'string' && PORCENTAJE_CANONICO.test(valor) && Number(valor) <= 100
 
 const CLAVE_VALIDA = /^[a-z][a-z0-9]*(?:[._][a-z0-9]+)*$/
 const LONGITUD_MAXIMA_CLAVE = 120
@@ -36,6 +46,7 @@ export const CODIGOS_PARAMETROS = Object.freeze({
   VERSION_REQUERIDA: 'PARAMETRO_VERSION_REQUERIDA',
   MODIFICADO: 'PARAMETRO_MODIFICADO',
   ALMACEN_NO_DISPONIBLE: 'PARAMETROS_ALMACEN_NO_DISPONIBLE',
+  OPCIONES_NO_DISPONIBLES: 'PARAMETRO_OPCIONES_NO_DISPONIBLES',
 })
 
 // Valida un valor contra su definición. Devuelve { ok: true } o { ok: false, motivo }. No normaliza ni convierte: el valor que se
@@ -72,6 +83,9 @@ export const validarValorParametro = (definicion, valor) => {
       return { ok: true }
     }
     case TIPOS_PARAMETRO.SELECCION:
+      // Con origen externo la validación ESTÁTICA es sólo de formato (no consulta a WinDev); la pertenencia a las opciones vigentes la
+      // verifica el servicio al modificar el valor.
+      if (definicion.origenOpciones === ORIGENES_OPCIONES.IVA_ALICUOTAS) return esPorcentajeCanonico(valor) ? { ok: true } : invalido('Debe ser un porcentaje en texto canónico (por ejemplo "21" o "10.5").')
       return typeof valor === 'string' && definicion.opciones.includes(valor) ? { ok: true } : invalido('Debe ser una de las opciones permitidas.')
     default:
       return invalido('Tipo de parámetro desconocido.')
@@ -97,7 +111,12 @@ export const crearCatalogoParametros = (definiciones) => {
     if (!textoNoVacio(definicion.seccion)) definicionInvalida(clave, 'falta la sección.')
     if (!Object.values(TIPOS_PARAMETRO).includes(definicion.tipo)) definicionInvalida(clave, 'tipo no admitido.')
     if (!Object.values(NIVELES_ACCESO).includes(definicion.nivelAcceso)) definicionInvalida(clave, 'nivel de acceso no admitido.')
-    if (definicion.tipo === TIPOS_PARAMETRO.SELECCION
+    if (definicion.tipo === TIPOS_PARAMETRO.SELECCION && definicion.origenOpciones !== undefined) {
+      if (!Object.values(ORIGENES_OPCIONES).includes(definicion.origenOpciones)) definicionInvalida(clave, 'origen de opciones no admitido.')
+      if (definicion.opciones !== undefined) definicionInvalida(clave, 'la selección declara opciones propias y un origen a la vez.')
+    } else if (definicion.origenOpciones !== undefined) {
+      definicionInvalida(clave, 'sólo la selección admite un origen de opciones.')
+    } else if (definicion.tipo === TIPOS_PARAMETRO.SELECCION
       && (!Array.isArray(definicion.opciones) || definicion.opciones.length === 0
         || definicion.opciones.some((opcion) => typeof opcion !== 'string') || new Set(definicion.opciones).size !== definicion.opciones.length)) {
       definicionInvalida(clave, 'la selección requiere opciones de texto sin repetir.')
@@ -110,5 +129,18 @@ export const crearCatalogoParametros = (definiciones) => {
   return Object.freeze({ definiciones: Object.freeze([...porClave.values()]), porClave })
 }
 
-// Parámetros funcionales reales de Compras: ninguno autorizado todavía.
-export const CATALOGO_PARAMETROS = crearCatalogoParametros([])
+export const CLAVE_IVA_ALICUOTA_PREDETERMINADA = 'comprobantes.iva_alicuota_predeterminada'
+
+// Parámetros funcionales reales de Compras. Único autorizado (Etapa 3.1): la alícuota de IVA predeterminada del ingreso de comprobantes.
+export const CATALOGO_PARAMETROS = crearCatalogoParametros([
+  {
+    clave: CLAVE_IVA_ALICUOTA_PREDETERMINADA,
+    nombre: 'Alícuota de IVA predeterminada',
+    descripcion: 'Alícuota que se preselecciona en las filas y conceptos nuevos del ingreso de comprobantes. Las opciones son las alícuotas del catálogo de IVA de la empresa.',
+    seccion: 'Ingreso de comprobantes',
+    tipo: TIPOS_PARAMETRO.SELECCION,
+    origenOpciones: ORIGENES_OPCIONES.IVA_ALICUOTAS,
+    nivelAcceso: NIVELES_ACCESO.EMPRESA,
+    valorPredeterminado: '21',
+  },
+])

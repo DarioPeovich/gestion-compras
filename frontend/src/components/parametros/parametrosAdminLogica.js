@@ -24,7 +24,8 @@ export const agruparPorSeccion = (parametros) => {
 }
 
 // Un parámetro ausente (no inicializado) no se puede editar: la administración no crea parámetros.
-export const puedeEditarse = (parametro) => parametro.estado !== 'AUSENTE'
+// Tampoco se edita una selección cuyas opciones (catálogo externo, p. ej. IVA de la empresa) no se pudieron consultar: no se puede validar la elección.
+export const puedeEditarse = (parametro) => parametro.estado !== 'AUSENTE' && !(parametro.opciones === null && parametro.opcionesError !== undefined)
 
 // Lo que muestra el control antes de que el operador edite: booleano y selección guardan el valor; el resto, su texto.
 export const entradaInicial = (parametro) => {

@@ -13,7 +13,7 @@ import {
 import { crearServicioParametros } from '../src/services/parametrosEmpresaService.js'
 
 // Pruebas UNITARIAS con una base en memoria. La semántica real de PostgreSQL (JSONB, ON CONFLICT, concurrencia, aislamiento) se verifica
-// en parametrosPostgresReal.test.mjs. Todos los parámetros son FICTICIOS: el catálogo real está vacío.
+// en parametrosPostgresReal.test.mjs. Todos los parámetros son FICTICIOS: no se usa el catálogo real.
 
 const base = { nombre: 'Parámetro ficticio', descripcion: 'Sólo para pruebas.', seccion: 'Pruebas', nivelAcceso: 'EMPRESA' }
 const DEFINICIONES = [
@@ -56,8 +56,8 @@ const crearServicio = (db, extra = {}) => {
 }
 const rechaza = (promesa, codigo) => assert.rejects(promesa, (error) => error instanceof ParametrosError && error.code === codigo)
 
-test('el catálogo real de la etapa 1 está vacío: no hay parámetros funcionales', () => {
-  assert.equal(CATALOGO_PARAMETROS.definiciones.length, 0)
+test('el catálogo real tiene un único parámetro funcional autorizado: la alícuota de IVA predeterminada (ver parametroIvaPredeterminado.test.mjs)', () => {
+  assert.equal(CATALOGO_PARAMETROS.definiciones.length, 1)
 })
 
 test('validación por tipo: booleano, entero, decimal, texto y selección', () => {

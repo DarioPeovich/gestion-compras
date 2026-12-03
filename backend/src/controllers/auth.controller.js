@@ -1,3 +1,6 @@
+import { obtenerPrismaEmpresa } from '../config/prismaEmpresaManager.js'
+import { ParametrosError } from '../domain/parametros/catalogoParametros.js'
+import { crearServicioParametros } from '../services/parametrosEmpresaService.js'
 import {
   activarSupervisor,
   DURACION_SESION_MS,
@@ -96,17 +99,32 @@ export const me = (req, res) => {
   })
 }
 
-export const obtenerContextoEmpresa = (req, res) => {
-  res.json({
-    empresa: {
-      id: req.contextoEmpresa.empresaId,
-      razonSocial: req.contextoEmpresa.razonSocial,
-      cuit: req.contextoEmpresa.cuit,
-      postgresDatabase: req.contextoEmpresa.postgresDatabase,
-      windevApiUrl: req.contextoEmpresa.windevApiUrl,
-    },
-  })
+// Contexto de la empresa + valores vigentes de su parametrización (diseño 2.6: claves y valores, sin definiciones, abiertos a los usuarios de la empresa).
+// Un fallo de parametrización NO impide ingresar: se informa `parametros: null` con el código y el frontend lo trata como "no disponible" (nunca
+// como un valor predeterminado).
+export const crearObtenerContextoEmpresa = ({
+  obtenerPrisma = obtenerPrismaEmpresa,
+  crearServicio = (db) => crearServicioParametros({ db }),
+  registrar = (evento) => console.error('[parametros]', evento),
+} = {}) => async (req, res) => {
+  const empresa = {
+    id: req.contextoEmpresa.empresaId,
+    razonSocial: req.contextoEmpresa.razonSocial,
+    cuit: req.contextoEmpresa.cuit,
+    postgresDatabase: req.contextoEmpresa.postgresDatabase,
+    windevApiUrl: req.contextoEmpresa.windevApiUrl,
+  }
+  try {
+    const parametros = await crearServicio(obtenerPrisma(req.contextoEmpresa.postgresDatabase)).valoresVigentes()
+    res.json({ empresa, parametros })
+  } catch (error) {
+    const codigo = error instanceof ParametrosError ? error.code : 'PARAMETROS_NO_DISPONIBLES'
+    registrar({ evento: 'CONTEXTO_SIN_PARAMETROS', codigo, detalle: String(error?.message ?? error) })
+    res.json({ empresa, parametros: null, parametrosError: codigo })
+  }
 }
+
+export const obtenerContextoEmpresa = crearObtenerContextoEmpresa()
 
 export const obtenerPrismaContextoEmpresa = async (req, res, next) => {
   try {

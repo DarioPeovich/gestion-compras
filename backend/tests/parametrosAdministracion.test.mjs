@@ -19,7 +19,7 @@ import { AuthError } from '../src/services/authService.js'
 import { crearServicioParametros } from '../src/services/parametrosEmpresaService.js'
 
 // Administración de parámetros (Etapa 2). Enrutamiento REAL (routers, middlewares y errorHandler del backend) sobre un servidor HTTP efímero,
-// con la autenticación y las bases sustituidas por dobles en memoria. Parámetros FICTICIOS: el catálogo operativo está vacío.
+// con la autenticación y las bases sustituidas por dobles en memoria. Parámetros FICTICIOS: no se usa el catálogo operativo.
 // La verificación con PostgreSQL real está en parametrosAdministracionPostgresReal.test.mjs.
 
 const EMPRESA_A = '11111111-1111-4111-8111-111111111111'
@@ -122,12 +122,8 @@ const versionDe = (lista, clave) => lista.find((p) => p.clave === clave).version
 const RUTA_A = `/api/admin/empresas/${EMPRESA_A}/parametros`
 const RUTA_B = `/api/admin/empresas/${EMPRESA_B}/parametros`
 
-test('el catálogo operativo permanece vacío y las rutas reales no listan nada', async () => {
-  assert.equal(CATALOGO_PARAMETROS.definiciones.length, 0)
-  const real = crearControladoresParametros({ niveles: NIVELES_ADMIN_SES })
-  let cuerpo
-  await real.listar({ prismaEmpresa: dbs.bd_a }, { json: (valor) => { cuerpo = valor } }, (error) => { throw error })
-  assert.deepEqual(cuerpo, { ok: true, parametros: [] })
+test('el catálogo operativo tiene un único parámetro (alícuota de IVA predeterminada); estas pruebas usan catálogos ficticios', () => {
+  assert.deepEqual(CATALOGO_PARAMETROS.definiciones.map((definicion) => definicion.clave), ['comprobantes.iva_alicuota_predeterminada'])
 })
 
 test('sin sesión: 401; USUARIO: 403 en la administración de su empresa; los roles de empresa no entran a la ruta de ADMIN_SES', async () => {

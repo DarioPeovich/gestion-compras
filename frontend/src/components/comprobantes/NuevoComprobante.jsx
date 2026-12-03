@@ -1,7 +1,8 @@
-import { useState, useEffect, useRef } from "react";
+import { useContext, useMemo, useState, useEffect, useRef } from "react";
 import { NumericFormat } from "react-number-format";
 import { FileText, Upload } from "lucide-react";
 
+import AuthContext from "../../context/AuthContext.jsx";
 import SESWorkspace from "../ui/layout/SESWorkspace";
 import SESSection from "../ui/layout/SESSection";
 import SESActionBar from "../ui/layout/SESActionBar";
@@ -47,7 +48,9 @@ import {
   calcularImporteIvaFiscalPropuesto,
   calcularIvaGravadoDesdeItemsVisual,
   calcularNetoSinIvaDeItemsVisual,
-  tipoIvaPredeterminado,
+  mensajeSinIvaPredeterminado,
+  resolverIvaPredeterminado,
+  sinTipoIvaSeleccionado,
   calcularImportesLineaVisual,
   calcularIvaAgrupadoVisual,
   calcularResumenVisual,
@@ -257,6 +260,8 @@ export default function NuevoComprobante({
   documentoId = null,
 }) {
   const { showToast } = useSESToast();
+  // Parametrización de la empresa (valores vigentes entregados al ingresar). Fuera de un AuthProvider (simulador de pruebas) no hay valores.
+  const parametrosEmpresa = useContext(AuthContext)?.empresa?.parametros ?? null;
   const precargaIntentadaRef = useRef(false);
 
   // ── Tipo / cabecera ──────────────────────────────────────────────────────────
@@ -273,6 +278,13 @@ export default function NuevoComprobante({
 
   // ── Tipos de IVA ─────────────────────────────────────────────────────────────
   const [tiposIva, setTiposIva] = useState([]);
+  const ivaPredeterminado = useMemo(() => resolverIvaPredeterminado(tiposIva, parametrosEmpresa), [tiposIva, parametrosEmpresa]);
+  // Fila o concepto nuevo: con el IVA predeterminado de la empresa o, si no hay uno válido, SIN seleccionar (y se avisa al operador).
+  const ivaDeFilaNueva = () => {
+    if (ivaPredeterminado.tipo) return { iva_tipo_id: String(ivaPredeterminado.tipo.ivaTiposID), alicuota: toNum(ivaPredeterminado.tipo.alicuota) };
+    showToast({ type: "warning", duration: 10000, message: mensajeSinIvaPredeterminado(ivaPredeterminado) });
+    return { iva_tipo_id: "", alicuota: 0 };
+  };
 
   // ── Modo ingreso ─────────────────────────────────────────────────────────────
   const [modoIngreso, setModoIngreso] = useState("detallado");
@@ -657,12 +669,12 @@ export default function NuevoComprobante({
     setModoIngreso(modo);
     resetForm();
     if (modo === "simplificado" && tiposIva.length > 0) {
-      const td = tipoIvaPredeterminado(tiposIva);
+      const ivaNuevo = ivaDeFilaNueva();
       setIvaFilas([
         {
           _uid: nextUid(),
-          iva_tipo_id: String(td.ivaTiposID),
-          alicuota: toNum(td.alicuota),
+          iva_tipo_id: ivaNuevo.iva_tipo_id,
+          alicuota: ivaNuevo.alicuota,
           base_imponible: 0,
           importe_iva: 0,
         },
@@ -737,8 +749,7 @@ export default function NuevoComprobante({
 
   // ── Concepto manual ───────────────────────────────────────────────────────────
   const agregarConceptoManual = () => {
-    const td = tiposIva.find((t) => Math.abs(toNum(t.alicuota) - 21) < 0.01) ||
-      tiposIva[0] || { ivaTiposID: "", alicuota: 21 };
+    const ivaNuevo = ivaDeFilaNueva();
     const base = {
       hfsql_articulos_id: -99,
       descripcion: "",
@@ -748,8 +759,8 @@ export default function NuevoComprobante({
       precio_costo: 0,
       ajuste_precision_neto: AJUSTE_PRECISION_NETO_CERO,
       actualizar_costo: false,
-      iva_tipo_id: String(td.ivaTiposID),
-      alicuota_iva: toNum(td.alicuota),
+      iva_tipo_id: ivaNuevo.iva_tipo_id,
+      alicuota_iva: ivaNuevo.alicuota,
       es_combustible: false,
       imp_interno_monto: 0,
       icl_unit: 0,
@@ -764,13 +775,13 @@ export default function NuevoComprobante({
   // ── IVA filas simplificado ────────────────────────────────────────────────────
   const addIvaFila = () => {
     ivaFiscalEditadoRef.current = { base: true, importe: true };
-    const td = tipoIvaPredeterminado(tiposIva) ?? { ivaTiposID: "", alicuota: 0 };
+    const ivaNuevo = ivaDeFilaNueva();
     setIvaFilas((prev) => [
       ...prev,
       {
         _uid: nextUid(),
-        iva_tipo_id: String(td.ivaTiposID),
-        alicuota: toNum(td.alicuota),
+        iva_tipo_id: ivaNuevo.iva_tipo_id,
+        alicuota: ivaNuevo.alicuota,
         base_imponible: 0,
         importe_iva: 0,
       },
@@ -949,6 +960,18 @@ export default function NuevoComprobante({
     }
   };
 
+  // Una fila o concepto que requiere IVA no se registra sin tipo de IVA seleccionado (no se completa en silencio con ninguna alícuota).
+  const validarTipoIvaSeleccionado = (errs) => {
+    if (!llevaItems) return;
+    if (modoIngreso === "detallado") {
+      if (items.some((i) => Number(i.hfsql_articulos_id) === -99 && sinTipoIvaSeleccionado(i))) {
+        errs.items = "Hay conceptos manuales sin tipo de IVA seleccionado.";
+      }
+    } else if (ivaFilas.some((f) => (toNum(f.importe_iva) > 0 || (conNetosFiscales && toNum(f.base_imponible) > 0)) && sinTipoIvaSeleccionado(f))) {
+      errs.ivaFilas = "Seleccioná el tipo de IVA de cada fila con importe.";
+    }
+  };
+
   const validarImpuestosFiscales = (errs) => {
     if (composicionImpuestoInterno === COMPOSICION_IMPUESTO_INTERNO.MIXTO
       && !impuestoInternoMixtoEsConsistente(pieOtros)) {
@@ -1080,6 +1103,8 @@ export default function NuevoComprobante({
     validarDocumentoSinItems(errs);
 
     validarImpuestosItems(errs);
+
+    validarTipoIvaSeleccionado(errs);
 
     validarImpuestosFiscales(errs);
 

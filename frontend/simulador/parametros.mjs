@@ -1,8 +1,8 @@
 /* global structuredClone */
-// Simulador de la administración de parámetros por empresa (Etapa 2). DATOS FICTICIOS en memoria: no abre bases ni toca el catálogo operativo (vacío).
+// Simulador de la administración de parámetros por empresa (Etapa 2). DATOS FICTICIOS en memoria: no abre bases ni usa el catálogo operativo (el parámetro de IVA se reproduce aquí con su definición real).
 // Usa el CÓDIGO REAL del backend: servicio de parámetros, controladores, middleware de empresa seleccionada y errorHandler (vía servidor.mjs);
 // sólo la base de cada empresa y la lista de empresas son dobles en memoria. El rol lo fija la ruta (la autorización por rol está probada en el backend).
-import { crearCatalogoParametros } from '../../backend/src/domain/parametros/catalogoParametros.js'
+import { CODIGOS_PARAMETROS, ParametrosError, crearCatalogoParametros } from '../../backend/src/domain/parametros/catalogoParametros.js'
 import { crearControladoresParametros, NIVELES_ADMIN_EMPRESA, NIVELES_ADMIN_SES } from '../../backend/src/controllers/parametros.controller.js'
 import { crearResolverEmpresaSeleccionada } from '../../backend/src/middleware/resolverEmpresaSeleccionada.js'
 import { crearServicioParametros } from '../../backend/src/services/parametrosEmpresaService.js'
@@ -18,6 +18,7 @@ const CATALOGO = crearCatalogoParametros([
   { ...base, clave: 'demo.tasa_porcentaje', nombre: 'Tasa de ejemplo (%)', descripcion: 'Decimal entre 0 y 100, hasta 2 decimales.', seccion: 'Valores predeterminados', tipo: 'decimal', decimales: 2, minimo: 0, maximo: 100, nivelAcceso: 'EMPRESA', valorPredeterminado: 21 },
   { ...base, clave: 'demo.leyenda', nombre: 'Leyenda de ejemplo', descripcion: 'Texto de hasta 30 caracteres.', seccion: 'Valores predeterminados', tipo: 'texto', longitudMaxima: 30, nivelAcceso: 'EMPRESA', valorPredeterminado: 'Texto de ejemplo' },
   { ...base, clave: 'demo.modo_calculo', nombre: 'Modo de cálculo', descripcion: 'Selección entre opciones fijas.', seccion: 'Funciones', tipo: 'seleccion', opciones: ['Estricto', 'Tolerante', 'Manual'], nivelAcceso: 'EMPRESA', valorPredeterminado: 'Estricto' },
+  { ...base, clave: 'comprobantes.iva_alicuota_predeterminada', nombre: 'Alícuota de IVA predeterminada', descripcion: 'Alícuota que se preselecciona en las filas y conceptos nuevos del ingreso de comprobantes. Las opciones son las alícuotas del catálogo de IVA de la empresa.', seccion: 'Ingreso de comprobantes', tipo: 'seleccion', origenOpciones: 'IVA_ALICUOTAS', nivelAcceso: 'EMPRESA', valorPredeterminado: '21' },
   { ...base, clave: 'demo.tope_supervisor', nombre: 'Tope exclusivo del Supervisor', descripcion: 'Sólo lo ve y lo modifica el Supervisor (no aparece para el administrador de la empresa).', seccion: 'Controles del Supervisor', tipo: 'entero', minimo: 0, maximo: 1000, nivelAcceso: 'SUPERVISOR', valorPredeterminado: 100 },
   { ...base, clave: 'demo.habilitacion_supervisor', nombre: 'Habilitación contratada', descripcion: 'Booleano exclusivo del Supervisor.', seccion: 'Controles del Supervisor', tipo: 'booleano', nivelAcceso: 'SUPERVISOR', valorPredeterminado: false },
 ])
@@ -47,14 +48,21 @@ const EMPRESAS = [
   { id: EMPRESA_PARAMETROS_INACTIVA, razonSocial: 'EMPRESA FICTICIA C (baja)', cuit: '30700000003', postgresDatabase: 'ficticia_c', windevApiUrl: 'http://c.invalid', activa: false },
 ]
 
+// Catálogo de IVA simulado de la empresa (WinDev): se puede dejar inaccesible para ver cómo responde la administración.
+let catalogoIva = { disponible: true, porcentajes: ['0', '10.5', '21', '27'] }
 let dbs
 export const reiniciarParametros = async () => {
+  catalogoIva = { disponible: true, porcentajes: ['0', '10.5', '21', '27'] }
   dbs = { ficticia_a: crearDbMemoria(), ficticia_b: crearDbMemoria() }
   for (const db of Object.values(dbs)) await crearServicioParametros({ db, catalogo: CATALOGO, registrar: () => {} }).inicializar()
 }
 await reiniciarParametros()
 
-const crearServicio = (db) => crearServicioParametros({ db, catalogo: CATALOGO, registrar: () => {} })
+const resolverOpciones = async () => {
+  if (!catalogoIva.disponible) throw new ParametrosError(CODIGOS_PARAMETROS.OPCIONES_NO_DISPONIBLES, 'No se pudo consultar el catálogo de IVA de la empresa para validar el parámetro.', 503)
+  return catalogoIva.porcentajes
+}
+const crearServicio = (db) => crearServicioParametros({ db, catalogo: CATALOGO, resolverOpciones, registrar: () => {} })
 const controlesEmpresa = crearControladoresParametros({ niveles: NIVELES_ADMIN_EMPRESA, crearServicio })
 const controlesSes = crearControladoresParametros({ niveles: NIVELES_ADMIN_SES, crearServicio })
 const resolverEmpresa = crearResolverEmpresaSeleccionada({
@@ -80,6 +88,7 @@ export const crearRutasParametros = () => [
     await new Promise((resolver, rechazar) => resolverEmpresa(req, {}, (error) => (error ? rechazar(error) : resolver())))
     return invocar(controlesSes.actualizar, req)
   }],
+  ['POST', /^\/simulador\/parametros\/catalogo-iva$/, ({ cuerpo }) => { catalogoIva = { ...catalogoIva, ...cuerpo }; return { ok: true } }],
   // Herramienta del simulador: otro usuario cambia un valor mientras se edita (para ver el aviso de conflicto) o se deja un valor inválido.
   ['POST', /^\/simulador\/parametros\/modificar-externo$/, ({ cuerpo }) => {
     const fila = dbs.ficticia_a.filas.get(cuerpo.clave)

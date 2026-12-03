@@ -113,9 +113,16 @@ export const obtenerContextoEmpresa = async () => {
     })
   }
 
+  // Valores vigentes de la parametrización de la empresa ({ clave: valor }). Si el servidor no pudo leerlos (parametros: null) o la respuesta no es
+  // un objeto, quedan en null = "no disponibles": los consumidores NO deben reemplazarlos por valores propios.
+  const parametros = respuesta.parametros !== null && typeof respuesta.parametros === 'object' && !Array.isArray(respuesta.parametros)
+    ? respuesta.parametros
+    : null
+
   return {
     id: empresa.id,
     razonSocial: empresa.razonSocial,
     cuit: empresa.cuit,
+    parametros,
   }
 }

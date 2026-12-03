@@ -77,6 +77,7 @@ const RUTAS = [
   ['GET', /^\/iva-tipos$/, () => ({ ok: true, data: CATALOGOS.tiposIva })],
   ['GET', /^\/tributos$/, () => ({ ok: true, data: CATALOGOS.tributos, destinosTributarios: CATALOGOS.destinosTributarios })],
   ['GET', /^\/tributos-roles$/, () => ({ ok: true, data: CATALOGOS.roles })],
+  ['GET', /^\/proveedores\/buscar$/, () => ({ ok: true, data: [CATALOGOS.proveedor] })],
   ['GET', /^\/proveedores$/, () => ({ ok: true, data: [CATALOGOS.proveedor] })],
   ['GET', /^\/proveedores\/\d+$/, () => ({ ok: true, data: CATALOGOS.proveedor })],
   ['GET', /^\/articulos\/por-id\/\d+\/(\d+)$/, ({ m }) => ({ ok: true, data: [fichaDe(m[1])].filter(Boolean) })],

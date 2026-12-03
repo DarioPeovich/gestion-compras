@@ -143,7 +143,7 @@ Reglas:
 **NO AUTORIZADO**
 
 - **OCR.** Intención comercial del propietario: permitir inicialmente el uso de OCR y poder inhabilitarlo después si el cliente decide no contratar esa tecnología.
-- **Alícuota de IVA predeterminada** del ingreso simplificado (hoy fija en 21 %).
+- **Alícuota de IVA predeterminada** del ingreso de comprobantes (antes fija en 21 %): **aprobada e implementada** en la Etapa 3.1 (sección 11). El OCR habilitable/inhabilitable sigue sin autorización.
 
 Son ejemplos de necesidades funcionales. **No constituyen autorización para implementar esos parámetros**; tampoco se define aquí ningún parámetro particular. La habilitación por empresa (y eventualmente por rol) de la consulta a la IA del circuito operativo se evaluará con esta parametrización.
 
@@ -335,8 +335,9 @@ Dependencias técnicas internas a tener en cuenta (sin cambiar las etapas): el a
 | Integración de `ParametrosError` con `errorHandler` | **Implementada** (Etapa 2) |
 | Endpoints y pantalla de administración | **Implementados** (Etapa 2); sin parámetros reales que administrar |
 | Acceso de `ADMIN_SES` a la empresa seleccionada | **Implementado** (Etapa 2), limitado a la parametrización |
-| Entrega de valores al frontend | Sólo a la pantalla de administración (Etapa 2); el consumo operativo desde React **no está implementado** (Etapa 3) |
-| Parámetros concretos (OCR, alícuota de IVA) | No implementados ni autorizados (Etapa 3) |
+| Entrega de valores al frontend | A la pantalla de administración (Etapa 2) y, desde la Etapa 3.1, a la aplicación por `GET /api/auth/contexto-empresa` (`parametros`) |
+| Parámetros concretos | **Alícuota de IVA predeterminada implementada** (Etapa 3.1, sección 11; única en el catálogo). OCR habilitable: no autorizado |
+| Migración e inicialización en bases existentes | Ejecutadas sobre `compras_dev` (con respaldo, 03/12/2026). `compras_e2e` y las demás bases **sin modificar** |
 | Pruebas E2E, auditoría independiente y versionado final | Pendientes (Etapa 4) |
 | Procedimiento de despliegue y mantenimiento | No diseñado ni implementado |
 | Banderas de entorno y listas de empresas del apartado 3.1 | Implementadas (sin cambios) |
@@ -374,8 +375,8 @@ Dependencias técnicas internas a tener en cuenta (sin cambiar las etapas): el a
 
 ### 9.4 Registro explícito, limitaciones y pendientes
 
-- **El catálogo operativo (`CATALOGO_PARAMETROS`) permanece vacío.** Las pruebas usan parámetros ficticios.
-- **La migración no fue aplicada sobre `compras_dev`, `compras_e2e` ni otras bases existentes.** Hasta que se autorice, el servicio informa `PARAMETROS_ALMACEN_NO_DISPONIBLE` en ellas.
+- **Al cierre de la Etapa 1 el catálogo operativo (`CATALOGO_PARAMETROS`) permanecía vacío** (desde la Etapa 3.1 contiene un único parámetro: sección 11). Las pruebas usan parámetros ficticios.
+- **Al cierre de la Etapa 1 la migración no había sido aplicada sobre `compras_dev`, `compras_e2e` ni otras bases existentes** (desde el 03/12/2026 está aplicada sobre `compras_dev`: sección 11.2). En las bases sin ella, el servicio informa `PARAMETROS_ALMACEN_NO_DISPONIBLE` en ellas.
 - **Pendiente (Etapa 2):** integrar `ParametrosError` con `errorHandler` (hoy no figura en la lista de errores que exponen su `code`; no hay endpoints todavía).
 - **El mecanismo de inicialización integral está implementado y probado, pero su integración al procedimiento de despliegue y al alta técnica de empresas sigue pendiente** (proyecto de despliegue, sección 4).
 - Una fila insertada a mano con `now()` queda con milisegundos (por `timestamptz(3)`) y es versionable.
@@ -405,9 +406,57 @@ Dependencias técnicas internas a tener en cuenta (sin cambiar las etapas): el a
 
 ### 10.3 Registro explícito, limitaciones y pendientes
 
-- **El catálogo operativo sigue vacío**: en producción la pantalla mostraría «No hay parámetros configurables». Las pruebas y el simulador usan parámetros ficticios.
-- **La migración `20261202000000` sigue sin aplicarse sobre `compras_dev`, `compras_e2e` ni otras bases existentes.**
+- **Al cierre de la Etapa 2 el catálogo operativo seguía vacío** (la pantalla habría mostrado «No hay parámetros configurables»); desde la Etapa 3.1 tiene un único parámetro (sección 11). Las pruebas y el simulador usan además parámetros ficticios.
+- **Al cierre de la Etapa 2 la migración `20261202000000` seguía sin aplicarse sobre bases existentes**; desde el 03/12/2026 está aplicada sobre `compras_dev` (sección 11.2) y `compras_e2e` permanece sin modificar.
 - La administración **no inicializa** parámetros; la inicialización sigue siendo el mecanismo independiente de la Etapa 1, con su integración al despliegue pendiente.
 - Sin historial de modificaciones, por decisión.
-- Sin consumo operativo de parámetros desde React ni parámetros reales (Etapa 3). No se tocaron OCR ni NuevoComprobante.
-- **Próxima etapa:** integración funcional (Etapa 3), con parámetros reales expresamente autorizados.
+- Sin consumo operativo de parámetros desde React ni parámetros reales al cierre de esta etapa (Etapa 3). No se tocaron OCR ni NuevoComprobante.
+- **Próxima etapa (al cierre de la Etapa 2):** integración funcional (Etapa 3), con parámetros reales expresamente autorizados; su primer parámetro, la alícuota de IVA predeterminada, está implementado (sección 11).
+
+
+## 11. Implementación de la Etapa 3.1: alícuota de IVA predeterminada (03/12/2026)
+
+Primer parámetro funcional real. Sustituye exclusivamente la alícuota de IVA predeterminada que estaba fija en 21 % en `NuevoComprobante`.
+
+### 11.1 Componentes y decisiones
+
+- **Parámetro:** `comprobantes.iva_alicuota_predeterminada`, «Alícuota de IVA predeterminada», tipo selección, nivel `EMPRESA`, sección «Ingreso de comprobantes», valor inicial `"21"`. Es el **único** parámetro del catálogo operativo.
+- **Representación:** el porcentaje como **texto canónico** (`"21"`, `"10.5"`, `"0"`; sin ceros finales, hasta tres decimales, entre 0 y 100). Nunca el identificador de IVA de WinDev, que varía entre empresas.
+- **Opciones desde el catálogo de la empresa:** la definición declara `origenOpciones` (excluyente con `opciones`); el único origen admitido, y cerrado en el código, es `IVA_ALICUOTAS`. `opcionesParametrosService.js` lee `/apicompras/iva-tipos` de la empresa (el mismo catálogo de `GET /api/iva-tipos`), canonicaliza, deduplica y ordena. No se duplica ninguna alícuota en Node y no se construyó una infraestructura de catálogos dinámicos.
+- **Validación:** la estática (inicialización, verificación, `obtener`, contexto) es sólo de **formato**, de modo que no depende de WinDev. Al **modificar** el valor, el servicio exige que esté entre las opciones vigentes; si el catálogo no se puede consultar responde 503 `PARAMETRO_OPCIONES_NO_DISPONIBLES` y no guarda. En el listado, un catálogo inaccesible devuelve `opciones: null` con el código; un valor guardado que ya no figura en el catálogo se informa como `fueraDeOpciones` y **no se reemplaza**.
+- **Entrega al frontend (diseño 2.6):** `GET /api/auth/contexto-empresa` agrega `parametros: { clave: valor }` (sólo valores válidos, sin definiciones y sin consultar WinDev). Si la parametrización falla (tabla ausente, base inaccesible), responde HTTP 200 con `parametros: null` y `parametrosError`: el ingreso de los usuarios no se interrumpe y el frontend lo trata como "no disponible". `authService` expone `empresa.parametros`.
+- **Administración:** la pantalla de la Etapa 2 ofrece las opciones vigentes; una selección cuyas opciones no se pudieron consultar queda deshabilitada con aviso; un valor fuera del catálogo se muestra «(guardado)» con su aviso. `resolverEmpresaSeleccionada` agrega la `windevApiUrl` de la empresa elegida (sólo para leer las opciones; no abre otro acceso a WinDev).
+- **NuevoComprobante (cambios acotados a la alícuota predeterminada):** `resolverIvaPredeterminado(tiposIva, parametros)` busca el porcentaje configurado en el catálogo de IVA de la empresa, por porcentaje y sin tolerancia. Se usa en la fila inicial del modo simplificado, en «Agregar alícuota» y en el concepto manual. **Opción C aprobada:** si el parámetro no está disponible o su alícuota no existe en el catálogo, la alícuota queda **sin seleccionar** y se avisa al operador (aviso de advertencia); **no** se usa el 21 % como contingencia ni se elige la primera del catálogo (se eliminaron el 21 fijo y los `tiposIva[0]`). Un 0 % elegido expresamente se distingue de «sin seleccionar» por el identificador de tipo. Los selectores muestran «Seleccionar IVA» (deshabilitado y resaltado) mientras no haya tipo elegido, en lugar de aparentar la primera alícuota.
+- **Registración:** sólo se impide en los casos que requieren una selección de IVA y no la tienen: concepto manual sin tipo de IVA y, en el modo simplificado, fila con importe y sin tipo. No alcanza a los artículos con ficha ni a las filas del OCR (siempre resuelven su tipo o fallan antes).
+- **Intacto:** cálculos y reglas fiscales, IVA de artículos existentes (ficha), exentos, no gravados y comprobantes provenientes del OCR (`resolverIva`, `crearIvaFiscalV2`, precarga y Review no usan el parámetro; una prueba de fuente lo verifica). No se modificaron OCR ni Review.
+
+### 11.2 Operaciones sobre `compras_dev` (03/12/2026, autorizadas expresamente)
+
+- Destino verificado: `DATABASE_URL` → `127.0.0.1:5432/compras_dev` (`current_database()` = `compras_dev`; empresa «Puma 7 y 50»).
+- **Respaldo previo** (`pg_dump` 17.10, formato custom): `C:\Users\Dario\respaldos-ses\compras_dev_antes_de_parametros_20261203201557.dump` (484 213 bytes), verificado con `pg_restore --list` (288 entradas, 28 tablas con datos, incluye `_prisma_migrations` y `compras_comprobantes`). No se probó una restauración.
+- **Migraciones:** de 16 en disco había 15 aplicadas; la única pendiente era `20261202000000_parametros_empresa` (ninguna ajena a la parametrización). Se aplicó con `prisma migrate deploy`.
+- **Inicialización integral** (`scripts/inicializarParametros.mjs`, con `--execute --confirm-database compras_dev`): verificación previa con el parámetro faltante; creó `comprobantes.iva_alicuota_predeterminada`; reverificación consistente. Persistido como `"21"` (JSONB de tipo `string`).
+- Verificación de sólo lectura con el catálogo real de IVA de WinDev (0, 10,5 y 21): parámetro `VALIDO` con esas opciones y `valoresVigentes()` = `{"comprobantes.iva_alicuota_predeterminada":"21"}`.
+- **`compras_e2e` permanece sin modificar** (sin la tabla `compras_parametros`) y no se tocó ninguna otra base.
+
+### 11.3 Pruebas funcionales reales del propietario (compras_dev, Puma 7 y 50)
+
+Completadas satisfactoriamente: acceso a la parametrización desde Supervisor; visualización del valor inicial 21 %; modificación y guardado de 10,5 %; persistencia y recuperación del valor entre sesiones; acceso desde `ADMIN_EMPRESA`; aplicación del 10,5 % en conceptos manuales, en la fila inicial del modo simplificado y al agregar alícuotas; restablecimiento del 21 % y comprobación de su aplicación en `NuevoComprobante`. **No se registraron comprobantes** durante estas pruebas.
+
+### 11.4 Pruebas automatizadas y verificación en el simulador
+
+- **Parametrización:** 70 de 70 con PostgreSQL real habilitado (41 pasan y 29 se omiten sin esa opción): 12 unitarias nuevas (`parametroIvaPredeterminado.test.mjs`) y 6 sobre PostgreSQL real (`parametroIvaPostgresReal.test.mjs`, bases descartables `ses_parametros_iva_a/_b` creadas y borradas por la prueba). Frontend: 10 pruebas nuevas (`ivaPredeterminadoParametro.test.mjs`): resolución por porcentaje, 0 % frente a «sin seleccionar», sin parámetro o sin coincidencia, avisos, ausencia del 21 fijo y del `tiposIva[0]`, bloqueo de registración, selectores, independencia del OCR y de los artículos, y contexto con `parametros` o `null`.
+- **Suite backend completa** (sin las dos pruebas experimentales sin versionar): 2636 pasan, 6 fallan, 24 omitidas en la corrida; cinco son los preexistentes de la sección 9.3 y el sexto era una prueba de la Etapa 1 que suponía el catálogo vacío (corregida; ahora pasa).
+- **Suite frontend completa:** 1382 pasan y 1 falla: `Nanni (ejecución guardada)…` (`labo2PieEstructurado.test.mjs`), el mismo fallo presumiblemente ajeno de la sección 10.2, no confirmado sobre el commit anterior.
+- **Pruebas existentes modificadas por el comportamiento nuevo:** la de `nuevoComprobanteCalculosVisuales` que fijaba «21 % y, si falta, el primero» se reemplazó; las dos que afirmaban «catálogo vacío» afirman ahora un único parámetro; la de `contextoEmpresa` incluye `parametros`; la de PostgreSQL real del script (Etapa 1) espera ahora el parámetro faltante en una base migrada sin inicializar. No cambió ninguna prueba de adaptadores, `labo2*` ni precarga.
+- **Simulador** (`/nuevo-comprobante?iva=21|10.5|0|5|ausente` y `/parametros`): concepto manual con parámetro ausente (aviso, «Seleccionar IVA», bloqueo al confirmar y desbloqueo al elegir 0 % expresamente); modo simplificado con una alícuota inexistente (5 %); concepto con 21 %; administración con las opciones del catálogo, valor guardado fuera del catálogo y catálogo inaccesible (control deshabilitado y `PUT` directo con 503 sin guardar).
+- **ESLint:** sin errores nuevos; `NuevoComprobante.jsx` conserva los cinco que ya tenía en `HEAD`.
+
+### 11.5 Limitaciones, hallazgos fuera de alcance y pendientes
+
+- **Orden de despliegue:** una empresa sin la migración y la inicialización pasa de predeterminar el 21 % a pedir elegir el IVA (contexto con `parametros: null`, sin 21 de contingencia), por decisión. `compras_e2e` y cualquier otra base necesitan migración e inicialización antes de usar esta versión. La integración de la inicialización al procedimiento de despliegue sigue pendiente (proyecto de despliegue).
+- **Hallazgo (sin resolver):** un artículo cuya ficha no informa IVA puede quedar con el tipo de IVA vacío y, como antes de esta etapa, se registra con tipo nulo. Ahora se ve resaltado «Seleccionar IVA»; no se bloqueó por estar fuera del alcance.
+- El catálogo de IVA de Puma 7 y 50 sólo tiene 0, 10,5 y 21 %: el selector no ofrece otras alícuotas.
+- Sin sincronización en tiempo real: el valor llega al ingresar o recargar la aplicación.
+- No se incorporó ningún otro parámetro; el OCR habilitable/inhabilitable sigue sin autorización.
+- **Próximo:** consolidar el resto de la Etapa 3 sólo con parámetros reales expresamente autorizados, y la Etapa 4 (E2E, auditoría independiente y versionado final).

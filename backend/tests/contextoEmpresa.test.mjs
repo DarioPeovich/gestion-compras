@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { obtenerContextoEmpresa } from '../src/controllers/auth.controller.js'
+import { crearObtenerContextoEmpresa } from '../src/controllers/auth.controller.js'
 import { crearResolverContextoEmpresa } from '../src/middleware/resolverContextoEmpresa.js'
 
 const EMPRESA_ID = '22222222-2222-4222-8222-222222222222'
@@ -114,7 +114,9 @@ test('endpoint contexto-empresa devuelve sólo la proyección pública definida'
     req: { auth: { empresaId: EMPRESA_ID } },
   })
   let body
-  obtenerContextoEmpresa(resultado.req, { json: (valor) => { body = valor } })
+  // La proyección pública de la empresa no cambia; se le agregan los valores vigentes de la parametrización (aquí, un servicio simulado).
+  const obtenerContextoEmpresa = crearObtenerContextoEmpresa({ obtenerPrisma: () => ({}), crearServicio: () => ({ valoresVigentes: async () => ({ 'prueba.clave': '1' }) }) })
+  await obtenerContextoEmpresa(resultado.req, { json: (valor) => { body = valor } })
   assert.deepEqual(body, {
     empresa: {
       id: EMPRESA_ID,
@@ -123,5 +125,6 @@ test('endpoint contexto-empresa devuelve sólo la proyección pública definida'
       postgresDatabase: EMPRESA.postgresDatabase,
       windevApiUrl: EMPRESA.windevApiUrl,
     },
+    parametros: { 'prueba.clave': '1' },
   })
 })

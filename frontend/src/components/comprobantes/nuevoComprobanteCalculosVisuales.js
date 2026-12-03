@@ -289,9 +289,37 @@ export const calcularNetoSinIvaDeItemsVisual = (items) => decimalAString6(
   sumar(items.filter((item) => decimalSeguro(item.alicuota_iva).isZero()).map((item) => item.importe_linea)),
 )
 
-// Tipo de IVA de una fila nueva del ingreso simplificado: el de 21 %, buscado por porcentaje (el identificador varía entre empresas). Si el catálogo no
-// lo tiene, el primero, como antes.
-export const tipoIvaPredeterminado = (tiposIva = []) => tiposIva.find((tipo) => decimalSeguro(tipo.alicuota).minus(21).abs().lt('0.01')) ?? tiposIva[0] ?? null
+export const CLAVE_IVA_ALICUOTA_PREDETERMINADA = 'comprobantes.iva_alicuota_predeterminada'
+
+export const MOTIVOS_SIN_IVA_PREDETERMINADO = Object.freeze({ NO_DISPONIBLE: 'NO_DISPONIBLE', SIN_COINCIDENCIA: 'SIN_COINCIDENCIA' })
+
+// Tipo de IVA que se preselecciona en una fila o concepto nuevo: el del PORCENTAJE configurado en la parametrización de la empresa, buscado en su
+// catálogo de IVA por porcentaje (el identificador varía entre empresas). NO hay valor de contingencia: si el parámetro no está disponible o su
+// porcentaje no existe en el catálogo, no se selecciona nada (tipo null) y el operador elige. Nunca se usa el 21 % ni el primero del catálogo.
+export const resolverIvaPredeterminado = (tiposIva = [], parametros = null) => {
+  const configurada = parametros?.[CLAVE_IVA_ALICUOTA_PREDETERMINADA]
+  if (typeof configurada !== 'string' || configurada.trim() === '') return { tipo: null, motivo: MOTIVOS_SIN_IVA_PREDETERMINADO.NO_DISPONIBLE, alicuota: null }
+  let porcentaje
+  try {
+    porcentaje = decimalDesde(configurada)
+  } catch {
+    return { tipo: null, motivo: MOTIVOS_SIN_IVA_PREDETERMINADO.NO_DISPONIBLE, alicuota: null }
+  }
+  const tipo = tiposIva.find((candidato) => {
+    try { return decimalDesde(candidato?.alicuota).equals(porcentaje) } catch { return false }
+  }) ?? null
+  return tipo
+    ? { tipo, motivo: null, alicuota: configurada }
+    : { tipo: null, motivo: MOTIVOS_SIN_IVA_PREDETERMINADO.SIN_COINCIDENCIA, alicuota: configurada }
+}
+
+export const mensajeSinIvaPredeterminado = ({ motivo, alicuota }) => (motivo === MOTIVOS_SIN_IVA_PREDETERMINADO.SIN_COINCIDENCIA
+  ? `La alícuota de IVA predeterminada configurada (${alicuota} %) no existe en el catálogo de IVA de la empresa. Seleccioná el IVA manualmente.`
+  : 'No se pudo obtener la alícuota de IVA predeterminada de la empresa. Seleccioná el IVA manualmente.')
+
+// Una fila o concepto de IVA queda SIN SELECCIONAR cuando no tiene tipo de IVA (iva_tipo_id vacío); un tipo del 0 % elegido expresamente tiene su
+// propio identificador y no es lo mismo.
+export const sinTipoIvaSeleccionado = (fila) => String(fila?.iva_tipo_id ?? '').trim() === ''
 
 export const calcularResumenVisual = ({
   items,

@@ -2,6 +2,20 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Parametrización por empresa — Etapa 3.1 (alícuota de IVA predeterminada) — 03/12/2026
+
+Implementación autorizada sobre el commit `36c464c` ([documento 09](../01-Backend/09-Parametrizacion-por-Empresa-y-Despliegue.md), sección 11). Primer parámetro funcional real.
+
+- **Qué se agregó.** Parámetro `comprobantes.iva_alicuota_predeterminada` (selección, nivel `EMPRESA`, sección «Ingreso de comprobantes», valor inicial `"21"`, porcentaje en texto canónico). Las opciones provienen del catálogo de IVA de cada empresa mediante `origenOpciones: IVA_ALICUOTAS` (único origen admitido; el catálogo fiscal no se duplica). `GET /api/auth/contexto-empresa` entrega `parametros` (o `null` si no se pueden leer, sin impedir el ingreso). `NuevoComprobante` usa el valor en la fila inicial del modo simplificado, en «Agregar alícuota» y en el concepto manual, en lugar del 21 % fijo.
+- **Comportamiento aprobado (opción C).** Si el parámetro no está disponible o su alícuota no existe en el catálogo, la alícuota queda sin seleccionar y se avisa al operador; no se usa el 21 % ni la primera del catálogo. Se impide registrar conceptos manuales o filas del modo simplificado con importe que no tengan tipo de IVA. Un 0 % elegido expresamente es distinto de «sin seleccionar».
+- **Administración.** Selector con las opciones vigentes; sin acceso al catálogo el control se deshabilita y el guardado responde 503; un valor guardado fuera del catálogo se informa y no se reemplaza.
+- **Operaciones sobre `compras_dev` (previo respaldo).** Respaldo `compras_dev_antes_de_parametros_20261203201557.dump` (verificado con `pg_restore --list`); migración `20261202000000_parametros_empresa` (la única pendiente) aplicada con `prisma migrate deploy`; inicialización integral ejecutada; valor persistido `"21"`. **`compras_e2e` y las demás bases permanecen sin modificar.**
+- **Pruebas funcionales del propietario (compras_dev, Puma 7 y 50): satisfactorias.** Parametrización desde Supervisor y `ADMIN_EMPRESA`, valor inicial 21 %, guardado de 10,5 %, persistencia entre sesiones, aplicación del 10,5 % en conceptos manuales, fila inicial del modo simplificado y «Agregar alícuota», y restablecimiento del 21 %. No se registraron comprobantes.
+- **Pruebas automatizadas.** Parametrización 70 de 70 con PostgreSQL real (41 pasan y 29 se omiten sin esa opción); 10 pruebas nuevas de frontend. Suite backend: 5 fallos preexistentes (más uno de la Etapa 1, corregido, que suponía el catálogo vacío). Suite frontend: 1 fallo (`Nanni (ejecución guardada)…`), presumiblemente ajeno y no confirmado sobre el commit anterior. Verificación en el simulador (parámetro ausente, inexistente, 0 %, 21 %, administración con catálogo inaccesible).
+- **Pruebas anteriores modificadas** por el comportamiento nuevo: la que fijaba «21 % o el primero», las dos que afirmaban «catálogo vacío», la de `contextoEmpresa` y la de PostgreSQL real del script de la Etapa 1. Se actualizaron los comentarios que decían que el catálogo operativo estaba vacío.
+- **Intacto.** Cálculos y reglas fiscales, IVA de artículos existentes, exentos, no gravados, OCR y Review.
+- **Limitaciones y hallazgos fuera de alcance.** Una empresa sin migración e inicialización pasa de predeterminar 21 % a pedir elegir el IVA: `compras_e2e` y otras bases requieren ambas antes de usar esta versión. Un artículo cuya ficha no informa IVA puede quedar con el tipo vacío y se registra con tipo nulo (anterior a la etapa; no se resolvió). La integración de la inicialización al despliegue sigue pendiente.
+
 ## Parametrización por empresa — Etapa 2 (administración) — 02/12/2026
 
 Implementación autorizada de la Etapa 2, sobre el commit `fd19824` ([documento 09](../01-Backend/09-Parametrizacion-por-Empresa-y-Despliegue.md), sección 10).

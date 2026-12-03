@@ -592,15 +592,5 @@ test('reset conceptual de flags devuelve la carga manual al seguimiento automát
   assert.equal(filas[0].importe_iva, '42.000000')
 })
 
-test('ingreso simplificado: la fila inicial y la agregada usan IVA 21 % buscado por porcentaje; sin 21 % en el catálogo se conserva el primero', async () => {
-  const { readFile } = await import('node:fs/promises')
-  const { tipoIvaPredeterminado } = await import('../src/components/comprobantes/nuevoComprobanteCalculosVisuales.js')
-  const cero = { ivaTiposID: 1, alicuota: 0 }
-  const diez = { ivaTiposID: 2, alicuota: 10.5 }
-  assert.equal(tipoIvaPredeterminado([cero, diez, { ivaTiposID: 3, alicuota: 21 }]).ivaTiposID, 3)
-  assert.equal(tipoIvaPredeterminado([{ ivaTiposID: 8, alicuota: '21.00' }, cero]).ivaTiposID, 8, 'por porcentaje, no por identificador')
-  assert.equal(tipoIvaPredeterminado([cero, diez]), cero)
-  assert.equal(tipoIvaPredeterminado([]), null)
-  const componente = await readFile(new URL('../src/components/comprobantes/NuevoComprobante.jsx', import.meta.url), 'utf8')
-  assert.equal(componente.split('tipoIvaPredeterminado(tiposIva)').length - 1, 2, 'fila inicial y «Agregar alícuota»')
-})
+// La prueba anterior de esta zona fijaba el 21 % y «el primero del catálogo» como predeterminado; ese comportamiento fue sustituido por el parámetro
+// de empresa (ver ivaPredeterminadoParametro.test.mjs).

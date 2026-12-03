@@ -189,10 +189,12 @@ const ejecutarScript = (...argumentos) => spawnSync(process.execPath, ['scripts/
 pg('el script independiente verifica una base migrada, falla sin confirmación y avisa si falta la tabla', async () => {
   await limpiar(dbs.a)
   const verificacion = ejecutarScript('--database', BASES.a)
-  assert.equal(verificacion.status, 0, verificacion.stderr)
+  // El catálogo real tiene un parámetro (IVA predeterminado): una base migrada pero sin inicializar es inconsistente (falta) y la verificación no escribe.
+  assert.equal(verificacion.status, 1, verificacion.stderr)
   const [resultado] = JSON.parse(verificacion.stdout)
   assert.equal(resultado.modo, 'VERIFICACION')
-  assert.equal(resultado.consistente, true, 'el catálogo real está vacío: no hay nada que inicializar')
+  assert.equal(resultado.consistente, false)
+  assert.deepEqual(resultado.faltantes, ['comprobantes.iva_alicuota_predeterminada'])
   assert.equal(await dbs.a.compras_parametros.count(), 0)
   const sinConfirmar = ejecutarScript('--database', BASES.a, '--execute')
   assert.equal(sinConfirmar.status, 1)

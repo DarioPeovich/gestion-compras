@@ -170,8 +170,9 @@ export default function SESResumenSection({
                         <select
                           value={f.iva_tipo_id || ""}
                           onChange={(e) => updateIvaFila(idx, "iva_tipo_id", e.target.value)}
-                          className="w-full border border-gray-300 rounded px-1 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-blue-500"
+                          className={`w-full border border-gray-300 rounded px-1 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-blue-500 ${f.iva_tipo_id ? "" : "ring-2 ring-amber-400 bg-amber-50"}`}
                         >
+                          {!f.iva_tipo_id && <option value="" disabled>Seleccionar IVA</option>}
                           {tiposIva.map((t) => (
                             <option key={t.ivaTiposID} value={t.ivaTiposID}>
                               {t.descripcion}

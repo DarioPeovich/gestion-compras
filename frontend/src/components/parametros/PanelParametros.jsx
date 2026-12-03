@@ -39,7 +39,7 @@ function ControlParametro({ parametro, entrada, deshabilitado, error, onCambiar 
   if (parametro.tipo === TIPOS.SELECCION) {
     return (
       <SESSelect {...comunes} value={entrada} onChange={(evento) => onCambiar(evento.target.value)}>
-        {!parametro.opciones?.includes(entrada) && <option value={entrada}>{entrada === '' ? 'Elegí una opción' : `${entrada} (no válido)`}</option>}
+        {!parametro.opciones?.includes(entrada) && <option value={entrada}>{entrada === '' ? 'Elegí una opción' : parametro.fueraDeOpciones || parametro.opciones === null ? `${entrada} (guardado)` : `${entrada} (no válido)`}</option>}
         {(parametro.opciones ?? []).map((opcion) => <option key={opcion} value={opcion}>{opcion}</option>)}
       </SESSelect>
     )
@@ -198,6 +198,12 @@ export default function PanelParametros({ cliente, titulo = 'Parámetros', subti
                     <p className="mt-1 font-mono text-xs text-slate-400">{parametro.clave}</p>
                     {parametro.estado === 'AUSENTE' && (
                       <p className="mt-2 text-xs text-slate-500">Este parámetro todavía no fue inicializado en la base de la empresa; no se puede editar desde acá.</p>
+                    )}
+                    {parametro.opcionesError && (
+                      <p className="mt-2 text-xs text-red-700">No se pudo consultar el catálogo de opciones de la empresa (por ejemplo, el de IVA); no se puede modificar este parámetro ahora. Reintentá más tarde.</p>
+                    )}
+                    {parametro.fueraDeOpciones && (
+                      <p className="mt-2 text-xs text-amber-800">El valor guardado ({parametro.valor}) ya no existe en el catálogo de la empresa. No se reemplazó: elegí una opción vigente y guardá.</p>
                     )}
                     {parametro.estado === 'INVALIDO' && parametro.motivo && (
                       <p className="mt-2 text-xs text-red-700">El valor guardado no es válido: {parametro.motivo} Corregilo y guardá.</p>

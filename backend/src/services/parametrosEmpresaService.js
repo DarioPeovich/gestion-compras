@@ -19,7 +19,7 @@ const aIso = (fecha) => (fecha instanceof Date ? fecha.toISOString() : null)
 
 const valorAlmacenValido = (definicion, valor) => validarValorParametro(definicion, valor)
 
-export const crearServicioParametros = ({ db, catalogo = CATALOGO_PARAMETROS, registrar = (evento) => console.error('[parametros]', evento), ahora = () => new Date() }) => {
+export const crearServicioParametros = ({ db, catalogo = CATALOGO_PARAMETROS, resolverOpciones = null, registrar = (evento) => console.error('[parametros]', evento), ahora = () => new Date() }) => {
   if (!db?.compras_parametros) throw new TypeError('El servicio de parámetros requiere la base de la empresa (compras_parametros).')
 
   // Toda falla de la base se traduce a un error propio; una tabla inexistente (migración no aplicada) nunca se disfraza de "sin parámetros".
@@ -105,11 +105,24 @@ export const crearServicioParametros = ({ db, catalogo = CATALOGO_PARAMETROS, re
     return fila.valor
   }
 
+  // Opciones vigentes de un origen externo (una consulta por origen y operación). Sin resolvedor o con el catálogo inaccesible, falla: nunca inventa opciones.
+  const opcionesDeOrigen = async (origen) => {
+    if (typeof resolverOpciones !== 'function') throw new ParametrosError(C.OPCIONES_NO_DISPONIBLES, 'Las opciones del parámetro no están disponibles.', 503)
+    return resolverOpciones(origen)
+  }
+
   const listar = async ({ niveles = null } = {}) => {
     const porClave = new Map((await leerFilas()).map((fila) => [fila.clave, fila]))
+    const origenes = new Map()
+    for (const definicion of catalogo.definiciones) {
+      if (definicion.origenOpciones && (!niveles || niveles.includes(definicion.nivelAcceso)) && !origenes.has(definicion.origenOpciones)) {
+        origenes.set(definicion.origenOpciones, await opcionesDeOrigen(definicion.origenOpciones).then((opciones) => ({ opciones }), (error) => ({ error })))
+      }
+    }
     return catalogo.definiciones.filter((definicion) => !niveles || niveles.includes(definicion.nivelAcceso)).map((definicion) => {
       const fila = porClave.get(definicion.clave)
       const verificacion = fila ? valorAlmacenValido(definicion, fila.valor) : null
+      const origen = definicion.origenOpciones ? origenes.get(definicion.origenOpciones) : null
       return {
         clave: definicion.clave,
         nombre: definicion.nombre,
@@ -118,6 +131,13 @@ export const crearServicioParametros = ({ db, catalogo = CATALOGO_PARAMETROS, re
         tipo: definicion.tipo,
         nivelAcceso: definicion.nivelAcceso,
         ...(definicion.opciones ? { opciones: [...definicion.opciones] } : {}),
+        // Origen externo: las opciones vigentes del catálogo de la empresa, o null (con el código) si no se pudieron consultar. Un valor guardado que
+        // ya no figura en las opciones se informa (fueraDeOpciones) pero NO se reemplaza.
+        ...(origen ? {
+          opciones: origen.opciones ?? null,
+          ...(origen.error ? { opcionesError: C.OPCIONES_NO_DISPONIBLES } : {}),
+          ...(origen.opciones && verificacion?.ok && !origen.opciones.includes(fila.valor) ? { fueraDeOpciones: true } : {}),
+        } : {}),
         estado: !fila ? 'AUSENTE' : verificacion.ok ? 'VALIDO' : 'INVALIDO',
         valor: fila ? fila.valor : null,
         version: fila ? aIso(fila.updated_at) : null,
@@ -130,6 +150,10 @@ export const crearServicioParametros = ({ db, catalogo = CATALOGO_PARAMETROS, re
     const definicion = definicionDe(clave, niveles)
     const verificacion = validarValorParametro(definicion, valor)
     if (!verificacion.ok) throw new ParametrosError(C.VALOR_INVALIDO, `Valor inválido para «${clave}»: ${verificacion.motivo}`, 422)
+    if (definicion.origenOpciones) {
+      const opciones = await opcionesDeOrigen(definicion.origenOpciones)
+      if (!opciones.includes(valor)) throw new ParametrosError(C.VALOR_INVALIDO, `Valor inválido para «${clave}»: la alícuota no existe en el catálogo de IVA de la empresa.`, 422)
+    }
     const versionAnterior = typeof versionEsperada === 'string' ? new Date(versionEsperada) : null
     if (!versionAnterior || Number.isNaN(versionAnterior.getTime())) {
       throw new ParametrosError(C.VERSION_REQUERIDA, 'Se requiere la versión (fecha de última modificación) leída del parámetro.', 422)
@@ -147,5 +171,16 @@ export const crearServicioParametros = ({ db, catalogo = CATALOGO_PARAMETROS, re
     throw new ParametrosError(C.MODIFICADO, `El parámetro «${clave}» fue modificado por otro usuario. Recargue y vuelva a intentar.`, 409)
   }
 
-  return { inicializar, verificar, obtener, listar, actualizar }
+  // Valores vigentes y VÁLIDOS por clave, para entregar al frontend por el contexto de la empresa (diseño 2.6): sin definiciones, sin opciones
+  // y sin consultar catálogos externos. Un parámetro ausente o inválido no figura (el consumidor lo trata como no disponible).
+  const valoresVigentes = async () => {
+    const valores = {}
+    for (const fila of await leerFilas()) {
+      const definicion = catalogo.porClave.get(fila.clave)
+      if (definicion && valorAlmacenValido(definicion, fila.valor).ok) valores[fila.clave] = fila.valor
+    }
+    return valores
+  }
+
+  return { inicializar, verificar, obtener, listar, actualizar, valoresVigentes }
 }

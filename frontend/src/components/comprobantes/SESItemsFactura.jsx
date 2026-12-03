@@ -186,9 +186,9 @@ export default function SESItemsFactura({
                             <select
                               value={String(item.iva_tipo_id || "")}
                               onChange={(e) => updateItem(idx, "iva_tipo_id", e.target.value, { source: "event" })}
-                              className={`w-full min-w-0 border border-gray-300 rounded px-1 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 ${pendiente("iva_tipo_id") ? "ring-2 ring-amber-400 bg-amber-50" : ""}`}
+                              className={`w-full min-w-0 border border-gray-300 rounded px-1 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 ${pendiente("iva_tipo_id") || !item.iva_tipo_id ? "ring-2 ring-amber-400 bg-amber-50" : ""}`}
                             >
-                              {pendiente("iva_tipo_id") && <option value="">Completar</option>}
+                              {(pendiente("iva_tipo_id") || !item.iva_tipo_id) && <option value="" disabled>{pendiente("iva_tipo_id") ? "Completar" : "Seleccionar IVA"}</option>}
                               {tiposIva.map((t) => <option key={t.ivaTiposID} value={String(t.ivaTiposID)}>{t.descripcion}</option>)}
                             </select>
                           </div>
