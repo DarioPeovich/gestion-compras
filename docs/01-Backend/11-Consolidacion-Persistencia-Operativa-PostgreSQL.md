@@ -1,0 +1,348 @@
+# 11 - Consolidación de la persistencia operativa en PostgreSQL (diseño técnico aprobado)
+
+Documento rector del diseño técnico **aprobado por el propietario** para consolidar en PostgreSQL empresarial la persistencia operativa de SES Compras. Registrado el 04/12/2026 sobre el commit `df1a610` (diseño de despliegue, [documento 10](10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md)). Pertenece al bloque «Infraestructura transversal» del [Roadmap](../00-Proyecto/Roadmap.md) y se originó en la verificación técnica del diseño de despliegue seguro.
+
+**Esta etapa es exclusivamente documental.** No se implementó ni se autoriza implementar nada: ni esquema Prisma, ni migraciones, ni repositorios, ni cambios en rutas, middleware o frontend. La implementación requerirá planificación y autorización expresa del propietario, etapa por etapa (sección 14).
+
+Clasificación de las afirmaciones:
+
+| Etiqueta | Significado |
+| --- | --- |
+| **APROBADO** | Decisión conceptual o técnica aprobada por el propietario. Vigente como criterio; no autoriza a implementar. |
+| **PENDIENTE DE VERIFICACIÓN** | Cuestión que depende de comprobar el repositorio al planificar cada etapa. No se resolvió aquí. |
+| **FUERA DE ALCANCE / NO AUTORIZADO** | Expresamente descartado. Requiere justificación y aprobación expresa para incorporarse. |
+| **EXISTENTE** | Comportamiento ya vigente en el repositorio que se preserva. |
+
+## 1. Contexto y motivación
+
+**EXISTENTE / HALLAZGO.** Durante la verificación técnica del diseño de despliegue seguro se detectó que parte del circuito operativo de Compras (matching por documento y ejecuciones económicas consultadas a Terra) sigue dependiendo de **archivos JSON provenientes de los laboratorios experimentales**. Con un servidor centralizado y dos instancias ESTABLE/PILOTO (documento 10), el estado funcional no puede depender del sistema de archivos de una instancia.
+
+Se realizaron investigaciones de viabilidad y un diseño técnico con Codex, con una revisión final de seis aspectos técnicos; el propietario aprobó las decisiones resultantes, registradas a continuación.
+
+## 2. Principio arquitectónico
+
+**APROBADO.** Toda información funcional y operativa administrada por SES se persiste en **PostgreSQL**.
+
+El sistema de archivos se reserva **exclusivamente** para:
+
+- documentos originales (PDF);
+- archivos temporales;
+- logs exclusivamente técnicos;
+- resultados exclusivamente experimentales.
+
+**HFSQL conserva sus responsabilidades actuales.** **Ningún circuito productivo deberá depender de archivos JSON experimentales para recuperar su estado funcional.**
+
+## 3. Modelo de persistencia
+
+**APROBADO.** Se crean **dos tablas independientes** en la base PostgreSQL de **cada empresa** (Prisma multiempresa existente):
+
+| Tabla | Cardinalidad | Contenido |
+| --- | --- | --- |
+| `compras_documentos_matching_operativo` | **1:1** respecto del documento | Matching operativo confirmado del documento |
+| `compras_ejecuciones_economicas_operativas` | **1:N** respecto del documento | Historial de ejecuciones económicas operativas |
+
+Criterios:
+
+- Se **conservan las estructuras JSON actuales mediante JSONB**; las **columnas relacionales** se usan para identidad, integridad y selección.
+- **Reutilizar Prisma multiempresa.**
+- **No** se incorpora una tabla genérica de artefactos ni se usa `compras_documentos.datos_json` como depósito genérico.
+- Las fechas usan **`Timestamptz(3)`**. Se mantiene la consistencia entre las fechas relacionales y sus equivalentes JSON mediante **un único valor temporal por evento lógico.**
+- Las restricciones SQL garantizan **integridad estructural** y **no fijan valores literales** de versiones de contratos ni de familias operativas. **Las validaciones semánticas permanecen en código.**
+
+### 3.1 Modelo físico aprobado
+
+`compras_documentos_matching_operativo`:
+
+| Campo | Tipo Prisma / PostgreSQL | Regla |
+| --- | --- | --- |
+| `documento_id` | `String @db.Uuid` | PK y FK a `compras_documentos.id` |
+| `version_contrato` | `String @db.VarChar(80)` | Versión reflejada también en el JSON; no se fija un literal en SQL |
+| `pdf_sha256` | `String @db.Char(64)` | Huella del PDF al que pertenece el matching |
+| `contenido_json` | `Json @db.JsonB` | Estructura vigente del matching por documento, incluidos renglones e invalidaciones |
+| `created_at` | `DateTime @db.Timestamptz(3)` | Fecha de creación |
+| `updated_at` | `DateTime @db.Timestamptz(3)` | Última actualización |
+
+- Relación Prisma 1:1 con `compras_documentos`, `onDelete: Cascade`, `onUpdate: Restrict`.
+- La PK cubre la lectura por documento; no se agrega un índice redundante.
+- La estructura JSON conserva la identidad documental, el artículo SES confirmado, `matchingCorrecto`, la huella de evidencia, la vigencia y el historial de invalidaciones. No incorpora candidatos ni borradores sin confirmar.
+
+`compras_ejecuciones_economicas_operativas`:
+
+| Campo | Tipo Prisma / PostgreSQL | Regla |
+| --- | --- | --- |
+| `ejecucion_id` | `String @db.Uuid` | PK; conserva el `ejecucionId` vigente |
+| `documento_id` | `String @db.Uuid` | FK a `compras_documentos.id` |
+| `version_registro` | `String @db.VarChar(80)` | Versión del registro reflejada también en el JSON |
+| `familia` | `String @db.VarChar(80)` | Familia derivada semánticamente de prompt y esquema |
+| `estado` | `String @db.VarChar(20)` | `INICIADA`, `COMPLETADA` o `FALLIDA`, únicos estados del circuito operativo vigente |
+| `pdf_sha256` | `String @db.Char(64)` | Huella usada para identidad y selección |
+| `prompt_version` | `String @db.VarChar(120)` | Versión de instrucciones reflejada en el JSON |
+| `esquema_version` | `String @db.VarChar(120)` | Versión del esquema de respuesta reflejada en el JSON |
+| `contenido_json` | `Json @db.JsonB` | Registro completo de la ejecución |
+| `created_at` | `DateTime @db.Timestamptz(3)` | Equivale a `creadaEn` |
+| `updated_at` | `DateTime @db.Timestamptz(3)` | Equivale a `actualizadaEn` |
+
+- Relación Prisma 1:N con `compras_documentos`, `onDelete: Cascade`, `onUpdate: Restrict`.
+- Índice de selección vigente: `(documento_id, familia, pdf_sha256, estado, created_at DESC)`.
+- Índice de listado: `(documento_id, created_at DESC)`.
+- Los índices no incluyen secuencia ni segunda clave de desempate.
+- `contenido_json` conserva solicitud, entrada, matching utilizado, prompt, esquema, huellas, respuesta original y del proveedor, modelo, razonamiento, tokens, duración, costo, validaciones, verificaciones, errores, evaluación, decisiones, correcciones y `confirmacionReview`.
+
+Para ambas tablas, la migración agrega restricciones estructurales que verifiquen:
+
+- `jsonb_typeof(contenido_json) = 'object'`;
+- UUID e identidad documental coincidentes entre columnas y JSON;
+- `pdf_sha256` hexadecimal, en minúsculas y coincidente con el JSON;
+- versiones, estado, prompt y esquema relacionales coincidentes con sus valores en el JSON, donde correspondan;
+- versiones y familia no vacías, sin fijar en SQL un valor concreto;
+- estado perteneciente al contrato de estados vigente;
+- `updated_at >= created_at`.
+
+La aplicación valida la semántica: recalcula la familia mediante `familiaDeEjecucion`, comprueba la combinación prompt/esquema, verifica que la familia esté habilitada como operativa en la versión desplegada y rechaza inconsistencias antes de persistir. Una evolución compatible de prompt, esquema o familia no exige por sí sola alterar los `CHECK`.
+
+`REVISADA` no pertenece al contrato de la tabla operativa: el Laboratorio IA histórico lo utiliza al guardar decisiones experimentales en sus archivos. Laboratorio 2 y el circuito operativo no realizan esa transición. Una respuesta operativa válida queda `COMPLETADA`; la evaluación y la confirmación posterior agregan `evaluacionOperador` o `confirmacionReview` al JSON sin cambiar el estado. Por ello, el `CHECK` operativo admite exclusivamente `INICIADA`, `COMPLETADA` y `FALLIDA`, y la selección de la última `COMPLETADA` conserva exactamente su semántica vigente.
+
+### 3.2 Fechas e identidad
+
+El servicio genera **una única instancia `Date` por evento lógico** y la usa tanto en la columna relacional como en el JSON. No se combina una fecha de JavaScript con otro `now()` de PostgreSQL para el mismo evento. `Timestamptz(3)` reproduce la precisión efectiva de `Date` y evita diferencias de microsegundos que JavaScript no puede conservar.
+
+### 3.3 Repositorios e integración multiempresa
+
+Se implementan dos repositorios concretos, no una abstracción genérica de artefactos:
+
+- **Repositorio de matching operativo PostgreSQL:** obtiene el estado por documento y guarda o actualiza el matching confirmado con el cliente `tx` recibido de la reserva.
+- **Repositorio de ejecuciones económicas operativas:** crea, obtiene, lista y actualiza ejecuciones; las escrituras reciben `tx` y las lecturas reciben el Prisma empresarial `db`.
+
+Los contratos conservan las operaciones conceptuales que hoy consumen los servicios (`crear`, `obtener`, `listar`, `actualizar`) para reutilizar la hidratación y las proyecciones HTTP actuales. El repositorio de matching expone sólo las operaciones requeridas por el circuito operativo; Laboratorio 2 recibe una fachada separada con **únicamente lectura**.
+
+Los controladores continúan usando el Prisma resuelto por empresa (`req.prismaEmpresa`). Los repositorios reciben `db` o `tx`; no abren conexiones globales, no resuelven empresas y no aceptan una base elegida por el navegador. No se agrega `empresa_id` a las tablas: el límite empresarial es la propia base PostgreSQL. El `empresaId` que ya forma parte del JSON de ejecución se conserva por contrato y se valida contra el contexto empresarial resuelto.
+
+## 4. Ejecuciones económicas operativas
+
+**APROBADO.** Se conserva el **historial completo** de ejecuciones operativas **durante la vida del documento**:
+
+- solicitudes y respuestas originales;
+- prompts, esquemas y versiones;
+- modelos y razonamiento;
+- métricas, tokens y costos;
+- estados, errores y verificaciones;
+- decisiones, correcciones y confirmaciones de Review.
+
+### 4.1 Selección de la ejecución vigente
+
+**APROBADO.** Se mantiene **exactamente la semántica actual**:
+
+1. Seleccionar la ejecución **COMPLETADA más reciente** de la familia y del PDF correspondientes.
+2. **Después** verificar su validez.
+3. Si resulta **inválida**, **informar el error sin retroceder** a otra ejecución.
+4. Las ejecuciones **INICIADA o FALLIDA no desplazan** a una COMPLETADA.
+5. **No se usa `updated_at`** para determinar la vigencia.
+6. Ante **fechas de creación idénticas** se mantiene el comportamiento actual, **sin secuencias adicionales de desempate** (decisión expresa del propietario).
+
+La selección relacional equivale a:
+
+```text
+WHERE documento_id = ?
+  AND familia = ?
+  AND pdf_sha256 = ?
+  AND estado = 'COMPLETADA'
+ORDER BY created_at DESC
+LIMIT 1
+```
+
+No se filtra previamente por modelo, razonamiento, estructura, cobertura ni utilidad económica. Esas verificaciones se realizan **después** de seleccionar la más reciente; si fallan, se informa el error y no se ejecuta otra consulta para buscar una anterior. Los listados conservan todas las ejecuciones, incluidos los estados `INICIADA` y `FALLIDA`. La confirmación de Review se conserva en `confirmacionReview` dentro del JSON y no convierte por sí sola la ejecución en una ejecución más reciente ni obliga a crear un estado nuevo.
+
+Cuando dos filas tienen el mismo `created_at`, la consulta no añade una segunda expresión a `ORDER BY`: se conserva deliberadamente la ausencia actual de una regla de desempate.
+
+**FUERA DE ALCANCE / NO AUTORIZADO:** pantallas históricas y políticas automáticas de retención.
+
+## 5. Eliminación documental
+
+**APROBADO.**
+
+- `onDelete: Cascade` para el matching y las ejecuciones operativas asociados al documento.
+- Esos registros se eliminan cuando se **elimina expresamente un documento pendiente**.
+- El **aprendizaje por proveedor** se conserva en PostgreSQL y HFSQL.
+- «Historial completo» se entiende **durante la vida del documento.**
+
+**EXISTENTE (preservado):** el comportamiento actual de eliminación del PDF y las condiciones que permiten eliminar documentos **no se modifican ni se amplían.**
+
+## 6. Datos existentes en Dev
+
+**APROBADO.** **No se migran** los resultados operativos existentes en archivos JSON.
+
+**FUERA DE ALCANCE / NO AUTORIZADO:** importadores históricos; doble escritura; fallback operativo a archivos; compatibilidad con la persistencia anterior.
+
+- Se **preservan físicamente** los archivos, PDF, aprendizaje y resultados experimentales existentes.
+- Los **documentos pendientes sin ejecución operativa en PostgreSQL vuelven a Preparación**, **independientemente de los indicadores históricos presentes en `datos_json`.**
+- **No se realizan resets ni modificaciones manuales de datos.**
+- La navegación operativa aplica: sin ejecución PostgreSQL, Preparación; con ejecución sin `confirmacionReview`, Review; con ejecución confirmada y confirmación documental coherente, Ingreso.
+- El botón operativo normal no consulta una fuente histórica basada en archivos. Las ejecuciones antiguas continúan disponibles sólo en los laboratorios de Desarrollo.
+
+## 7. Reservas y concurrencia
+
+**APROBADO.**
+
+- Se **reutilizan** las reservas multioperador y los advisory locks existentes (**EXISTENTE**: `compras_reservas_documento`).
+- El mecanismo de reserva debe **proporcionar el cliente transaccional `tx`** cuando haga falta, de modo que la **validación de reserva y la escritura protegida pertenezcan a la misma transacción.**
+- La **selección de la ejecución vigente** y la **confirmación de Review** se ejecutan bajo la **misma protección transaccional.**
+- **No se mantienen transacciones PostgreSQL abiertas mientras se espera la respuesta de Terra.**
+- Se **persiste INICIADA antes de consultar a Terra** y se **revalida la reserva antes de guardar el resultado.**
+
+El contrato técnico acordado es que la operación protegida reciba el cliente de la transacción que posee el advisory lock:
+
+```text
+conReservaVigente(credenciales, async ({ tx }) => { ... })
+```
+
+El almacén de reservas entrega `tx` junto con sus primitivas; los llamadores que no lo necesiten pueden ignorarlo. Una escritura protegida no debe usar el Prisma exterior `db` como sustituto de `tx`, porque sería otra conexión y no formaría parte de la transacción que validó la reserva.
+
+Flujo de una consulta Terra operativa:
+
+1. Crear y confirmar `INICIADA` bajo reserva y transacción.
+2. Confirmar esa transacción.
+3. Consultar a Terra **sin una transacción PostgreSQL abierta**.
+4. Reingresar a `conReservaVigente`.
+5. Actualizar la ejecución a `COMPLETADA` o `FALLIDA` mediante el `tx` protegido.
+6. Publicar un resultado revisable sólo después del commit.
+
+La selección vigente y la escritura de `confirmacionReview` se realizan en la misma sección transaccional, evitando una carrera entre comprobar qué ejecución está vigente y confirmar otra.
+
+## 8. Confirmación de matching
+
+**APROBADO.** Se preserva la semántica escalonada actual:
+
+1. Actualización **HFSQL.**
+2. Aprendizaje **PostgreSQL.**
+3. Confirmación del **matching por documento.**
+
+- Si falla una etapa posterior, **se mantienen los efectos confirmados de las anteriores.**
+- Si falla la persistencia del matching por documento, se devuelve **PENDIENTE / ERROR_FACTURA** y **queda bloqueado el avance a Terra.**
+- La escritura final del matching está **protegida por la reserva y su transacción.**
+- La actualización HFSQL y el aprendizaje PostgreSQL **no se incorporan a la transacción final del matching**: si ya tuvieron éxito, no se revierten por un fallo posterior.
+- Si falla el aprendizaje después de HFSQL, HFSQL permanece actualizado y se devuelve **PENDIENTE / ERROR_APRENDIZAJE**; no se intenta la confirmación por documento.
+- Si falla el matching después de HFSQL y aprendizaje, ambos efectos anteriores permanecen; un reintento idempotente completa únicamente lo que falte.
+- Si falla el commit de la escritura final, el matching no queda confirmado y el gate previo a Terra continúa bloqueando.
+
+**FUERA DE ALCANCE / NO AUTORIZADO:** transacciones distribuidas, compensaciones, outbox y mecanismos adicionales de recuperación.
+
+## 9. Fallos de persistencia de Terra
+
+**APROBADO.**
+
+- Si **no puede persistirse INICIADA**, **no se consulta a Terra.**
+- Si Terra responde pero **el resultado no puede persistirse**, el procesamiento se considera **fallido**: **no se entrega una interpretación revisable** al operador.
+- **No se guardan resultados alternativos en archivos.**
+- Una ejecución **puede permanecer INICIADA** ante un fallo de persistencia final.
+
+**FUERA DE ALCANCE / NO AUTORIZADO:** mecanismos especiales para recuperar consultas pagadas.
+
+## 10. Independencia de los laboratorios
+
+**APROBADO.**
+
+- Los laboratorios experimentales **y sus mecanismos de almacenamiento en archivos se preservan.**
+- Laboratorio 2 podrá **consultar explícitamente** el matching operativo de PostgreSQL **como insumo de solo lectura.** **Sin mezcla automática, sincronización ni modificación** del matching operativo.
+- El **matching experimental propio** sigue siendo la fuente normal de las ejecuciones experimentales.
+- Cuando se use el matching operativo como insumo, **su snapshot se conserva dentro de la ejecución experimental.**
+- Las acciones experimentales **no pueden modificar**: matching operativo, ejecuciones operativas, confirmaciones productivas de Review, información documental productiva ni aprendizaje productivo.
+- Se **cierra expresamente** la dependencia detectada por Codex: el Review experimental puede invocar hoy la confirmación documental productiva y generar aprendizaje.
+- **La protección se verifica en el backend** (no basta con ocultarla en el frontend).
+
+La frontera técnica queda definida así:
+
+- El circuito operativo recibe repositorios PostgreSQL mutables.
+- Los circuitos experimentales reciben stores de archivos mutables.
+- El circuito experimental de Laboratorio 2 recibe una fachada PostgreSQL que sólo permite obtener el matching operativo.
+- Si existen matching experimental y operativo, no se combinan ni se sincronizan. El experimental continúa siendo la fuente normal; el operativo sólo se usa cuando el experimento lo solicita expresamente y su snapshot queda dentro del JSON experimental.
+- Las rutas experimentales de presentaciones, cambio de artículo, decisiones y evaluación escriben sólo almacenamiento experimental.
+- Una acción originada en un circuito experimental no puede invocar escrituras productivas ni modificar una ejecución operativa, aunque haya leído su matching o exista una ejecución operativa del mismo documento en PostgreSQL. La lectura operativa no concede permisos de escritura y no existen excepciones experimentales de contingencia.
+- Los servicios experimentales no reciben el repositorio operativo mutable, `matchingOperativoDocumentoService` ni escritores de aprendizaje productivo.
+
+La autorización depende del **circuito que origina la acción**, no del nombre histórico del servicio. Los controladores y rutas del circuito operativo pueden continuar utilizando servicios originalmente desarrollados bajo la denominación Laboratorio 2 y ejecutar normalmente sus escrituras operativas bajo reserva y contra PostgreSQL. Las rutas experimentales que utilizan esos mismos componentes quedan limitadas al almacenamiento experimental y a la fachada operativa de sólo lectura.
+
+El camino existente que debe cerrarse está identificado: el Review histórico confirma primero la ejecución experimental y luego puede invocar la confirmación documental común, cuya planificación materializa mappings productivos. La Etapa 5 bloquea siempre ese camino cuando el origen es experimental, sin eliminar resultados históricos ni afectar las confirmaciones iniciadas por el circuito operativo.
+
+## 11. Disponibilidad en DEV y PROD
+
+**APROBADO.**
+
+- **Desarrollo:** laboratorios disponibles mediante los **mecanismos de habilitación existentes.**
+- **Producción, tanto ESTABLE como PILOTO:**
+  - ocultar los accesos experimentales del frontend;
+  - bloquear los endpoints exclusivamente experimentales;
+  - impedir su habilitación accidental mediante banderas de configuración;
+  - mantener plenamente operativo el circuito de Compras y su consulta a Terra.
+- **No** se usan parámetros empresariales ni se crean pantallas o sistemas adicionales de permisos.
+
+**EXISTENTE (contexto):** hoy la habilitación depende de banderas de entorno (por ejemplo `SES_LABORATORIO_IA_HABILITADO`); el parámetro `ocr.habilitado` ([documento 09](09-Parametrizacion-por-Empresa-y-Despliegue.md), sección 12) es independiente y no se modifica.
+
+Definición técnica aprobada:
+
+- Backend experimental: `NODE_ENV !== 'production'` **y** `SES_LABORATORIO_IA_HABILITADO === 'true'`.
+- `SES_LABORATORIO_IA_CONSULTA_HABILITADA` sólo produce efectos cuando el laboratorio está habilitado por la condición anterior.
+- La consulta operativa conserva su bandera independiente `SES_CONSULTA_IA_OPERATIVA_HABILITADA` y permanece disponible en producción.
+- Frontend experimental: `import.meta.env.DEV === true` y `VITE_LABORATORIO_IA_HABILITADO !== 'false'`.
+- `VITE_LABORATORIO_IA_HABILITADO=true` nunca habilita accesos en un build de producción.
+- ESTABLE y PILOTO se ejecutan con `NODE_ENV=production`; una configuración accidental de banderas experimentales no sortea el 404 del backend.
+- Después de separar la persistencia, sólo permanecen exceptuadas del guard experimental las rutas realmente necesarias para el circuito operativo. En particular, una ruta de presentaciones que quede exclusivamente experimental deja de ser una excepción.
+
+## 12. Relación con el diseño de despliegue (documento 10)
+
+- **La consolidación de la persistencia operativa es previa a la implementación del diseño de despliegue** (documento 10).
+- La persistencia en PostgreSQL elimina la dependencia del estado funcional respecto del sistema de archivos de una instancia, condición para operar dos instancias sobre las mismas bases (documento 10, sección 3).
+- Las nuevas tablas se incorporan mediante **migración aditiva** y siguen el procedimiento de actualización por empresa del documento 10 (sección 9). La versión anterior ignora las tablas nuevas; la versión nueva falla de forma cerrada si no existen y no recurre a archivos. Por eso la migración debe estar aplicada y verificada en la base de una empresa antes de dirigirla a la versión nueva. La compatibilidad se confirma mediante pruebas de coexistencia durante la implementación, no mediante una nueva decisión de diseño.
+- No se agregan al diseño de despliegue ni se resuelven aquí cuestiones del documento 10.
+
+## 13. Alcance expresamente descartado
+
+**FUERA DE ALCANCE / NO AUTORIZADO:** tabla genérica de artefactos; `datos_json` como depósito genérico; importadores históricos; doble escritura; fallback a archivos; compatibilidad con la persistencia anterior; desempate adicional por secuencia; pantallas históricas y retención automática; transacciones distribuidas, compensaciones y outbox; recuperación de consultas pagadas; resultados alternativos en archivos; parámetros empresariales o permisos nuevos para los laboratorios; resets o modificaciones manuales de datos.
+
+## 14. Secuencia de implementación futura
+
+**APROBADO como secuencia recomendada; ninguna etapa está autorizada.** Cada una requiere planificación y autorización expresa.
+
+1. **Esquema Prisma, migración aditiva y repositorios PostgreSQL.** Implementar el modelo de la sección 3 sin conectarlo aún al circuito. Verificar contra PostgreSQL real: CRUD de ambos repositorios, FK, cascade, restricciones JSONB e índices; rechazo de identidad, PDF, versión o familia inconsistentes; y dos bases empresariales con el mismo UUID documental sin cruce de datos.
+2. **Matching operativo e integración con reservas.** Sustituir sólo el store operativo por documento y exponer `tx` según la sección 7. Verificar el orden HFSQL → aprendizaje → matching; fallo de aprendizaje después de HFSQL; fallo del matching después de HFSQL y aprendizaje; reintento idempotente; reserva vencida o reemplazada; y ausencia de escrituras operativas bajo `SES_LAB_RESULTADOS_DIR`.
+3. **Persistencia de ejecuciones económicas.** Conectar únicamente la familia operativa al repositorio PostgreSQL. Verificar creación de `INICIADA` antes de Terra; Terra no invocada si esa creación falla; conservación de solicitudes, respuestas, versiones, métricas, costos y errores; fallo de persistencia final sin resultado revisable ni archivo alternativo; y permanencia admisible en `INICIADA`.
+4. **Review y selección transaccional.** Ejecutar selección y confirmación bajo la misma reserva y transacción. Verificar: última `COMPLETADA`; `INICIADA` o `FALLIDA` más nuevas que no desplazan; familia o PDF distintos que no desplazan; completada inválida sin fallback; igualdad de fechas sin segunda clave de orden; cambio de ejecución vigente durante Review; y confirmación ligada al `ejecucionId` exacto.
+5. **Separación efectiva de los laboratorios** (sección 10: protección en backend, snapshot del matching operativo en Laboratorio 2, cierre de la dependencia del Review experimental). Verificar que archivos experimentales y tablas operativas evolucionan de forma independiente; que la fachada PostgreSQL no escribe; que el snapshot queda sólo en la ejecución experimental; y que ninguna acción experimental altera matching, ejecuciones, confirmaciones, información documental ni aprendizaje productivos.
+6. **Protección DEV/PROD** (sección 11). Verificar un build de producción y backend `NODE_ENV=production` con todas las banderas experimentales en `true`: frontend oculto y endpoints experimentales 404; comprobar a la vez que la bandera operativa mantiene disponible el circuito Terra. En Desarrollo, comprobar los laboratorios con sus banderas existentes.
+7. **Reanudación coherente de documentos pendientes de Dev** (sección 6). Verificar que un documento antiguo sin ejecución PostgreSQL vuelve a Preparación aunque `datos_json` conserve indicadores históricos; que después recorre matching, Terra y Review nuevos; y que no se modifica, migra ni elimina el archivo histórico.
+8. **Validación integral y regresión E2E.** Consolidar pruebas de PostgreSQL real, dos empresas, dos procesos, fallos inducidos y regresión de OCR, Preparación, Terra, Review, NuevoComprobante y Registración; comprobar además la migración aditiva con versión anterior y nueva durante la coexistencia controlada.
+
+**La implementación de estas etapas no está autorizada todavía.** Esta consolidación es **previa a la implementación del diseño de despliegue** del [documento 10](10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md) (sección 12 de este documento).
+
+El alcance y los criterios de cada etapa están definidos arriba. La implementación deberá comprobarlos, pero no volver a decidir el modelo físico, la selección, la frontera experimental ni las reglas de entorno.
+
+## 15. Pruebas requeridas
+
+**APROBADO** como categorías que deberá incorporar la implementación. Los casos concretos están distribuidos por etapa en la sección 14; no autorizan modificar tests existentes durante esta etapa documental:
+
+- **Persistencia real:** sobre PostgreSQL real, no solo simulaciones.
+- **Concurrencia:** reservas, advisory locks y escrituras protegidas por la misma transacción.
+- **Aislamiento multiempresa:** ninguna lectura ni escritura cruza bases de empresa.
+- **Fallos inducidos:** por ejemplo, fallo al persistir INICIADA, al persistir el resultado de Terra o el matching por documento (secciones 8 y 9).
+- **Independencia experimental:** las acciones de los laboratorios no alteran matching, ejecuciones, confirmaciones de Review, información documental ni aprendizaje productivos.
+- **Preservación de contratos:** las respuestas y comportamientos vigentes del circuito de Compras se mantienen, incluida la selección de la ejecución vigente.
+
+La etapa 8 (validación integral y regresión E2E) las consolida; no reemplaza las verificaciones acotadas exigidas al finalizar cada etapa anterior.
+
+## 16. Verificaciones pendientes durante la implementación
+
+Las decisiones técnicas están resueltas en las secciones anteriores. Permanecen pendientes únicamente comprobaciones que requieren código y entornos de prueba; no constituyen autorización de implementación ni habilitan nuevas decisiones arquitectónicas:
+
+1. Ejecutar la migración aditiva en una base descartable y verificar DDL, índices, FK, cascade y restricciones de la sección 3.
+2. Confirmar con pruebas de integración que todos los llamadores de escritura usan el `tx` de la reserva en los puntos definidos y que Terra nunca espera dentro de una transacción.
+3. Verificar mediante pruebas HTTP el inventario final de rutas: operativas disponibles, experimentales bloqueadas en producción y ninguna vía experimental hacia escrituras productivas.
+4. Ejecutar los casos de selección, fallos, concurrencia, aislamiento y reanudación distribuidos en la sección 14.
+5. Ensayar la migración aditiva y la coexistencia controlada de la versión anterior y la nueva antes de dirigir una empresa a la nueva instancia.
+
+## 17. Estado
+
+| Elemento | Estado |
+| --- | --- |
+| Diseño técnico (este documento) | **Aprobado por el propietario**, registrado el 04/12/2026 |
+| Auditoría documental independiente | **Completada**; correcciones de Codex incorporadas y revisión final satisfactoria (04/12/2026). Diseño **aprobado**; la siguiente tarea será la implementación de la Etapa 1, aún no iniciada ni autorizada |
+| Verificaciones técnicas de implementación (sección 16) | Pendientes; no son decisiones de diseño |
+| Implementación (secuencia de la sección 14) | **Sin planificar; no autorizada** |

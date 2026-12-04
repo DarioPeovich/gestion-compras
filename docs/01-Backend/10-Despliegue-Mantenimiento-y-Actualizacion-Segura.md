@@ -259,7 +259,7 @@ Reglas:
 
 ## 15. Verificaciones técnicas posteriores
 
-**PENDIENTE DE VERIFICACIÓN.** Se registran sin ejecutarlas en esta etapa. **No constituyen autorización de implementación.**
+**PENDIENTE DE VERIFICACIÓN.** Se registran sin ejecutarlas en esta etapa. **No constituyen autorización de implementación.** La verificación técnica inicial del repositorio detectó que parte del circuito operativo depende de archivos JSON de los laboratorios; su consolidación en PostgreSQL ([documento 11](11-Consolidacion-Persistencia-Operativa-PostgreSQL.md)) es **previa a la implementación de este diseño**.
 
 1. **Compatibilidad del repositorio con Linux** (rutas, scripts, dependencias, línea de comandos de desarrollo).
 2. **Reutilización de autenticación, sesiones y resolución del contexto de empresa** para la asignación de instancia.
@@ -292,3 +292,4 @@ Se informan sin resolverlas unilateralmente.
 | Verificaciones técnicas (sección 15) | **Pendientes** |
 | Planificación e implementación | **Sin planificar; no autorizadas** |
 | Módulo de parametrización por empresa | **Cerrado** (documento 09) |
+| Consolidación de la persistencia operativa en PostgreSQL | Diseño técnico aprobado ([documento 11](11-Consolidacion-Persistencia-Operativa-PostgreSQL.md)); **es previa a la implementación de este diseño de despliegue**; sin implementar ni autorizada |
