@@ -1,0 +1,294 @@
+# 10 - Despliegue, mantenimiento y actualización segura de versiones (diseño conceptual)
+
+Documento rector del diseño conceptual **consensuado entre el propietario del proyecto y ChatGPT** y registrado el 04/12/2026, a continuación del cierre del módulo de parametrización por empresa ([documento 09](09-Parametrizacion-por-Empresa-y-Despliegue.md), sección 12.7; último commit informado `94b67d2`). Pertenece al bloque «Infraestructura transversal de SES» del [Roadmap](../00-Proyecto/Roadmap.md).
+
+**Esta etapa es exclusivamente documental.** No se implementó ni se autoriza implementar nada: ni código, ni esquemas Prisma, ni migraciones, ni scripts de despliegue, ni configuración de infraestructura. Cada decisión de este documento es un criterio de diseño; su implementación requerirá, además de las verificaciones técnicas de la sección 15, planificación y aprobación expresas del propietario.
+
+Cada afirmación está clasificada con una de estas etiquetas:
+
+| Etiqueta | Significado |
+| --- | --- |
+| **ACORDADO** | Decisión de diseño consensuada entre el propietario y ChatGPT. Vigente como criterio; no autoriza a implementar. |
+| **PROPUESTA TÉCNICA** | Solución sugerida, pendiente de confirmación técnica. No es un requisito. |
+| **PENDIENTE DE VERIFICACIÓN** | Cuestión cuya respuesta depende de comprobar el repositorio, la infraestructura o una herramienta. No se resolvió aquí. |
+| **FUERA DE ALCANCE / NO AUTORIZADO** | Expresamente descartado o no autorizado. Requiere justificación y aprobación expresa para incorporarse. |
+| **EXISTENTE** | Infraestructura ya implementada en el repositorio, citada del código o de la documentación vigente. |
+
+## 1. Principios rectores
+
+**ACORDADO**
+
+1. **Simplicidad** por encima de la sofisticación tecnológica.
+2. **Aprovechar la infraestructura existente** (autenticación, sesiones y contexto de empresa de `ses_global`, Prisma, inicialización de parámetros, middleware de Express, reservas).
+3. **No desarrollar mecanismos propios** cuando una herramienta estándar resuelva adecuadamente la necesidad.
+4. **Proteger la integridad de los datos** y la **continuidad operativa** de los clientes.
+5. **El propietario de SES conserva el control** de las decisiones de publicación y actualización.
+6. **Infraestructura transversal**, reutilizable para Compras y la futura evolución de SES Ventas.
+7. **No ampliar el alcance** sin aprobación expresa.
+
+## 2. Infraestructura de producción
+
+**ACORDADO**
+
+- **Servidor centralizado contratado**, sin infraestructura física propia.
+- **Acceso de los operadores mediante navegador.**
+- **PostgreSQL** con una **base independiente por empresa** y una **base central `ses_global`** (coincide con la arquitectura existente).
+- La **API WebDev se ejecuta en el servidor Windows de cada comercio**, donde reside HFSQL.
+- **Conectividad** entre el backend central y las API WebDev mediante **Cloudflare Tunnel**, decisión arquitectónica **ratificada expresamente por el propietario** (04/12/2026).
+- El propietario **desarrolla sobre Windows y no tiene experiencia administrando Linux**: los procedimientos habituales deben ser **sencillos, documentados** y, cuando corresponda, **asistidos desde Administración Central** (sección 6).
+
+**PROPUESTA TÉCNICA** (pendiente de confirmación)
+
+- Alojamiento mediante **VPS**.
+- **Ubuntu Server LTS** como sistema operativo preferido.
+- **PostgreSQL inicialmente en el mismo VPS.**
+- Eventual uso de **WSL** para pruebas locales de despliegue.
+
+**PENDIENTE DE VERIFICACIÓN**
+
+- No se seleccionó **proveedor** ni **dimensionamiento** definitivo.
+- La **autenticación y la configuración productiva de Cloudflare Tunnel** (ver también la sección 12).
+
+**EXISTENTE** (contexto): cada empresa tiene su URL de API WebDev en `ses_global` (`SesEmpresa.windevApiUrl`) y el backend la resuelve desde la sesión autenticada (`resolverContextoEmpresa`); no hay fallback a localhost ([documento 05](05-Integracion-Node-WinDev.md)). El repositorio no documenta hoy ningún túnel (ver sección 16).
+
+## 3. Dos instancias de SES (A y B)
+
+**ACORDADO**
+
+- Como máximo **dos instancias operativas** de SES, conceptualmente **A y B**.
+- Sus **roles son intercambiables**: **ESTABLE** (versión oficial) y **PILOTO** (nueva versión en validación o distribución).
+- El propietario **elige libremente la empresa piloto** para cada versión.
+- Validada la versión, **las demás empresas se actualizan progresivamente**, incorporándose a la instancia PILOTO.
+- Cuando todas las empresas fueron actualizadas, **PILOTO pasa a ser ESTABLE** y la instancia anterior queda disponible para una publicación futura.
+- **No se reinstala** la aplicación sólo para cambiar el rol de una instancia.
+- La empresa piloto **limita el impacto** de errores funcionales antes de distribuir la versión al resto.
+- **No se mantienen versiones particulares permanentes por cliente.**
+- **SES conserva una única versión oficial ESTABLE.** La coexistencia temporal de una segunda versión PILOTO está destinada exclusivamente a la validación y a la distribución progresiva; no implica mantener versiones particulares permanentes por empresa.
+
+## 4. Acceso único y asignación por empresa
+
+**ACORDADO**
+
+- Todos los operadores usan **una única dirección de acceso**; no eligen versiones ni cambian de enlace.
+- Se aprovecha la **identificación centralizada de operadores y empresas** de `ses_global`.
+- Solución conceptual: **asignar una instancia a cada empresa** y **dirigir automáticamente** al operador hacia la que le corresponde.
+- Se debe garantizar:
+  - correspondencia entre el frontend y el backend **de la misma versión**;
+  - **validación de la instancia autorizada desde el backend**;
+  - imposibilidad de operar desde una instancia anterior mediante **sesiones, pestañas o direcciones antiguas**;
+  - **una única instancia operativa autorizada por empresa**.
+- **No** diseñar un sistema sofisticado de enrutamiento dinámico si la autenticación y la asignación existentes permiten una solución sencilla.
+
+**PROPUESTA TÉCNICA**
+
+- Un **identificador de instancia A/B** por empresa, para no duplicar direcciones completas cuando no sea necesario.
+
+**PENDIENTE DE VERIFICACIÓN**
+
+- La implementación concreta (dónde se guarda la asignación, cómo se redirige al operador y cómo se invalidan sesiones y pestañas de la instancia anterior).
+
+**EXISTENTE** (contexto): `ses_global` contiene `SesEmpresa`, `SesUsuario` y `SesSesion` (con `empresaId`, vencimiento y revocación); no existe hoy ninguna columna de instancia ni de versión por empresa.
+
+## 5. Administración Central SES
+
+**ACORDADO** (se desarrollará **posteriormente**; no está autorizada su implementación)
+
+- Una **pequeña aplicación administrativa independiente** de las dos instancias operativas.
+- Debe seguir **disponible aunque una instancia esté detenida, actualizándose o con errores.** Su independencia es **operativa**, sin implicar necesariamente microservicios.
+- **Acceso restringido** a responsables autorizados de SES.
+- **No** debe convertirse en un panel genérico de administración de servidores.
+
+Responsabilidades conceptuales (**ACORDADO**): consultar empresas y versiones asignadas; seleccionar la empresa piloto; solicitar y cancelar mantenimiento; consultar sesiones y respuestas de operadores; autorizar desconexiones controladas; consultar operaciones backend pendientes; autorizar actualizaciones individuales; consultar resultados y errores; aprobar o suspender la distribución de versiones; promover PILOTO a ESTABLE.
+
+**EXISTENTE** (contexto): el rol `ADMIN_SES` y su pantalla de administración viven hoy **dentro** de la aplicación operativa (`AdminPage`), por lo que no cumplen la independencia pedida (ver sección 16).
+
+## 6. Publicación de versiones
+
+**ACORDADO**
+
+- Dos acciones **independientes**:
+  - **Publicar una versión:** dejar disponible el nuevo software en el servidor.
+  - **Actualizar una empresa:** preparar su base de datos y asignarla a la nueva versión.
+- Flujo habitual: desarrollo con Claude Code → auditoría independiente con Codex → aprobación del propietario → commit → **etiqueta Git** que identifica explícitamente la versión → push del código y la etiqueta → **publicación manualmente autorizada.**
+- **Un push no debe provocar cambios automáticos en producción.**
+- La **publicación inicial** de una versión **no modifica bases de datos productivas ni afecta a la instancia estable.**
+- **La versión validada en PILOTO es exactamente la que se distribuye después.**
+- Es favorable poder **publicar desde Administración Central**, con **consulta bajo demanda** de las versiones disponibles; **no** se requieren consultas permanentes ni notificaciones automáticas.
+- El acceso del servidor al repositorio usa **permisos mínimos y mecanismos seguros.**
+
+**PENDIENTE DE VERIFICACIÓN**
+
+- El mecanismo concreto de publicación: **scripts propios, Coolify, GitHub Actions u otra herramienta existente y sencilla.** Se prefiere la herramienta estándar más simple (principio 3).
+
+## 7. Mantenimiento individual por empresa
+
+**ACORDADO.** El mecanismo habitual es el **mantenimiento individual**, para no coordinar a todos los clientes a la vez. Las demás empresas **siguen trabajando con normalidad.**
+
+Circuito:
+
+1. El administrador **solicita mantenimiento** para una empresa.
+2. Se **bloquean nuevos ingresos.**
+3. Los operadores conectados **reciben un aviso.**
+4. Los operadores pueden indicar que están **listos para desconectarse** o que **necesitan finalizar su trabajo.**
+5. Administración Central **muestra las respuestas.**
+6. Los operadores **finalizan su actividad y cierran sesión.**
+7. Ante operadores que **no respondan**, el administrador **decide si invalida sus sesiones**, considerando la **posible pérdida de trabajo no guardado.**
+8. Se **bloquea la admisión de nuevas peticiones operativas.**
+9. Se **espera la finalización efectiva** de las operaciones ya admitidas.
+10. Cumplidas las condiciones de seguridad, el administrador **autoriza manualmente** la actualización.
+
+**PROPUESTA TÉCNICA**
+
+- Un **Heartbeat sencillo** para comunicar avisos y conocer la disponibilidad de los navegadores.
+
+**FUERA DE ALCANCE / NO AUTORIZADO** (inicialmente): WebSocket ni un sistema general de mensajería; conocer el módulo activo; registrar interacciones de teclado o mouse; monitoreo de productividad.
+
+**PENDIENTE DE VERIFICACIÓN**: estados operativos concretos, intervalos del Heartbeat y detalles de persistencia.
+
+**EXISTENTE** (contexto): las reservas de trabajo por factura (`compras_reservas_documento`, 30 minutos de inactividad, token e instancia de pestaña) son un antecedente de coordinación entre operadores; no son un aviso ni un bloqueo por empresa.
+
+## 8. Control sencillo de operaciones en ejecución
+
+**ACORDADO**
+
+- **No clasificar operaciones por criticidad.**
+- Se distinguen tres conceptos que **no deben confundirse**: **sesión autenticada**, **petición HTTP** y **finalización efectiva de una operación backend.**
+- Una **desconexión del navegador no implica** que el procesamiento haya terminado.
+- Una vez bloqueado el ingreso de nuevas peticiones, **la migración no comienza hasta que todas las operaciones pendientes hayan terminado efectivamente.**
+- El bloqueo y el control de peticiones deben **coordinarse para evitar condiciones de carrera.**
+- **No** diseñar anticipadamente un motor general de control de operaciones; contemplar **sólo los casos cuya existencia se compruebe.**
+
+**PROPUESTA TÉCNICA**
+
+- Aprovechar el **middleware de Express** y el **contexto de empresa** existente para **contabilizar las peticiones operativas admitidas que todavía no finalizaron.**
+
+**PENDIENTE DE VERIFICACIÓN**
+
+- **Antes de definir la implementación:** comprobar si existen **tareas asíncronas, procesos en segundo plano, reintentos u operaciones de integración WebDev cuyo procesamiento continúe después de finalizar la petición HTTP.**
+- La **persistencia de los contadores** y su comportamiento ante **reinicios.**
+
+## 9. Migraciones PostgreSQL e inicialización de parámetros
+
+**ACORDADO**
+
+- **Reutilizar Prisma** y el **mecanismo existente de inicialización de parámetros por empresa** (`scripts/inicializarParametros.mjs`, documento 09). **No** desarrollar un gestor propio de migraciones.
+- Procedimiento conceptual para actualizar una empresa:
+  1. Verificar que la empresa está en **mantenimiento seguro.**
+  2. Generar un **respaldo** de su base PostgreSQL.
+  3. Ejecutar las **migraciones pendientes** de la versión destino.
+  4. **Inicializar los parámetros nuevos sin modificar los valores existentes.**
+  5. **Verificar** el resultado y la compatibilidad.
+  6. **Cambiar la instancia asignada.**
+  7. **Habilitar** nuevamente el acceso.
+- **Si algún paso falla**, la empresa **permanece bloqueada** hasta resolver el incidente o recuperar de forma segura su estado anterior.
+- Las migraciones de **`ses_global`** requieren **tratamiento diferenciado** por ser una base compartida: mientras coexistan dos versiones, **deben ser compatibles con ambas.** Si excepcionalmente se requiere un cambio **incompatible**, se usa **mantenimiento global programado.**
+
+**FUERA DE ALCANCE / NO AUTORIZADO** (inicialmente): un mecanismo sofisticado que automatice la excepción de `ses_global`.
+
+**EXISTENTE** (contexto): las migraciones se aplican hoy **manualmente base por base** con `prisma migrate deploy`; la inicialización de parámetros es un script independiente, idempotente y con modo de sólo verificación; un respaldo manual con `pg_dump` ya se realizó y verificó con `pg_restore --list` (sin probar una restauración).
+
+**PENDIENTE DE VERIFICACIÓN**: compatibilidad de las migraciones de `ses_global` entre dos versiones; reutilización concreta de la inicialización; respaldo y restauración efectivos.
+
+## 10. Recuperación ante fallos
+
+**ACORDADO.** Filosofía: **prevenir** mediante validación piloto, **contener** mediante distribución progresiva y **corregir hacia adelante.**
+
+**Fallo técnico antes de habilitar la nueva versión** (fallo de inicio, migración fallida, verificación insatisfactoria):
+
+- mantener **bloqueada** la empresa e **informar el error**;
+- **decisión manual** entre corregir el problema o recuperar el estado anterior;
+- **restaurar el respaldo únicamente cuando sea seguro**;
+- **verificar la recuperación** antes de habilitar el acceso.
+
+**Error funcional después de comenzar a operar:**
+
+- **suspender la distribución** de la versión;
+- **bloquear las empresas afectadas** si corresponde;
+- identificar y corregir el problema; **evaluar posibles datos incorrectamente registrados**;
+- publicar y verificar la corrección; **preservar las operaciones comerciales realizadas.**
+
+Reglas:
+
+- **No restaurar automáticamente** una base que recibió nuevas operaciones comerciales.
+- **No asumir** que volver al código anterior corrige los efectos de un error funcional.
+- Debe ser posible **corregir la instancia PILOTO aunque tenga empresas asignadas**, realizando antes el **mantenimiento seguro de todas las empresas que puedan resultar afectadas.**
+- **No incorporar una tercera instancia** para resolver esa situación.
+- Si un error aparece durante la distribución progresiva, **suspender nuevas incorporaciones** hasta resolverlo.
+
+## 11. Compatibilidad SES–WebDev
+
+**ACORDADO**
+
+- La **API WebDev permanece instalada individualmente en cada comercio.**
+- Una nueva versión de SES **puede requerir una versión compatible** de esa API; **antes de actualizar una empresa** debe existir una **verificación de compatibilidad suficiente.**
+- **No** diseñar todavía un mecanismo automático de distribución de versiones WebDev.
+
+**PROPUESTA TÉCNICA**: evaluar una **consulta sencilla de versión de API** como verificación inicial.
+
+**EXISTENTE** (contexto): el documento 05 ya establece que la compatibilidad futura entre versiones de Node y WinDev debe mantenerse mediante contratos versionados o capacidades declaradas por cada instalación; `GET /api/status/windev` verifica hoy la disponibilidad de la instalación de la empresa, no su versión.
+
+## 12. Cloudflare Tunnel
+
+**ACORDADO**: es el medio de conectividad entre el backend central y las API WebDev (sección 2).
+
+**PENDIENTE DE VERIFICACIÓN**: autenticación y configuración productiva del túnel. La decisión fue **ratificada expresamente por el propietario**; no se requiere buscar antecedentes documentales (sección 16).
+
+## 13. Alcance expresamente descartado
+
+**FUERA DE ALCANCE / NO AUTORIZADO.** No se incorporan inicialmente:
+
+- motor propio de migraciones;
+- clasificación de operaciones críticas;
+- monitoreo detallado de operadores;
+- auditoría de navegación o productividad;
+- WebSockets como requisito inicial;
+- motor automático de rollback;
+- reparación automática de datos comerciales;
+- restauración automática de bases con nuevas operaciones;
+- despliegues automáticos ante cada push;
+- tercera instancia operativa;
+- versiones particulares permanentes por cliente;
+- Kubernetes u orquestadores complejos;
+- panel genérico de administración del VPS.
+
+**Cualquier necesidad adicional debe justificarse y recibir aprobación expresa.**
+
+## 14. Tareas diferenciadas (no incorporadas a este alcance)
+
+**ACORDADO.** Siguen siendo tareas **separadas** del Roadmap, sin incorporarse automáticamente a la implementación de este diseño: **respaldos automáticos**, **recuperación ante fallos de infraestructura** y **provisioning de nuevas empresas** (ver «Infraestructura transversal de SES»). Este diseño sólo define cómo se usa un respaldo **dentro** de la actualización de una empresa (sección 9) y la recuperación **ante un fallo de actualización** (sección 10).
+
+## 15. Verificaciones técnicas posteriores
+
+**PENDIENTE DE VERIFICACIÓN.** Se registran sin ejecutarlas en esta etapa. **No constituyen autorización de implementación.**
+
+1. **Compatibilidad del repositorio con Linux** (rutas, scripts, dependencias, línea de comandos de desarrollo).
+2. **Reutilización de autenticación, sesiones y resolución del contexto de empresa** para la asignación de instancia.
+3. **Enrutamiento y correspondencia frontend/backend** de una misma versión.
+4. **Procesos desacoplados de las peticiones HTTP** (tareas asíncronas, segundo plano, reintentos, integración WebDev).
+5. **Seguridad del bloqueo y de la finalización de operaciones** (condiciones de carrera, persistencia y reinicios).
+6. **Mecanismo concreto de publicación** (scripts propios, Coolify, GitHub Actions u otro) y acceso mínimo al repositorio.
+7. **Compatibilidad de migraciones de `ses_global`** con dos versiones coexistentes.
+8. **Backup y restauración efectiva** (incluida una prueba de restauración).
+9. **Reutilización de la inicialización de parámetros** dentro de la actualización.
+10. **Compatibilidad SES–WebDev** (consulta de versión de API).
+11. **Seguridad de Administración Central** (acceso, independencia operativa).
+12. Cloudflare Tunnel: autenticación y configuración productiva.
+
+## 16. Contradicciones y dudas frente a la documentación anterior
+
+Se informan sin resolverlas unilateralmente.
+
+1. **Cloudflare Tunnel: decisión ratificada.** El propietario **ratificó expresamente** esta decisión arquitectónica el 04/12/2026. No se continúa buscando antecedentes documentales; este documento **no afirma** que exista documentación histórica del túnel (no se encontró en la documentación vigente ni en `99-Historico`). Queda pendiente sólo su autenticación y configuración productiva (sección 15).
+2. **«Versión común» frente a dos instancias.** El documento 09 y el Roadmap registraron como acordado un servidor único con *una versión común del software*. SES **conserva una única versión oficial ESTABLE**; la coexistencia temporal de una segunda versión PILOTO sirve a la validación y a la distribución progresiva y **no implica versiones particulares permanentes por empresa** (sección 3). El servidor sigue siendo uno solo (centralizado).
+3. **Ideas del documento 09, sección 4.** Allí se propuso distinguir «usuarios conectados, operadores trabajando y procesos críticos» y verificar «operaciones críticas». Este diseño **descarta la clasificación por criticidad** (sección 8) y adopta, como **acordado**, bloquear las nuevas operaciones y esperar la finalización efectiva de todas las previamente admitidas; el conteo de peticiones mediante middleware de Express es **PROPUESTA TÉCNICA** y su mecanismo concreto se verificará contra el repositorio. Prevalece este documento; las demás ideas de la sección 4 (ventana de mantenimiento, bloqueo de nuevas operaciones, señal periódica —el Heartbeat sencillo es **PROPUESTA TÉCNICA**—, respaldos, migraciones e inicialización antes de habilitar) se retoman aquí. La clasificación por criticidad queda como **antecedente superado**.
+4. **Administración Central frente a `ADMIN_SES`.** La administración existente (`ADMIN_SES`, `AdminPage`) forma parte de la aplicación operativa; Administración Central debe ser independiente de las instancias. **La relación queda deliberadamente abierta**: no se definió si la reemplaza, la complementa o la reutiliza, y no se resuelve ni se diseña en esta etapa.
+5. **«Próximo objetivo» y «Siguiente paso recomendado»: actualizados.** El encabezado del Roadmap y la sección 7 de Continuidad describían como próximo paso el commit de la consolidación del circuito operativo (anterior a la parametrización); se actualizaron el 04/12/2026 para reflejar el cierre de la parametrización y la etapa actual de diseño del despliegue.
+
+## 17. Estado
+
+| Elemento | Estado |
+| --- | --- |
+| Diseño conceptual (este documento) | **Consensuado**, 04/12/2026 |
+| Verificaciones técnicas (sección 15) | **Pendientes** |
+| Planificación e implementación | **Sin planificar; no autorizadas** |
+| Módulo de parametrización por empresa | **Cerrado** (documento 09) |

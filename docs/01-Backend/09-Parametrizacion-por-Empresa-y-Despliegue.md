@@ -223,6 +223,8 @@ El catálogo global (`backend/prisma/global/schema.prisma`: `SesEmpresa`, `SesUs
 
 ## 4. Futuro diseño de despliegue y mantenimiento
 
+> **Actualización (04/12/2026):** el diseño conceptual del despliegue, el mantenimiento y la actualización segura de versiones quedó consensuado y se documenta en el [documento 10](10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), que prevalece sobre las ideas de esta sección (en particular, descarta la clasificación de operaciones por criticidad). Esta sección se conserva como antecedente.
+
 **Directriz expresa del propietario: evitar construir un sistema de despliegue complejo; priorizar una solución sencilla, proporcional a las necesidades reales.**
 
 Necesidad identificada (**ACORDADO** como necesidad, no como diseño): un procedimiento sencillo y seguro para actualizar SES en el servidor centralizado.
@@ -339,7 +341,7 @@ Dependencias técnicas internas a tener en cuenta (sin cambiar las etapas): el a
 | Parámetros concretos | **Alícuota de IVA predeterminada** (Etapa 3.1, sección 11) y **habilitación del OCR** (Etapa 3.2, sección 12). Cualquier otro: no autorizado |
 | Migración e inicialización en bases existentes | Ejecutadas sobre `compras_dev` (migración con respaldo y primer parámetro el 03/12/2026; `ocr.habilitado` ese mismo día). `compras_e2e` y las demás bases **sin modificar** |
 | Auditoría independiente, reauditoría y cierre (Etapa 4) | **Completadas** (03/12/2026): auditoría de Codex favorable en lo general, hallazgo bloqueante corregido y reauditoría satisfactoria (86/86). Módulo **cerrado** (sección 12.7) |
-| Procedimiento de despliegue, mantenimiento y actualización segura de versiones | No diseñado ni implementado; **próxima etapa de diseño** |
+| Procedimiento de despliegue, mantenimiento y actualización segura de versiones | **Diseño conceptual consensuado y documentado** (04/12/2026, [documento 10](10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md)); pendiente de cierre de la auditoría documental, verificación técnica y planificación de implementación. **No implementado ni autorizado.** La clasificación de operaciones por criticidad de la sección 4 es un antecedente superado |
 | Banderas de entorno y listas de empresas del apartado 3.1 | Implementadas (sin cambios) |
 
 ## 9. Implementación de la Etapa 1 (02/12/2026)
