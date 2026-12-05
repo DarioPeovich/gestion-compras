@@ -55,6 +55,7 @@ import laboratorioIaInterpretacionService, {
   contenidoConsultaLaboratorioIa, estimarCostoUsd,
 } from './laboratorioIaInterpretacionService.js'
 import { crearEjecucionesLaboratorioIaStore } from './laboratorioIaEjecucionesStore.js'
+import { crearEjecucionesEconomicasOperativasRepositorioPg } from './ejecucionesEconomicasOperativasRepositorioPg.js'
 import { CODIGO_CASO_NO_ADMITIDO, cargarFuenteDesdeEjecucionesGuardadas, cargarFuenteHidratacionLaboratorio2, esFamiliaPieFiscal, familiaDeEjecucion, restablecerClasificacionRenglones, verificarRespuestaPieFiscal } from './laboratorio2HidratacionService.js'
 import { crearModoDocumentalStore } from './laboratorio2ModoDocumentalStore.js'
 import laboratorioIaPresentacionesService, { presentacionesOperativasService as presentacionesOperativasPorDefecto } from './laboratorioIaPresentacionesService.js'
@@ -372,6 +373,9 @@ const usoTokens = (usage) => (usage == null ? null : {
   total: Number.isFinite(usage.total_tokens) ? usage.total_tokens : null,
 })
 
+// Señal interna: la ejecución ya no está INICIADA, así que no se la marca FALLIDA (conserva íntegro lo persistido).
+class EjecucionYaResuelta extends Error {}
+
 export const crearLaboratorio2Service = ({
   contextoService = laboratorioIaService,
   presentacionesService = laboratorioIaPresentacionesService,
@@ -392,6 +396,12 @@ export const crearLaboratorio2Service = ({
   // Evidencia OCR del documento (sólo lectura): de ahí sale la clasificación que el OCR dejó en cada concepto del pie.
   cargarDatosOcr = async ({ db, documentoId }) => (await db.compras_documentos.findUnique({ where: { id: documentoId }, select: { datos_json: true } }))?.datos_json ?? null,
   ejecuciones = crearEjecucionesLaboratorioIaStore({ obtenerDirectorio: () => join(directorioResultadosLaboratorioIa(), 'laboratorio-2') }),
+  // Ejecuciones del circuito OPERATIVO (familia sin PackCompra): PostgreSQL de la empresa (Etapa 3 de la consolidación de persistencia operativa). Las ejecuciones
+  // experimentales siguen en `ejecuciones` (archivos). Recibe `db` para leer y `tx` (transacción de la reserva) para escribir.
+  ejecucionesOperativas = crearEjecucionesEconomicasOperativasRepositorioPg({
+    familiaDeEjecucion,
+    esFamiliaOperativa: (familia) => familia === FAMILIA_FISCAL_AUTONOMA_SIN_PACK,
+  }),
   modosDocumentales = crearModoDocumentalStore({ obtenerDirectorio: () => join(directorioResultadosLaboratorioIa(), 'laboratorio-2') }),
   ahora = () => Date.now(),
   // Reserva de trabajo por factura: revalida la propiedad antes de persistir el resultado de la consulta a Terra.
@@ -614,16 +624,18 @@ export const crearLaboratorio2Service = ({
   }
 
   // Proveedor SES que tenía el documento cuando se hizo la ejecución guardada (null si la fuente no es una ejecución o es una anterior que no lo guardó).
-  const proveedorDeLaEjecucion = async ({ empresaId, id, ejecucionId }) => {
+  const proveedorDeLaEjecucion = async ({ db, empresaId, id, ejecucionId, familia = null }) => {
     if (ejecucionId == null) return null
-    const registros = await ejecuciones.listar({ empresaId, documentoId: id })
+    const registros = familia === FAMILIA_FISCAL_AUTONOMA_SIN_PACK
+      ? await ejecucionesOperativas.listar({ db, empresaId, documentoId: id })
+      : await ejecuciones.listar({ empresaId, documentoId: id })
     return registros.find((registro) => registro.ejecucionId === ejecucionId)?.documento?.proveedorId ?? null
   }
 
   // Proveedor con el que se hidrata: la identidad SES establecida (documento y ejecución, validando que sean coherentes y que el proveedor exista y esté vigente) o, sólo
   // si no hay ninguna, la coincidencia única por CUIT. Una incompatibilidad se informa y no se hidrata con otro proveedor. Sólo lee.
   const resolverProveedorHidratacion = async ({ db, empresaId, id, fuente, contexto, cuit }) => {
-    const ejecucionProveedorId = await proveedorDeLaEjecucion({ empresaId, id, ejecucionId: fuente.ejecucionId })
+    const ejecucionProveedorId = await proveedorDeLaEjecucion({ db, empresaId, id, ejecucionId: fuente.ejecucionId, familia: fuente.contrato?.familia ?? null })
     // Sólo cuenta la identidad PERSISTIDA del documento: la que el contexto infiere temporalmente por CUIT no es una identidad establecida ni puede entrar en conflicto con la de la ejecución.
     const documentoProveedorId = contexto?.documento?.proveedorOrigen === 'PERSISTIDO' ? (contexto.documento.proveedor?.id ?? null) : null
     const identidad = resolverIdentidadProveedorLaboratorio2({ documentoProveedorId, ejecucionProveedorId })
@@ -655,8 +667,9 @@ export const crearLaboratorio2Service = ({
     // Los casos de prueba originales conservan su fuente; cualquier otro documento usa su última ejecución guardada de Laboratorio 2.
     // Una interpretación COMPACTA_2 guardada por la pantalla es la vigente y tiene prioridad: ni siquiera a los casos de prueba
     // originales se les sustituye en silencio por su ejecución histórica.
+    // La familia operativa se lee de PostgreSQL (misma selección: la COMPLETADA más reciente de la familia y el PDF, sin retroceder a otra).
     let fuente = familia != null
-      ? await cargarFuenteDesdeEjecucionesGuardadas({ ejecuciones, empresaId, documentoId: id, pdfSha256, familia })
+      ? await cargarFuenteDesdeEjecucionesGuardadas({ ejecuciones: { listar: (parametros) => ejecucionesOperativas.listar({ db, ...parametros }) }, empresaId, documentoId: id, pdfSha256, familia })
       : pdfSha256 == null ? null : await cargarFuenteDesdeEjecucionesGuardadas({ ejecuciones, empresaId, documentoId: id, pdfSha256, soloCompacta2: true })
     if (fuente == null) {
       try {
@@ -806,7 +819,19 @@ export const crearLaboratorio2Service = ({
       const textoEntrada = solicitud.input[0].content.find(({ type }) => type === 'input_text').text
       const huellasSolicitud = { ...huellas, entradaSha256: sha256(textoEntrada), pdfSha256: pdf.sha256, solicitudSha256: sha256(JSON.stringify(revisable)) }
 
-      const iniciada = await ejecuciones.crear({
+      const credencialesReserva = reserva == null ? null : { db, empresaId, documentoId: id, token: reserva.token, instanciaId: reserva.instanciaId }
+      // Circuito operativo (PostgreSQL): la ejecución INICIADA se persiste dentro de la sección de la reserva y SE CONFIRMA (commit) antes de llamar a Terra; mientras
+      // Terra responde no queda ninguna transacción abierta. Si no se puede persistir, no se consulta a Terra. Se verifica releyendo ya confirmada la transacción
+      // (una reversión silenciosa del commit no se informa como error).
+      const crearIniciada = async (datos) => {
+        const creada = await reservas.conReservaVigente(credencialesReserva, ({ tx }) => ejecucionesOperativas.crear({ tx, ...datos }))
+        const confirmada = await ejecucionesOperativas.obtener({ db, empresaId, documentoId: datos.documento.id, ejecucionId: creada.ejecucionId }).catch(() => null)
+        if (confirmada?.ejecucionId !== creada.ejecucionId || confirmada.estado !== 'INICIADA') {
+          throw new DocumentosComprasError('No se pudo confirmar el registro de la ejecución: la consulta a la IA no se realizó', 500, 'LABO2_EJECUCION_NO_PERSISTIDA')
+        }
+        return confirmada
+      }
+      const iniciada = await (operativa === true ? crearIniciada : (datos) => ejecuciones.crear(datos))({
         empresaId,
         usuarioId,
         documento: {
@@ -845,6 +870,22 @@ export const crearLaboratorio2Service = ({
       const comoTitular = (escritura) => (reserva == null
         ? escritura()
         : reservas.conReservaVigente({ db, empresaId, documentoId: id, token: reserva.token, instanciaId: reserva.instanciaId }, () => { titularVerificado = true; return escritura() }))
+      // Circuito operativo: escribe con la transacción protegida por la reserva (`tx`) y, ya confirmada, relee la ejecución para verificar que el estado quedó
+      // persistido (Prisma 5.22 no informa un commit revertido por un trigger diferido). Devuelve el registro confirmado en la base.
+      const actualizarOperativa = async (cambios) => {
+        // FALLIDA sólo puede modificar una ejecución que SIGA INICIADA: se comprueba dentro de la misma transacción (con la fila bloqueada) y, si ya no lo está
+        // (p. ej. quedó COMPLETADA y sólo falló la verificación posterior), se aborta sin modificar nada.
+        const cambiosProtegidos = cambios.estado === 'FALLIDA'
+          ? (actual) => { if (actual.estado !== 'INICIADA') throw new EjecucionYaResuelta(); return cambios }
+          : () => cambios
+        await reservas.conReservaVigente(credencialesReserva, ({ tx }) => { titularVerificado = true; return ejecucionesOperativas.actualizar({ tx, ...ubicacion, cambios: cambiosProtegidos }) })
+        const confirmada = await ejecucionesOperativas.obtener({ db, ...ubicacion })
+        if (confirmada.estado !== cambios.estado) {
+          throw new DocumentosComprasError('El resultado de la consulta no quedó registrado', 500, 'LABO2_RESULTADO_NO_PERSISTIDO')
+        }
+        return confirmada
+      }
+      const escribir = operativa === true ? actualizarOperativa : (cambios) => comoTitular(() => ejecuciones.actualizar({ ...ubicacion, cambios: () => cambios }))
 
       const captura = {}
       let resultado
@@ -893,16 +934,13 @@ export const crearLaboratorio2Service = ({
           documentoId: documento.id,
         })
       } catch (error) {
-        await comoTitular(() => ejecuciones.actualizar({
-          ...ubicacion,
-          cambios: () => ({
-            estado: 'FALLIDA',
-            error: { codigo: typeof error?.code === 'string' ? error.code : 'ERROR_DESCONOCIDO', mensaje: String(error?.message ?? 'La consulta no se completó'), estadoProveedor: captura.estadoProveedor ?? null },
-            respuestaOriginal: captura.texto == null ? null : { texto: captura.texto, json: null },
-            respuestaProveedor: captura.respuestaProveedor ?? null,
-            metricas: captura.usage == null && captura.duracionMs == null ? null : metricasDe(captura, seleccion),
-          }),
-        })).catch(() => {})
+        await escribir({
+          estado: 'FALLIDA',
+          error: { codigo: typeof error?.code === 'string' ? error.code : 'ERROR_DESCONOCIDO', mensaje: String(error?.message ?? 'La consulta no se completó'), estadoProveedor: captura.estadoProveedor ?? null },
+          respuestaOriginal: captura.texto == null ? null : { texto: captura.texto, json: null },
+          respuestaProveedor: captura.respuestaProveedor ?? null,
+          metricas: captura.usage == null && captura.duracionMs == null ? null : metricasDe(captura, seleccion),
+        }).catch(() => {})
         throw error
       }
       const { respuesta } = resultado
@@ -923,12 +961,24 @@ export const crearLaboratorio2Service = ({
         estructura,
       }
       try {
-        return { ...publico(await comoTitular(() => ejecuciones.actualizar({ ...ubicacion, cambios: () => cambios }))), guardada: true }
+        return { ...publico(await escribir(cambios)), guardada: true }
       } catch (error) {
         // Si no se pudo verificar que la reserva sigue siendo de este operador (venció, fue reemplazada o la verificación falló), el resultado se descarta
         // sin persistirlo ni publicarlo (falla cerrado). Un fallo de la propia escritura conserva el comportamiento original.
         if (reserva != null && !titularVerificado) {
           throw new DocumentosComprasError('Tu reserva de la factura venció o fue reemplazada: el resultado de la consulta se descartó. Volvé a la bandeja', 409, 'LABO2_RESERVA_PERDIDA')
+        }
+        // Circuito operativo: un resultado que no quedó persistido NO se entrega (no hay interpretación revisable sin registro): el procesamiento falla. Se intenta
+        // dejar la ejecución FALLIDA (si es persistible); no hay copia alternativa en archivos ni recuperación especial de la consulta.
+        if (operativa === true) {
+          await escribir({
+            estado: 'FALLIDA',
+            error: { codigo: 'LABO2_RESULTADO_NO_PERSISTIDO', mensaje: 'La respuesta de la IA no pudo registrarse', estadoProveedor: captura.estadoProveedor ?? null },
+            respuestaOriginal: null,
+            respuestaProveedor: captura.respuestaProveedor ?? null,
+            metricas: metricasDe(captura, seleccion),
+          }).catch(() => {})
+          throw new DocumentosComprasError('La consulta respondió pero su registro no pudo completarse o comprobarse: el procesamiento falló. Volvé a procesar la factura', 500, 'LABO2_RESULTADO_NO_PERSISTIDO')
         }
         return { ...publico({ ...iniciada, ...cambios }), guardada: false }
       }

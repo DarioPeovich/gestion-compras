@@ -2,6 +2,17 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Persistencia operativa en PostgreSQL — Etapa 3 — 05/12/2026
+
+Implementación autorizada de la Etapa 3 ([documento 11](../01-Backend/11-Consolidacion-Persistencia-Operativa-PostgreSQL.md), secciones 14 y 20), sobre el commit `cf7a83a`.
+
+- **Qué se agregó.** Las ejecuciones económicas operativas de Terra se persisten exclusivamente en PostgreSQL (sin doble escritura ni fallback a archivos), con historial completo, solicitudes, respuestas, versiones, métricas, costos y errores. Ciclo INICIADA → COMPLETADA/FALLIDA: la INICIADA se confirma antes de llamar a Terra, sin transacciones abiertas durante la consulta externa, y la reserva se revalida antes de persistir el resultado.
+- **Rollback silencioso de Prisma 5.22.** Se detecta releyendo tras el commit (INICIADA y resultado); no se entrega un resultado cuya persistencia no se comprobó.
+- **Auditoría independiente de Codex.** Un único impedimento (el tratamiento de errores podía sobrescribir con FALLIDA una COMPLETADA si fallaba sólo la relectura posterior), corregido: FALLIDA sólo modifica una ejecución aún INICIADA, comprobado bajo bloqueo de fila y reserva vigente; con regresiones unitaria y sobre PostgreSQL real. Revalidación: APTO PARA COMMIT.
+- **Pruebas.** 41 locales y 9 sobre PostgreSQL real: 50 de 50 aprobadas, en bases descartables y con servicios externos simulados.
+- **Limitaciones aceptadas.** Confirmación de Review y `evaluar` siguen en archivos hasta la Etapa 4; listados y lecturas experimentales y el GET compartido de presentaciones, hasta la Etapa 5; el circuito completo aún no es probable E2E sobre las bases existentes.
+- **Sin cambios / limitaciones.** Migración no aplicada a las bases empresariales existentes; cinco fallos generales preexistentes, ajenos; los dos tests experimentales sin versionar no se tocaron. **Etapa 4: siguiente tarea, aún no autorizada.**
+
 ## Persistencia operativa en PostgreSQL — Etapa 2 — 05/12/2026
 
 Implementación autorizada de la Etapa 2 ([documento 11](../01-Backend/11-Consolidacion-Persistencia-Operativa-PostgreSQL.md), secciones 14 y 19), sobre el commit `e34832e`.

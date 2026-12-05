@@ -1,3 +1,4 @@
+import { crearEjecucionesOperativasEnMemoria } from './helpers/ejecucionesOperativasMemoria.mjs'
 import assert from 'node:assert/strict'
 import { ENV_CONSULTA_IA_OPERATIVA_HABILITADA, consultaIaOperativaHabilitada } from '../src/config/consultaOperativaIaConfig.js'
 import { crearLaboratorio2Controller } from '../src/controllers/laboratorio2.controller.js'
@@ -86,17 +87,19 @@ const armar = ({ extraFicha = {}, operativaHabilitada = true, laboratorioHabilit
     },
     cerrar: async () => {},
   }
+  const operativas = crearEjecucionesOperativasEnMemoria()
   const laboratorio2 = crearLaboratorio2Service({
     contextoService, presentacionesService: presentaciones, interpretacionService: interpretacion, crearCliente: () => { clientes.push(1); return cliente },
     obtenerConfig: () => ({ apiKey: 'clave-sintetica' }), guardaIA: { ejecutar: async (_ctx, accion) => accion() }, registrarIA: () => {},
     consultaHabilitada: () => laboratorioHabilitado, consultaOperativaHabilitada: () => operativaHabilitada, cargarDatosOcr: async () => null, precios: () => null,
-    reservas: { conReservaVigente: async (_, operacion) => operacion() },
+    reservas: { conReservaVigente: async (_, operacion) => operacion({ tx: {} }) },
+    ejecucionesOperativas: operativas.repo,
     ejecuciones: crearEjecucionesLaboratorioIaStore({ obtenerDirectorio: () => join(dir, 'laboratorio-2') }),
     modosDocumentales: crearModoDocumentalStore({ obtenerDirectorio: () => join(dir, 'laboratorio-2') }),
   })
   const base = { db, empresaId: EMPRESA, windevApiUrl: URL_WEBDEV }
   return {
-    db, dir, presentaciones, webdevSim, matching, laboratorio2, llamadas, clientes,
+    db, dir, operativas, presentaciones, webdevSim, matching, laboratorio2, llamadas, clientes,
     confirmar: (numeroLinea, cuerpo = { articuloId: ARTICULOS[numeroLinea] }) => matching.confirmarRenglon({ ...base, documentoId: DOCUMENTO_ID, numeroLinea, usuarioId: USUARIO, cuerpo, reserva: RESERVA }),
     confirmarTodo: async function confirmarTodo() { for (const n of REQUERIDOS) assert.equal((await this.confirmar(n)).estado, 'GUARDADO', `línea ${n}`) },
     preparar: (familia) => laboratorio2.preparar({ ...base, id: DOCUMENTO_ID, familia }),
