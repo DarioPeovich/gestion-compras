@@ -343,6 +343,17 @@ Las decisiones técnicas están resueltas en las secciones anteriores. Permanece
 | Elemento | Estado |
 | --- | --- |
 | Diseño técnico (este documento) | **Aprobado por el propietario**, registrado el 04/12/2026 |
-| Auditoría documental independiente | **Completada**; correcciones de Codex incorporadas y revisión final satisfactoria (04/12/2026). Diseño **aprobado**; la siguiente tarea será la implementación de la Etapa 1, aún no iniciada ni autorizada |
-| Verificaciones técnicas de implementación (sección 16) | Pendientes; no son decisiones de diseño |
-| Implementación (secuencia de la sección 14) | **Sin planificar; no autorizada** |
+| Auditoría documental independiente | **Completada**; correcciones de Codex incorporadas y revisión final satisfactoria (04/12/2026). Diseño **aprobado** |
+| Etapa 1 de la secuencia (sección 14) | **Implementada, auditada y aprobada** (05/12/2026); detalle en la sección 18 |
+| Verificaciones técnicas de implementación (sección 16) | Punto 1 cumplido para la Etapa 1 (migración ensayada en bases descartables); el resto, pendiente; no son decisiones de diseño |
+| Etapas 2 a 8 de la secuencia (sección 14) | **Sin planificar; no autorizadas.** La siguiente tarea es la Etapa 2, aún no autorizada |
+
+## 18. Implementación de la Etapa 1 (05/12/2026)
+
+**EXISTENTE.** Alcance: esquema Prisma, migración aditiva y repositorios PostgreSQL, sin conexión con el circuito operativo. Auditada de forma independiente por Codex: dictamen NO APTO inicial por dos impedimentos de integridad, corregidos, y revalidación puntual con dictamen **APTO PARA COMMIT**.
+
+- **Esquema y migración.** Dos modelos Prisma (`compras_documentos_matching_operativo` y `compras_ejecuciones_economicas_operativas`) y la migración aditiva `20261204000000_persistencia_operativa_postgresql` (sólo crea tablas, índices y claves foráneas con `ON DELETE CASCADE`; no altera ni borra nada existente). Restricciones CHECK de integridad estructural (tipo del JSON, identidad, huella del PDF, coincidencia entre columnas y JSON con `IS NOT DISTINCT FROM`, estados `INICIADA`/`COMPLETADA`/`FALLIDA`, orden de fechas), sin literales de versiones ni de familias.
+- **Repositorios independientes.** `matchingOperativoRepositorioPg` (`obtener`, `guardar`) y `ejecucionesEconomicasOperativasRepositorioPg` (`crear`, `actualizar`, `obtener`, `listar`, `obtenerVigente`). Reciben el cliente de la empresa ya resuelta (`db` para leer, `tx` para escribir); no usan archivos, ni laboratorios, ni reservas. La fábrica de ejecuciones recibe por parámetro `familiaDeEjecucion` y `esFamiliaOperativa`; su cableado corresponde a la Etapa 3.
+- **Correcciones de la auditoría.** (1) Identidad del PDF: `pdf_sha256` se deriva de `versiones.pdfSha256` (la autoritativa para la selección e hidratación) y debe coincidir con `documento.pdf.sha256`, en el repositorio y mediante dos restricciones de la base. (2) Campos autoritativos de `crear()`: `contenido` ya no puede sustituir versión del registro, identificador, estado inicial `INICIADA`, fechas, empresa ni documento; una única fecha por evento lógico compartida entre JSON y columnas.
+- **Pruebas.** Confirmadas por Codex: 9 unitarias y 17 sobre PostgreSQL real, **26 de 26 aprobadas** (migración y ausencia de deriva Prisma/migraciones, JSONB, restricciones, selección de la vigente, concurrencia, aislamiento multiempresa con UUID de documento iguales, cascada con conservación del aprendizaje por proveedor, no conexión al circuito operativo). Sólo se usaron bases PostgreSQL descartables.
+- **Limitaciones vigentes.** Los repositorios **siguen desconectados del circuito operativo**; la migración **no se aplicó** sobre `compras_dev`, `compras_e2e` ni otras bases existentes. La suite general del backend mantiene **cinco fallos preexistentes**, ajenos a esta implementación y no corregidos. Etapas 2 a 8 sin cambios de diseño y sin autorización.

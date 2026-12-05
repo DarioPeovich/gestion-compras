@@ -2,6 +2,15 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Persistencia operativa en PostgreSQL — Etapa 1 — 05/12/2026
+
+Implementación autorizada de la Etapa 1 del diseño aprobado ([documento 11](../01-Backend/11-Consolidacion-Persistencia-Operativa-PostgreSQL.md), secciones 14 y 18), sobre el commit `7c817dd`.
+
+- **Qué se agregó.** Dos modelos Prisma y la migración aditiva `20261204000000_persistencia_operativa_postgresql` (tablas de matching operativo por documento y de ejecuciones económicas operativas, con JSONB, `Timestamptz(3)`, restricciones de integridad y borrado en cascada), y dos repositorios PostgreSQL independientes (`matchingOperativoRepositorioPg`, `ejecucionesEconomicasOperativasRepositorioPg`).
+- **Auditoría independiente de Codex.** Dictamen inicial NO APTO por dos impedimentos de integridad, corregidos: (1) la huella del PDF se deriva de `versiones.pdfSha256` y debe coincidir con `documento.pdf.sha256`, en el repositorio y en restricciones de la base; (2) `contenido` ya no puede sustituir los campos autoritativos de `crear()` (versión, identificador, estado inicial, fechas, empresa y documento). Revalidación puntual: APTO PARA COMMIT.
+- **Pruebas.** 9 unitarias y 17 sobre PostgreSQL real, 26 de 26 aprobadas, sólo en bases descartables.
+- **Sin cambios / limitaciones.** Los repositorios **no están conectados** al circuito operativo; la migración **no se aplicó** a `compras_dev`, `compras_e2e` ni otras bases existentes; los cinco fallos preexistentes de la suite general, ajenos, no se corrigieron; los dos tests experimentales sin versionar no se tocaron. **Etapa 2: siguiente tarea, aún no autorizada.**
+
 ## Parametrización por empresa — reauditoría de Codex y cierre del módulo — 03/12/2026
 
 Sobre las correcciones de la auditoría ([documento 09](../01-Backend/09-Parametrizacion-por-Empresa-y-Despliegue.md), secciones 12.6 y 12.7).

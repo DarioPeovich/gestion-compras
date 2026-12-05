@@ -386,6 +386,8 @@ model compras_documentos {
   proveedor                  compras_proveedores?  @relation(fields: [proveedor_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "compras_documentos_proveedor_fk")
   comprobante                compras_comprobantes? @relation(fields: [comprobante_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "compras_documentos_comprobante_fk")
   remito                     compras_remitos?      @relation(fields: [remito_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "compras_documentos_remito_fk")
+  matching_operativo         compras_documentos_matching_operativo?
+  ejecuciones_economicas_operativas compras_ejecuciones_economicas_operativas[]
 
   @@index([estado, created_at(sort: Desc)], map: "ix_compras_documentos_estado_created")
   @@index([proveedor_id], map: "ix_compras_documentos_proveedor")
@@ -543,4 +545,39 @@ model compras_parametros {
   valor      Json     @db.JsonB
   created_at DateTime @default(now()) @db.Timestamptz(3)
   updated_at DateTime @default(now()) @db.Timestamptz(3)
+}
+
+/// Matching operativo CONFIRMADO por documento (1:1 con compras_documentos; Etapa 1 de la consolidación de persistencia operativa, documento 11).
+/// `contenido_json` conserva la estructura vigente del matching por documento (renglones e invalidaciones); las columnas relacionales sólo
+/// sirven a identidad e integridad. No hay valores por defecto de fecha: el servicio genera UNA instancia Date por evento lógico y la usa en la
+/// columna y en el JSON. Sin valores literales de versión en SQL; la semántica se valida en código.
+model compras_documentos_matching_operativo {
+  documento_id     String             @id @db.Uuid
+  version_contrato String             @db.VarChar(80)
+  pdf_sha256       String             @db.Char(64)
+  contenido_json   Json               @db.JsonB
+  created_at       DateTime           @db.Timestamptz(3)
+  updated_at       DateTime           @db.Timestamptz(3)
+  documento        compras_documentos @relation(fields: [documento_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "compras_documentos_matching_operativo_documento_fk")
+}
+
+/// Historial de ejecuciones económicas operativas por documento (1:N con compras_documentos; documento 11). `contenido_json` es el registro
+/// completo de la ejecución; las columnas relacionales sirven a identidad, integridad y selección de la vigente (la COMPLETADA más reciente de
+/// la familia y el PDF, por `created_at`; `updated_at` NO interviene). Sin desempate adicional ante fechas iguales.
+model compras_ejecuciones_economicas_operativas {
+  ejecucion_id    String             @id @db.Uuid
+  documento_id    String             @db.Uuid
+  version_registro String            @db.VarChar(80)
+  familia         String             @db.VarChar(80)
+  estado          String             @db.VarChar(20)
+  pdf_sha256      String             @db.Char(64)
+  prompt_version  String             @db.VarChar(120)
+  esquema_version String             @db.VarChar(120)
+  contenido_json  Json               @db.JsonB
+  created_at      DateTime           @db.Timestamptz(3)
+  updated_at      DateTime           @db.Timestamptz(3)
+  documento       compras_documentos @relation(fields: [documento_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "compras_ejecuciones_economicas_operativas_documento_fk")
+
+  @@index([documento_id, familia, pdf_sha256, estado, created_at(sort: Desc)], map: "ix_ejecuciones_economicas_operativas_vigente")
+  @@index([documento_id, created_at(sort: Desc)], map: "ix_ejecuciones_economicas_operativas_listado")
 }
