@@ -57,7 +57,7 @@ import laboratorioIaInterpretacionService, {
 import { crearEjecucionesLaboratorioIaStore } from './laboratorioIaEjecucionesStore.js'
 import { CODIGO_CASO_NO_ADMITIDO, cargarFuenteDesdeEjecucionesGuardadas, cargarFuenteHidratacionLaboratorio2, esFamiliaPieFiscal, familiaDeEjecucion, restablecerClasificacionRenglones, verificarRespuestaPieFiscal } from './laboratorio2HidratacionService.js'
 import { crearModoDocumentalStore } from './laboratorio2ModoDocumentalStore.js'
-import laboratorioIaPresentacionesService from './laboratorioIaPresentacionesService.js'
+import laboratorioIaPresentacionesService, { presentacionesOperativasService as presentacionesOperativasPorDefecto } from './laboratorioIaPresentacionesService.js'
 import { ReservaDocumentoError, reservaTrabajoDocumentoService } from './reservaTrabajoDocumentoService.js'
 import { consultaIaOperativaHabilitada } from '../config/consultaOperativaIaConfig.js'
 import laboratorioIaService from './laboratorioIaService.js'
@@ -375,6 +375,9 @@ const usoTokens = (usage) => (usage == null ? null : {
 export const crearLaboratorio2Service = ({
   contextoService = laboratorioIaService,
   presentacionesService = laboratorioIaPresentacionesService,
+  // Matching operativo por documento (PostgreSQL): lo usa la familia operativa (FISCAL_AUTONOMA_SIN_PACK). Las demás familias (experimentales) siguen con el
+  // almacén de archivos. Si se inyecta sólo `presentacionesService` (pruebas), ese mismo almacén sirve a ambas.
+  presentacionesOperativasService = presentacionesService === laboratorioIaPresentacionesService ? presentacionesOperativasPorDefecto : presentacionesService,
   interpretacionService = laboratorioIaInterpretacionService,
   crearCliente = crearClienteOpenAIContextual,
   obtenerConfig = obtenerOpenAIIntegralConfig,
@@ -416,7 +419,7 @@ export const crearLaboratorio2Service = ({
 
     let guardadas
     try {
-      guardadas = await presentacionesService.obtener({ db, id, empresaId })
+      guardadas = await (sinPack ? presentacionesOperativasService : presentacionesService).obtener({ db, id, empresaId })
     } catch (error) {
       if (error instanceof DocumentosComprasError && (error.status === 409 || error.status === 422)) {
         return noPreparada([{ numeroLinea: null, codigo: 'IDENTIDAD_DOCUMENTAL_INCOMPATIBLE', mensaje: error.message }])
@@ -572,7 +575,8 @@ export const crearLaboratorio2Service = ({
     let actuales = null
     const motivos = []
     try {
-      actuales = (await presentacionesService.obtener({ db, id, empresaId })).renglones
+      const operativa = fuente.contrato?.familia === FAMILIA_FISCAL_AUTONOMA_SIN_PACK
+      actuales = (await (operativa ? presentacionesOperativasService : presentacionesService).obtener({ db, id, empresaId })).renglones
     } catch (error) {
       if (!(error instanceof DocumentosComprasError && (error.status === 409 || error.status === 422))) throw error
       motivos.push({ numeroLinea: null, codigo: 'IDENTIDAD_DOCUMENTAL_INCOMPATIBLE' })

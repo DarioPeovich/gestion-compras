@@ -3,10 +3,11 @@ import { join } from 'node:path'
 
 import { directorioResultadosLaboratorioIa } from '../config/laboratorioIaConfig.js'
 import {
-  escribirGuardado, leerGuardado, registrarRenglon, validarEntradaRenglon,
+  escribirGuardado, leerGuardado, registrarRenglon, validarEntradaRenglon, VERSION_MATCHING_PRESENTACIONES,
 } from '../../scripts/experimentos/matchingPresentacionesIntegral5.js'
 import { DocumentosComprasError } from './documentosComprasService.js'
 import laboratorioIaService from './laboratorioIaService.js'
+import { matchingOperativoRepositorioPg } from './matchingOperativoRepositorioPg.js'
 
 // Laboratorio IA — confirmación de la presentación documental (UNIDAD / PACK) de cada renglón con artículo SES.
 // Reutiliza tal cual la lógica de INTEGRAL_5 (matchingPresentacionesIntegral5.js): validación del renglón, registro y
@@ -112,33 +113,65 @@ const archivar = (guardado, registro, motivo, articuloSesIdNuevo, ahora) => ({
   invalidadas: [...(guardado.invalidadas ?? []), { ...registro, invalidadaEn: ahora.toISOString(), motivoInvalidacion: motivo, articuloSesIdNuevo }],
 })
 
+// Almacén de las confirmaciones en archivos JSON (circuito experimental de los laboratorios). Interfaz común con el almacén PostgreSQL operativo:
+//  - `clave`: identifica la unidad que se serializa dentro del proceso.
+//  - `leer`: devuelve el contenido guardado o uno vacío con la identidad dada.
+//  - `escribir`: persiste el contenido completo (`fecha` es la instancia única del evento lógico).
+export const crearAlmacenPresentacionesArchivo = ({ obtenerDirectorio = directorioResultadosLaboratorioIa } = {}) => {
+  const rutaArchivo = (empresaId, documentoId) => join(obtenerDirectorio(), exigirUuid(empresaId, 'empresa'), exigirUuid(documentoId, 'documento'), ARCHIVO_PRESENTACIONES_LABORATORIO_IA)
+  return {
+    clave: ({ empresaId, documentoId }) => rutaArchivo(empresaId, documentoId),
+    leer: async ({ empresaId, documentoId, identidad }) => {
+      try {
+        return await leerGuardado(rutaArchivo(empresaId, documentoId), identidad)
+      } catch (error) {
+        if (error instanceof SyntaxError) throw new DocumentosComprasError('El archivo de confirmaciones de presentación está dañado', 500, 'PRESENTACIONES_DANADAS')
+        throw new DocumentosComprasError(
+          /otro documento/.test(error.message) ? 'Las confirmaciones guardadas pertenecen a otro documento o a otro PDF' : 'El archivo de confirmaciones de presentación no es válido',
+          409,
+          'PRESENTACIONES_NO_VALIDAS',
+        )
+      }
+    },
+    escribir: ({ empresaId, documentoId, guardado }) => escribirGuardado(rutaArchivo(empresaId, documentoId), guardado),
+  }
+}
+
+// Almacén PostgreSQL del matching operativo por documento (Etapa 2 de la consolidación, docs/01-Backend/11-…). Sin archivos, sin respaldo en archivos ni
+// doble escritura. La lectura usa el cliente de la empresa (`db`, o `tx` dentro de la sección protegida por la reserva); la escritura EXIGE `tx`, el cliente
+// de la transacción que posee el advisory lock de la reserva: nunca el Prisma exterior.
+export const crearAlmacenPresentacionesPg = ({ repositorio = matchingOperativoRepositorioPg } = {}) => ({
+  clave: ({ empresaId, documentoId }) => `pg:${exigirUuid(empresaId, 'empresa')}:${exigirUuid(documentoId, 'documento')}`,
+  leer: async ({ db, tx, documentoId, identidad }) => {
+    const contenido = await repositorio.obtener({ db: tx ?? db, documentoId })
+    if (contenido == null) return { version: VERSION_MATCHING_PRESENTACIONES, documento: identidad, renglones: [] }
+    if (contenido.version !== VERSION_MATCHING_PRESENTACIONES) {
+      throw new DocumentosComprasError('El matching guardado del documento no es válido', 409, 'PRESENTACIONES_NO_VALIDAS')
+    }
+    if (contenido.documento?.documentoId !== identidad.documentoId || contenido.documento?.pdfSha256 !== identidad.pdfSha256) {
+      throw new DocumentosComprasError('Las confirmaciones guardadas pertenecen a otro documento o a otro PDF', 409, 'PRESENTACIONES_NO_VALIDAS')
+    }
+    return contenido
+  },
+  escribir: async ({ tx, documentoId, guardado, fecha }) => {
+    if (tx == null) throw new DocumentosComprasError('La escritura del matching operativo requiere la transacción protegida por la reserva', 500, 'MATCHING_SIN_TRANSACCION')
+    await repositorio.guardar({ tx, documentoId, contenido: guardado, fecha })
+  },
+})
+
 export const crearLaboratorioIaPresentacionesService = ({
   contextoService = laboratorioIaService,
   obtenerDirectorio = directorioResultadosLaboratorioIa,
+  almacen = crearAlmacenPresentacionesArchivo({ obtenerDirectorio }),
   ahora = () => new Date(),
 } = {}) => {
-  const rutaArchivo = (empresaId, documentoId) => join(obtenerDirectorio(), exigirUuid(empresaId, 'empresa'), exigirUuid(documentoId, 'documento'), ARCHIVO_PRESENTACIONES_LABORATORIO_IA)
-
-  // Escrituras serializadas por archivo dentro del proceso.
+  // Escrituras serializadas por unidad de almacenamiento dentro del proceso.
   const colas = new Map()
   const enCola = (clave, operacion) => {
     const previa = colas.get(clave) ?? Promise.resolve()
     const actual = previa.catch(() => {}).then(operacion)
     colas.set(clave, actual)
     return actual.finally(() => { if (colas.get(clave) === actual) colas.delete(clave) })
-  }
-
-  const leer = async (archivo, documento) => {
-    try {
-      return await leerGuardado(archivo, documento)
-    } catch (error) {
-      if (error instanceof SyntaxError) throw new DocumentosComprasError('El archivo de confirmaciones de presentación está dañado', 500, 'PRESENTACIONES_DANADAS')
-      throw new DocumentosComprasError(
-        /otro documento/.test(error.message) ? 'Las confirmaciones guardadas pertenecen a otro documento o a otro PDF' : 'El archivo de confirmaciones de presentación no es válido',
-        409,
-        'PRESENTACIONES_NO_VALIDAS',
-      )
-    }
   }
 
   // Renglón del documento y artículo informado (el que el operador ve en pantalla; puede ser una corrección local).
@@ -162,7 +195,7 @@ export const crearLaboratorioIaPresentacionesService = ({
     obtener: async ({ db, id, empresaId }) => {
       const contexto = await contextoService.obtenerContexto({ db, id })
       const identidad = identidadDe(contexto.documento)
-      const guardado = await leer(rutaArchivo(empresaId, contexto.documento.id), identidad)
+      const guardado = await almacen.leer({ db, empresaId, documentoId: contexto.documento.id, identidad })
       const existe = (numeroLinea) => contexto.matching.some((item) => item.numeroLinea === numeroLinea)
       return {
         documento: identidad,
@@ -177,7 +210,8 @@ export const crearLaboratorioIaPresentacionesService = ({
 
     // Guarda la decisión de UN renglón, atada al artículo y a la evidencia actuales. Si ya había una confirmación de otro
     // artículo o de otra evidencia, ésta se conserva como invalidada antes de registrar la nueva.
-    guardar: async ({ db, id, empresaId, numeroLinea, cuerpo }) => {
+    // `tx`: cliente de la transacción protegida por la reserva; lo exige el almacén PostgreSQL operativo y lo ignora el de archivos.
+    guardar: async ({ db, tx = null, id, empresaId, numeroLinea, cuerpo }) => {
       const contexto = await contextoService.obtenerContexto({ db, id })
       const identidad = identidadDe(contexto.documento)
       const renglon = resolverRenglon(contexto, numeroLinea, cuerpo)
@@ -188,9 +222,10 @@ export const crearLaboratorioIaPresentacionesService = ({
       const desdeRevision = cuerpo.origen === 'REVISION'
       const huella = huellaEvidenciaRenglon(contexto, renglon.numeroLinea)
 
-      const archivo = rutaArchivo(empresaId, contexto.documento.id)
-      return enCola(archivo, async () => {
-        const actual = await leer(archivo, identidad)
+      const documentoId = contexto.documento.id
+      return enCola(almacen.clave({ empresaId, documentoId }), async () => {
+        const fecha = ahora() // una única instancia por evento lógico: la usan el historial, el registro y la columna de PostgreSQL
+        const actual = await almacen.leer({ db, tx, empresaId, documentoId, identidad })
         const previo = actual.renglones.find((item) => item.numeroLinea === renglon.numeroLinea)
         const articuloNuevo = renglon.matching?.articuloSesId ?? null
         // Protección en el servidor: la Revisión no pisa una confirmación del laboratorio sin una orden explícita.
@@ -204,16 +239,16 @@ export const crearLaboratorioIaPresentacionesService = ({
         }
         const base = previo == null || (!reemplazaConfirmada && previo.articuloSesId === articuloNuevo && previo.evidenciaRenglonSha256 === huella)
           ? actual
-          : archivar(actual, previo, reemplazaConfirmada ? MOTIVOS_INVALIDACION.REEMPLAZADA_POR_REVISION : previo.articuloSesId !== articuloNuevo ? MOTIVOS_INVALIDACION.ARTICULO_CAMBIADO : MOTIVOS_INVALIDACION.EVIDENCIA_CAMBIADA, articuloNuevo, ahora())
+          : archivar(actual, previo, reemplazaConfirmada ? MOTIVOS_INVALIDACION.REEMPLAZADA_POR_REVISION : previo.articuloSesId !== articuloNuevo ? MOTIVOS_INVALIDACION.ARTICULO_CAMBIADO : MOTIVOS_INVALIDACION.EVIDENCIA_CAMBIADA, articuloNuevo, fecha)
         // El Pack Compra de la Revisión se conserva al reconfirmar el mismo artículo desde el laboratorio, y se pierde si el artículo cambió.
         const packFinal = packRevision !== undefined ? packRevision
           : (previo != null && !reemplazaConfirmada && previo.articuloSesId === articuloNuevo ? previo.packCompraConfirmadoRevision ?? null : null)
-        const registrado = registrarRenglon({ guardado: base, renglon, valor: validada.valor, ahora: ahora() })
+        const registrado = registrarRenglon({ guardado: base, renglon, valor: validada.valor, ahora: fecha })
         const guardado = {
           ...registrado,
           renglones: registrado.renglones.map((item) => (item.numeroLinea === renglon.numeroLinea ? { ...item, evidenciaRenglonSha256: huella, ...(packFinal != null ? { packCompraConfirmadoRevision: packFinal } : {}) } : item)),
         }
-        await escribirGuardado(archivo, guardado)
+        await almacen.escribir({ tx, empresaId, documentoId, guardado, fecha })
         const registro = guardado.renglones.find((item) => item.numeroLinea === renglon.numeroLinea)
         return { documento: identidad, registro: { ...registro, vigencia: { vigente: true, motivo: null } }, invalidadas: guardado.invalidadas ?? [] }
       })
@@ -222,23 +257,28 @@ export const crearLaboratorioIaPresentacionesService = ({
     // La pantalla informa que el artículo SES de un renglón cambió (o se deshizo la corrección). Si había una confirmación de
     // otro artículo, pasa al historial de invalidadas y no vuelve a valer aunque se regrese al artículo original. No modifica
     // el matching productivo: sólo registra el hecho en el archivo del laboratorio.
-    registrarCambioArticulo: async ({ db, id, empresaId, numeroLinea, cuerpo }) => {
+    registrarCambioArticulo: async ({ db, tx = null, id, empresaId, numeroLinea, cuerpo }) => {
       const contexto = await contextoService.obtenerContexto({ db, id })
       const identidad = identidadDe(contexto.documento)
       const renglon = resolverRenglon(contexto, numeroLinea, cuerpo)
       const articuloNuevo = renglon.matching?.articuloSesId ?? null
-      const archivo = rutaArchivo(empresaId, contexto.documento.id)
-      return enCola(archivo, async () => {
-        const actual = await leer(archivo, identidad)
+      const documentoId = contexto.documento.id
+      return enCola(almacen.clave({ empresaId, documentoId }), async () => {
+        const fecha = ahora()
+        const actual = await almacen.leer({ db, tx, empresaId, documentoId, identidad })
         const previo = actual.renglones.find((item) => item.numeroLinea === renglon.numeroLinea)
         if (previo == null || previo.articuloSesId === articuloNuevo) return { documento: identidad, invalidada: false, invalidadas: actual.invalidadas ?? [] }
-        const guardado = { ...archivar(actual, previo, MOTIVOS_INVALIDACION.ARTICULO_CAMBIADO, articuloNuevo, ahora()), actualizadoEn: ahora().toISOString() }
-        await escribirGuardado(archivo, guardado)
+        const guardado = { ...archivar(actual, previo, MOTIVOS_INVALIDACION.ARTICULO_CAMBIADO, articuloNuevo, fecha), actualizadoEn: fecha.toISOString() }
+        await almacen.escribir({ tx, empresaId, documentoId, guardado, fecha })
         return { documento: identidad, invalidada: true, invalidadas: guardado.invalidadas }
       })
     },
   }
 }
 
+// Instancia EXPERIMENTAL (archivos JSON de los laboratorios).
 const laboratorioIaPresentacionesService = crearLaboratorioIaPresentacionesService()
 export default laboratorioIaPresentacionesService
+
+// Instancia OPERATIVA (PostgreSQL de la empresa): matching confirmado por documento del circuito operativo. La usan sólo los consumidores operativos.
+export const presentacionesOperativasService = crearLaboratorioIaPresentacionesService({ almacen: crearAlmacenPresentacionesPg() })

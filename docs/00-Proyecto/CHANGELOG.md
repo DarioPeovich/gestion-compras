@@ -2,6 +2,17 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Persistencia operativa en PostgreSQL — Etapa 2 — 05/12/2026
+
+Implementación autorizada de la Etapa 2 ([documento 11](../01-Backend/11-Consolidacion-Persistencia-Operativa-PostgreSQL.md), secciones 14 y 19), sobre el commit `e34832e`.
+
+- **Qué se agregó.** Matching operativo por documento persistido exclusivamente en PostgreSQL (sin doble escritura ni fallback a archivos), mediante un almacén PostgreSQL intercambiable del servicio de presentaciones; `conReservaVigente` entrega el `tx` de la reserva y la escritura final del matching lo usa. Se conserva la secuencia HFSQL → aprendizaje → matching con sus efectos parciales. El gate previo a Terra, Preparación y la hidratación de la familia operativa leen PostgreSQL.
+- **Verificación posterior al commit.** Prisma 5.22 no informa un commit revertido por una excepción de un disparador diferido; tras la sección protegida se relee el matching y sólo se declara GUARDADO si está confirmado, es del artículo y está vigente.
+- **Auditoría independiente de Codex.** Un único impedimento (la relectura no exigía vigencia, de modo que un matching anterior del mismo artículo con evidencia invalidada se aceptaba), corregido con regresiones unitaria y sobre PostgreSQL real. Revalidación: APTO PARA COMMIT.
+- **Pruebas.** 101 unitarias y de reservas y 13 sobre PostgreSQL real: 114 de 114 aprobadas, en bases descartables y con HFSQL/WebDev simulados.
+- **Limitación aceptada hasta la Etapa 5.** La ruta GET compartida de presentaciones consulta el PostgreSQL operativo mientras las escrituras experimentales siguen en archivos.
+- **Sin cambios / limitaciones.** Migración no aplicada a las bases empresariales existentes; repositorio de ejecuciones económicas desconectado; cinco fallos generales preexistentes, ajenos; los dos tests experimentales sin versionar no se tocaron. **Etapa 3: siguiente tarea, aún no autorizada.**
+
 ## Persistencia operativa en PostgreSQL — Etapa 1 — 05/12/2026
 
 Implementación autorizada de la Etapa 1 del diseño aprobado ([documento 11](../01-Backend/11-Consolidacion-Persistencia-Operativa-PostgreSQL.md), secciones 14 y 18), sobre el commit `7c817dd`.

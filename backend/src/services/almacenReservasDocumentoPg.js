@@ -18,6 +18,8 @@ const aFila = (r) => (r == null ? null : {
 
 // Primitivas sobre un cliente de transacción ya abierto (el advisory lock ya fue tomado por quien lo entrega).
 const primitivas = (tx, documentoId) => ({
+  // Cliente de la transacción que posee el advisory lock: para las escrituras protegidas por la reserva (`conReservaVigente` lo entrega como `tx`).
+  cliente: tx,
   ahora: async () => new Date((await tx.$queryRaw`SELECT clock_timestamp() AS ahora`)[0].ahora),
   leer: async () => aFila((await tx.$queryRaw`SELECT * FROM compras_reservas_documento WHERE documento_id = ${documentoId}::uuid`)[0]),
   guardar: async (f) => {

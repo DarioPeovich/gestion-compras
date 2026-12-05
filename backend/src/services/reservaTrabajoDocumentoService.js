@@ -153,9 +153,11 @@ export const crearReservaTrabajoDocumentoService = ({
     // dentro de la misma sección serializada por documento: mientras corre, nadie puede adquirir la factura, de modo que no hay carrera entre la
     // validación final de propiedad y la persistencia. Si la reserva se perdió, lanza ReservaDocumentoError y `operacion` NO se ejecuta.
     // `operacion` debe ser breve (la sección retiene una transacción de la base): sólo la escritura final, nunca la espera a un tercero.
-    conReservaVigente: ({ db, empresaId, documentoId, token, instanciaId }, operacion) => conFila({ db, empresaId, documentoId }, async ({ fila, ahora }) => {
+    // Contrato: `operacion({ tx })` recibe el cliente de la transacción que posee el advisory lock y validó la reserva; una escritura protegida debe
+    // usarlo y no el Prisma exterior. Los llamadores que no lo necesitan pueden ignorarlo.
+    conReservaVigente: ({ db, empresaId, documentoId, token, instanciaId }, operacion) => conFila({ db, empresaId, documentoId }, async ({ tx: primitivas, fila, ahora }) => {
       validarTitular({ fila, ahora, token, instanciaId })
-      return operacion()
+      return operacion({ tx: primitivas.cliente })
     }),
   }
 }

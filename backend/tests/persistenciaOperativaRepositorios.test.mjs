@@ -187,8 +187,10 @@ test('matching: se rechaza una identidad, versión o huella inconsistente sin to
   assert.equal(args.create.version_contrato, valido.version)
 })
 
-test('Etapa 1: los repositorios nuevos NO están conectados al circuito operativo ni dependen de archivos ni de los laboratorios', () => {
+test('Etapas 1 y 2: el repositorio de ejecuciones sigue SIN conectar (Etapa 3) y el de matching sólo lo usa el almacén operativo de presentaciones; ninguno depende de archivos ni de los laboratorios', () => {
   const nuevos = ['matchingOperativoRepositorioPg.js', 'ejecucionesEconomicasOperativasRepositorioPg.js']
+  // Etapa 2: único consumidor autorizado del repositorio de matching.
+  const consumidorMatching = 'laboratorioIaPresentacionesService.js'
   const archivos = []
   const recorrer = (dir) => {
     for (const entrada of readdirSync(dir, { withFileTypes: true })) {
@@ -202,7 +204,10 @@ test('Etapa 1: los repositorios nuevos NO están conectados al circuito operativ
   for (const archivo of archivos) {
     if (nuevos.some((n) => archivo.endsWith(n))) continue
     const texto = readFileSync(archivo, 'utf8')
-    for (const nombre of nuevos) assert.ok(!texto.includes(nombre.replace('.js', '')), `${archivo} no debe importar ${nombre}`)
+    for (const nombre of nuevos) {
+      if (nombre.startsWith('matchingOperativoRepositorioPg') && archivo.endsWith(consumidorMatching)) continue
+      assert.ok(!texto.includes(nombre.replace('.js', '')), `${archivo} no debe importar ${nombre}`)
+    }
   }
   for (const nombre of nuevos) {
     const texto = readFileSync(join(RAIZ, 'src', 'services', nombre), 'utf8')

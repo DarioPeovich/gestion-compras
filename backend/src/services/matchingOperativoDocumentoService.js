@@ -3,7 +3,7 @@ import articulosProveedoresWebDevService, {
   RESULTADOS_ACTUALIZACION, codigoProveedorUtilizable, construirItemActualizacion,
 } from './articulosProveedoresWebDevService.js'
 import { renglonesRequeridos } from '../domain/laboratorioIa/preparacionEntradaIntegral5.js'
-import laboratorioIaPresentacionesService from './laboratorioIaPresentacionesService.js'
+import { presentacionesOperativasService } from './laboratorioIaPresentacionesService.js'
 import laboratorioIaService from './laboratorioIaService.js'
 import { ReservaDocumentoError, reservaTrabajoDocumentoService } from './reservaTrabajoDocumentoService.js'
 import { normalizarCodigoProveedor, normalizarDescripcionProveedor } from '../utils/normalizacionArticulosProveedor.js'
@@ -11,7 +11,7 @@ import { normalizarCodigoProveedor, normalizarDescripcionProveedor } from '../ut
 // Matching operativo con persistencia anticipada (nuevo circuito de Preparación). Dos operaciones:
 //  - `reconciliarRenglon` (sólo lectura): contrasta el aprendizaje PostgreSQL con HFSQL según la matriz de decisiones aprobada.
 //  - `confirmarRenglon`: persiste, en este orden y de forma idempotente, (1) la relación proveedor-artículo y su código en HFSQL por el procedimiento
-//    WebDev, (2) aprendizaje en PostgreSQL y (3) el artículo confirmado por factura que consume Laboratorio 2. No hay transacción
+//    WebDev, (2) aprendizaje en PostgreSQL y (3) el artículo confirmado por factura (matching operativo por documento, en PostgreSQL: tabla compras_documentos_matching_operativo, escrita con el `tx` de la reserva). No hay transacción
 //    distribuida: un fallo conserva lo ya logrado, deja el renglón pendiente y el reintento ejecuta sólo lo que falta.
 // HFSQL es el maestro; PostgreSQL es acelerador. Un renglón sólo está RESUELTO con una relación válida en HFSQL cuyo código coincide.
 // PackCompra NO interviene (decisión del 27/11/2026): una relación NUEVA se crea con PackCompra = 1; una relación EXISTENTE conserva el suyo,
@@ -43,7 +43,7 @@ export const PACK_COMPRA_RELACION_NUEVA = 1
 
 export const crearMatchingOperativoDocumentoService = ({
   webdev = articulosProveedoresWebDevService,
-  presentaciones = laboratorioIaPresentacionesService,
+  presentaciones = presentacionesOperativasService,
   contextoService = laboratorioIaService,
   reservas = reservaTrabajoDocumentoService,
   ahora = () => new Date(),
@@ -222,12 +222,13 @@ export const crearMatchingOperativoDocumentoService = ({
   // «presentación (UNIDAD / PACK) sin confirmar», un dato que este circuito ya no utiliza; sin modo ni unidades. Laboratorio 2 prepara la entrada con
   // `matchingCorrecto` y la vigencia de la evidencia. Si la factura ya tiene confirmado ese artículo (por este circuito o por el histórico, con o sin
   // presentación) no se reescribe: un registro histórico conserva su presentación.
-  const etapaFactura = async ({ db, empresaId, documentoId, numeroLinea, articuloId }) => {
+  // `tx`: cliente de la transacción de la reserva (la que posee el advisory lock): la escritura final del matching por documento pertenece a ella.
+  const etapaFactura = async ({ db, tx, empresaId, documentoId, numeroLinea, articuloId }) => {
     const guardado = await presentaciones.obtener({ db, id: documentoId, empresaId })
     const previo = guardado.renglones.find((item) => item.numeroLinea === numeroLinea)
     if (previo?.vigencia?.vigente === true && previo.matchingCorrecto === true && previo.articuloSesId === articuloId) return { estado: ESTADOS_ETAPA.OMITIDA }
     await presentaciones.guardar({
-      db, id: documentoId, empresaId, numeroLinea,
+      db, tx, id: documentoId, empresaId, numeroLinea,
       cuerpo: { articuloSesId: articuloId, confirmado: false, matchingCorrecto: true, modoFacturacion: null, unidadesPorPack: null },
     })
     return { estado: ESTADOS_ETAPA.APLICADA }
@@ -256,7 +257,9 @@ export const crearMatchingOperativoDocumentoService = ({
 
       // B1: las tres etapas corren dentro de UNA sección `conReservaVigente`: valida la propiedad y retiene el advisory lock documental de la reserva
       // durante la actualización externa en HFSQL y los efectos posteriores. Mientras dura, nadie puede adquirir ni reemplazar la factura.
-      return reservas.conReservaVigente(credenciales, async () => {
+      // Etapa 2 de la consolidación: la sección entrega `tx` (el cliente de esa transacción) y la escritura final del matching por documento lo usa; HFSQL
+      // y el aprendizaje PostgreSQL NO forman parte de esa transacción (si ya tuvieron éxito, un fallo posterior no los revierte).
+      const secuencia = async ({ tx }) => {
         const hfsql = await etapaHfsql({ windevApiUrl, proveedorHfsqlId, renglon, articuloId, reasignacion })
         etapas.hfsql = hfsql.etapa
         if (hfsql.etapa.estado === ESTADOS_ETAPA.PENDIENTE) {
@@ -271,14 +274,52 @@ export const crearMatchingOperativoDocumentoService = ({
         }
 
         try {
-          etapas.factura = await etapaFactura({ db, empresaId, documentoId: documentoReal, numeroLinea: renglon.numeroLinea, articuloId })
+          etapas.factura = await etapaFactura({ db, tx, empresaId, documentoId: documentoReal, numeroLinea: renglon.numeroLinea, articuloId })
         } catch (error) {
-          etapas.factura = { estado: ESTADOS_ETAPA.ERROR, motivo: MOTIVOS_PENDIENTE.ERROR_FACTURA, error: error?.message ?? 'No se pudo guardar la confirmación por factura' }
+          etapas.factura = {
+            estado: ESTADOS_ETAPA.ERROR,
+            motivo: MOTIVOS_PENDIENTE.ERROR_FACTURA,
+            error: error instanceof DocumentosComprasError ? error.message : 'No se pudo guardar la confirmación por factura',
+          }
           return resultado(ESTADOS_RENGLON_MATCHING.PENDIENTE, { error: etapas.factura.error, motivo: MOTIVOS_PENDIENTE.ERROR_FACTURA })
         }
         if (etapas.factura.estado === ESTADOS_ETAPA.PENDIENTE) return resultado(ESTADOS_RENGLON_MATCHING.PENDIENTE, { error: etapas.factura.error, motivo: etapas.factura.motivo })
         return resultado(ESTADOS_RENGLON_MATCHING.GUARDADO)
-      })
+      }
+
+      const factura = (error) => {
+        etapas.factura = { estado: ESTADOS_ETAPA.ERROR, motivo: MOTIVOS_PENDIENTE.ERROR_FACTURA, error }
+        return resultado(ESTADOS_RENGLON_MATCHING.PENDIENTE, { error, motivo: MOTIVOS_PENDIENTE.ERROR_FACTURA })
+      }
+      // Tras el cierre de la sección, el matching sólo se declara GUARDADO si realmente quedó confirmado en PostgreSQL (lectura posterior al commit): el cliente
+      // de la base no siempre informa un commit fallido.
+      const confirmadoEnBase = async () => {
+        try {
+          const guardado = await presentaciones.obtener({ db, id: documentoReal, empresaId })
+          const registro = guardado.renglones.find((item) => item.numeroLinea === renglon.numeroLinea)
+          return registro?.matchingCorrecto === true && registro.articuloSesId === articuloId && registro.vigencia?.vigente === true
+        } catch {
+          return false
+        }
+      }
+      let resultadoSeccion = null
+      try {
+        const salida = await reservas.conReservaVigente(credenciales, async ({ tx } = {}) => {
+          resultadoSeccion = await secuencia({ tx })
+          return resultadoSeccion
+        })
+        if (salida.estado === ESTADOS_RENGLON_MATCHING.GUARDADO && etapas.factura?.estado === ESTADOS_ETAPA.APLICADA && !(await confirmadoEnBase())) {
+          return factura('No se pudo confirmar el matching por documento')
+        }
+        return salida
+      } catch (error) {
+        // La escritura final del matching queda confirmada con el COMMIT de la transacción de la reserva. Si la secuencia ya había terminado y el cierre de
+        // la sección falla, el matching por documento NO quedó confirmado (HFSQL y el aprendizaje sí): se informa pendiente y el gate previo a Terra sigue
+        // bloqueando; el reintento completa sólo lo que falte. Una reserva perdida (ReservaDocumentoError) sigue siendo su propio error.
+        if (resultadoSeccion == null || error instanceof ReservaDocumentoError) throw error
+        if (etapas.factura?.estado !== ESTADOS_ETAPA.APLICADA) return resultadoSeccion
+        return factura('No se pudo confirmar el matching por documento')
+      }
     })
   }
 
