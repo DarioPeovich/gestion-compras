@@ -56,6 +56,22 @@ export const crearMatchingOperativoController = ({ servicio = matchingOperativoD
       }
     },
 
+    // Confirmación del Review operativo. El ORIGEN operativo lo fija este controlador (`operativa: true`; el cliente no puede establecerlo): consulta y escribe sólo
+    // PostgreSQL, bajo la reserva vigente (el guard de ruta ya la exige) y su `tx`. La ruta compartida del Laboratorio 2 queda exclusivamente experimental.
+    confirmarRevision: async (req, res, next) => {
+      try {
+        res.json({
+          ok: true,
+          ...(await laboratorio2.confirmarRevision({
+            db: req.prismaEmpresa, id: req.params.id, empresaId: req.contextoEmpresa.empresaId, usuarioId: req.auth?.usuarioId,
+            ejecucionId: req.params.ejecucionId, cuerpo: req.body, reserva: req.reservaDocumento ?? null, operativa: true,
+          })),
+        })
+      } catch (error) {
+        next(error)
+      }
+    },
+
     // Procesar factura (Preparación): GATE efectivo previo a Terra y, sólo si todo renglón obligatorio tiene su artículo confirmado Y respaldado por HFSQL,
     // la consulta económica EXISTENTE con PROMPT_8.8_SIN_PACK (la familia la fija el servidor; no se informa modelo ni contexto comercial y NO viaja
     // PackCompra). No es un motor nuevo.
@@ -82,4 +98,4 @@ export const crearMatchingOperativoController = ({ servicio = matchingOperativoD
   }
 }
 
-export const { reconciliarRenglon, confirmarRenglon, incorporarCodigoBarras, procesarFactura, revisar } = crearMatchingOperativoController()
+export const { reconciliarRenglon, confirmarRenglon, incorporarCodigoBarras, procesarFactura, revisar, confirmarRevision } = crearMatchingOperativoController()

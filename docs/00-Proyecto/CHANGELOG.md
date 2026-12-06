@@ -2,6 +2,17 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Persistencia operativa en PostgreSQL — Etapa 4 — 06/12/2026
+
+Implementación autorizada de la Etapa 4 ([documento 11](../01-Backend/11-Consolidacion-Persistencia-Operativa-PostgreSQL.md), secciones 14 y 21), sobre el commit `eba1bc3`.
+
+- **Qué se agregó.** La confirmación de Review operativa se persiste dentro del JSONB de la ejecución económica en PostgreSQL (la ejecución sigue COMPLETADA y conserva su contenido económico), con la selección de la ejecución vigente y la escritura bajo la misma reserva y el mismo `tx`. Contratos económicos y de hidratación de NuevoComprobante sin cambios.
+- **Ruta operativa independiente.** `PUT /api/matching-operativo/documentos/:id/ejecuciones/:ejecucionId/confirmacion-review` (origen operativo fijado por su controlador); la ruta compartida del Laboratorio 2 queda exclusivamente experimental. Adaptación mínima autorizada del frontend (`confirmarRevisionOperativa`, `useRevisionFactura.js`).
+- **Auditoría independiente de Codex.** Dos impedimentos (frontera operativa/experimental dependiente de la ubicación del UUID; verificación posterior que sólo comparaba la marca temporal), corregidos: origen fijado por el backend y comparación completa de la confirmación, con conservación de la confirmación previa ante rollback silencioso. Revalidación: APTO PARA COMMIT.
+- **Pruebas.** 42/42 backend focalizadas, 9/9 sobre PostgreSQL real y 12/12 frontend focalizadas; cinco fallos generales del backend preexistentes, ajenos.
+- **Deuda registrada.** 22 fallos de frontend (categoría B: pruebas y simuladores de la arquitectura anterior; `revisionFacturaOperativa` 2, `erroresDominioHttp` 1, `aislamientoEjecucionesOperativas` 4, `laboratorioDeshabilitadoHttp` 15) y el simulador manual `servidor.mjs` sin la nueva ruta; a adecuar al finalizar la Etapa 5 (a la Etapa 6 sólo lo específico de DEV/PROD). Sin eliminar ni debilitar pruebas.
+- **Sin cambios / limitaciones.** Migración no aplicada a las bases empresariales existentes; limitaciones experimentales pendientes de la Etapa 5; los dos tests experimentales sin versionar no se tocaron. El propietario evaluará una prueba funcional intermedia sobre una base de desarrollo antes de la Etapa 5 (la migración y la prueba requieren autorización separada). **Etapa 5: siguiente tarea, aún no autorizada.**
+
 ## Persistencia operativa en PostgreSQL — Etapa 3 — 05/12/2026
 
 Implementación autorizada de la Etapa 3 ([documento 11](../01-Backend/11-Consolidacion-Persistencia-Operativa-PostgreSQL.md), secciones 14 y 20), sobre el commit `cf7a83a`.

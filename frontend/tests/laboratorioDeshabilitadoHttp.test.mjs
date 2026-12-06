@@ -91,7 +91,7 @@ after(() => {
 // --- Escenarios -------------------------------------------------------------------------------------------------------------------------------------------
 const modelo = await (async () => {
   const modeloEstado = await crearEstadoSimulado({ directorio: mkdtempSync(join(tmpdir(), 'lab-modelo-')) })
-  return (await modeloEstado.ejecuciones.listar({ empresaId: EMPRESA_SIMULADA, documentoId: DOC }))[0]
+  return (await modeloEstado.ejecucionesOperativas.listar({ empresaId: EMPRESA_SIMULADA, documentoId: DOC }))[0]
 })()
 
 // `operativa`: el documento tiene su ejecución operativa; `experimental`: además (o en su lugar) una ejecución de otra familia, posterior en el tiempo.

@@ -3,6 +3,7 @@ import test from 'node:test'
 
 import { motivosDesactualizacion, validarConfirmacionReview } from '../src/domain/laboratorioIa/confirmacionRevisionLaboratorio2.js'
 import { crearLaboratorio2Service } from '../src/services/laboratorio2Service.js'
+import { crearEjecucionesOperativasEnMemoria } from './helpers/ejecucionesOperativasMemoria.mjs'
 
 // Confirmación del Review ligada a la ejecución y vigencia de la interpretación COMPACTA_2 (Entrega 3). Todo local: sin IA, sin base.
 const EMPRESA = '603a6243-4c30-469d-a321-0f06fa0dbe7f'
@@ -37,6 +38,8 @@ const crear = ({ registros, renglones = [guardado()], presentaciones }) => {
         return almacen[indice]
       },
     },
+    // Estas pruebas cubren el almacén experimental (archivos); el operativo (PostgreSQL) se cubre en persistenciaOperativaReviewEtapa4.
+    ejecucionesOperativas: crearEjecucionesOperativasEnMemoria().repo,
     crearCliente: () => { throw new Error('no debe consultar la IA') },
     cargarFuenteHidratacion: async () => { throw Object.assign(new Error('caso no admitido'), { code: 'LABO2_HIDRATACION_CASO_NO_ADMITIDO' }) },
     ahora: () => Date.parse('2026-11-17T12:00:00Z'),

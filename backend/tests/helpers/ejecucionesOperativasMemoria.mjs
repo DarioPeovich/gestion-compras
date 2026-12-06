@@ -34,13 +34,14 @@ export const crearClienteEjecucionesMemoria = () => {
 }
 
 // Repositorio real con un cliente en memoria: ignora `db` y `tx` recibidos y usa el propio. `ahora` avanza un milisegundo por evento para ordenar por created_at.
-export const crearEjecucionesOperativasEnMemoria = () => {
+export const crearEjecucionesOperativasEnMemoria = ({ nuevoId } = {}) => {
   const memoria = crearClienteEjecucionesMemoria()
   let reloj = Date.parse('2026-12-04T10:00:00.000Z')
   const repo = crearEjecucionesEconomicasOperativasRepositorioPg({
     familiaDeEjecucion,
     esFamiliaOperativa: (familia) => familia === FAMILIA_OPERATIVA,
     ahora: () => new Date((reloj += 1000)),
+    ...(nuevoId == null ? {} : { nuevoId }),
   })
   const sustituir = (operacion) => (parametros) => operacion({ ...parametros, db: memoria.cliente, tx: memoria.cliente })
   return {

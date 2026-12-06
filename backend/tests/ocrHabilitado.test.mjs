@@ -156,13 +156,12 @@ test('laboratorios: las rutas operativas exigen OCR; las experimentales conserva
     lab2: [
       ['GET', `/documentos/${DOC}/entrada`, { query: { familia: FAMILIA_FISCAL_AUTONOMA_SIN_PACK } }],
       ['GET', `/documentos/${DOC}/hidratacion-compacta`],
-      ['PUT', `/documentos/${DOC}/ejecuciones/${EJE}/confirmacion-review`],
     ],
     labIa: [['GET', `/documentos/${DOC}/contexto`], ['GET', `/documentos/${DOC}/presentaciones`]],
   }
   const experimentales = {
     lab2: [
-      ['GET', `/documentos/${DOC}/entrada`], ['POST', `/documentos/${DOC}/consulta`], ['PUT', `/documentos/${DOC}/modo-documental`], ['GET', `/documentos/${DOC}/ejecuciones`],
+      ['GET', `/documentos/${DOC}/entrada`], ['POST', `/documentos/${DOC}/consulta`], ['PUT', `/documentos/${DOC}/modo-documental`], ['PUT', `/documentos/${DOC}/ejecuciones/${EJE}/confirmacion-review`], ['GET', `/documentos/${DOC}/ejecuciones`],
       ['PUT', `/documentos/${DOC}/ejecuciones/${EJE}/evaluacion`], ['POST', '/imagen-directa'], ['POST', `/documentos/${DOC}/imagen-directa/componer`],
     ],
     labIa: [
@@ -211,7 +210,6 @@ test('laboratorios: las variantes de URL que Express enruta (barra final, mayús
   const casos = [
     [laboratorio2Router, 'GET', `/documentos/${DOC}/entrada`, { query: { familia: FAMILIA_FISCAL_AUTONOMA_SIN_PACK } }],
     [laboratorio2Router, 'GET', `/documentos/${DOC}/hidratacion-compacta`],
-    [laboratorio2Router, 'PUT', `/documentos/${DOC}/ejecuciones/${EJE}/confirmacion-review`],
     [laboratorioIaRouter, 'GET', `/documentos/${DOC}/contexto`],
     [laboratorioIaRouter, 'GET', `/documentos/${DOC}/presentaciones`],
   ]

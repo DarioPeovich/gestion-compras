@@ -38,7 +38,8 @@ const OPERATIVAS = [
   ['GET', `/lab/documentos/${DOC}/presentaciones`],
   ['GET', `/lab2/documentos/${DOC}/entrada?familia=${SIN_PACK}`],
   ['GET', `/lab2/documentos/${DOC}/hidratacion-compacta`],
-  ['PUT', `/lab2/documentos/${DOC}/ejecuciones/${DOC}/confirmacion-review`],
+  // La confirmación del Review operativo vive en el router del matching operativo (el origen operativo lo fija su controlador).
+  ['PUT', `/matching/documentos/${DOC}/ejecuciones/${DOC}/confirmacion-review`],
   ['POST', `/matching/documentos/${DOC}/revision`],
   ['POST', `/matching/documentos/${DOC}/procesar`],
 ]
@@ -52,6 +53,8 @@ const EXPERIMENTALES = [
   ['POST', `/lab2/documentos/${DOC}/consulta`],
   ['GET', `/lab2/documentos/${DOC}/ejecuciones`],
   ['PUT', `/lab2/documentos/${DOC}/modo-documental`],
+  // La ruta compartida de confirmación del Laboratorio 2 es exclusivamente experimental.
+  ['PUT', `/lab2/documentos/${DOC}/ejecuciones/${DOC}/confirmacion-review`],
   ['POST', '/lab2/imagen-directa'],
 ]
 

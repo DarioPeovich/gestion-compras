@@ -1,6 +1,6 @@
 import { Router } from 'express'
 
-import { confirmarRenglon, incorporarCodigoBarras, procesarFactura, reconciliarRenglon, revisar } from '../controllers/matchingOperativo.controller.js'
+import { confirmarRenglon, confirmarRevision, incorporarCodigoBarras, procesarFactura, reconciliarRenglon, revisar } from '../controllers/matchingOperativo.controller.js'
 import autenticarRequest from '../middleware/autenticarRequest.js'
 import { crearExigirReservaEnMutaciones } from '../middleware/exigirReservaDocumento.js'
 import resolverContextoEmpresa from '../middleware/resolverContextoEmpresa.js'
@@ -23,5 +23,7 @@ router.post('/documentos/:id/codigo-barras', incorporarCodigoBarras)
 router.post('/documentos/:id/procesar', procesarFactura)
 // Revisión de factura (sólo lectura de la ejecución vigente, con las correcciones del operador).
 router.post('/documentos/:id/revision', revisar)
+// Confirmación del Review operativo (escritura en la ejecución PostgreSQL bajo la reserva; el origen operativo lo fija el controlador).
+router.put('/documentos/:id/ejecuciones/:ejecucionId/confirmacion-review', confirmarRevision)
 
 export default router

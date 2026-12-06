@@ -8,6 +8,7 @@ import { VERSION_INSTRUCCIONES_PROMPT_8_8_SIN_PACK } from '../../backend/src/dom
 import { errorHandler } from '../../backend/src/middleware/errorHandler.js'
 import { crearEjecucionesLaboratorioIaStore } from '../../backend/src/services/laboratorioIaEjecucionesStore.js'
 import { crearLaboratorio2Service } from '../../backend/src/services/laboratorio2Service.js'
+import { crearEjecucionesOperativasEnMemoria } from '../../backend/tests/helpers/ejecucionesOperativasMemoria.mjs'
 
 // Las respuestas de error del simulador son las del backend: pasan por su errorHandler real (mismo status, mensaje, código y datos expuestos).
 export const responderErrorComoBackend = (error, enviar) => errorHandler(error, {}, { status: (codigo) => ({ json: (cuerpo) => enviar(codigo, cuerpo) }) }, () => {})
@@ -255,7 +256,11 @@ export const crearEstadoSimulado = async ({ directorio, procesados = true }) => 
     }),
   }
   const db = { compras_proveedores: { findUnique: async () => ({ id: PROVEEDOR.id, activo: true }) } }
-  const servicio = crearLaboratorio2Service({ contextoService, presentacionesService, ejecuciones })
+  // Las ejecuciones OPERATIVAS viven en PostgreSQL (aquí: repositorio real sobre un cliente en memoria); las experimentales, en archivos.
+  const operativas = crearEjecucionesOperativasEnMemoria()
+  const ejecucionesOperativas = operativas.repo
+  const reservas = { conReservaVigente: async (_credenciales, operacion) => operacion({ tx: {} }) }
+  const servicio = crearLaboratorio2Service({ contextoService, presentacionesService, ejecuciones, ejecucionesOperativas, reservas })
 
   // «Procesar factura» del simulador: guarda la interpretación ficticia con las asociaciones actuales. NO consulta a ninguna IA.
   const procesar = async (documentoId) => {
@@ -283,13 +288,13 @@ export const crearEstadoSimulado = async ({ directorio, procesados = true }) => 
       },
       confirmadoPorOperador: { documentoId, renglones: [...actuales].map(([numeroLinea, articuloSesId]) => ({ numeroLinea, articuloSesId })) },
     }
-    const creada = await ejecuciones.crear({
+    const creada = await ejecucionesOperativas.crear({
       empresaId: EMPRESA_SIMULADA, usuarioId: USUARIO,
-      documento: { id: documentoId, proveedorId: PROVEEDOR.id, pdfSha256, proveedorImpreso: { razonSocial: PROVEEDOR.razon_social } },
+      documento: { id: documentoId, proveedorId: PROVEEDOR.id, pdfSha256, pdf: { sha256: pdfSha256 }, proveedorImpreso: { razonSocial: PROVEEDOR.razon_social } },
       contenido: { versiones: { instrucciones: VERSION_INSTRUCCIONES_PROMPT_8_8_SIN_PACK, esquema: VERSION, pdfSha256, entradaSha256: sha(JSON.stringify(entrada)), solicitudSha256: sha(documentoId) }, entrada },
     })
     const estructura = { valida: true, errores: [], cobertura: { completa: true } }
-    await ejecuciones.actualizar({
+    await ejecucionesOperativas.actualizar({
       empresaId: EMPRESA_SIMULADA, documentoId, ejecucionId: creada.ejecucionId,
       cambios: () => ({ estado: 'COMPLETADA', respuestaOriginal: { json }, estructura, metricas: { modeloUtilizado: 'gpt-6.1-terra', razonamientoUtilizado: 'low' } }),
     })
@@ -300,9 +305,9 @@ export const crearEstadoSimulado = async ({ directorio, procesados = true }) => 
 
   const parametros = (documentoId) => ({ db, id: documentoId, empresaId: EMPRESA_SIMULADA })
   return {
-    servicio, ejecuciones, asociaciones, procesar, parametros,
+    servicio, ejecuciones, ejecucionesOperativas, asociaciones, procesar, parametros,
     revision: (documentoId, cuerpo = {}) => servicio.revisionOperativa({ ...parametros(documentoId), cuerpo }),
-    confirmar: (documentoId, ejecucionId, cuerpo) => servicio.confirmarRevision({ ...parametros(documentoId), usuarioId: USUARIO, ejecucionId, cuerpo, reserva: { validadaPorElGuard: true } }),
+    confirmar: (documentoId, ejecucionId, cuerpo) => servicio.confirmarRevision({ ...parametros(documentoId), usuarioId: USUARIO, ejecucionId, cuerpo, reserva: { validadaPorElGuard: true, token: 't', instanciaId: 'i' }, operativa: true }),
     hidratacion: (documentoId) => servicio.fuenteHidratacion(parametros(documentoId)),
   }
 }

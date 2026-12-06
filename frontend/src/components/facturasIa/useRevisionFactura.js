@@ -2,8 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { crearDtoNuevoComprobanteDesdeLaboratorio2 } from '../../services/adaptadorLaboratorio2Comprobante.js'
 import { confirmarRevision, obtenerPdf, obtenerRevision } from '../../services/documentosComprasService.js'
-import { confirmarInterpretacionLabo2 } from '../../services/laboratorio2Service.js'
-import { obtenerRevisionOperativa } from '../../services/matchingOperativoService.js'
+import { confirmarRevisionOperativa, obtenerRevisionOperativa } from '../../services/matchingOperativoService.js'
 import { ProveedorLaboratorio2RequeridoError, cargarInsumosPrecargaLaboratorio2 } from '../../services/precargaLaboratorio2ComprobanteService.js'
 import {
   aplicarDecisionesReviewLabo2, decisionesIniciales, elegirCantidadDecision, elegirIvaDecision, elegirRolDecision, elegirTributoDecision,
@@ -109,7 +108,7 @@ export default function useRevisionFactura(documentoId, { activa }) {
   const confirmar = async () => {
     setOcupado(true)
     try {
-      await confirmarInterpretacionLabo2(documentoId, ejecucionId, {
+      await confirmarRevisionOperativa(documentoId, ejecucionId, {
         ...construirCuerpoConfirmacionEjecucion({ decisiones, proveedorId: dto.proveedor?.proveedorId }), correcciones,
       })
       const vigente = await obtenerRevision(documentoId)

@@ -20,7 +20,6 @@ import { exigirLaboratorioSalvoOperativas, exigirOcrEnOperativas } from './labor
 const OPERATIVAS = [
   { metodo: 'GET', ruta: /^\/documentos\/[^/]+\/entrada\/?$/i, admite: (req) => req.query?.familia === FAMILIA_FISCAL_AUTONOMA_SIN_PACK },
   { metodo: 'GET', ruta: /^\/documentos\/[^/]+\/hidratacion-compacta\/?$/i },
-  { metodo: 'PUT', ruta: /^\/documentos\/[^/]+\/ejecuciones\/[^/]+\/confirmacion-review\/?$/i },
 ]
 
 const router = Router()

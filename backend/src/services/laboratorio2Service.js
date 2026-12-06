@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { join } from 'node:path'
 
 import {
@@ -624,9 +625,9 @@ export const crearLaboratorio2Service = ({
   }
 
   // Proveedor SES que tenía el documento cuando se hizo la ejecución guardada (null si la fuente no es una ejecución o es una anterior que no lo guardó).
-  const proveedorDeLaEjecucion = async ({ db, empresaId, id, ejecucionId, familia = null }) => {
+  const proveedorDeLaEjecucion = async ({ db, empresaId, id, ejecucionId, operativa = false }) => {
     if (ejecucionId == null) return null
-    const registros = familia === FAMILIA_FISCAL_AUTONOMA_SIN_PACK
+    const registros = operativa
       ? await ejecucionesOperativas.listar({ db, empresaId, documentoId: id })
       : await ejecuciones.listar({ empresaId, documentoId: id })
     return registros.find((registro) => registro.ejecucionId === ejecucionId)?.documento?.proveedorId ?? null
@@ -634,8 +635,8 @@ export const crearLaboratorio2Service = ({
 
   // Proveedor con el que se hidrata: la identidad SES establecida (documento y ejecución, validando que sean coherentes y que el proveedor exista y esté vigente) o, sólo
   // si no hay ninguna, la coincidencia única por CUIT. Una incompatibilidad se informa y no se hidrata con otro proveedor. Sólo lee.
-  const resolverProveedorHidratacion = async ({ db, empresaId, id, fuente, contexto, cuit }) => {
-    const ejecucionProveedorId = await proveedorDeLaEjecucion({ db, empresaId, id, ejecucionId: fuente.ejecucionId, familia: fuente.contrato?.familia ?? null })
+  const resolverProveedorHidratacion = async ({ db, empresaId, id, fuente, contexto, cuit, operativa = false }) => {
+    const ejecucionProveedorId = await proveedorDeLaEjecucion({ db, empresaId, id, ejecucionId: fuente.ejecucionId, operativa })
     // Sólo cuenta la identidad PERSISTIDA del documento: la que el contexto infiere temporalmente por CUIT no es una identidad establecida ni puede entrar en conflicto con la de la ejecución.
     const documentoProveedorId = contexto?.documento?.proveedorOrigen === 'PERSISTIDO' ? (contexto.documento.proveedor?.id ?? null) : null
     const identidad = resolverIdentidadProveedorLaboratorio2({ documentoProveedorId, ejecucionProveedorId })
@@ -661,7 +662,8 @@ export const crearLaboratorio2Service = ({
 
   // La fuente guardada vigente, con la respuesta ORIGINAL de la IA (sin las correcciones del operador).
   // `familia`: la fuente vigente de ESA familia (circuito operativo), sin casos fijos ni ejecuciones de otras familias.
-  const cargarFuenteVigente = async ({ db, id, empresaId, familia = null }) => {
+  // `lectorEjecuciones`: cliente con el que se leen las ejecuciones operativas (`db`, o el `tx` de la reserva cuando la selección y la escritura deben ser una sola sección).
+  const cargarFuenteVigente = async ({ db, id, empresaId, familia = null, lectorEjecuciones = db }) => {
     const contexto = await contextoService.obtenerContexto({ db, id })
     const pdfSha256 = contexto?.documento?.pdfSha256 ?? contexto?.documento?.pdf?.sha256 ?? null
     // Los casos de prueba originales conservan su fuente; cualquier otro documento usa su última ejecución guardada de Laboratorio 2.
@@ -669,7 +671,7 @@ export const crearLaboratorio2Service = ({
     // originales se les sustituye en silencio por su ejecución histórica.
     // La familia operativa se lee de PostgreSQL (misma selección: la COMPLETADA más reciente de la familia y el PDF, sin retroceder a otra).
     let fuente = familia != null
-      ? await cargarFuenteDesdeEjecucionesGuardadas({ ejecuciones: { listar: (parametros) => ejecucionesOperativas.listar({ db, ...parametros }) }, empresaId, documentoId: id, pdfSha256, familia })
+      ? await cargarFuenteDesdeEjecucionesGuardadas({ ejecuciones: { listar: (parametros) => ejecucionesOperativas.listar({ db: lectorEjecuciones, ...parametros }) }, empresaId, documentoId: id, pdfSha256, familia })
       : pdfSha256 == null ? null : await cargarFuenteDesdeEjecucionesGuardadas({ ejecuciones, empresaId, documentoId: id, pdfSha256, soloCompacta2: true })
     if (fuente == null) {
       try {
@@ -684,7 +686,7 @@ export const crearLaboratorio2Service = ({
     fuente = restablecerClasificacionRenglones({ fuente, contexto })
     const cuit = fuente.entrada?.observadoEnDocumento?.comprobante?.proveedorImpreso?.cuit ?? null
     // La identidad SES del proveedor (la del documento y la de la ejecución) tiene prioridad sobre el CUIT extraído por el OCR; el CUIT sólo es el fallback.
-    const proveedorId = await resolverProveedorHidratacion({ db, empresaId, id, fuente, contexto, cuit })
+    const proveedorId = await resolverProveedorHidratacion({ db, empresaId, id, fuente, contexto, cuit, operativa: familia != null })
     return { ...fuente, proveedor: { cuit, proveedorId, requiereOperador: proveedorId == null } }
   }
 
@@ -1010,61 +1012,93 @@ export const crearLaboratorio2Service = ({
     // `reserva` la deja el middleware cuando la petición trae un token vigente. Confirmar una ejecución OPERATIVA exige siempre la reserva de la factura (como
     // la consulta operativa y el matching operativo), esté o no activada la exigencia global. Con el Laboratorio IA deshabilitado sólo se confirman ejecuciones
     // operativas: cualquier otra se responde como inexistente (404, igual que el resto de lo experimental).
-    confirmarRevision: async ({ db, id, empresaId, usuarioId, ejecucionId, cuerpo, reserva = null }) => {
+    confirmarRevision: async ({ db, id, empresaId, usuarioId, ejecucionId, cuerpo, reserva = null, operativa = false }) => {
       const validado = validarConfirmacionReview(cuerpo)
       if (validado.error) throw new DocumentosComprasError(validado.error, 400, 'CONFIRMACION_REVIEW_INVALIDA')
-      // Una ejecución operativa se confirma contra la última de SU familia; las demás, como hasta ahora.
-      const objetivo = (await ejecuciones.listar({ empresaId, documentoId: id })).find((registro) => registro.ejecucionId === ejecucionId)
-      const operativa = objetivo != null && familiaDeEjecucion(objetivo) === FAMILIA_FISCAL_AUTONOMA_SIN_PACK
-      if (!operativa && !laboratorioHabilitado()) throw new DocumentosComprasError('No encontrado', 404)
-      if (operativa && reserva == null) throw new ReservaDocumentoError('La operación requiere la reserva de la factura', 'RESERVA_REQUERIDA')
-      const fuente = await cargarFuenteVigente({ db, id, empresaId, familia: operativa ? FAMILIA_FISCAL_AUTONOMA_SIN_PACK : null })
-      if (!esFamiliaPieFiscal(fuente.contrato?.familia)) {
-        throw new DocumentosComprasError('Sólo se confirma una interpretación COMPACTA_2 con Terra Low', 422, 'LABO2_CONFIRMACION_NO_COMPACTA_2')
+      // El ORIGEN lo fija el backend (`operativa` sólo lo establece el controlador del circuito operativo; nunca sale del cuerpo ni de la petición): el circuito operativo
+      // consulta y escribe EXCLUSIVAMENTE PostgreSQL y el experimental EXCLUSIVAMENTE archivos. Ni el UUID ni la familia ni la existencia de archivos deciden el circuito.
+      if (operativa === true) {
+        if (reserva == null) throw new ReservaDocumentoError('La operación requiere la reserva de la factura', 'RESERVA_REQUERIDA')
+      } else if (!laboratorioHabilitado()) {
+        throw new DocumentosComprasError('No encontrado', 404)
       }
-      if (fuente.ejecucionId !== ejecucionId) {
-        throw new DocumentosComprasError(
-          `La ejecución ${ejecucionId} ya no es la interpretación vigente de este documento (la vigente es ${fuente.ejecucionId}): volvé a abrir Review`,
-          409,
-          'LABO2_EJECUCION_DESACTUALIZADA',
-        )
+      // Valida la fuente vigente y arma la confirmación (sin escribir). Idéntica para ambos almacenes.
+      const armarConfirmacion = (fuente, confirmadaEn) => {
+        if (!esFamiliaPieFiscal(fuente.contrato?.familia)) {
+          throw new DocumentosComprasError('Sólo se confirma una interpretación COMPACTA_2 con Terra Low', 422, 'LABO2_CONFIRMACION_NO_COMPACTA_2')
+        }
+        if (fuente.ejecucionId !== ejecucionId) {
+          throw new DocumentosComprasError(
+            `La ejecución ${ejecucionId} ya no es la interpretación vigente de este documento (la vigente es ${fuente.ejecucionId}): volvé a abrir Review`,
+            409,
+            'LABO2_EJECUCION_DESACTUALIZADA',
+          )
+        }
+        const { confirmacion } = validado
+        const esSinPack = fuente.contrato?.familia === FAMILIA_FISCAL_AUTONOMA_SIN_PACK
+        if (!esSinPack && confirmacion.correcciones != null && Object.keys(confirmacion.correcciones).length > 0) {
+          throw new DocumentosComprasError('Esta interpretación no admite correcciones económicas', 400, 'CONFIRMACION_REVIEW_INVALIDA')
+        }
+        // Sin «correcciones» en el cuerpo se conservan las ya confirmadas para esta ejecución: no se pierden en silencio.
+        const correcciones = esSinPack ? confirmacion.correcciones ?? fuente.confirmacionReview?.correcciones ?? {} : {}
+        // La cantidad se valida sobre la respuesta ya corregida: un renglón corregido a mano deja de estar pendiente.
+        const respuestaEfectiva = conCorrecciones(fuente, correcciones).respuesta
+        // PROMPT_8.2: una cantidad que Terra declaró incierta no se confirma sin una elección explícita que corresponda a una de sus alternativas.
+        if (fuente.contrato?.familia === FAMILIA_FISCAL_INCERTIDUMBRE || esFamiliaAutonoma(fuente.contrato?.familia) || varianteModalidadDe(fuente.contrato?.familia) != null) {
+          const motivo = motivoDecisionesCantidadInvalidas({ json: respuestaEfectiva, cantidades: confirmacion.decisiones.cantidades })
+          if (motivo != null) throw new DocumentosComprasError(motivo, 422, 'LABO2_CANTIDAD_SIN_ELEGIR')
+        } else if (confirmacion.decisiones.cantidades != null) {
+          throw new DocumentosComprasError('Esta interpretación no admite elegir cantidades', 400, 'CONFIRMACION_REVIEW_INVALIDA')
+        }
+        return {
+          confirmadaEn,
+          usuarioId: typeof usuarioId === 'string' ? usuarioId : null,
+          proveedorId: confirmacion.proveedorId,
+          decisiones: confirmacion.decisiones,
+          ...(Object.keys(correcciones).length === 0 ? {} : { correcciones }),
+          // Identifica la interpretación confirmada: el PDF, la solicitud y la entrada exactas y el matching / Pack Compra recibidos.
+          vinculo: {
+            pdfSha256: fuente.pdfSha256,
+            entradaSha256: fuente.versiones?.entradaSha256 ?? null,
+            solicitudSha256: fuente.versiones?.solicitudSha256 ?? null,
+            matching: (fuente.entrada?.confirmadoPorOperador?.renglones ?? []).map(({ numeroLinea, articuloSesId, packCompraConfirmadoRevision }) => ({ numeroLinea, articuloSesId, packCompraConfirmadoRevision })),
+          },
+        }
       }
-      const { confirmacion } = validado
-      const esSinPack = fuente.contrato?.familia === FAMILIA_FISCAL_AUTONOMA_SIN_PACK
-      if (!esSinPack && confirmacion.correcciones != null && Object.keys(confirmacion.correcciones).length > 0) {
-        throw new DocumentosComprasError('Esta interpretación no admite correcciones económicas', 400, 'CONFIRMACION_REVIEW_INVALIDA')
+      const confirmadaEn = new Date(ahora()).toISOString()
+      if (operativa === true) {
+        // La selección de la ejecución vigente y la escritura de «confirmacionReview» son UNA sola sección: bajo la reserva vigente, con el `tx` que posee el advisory
+        // lock (leer la vigente con el mismo `tx` evita comprobar una ejecución y confirmar otra). La ejecución sigue COMPLETADA: sólo se agrega «confirmacionReview».
+        let confirmacionReview = null
+        await reservas.conReservaVigente({ db, empresaId, documentoId: id, token: reserva.token, instanciaId: reserva.instanciaId }, async ({ tx }) => {
+          const fuente = await cargarFuenteVigente({ db, id, empresaId, familia: FAMILIA_FISCAL_AUTONOMA_SIN_PACK, lectorEjecuciones: tx })
+          confirmacionReview = armarConfirmacion(fuente, confirmadaEn)
+          return ejecucionesOperativas.actualizar({
+            tx,
+            empresaId,
+            documentoId: id,
+            ejecucionId,
+            cambios: (actual) => {
+              if (actual.estado !== 'COMPLETADA') throw new DocumentosComprasError('La ejecución no está completada: no se confirma', 409, 'LABO2_EJECUCION_DESACTUALIZADA')
+              return { confirmacionReview }
+            },
+          })
+        })
+        // Prisma 5.22 no informa un commit revertido por un disparador diferido: sólo se informa éxito si la confirmación quedó persistida (y la ejecución sigue COMPLETADA).
+        const persistida = await ejecucionesOperativas.obtener({ db, empresaId, documentoId: id, ejecucionId })
+        // Se compara la confirmación COMPLETA (normalizada como JSON): una confirmación anterior con la misma marca temporal pero otro contenido no es la solicitada.
+        if (persistida.estado !== 'COMPLETADA' || !isDeepStrictEqual(JSON.parse(JSON.stringify(persistida.confirmacionReview ?? null)), JSON.parse(JSON.stringify(confirmacionReview)))) {
+          throw new DocumentosComprasError('La confirmación del Review no quedó registrada', 500, 'LABO2_CONFIRMACION_NO_PERSISTIDA')
+        }
+        return { ejecucionId: persistida.ejecucionId, confirmacionReview: persistida.confirmacionReview }
       }
-      // Sin «correcciones» en el cuerpo se conservan las ya confirmadas para esta ejecución: no se pierden en silencio.
-      const correcciones = esSinPack ? confirmacion.correcciones ?? fuente.confirmacionReview?.correcciones ?? {} : {}
-      // La cantidad se valida sobre la respuesta ya corregida: un renglón corregido a mano deja de estar pendiente.
-      const respuestaEfectiva = conCorrecciones(fuente, correcciones).respuesta
-      // PROMPT_8.2: una cantidad que Terra declaró incierta no se confirma sin una elección explícita que corresponda a una de sus alternativas.
-      if (fuente.contrato?.familia === FAMILIA_FISCAL_INCERTIDUMBRE || esFamiliaAutonoma(fuente.contrato?.familia) || varianteModalidadDe(fuente.contrato?.familia) != null) {
-        const motivo = motivoDecisionesCantidadInvalidas({ json: respuestaEfectiva, cantidades: confirmacion.decisiones.cantidades })
-        if (motivo != null) throw new DocumentosComprasError(motivo, 422, 'LABO2_CANTIDAD_SIN_ELEGIR')
-      } else if (confirmacion.decisiones.cantidades != null) {
-        throw new DocumentosComprasError('Esta interpretación no admite elegir cantidades', 400, 'CONFIRMACION_REVIEW_INVALIDA')
-      }
+      const fuente = await cargarFuenteVigente({ db, id, empresaId, familia: null })
+      const confirmacionExperimental = armarConfirmacion(fuente, confirmadaEn)
       const actualizada = await ejecuciones.actualizar({
         empresaId,
         documentoId: id,
         ejecucionId,
-        cambios: () => ({
-          confirmacionReview: {
-            confirmadaEn: new Date(ahora()).toISOString(),
-            usuarioId: typeof usuarioId === 'string' ? usuarioId : null,
-            proveedorId: confirmacion.proveedorId,
-            decisiones: confirmacion.decisiones,
-            ...(Object.keys(correcciones).length === 0 ? {} : { correcciones }),
-            // Identifica la interpretación confirmada: el PDF, la solicitud y la entrada exactas y el matching / Pack Compra recibidos.
-            vinculo: {
-              pdfSha256: fuente.pdfSha256,
-              entradaSha256: fuente.versiones?.entradaSha256 ?? null,
-              solicitudSha256: fuente.versiones?.solicitudSha256 ?? null,
-              matching: (fuente.entrada?.confirmadoPorOperador?.renglones ?? []).map(({ numeroLinea, articuloSesId, packCompraConfirmadoRevision }) => ({ numeroLinea, articuloSesId, packCompraConfirmadoRevision })),
-            },
-          },
-        }),
+        cambios: () => ({ confirmacionReview: confirmacionExperimental }),
       })
       return { ejecucionId: actualizada.ejecucionId, confirmacionReview: actualizada.confirmacionReview }
     },

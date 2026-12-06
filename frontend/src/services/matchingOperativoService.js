@@ -47,6 +47,16 @@ export const obtenerRevisionOperativa = async (documentoId, correcciones) => (
   await llamar(ruta(documentoId, 'revision'), envio(correcciones === undefined ? {} : { correcciones }), 'No se pudo cargar la revisión de la factura.')
 )
 
+// Confirmación del Review operativo: liga las decisiones del operador a la ejecución vigente (PostgreSQL). Misma forma de cuerpo y de respuesta que antes;
+// el servidor rechaza (409) si esa ejecución ya no es la vigente o si cambió el matching. No consulta a la IA.
+export const confirmarRevisionOperativa = async (documentoId, ejecucionId, { decisiones, proveedorId = null, correcciones }) => (
+  await llamar(
+    ruta(documentoId, `ejecuciones/${encodeURIComponent(ejecucionId)}/confirmacion-review`),
+    { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ decisiones, proveedorId, ...(correcciones === undefined ? {} : { correcciones }) }) },
+    'No se pudo confirmar la interpretación.',
+  )
+).confirmacionReview
+
 // Gate del servidor + consulta económica habitual. Con vinculaciones pendientes o no verificadas responde 409 MATCHING_INCOMPLETO (con `pendientes`)
 // y NO consulta a la IA.
 export const procesarFacturaOperativa = async (documentoId) => (
