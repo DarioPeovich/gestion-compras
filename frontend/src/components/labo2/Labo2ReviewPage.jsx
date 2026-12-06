@@ -9,7 +9,7 @@ import SESSelect from '../ui/forms/SESSelect.jsx'
 import SESBadge from '../ui/feedback/SESBadge.jsx'
 import SESSection from '../ui/layout/SESSection.jsx'
 import SESTable from '../ui/data/SESTable.jsx'
-import { confirmarRevision, obtenerRevision } from '../../services/documentosComprasService.js'
+import { obtenerRevision } from '../../services/documentosComprasService.js'
 import { confirmarInterpretacionLabo2, obtenerFuenteHidratacionLabo2 } from '../../services/laboratorio2Service.js'
 import {
   ProveedorLaboratorio2RequeridoError,
@@ -32,7 +32,7 @@ import {
   tributoSinIdentidad,
 } from './labo2ReviewEstado.js'
 import {
-  confirmacionesCompletas, confirmacionesIniciales, construirCuerpoConfirmacionEjecucion, construirPayloadConfirmacionLabo2, decisionesConfirmadasDeLaEjecucion,
+  confirmacionesCompletas, confirmacionesIniciales, construirCuerpoConfirmacionEjecucion, decisionesConfirmadasDeLaEjecucion,
   decisionesTributosPersistidas, esFuenteCompacta2, proveedorPersistido,
   resolucionesPieConfirmadas, revisadoEnLaboratorio2Persistido, totalImpresoDelDocumento,
 } from './revisionLabo2Persistencia.js'
@@ -472,6 +472,7 @@ export default function Labo2ReviewPage() {
   const [confirmaciones, setConfirmaciones] = useState(confirmacionesIniciales)
   const [confirmando, setConfirmando] = useState(false)
   const [errorConfirmacion, setErrorConfirmacion] = useState('')
+  const [mensajeConfirmacion, setMensajeConfirmacion] = useState('')
   const recargar = (proveedor = proveedorOperador) => {
     setEstado({ cargando: true, dto: null, fuente: null, error: null })
     setProveedorOperador(proveedor)
@@ -529,25 +530,22 @@ export default function Labo2ReviewPage() {
     )
   }
 
-  // Confirma tipo, proveedor y total documental con el mecanismo existente de confirmación del documento (salida CONTINGENCIA con el
-  // motivo LABORATORIO_2) y recién entonces continúa a NuevoComprobante. Vuelve a leer el documento para usar su versión vigente.
+  // Confirmación EXPERIMENTAL: liga las decisiones del operador a la ejecución revisada (archivo JSON del laboratorio). El recorrido de Laboratorio 2 termina acá:
+  // NO confirma el documento productivo (/documentos-compras/:id/confirmar-revision), no genera mappings ni aprendizaje empresarial y no continúa a NuevoComprobante.
+  // Si la ejecución ya no es la vigente (o cambió el matching / Pack Compra) el servidor la rechaza.
   const confirmarYContinuar = async () => {
     setConfirmando(true)
     setErrorConfirmacion('')
+    setMensajeConfirmacion('')
     try {
-      // COMPACTA_2: primero se liga la confirmación a la ejecución revisada. Si ya no es la vigente (o cambió el matching / Pack Compra) el
-      // servidor lo rechaza y no se confirma nada más.
-      if (esFuenteCompacta2(estado.fuente)) {
-        await confirmarInterpretacionLabo2(documentoId, estado.fuente.ejecucionId, construirCuerpoConfirmacionEjecucion({ decisiones, proveedorId: estado.dto.proveedor?.proveedorId }))
+      if (!esFuenteCompacta2(estado.fuente)) {
+        setMensajeConfirmacion('Esta interpretación histórica no admite confirmación experimental: no se guardó nada.')
+        return
       }
-      const vigente = await obtenerRevision(documentoId)
-      const { payload } = construirPayloadConfirmacionLabo2({ revision: vigente, dto: aplicado, fuente: estado.fuente, confirmaciones })
-      await confirmarRevision(documentoId, payload)
-      navigate(`/documentos-compras/${encodeURIComponent(documentoId)}/labo-2/ingreso`, {
-        state: { decisionesReview: decisiones, proveedorId: estado.dto.proveedor?.proveedorId ?? null },
-      })
+      await confirmarInterpretacionLabo2(documentoId, estado.fuente.ejecucionId, construirCuerpoConfirmacionEjecucion({ decisiones, proveedorId: estado.dto.proveedor?.proveedorId }))
+      setMensajeConfirmacion('Interpretación confirmada en Laboratorio 2 (resultado experimental). No se confirmó el documento ni se generó aprendizaje.')
     } catch (error) {
-      setErrorConfirmacion(error?.message || 'No se pudo confirmar la revisión.')
+      setErrorConfirmacion(error?.message || 'No se pudo confirmar la interpretación.')
     } finally {
       setConfirmando(false)
     }
@@ -565,7 +563,7 @@ export default function Labo2ReviewPage() {
     <div className="space-y-5">
       <SESSection
         title="Review de Laboratorio 2"
-        subtitle="Revisá la interpretación y resolvé lo pendiente antes de pasar a NuevoComprobante. No se registra ningún comprobante desde esta pantalla."
+        subtitle="Revisá la interpretación experimental y resolvé lo pendiente. Laboratorio 2 no confirma el documento, no genera aprendizaje y no registra ningún comprobante."
         icon={ClipboardCheck}
         actions={<SESButton variant="secondary" onClick={volver}><ArrowLeft className="h-4 w-4" aria-hidden="true" /> Laboratorio 2</SESButton>}
       >
@@ -628,10 +626,11 @@ export default function Labo2ReviewPage() {
       </SESSection>
       <div className="flex flex-wrap items-center gap-3">
         <SESButton disabled={bloqueo != null || confirmando || !confirmacionesCompletas(confirmaciones)} onClick={() => { void confirmarYContinuar() }}>
-          {confirmando ? 'Confirmando…' : 'Confirmar y continuar a NuevoComprobante'}
+          {confirmando ? 'Confirmando…' : 'Confirmar interpretación (experimental)'}
         </SESButton>
         {bloqueo != null && <p className="text-sm text-red-700" role="alert">{bloqueo}</p>}
         {errorConfirmacion !== '' && <p className="text-sm text-red-700" role="alert">{errorConfirmacion}</p>}
+        {mensajeConfirmacion !== '' && <p className="text-sm text-emerald-800" role="status">{mensajeConfirmacion}</p>}
       </div>
     </div>
   )

@@ -299,7 +299,9 @@ test('la ruta nueva existe y las rutas y componentes originales siguen declarado
   for (const ruta of ['/documentos-compras/:documentoId/labo-2"', '/documentos-compras/:documentoId/labo-2/review"', '/documentos-compras/:documentoId/labo-2/ingreso"']) {
     assert.ok(router.includes(`path="${ruta}`), ruta)
   }
-  for (const componente of ['<Labo2Page />', '<Labo2ReviewPage />', '<IngresoLabo2ComprobantePage />']) assert.ok(router.includes(componente), componente)
+  for (const componente of ['<Labo2Page />', '<Labo2ReviewPage />']) assert.ok(router.includes(componente), componente)
+  // El Ingreso experimental ya no tiene pantalla en el router: la URL redirige al Review (el componente histórico se conserva sin ruta).
+  assert.ok(router.includes('<RedirigirIngresoLabo2 />') && !router.includes('<IngresoLabo2ComprobantePage />'))
   const bandeja = await readFile(new URL('../src/components/labo2/rutaRegistroDocumento.js', import.meta.url), 'utf8')
   assert.ok(bandeja.includes('preparacion-factura'), 'la bandeja entra al circuito operativo')
 })

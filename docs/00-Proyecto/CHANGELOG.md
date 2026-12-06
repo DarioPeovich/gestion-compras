@@ -2,6 +2,18 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Persistencia operativa en PostgreSQL — Etapa 5 — 06/12/2026
+
+Eliminación de dependencias operativas de los laboratorios ([documento 11](../01-Backend/11-Consolidacion-Persistencia-Operativa-PostgreSQL.md), secciones 23 y 24), sobre HEAD `d0b8e34`, con el alcance redefinido y la alternativa C aprobada por el propietario. **Implementada y auditada satisfactoriamente en sus aspectos funcionales por Codex** (sin hallazgos críticos, altos ni medios; sin regresiones nuevas); pendiente la revalidación documental de Codex y la autorización del commit.
+
+- **Qué se agregó.** Lectura operativa de presentaciones `GET /api/matching-operativo/documentos/:id/presentaciones` (sólo PostgreSQL); la ruta de presentaciones del Laboratorio IA pasa a ser exclusivamente experimental (archivos) y deja de estar exenta de la bandera; `hidratacion-compacta` sin familia con el laboratorio deshabilitado ya no se sustituye por la ejecución operativa (404 `LABO2_HIDRATACION_SIN_EJECUCION`); `usePreparacionFactura.js` lee con `obtenerPresentacionesOperativas`.
+- **Alternativa C.** El Review experimental termina en la confirmación experimental (archivo JSON): ya no invoca `confirmar-revision`, no genera mappings ni aprendizaje empresarial y no navega al Ingreso; la URL directa `/labo-2/ingreso` redirige al Review (el componente histórico se conserva sin ruta). La consulta experimental con `FISCAL_AUTONOMA_SIN_PACK_1` sólo lee el matching operativo.
+- **Decisiones registradas.** Laboratorio IA deprecado; Laboratorio 2 conservado para investigación; persistencia experimental en JSON (resultados descartables, sin tablas experimentales ni migración); servicios compartidos y contratos operativos preservados.
+- **Pruebas y simulador.** Recuperados los 22 fallos de frontend de categoría B (`revisionFacturaOperativa` 2, `erroresDominioHttp` 1, `aislamientoEjecucionesOperativas` 4, `laboratorioDeshabilitadoHttp` 15) sin debilitarlos; pruebas nuevas `independenciaLaboratoriosEtapa5` y `consultaExperimentalFamiliaOperativaEtapa5`; simulador manual adaptado y verificado por HTTP.
+- **Resultados de la auditoría independiente.** Backend focalizado 44/44; frontend focalizado ampliado 115/115; cuatro suites de la deuda 53/53; backend completo 2859 pruebas (2745 aprobadas, 109 omitidas, **5 fallos preexistentes**: guard de nombres de proveedor, `contingenciaReview` y tres de aislamiento PostgreSQL real); frontend completo 1399/1400 (**«Nanni» preexistente**, reproducido sobre una exportación aislada de HEAD `d0b8e34`). Ninguno se incorpora al alcance.
+- **Sin cambios.** Prisma y migraciones, prompts, esquemas y algoritmos económicos, ruta común `confirmar-revision`, NuevoComprobante y circuito operativo; no se crearon tablas experimentales ni se migraron archivos; los dos tests experimentales sin versionar no se tocaron.
+- **Límites y próximas etapas.** El backend no distingue quién invoca `confirmar-revision`; la protección efectiva de las rutas experimentales corresponde a la **Etapa 6 (Protección DEV/PROD)**, que debe verificar que «Laboratorio IA» y «Review V2 experimental» estén sólo en DEV, en frontend y en backend. Siguen sin autorizar la Etapa 7 (reanudación de documentos históricos) y la Etapa 8 (validación integral E2E).
+
 ## Persistencia operativa en PostgreSQL — Prueba funcional intermedia — 06/12/2026
 
 Prueba manual del propietario con servicios reales sobre `compras_dev` (Puma 7 y 50; respaldo previo; migración `20261204000000_persistencia_operativa_postgresql` aplicada, 17/17) con la Factura A 0004-00254179 de Lincoln Refrescos, sobre HEAD `92eff67` ([documento 11](../01-Backend/11-Consolidacion-Persistencia-Operativa-PostgreSQL.md), sección 22).
@@ -9,7 +21,7 @@ Prueba manual del propietario con servicios reales sobre `compras_dev` (Puma 7 y
 - **Resultado.** **Aprobada**, sin regresiones funcionales ni defectos de persistencia: OCR, matching automático de 11/11 renglones persistido en PostgreSQL, consulta real a Terra SIN_PACK (una única ejecución COMPLETADA, 18.609 tokens, costo estimado USD 0,0432), confirmación de Review persistida en el JSONB de la ejecución e hidratación correcta de NuevoComprobante (total $175.568,63, diferencia $0,00). Codex verificó de forma independiente la persistencia y la ausencia de escrituras nuevas en archivos JSON operativos.
 - **No probado.** Registración definitiva, integración WinDev, reanudación del documento y validación integral de la Etapa 8.
 - **Recordatorio para la Etapa 6.** Verificar que «Laboratorio IA» y «Review V2 experimental» estén disponibles exclusivamente en DEV (visibilidad en el frontend y protección de las rutas backend); no implementado.
-- **Sin cambios.** Deuda de los 22 fallos de frontend y del simulador manual conservada; migración aplicada sólo en `compras_dev`; **Etapa 5: siguiente tarea, aún no autorizada.**
+- **Sin cambios.** Deuda de los 22 fallos de frontend y del simulador manual conservada; migración aplicada sólo en `compras_dev`; **Etapa 5: posteriormente redefinida, implementada y auditada (ver entrada de la Etapa 5).**
 
 ## Persistencia operativa en PostgreSQL — Etapa 4 — 06/12/2026
 

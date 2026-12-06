@@ -18,7 +18,9 @@ const ID = ESCENARIO.id
 const base = `/documentos-compras/${ID}`
 
 const armar = (opciones) => crearEstadoSimulado({ directorio: mkdtempSync(join(tmpdir(), 'aislamiento-')), ...opciones })
-const registros = (t) => t.ejecuciones.listar({ empresaId: EMPRESA_SIMULADA, documentoId: ID })
+// Las ejecuciones OPERATIVAS viven en PostgreSQL (repositorio en memoria del simulador); las experimentales, en el almacén de archivos (`t.ejecuciones`).
+const registros = (t) => t.ejecucionesOperativas.listar({ db: t.parametros(ID).db, empresaId: EMPRESA_SIMULADA, documentoId: ID })
+const experimentales = (t) => t.ejecuciones.listar({ empresaId: EMPRESA_SIMULADA, documentoId: ID })
 
 const agregarExperimental = async (t, modelo) => {
   await new Promise((listo) => setTimeout(listo, 5))
@@ -55,13 +57,14 @@ test('operativa seguida de una experimental: se sigue revisando la operativa; el
   const t = await armar()
   const [original] = await registros(t)
   const experimental = await agregarExperimental(t, original)
-  assert.equal((await registros(t))[0].ejecucionId, experimental, 'la experimental es la última guardada')
+  assert.equal((await experimentales(t))[0].ejecucionId, experimental, 'la experimental es la última guardada en su propio almacén')
+  assert.deepEqual((await registros(t)).map(({ ejecucionId }) => ejecucionId), [original.ejecucionId], 'la experimental no aparece entre las operativas')
 
   assert.equal((await operativa(t)).ejecucionId, original.ejecucionId)
   assert.equal((await t.revision(ID)).ejecucionId, original.ejecucionId)
   assert.equal(await destino(t, false), `${base}/revision-factura`)
   // Sin familia rige la selección de siempre: toma la experimental y le aplica SU criterio (acá, con PackCompra, que el simulador no tiene).
-  await assert.rejects(t.hidratacion(ID), (error) => error.message.includes(experimental))
+  await assert.rejects(t.servicio.fuenteHidratacion(t.parametros(ID)), (error) => error.message.includes(experimental))
 })
 
 test('operativa confirmada seguida de una experimental: la confirmación se conserva, se hidrata y se puede volver a confirmar', async () => {

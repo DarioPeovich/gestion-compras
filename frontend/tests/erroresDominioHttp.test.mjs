@@ -100,7 +100,8 @@ const levantar = async (t, { procesados }) => {
 // Copia la ejecución operativa como experimental (PROMPT_8.8 con PackCompra) en un documento sin interpretación operativa, como el caso observado.
 const agregarSoloExperimental = async (estado) => {
   const modelo = await crearEstadoSimulado({ directorio: mkdtempSync(join(tmpdir(), 'errores-http-modelo-')) })
-  const [original] = await modelo.ejecuciones.listar({ empresaId: EMPRESA_SIMULADA, documentoId: ID })
+  // El modelo es la ejecución OPERATIVA del simulador (PostgreSQL en memoria); la copia experimental se guarda en el almacén de archivos.
+  const [original] = await modelo.ejecucionesOperativas.listar({ db: modelo.parametros(ID).db, empresaId: EMPRESA_SIMULADA, documentoId: ID })
   const creada = await estado.ejecuciones.crear({
     empresaId: EMPRESA_SIMULADA, usuarioId: '22222222-2222-4222-8222-222222222222', documento: original.documento,
     contenido: { versiones: { ...original.versiones, instrucciones: VERSION_INSTRUCCIONES_PROMPT_8_8_FISCAL_AUTONOMA_1 }, entrada: original.entrada },

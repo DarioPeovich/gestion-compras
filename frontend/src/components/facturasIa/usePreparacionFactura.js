@@ -2,9 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { articulosService } from '../../services/articulosService'
 import { obtenerCandidatos, obtenerPdf } from '../../services/documentosComprasService'
-import { obtenerContextoLaboratorio, obtenerPresentacionesLaboratorio } from '../../services/laboratorioIaService'
+import { obtenerContextoLaboratorio } from '../../services/laboratorioIaService'
 import { prepararLabo2 } from '../../services/laboratorio2Service'
-import { confirmarRenglonOperativo, incorporarCodigoBarrasOperativo, obtenerRevisionOperativa, procesarFacturaOperativa, reconciliarRenglonOperativo } from '../../services/matchingOperativoService'
+import { confirmarRenglonOperativo, incorporarCodigoBarrasOperativo, obtenerPresentacionesOperativas, obtenerRevisionOperativa, procesarFacturaOperativa, reconciliarRenglonOperativo } from '../../services/matchingOperativoService'
 import { articuloDesdeBusqueda } from '../laboratorioIa/laboratorioIaEstado'
 import { crearSincronizadorPresentaciones, estadoInicialPresentaciones } from '../laboratorioIa/sincronizadorPresentaciones'
 import {
@@ -71,7 +71,7 @@ export default function usePreparacionFactura(documentoId, { activa }) {
   useEffect(() => {
     if (!activa) return undefined
     const api = crearApiSincronizacion({
-      obtener: obtenerPresentacionesLaboratorio,
+      obtener: obtenerPresentacionesOperativas,
       confirmar: confirmarRenglonOperativo,
       registrarResultado: (numeroLinea, resultado) => setResultados((actual) => ({ ...actual, [numeroLinea]: resultado })),
       limpiarResultado: (numeroLinea) => setResultados((actual) => sinClave(actual, numeroLinea)),

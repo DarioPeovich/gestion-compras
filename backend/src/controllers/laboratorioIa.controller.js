@@ -1,6 +1,6 @@
 import laboratorioIaEntradaIntegral5Service from '../services/laboratorioIaEntradaIntegral5Service.js'
 import laboratorioIaInterpretacionService from '../services/laboratorioIaInterpretacionService.js'
-import laboratorioIaPresentacionesService, { presentacionesOperativasService as presentacionesOperativasPorDefecto } from '../services/laboratorioIaPresentacionesService.js'
+import laboratorioIaPresentacionesService from '../services/laboratorioIaPresentacionesService.js'
 import laboratorioIaService from '../services/laboratorioIaService.js'
 
 // Laboratorio IA (experimental): sólo lectura sobre la base de la empresa autenticada. La
@@ -9,9 +9,6 @@ export const crearLaboratorioIaController = ({
   service = laboratorioIaService,
   interpretacionService = laboratorioIaInterpretacionService,
   presentacionesService = laboratorioIaPresentacionesService,
-  // Lectura operativa (ruta GET de presentaciones, disponible al circuito operativo): matching confirmado por documento en PostgreSQL. Las escrituras de
-  // esta ruta experimental (PUT y cambio de artículo) siguen usando el almacén de archivos hasta la separación de los laboratorios (Etapa 5).
-  presentacionesOperativasService = presentacionesService === laboratorioIaPresentacionesService ? presentacionesOperativasPorDefecto : presentacionesService,
   entradaIntegral5Service = laboratorioIaEntradaIntegral5Service,
 } = {}) => {
   const parametros = (req) => ({
@@ -37,10 +34,11 @@ export const crearLaboratorioIaController = ({
       }
     },
 
-    // Matching confirmado del documento (lectura operativa): PostgreSQL de la empresa. No hay fallback a archivos.
+    // Matching confirmado del documento del laboratorio (EXPERIMENTAL): sólo el almacén de archivos. El circuito operativo lee el suyo (PostgreSQL) por
+    // GET /api/matching-operativo/documentos/:id/presentaciones; esta ruta nunca lo consulta ni lo reemplaza.
     obtenerPresentaciones: async (req, res, next) => {
       try {
-        res.json({ ok: true, ...(await presentacionesOperativasService.obtener({ db: req.prismaEmpresa, id: req.params.id, empresaId: req.contextoEmpresa.empresaId })) })
+        res.json({ ok: true, ...(await presentacionesService.obtener({ db: req.prismaEmpresa, id: req.params.id, empresaId: req.contextoEmpresa.empresaId })) })
       } catch (error) {
         next(error)
       }

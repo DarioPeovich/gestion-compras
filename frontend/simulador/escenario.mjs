@@ -308,7 +308,8 @@ export const crearEstadoSimulado = async ({ directorio, procesados = true }) => 
     servicio, ejecuciones, ejecucionesOperativas, asociaciones, procesar, parametros,
     revision: (documentoId, cuerpo = {}) => servicio.revisionOperativa({ ...parametros(documentoId), cuerpo }),
     confirmar: (documentoId, ejecucionId, cuerpo) => servicio.confirmarRevision({ ...parametros(documentoId), usuarioId: USUARIO, ejecucionId, cuerpo, reserva: { validadaPorElGuard: true, token: 't', instanciaId: 'i' }, operativa: true }),
-    hidratacion: (documentoId) => servicio.fuenteHidratacion(parametros(documentoId)),
+    // El circuito operativo pide SIEMPRE su familia: la lectura sin familia es la de los laboratorios (archivos) y no recurre a PostgreSQL.
+    hidratacion: (documentoId) => servicio.fuenteHidratacion({ ...parametros(documentoId), familia: 'FISCAL_AUTONOMA_SIN_PACK_1' }),
   }
 }
 

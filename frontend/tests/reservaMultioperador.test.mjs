@@ -240,9 +240,12 @@ test('multiempresa: el mismo identificador de documento en dos empresas no se bl
 test('enrutador y bandeja: las pantallas históricas se envuelven sin modificarlas, la liberación está en un solo lugar y «Ver» no toma reserva', async () => {
   const leer = async (ruta) => (await readFile(new URL(ruta, import.meta.url), 'utf8')).replace(/\r\n/g, '\n')
   const router = await leer('../src/router/AppRouter.jsx')
-  for (const componente of ['RevisionDocumentoComprasPage', 'IngresoDocumentoComprasPage', 'LaboratorioIaPage', 'Labo2Page', 'Labo2ReviewPage', 'IngresoLabo2ComprobantePage']) {
+  for (const componente of ['RevisionDocumentoComprasPage', 'IngresoDocumentoComprasPage', 'LaboratorioIaPage', 'Labo2Page', 'Labo2ReviewPage']) {
     assert.match(router, new RegExp(`<RutaConReserva>\\n\\s*<${componente} />\\n\\s*</RutaConReserva>`), componente)
   }
+  // El Ingreso experimental de Laboratorio 2 ya no se abre: su URL redirige al Review (no toma reserva ni monta la pantalla).
+  assert.match(router, /element=\{<RedirigirIngresoLabo2 \/>\}/)
+  assert.doesNotMatch(router, /<IngresoLabo2ComprobantePage \/>/)
   assert.match(await leer('../src/App.jsx'), /<LiberarReservaAlSalir \/>/)
   const envoltorio = await leer('../src/components/reservas/RutaConReserva.jsx')
   assert.match(envoltorio, /if \(reserva\.editable && !abierta\) setAbierta\(true\)/, 'se monta recién con la reserva')

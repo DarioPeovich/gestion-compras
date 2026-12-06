@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Routes, Route, NavLink, Navigate, useNavigate } from 'react-router-dom'
+import { Routes, Route, NavLink, Navigate, useNavigate, useParams } from 'react-router-dom'
 import SESLayout from "@/components/ui/layout/SESLayout.jsx";
 
 import LoginPage from '../components/auth/LoginPage.jsx'
@@ -18,7 +18,6 @@ import LaboratorioIaPage from '../components/laboratorioIa/LaboratorioIaPage.jsx
 import LaboratorioIaSelectorPage from '../components/laboratorioIa/LaboratorioIaSelectorPage.jsx'
 import Labo2Page from '../components/labo2/Labo2Page.jsx'
 import Labo2ImagenDirectaPage from '../components/labo2/Labo2ImagenDirecta.jsx'
-import IngresoLabo2ComprobantePage from '../components/labo2/IngresoLabo2ComprobantePage.jsx'
 import Labo2ReviewPage from '../components/labo2/Labo2ReviewPage.jsx'
 import PreparacionFacturaPage from '../components/facturasIa/PreparacionFacturaPage.jsx'
 import RevisionFacturaPage from '../components/facturasIa/RevisionFacturaPage.jsx'
@@ -329,6 +328,13 @@ function ComprobantesPage({ iniciarAlta = false }) {
   )
 }
 
+// Laboratorio 2 es experimental y su recorrido termina en la confirmación experimental del Review: ya no continúa a NuevoComprobante. La URL directa del antiguo Ingreso
+// experimental (/labo-2/ingreso) no abre la pantalla: vuelve al Review. El componente histórico se conserva, sin ruta.
+function RedirigirIngresoLabo2() {
+  const { documentoId } = useParams()
+  return <Navigate to={`/documentos-compras/${encodeURIComponent(documentoId)}/labo-2/review`} replace />
+}
+
 export default function AppRouter() {
   const {
     estado,
@@ -601,13 +607,7 @@ export default function AppRouter() {
         {laboratorioIaHabilitado() && (
           <Route
             path="/documentos-compras/:documentoId/labo-2/ingreso"
-            element={
-              <SESLayout>
-                <RutaConReserva>
-                  <IngresoLabo2ComprobantePage />
-                </RutaConReserva>
-              </SESLayout>
-            }
+            element={<RedirigirIngresoLabo2 />}
           />
         )}
 

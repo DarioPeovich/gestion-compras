@@ -157,7 +157,7 @@ test('laboratorios: las rutas operativas exigen OCR; las experimentales conserva
       ['GET', `/documentos/${DOC}/entrada`, { query: { familia: FAMILIA_FISCAL_AUTONOMA_SIN_PACK } }],
       ['GET', `/documentos/${DOC}/hidratacion-compacta`],
     ],
-    labIa: [['GET', `/documentos/${DOC}/contexto`], ['GET', `/documentos/${DOC}/presentaciones`]],
+    labIa: [['GET', `/documentos/${DOC}/contexto`]],
   }
   const experimentales = {
     lab2: [
@@ -165,7 +165,7 @@ test('laboratorios: las rutas operativas exigen OCR; las experimentales conserva
       ['PUT', `/documentos/${DOC}/ejecuciones/${EJE}/evaluacion`], ['POST', '/imagen-directa'], ['POST', `/documentos/${DOC}/imagen-directa/componer`],
     ],
     labIa: [
-      ['GET', '/documentos'], ['PUT', `/documentos/${DOC}/presentaciones/1`], ['POST', `/documentos/${DOC}/entrada-integral`], ['POST', `/documentos/${DOC}/interpretacion-integral`],
+      ['GET', '/documentos'], ['GET', `/documentos/${DOC}/presentaciones`], ['PUT', `/documentos/${DOC}/presentaciones/1`], ['POST', `/documentos/${DOC}/entrada-integral`], ['POST', `/documentos/${DOC}/interpretacion-integral`],
       ['GET', `/documentos/${DOC}/ejecuciones`], ['PUT', `/documentos/${DOC}/ejecuciones/${EJE}/decisiones`], ['POST', `/documentos/${DOC}/ejecuciones/${EJE}/reverificacion`],
     ],
   }
@@ -211,7 +211,6 @@ test('laboratorios: las variantes de URL que Express enruta (barra final, mayús
     [laboratorio2Router, 'GET', `/documentos/${DOC}/entrada`, { query: { familia: FAMILIA_FISCAL_AUTONOMA_SIN_PACK } }],
     [laboratorio2Router, 'GET', `/documentos/${DOC}/hidratacion-compacta`],
     [laboratorioIaRouter, 'GET', `/documentos/${DOC}/contexto`],
-    [laboratorioIaRouter, 'GET', `/documentos/${DOC}/presentaciones`],
   ]
   for (const [router, metodo, ruta, extra] of casos) {
     const { capa } = capaOcr(router)

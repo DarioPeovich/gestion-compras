@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 
 import { crearLaboratorioIaController } from '../src/controllers/laboratorioIa.controller.js'
+import { crearMatchingOperativoController } from '../src/controllers/matchingOperativo.controller.js'
 import { crearAlmacenPresentacionesPg, crearLaboratorioIaPresentacionesService } from '../src/services/laboratorioIaPresentacionesService.js'
 import { crearLaboratorio2Service, FAMILIA_FISCAL_AUTONOMA_SIN_PACK } from '../src/services/laboratorio2Service.js'
 import { ESTADOS_ETAPA, ESTADOS_RENGLON_MATCHING, MOTIVOS_PENDIENTE, crearMatchingOperativoDocumentoService } from '../src/services/matchingOperativoDocumentoService.js'
@@ -277,20 +278,22 @@ test('cableado: el servicio de matching operativo usa por defecto la instancia P
   }
 })
 
-test('cableado: la lectura GET de presentaciones usa el almacén operativo; las escrituras de la ruta experimental, el de archivos', async () => {
+test('cableado: la lectura operativa de presentaciones usa PostgreSQL; la ruta del laboratorio (lectura y escrituras), sólo el almacén de archivos', async () => {
   const llamadas = []
   const falso = (nombre) => ({
     obtener: async () => { llamadas.push([nombre, 'obtener']); return { documento: {}, renglones: [], invalidadas: [] } },
     guardar: async () => { llamadas.push([nombre, 'guardar']); return {} },
     registrarCambioArticulo: async () => { llamadas.push([nombre, 'cambio']); return {} },
   })
-  const controlador = crearLaboratorioIaController({ presentacionesService: falso('archivos'), presentacionesOperativasService: falso('postgres') })
+  const controlador = crearLaboratorioIaController({ presentacionesService: falso('archivos') })
+  const operativo = crearMatchingOperativoController({ presentaciones: falso('postgres') })
   const req = { prismaEmpresa: {}, params: { id: DOCUMENTO, numeroLinea: '1' }, body: {}, contextoEmpresa: { empresaId: EMPRESA }, auth: { usuarioId: USUARIO } }
   const res = { json: () => {} }
+  await operativo.obtenerPresentaciones(req, res, (error) => { throw error })
   await controlador.obtenerPresentaciones(req, res, (error) => { throw error })
   await controlador.guardarPresentacion(req, res, () => {})
   await controlador.registrarCambioArticulo(req, res, () => {})
-  assert.deepEqual(llamadas, [['postgres', 'obtener'], ['archivos', 'guardar'], ['archivos', 'cambio']])
+  assert.deepEqual(llamadas, [['postgres', 'obtener'], ['archivos', 'obtener'], ['archivos', 'guardar'], ['archivos', 'cambio']])
 })
 
 test('cableado: Laboratorio 2 lee el matching de PostgreSQL para la familia operativa y el almacén de archivos para las demás', async () => {

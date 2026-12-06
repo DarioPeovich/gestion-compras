@@ -45,7 +45,6 @@ export const exigirOcrEnOperativas = (operativas, opciones) => exigirOcrSoloSi((
 // Los patrones toleran la barra final y no distinguen mayúsculas, igual que el enrutador de Express (ver laboratorio2.routes.js).
 const OPERATIVAS = [
   { metodo: 'GET', ruta: /^\/documentos\/[^/]+\/contexto\/?$/i },
-  { metodo: 'GET', ruta: /^\/documentos\/[^/]+\/presentaciones\/?$/i },
 ]
 
 const router = Router()
@@ -55,7 +54,7 @@ router.use(exigirLaboratorioSalvoOperativas(OPERATIVAS), autenticarRequest, reso
 router.use('/documentos/:id', exigirReservaEnMutaciones)
 router.get('/documentos', listarDocumentos)
 router.get('/documentos/:id/contexto', obtenerContexto)
-// Presentación documental (UNIDAD / PACK) confirmada por el operador: se guarda en un archivo JSON del laboratorio.
+// Presentación documental (UNIDAD / PACK) confirmada por el operador: se guarda en un archivo JSON del laboratorio (experimental; el circuito operativo lee la suya por /api/matching-operativo).
 router.get('/documentos/:id/presentaciones', obtenerPresentaciones)
 router.put('/documentos/:id/presentaciones/:numeroLinea', guardarPresentacion)
 // Cambio de artículo SES de un renglón: invalida la confirmación anterior (no modifica el matching productivo).

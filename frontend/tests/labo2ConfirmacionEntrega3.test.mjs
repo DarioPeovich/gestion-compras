@@ -175,7 +175,8 @@ test('el servicio confirma con PUT sobre la ejecución concreta y envía sólo l
 
 test('las pantallas: Review liga la confirmación a la ejecución antes de confirmar y reabre con lo confirmado; el ingreso exige la confirmación y no consulta a la IA', async () => {
   const review = await leer('../src/components/labo2/Labo2ReviewPage.jsx')
-  assert.ok(review.indexOf('confirmarInterpretacionLabo2(documentoId') < review.indexOf('await confirmarRevision(documentoId, payload)'), 'primero la ejecución, después el documento')
+  assert.match(review, /await confirmarInterpretacionLabo2\(documentoId/, 'la confirmación se liga a la ejecución')
+  assert.doesNotMatch(review, /confirmarRevision\(documentoId/, 'y no confirma el documento productivo')
   assert.match(review, /decisionesConfirmadasDeLaEjecucion\(fuente\)/)
   const ingreso = await leer('../src/components/labo2/IngresoLabo2ComprobantePage.jsx')
   assert.match(ingreso, /motivoIngresoBloqueado\(estado\.fuente\)/)

@@ -25,6 +25,13 @@ const llamar = async (path, opciones, mensaje) => {
 }
 const envio = (cuerpo) => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo ?? {}) })
 
+// Matching confirmado del documento (sólo lectura, PostgreSQL del circuito operativo). Misma forma de respuesta que tenía la lectura compartida del laboratorio.
+export const obtenerPresentacionesOperativas = async (documentoId) => {
+  const data = await llamar(ruta(documentoId, 'presentaciones'), undefined, 'No se pudieron cargar las presentaciones confirmadas.')
+  if (!Array.isArray(data.renglones)) throw new DocumentosComprasServiceError('La respuesta del servidor no es válida.')
+  return { documento: data.documento ?? null, renglones: data.renglones, invalidadas: Array.isArray(data.invalidadas) ? data.invalidadas : [] }
+}
+
 // Sólo lectura: contrasta aprendizaje PostgreSQL y HFSQL de un renglón (matriz de decisiones aprobada).
 export const reconciliarRenglonOperativo = async (documentoId, numeroLinea) => (
   (await llamar(ruta(documentoId, `renglones/${encodeURIComponent(numeroLinea)}/reconciliacion`), undefined, 'No se pudo verificar el artículo del renglón.')).renglon

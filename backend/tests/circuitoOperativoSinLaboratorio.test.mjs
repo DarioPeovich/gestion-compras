@@ -35,7 +35,8 @@ const conServidor = async (bandera, accion) => {
 
 const OPERATIVAS = [
   ['GET', `/lab/documentos/${DOC}/contexto`],
-  ['GET', `/lab/documentos/${DOC}/presentaciones`],
+  // El matching confirmado del documento (PostgreSQL) se lee por el router operativo; la ruta del laboratorio (archivos) es exclusivamente experimental.
+  ['GET', `/matching/documentos/${DOC}/presentaciones`],
   ['GET', `/lab2/documentos/${DOC}/entrada?familia=${SIN_PACK}`],
   ['GET', `/lab2/documentos/${DOC}/hidratacion-compacta`],
   // La confirmación del Review operativo vive en el router del matching operativo (el origen operativo lo fija su controlador).
@@ -45,6 +46,7 @@ const OPERATIVAS = [
 ]
 const EXPERIMENTALES = [
   ['GET', '/lab/documentos'],
+  ['GET', `/lab/documentos/${DOC}/presentaciones`],
   ['PUT', `/lab/documentos/${DOC}/presentaciones/1`],
   ['POST', `/lab/documentos/${DOC}/interpretacion-integral`],
   ['GET', `/lab/documentos/${DOC}/ejecuciones`],

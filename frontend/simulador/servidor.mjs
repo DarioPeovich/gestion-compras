@@ -40,13 +40,15 @@ const RUTAS = [
   ['POST', /^\/reservas-documento\/[^/]+\/liberacion$/, () => ({ ok: true, liberacion: { liberada: true } })],
 
   ['GET', /^\/laboratorio-ia\/documentos\/([^/]+)\/contexto$/, ({ m }) => ({ ok: true, ...contextoDe(escenarioDe(m[1])) })],
-  ['GET', /^\/laboratorio-ia\/documentos\/([^/]+)\/presentaciones$/, async ({ m }) => ({
+  // Matching confirmado del documento: lectura OPERATIVA (PostgreSQL en el servidor real). La ruta de presentaciones del laboratorio es experimental y el circuito operativo no la usa.
+  ['GET', /^\/matching-operativo\/documentos\/([^/]+)\/presentaciones$/, async ({ m }) => ({
     ok: true, documento: null,
     renglones: [...estado.asociaciones.get(m[1])].map(([numeroLinea, articuloSesId]) => ({ numeroLinea, articuloSesId, estado: 'PENDIENTE', matchingCorrecto: true, vigencia: { vigente: true, motivo: null } })),
   })],
   ['GET', /^\/laboratorio-2\/documentos\/([^/]+)\/entrada/, ({ m }) => ({ ok: true, preparada: true, problemas: [], confirmados: estado.asociaciones.get(m[1]).size, entrada: {} })],
   ['GET', /^\/laboratorio-2\/documentos\/([^/]+)\/hidratacion-compacta$/, async ({ m }) => ({ ok: true, ...(await estado.hidratacion(m[1])) })],
-  ['PUT', /^\/laboratorio-2\/documentos\/([^/]+)\/ejecuciones\/([^/]+)\/confirmacion-review$/, async ({ m, cuerpo }) => ({ ok: true, ...(await estado.confirmar(m[1], m[2], cuerpo)) })],
+  // Confirmación del Review operativo (el origen lo fija la ruta del circuito operativo). La ruta del laboratorio es exclusivamente experimental.
+  ['PUT', /^\/matching-operativo\/documentos\/([^/]+)\/ejecuciones\/([^/]+)\/confirmacion-review$/, async ({ m, cuerpo }) => ({ ok: true, ...(await estado.confirmar(m[1], m[2], cuerpo)) })],
 
   ['GET', /^\/matching-operativo\/documentos\/([^/]+)\/renglones\/(\d+)\/reconciliacion$/, ({ m }) => {
     const articuloId = asociacion(m[1], m[2])

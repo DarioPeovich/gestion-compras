@@ -239,29 +239,25 @@ La selección vigente y la escritura de `confirmacionReview` se realizan en la m
 
 ## 10. Independencia de los laboratorios
 
-**APROBADO.**
+**APROBADO; alcance redefinido por el propietario el 06/12/2026.** Continúan vigentes la separación por origen de la acción, la prohibición de escrituras productivas desde experimentos y la persistencia operativa exclusiva en PostgreSQL. Quedan reemplazados el perfeccionamiento de la infraestructura experimental, la fachada/snapshot del matching operativo para Laboratorio 2 y cualquier obligación de hacer converger los historiales experimentales con PostgreSQL.
 
-- Los laboratorios experimentales **y sus mecanismos de almacenamiento en archivos se preservan.**
-- Laboratorio 2 podrá **consultar explícitamente** el matching operativo de PostgreSQL **como insumo de solo lectura.** **Sin mezcla automática, sincronización ni modificación** del matching operativo.
-- El **matching experimental propio** sigue siendo la fuente normal de las ejecuciones experimentales.
-- Cuando se use el matching operativo como insumo, **su snapshot se conserva dentro de la ejecución experimental.**
-- Las acciones experimentales **no pueden modificar**: matching operativo, ejecuciones operativas, confirmaciones productivas de Review, información documental productiva ni aprendizaje productivo.
-- Se **cierra expresamente** la dependencia detectada por Codex: el Review experimental puede invocar hoy la confirmación documental productiva y generar aprendizaje.
-- **La protección se verifica en el backend** (no basta con ocultarla en el frontend).
+- **Laboratorio IA queda deprecado.** Se conserva su implementación actual, sus archivos y su disponibilidad en DEV, pero no se invierte en evolucionarlo, modernizarlo ni rediseñarlo.
+- **Laboratorio 2 se conserva** como herramienta de investigación y pruebas futuras de IA.
+- Los resultados experimentales son **descartables** y permanecen en archivos JSON como mecanismo deliberadamente sencillo y flexible. No se migran a PostgreSQL, no se crean tablas experimentales y no se incorpora recuperación o comparación adicional.
+- El circuito operativo no puede depender de archivos experimentales para matching, ejecuciones económicas, Review, reanudación ni avance funcional.
+- Las acciones experimentales **no pueden modificar** matching operativo, ejecuciones operativas, confirmaciones productivas de Review, información documental productiva ni aprendizaje empresarial.
+- **La protección se verifica en el backend**; ocultar controles en el frontend no concede aislamiento.
+- Los servicios compartidos que hoy utiliza el circuito operativo se conservan aunque su nombre o ubicación histórica haga referencia a Laboratorio IA o Laboratorio 2. No se autorizan refactorizaciones motivadas sólo por esas denominaciones.
 
-La frontera técnica queda definida así:
+La frontera técnica vigente queda definida por el **circuito que origina la acción**, no por el nombre histórico de los componentes:
 
-- El circuito operativo recibe repositorios PostgreSQL mutables.
-- Los circuitos experimentales reciben stores de archivos mutables.
-- El circuito experimental de Laboratorio 2 recibe una fachada PostgreSQL que sólo permite obtener el matching operativo.
-- Si existen matching experimental y operativo, no se combinan ni se sincronizan. El experimental continúa siendo la fuente normal; el operativo sólo se usa cuando el experimento lo solicita expresamente y su snapshot queda dentro del JSON experimental.
-- Las rutas experimentales de presentaciones, cambio de artículo, decisiones y evaluación escriben sólo almacenamiento experimental.
-- Una acción originada en un circuito experimental no puede invocar escrituras productivas ni modificar una ejecución operativa, aunque haya leído su matching o exista una ejecución operativa del mismo documento en PostgreSQL. La lectura operativa no concede permisos de escritura y no existen excepciones experimentales de contingencia.
-- Los servicios experimentales no reciben el repositorio operativo mutable, `matchingOperativoDocumentoService` ni escritores de aprendizaje productivo.
+- El circuito operativo usa PostgreSQL empresarial para sus estados mutables y puede continuar utilizando servicios nacidos en los laboratorios.
+- Los circuitos experimentales usan sus stores de archivos y no reciben escritores operativos ni escritores de aprendizaje productivo.
+- Las rutas experimentales de presentaciones, cambio de artículo, decisiones y evaluación sólo pueden modificar información experimental.
+- La existencia de un documento, matching o ejecución operativa con el mismo UUID no autoriza una mutación experimental sobre PostgreSQL.
+- No se exige construir un nuevo mecanismo de snapshot del matching operativo. Si una futura investigación necesitara un insumo o una reproducción adicional, se diseñará entonces con autorización específica.
 
-La autorización depende del **circuito que origina la acción**, no del nombre histórico del servicio. Los controladores y rutas del circuito operativo pueden continuar utilizando servicios originalmente desarrollados bajo la denominación Laboratorio 2 y ejecutar normalmente sus escrituras operativas bajo reserva y contra PostgreSQL. Las rutas experimentales que utilizan esos mismos componentes quedan limitadas al almacenamiento experimental y a la fachada operativa de sólo lectura.
-
-El camino existente que debe cerrarse está identificado: el Review histórico confirma primero la ejecución experimental y luego puede invocar la confirmación documental común, cuya planificación materializa mappings productivos. La Etapa 5 bloquea siempre ese camino cuando el origen es experimental, sin eliminar resultados históricos ni afectar las confirmaciones iniciadas por el circuito operativo.
+El camino que debe permanecer cerrado es el Review histórico que, después de una acción experimental, puede alcanzar la confirmación documental común y materializar mappings o aprendizaje productivos. La Etapa 5 bloquea ese efecto sin eliminar resultados históricos ni afectar las confirmaciones originadas por el circuito operativo.
 
 ## 11. Disponibilidad en DEV y PROD
 
@@ -296,7 +292,7 @@ Definición técnica aprobada:
 
 ## 13. Alcance expresamente descartado
 
-**FUERA DE ALCANCE / NO AUTORIZADO:** tabla genérica de artefactos; `datos_json` como depósito genérico; importadores históricos; doble escritura; fallback a archivos; compatibilidad con la persistencia anterior; desempate adicional por secuencia; pantallas históricas y retención automática; transacciones distribuidas, compensaciones y outbox; recuperación de consultas pagadas; resultados alternativos en archivos; parámetros empresariales o permisos nuevos para los laboratorios; resets o modificaciones manuales de datos.
+**FUERA DE ALCANCE / NO AUTORIZADO:** tabla genérica de artefactos; `datos_json` como depósito genérico; importadores históricos; doble escritura; fallback a archivos; compatibilidad con la persistencia anterior; desempate adicional por secuencia; pantallas históricas y retención automática; transacciones distribuidas, compensaciones y outbox; recuperación de consultas pagadas; resultados alternativos operativos en archivos; parámetros empresariales o permisos nuevos para los laboratorios; resets o modificaciones manuales de datos; migración de resultados experimentales; tablas PostgreSQL para experimentación; modernización de Laboratorio IA; rediseño de Laboratorio 2; snapshots nuevos del matching operativo; nuevas funciones de comparación o recuperación experimental; y refactorizaciones justificadas sólo por nombres históricos.
 
 ## 14. Secuencia de implementación futura
 
@@ -306,12 +302,12 @@ Definición técnica aprobada:
 2. **Matching operativo e integración con reservas.** Sustituir sólo el store operativo por documento y exponer `tx` según la sección 7. Verificar el orden HFSQL → aprendizaje → matching; fallo de aprendizaje después de HFSQL; fallo del matching después de HFSQL y aprendizaje; reintento idempotente; reserva vencida o reemplazada; y ausencia de escrituras operativas bajo `SES_LAB_RESULTADOS_DIR`.
 3. **Persistencia de ejecuciones económicas.** Conectar únicamente la familia operativa al repositorio PostgreSQL. Verificar creación de `INICIADA` antes de Terra; Terra no invocada si esa creación falla; conservación de solicitudes, respuestas, versiones, métricas, costos y errores; fallo de persistencia final sin resultado revisable ni archivo alternativo; y permanencia admisible en `INICIADA`.
 4. **Review y selección transaccional.** Ejecutar selección y confirmación bajo la misma reserva y transacción. Verificar: última `COMPLETADA`; `INICIADA` o `FALLIDA` más nuevas que no desplazan; familia o PDF distintos que no desplazan; completada inválida sin fallback; igualdad de fechas sin segunda clave de orden; cambio de ejecución vigente durante Review; y confirmación ligada al `ejecucionId` exacto.
-5. **Separación efectiva de los laboratorios** (sección 10: protección en backend, snapshot del matching operativo en Laboratorio 2, cierre de la dependencia del Review experimental). Verificar que archivos experimentales y tablas operativas evolucionan de forma independiente; que la fachada PostgreSQL no escribe; que el snapshot queda sólo en la ejecución experimental; y que ninguna acción experimental altera matching, ejecuciones, confirmaciones, información documental ni aprendizaje productivos.
+5. **Eliminación de dependencias operativas de los laboratorios** (sección 10). Eliminar las dependencias restantes del circuito operativo respecto de archivos experimentales; impedir en backend que una acción experimental modifique matching, ejecuciones, confirmaciones, información documental o aprendizaje empresariales; aprovechar, previa verificación, los cambios parciales compatibles ya realizados; y adecuar las pruebas y el simulador vinculados con la persistencia operativa. No incluye modernizar los laboratorios, construir snapshots experimentales, migrar resultados, crear tablas ni agregar comparaciones o recuperaciones experimentales.
 6. **Protección DEV/PROD** (sección 11). Verificar un build de producción y backend `NODE_ENV=production` con todas las banderas experimentales en `true`: frontend oculto y endpoints experimentales 404; comprobar a la vez que la bandera operativa mantiene disponible el circuito Terra. En Desarrollo, comprobar los laboratorios con sus banderas existentes.
 7. **Reanudación coherente de documentos pendientes de Dev** (sección 6). Verificar que un documento antiguo sin ejecución PostgreSQL vuelve a Preparación aunque `datos_json` conserve indicadores históricos; que después recorre matching, Terra y Review nuevos; y que no se modifica, migra ni elimina el archivo histórico.
 8. **Validación integral y regresión E2E.** Consolidar pruebas de PostgreSQL real, dos empresas, dos procesos, fallos inducidos y regresión de OCR, Preparación, Terra, Review, NuevoComprobante y Registración; comprobar además la migración aditiva con versión anterior y nueva durante la coexistencia controlada.
 
-**La implementación de estas etapas no está autorizada todavía.** Esta consolidación es **previa a la implementación del diseño de despliegue** del [documento 10](10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md) (sección 12 de este documento).
+**Las Etapas 1 a 5 están implementadas y auditadas (secciones 18 a 24); las Etapas 6 a 8 no están autorizadas todavía.** Esta consolidación es **previa a la implementación del diseño de despliegue** del [documento 10](10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md) (sección 12 de este documento).
 
 El alcance y los criterios de cada etapa están definidos arriba. La implementación deberá comprobarlos, pero no volver a decidir el modelo físico, la selección, la frontera experimental ni las reglas de entorno.
 
@@ -349,7 +345,8 @@ Las decisiones técnicas están resueltas en las secciones anteriores. Permanece
 | Etapa 2 de la secuencia (sección 14) | **Implementada, auditada y aprobada** (05/12/2026); detalle en la sección 19 |
 | Etapa 3 de la secuencia (sección 14) | **Implementada, auditada y aprobada** (05/12/2026); detalle en la sección 20 |
 | Etapa 4 de la secuencia (sección 14) | **Implementada, auditada y aprobada** (06/12/2026); detalle en la sección 21 |
-| Etapas 5 a 8 de la secuencia (sección 14) | **Sin planificar; no autorizadas.** La siguiente tarea es la Etapa 5, aún no autorizada |
+| Etapa 5 de la secuencia (sección 14) | **Implementada y auditada satisfactoriamente en sus aspectos funcionales** (06/12/2026), conforme al alcance redefinido (sección 23) y a la alternativa C (sección 24). Resta la revalidación documental de Codex y la autorización expresa del commit; detalle en la sección 24 |
+| Etapas 6 a 8 de la secuencia (sección 14) | **Se mantienen sin cambios y no están autorizadas** (6: protección DEV/PROD; 7: reanudación de documentos históricos; 8: validación integral E2E). |
 
 ## 18. Implementación de la Etapa 1 (05/12/2026)
 
@@ -370,7 +367,7 @@ Las decisiones técnicas están resueltas en las secciones anteriores. Permanece
 - **Secuencia y efectos parciales.** Se conserva HFSQL → aprendizaje PostgreSQL → matching por documento. El aprendizaje se confirma por separado (no forma parte del `tx`). Si falla el aprendizaje: PENDIENTE / ERROR_APRENDIZAJE, sin intentar el matching. Si falla el matching o su commit: PENDIENTE / ERROR_FACTURA, HFSQL y aprendizaje se conservan, el gate previo a Terra sigue bloqueando y el reintento completa sólo lo que falta. Una reserva perdida o vencida sigue siendo su propio error, sin efectos. El mensaje de error no expone detalles de la base.
 - **Verificación posterior al commit.** Se comprobó que Prisma 5.22 no informa un commit revertido por una excepción de un disparador de restricción diferido. Por eso, tras la sección protegida, si la etapa de factura aplicó un cambio, se relee el matching y sólo se declara GUARDADO si el renglón está confirmado (`matchingCorrecto`), corresponde al artículo y **está vigente** (`vigencia.vigente === true`). Corrección de la auditoría: sin la exigencia de vigencia, un matching anterior del mismo artículo con evidencia invalidada se aceptaba como confirmación. Regresión sobre PostgreSQL real con el rollback silencioso reproducido.
 - **Pruebas.** Resultado definitivo confirmado por Codex: 101 pruebas unitarias y de reservas y 13 sobre PostgreSQL real, **114 de 114 aprobadas**. Las pruebas PostgreSQL usan exclusivamente bases descartables, con HFSQL y WebDev simulados. La suite general del backend mantiene **cinco fallos preexistentes**, ajenos a esta etapa.
-- **Limitación temporal aceptada (hasta la Etapa 5).** La ruta GET compartida de presentaciones (`/api/laboratorio-ia/documentos/:id/presentaciones`) consulta ahora el PostgreSQL operativo, mientras las escrituras experimentales (PUT y cambio de artículo) permanecen en archivos. Las pantallas experimentales no ven en esa lectura sus propias confirmaciones. Fue auditada y aceptada; **no se modifica en esta etapa y debe resolverse en la separación de los laboratorios (Etapa 5)**.
+- **Limitación temporal aceptada al cierre de la Etapa 2.** La ruta GET compartida de presentaciones (`/api/laboratorio-ia/documentos/:id/presentaciones`) consultaba PostgreSQL operativo, mientras las escrituras experimentales permanecían en archivos. La Etapa 5 redefinida conserva la obligación de separar esa dependencia operativa, pero ya no exige perfeccionar ni sincronizar la experiencia experimental; véase la sección 23.
 - **Estado.** La migración **no se aplicó** a `compras_dev`, `compras_e2e` ni otras bases existentes (hasta aplicarla, el circuito operativo de esas bases no puede leer ni escribir el matching). El repositorio de ejecuciones económicas **sigue desconectado**. **Siguiente tarea: Etapa 3, aún no autorizada.**
 
 ## 20. Implementación de la Etapa 3 (05/12/2026)
@@ -398,8 +395,8 @@ Las decisiones técnicas están resueltas en las secciones anteriores. Permanece
 - **Verificación posterior al commit (Prisma 5.22).** Se relee la ejecución y sólo se informa éxito si sigue COMPLETADA y su `confirmacionReview` completa (normalizada) coincide con la solicitada; ante un rollback silencioso con la misma marca temporal no se informa éxito y **la confirmación previa permanece íntegra**. Si falla sólo la relectura, error al llamador (`LABO2_CONFIRMACION_NO_PERSISTIDA` cuando no puede verificarse) sin tocar lo persistido.
 - **Pruebas.** Resultado definitivo confirmado por Codex: **42/42 pruebas backend focalizadas, 9/9 sobre PostgreSQL real y 12/12 frontend focalizadas**. Bases descartables y servicios externos simulados. La suite general del backend mantiene **cinco fallos preexistentes**, ajenos.
 - **Deuda de adecuación de pruebas y simuladores (categoría B).** Codex clasificó **22 fallos del frontend** como pruebas y simuladores que todavía representan la arquitectura anterior (operativas y experimentales mezcladas en un almacén de archivos; servicio por defecto en servidores HTTP): `revisionFacturaOperativa` 2, `erroresDominioHttp` 1, `aislamientoEjecucionesOperativas` 4 y `laboratorioDeshabilitadoHttp` 15. Además, el simulador manual `frontend/simulador/servidor.mjs` **todavía no incorpora** la nueva ruta operativa de confirmación. Codex confirmó que **no son impedimentos funcionales** para cerrar la etapa. **No se corrigen ahora ni se eliminan, deshabilitan o debilitan pruebas.** Su adecuación se **agenda al finalizar la Etapa 5**, trasladando a la Etapa 6 únicamente los casos que dependan específicamente de la protección DEV/PROD.
-- **Limitaciones pendientes (Etapa 5).** Se preservan las limitaciones experimentales ya documentadas: `evaluar`, `listar` y `obtener` experimentales y la selección sin familia siguen sobre archivos y no ven las ejecuciones operativas; el GET compartido de presentaciones continúa aceptado hasta la separación de los laboratorios.
-- **Estado.** La migración **no se aplicó** a `compras_dev`, `compras_e2e` ni otras bases existentes. **Antes de iniciar la Etapa 5, el propietario evaluará una prueba funcional intermedia del circuito operativo sobre una base de desarrollo**; la aplicación de la migración y esa prueba **requieren autorización separada**. **Siguiente tarea: Etapa 5, aún no autorizada.**
+- **Limitaciones pendientes (Etapa 5; redefinida posteriormente).** En este cierre todavía existía el GET compartido de presentaciones y las lecturas experimentales permanecían sobre archivos. La decisión posterior de la sección 23 conserva deliberadamente estas últimas como experimentales y limita la Etapa 5 a eliminar dependencias operativas y efectos productivos desde experimentos.
+- **Estado histórico al cierre de la Etapa 4.** La migración todavía no se había aplicado a bases existentes y se había solicitado una prueba funcional previa a la Etapa 5. Esa prueba se realizó y aprobó después sobre `compras_dev` (sección 22); la Etapa 5 fue redefinida posteriormente (sección 23) y su implementación continúa sin autorización.
 
 ## 22. Prueba funcional intermedia (06/12/2026)
 
@@ -411,5 +408,82 @@ Las decisiones técnicas están resueltas en las secciones anteriores. Permanece
 - **Verificación independiente de Codex.** Matching 11/11 persistido con identidades y huellas del PDF coincidentes; **una única ejecución** COMPLETADA con solicitud, respuesta original, respuesta del proveedor, interpretación, métricas y costos conservados (gpt-6.1-terra, razonamiento low, 18.609 tokens, 70.599 ms, costo estimado USD 0,0432, no facturado); `confirmacionReview` persistida dentro del JSONB de la misma ejecución (PER. 5329: $4.016,46, tributo IVA, rol Percepción); **ninguna escritura nueva en archivos JSON operativos**; documento todavía PENDIENTE, sin registración definitiva.
 - **No probado.** Registración definitiva, integración WinDev, reanudación efectiva del documento y validación integral de la Etapa 8.
 - **Recordatorio para la Etapa 6.** El propietario solicitó verificar expresamente que los botones **Laboratorio IA** y **Review V2 experimental** estén disponibles **exclusivamente en DEV**, comprobando tanto su visibilidad en el frontend como la protección efectiva de las rutas backend. **No se implementa ahora.**
-- **Deuda conservada.** Los 22 fallos de frontend de categoría B (`revisionFacturaOperativa` 2, `erroresDominioHttp` 1, `aislamientoEjecucionesOperativas` 4, `laboratorioDeshabilitadoHttp` 15) y la adecuación del simulador manual `frontend/simulador/servidor.mjs` (sección 21) siguen pendientes, agendados al finalizar la Etapa 5. Cinco fallos generales del backend preexistentes, ajenos.
-- **Estado.** La migración está aplicada **sólo en `compras_dev`** (no en `compras_e2e` ni en otras bases). **Siguiente tarea: Etapa 5, aún no autorizada.**
+- **Deuda conservada.** Los 22 fallos de frontend de categoría B (`revisionFacturaOperativa` 2, `erroresDominioHttp` 1, `aislamientoEjecucionesOperativas` 4, `laboratorioDeshabilitadoHttp` 15) y la adecuación del simulador manual `frontend/simulador/servidor.mjs` (sección 21) siguen pendientes, agendados al finalizar la Etapa 5 (**resueltos en la Etapa 5; ver sección 24**). Cinco fallos generales del backend preexistentes, ajenos.
+- **Estado.** La migración está aplicada **sólo en `compras_dev`** (no en `compras_e2e` ni en otras bases). La Etapa 5 fue redefinida después de esta prueba (sección 23) y luego implementada (sección 24).
+
+## 23. Redefinición de la Etapa 5 e investigación de los laboratorios (06/12/2026)
+
+**DECISIÓN POSTERIOR APROBADA.** Esta sección reemplaza exclusivamente las obligaciones anteriores de perfeccionar la separación experimental mediante una fachada/snapshot del matching operativo. No modifica las Etapas 1 a 4, sus auditorías, la prueba funcional intermedia ni las reglas de persistencia, selección, reservas y fallos ya aprobadas.
+
+### 23.1 Resultado de la investigación
+
+- Laboratorio IA ofrece inspección documental, presentaciones experimentales `UNIDAD`/`PACK`, preparación y ejecución histórica `INTEGRAL_5`, decisiones y reverificación. Se declara **deprecado**: se conserva sin eliminarlo y sin invertir en su evolución.
+- Laboratorio 2 concentra la investigación económica vigente: familias alternativas de prompts y contratos, evaluaciones, Review experimental, imagen directa y comparación de entradas. Se conserva como herramienta de investigación futura.
+- Ambos duplican contexto documental, presentaciones/matching experimental, preparación de entradas, consultas manuales, historial y evaluación. La capacidad económica diferencial vigente está en Laboratorio 2.
+- Componentes nacidos en ambos laboratorios son dependencias operativas comprobadas: contexto documental y lectura segura del PDF, lógica de presentaciones con almacén PostgreSQL, preparación e hidratación económica, verificadores, adaptador hacia NuevoComprobante y utilidades frontend. **Se conservan sin refactorizar por su denominación histórica.**
+- Los archivos experimentales continúan almacenando presentaciones e invalidaciones, ejecuciones de familias no operativas, modo documental, imagen directa, catálogos y reproducciones diagnósticas. Son resultados descartables; no forman parte del estado funcional que una empresa necesita conservar para cambiar de instancia.
+- PostgreSQL ya conserva el matching operativo y el historial completo de la familia económica operativa, incluida solicitud, respuesta, métricas, verificaciones, costo y `confirmacionReview`. No se traslada allí el historial exclusivamente experimental.
+
+### 23.2 Nuevo alcance autorizado para una implementación futura
+
+La nueva denominación es **Etapa 5 — Eliminación de dependencias operativas de los laboratorios**. Su finalidad es consolidar SES Compras como producto:
+
+1. eliminar cualquier lectura o escritura operativa restante que dependa de archivos experimentales;
+2. impedir que acciones experimentales modifiquen datos operativos o generen aprendizaje empresarial;
+3. verificar y aprovechar sólo los cambios parciales de Claude compatibles con estos objetivos;
+4. adecuar las pruebas y el simulador relacionados con la persistencia operativa.
+
+Quedan expresamente retirados: modernización o rediseño de los laboratorios; snapshot nuevo del matching operativo; nuevas funciones experimentales de comparación o recuperación; migración de resultados experimentales; nuevas tablas; y refactorizaciones destinadas sólo a mejorar la infraestructura experimental.
+
+### 23.3 Estado parcial de implementación (histórico; superado por la sección 24)
+
+Claude dejó cambios sin commit en siete archivos de código:
+
+- backend: `laboratorioIa.controller.js`, `matchingOperativo.controller.js`, `laboratorioIa.routes.js`, `matchingOperativo.routes.js` y `laboratorio2Service.js`;
+- frontend: `usePreparacionFactura.js` y `matchingOperativoService.js`.
+
+El trabajo parcial crea una lectura operativa independiente de presentaciones desde PostgreSQL, devuelve la lectura de Laboratorio IA a su store de archivos y evita que una hidratación experimental sin familia sea sustituida silenciosamente por una ejecución operativa. Estos cambios son **compatibles en principio** con el nuevo alcance, pero no están auditados, probados ni aprobados como implementación terminada. No se afirma que cierren todas las escrituras productivas originadas en experimentos.
+
+Se preserva la deuda de **22 fallos frontend de categoría B** (`revisionFacturaOperativa` 2, `erroresDominioHttp` 1, `aislamientoEjecucionesOperativas` 4 y `laboratorioDeshabilitadoHttp` 15) y la adecuación de `frontend/simulador/servidor.mjs`; corresponden a la nueva Etapa 5 salvo los casos estrictamente dependientes de DEV/PROD, que permanecen en la Etapa 6.
+
+### 23.4 Etapas posteriores
+
+- **Etapa 6:** protección DEV/PROD. Ambos laboratorios deberán estar disponibles exclusivamente en DEV. Se conserva la verificación expresa de visibilidad de los botones **Laboratorio IA** y **Review V2 experimental** y del bloqueo efectivo de sus rutas backend.
+- **Etapa 7:** reanudación de documentos históricos, sin migrar ni eliminar archivos experimentales.
+- **Etapa 8:** validación integral E2E.
+
+**Estado (histórico, al 06/12/2026 al registrar la redefinición):** la documentación de la redefinición estaba autorizada y la implementación no. **Actualización:** la implementación posterior fue autorizada, completada y auditada; ver la sección 24. Las Etapas 6 a 8 continúan sin autorizar.
+
+## 24. Implementación y cierre funcional de la Etapa 5 (06/12/2026)
+
+**IMPLEMENTADA Y AUDITADA SATISFACTORIAMENTE EN SUS ASPECTOS FUNCIONALES.** Sobre HEAD `d0b8e34`, conforme al alcance redefinido (sección 23) y a la alternativa C aprobada por el propietario. La auditoría independiente de Codex no halló defectos críticos, altos ni medios en el código ni regresiones nuevas; su único impedimento fue la desactualización de la documentación rectora, que este cierre corrige. **Resta la revalidación documental de Codex y la autorización expresa del commit** (sin commit ni push hasta entonces).
+
+### 24.1 Implementación
+
+- **Separación definitiva de las fuentes de persistencia.** El circuito operativo lee y escribe exclusivamente PostgreSQL; Laboratorio IA y Laboratorio 2 conservan su persistencia en archivos JSON (resultados descartables, sin migración, sin tablas experimentales).
+- **Presentaciones.** Nueva lectura operativa `GET /api/matching-operativo/documentos/:id/presentaciones` (sólo PostgreSQL, sin fallback a archivos). La ruta `GET /api/laboratorio-ia/documentos/:id/presentaciones` pasó a ser exclusivamente experimental (sólo archivos) y dejó de estar exenta de la bandera del laboratorio (sólo `contexto` permanece exento). `usePreparacionFactura.js` lee con `obtenerPresentacionesOperativas` (`matchingOperativoService.js`), sin cambios visuales.
+- **Hidratación.** `hidratacion-compacta` sin familia con el Laboratorio IA deshabilitado ya no se sustituye por la ejecución operativa de PostgreSQL: responde 404 `LABO2_HIDRATACION_SIN_EJECUCION`. Con familia explícita (circuito operativo) no cambia.
+- **Alternativa C (Review experimental).** `Labo2ReviewPage` finaliza su recorrido en la **confirmación experimental** (archivo JSON del laboratorio): ya no invoca la confirmación productiva común `POST /api/documentos-compras/:id/confirmar-revision`, no genera mappings ni aprendizaje empresarial y no navega al Ingreso experimental. La acción final se denomina «Confirmar interpretación (experimental)». Se conservan la evaluación, la hidratación de Review y la confirmación experimental en archivos. Ante una interpretación histórica distinta de COMPACTA_2 la confirmación experimental no guarda decisiones y lo informa.
+- **URL directa `/labo-2/ingreso`.** Sigue declarada detrás de la bandera del laboratorio, pero redirige al Review (`RedirigirIngresoLabo2`) y no monta `IngresoLabo2ComprobantePage`; el componente histórico se conserva sin ruta.
+- **Lectura experimental del matching operativo.** Consultar de forma experimental con `FISCAL_AUTONOMA_SIN_PACK_1` (sólo por HTTP directo; la pantalla experimental no la ofrece) **lee** el matching operativo en modo de sólo lectura, guarda el resultado únicamente en archivos y no modifica matching ni ejecuciones operativas ni genera aprendizaje.
+- **Sin cambios** en la ruta común `confirmar-revision`, NuevoComprobante, contratos económicos, prompts, algoritmos, Prisma ni migraciones; los servicios compartidos con nombres históricos se preservan. No se crearon tablas experimentales ni se migraron archivos JSON.
+
+### 24.2 Deuda de pruebas y simulador (resuelta)
+
+- Se recuperaron **los 22 fallos de frontend de categoría B** (`revisionFacturaOperativa` 2, `erroresDominioHttp` 1, `aislamientoEjecucionesOperativas` 4, `laboratorioDeshabilitadoHttp` 15), preservando el propósito y la cobertura de las pruebas, sin eliminarlas ni debilitarlas. Ninguna depende específicamente de DEV/PROD, por lo que no se posterga ninguna a la Etapa 6.
+- Se adaptaron además las pruebas directamente afectadas por la separación y por la alternativa C (backend: `circuitoOperativoSinLaboratorio`, `ocrHabilitado`, `persistenciaOperativaMatchingEtapa2`; frontend: `labo2`, `labo2ConfirmacionEntrega3`, `labo2RevisionPersistencia`, `preparacionFacturaOperativa`, `reservaMultioperador`, `helpers/redirigirModulos.mjs`) y se agregaron `independenciaLaboratoriosEtapa5.test.mjs` y `consultaExperimentalFamiliaOperativaEtapa5.test.mjs`.
+- **Simulador manual** (`frontend/simulador/servidor.mjs` y `escenario.mjs`): adaptado con la ruta operativa de confirmación del Review y la lectura operativa de presentaciones; verificado mediante HTTP.
+
+### 24.3 Resultados de la auditoría independiente
+
+- Backend focalizado: 44/44. Frontend focalizado ampliado: 115/115. Cuatro suites de la deuda anterior: 53/53.
+- Backend completo: 2859 pruebas, 2745 aprobadas, 109 omitidas y **5 fallos preexistentes** (el guard «ningún nombre de proveedor decide economía en el código productivo», `contingenciaReview.test.mjs` y las tres pruebas de aislamiento PostgreSQL real de comprobantes, proveedores y remitos). No se incorporan al alcance de esta etapa.
+- Frontend completo: 1399/1400. El único fallo, `labo2PieEstructurado.test.mjs` «Nanni (ejecución guardada)», fue **reproducido sobre una exportación aislada de HEAD `d0b8e34` y confirmado como preexistente**; tampoco se incorpora al alcance.
+- Ausencia de regresiones nuevas.
+
+### 24.4 Límites y pendientes legítimos
+
+- El backend no puede distinguir quién invoca la ruta productiva común `confirmar-revision`: el cierre del recorrido experimental se logró en la aplicación (alternativa C). La protección efectiva de las rutas experimentales en el servidor **no está resuelta por esta etapa**.
+- **Etapa 6 — Protección DEV/PROD (no iniciada):** conserva la exigencia de que **Laboratorio IA** y **Review V2 experimental** estén disponibles exclusivamente en DEV, verificando tanto su visibilidad en el frontend como el bloqueo efectivo de sus rutas backend.
+- **Etapa 7 — Reanudación de documentos históricos** y **Etapa 8 — Validación integral E2E:** sin cambios, no autorizadas.
+- Siguen sin tocarse los dos tests experimentales sin versionar (`laboratorio2EconomicaV2.test.mjs`, `ocrLivianoTerra.test.mjs`).

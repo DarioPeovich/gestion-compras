@@ -1,6 +1,6 @@
 import { Router } from 'express'
 
-import { confirmarRenglon, confirmarRevision, incorporarCodigoBarras, procesarFactura, reconciliarRenglon, revisar } from '../controllers/matchingOperativo.controller.js'
+import { confirmarRenglon, confirmarRevision, incorporarCodigoBarras, obtenerPresentaciones, procesarFactura, reconciliarRenglon, revisar } from '../controllers/matchingOperativo.controller.js'
 import autenticarRequest from '../middleware/autenticarRequest.js'
 import { crearExigirReservaEnMutaciones } from '../middleware/exigirReservaDocumento.js'
 import resolverContextoEmpresa from '../middleware/resolverContextoEmpresa.js'
@@ -15,6 +15,8 @@ const router = Router()
 router.use(autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa, exigirOcrHabilitado)
 // Exigencia SIEMPRE activa en este endpoint, independiente de SES_RESERVA_DOCUMENTO_EXIGIDA (que sólo gobierna a los circuitos históricos).
 router.use('/documentos/:id', crearExigirReservaEnMutaciones({ exigida: () => true }))
+// Matching confirmado del documento (sólo lectura, PostgreSQL). Reemplaza al GET compartido de presentaciones del laboratorio, ahora exclusivamente experimental.
+router.get('/documentos/:id/presentaciones', obtenerPresentaciones)
 router.get('/documentos/:id/renglones/:numeroLinea/reconciliacion', reconciliarRenglon)
 router.post('/documentos/:id/renglones/:numeroLinea/confirmacion', confirmarRenglon)
 // Código de barras faltante de un artículo: también exige la reserva de la factura que se está preparando.

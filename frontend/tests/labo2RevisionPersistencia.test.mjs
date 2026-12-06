@@ -13,17 +13,17 @@ const base = `/documentos-compras/${ID}`
 
 // La navegación desde la bandeja se prueba en bandejaCircuitoOperativo.test.mjs.
 
-test('Review: tipo, proveedor y total se confirman explícitamente y recién entonces se persiste y se continúa', async () => {
+test('Review: tipo, proveedor y total se confirman explícitamente y recién entonces se confirma la interpretación EXPERIMENTAL (sin efectos productivos)', async () => {
   const pantalla = await leer('../src/components/labo2/Labo2ReviewPage.jsx')
   for (const texto of ['Confirmo el tipo de comprobante', 'Confirmo el proveedor', 'Confirmo el total documental']) assert.ok(pantalla.includes(texto), texto)
   assert.match(pantalla, /!confirmacionesCompletas\(confirmaciones\)/, 'el botón exige las tres confirmaciones')
-  // Orden: relee el documento, arma el payload, confirma en el servidor y recién después navega.
-  const cuerpo = pantalla.slice(pantalla.indexOf('const confirmarYContinuar'))
-  assert.ok(cuerpo.indexOf('obtenerRevision(documentoId)') < cuerpo.indexOf('construirPayloadConfirmacionLabo2'))
-  assert.ok(cuerpo.indexOf('construirPayloadConfirmacionLabo2') < cuerpo.indexOf('await confirmarRevision(documentoId, payload)'))
-  assert.ok(cuerpo.indexOf('await confirmarRevision(documentoId, payload)') < cuerpo.indexOf('navigate('))
-  assert.match(pantalla, /Confirmar y continuar a NuevoComprobante/)
-  assert.doesNotMatch(pantalla, /const continuar = /, 'no queda un camino que continúe sin persistir')
+  // El recorrido de Laboratorio 2 termina en la confirmación experimental (archivo del laboratorio): nada productivo ni NuevoComprobante.
+  const cuerpo = pantalla.slice(pantalla.indexOf('const confirmarYContinuar'), pantalla.indexOf('const totalDocumento'))
+  assert.match(cuerpo, /await confirmarInterpretacionLabo2\(documentoId, estado\.fuente\.ejecucionId/)
+  for (const productivo of ['confirmarRevision', 'construirPayloadConfirmacionLabo2', 'navigate(']) assert.ok(!cuerpo.includes(productivo), `la confirmación experimental no usa ${productivo}`)
+  assert.match(pantalla, /Confirmar interpretación \(experimental\)/)
+  assert.doesNotMatch(pantalla, /Confirmar y continuar a NuevoComprobante|labo-2\/ingreso/, 'no continúa al Ingreso experimental')
+  assert.doesNotMatch(pantalla, /const continuar = /, 'no queda un camino que continúe sin confirmar')
   // Reanuda con el proveedor y las decisiones ya confirmadas.
   assert.match(pantalla, /decisionesTributosPersistidas\(leida\.datos\)/)
   assert.match(pantalla, /proveedorPersistido\(leida\.datos\)/)
@@ -42,7 +42,9 @@ test('la persistencia no usa el Wizard V2 ni agrega economía: reutiliza confirm
   assert.match(modulo, /salidaRevision: \{ estado: 'CONTINGENCIA', motivosContingencia: \[MOTIVO_REVISION_LABORATORIO_2\] \}/)
   assert.match(modulo, /resolucionCantidad: null/)
   const pantalla = await leer('../src/components/labo2/Labo2ReviewPage.jsx')
-  assert.match(pantalla, /import \{ confirmarRevision, obtenerRevision \} from '\.\.\/\.\.\/services\/documentosComprasService\.js'/)
+  // Sólo lee el documento (reanudación): ya no importa la confirmación productiva común.
+  assert.match(pantalla, /import \{ obtenerRevision \} from '\.\.\/\.\.\/services\/documentosComprasService\.js'/)
+  assert.doesNotMatch(pantalla, /confirmarRevision/)
 })
 
 test('Review: un importe pendiente se clasifica como otro tributo SES o como IVA del comprobante, por decisión explícita del operador', async () => {

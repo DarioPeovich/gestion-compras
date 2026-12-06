@@ -25,7 +25,9 @@ test('acceso: el botón habitual de la bandeja usa rutaRegistroDocumento; las ru
   assert.match(router, /<Labo2Page \/>/)
   assert.match(router, /path="\/documentos-compras\/:documentoId\/labo-2\/review"/)
   assert.match(router, /path="\/documentos-compras\/:documentoId\/labo-2\/ingreso"/)
-  assert.match(router, /<IngresoLabo2ComprobantePage \/>/)
+  // La URL directa del Ingreso experimental no abre la pantalla: redirige al Review (componente histórico conservado, sin ruta).
+  assert.match(router, /<RedirigirIngresoLabo2 \/>/)
+  assert.doesNotMatch(router, /<IngresoLabo2ComprobantePage \/>/)
   assert.match(router, /path="\/documentos-compras\/:documentoId\/laboratorio-ia"/)
   assert.match(router, /path="\/documentos-compras\/:documentoId\/revisar"/, 'el Wizard V2 sigue disponible')
 })

@@ -711,9 +711,12 @@ export const crearLaboratorio2Service = ({
       if (familia != null && familia !== FAMILIA_FISCAL_AUTONOMA_SIN_PACK) {
         throw new DocumentosComprasError('Sólo se puede pedir la interpretación de la familia del circuito operativo', 400, 'FAMILIA_NO_ADMITIDA')
       }
-      // Con el Laboratorio IA deshabilitado la lectura sin familia (selección de los circuitos históricos y experimentales) no puede devolver una ejecución
-      // experimental ni un caso de prueba: se restringe a la familia operativa, que no depende del laboratorio.
-      const fuente = await cargarFuenteVigente({ db, id, empresaId, familia: familia ?? (laboratorioHabilitado() ? null : FAMILIA_FISCAL_AUTONOMA_SIN_PACK) })
+      // Sin familia rige la selección de los circuitos históricos y experimentales (archivos). Con el Laboratorio IA deshabilitado no hay nada experimental que leer:
+      // se informa que no existe una interpretación en ese almacén, SIN reemplazarla por la ejecución operativa (PostgreSQL). El circuito operativo la pide siempre con su familia.
+      if (familia == null && !laboratorioHabilitado()) {
+        throw new DocumentosComprasError('No existe una interpretación guardada en el Laboratorio para este documento', 404, 'LABO2_HIDRATACION_SIN_EJECUCION')
+      }
+      const fuente = await cargarFuenteVigente({ db, id, empresaId, familia })
       // Lo confirmado en la revisión operativa es lo que se hidrata, en cualquier pantalla que continúe desde esta ejecución.
       return fuente.contrato?.familia === FAMILIA_FISCAL_AUTONOMA_SIN_PACK ? conCorrecciones(fuente, fuente.confirmacionReview?.correcciones) : fuente
     },
