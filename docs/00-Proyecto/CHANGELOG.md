@@ -2,6 +2,15 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Persistencia operativa en PostgreSQL — Prueba funcional intermedia — 06/12/2026
+
+Prueba manual del propietario con servicios reales sobre `compras_dev` (Puma 7 y 50; respaldo previo; migración `20261204000000_persistencia_operativa_postgresql` aplicada, 17/17) con la Factura A 0004-00254179 de Lincoln Refrescos, sobre HEAD `92eff67` ([documento 11](../01-Backend/11-Consolidacion-Persistencia-Operativa-PostgreSQL.md), sección 22).
+
+- **Resultado.** **Aprobada**, sin regresiones funcionales ni defectos de persistencia: OCR, matching automático de 11/11 renglones persistido en PostgreSQL, consulta real a Terra SIN_PACK (una única ejecución COMPLETADA, 18.609 tokens, costo estimado USD 0,0432), confirmación de Review persistida en el JSONB de la ejecución e hidratación correcta de NuevoComprobante (total $175.568,63, diferencia $0,00). Codex verificó de forma independiente la persistencia y la ausencia de escrituras nuevas en archivos JSON operativos.
+- **No probado.** Registración definitiva, integración WinDev, reanudación del documento y validación integral de la Etapa 8.
+- **Recordatorio para la Etapa 6.** Verificar que «Laboratorio IA» y «Review V2 experimental» estén disponibles exclusivamente en DEV (visibilidad en el frontend y protección de las rutas backend); no implementado.
+- **Sin cambios.** Deuda de los 22 fallos de frontend y del simulador manual conservada; migración aplicada sólo en `compras_dev`; **Etapa 5: siguiente tarea, aún no autorizada.**
+
 ## Persistencia operativa en PostgreSQL — Etapa 4 — 06/12/2026
 
 Implementación autorizada de la Etapa 4 ([documento 11](../01-Backend/11-Consolidacion-Persistencia-Operativa-PostgreSQL.md), secciones 14 y 21), sobre el commit `eba1bc3`.
