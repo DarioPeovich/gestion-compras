@@ -5,6 +5,7 @@ import test from 'node:test'
 import { crearDocumentosComprasController } from '../src/controllers/documentosCompras.controller.js'
 import { ERRORES_PIE_V2, PieV2Error } from '../src/domain/interpretacionPie/erroresPieV2.js'
 import { superarVigentePieV2 } from '../src/domain/interpretacionPie/persistenciaPieV2.js'
+import { invalidarConfirmacionDocumental } from '../src/services/invalidacionConfirmacionDocumentalService.js'
 import { crearResolucionDocumentoComprasService } from '../src/services/resolucionDocumentoComprasService.js'
 import { crearVerificacionDocumentalService } from '../src/services/verificacionDocumentalService.js'
 import { FECHA_2, USUARIO, bloqueVigente, documentoV2Base } from './helpers/pieV2Persistido.mjs'
@@ -191,6 +192,9 @@ const INVENTARIO = Object.freeze({
   'controllers/comprobantes.controller.js': { escrituras: 2, clase: 'NO_MODIFICA_EVIDENCIA' },
   'services/confirmacionRevisionDocumentoComprasService.js': { escrituras: 2, clase: 'PROTEGIDO_CONTRA_VIGENTE' },
   'services/documentosComprasService.js': { escrituras: 3, clase: 'JSON_INICIAL_O_ELIMINACION' },
+  // Escribe datos_json aun con un vigente, y por eso no usa la barrera: sólo puede retirar la marca de
+  // confirmación documental (resultadoRevision), que no es evidencia del pie.
+  'services/invalidacionConfirmacionDocumentalService.js': { escrituras: 2, clase: 'SOLO_RETIRA_CONFIRMACION' },
   'services/pieV2DocumentoService.js': { escrituras: 1, clase: 'DESCARTE_EXPLICITO' },
   'services/resolucionDocumentoComprasService.js': { escrituras: 1, clase: 'PROTEGIDO_CONTRA_VIGENTE' },
   'services/verificacionDocumentalService.js': { escrituras: 1, clase: 'PROTEGIDO_CONTRA_VIGENTE' },
@@ -224,6 +228,10 @@ test('inventario: los protegidos aplican la barrera antes de escribir; los demá
         : [fuente.indexOf('compras_documentos.updateMany(')]
       for (const punto of puntos) assert.ok(barrera > 0 && punto > barrera, `${nombre}: la barrera va antes de escribir`)
     }
+    if (clase === 'SOLO_RETIRA_CONFIRMACION') {
+      assert.deepEqual(fuente.match(/delete datos\b[.[\w'"\]]*/g), ['delete datos.resultadoRevision'], `${nombre}: sólo retira la confirmación`)
+      assert.doesNotMatch(fuente, /\bdatos(?:\.\w+|\[[^\]]*\])+\s*=(?!=)/, `${nombre}: nunca asigna sobre datos_json`)
+    }
     if (clase === 'NO_MODIFICA_EVIDENCIA') {
       for (const [, bloque] of fuente.matchAll(/compras_documentos\.updateMany\(\{([\s\S]*?)\n\s*\}\)/g)) {
         assert.doesNotMatch(bloque, /datos_json/, `${nombre}: sólo cambia estado y vínculos, nunca datos_json`)
@@ -233,6 +241,48 @@ test('inventario: los protegidos aplican la barrera antes de escribir; los demá
   const documentos = fuentes['services/documentosComprasService.js']
   assert.match(documentos, /datos_json: \{ equals: Prisma\.DbNull \}/, 'la extracción sólo escribe sobre un JSON inexistente')
   assert.match(documentos, /compras_documentos\.create\(\{\s*data: \{(?![^}]*datos_json)/, 'el alta crea el documento sin datos_json')
+})
+
+// ── Invalidación de la confirmación documental ──
+// Registra las operaciones en orden sobre una sola fila.
+const invalidar = async ({ datos, estado = 'PENDIENTE' }) => {
+  const operaciones = []
+  await invalidarConfirmacionDocumental({
+    documentoId: DOCUMENTO_ID, usuarioId: USUARIO, fecha: AHORA,
+    tx: {
+      compras_documentos: {
+        updateMany: async (args) => {
+          operaciones.push(['escribir', structuredClone(args)])
+          return { count: estado === args.where.estado ? 1 : 0 }
+        },
+        findUnique: async () => {
+          operaciones.push(['leer'])
+          return { datos_json: structuredClone(datos) }
+        },
+      },
+    },
+  })
+  return operaciones
+}
+const DOCUMENTO_PENDIENTE = Object.freeze({ id: DOCUMENTO_ID, estado: 'PENDIENTE' })
+const BLOQUEO = Object.freeze(['escribir', { where: DOCUMENTO_PENDIENTE, data: { updated_at: AHORA } }])
+
+test('invalidación con vigente: sólo retira resultadoRevision; la evidencia y el pie v2 quedan exactos', async () => {
+  const evidencia = await conBloque(bloqueVigente())
+  const operaciones = await invalidar({ datos: { ...evidencia, resultadoRevision: { version: 1 } } })
+  assert.deepEqual(operaciones, [
+    BLOQUEO,
+    ['leer'],
+    ['escribir', { where: DOCUMENTO_PENDIENTE, data: { datos_json: evidencia, json_updated_at: AHORA, json_updated_by_usuario_id: USUARIO } }],
+  ])
+})
+
+// No condiciona por los tokens leídos: escribe la fila ANTES de leerla. Ese bloqueo impide pisar a otro
+// escritor, y el nuevo updated_at hace fallar a quien haya leído la versión anterior.
+test('invalidación: bloquea la fila antes de leer; sin confirmación o fuera de PENDIENTE no toca datos_json', async () => {
+  assert.deepEqual(await invalidar({ datos: await conBloque(bloqueVigente()) }), [BLOQUEO, ['leer']])
+  assert.deepEqual(await invalidar({ datos: null }), [BLOQUEO, ['leer']])
+  assert.deepEqual(await invalidar({ datos: await conBloque(undefined), estado: 'PROCESADO' }), [BLOQUEO])
 })
 
 // ── Concurrencia con dos tokens: updated_at y json_updated_at leídos en la transacción ──

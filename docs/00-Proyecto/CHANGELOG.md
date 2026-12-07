@@ -2,9 +2,23 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Persistencia operativa en PostgreSQL — Etapa 8 (Validación integral) — 07/12/2026
+
+Sobre HEAD `6cd7885` ([documento 11](../01-Backend/11-Consolidacion-Persistencia-Operativa-PostgreSQL.md), sección 27). Validación **cerrada definitivamente** (07/12/2026): auditoría independiente de Codex favorable (**APTO PARA COMMIT**) y aprobación del propietario; con ella queda cerrada la consolidación. Sin cambios de código productivo ni de esquema.
+
+- **Pruebas nuevas.** `backend/tests/consolidacionE2EPostgresReal.test.mjs` y sus ayudas: dos procesos, dos empresas, fallos inducidos, registración, reinicio, producción y coexistencia de versiones, con bases descartables y servicios simulados (11/11).
+- **Suites completas.** Frontend 1403/1404 («Nanni» preexistente); backend 2693 aprobadas, 124 omitidas y 11 fallos (8 por bases deliberadamente inalcanzables, 2 preexistentes y 1 prueba de inventario desactualizada desde la Etapa 7).
+- **Pruebas funcionales del propietario.** Reanudación de Trafigura A 1111-00197635 y Lincoln A 0004-00254179 aprobada, sin OCR, Terra ni registración.
+- **Documentación.** Corregidas las referencias a ejecuciones y confirmaciones operativas en archivos.
+- **Corrección autorizada.** `pieV2R1CEscritores.test.mjs` contempla el escritor de la Etapa 7 sin quitarlo del control (20/20; relacionadas 256/256 y 76/76; sin repetir suites completas).
+- **Hallazgo separado (sólo diagnóstico).** La registración identifica a todo operador como `1` / «Operador» (documento 11, 27.8). Es ajeno a la persistencia y no se corrige en esta etapa.
+- **Despliegue.** Registrado en el documento 10 que debe incluir las dependencias de `backend/scripts/experimentos`.
+- **Limitaciones y pendientes.** No hubo registración real con WinDev/HFSQL después de la consolidación ([documento 11](../01-Backend/11-Consolidacion-Persistencia-Operativa-PostgreSQL.md), 27.5). La sucursal en remitos quedó registrada como pendiente, sin cambios de implementación.
+- **Auditoría independiente de Codex:** dictamen definitivo **APTO PARA COMMIT**. El primero había sido técnicamente favorable y NO APTO sólo por cuestiones documentales, ya corregidas. El propietario aprobó el cierre de la Etapa 8.
+
 ## Persistencia operativa en PostgreSQL — Etapa 7 (Reanudación de documentos históricos) — 07/12/2026
 
-Sobre HEAD `4bc5a2e` ([documento 11](../01-Backend/11-Consolidacion-Persistencia-Operativa-PostgreSQL.md), secciones 6 y 26). **Implementada y auditada satisfactoriamente.**
+Sobre HEAD `4bc5a2e` ([documento 11](../01-Backend/11-Consolidacion-Persistencia-Operativa-PostgreSQL.md), secciones 6 y 26). **Implementada, auditada y versionada en `6cd7885`.**
 
 - **Cambio.** El destino del botón habitual de la bandeja lo decide la ejecución operativa vigente en PostgreSQL: sin ejecución, Preparación (cualesquiera sean los indicadores de `datos_json`); con ejecución, Revisión; con la confirmación ligada a esa ejecución y el documento confirmado, ingreso; sin lectura de archivos ni de circuitos históricos. Antes, los indicadores de Review V2 y del Laboratorio 2 histórico llevaban a sus pantallas.
 - **Correcciones posteriores.** La bandeja muestra «Datos extraídos» y un único botón «Continuar»; la ruta histórica `/documentos-compras/:id/ingresar` existe sólo en DEV. Pruebas focalizadas 147/147.

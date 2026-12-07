@@ -179,7 +179,7 @@ Detalle:
 - número obligatorio
 - fecha válida
 - depósito obligatorio
-- sucursal obligatoria
+- sucursal obligatoria (**pendiente, observado el 07/12/2026:** el backend no la valida ni la guarda; ver [Continuidad](../00-Proyecto/Continuidad.md), 3.4)
 - al menos un artículo
 - cantidades mayores que cero
 - identificador HFSQL válido

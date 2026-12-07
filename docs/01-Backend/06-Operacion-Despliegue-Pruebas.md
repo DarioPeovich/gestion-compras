@@ -190,7 +190,7 @@ Pantalla de solo lectura para revisar el contexto documental y el matching de un
 ## 8. Circuito operativo de facturas (Preparación → Revisión → ingreso)
 
 - **Consulta a la IA:** `SES_CONSULTA_IA_OPERATIVA_HABILITADA=true` en `backend/.env` y reinicio de Node. Apagada por omisión; solo el valor exacto `true` la enciende. Sin ella, «Procesar factura» responde 403 (`CONSULTA_OPERATIVA_NO_HABILITADA`). Es independiente de las banderas del Laboratorio IA: no habilita consultas experimentales y apagar las del laboratorio no la apaga. Cada consulta tiene costo. Siguen vigentes la sesión y la empresa, la reserva de la factura, el control de vinculaciones, el límite de concurrencia y `OPENAI_API_KEY`. No hay habilitación por empresa ni por rol.
-- **Datos operativos que deben conservarse:** las ejecuciones económicas y las **confirmaciones** del circuito operativo se guardan en `<SES_LAB_RESULTADOS_DIR o ~/.ses-compras/laboratorio-ia>/laboratorio-2/<empresaId>/<documentoId>/`. Aunque el nombre diga «laboratorio», **no es descartable**: borrarlo o no incluirlo en los respaldos pierde interpretaciones ya pagadas y confirmaciones de facturas pendientes. En el mismo directorio conviven ejecuciones experimentales. No se versiona.
+- **Datos operativos que deben conservarse:** el matching por documento, las ejecuciones económicas y sus **confirmaciones** están en la **base PostgreSQL de cada empresa** (`compras_documentos_matching_operativo` y `compras_ejecuciones_economicas_operativas`), junto con los documentos; los originales siguen en `SES_DOCUMENT_STORAGE_ROOT`. Los archivos de `<SES_LAB_RESULTADOS_DIR o ~/.ses-compras/laboratorio-ia>` son **experimentales**: el circuito operativo no los lee ni los escribe. No se migraron los resultados anteriores y no se borran sin decisión expresa ([documento 11](11-Consolidacion-Persistencia-Operativa-PostgreSQL.md)).
 
 ### 8.1 Configuración por entorno (01/12/2026)
 
@@ -211,9 +211,9 @@ Pantalla de solo lectura para revisar el contexto documental y el matching de un
 
 ### 8.2 Despliegue y reversión de las reservas (etapa B)
 
-1. Commit aprobado y respaldo de cada base empresarial y de la carpeta `laboratorio-ia/laboratorio-2`.
+1. Commit aprobado y respaldo de cada base empresarial (los originales de los documentos están en `SES_DOCUMENT_STORAGE_ROOT`).
 2. Migrar cada base que no esté al día (`prisma migrate deploy` con el `DATABASE_URL` de esa base); en `compras_dev` y `compras_e2e` ya está hecho (15 migraciones).
-3. Verificar en sólo lectura que cada base activa tenga `compras_reservas_documento` y las columnas de netos de `compras_comprobantes`.
+3. Verificar en sólo lectura que cada base activa tenga `compras_reservas_documento`, las columnas de netos de `compras_comprobantes` y las dos tablas de persistencia operativa (migración `20261204000000_persistencia_operativa_postgresql`). Sin ellas el circuito operativo falla cerrado, sin recurrir a archivos.
 4. Publicar backend y frontend con la bandera apagada, validar y recién entonces definir `SES_RESERVA_DOCUMENTO_EXIGIDA=true` y reiniciar Node (pedir recargar los navegadores).
 5. Reversión: sólo la exigencia, quitar la bandera (o `false`) y reiniciar; el código, volver a la versión anterior (la tabla de reservas es aditiva y sus filas vencen solas). No revertir migraciones a mano sin necesidad expresa.
 
@@ -229,6 +229,8 @@ Ver [Integración Node–WinDev](05-Integracion-Node-WinDev.md), sección 18: `S
 - **Prueba B1 de `matchingOperativoDocumento`:** ahora fija explícitamente `SES_RESERVA_DOCUMENTO_EXIGIDA` en `false` y en `true` y restaura el valor original; pasa con cualquier configuración local (60/60 con la bandera en `true`, en `false` y con el `.env`). Antes fallaba con la bandera activa porque Prisma carga `backend/.env` en el proceso de pruebas.
 - Pruebas HTTP con usuarios autenticados: los routers, controladores, guard de reserva, servicio y `errorHandler` reales, sustituyendo sólo sesión, empresa, base y almacén de reservas (`frontend/tests/helpers/redirigirModulos.mjs`). Las de visibilidad del frontend leen el código fuente (no hay entorno de renderizado de React).
 - **No verificado en la aplicación real:** peticiones autenticadas contra el backend del puerto 3001 con la exigencia activa, pantallas históricas con la exigencia activa y carreras entre navegadores reales.
+
+**Validación integral de la persistencia operativa (07/12/2026).** Prueba opcional con bases descartables y WinDev y OpenAI simulados (puertos 3911 a 3913): `$env:SES_PARAMETROS_PG_REAL='1'; node --env-file=.env --test tests/consolidacionE2EPostgresReal.test.mjs` desde `backend/` (11/11). Resultados de las suites completas y hallazgos: [documento 11](11-Consolidacion-Persistencia-Operativa-PostgreSQL.md), sección 27.
 
 ## 10. Simulador del circuito operativo (herramienta de desarrollo)
 

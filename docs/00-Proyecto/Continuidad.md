@@ -1,6 +1,6 @@
 # Continuidad — SES Compras / Laboratorio 2
 
-Última actualización: 07/12/2026. Las Etapas 1 a 4 de consolidación de persistencia operativa y su prueba funcional intermedia permanecen aprobadas. La **Etapa 5 — Eliminación de dependencias operativas de los laboratorios** quedó **definitivamente aprobada y versionada en `e32367c`** (alternativa C): separación definitiva de las fuentes operativa (PostgreSQL) y experimental (archivos JSON); Laboratorio IA deprecado y conservado; Laboratorio 2 conservado para investigación; sin migración de resultados experimentales ni tablas nuevas. La **Etapa 6 — Protección DEV/PROD** quedó **aprobada y versionada en `4bc5a2e`**. La **Etapa 7 — Reanudación de documentos históricos** está **implementada y auditada satisfactoriamente** (07/12/2026). Resta únicamente la Etapa 8, sin autorización. El detalle rector está en el [documento 11](../01-Backend/11-Consolidacion-Persistencia-Operativa-PostgreSQL.md), secciones 23 a 26.
+Última actualización: 07/12/2026. Las Etapas 1 a 4 de consolidación de persistencia operativa y su prueba funcional intermedia permanecen aprobadas. La **Etapa 5 — Eliminación de dependencias operativas de los laboratorios** quedó **definitivamente aprobada y versionada en `e32367c`** (alternativa C): separación definitiva de las fuentes operativa (PostgreSQL) y experimental (archivos JSON); Laboratorio IA deprecado y conservado; Laboratorio 2 conservado para investigación; sin migración de resultados experimentales ni tablas nuevas. La **Etapa 6 — Protección DEV/PROD** quedó **aprobada y versionada en `4bc5a2e`**. La **Etapa 7 — Reanudación de documentos históricos** está **auditada y versionada en `6cd7885`**. La **Etapa 8 — Validación integral** está **cerrada definitivamente** (07/12/2026): auditoría independiente de Codex favorable (**APTO PARA COMMIT**) y aprobación del propietario; con ella queda cerrada la consolidación. El detalle rector está en el [documento 11](../01-Backend/11-Consolidacion-Persistencia-Operativa-PostgreSQL.md), secciones 23 a 26.
 
 Este documento permite iniciar una nueva conversación (ChatGPT, Codex o Claude Code) sin reconstruir la historia. **No reemplaza** a la documentación vigente: resume el estado, fija las decisiones rectoras, clasifica la agenda con evidencia y apunta al detalle. Si contradice a [Roadmap](Roadmap.md), [Estado-Actual](Estado-Actual.md) o a la documentación técnica, prevalece esa documentación y este documento debe corregirse. Las reglas de trabajo para agentes están en `AGENTS.md` y en [Guía de Desarrollo con IA](Guia-Desarrollo-IA.md).
 
@@ -105,6 +105,7 @@ Ya **no** están pendientes: la pantalla de Revisión, la navegación automátic
 - Eliminación manual de las dos relaciones de prueba WebDev (12892–83 y 12885–83), con autorización propia.
 - IA integral: E2E de registro real, Notas de Crédito/Débito, fuente global de perfiles portables, concurrencia distribuida y cancelación de inferencias al desconectarse el cliente. IA contextual de descuentos: concurrencia real y habilitación por empresa. Etapa 7: Libro IVA Compras. Deudas de Compras v1.1.0 del Roadmap.
 - **Decisiones del propietario:** commit de la consolidación; despliegue de la configuración de producción; activación de la exigencia de reservas en otros entornos.
+- **Sucursal en remitos (observado el 07/12/2026):** la API REST la declara obligatoria, pero `remitos.controller.js` recibe `sucursal_id` sin validarla y `compras_remitos` no la guarda (el depósito sí se valida). Falta decidir si se corrige el contrato documentado o la implementación.
 
 ### 3.5 Histórico o reemplazado
 - PROMPT_8 como «variante experimental sin decidir»: reemplazado por PROMPT_8.2 habitual; se conserva para comparación.
@@ -154,9 +155,9 @@ Al 01/12/2026: frontend, 1 falla («Nanni»); backend, 5 fallas (el guard de nom
 - `labo2PieEstructurado.test.mjs` «Nanni (ejecución guardada)» (frontend, sólo con los datos locales de esta máquina): lee la ejecución más reciente de Nanni y falla desde el 24/11/2026 por la ejecución 8.7 guardada en las regresiones. No es una regresión del código; no se corrigió.
 
 ## 7. Siguiente paso recomendado
-1. La consolidación funcional anterior del circuito operativo y la parametrización por empresa (cerrada definitivamente, sección 9) ya están versionadas. Es un antecedente distinto de la **consolidación de la persistencia operativa en PostgreSQL** del [documento 11](../01-Backend/11-Consolidacion-Persistencia-Operativa-PostgreSQL.md): su diseño técnico está aprobado y documentado; las **Etapas 1 a 4 están implementadas, auditadas y aprobadas** (05-06/12/2026) la **Etapa 5 quedó aprobada y versionada en `e32367c`** la **Etapa 6 quedó versionada en `4bc5a2e`** y la **Etapa 7 está implementada y auditada satisfactoriamente**; la Etapa 8, única restante, **no está implementada ni autorizada**.
-2. Paso inmediato: comprobación funcional del propietario con la factura Lincoln y decisión sobre la **Etapa 8 — Validación integral E2E** (documento 11, sección 26). Sin push hasta su autorización.
-3. Próxima etapa, sin autorizar: **Etapa 8 — Validación integral E2E.** Siguen fuera de alcance los snapshots nuevos, la migración de resultados experimentales, las tablas experimentales, la modernización de los laboratorios y las refactorizaciones motivadas sólo por nombres históricos.
+1. La consolidación funcional anterior del circuito operativo y la parametrización por empresa (cerrada definitivamente, sección 9) ya están versionadas. Es un antecedente distinto de la **consolidación de la persistencia operativa en PostgreSQL** del [documento 11](../01-Backend/11-Consolidacion-Persistencia-Operativa-PostgreSQL.md): su diseño técnico está aprobado y documentado; las **Etapas 1 a 4 están implementadas, auditadas y aprobadas** (05-06/12/2026) la **Etapa 5 quedó aprobada y versionada en `e32367c`** la **Etapa 6 quedó versionada en `4bc5a2e`** y la **Etapa 7 está versionada en `6cd7885`**; la **Etapa 8 está cerrada** (07/12/2026), y con ella la consolidación.
+2. Paso inmediato: la Etapa 8 quedó cerrada y con ella la consolidación; no hay implementación autorizada. Push sólo con autorización expresa.
+3. No hay etapas posteriores de esta consolidación. Siguen fuera de alcance los snapshots nuevos, la migración de resultados experimentales, las tablas experimentales, la modernización de los laboratorios y las refactorizaciones motivadas sólo por nombres históricos.
 4. No consultar a la IA, registrar comprobantes ni aplicar migraciones como parte del desarrollo sin autorización expresa de esa acción.
 5. La Identificación Tributaria Inteligente continúa suspendida (sección 4).
 
@@ -164,7 +165,7 @@ Al 01/12/2026: frontend, 1 falla («Nanni»); backend, 5 fallas (el guard de nom
 - Para parametrización, leer además el [documento 09](../01-Backend/09-Parametrizacion-por-Empresa-y-Despliegue.md); para despliegue, mantenimiento y actualización segura de versiones, el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md).
 - Leer primero: [Guía de Desarrollo con IA](Guia-Desarrollo-IA.md), este documento, [Roadmap](Roadmap.md) y [Estado-Actual](Estado-Actual.md); luego las secciones 49 y 50 de [Investigación de IA contextual en Review V2](../01-Backend/08-Investigacion-IA-Contextual-Review-V2.md) y [NuevoComprobante — flujo funcional](../Frontend/NuevoComprobante-Flujo-Funcional.md).
 - Pruebas: `node --test tests/*.test.mjs` desde `backend/` y desde `frontend/`; compilación: `npx vite build` en `frontend/`.
-- Próximo bloque autorizado actualmente: ninguno de implementación. La Etapa 7 está cerrada. Para retomar, leer las secciones 23 a 26 del documento 11; no consultar a IA, aplicar migraciones, registrar comprobantes ni iniciar la Etapa 8 hasta autorización expresa.
+- Próximo bloque autorizado actualmente: ninguno de implementación. Para retomar, leer las secciones 23 a 27 del documento 11; no consultar a IA, aplicar migraciones ni registrar comprobantes sin autorización expresa.
 
 ## 9. Diseño en curso: parametrización por empresa y futuro despliegue (02/12/2026)
 
@@ -246,4 +247,13 @@ Implementada, auditada, aprobada y **versionada en `4bc5a2e`**. Detalle en el [d
 - **Correcciones posteriores:** bandeja con «Datos extraídos» y botón «Continuar»; `/ingresar` sólo en DEV; pruebas focalizadas 147/147.
 - **Correspondencia confirmación documental–ejecución:** resuelta con la alternativa B (autorizada tras reconsiderarlo): la confirmación económica anula la documental anterior y el registro exige `resultadoRevision` en v2. La alternativa A no se implementó. Límites en el documento 11, sección 26.5.
 - **A tener presente:** un documento histórico con pie V2 vigente o de esquema v1 no puede confirmarse en la Revisión operativa, sin mecanismo de compatibilidad; hallazgos menores en el documento 11, sección 26.6.
-- **Etapa 8 — Validación integral E2E:** sin autorización.
+- **Versionado:** `6cd7885`.
+
+## 15. Etapa 8 — Validación integral (07/12/2026)
+
+Validación **cerrada definitivamente** (07/12/2026): auditoría independiente de Codex favorable (**APTO PARA COMMIT**) y aprobación del propietario; con ella queda cerrada la consolidación. Detalle en el [documento 11](../01-Backend/11-Consolidacion-Persistencia-Operativa-PostgreSQL.md), sección 27.
+
+- **Simulado (bases descartables, WinDev y OpenAI simulados):** prueba integral 11/11 y recorrido por la interfaz hasta la registración; frontend completo 1403/1404; backend completo 2693 aprobadas, 124 omitidas y 11 fallos explicados.
+- **Real (propietario, `compras_dev`):** reanudación de Trafigura y Lincoln aprobada, sin OCR, Terra ni registración.
+- **Hallazgos:** prueba de inventario **corregida** (20/20; relacionadas 256/256 y 76/76); usuario fijo en la registración **abierto**, ajeno a la persistencia (documento 11, 27.8); dependencia de `backend/scripts/experimentos` **registrada como requisito de despliegue** (documento 10, sección 3).
+- **No ejecutado:** registración real con WinDev/HFSQL posterior a la consolidación.

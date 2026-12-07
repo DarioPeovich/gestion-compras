@@ -2,7 +2,7 @@
 
 Documento rector del diseño técnico **aprobado por el propietario** para consolidar en PostgreSQL empresarial la persistencia operativa de SES Compras. Registrado el 04/12/2026 sobre el commit `df1a610` (diseño de despliegue, [documento 10](10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md)). Pertenece al bloque «Infraestructura transversal» del [Roadmap](../00-Proyecto/Roadmap.md) y se originó en la verificación técnica del diseño de despliegue seguro.
 
-**El registro inicial (04/12/2026) fue exclusivamente documental.** Después, con planificación y autorización expresa del propietario etapa por etapa (sección 14), se implementaron las Etapas 1 a 7 (secciones 18 a 26), auditadas. Resta únicamente la Etapa 8, sin autorización. Estado actual: sección 17.
+**El registro inicial (04/12/2026) fue exclusivamente documental.** Después, con planificación y autorización expresa del propietario etapa por etapa (sección 14), se implementaron las Etapas 1 a 7 (secciones 18 a 26), auditadas, y se ejecutó, auditó, aprobó y cerró la Etapa 8 (sección 27). Estado actual: sección 17.
 
 Clasificación de las afirmaciones:
 
@@ -308,7 +308,7 @@ Definición técnica aprobada:
 7. **Reanudación coherente de documentos pendientes de Dev** (sección 6). Verificar que un documento antiguo sin ejecución PostgreSQL vuelve a Preparación aunque `datos_json` conserve indicadores históricos; que después recorre matching, Terra y Review nuevos; y que no se modifica, migra ni elimina el archivo histórico.
 8. **Validación integral y regresión E2E.** Consolidar pruebas de PostgreSQL real, dos empresas, dos procesos, fallos inducidos y regresión de OCR, Preparación, Terra, Review, NuevoComprobante y Registración; comprobar además la migración aditiva con versión anterior y nueva durante la coexistencia controlada.
 
-**Las Etapas 1 a 7 están implementadas y auditadas (secciones 18 a 26); la Etapa 8 es la única restante y no está autorizada todavía.** Esta consolidación es **previa a la implementación del diseño de despliegue** del [documento 10](10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md) (sección 12 de este documento).
+**Las Etapas 1 a 7 están implementadas y auditadas (secciones 18 a 26); la Etapa 8 está auditada, aprobada y cerrada (sección 27).** Esta consolidación es **previa a la implementación del diseño de despliegue** del [documento 10](10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md) (sección 12 de este documento).
 
 El alcance y los criterios de cada etapa están definidos arriba. La implementación deberá comprobarlos, pero no volver a decidir el modelo físico, la selección, la frontera experimental ni las reglas de entorno.
 
@@ -342,14 +342,14 @@ Las decisiones técnicas están resueltas en las secciones anteriores. Permanece
 | Diseño técnico (este documento) | **Aprobado por el propietario**, registrado el 04/12/2026 |
 | Auditoría documental independiente | **Completada**; correcciones de Codex incorporadas y revisión final satisfactoria (04/12/2026). Diseño **aprobado** |
 | Etapa 1 de la secuencia (sección 14) | **Implementada, auditada y aprobada** (05/12/2026); detalle en la sección 18 |
-| Verificaciones técnicas de implementación (sección 16) | Punto 1 cumplido para la Etapa 1 (migración ensayada en bases descartables); el resto, pendiente; no son decisiones de diseño |
+| Verificaciones técnicas de implementación (sección 16) | Cubiertas por las etapas y consolidadas en la Etapa 8 (sección 27.1); auditoría de Codex en 27.7 |
 | Etapa 2 de la secuencia (sección 14) | **Implementada, auditada y aprobada** (05/12/2026); detalle en la sección 19 |
 | Etapa 3 de la secuencia (sección 14) | **Implementada, auditada y aprobada** (05/12/2026); detalle en la sección 20 |
 | Etapa 4 de la secuencia (sección 14) | **Implementada, auditada y aprobada** (06/12/2026); detalle en la sección 21 |
 | Etapa 5 de la secuencia (sección 14) | **Implementada, auditada, aprobada y versionada en `e32367c`** (06/12/2026), conforme al alcance redefinido (sección 23) y a la alternativa C; detalle en la sección 24 |
 | Etapa 6 de la secuencia (sección 14) | **Implementada, auditada, aprobada y versionada en `4bc5a2e`** (07/12/2026); detalle en la sección 25 |
-| Etapa 7 de la secuencia (sección 14) | **implementada y auditada satisfactoriamente** (07/12/2026); reanudación de documentos históricos; la confirmación económica anula la documental anterior (alternativa B); detalle en la sección 26 |
-| Etapa 8 de la secuencia (sección 14) | **Sin autorización** (validación integral E2E). |
+| Etapa 7 de la secuencia (sección 14) | **implementada, auditada y versionada en `6cd7885`** (07/12/2026); reanudación de documentos históricos; la confirmación económica anula la documental anterior (alternativa B); detalle en la sección 26 |
+| Etapa 8 de la secuencia (sección 14) | **cerrada definitivamente** (07/12/2026): auditoría independiente de Codex favorable (**APTO PARA COMMIT**) y aprobación del propietario; con ella queda cerrada la consolidación; detalle en la sección 27 |
 
 ## 18. Implementación de la Etapa 1 (05/12/2026)
 
@@ -533,11 +533,11 @@ Ejecutadas por Claude, autor de la implementación; **no fueron ejecutadas de fo
 
 ### 25.5 Próximas etapas
 
-- **Etapa 7 — Reanudación de documentos históricos** (implementada después; sección 26) y **Etapa 8 — Validación integral E2E** (sin autorización).
+- **Etapa 7 — Reanudación de documentos históricos** (implementada después; sección 26) y **Etapa 8 — Validación integral E2E** (ejecutada después; sección 27).
 
 ## 26. Implementación de la Etapa 7 — Reanudación de documentos históricos (07/12/2026)
 
-**IMPLEMENTADA Y AUDITADA SATISFACTORIAMENTE.** Sobre HEAD `4bc5a2e`, conforme a la sección 6 y al punto 7 de la sección 14. Auditoría independiente de Codex en la sección 26.8.
+**IMPLEMENTADA, AUDITADA SATISFACTORIAMENTE Y VERSIONADA EN `6cd7885`.** Sobre HEAD `4bc5a2e`, conforme a la sección 6 y al punto 7 de la sección 14. Auditoría independiente de Codex en la sección 26.8.
 
 ### 26.1 Comportamiento anterior
 
@@ -615,7 +615,7 @@ Por decisión del propietario **no se implementan mecanismos de compatibilidad**
 
 ### 26.7 Pendientes diferidos a la Etapa 8
 
-Se conservan hasta el cierre integral de la Etapa 8: `06-Operacion-Despliegue-Pruebas.md` (sección 8) y `Laboratorio2-Interfaces-Operativas.md` (sección 13.4) todavía describen ejecuciones y confirmaciones operativas en archivos. Además, la sección 13.1 de este último conserva la mención «pendiente de auditoría» para la Etapa 7 (quedó fuera de la actualización autorizada en el cierre).
+Resueltos en la Etapa 8 (07/12/2026): las referencias a ejecuciones y confirmaciones operativas en archivos y la mención «pendiente de auditoría» de la Etapa 7.
 
 ### 26.8 Auditoría independiente de Codex
 
@@ -630,4 +630,117 @@ Los resultados de las secciones 26.3 y 26.5 son de Claude (implementación) y no
 
 ### 26.9 Próximos pasos
 
-**Etapa 8 — Validación integral E2E:** única etapa restante, todavía sin autorización. Queda además la comprobación funcional del propietario con la factura Lincoln.
+Cumplidos: comprobación funcional del propietario y ejecución de la Etapa 8 (sección 27).
+
+## 27. Etapa 8 — Validación integral y cierre de consolidación (07/12/2026)
+
+**CERRADA DEFINITIVAMENTE (07/12/2026): AUDITORÍA INDEPENDIENTE DE CODEX FAVORABLE Y APROBACIÓN DEL PROPIETARIO. La consolidación queda cerrada.** Autorizada por el propietario sobre HEAD `6cd7885` (commit de la Etapa 7). La validación se ejecutó sin cambios en código productivo ni en el esquema.
+
+### 27.1 Matriz de cumplimiento
+
+«Simulado» significa PostgreSQL real sobre bases descartables con OpenAI y WinDev/HFSQL simulados. Ningún criterio se comprobó en esta etapa con servicios externos reales.
+
+| Criterio (secciones 14 a 16) | Evidencia anterior vigente | Validación de la Etapa 8 (simulada) | Resultado |
+| --- | --- | --- | --- |
+| PostgreSQL real: DDL, índices, FK, cascada y restricciones | Etapa 1: 26/26 (Codex) | Migración aplicada sobre bases nuevas por el circuito integral | Cumplido |
+| Concurrencia: reservas, advisory lock y escrituras con el mismo `tx` | Etapas 2 a 4 y 7 | Dos procesos: reserva común y registro simultáneo con un solo efecto | Cumplido |
+| Terra nunca espera dentro de una transacción | Etapa 3 | Sin transacciones abiertas en la base durante la consulta | Cumplido |
+| Aislamiento multiempresa | Etapas 1 y 4 | Dos empresas por HTTP: 404 cruzados y registro en la base y el WinDev propios | Cumplido |
+| Dos procesos | No había | Circuito repartido, concurrencia, reconciliación en el otro proceso y reinicio de ambos | Cumplido |
+| Fallos inducidos | Etapas 2 a 4 (persistencia) y 7 (confirmación parcial) | Terra, rechazo de WinDev, respuesta perdida de WinDev y confirmación parcial | Cumplido |
+| Regresión OCR → Preparación → Terra → Review → NuevoComprobante → Registración | Prueba intermedia real (06/12), sin registrar | Recorrido por la interfaz con build de producción hasta el comprobante registrado | Cumplido (simulado) |
+| Rutas operativas disponibles y experimentales bloqueadas en producción | Etapa 6 (Codex) | 13 rutas experimentales en 404 con las banderas encendidas | Cumplido |
+| Independencia experimental | Etapa 5 | Ningún archivo experimental escrito en todo el circuito | Cumplido |
+| Migración aditiva y coexistencia de versiones | Etapa 1 (migración) | Versión `7c817dd` operando antes y después de migrar, junto a la nueva | Cumplido, con el límite de 27.5 |
+| Preservación de contratos (suites completas) | Etapas 5 y 6 | Suites completas sobre `6cd7885` (27.3) | Cumplido; el fallo del hallazgo 1 de 27.4 se corrigió después, con ejecución focalizada |
+
+### 27.2 Evidencia de las etapas anteriores
+
+| Etapa | Commit | Evidencia independiente o registrada |
+| --- | --- | --- |
+| 1 | `e34832e` | Codex 26/26 (17 sobre PostgreSQL real) |
+| 2 | `cf7a83a` | Codex 114/114 (13 sobre PostgreSQL real) |
+| 3 | `eba1bc3` | Codex 50/50 (9 sobre PostgreSQL real) |
+| 4 | `92eff67` | Codex backend 42/42, PostgreSQL real 9/9, frontend 12/12 |
+| Prueba intermedia | `d0b8e34` (registro) | Propietario, servicios reales en `compras_dev`: OCR, matching 11/11, Terra, Review e hidratación (sección 22) |
+| 5 | `e32367c` | Codex 44/44, 115/115 y 53/53 (sección 24) |
+| 6 | `4bc5a2e` | Codex 34/34, 64/64 y build de producción (sección 25) |
+| 7 | `6cd7885` | Codex backend 34/34, frontend 16/16, PostgreSQL real 4/4 (sección 26) |
+
+Las suites de persistencia operativa sobre PostgreSQL real (52/52, sección 26.5) no se repitieron: el código no cambió desde entonces.
+
+### 27.3 Validaciones ejecutadas en la Etapa 8 (Claude)
+
+**Prueba integral nueva** (`backend/tests/consolidacionE2EPostgresReal.test.mjs`, opcional): **11/11**. Levanta el backend real en dos procesos con `NODE_ENV=production`, una base global y dos empresariales descartables (`ses_e2e8_*`), y WinDev y OpenAI simulados (`tests/helpers/entornoE2E.mjs`). Los procesos no leen `backend/.env` y no pueden conectarse fuera de la máquina (`tests/helpers/soloRedLocal.mjs`).
+
+```powershell
+$env:SES_PARAMETROS_PG_REAL='1'; node --env-file=.env --test tests/consolidacionE2EPostgresReal.test.mjs
+```
+
+**Recorrido por la interfaz** (build de producción en carpeta temporal, mismo entorno): bandeja, OCR, Preparación, Terra, Revisión, ingreso, vuelta a Revisión con las decisiones recuperadas, reconfirmación y registración. Verificado en la base: cabecera, detalle (con el artículo sin cargo en costo cero), IVA, impuesto interno, percepción, cuenta corriente, documento `PROCESADO`, reserva liberada y envío a WinDev; una sola llamada de OCR y una de Terra. El registro por pantalla se hizo sin movimiento de stock (el WinDev simulado no ofrecía depósitos); el movimiento de stock se cubre en la prueba integral. La vinculación manual de artículos se hizo por pantalla en una primera corrida y por HTTP en la que terminó en registración.
+
+**Suites completas sobre `6cd7885`.**
+
+- Frontend: 1403/1404; el fallo es «Nanni», preexistente. Build de producción correcto.
+- Backend: 2828 pruebas, 2693 aprobadas, 124 omitidas y 11 fallos, ejecutadas con las bases y servicios deliberadamente inalcanzables para no tocar bases existentes. De los fallos, 8 son pruebas que necesitan esas bases (**no ejecutadas contra ellas**), 2 son preexistentes (guard de nombres de proveedor y `contingenciaReview`) y 1 es el hallazgo 1.
+- No se incluyeron los dos tests experimentales sin versionar.
+
+**Verificación del contenido de esta etapa como commit independiente** (07/12/2026): exportado a una carpeta limpia (HEAD `6cd7885` más los cambios de la Etapa 8, sin archivos sin versionar), con un cliente Prisma generado de su propio esquema (17 migraciones).
+
+- Prueba integral 11/11 y demás pruebas sobre PostgreSQL real 89/89.
+- Frontend 1403/1404 («Nanni») y build de producción correcto.
+- Backend completo, con bases y servicios inalcanzables y las banderas locales del `.env`: 2819 pruebas, 2684 aprobadas, 124 omitidas y 11 fallos: 8 que necesitan bases existentes, 2 preexistentes y `ocrMinimoLuna`, que en un clon limpio importa un script no versionado.
+
+### 27.4 Hallazgos
+
+1. **Prueba de inventario desactualizada desde `6cd7885` — CORREGIDA (07/12/2026, autorizada por el propietario).** `backend/tests/pieV2R1CEscritores.test.mjs` fallaba porque `invalidacionConfirmacionDocumentalService.js` no estaba clasificado como escritor de `compras_documentos`; no era un defecto operativo. No se detectó en la Etapa 7 porque sus pruebas fueron focalizadas. El servicio queda dentro del control, con la clase `SOLO_RETIRA_CONFIRMACION`: sólo puede retirar `resultadoRevision` (control sobre el código y prueba con un pie v2 vigente: el resto de `datos_json` queda idéntico) y, como no condiciona por los dos tokens, se exige que bloquee la fila antes de leerla y que no toque `datos_json` fuera de `PENDIENTE`. Resultado: la prueba 20/20; con las demás `pieV2*` y `laboratorio2RevisionConfirmada`, 256/256; confirmación de Revisión, resolución y Verificación Documental, 76/76. Las suites completas de 27.3 no se repitieron.
+2. **Usuario fijo en la registración (preexistente, ajeno a la persistencia) — ABIERTO.** Diagnóstico en 27.8. Se trata por separado y no integra esta consolidación.
+3. **Dependencia del código operativo respecto de `backend/scripts/experimentos` — REGISTRADA como requisito de despliegue** en el [documento 10](10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 3. Los archivos no se movieron ni se refactorizaron.
+
+### 27.5 Limitaciones
+
+- OpenAI, WinDev y HFSQL fueron simulados según los contratos que consume Node: no prueban el comportamiento real de WebDev ni la calidad de la interpretación.
+- **La registración definitiva contra WinDev/HFSQL reales no se ejecutó después de la consolidación.** Los registros reales del 01/12/2026 son anteriores al traslado de la persistencia.
+- La coexistencia usó el código propio de `7c817dd` con las dependencias y el cliente Prisma actuales; no ensaya el mecanismo de despliegue ni dos hosts.
+- La prueba integral envía los cuerpos de confirmación y registro con la forma capturada del navegador; no ejecuta React.
+- Se conservan las limitaciones de las secciones 26.4 a 26.6.
+
+### 27.6 Pruebas funcionales del propietario (07/12/2026)
+
+Empresa Puma 7 y 50, base `compras_dev`, aplicación real. Resultados informados y aprobados visualmente por el propietario.
+
+- **Trafigura A 1111-00197635: APROBADA.** «Continuar» abrió Preparación; recuperó el documento original, los datos extraídos y las sugerencias del aprendizaje anterior; mostró los tres renglones pendientes de vinculación. Sin repetir OCR ni consultar a Terra.
+- **Lincoln A 0004-00254179: APROBADA.** Documento `11622aef-1e8a-4f6f-b6af-b0e2e2adb8b1`, ejecución `bbaa839b-c29d-4c12-b9bd-88945e089289`. «Continuar» abrió directamente NuevoComprobante con artículos, cantidades, costos, impuestos y decisiones anteriores; los dos bonificados con costo cero y sin actualización de precios. Neto gravado $133.881,88; IVA $28.115,20; impuestos internos $9.555,09; percepción de IVA $4.016,46; total $175.568,63; diferencia $0,000. Sin repetir OCR ni consultar a Terra y **sin registración definitiva**.
+
+Comprobación posterior de Claude en sólo lectura: Lincoln sigue pendiente y registrable, sin cambios. La Trafigura es un documento `compras_documento_v1`: por la limitación de la sección 26.4 no podrá confirmarse en la Revisión operativa.
+
+### 27.7 Validaciones manuales pendientes y cierre
+
+- **Opcional, requiere autorización expresa:** una registración real con WinDev/HFSQL desde el circuito consolidado. Registraría un comprobante y su cuenta corriente en la base elegida y, según las marcas, actualizaría costos, precios y stock en HFSQL; no se revierte automáticamente. Lincoln se preserva.
+- **Auditoría independiente de Codex** (07/12/2026, dictamen informado por el propietario): técnicamente favorable. **NO APTO PARA COMMIT exclusivamente por cuestiones documentales:** la entrada de esta etapa en el CHANGELOG incluía cambios ajenos a ella y los estados de auditoría debían actualizarse. Se corrigió después, sólo en documentación. **Dictamen definitivo de Codex: APTO PARA COMMIT.**
+- **Aprobación del propietario y cierre definitivo** (07/12/2026). Permanecen vigentes las limitaciones de 27.5, los impedimentos para producción registrados y la validación manual opcional.
+
+### 27.8 Diagnóstico de la identidad del operador (sólo lectura, 07/12/2026)
+
+Sobre el código del repositorio; no se consultó WinDev ni HFSQL. Describe el código al momento de esta etapa.
+
+**Identidad disponible.** La sesión entrega en el backend `req.auth = { usuarioId, login, rol, empresaId }` (`authService.js`) y en el frontend `useAuth().usuario` con `id`, `login`, `rol` y `empresaId`. `usuarioId` es el UUID de `ses_usuarios` (`ses_global`). No hay identificador numérico ni nombre y apellido.
+
+**Uso del valor fijo.** `frontend/src/components/comprobantes/NuevoComprobante.jsx`: líneas 1141-1142 (remitos) y 1308-1309 (comprobantes) envían `usuario_id: 1` y `usuario_nombre: "Operador"`. El backend los toma del cuerpo sin contrastarlos con la sesión (`comprobantes.controller.js` exige que `usuario_id` exista; `remitos.controller.js`, que sea un entero positivo).
+
+**Qué se persiste en PostgreSQL.**
+
+| Dato | Contenido | Cuándo |
+| --- | --- | --- |
+| `compras_comprobantes.usuario_id` (entero) | Siempre `1` | Todo comprobante registrado desde la pantalla |
+| `compras_remitos.usuario_id` (entero) | Siempre `1` | Todo remito registrado desde la pantalla |
+| `compras_documentos.procesado_por_usuario_id` | UUID real de la sesión | Sólo comprobantes registrados desde un documento |
+| `compras_comprobantes.diferencia_aceptada_por_usuario_id` | UUID real de la sesión | Sólo si se aceptó una diferencia de cálculo |
+
+`usuario_nombre` no se guarda y `compras_cc_movimientos` no tiene columna de usuario. Pagos, aplicaciones y órdenes de compra tienen `usuario_id`, pero el backend actual no los escribe.
+
+**Qué recibe WinDev.** `usuarioId: 1` y `usuarioNombre: "Operador"` en la actualización de artículos y stock de comprobantes y de remitos. El log persistente de integración de comprobantes guarda ese mismo envío y no agrega el usuario de la sesión. Qué hace WinDev con esos campos no está en este repositorio.
+
+**Efecto sobre la trazabilidad: sí la afecta.** En PostgreSQL sólo se puede saber quién registró un comprobante originado en un documento (por `compras_documentos`). En las altas manuales y en los remitos no queda identidad real, salvo la aceptación de una diferencia. Las operaciones enviadas a WinDev quedan todas a nombre del mismo valor fijo. Además, el contrato admite cualquier valor enviado por el navegador.
+
+**Relación entre usuarios SES y WinDev: no hay ninguna operativa.** WinDev documenta `GET /apicompras/usuarios` y `POST /apicompras/usuarios/{userID}/vincular`, que guardan el vínculo en `GPU_WebUser.IDExternal` ([API REST](03-API-REST.md)); el backend Node no los consume, `ses_usuarios` no tiene `idExternal` y no se comprobó si existe en GroupWare un usuario `1` ni a quién corresponde.

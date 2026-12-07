@@ -72,6 +72,7 @@ Cada afirmación está clasificada con una de estas etiquetas:
 - Los **backends** de ESTABLE y PILOTO deben ejecutarse obligatoriamente con `NODE_ENV=production`.
 - Los **frontends** de ESTABLE y PILOTO deben compilarse en **modo producción**, garantizando que `import.meta.env.DEV` sea `false`.
 - El **mecanismo de despliegue** deberá garantizar estas condiciones.
+- El paquete desplegado deberá **incluir las dependencias operativas ubicadas hoy en `backend/scripts/experimentos`**: el código de `backend/src` importa módulos de esa carpeta, directa o indirectamente (18 archivos al 07/12/2026, todos versionados), y sin ellos el backend no arranca. La carpeta está en `.gitignore`: un módulo nuevo que se importe debe versionarse expresamente. No excluirla del paquete ni de la imagen. Registrado el 07/12/2026; los archivos no se movieron ni se refactorizaron.
 
 De ellas depende el bloqueo de Laboratorio IA, Laboratorio 2 y Review V2 en producción (documento 11, secciones 11 y 25). Aquí sólo se registran los requisitos: **no se diseñan ni implementan** todavía mecanismos adicionales de despliegue.
 
@@ -302,4 +303,4 @@ Se informan sin resolverlas unilateralmente.
 | Verificaciones técnicas (sección 15) | **Pendientes** |
 | Planificación e implementación | **Sin planificar; no autorizadas** |
 | Módulo de parametrización por empresa | **Cerrado** (documento 09) |
-| Consolidación de la persistencia operativa en PostgreSQL | Diseño técnico aprobado ([documento 11](11-Consolidacion-Persistencia-Operativa-PostgreSQL.md)); **es previa a la implementación de este diseño de despliegue**; Etapas 1 a 6 implementadas y versionadas (la 6 en `4bc5a2e`), Etapa 7 implementada y auditada satisfactoriamente, Etapa 8 (única restante) sin autorización |
+| Consolidación de la persistencia operativa en PostgreSQL | Diseño técnico aprobado ([documento 11](11-Consolidacion-Persistencia-Operativa-PostgreSQL.md)); **es previa a la implementación de este diseño de despliegue**; Etapas 1 a 6 implementadas y versionadas (la 6 en `4bc5a2e`), Etapa 7 versionada en `6cd7885`, Etapa 8 auditada, aprobada y cerrada (documento 11, sección 27; la dependencia respecto de `backend/scripts/experimentos` está registrada en la sección 3) |
