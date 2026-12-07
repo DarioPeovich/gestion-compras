@@ -1138,8 +1138,6 @@ export default function NuevoComprobante({
           deposito_id: Number(depositoId),
           sucursal_id: Number(sucursalId),
           observaciones: motivo || null,
-          usuario_id: 1,
-          usuario_nombre: "Operador",
           actualizar_stock: true,
           items: items.map((item) => ({
             hfsql_articulos_id: Number(item.hfsql_articulos_id),
@@ -1305,8 +1303,6 @@ export default function NuevoComprobante({
         subtotal,
         total,
         observaciones: motivo || null,
-        usuario_id: 1,
-        usuario_nombre: "Operador",
         items: itemsBody,
         ...(tributosBody == null
           ? { percepciones: percepcionesBody }

@@ -5,6 +5,11 @@ import {
 } from '../services/windevClient.js'
 import { describirErrorRegistrable, registroIntegracionWinDev } from '../services/integracionWinDevLog.js'
 import {
+  ERROR_OPERADOR_NO_IDENTIFICADO,
+  USUARIO_ID_SIN_EQUIVALENTE,
+  sesionIdentificaOperador,
+} from '../utils/operadorRegistro.js'
+import {
   NumeracionInternaError,
   ValidacionNotaInternaError,
   obtenerSiguienteNumeracionInterna,
@@ -487,7 +492,6 @@ export const crearRegistrarComprobante = ({
     subtotal,
     total,
     observaciones,
-    usuario_id,
     items             = [],
     percepciones      = [],
     tributos,
@@ -501,6 +505,10 @@ export const crearRegistrarComprobante = ({
     netos_fiscales,          // { no_gravado, exento } — importes del pie sin IVA (sólo comprobantes con pie fiscal con netos)
   } = req.body
 
+  if (!sesionIdentificaOperador(req.auth)) {
+    return res.status(401).json({ ok: false, error: ERROR_OPERADOR_NO_IDENTIFICADO })
+  }
+
   if (Object.hasOwn(req.body, 'tributos') && Object.hasOwn(req.body, 'percepciones')) {
     return res.status(400).json({
       ok: false,
@@ -508,10 +516,10 @@ export const crearRegistrarComprobante = ({
     })
   }
 
-  if (!comprobante_tipo_id || !proveedor_id || !fecha || !usuario_id) {
+  if (!comprobante_tipo_id || !proveedor_id || !fecha) {
     return res.status(400).json({
       ok: false,
-      error: 'Faltan campos obligatorios: comprobante_tipo_id, proveedor_id, fecha, usuario_id'
+      error: 'Faltan campos obligatorios: comprobante_tipo_id, proveedor_id, fecha'
     })
   }
 
@@ -783,7 +791,8 @@ export const crearRegistrarComprobante = ({
           operacion_id:        operacionId,
           estado_integracion:  hayIntegracionWinDev ? 'PENDIENTE' : 'NO_REQUIERE',
           observaciones:       datosNotaInterna?.motivo ?? (observaciones || null),
-          usuario_id:          Number(usuario_id),
+          usuario_id:          USUARIO_ID_SIN_EQUIVALENTE,
+          creado_por_usuario_id: req.auth.usuarioId,
         }
       })
 
@@ -899,8 +908,8 @@ export const crearRegistrarComprobante = ({
           comprobanteTipoId: hfsqlTipoId,
           depositoId: actualizarStock ? depositoId : 0,
           factor,
-          usuarioId: Number(usuario_id),
-          usuarioNombre: req.body.usuario_nombre || '',
+          usuarioId: USUARIO_ID_SIN_EQUIVALENTE,
+          usuarioNombre: req.auth.login,
           observaciones: observaciones || `${tipo.descrip_abrev} ${String(puntoVentaAsignado).padStart(4,'0')}-${String(numeroAsignado).padStart(8,'0')}`,
           puntoVenta: puntoVentaAsignado,
           nroComprobante: numeroAsignado,

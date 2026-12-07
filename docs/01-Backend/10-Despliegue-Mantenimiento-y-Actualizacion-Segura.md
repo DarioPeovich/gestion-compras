@@ -73,6 +73,7 @@ Cada afirmación está clasificada con una de estas etiquetas:
 - Los **frontends** de ESTABLE y PILOTO deben compilarse en **modo producción**, garantizando que `import.meta.env.DEV` sea `false`.
 - El **mecanismo de despliegue** deberá garantizar estas condiciones.
 - El paquete desplegado deberá **incluir las dependencias operativas ubicadas hoy en `backend/scripts/experimentos`**: el código de `backend/src` importa módulos de esa carpeta, directa o indirectamente (18 archivos al 07/12/2026, todos versionados), y sin ellos el backend no arranca. La carpeta está en `.gitignore`: un módulo nuevo que se importe debe versionarse expresamente. No excluirla del paquete ni de la imagen. Registrado el 07/12/2026; los archivos no se movieron ni se refactorizaron.
+- La versión que guarde el UUID del operador exige **migrar cada base empresarial antes de arrancar su backend** y **actualizar el backend antes que el frontend o junto con él** ([documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md), 9.2). Registrado el 07/12/2026.
 
 De ellas depende el bloqueo de Laboratorio IA, Laboratorio 2 y Review V2 en producción (documento 11, secciones 11 y 25). Aquí sólo se registran los requisitos: **no se diseñan ni implementan** todavía mecanismos adicionales de despliegue.
 
@@ -99,6 +100,8 @@ De ellas depende el bloqueo de Laboratorio IA, Laboratorio 2 y Review V2 en prod
 - La implementación concreta (dónde se guarda la asignación, cómo se redirige al operador y cómo se invalidan sesiones y pestañas de la instancia anterior).
 
 **EXISTENTE** (contexto): `ses_global` contiene `SesEmpresa`, `SesUsuario` y `SesSesion` (con `empresaId`, vencimiento y revocación); no existe hoy ninguna columna de instancia ni de versión por empresa.
+
+**Acceso desde Gestión Ventas** (aprobado conceptualmente el 07/12/2026, sin implementar; referencia: [documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md), sección 10): abrirá en el navegador esta única dirección oficial, sin autenticación automática ni envío de contraseñas o tokens; la asignación ESTABLE/PILOTO la sigue resolviendo SES. Una URL configurable en WinDev es **propuesta**.
 
 ## 5. Administración Central SES
 

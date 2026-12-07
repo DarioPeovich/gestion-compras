@@ -634,7 +634,7 @@ Cumplidos: comprobación funcional del propietario y ejecución de la Etapa 8 (s
 
 ## 27. Etapa 8 — Validación integral y cierre de consolidación (07/12/2026)
 
-**CERRADA DEFINITIVAMENTE (07/12/2026): AUDITORÍA INDEPENDIENTE DE CODEX FAVORABLE Y APROBACIÓN DEL PROPIETARIO. La consolidación queda cerrada.** Autorizada por el propietario sobre HEAD `6cd7885` (commit de la Etapa 7). La validación se ejecutó sin cambios en código productivo ni en el esquema.
+**CERRADA DEFINITIVAMENTE (07/12/2026): AUDITORÍA INDEPENDIENTE DE CODEX FAVORABLE Y APROBACIÓN DEL PROPIETARIO. La consolidación queda cerrada.** Autorizada por el propietario sobre HEAD `6cd7885` (commit de la Etapa 7). La validación se ejecutó sin cambios en código productivo ni en el esquema. Después se incorporó el UUID del operador (27.9), con su migración, su validación y su aplicación a `compras_dev` (27.9). Se versiona aparte de esta etapa.
 
 ### 27.1 Matriz de cumplimiento
 
@@ -694,7 +694,7 @@ $env:SES_PARAMETROS_PG_REAL='1'; node --env-file=.env --test tests/consolidacion
 ### 27.4 Hallazgos
 
 1. **Prueba de inventario desactualizada desde `6cd7885` — CORREGIDA (07/12/2026, autorizada por el propietario).** `backend/tests/pieV2R1CEscritores.test.mjs` fallaba porque `invalidacionConfirmacionDocumentalService.js` no estaba clasificado como escritor de `compras_documentos`; no era un defecto operativo. No se detectó en la Etapa 7 porque sus pruebas fueron focalizadas. El servicio queda dentro del control, con la clase `SOLO_RETIRA_CONFIRMACION`: sólo puede retirar `resultadoRevision` (control sobre el código y prueba con un pie v2 vigente: el resto de `datos_json` queda idéntico) y, como no condiciona por los dos tokens, se exige que bloquee la fila antes de leerla y que no toque `datos_json` fuera de `PENDIENTE`. Resultado: la prueba 20/20; con las demás `pieV2*` y `laboratorio2RevisionConfirmada`, 256/256; confirmación de Revisión, resolución y Verificación Documental, 76/76. Las suites completas de 27.3 no se repitieron.
-2. **Usuario fijo en la registración (preexistente, ajeno a la persistencia) — ABIERTO.** Diagnóstico en 27.8. Se trata por separado y no integra esta consolidación.
+2. **Usuario fijo en la registración (preexistente, ajeno a la persistencia) — CORREGIDO EN PARTE.** PostgreSQL guarda el UUID del operador; WinDev todavía no recibe el usuario vinculado. Diagnóstico en 27.8; estado en 27.9; diseño en el [documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md).
 3. **Dependencia del código operativo respecto de `backend/scripts/experimentos` — REGISTRADA como requisito de despliegue** en el [documento 10](10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 3. Los archivos no se movieron ni se refactorizaron.
 
 ### 27.5 Limitaciones
@@ -722,7 +722,7 @@ Comprobación posterior de Claude en sólo lectura: Lincoln sigue pendiente y re
 
 ### 27.8 Diagnóstico de la identidad del operador (sólo lectura, 07/12/2026)
 
-Sobre el código del repositorio; no se consultó WinDev ni HFSQL. Describe el código al momento de esta etapa.
+Sobre el código del repositorio; no se consultó WinDev ni HFSQL. Describe el estado **anterior** a la corrección de 27.9.
 
 **Identidad disponible.** La sesión entrega en el backend `req.auth = { usuarioId, login, rol, empresaId }` (`authService.js`) y en el frontend `useAuth().usuario` con `id`, `login`, `rol` y `empresaId`. `usuarioId` es el UUID de `ses_usuarios` (`ses_global`). No hay identificador numérico ni nombre y apellido.
 
@@ -744,3 +744,15 @@ Sobre el código del repositorio; no se consultó WinDev ni HFSQL. Describe el c
 **Efecto sobre la trazabilidad: sí la afecta.** En PostgreSQL sólo se puede saber quién registró un comprobante originado en un documento (por `compras_documentos`). En las altas manuales y en los remitos no queda identidad real, salvo la aceptación de una diferencia. Las operaciones enviadas a WinDev quedan todas a nombre del mismo valor fijo. Además, el contrato admite cualquier valor enviado por el navegador.
 
 **Relación entre usuarios SES y WinDev: no hay ninguna operativa.** WinDev documenta `GET /apicompras/usuarios` y `POST /apicompras/usuarios/{userID}/vincular`, que guardan el vínculo en `GPU_WebUser.IDExternal` ([API REST](03-API-REST.md)); el backend Node no los consume, `ses_usuarios` no tiene `idExternal` y no se comprobó si existe en GroupWare un usuario `1` ni a quién corresponde.
+
+### 27.9 Identidad del operador: UUID en PostgreSQL (07/12/2026)
+
+**Referencia rectora:** [documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md), sección 9.2 (qué se implementó, qué se verificó y qué falta).
+
+- **Implementado:** columna UUID del operador en comprobantes y remitos, tomada sólo de la sesión, con la migración `20261207000000_operador_registro_comprobantes_remitos`. WinDev recibe el login y un `usuarioId` fijo.
+- **Aplicada a `compras_dev`** (07/12/2026, autorizada), con respaldo previo verificado y datos sin cambios (documento 12, 9.2). Ninguna otra base se migró.
+- **Cerrada:** auditoría de Codex favorable y aprobación del propietario (documento 12, 9.2). La Etapa 8 quedó versionada en `0c124e6`.
+- **Validación repetida con la columna:** prueba integral 14/14 (los 11 casos de 27.3 y 3 del operador); demás pruebas sobre PostgreSQL real 89/89; frontend 1403/1404 («Nanni») y build correcto.
+- **Backend completo**, exportado a una carpeta limpia como en 27.3: 2829 pruebas, 2691 aprobadas, 127 omitidas y los mismos 11 fallos. Las dos pruebas de aislamiento de comprobantes y remitos, dirigidas a bases descartables junto con el resto de sus archivos, 100/100; esquema y migraciones sin diferencias.
+- El recorrido por la interfaz de 27.3 **no se repitió** con la columna.
+- La independencia entre SES y WinDev se refiere a usuarios, credenciales y sesiones; la identidad sí se vinculará.

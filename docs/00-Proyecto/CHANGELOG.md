@@ -2,6 +2,17 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Identidad del operador — I1 — 07/12/2026
+
+Posterior a la Etapa 8 y separada de ella ([documento 12](../01-Backend/12-Identidad-y-Vinculacion-de-Usuarios.md), 9.2). **Implementada, verificada y cerrada:** auditoría independiente de Codex favorable y aprobación del propietario. I2 a I7 pendientes de implementación.
+
+- **Cambio.** Comprobantes y remitos guardan el UUID del usuario de la sesión (migración aditiva `20261207000000_operador_registro_comprobantes_remitos`). El navegador ya no informa el usuario y WinDev recibe el login y un número fijo.
+- **Pruebas.** Bases descartables con WinDev simulado: integral 14/14 (los 11 casos de la Etapa 8 y 3 del operador).
+- **Migración de `compras_dev` (autorizada).** Respaldo previo verificado con restauración de ensayo; sólo se aplicó esa migración; sin cambios en los datos existentes (Lincoln idéntica); cliente Prisma regenerado y backend de desarrollo restablecido. Sin registraciones. Ninguna otra base se migró.
+- **Antes de producción.** Migrar cada base antes de arrancar el backend nuevo y actualizar el backend antes que el frontend. WinDev todavía no recibe el usuario vinculado y no hubo registraciones reales con operador.
+- **Documentación.** Nuevo [documento 12](../01-Backend/12-Identidad-y-Vinculacion-de-Usuarios.md): diseño aprobado de identidad y vinculación de usuarios; la vinculación no está implementada.
+- **Auditoría independiente de Codex:** dictamen definitivo **APTO PARA COMMIT**. El primero había sido técnicamente favorable y NO APTO sólo por cuestiones documentales, ya corregidas. Aprobado por el propietario.
+
 ## Persistencia operativa en PostgreSQL — Etapa 8 (Validación integral) — 07/12/2026
 
 Sobre HEAD `6cd7885` ([documento 11](../01-Backend/11-Consolidacion-Persistencia-Operativa-PostgreSQL.md), sección 27). Validación **cerrada definitivamente** (07/12/2026): auditoría independiente de Codex favorable (**APTO PARA COMMIT**) y aprobación del propietario; con ella queda cerrada la consolidación. Sin cambios de código productivo ni de esquema.

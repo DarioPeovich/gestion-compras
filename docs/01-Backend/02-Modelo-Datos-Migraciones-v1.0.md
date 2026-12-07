@@ -622,6 +622,10 @@ Después del despliegue, `prisma migrate status` informó `Database schema is up
 
 Modelo de documentos del circuito operativo (07/12/2026): el matching por documento y las ejecuciones económicas con sus confirmaciones están en PostgreSQL (`compras_documentos_matching_operativo` y `compras_ejecuciones_economicas_operativas`, migración aditiva `20261204000000_persistencia_operativa_postgresql`; [documento 11](11-Consolidacion-Persistencia-Operativa-PostgreSQL.md)); los archivos JSON quedan sólo para los laboratorios. El documento guarda en `datos_json` la revisión confirmada y la identidad del proveedor. La confirmación documental (proveedor, tipo, total) es compartida entre circuitos.
 
+`20261207000000_operador_registro_comprobantes_remitos` (07/12/2026) agrega `creado_por_usuario_id UUID NULL` a `compras_comprobantes` y `compras_remitos`: usuario SES de la sesión que registró, sin clave foránea (los usuarios están en `ses_global`). `NULL` en las filas anteriores. Debe aplicarse antes de arrancar el backend que la usa ([documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md), 9.2).
+
+**Estado de las bases (07/12/2026).** `compras_dev` tiene las 18 migraciones; la última se aplicó ese día, con autorización y respaldo previo, sin cambios en los datos existentes. `compras_e2e` tiene 15 y `ses_compras_baseline_test` tampoco tiene la columna del operador: no se modificaron.
+
 ## 8.6 Flujo oficial para cambios futuros
 
 ```text
@@ -654,7 +658,7 @@ Cada base empresarial, por ejemplo `BD_0001`, `BD_0002` o `BD_0003`, compartirá
 
 La adopción de Prisma Migrate permite mantener todas las bases empresariales con el mismo esquema versionado. `autenticarRequest` expone `req.auth`; `resolverContextoEmpresa` carga `empresaId`, `razonSocial`, `cuit`, `postgresDatabase` y `windevApiUrl`; `prismaEmpresaManager` reutiliza un `PrismaClient` por base; y `resolverPrismaEmpresa` lo expone como `req.prismaEmpresa`.
 
-Proveedores, sincronización, Artículos, Sucursales, Depósitos, IVA Tipos, Status WinDev, Remitos, Comprobantes, numeración interna y FORM Administrativo utilizan el contexto empresarial. La auditoría final de residuos monobase/globales fue completada y el backend empresarial multiempresa quedó cerrado con deudas no bloqueantes. También están implementados la autenticación frontend, el CRUD global de Empresas/Usuarios y la administración por `ADMIN_EMPRESA` de usuarios de su propia empresa. Permanecen pendientes `idExternal`, el provisioning automático, el runner multiempresa y capacidades avanzadas de identidad y permisos.
+Proveedores, sincronización, Artículos, Sucursales, Depósitos, IVA Tipos, Status WinDev, Remitos, Comprobantes, numeración interna y FORM Administrativo utilizan el contexto empresarial. La auditoría final de residuos monobase/globales fue completada y el backend empresarial multiempresa quedó cerrado con deudas no bloqueantes. También están implementados la autenticación frontend, el CRUD global de Empresas/Usuarios y la administración por `ADMIN_EMPRESA` de usuarios de su propia empresa. Permanecen pendientes la vinculación de usuarios con WinDev ([documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md)), el provisioning automático, el runner multiempresa y capacidades avanzadas de identidad y permisos.
 
 `DATABASE_URL` conserva funciones técnicas legítimas: datasource del Prisma estándar, health general y plantilla de host, puerto, credenciales y parámetros para `prismaEmpresaManager`; el manager reemplaza únicamente el nombre de base con el `postgresDatabase` obtenido del contexto autenticado. `SES_GLOBAL_DATABASE_URL` corresponde deliberadamente a la base transversal de empresas, usuarios y sesiones.
 
@@ -664,7 +668,7 @@ Este baseline corresponde exclusivamente a las bases empresariales de Compras. `
 
 `SES_GLOBAL` contiene `SesEmpresa → ses_empresas`, `SesUsuario → ses_usuarios` y `SesSesion → ses_sesiones`. Un usuario empresarial pertenece a una empresa; Supervisor/`ADMIN_SES` conserva `empresaId = NULL`. La sesión registra de manera independiente usuario y empresa histórica de emisión. Tiene vigencia de ocho horas; se entrega el token mediante la cookie HTTP-only `ses_session` y se persiste sólo su hash SHA-256, junto con expiración y eventual revocación.
 
-La administración global permite CRUD de empresas y usuarios empresariales; la empresarial limita cada operación de usuario a la empresa autenticada. `idExternal` no existe actualmente en `ses_usuarios`; su incorporación permanece pendiente. No se documentan secretos ni identificadores internos de filas.
+La administración global permite CRUD de empresas y usuarios empresariales; la empresarial limita cada operación de usuario a la empresa autenticada. `ses_usuarios` no guarda identificador WinDev, apellido ni nombre. La vinculación tiene **diseño aprobado (07/12/2026) y no está implementada**: [documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md). No se documentan secretos ni identificadores internos de filas.
 
 ## 8.10 FORM Administrativo
 

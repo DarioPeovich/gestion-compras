@@ -5,6 +5,11 @@ import {
   fetchConTimeout,
   leerJsonSeguro,
 } from "../services/windevClient.js";
+import {
+  ERROR_OPERADOR_NO_IDENTIFICADO,
+  USUARIO_ID_SIN_EQUIVALENTE,
+  sesionIdentificaOperador,
+} from "../utils/operadorRegistro.js";
 
 const DESCRIP_ABREV_REMITO = "RtoCmp";
 
@@ -51,25 +56,28 @@ export const registrarRemito = async (req, res, next) => {
     deposito_id,
     sucursal_id,
     observaciones,
-    usuario_id,
-    usuario_nombre,
     actualizar_stock,
     items = [],
   } = req.body;
   const operacionId = actualizar_stock === true ? randomUUID() : null;
+
+  if (!sesionIdentificaOperador(req.auth)) {
+    return res
+      .status(401)
+      .json({ ok: false, error: ERROR_OPERADOR_NO_IDENTIFICADO });
+  }
 
   if (
     !campoEnteroPositivo(proveedor_id) ||
     !campoEnteroPositivo(punto_venta) ||
     !campoEnteroPositivo(numero_remito) ||
     !fecha ||
-    !campoEnteroPositivo(deposito_id) ||
-    !campoEnteroPositivo(usuario_id)
+    !campoEnteroPositivo(deposito_id)
   ) {
     return res.status(400).json({
       ok: false,
       error:
-        "Faltan campos obligatorios o son inválidos: proveedor_id, punto_venta, numero_remito, fecha, deposito_id, usuario_id",
+        "Faltan campos obligatorios o son inválidos: proveedor_id, punto_venta, numero_remito, fecha, deposito_id",
     });
   }
 
@@ -155,7 +163,8 @@ export const registrarRemito = async (req, res, next) => {
           estado: "CONFIRMADO",
           stock_actualizado: false,
           observaciones: observaciones || null,
-          usuario_id: Number(usuario_id),
+          usuario_id: USUARIO_ID_SIN_EQUIVALENTE,
+          creado_por_usuario_id: req.auth.usuarioId,
         },
       });
 
@@ -207,8 +216,8 @@ export const registrarRemito = async (req, res, next) => {
                 comprobanteTipoId: tipoRemito.hfsql_comprobante_tipo_id,
                 depositoId: Number(deposito_id),
                 factor: tipoRemito.factor,
-                usuarioId: Number(usuario_id),
-                usuarioNombre: usuario_nombre || "",
+                usuarioId: USUARIO_ID_SIN_EQUIVALENTE,
+                usuarioNombre: req.auth.login,
                 observaciones:
                   observaciones ||
                   `${DESCRIP_ABREV_REMITO} ${String(punto_venta).padStart(

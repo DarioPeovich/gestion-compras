@@ -74,7 +74,7 @@ Versión del módulo: Compras v1.1.0
 
 ✔ Acceso bajo demanda a `CSGroupWare`
 
-✔ Infraestructura WinDev preparada para vinculación GroupWare ↔ usuario SES mediante `idExternal`
+✔ Infraestructura WinDev preparada para vinculación GroupWare ↔ usuario SES mediante `idExternal` (la vinculación operativa no está implementada: [documento 12](../01-Backend/12-Identidad-y-Vinculacion-de-Usuarios.md))
 
 ✔ Prisma independiente para `SES_GLOBAL`
 
@@ -192,7 +192,7 @@ Deudas no bloqueantes: job `cargaArticulos.js` inactivo y monobase, router/contr
 
 Pendientes de sincronización de artículos: ejecutar una prueba incremental real y revisar/recuperar la política histórica de disparo automático, periodicidad y mantenimiento de cachés para todas las empresas activas. El endpoint actual opera una sola empresa por sesión y no define todavía esa política global.
 
-La autenticación, las sesiones, la resolución multiempresa, el CRUD global de Empresas/Usuarios y la administración empresarial de usuarios están finalizados. Pendientes de plataforma: permisos granulares, recuperación/reset de contraseñas, auditoría administrativa completa, soporte multiempresa para un mismo login, integración de `idExternal`, provisioning empresarial, runner de migraciones para múltiples empresas y endurecimiento atómico futuro de la regla del último administrador.
+La autenticación, las sesiones, la resolución multiempresa, el CRUD global de Empresas/Usuarios y la administración empresarial de usuarios están finalizados. Pendientes de plataforma: permisos granulares, recuperación/reset de contraseñas, auditoría administrativa completa, soporte multiempresa para un mismo login, vinculación con WinDev GroupWare, provisioning empresarial, runner de migraciones para múltiples empresas y endurecimiento atómico futuro de la regla del último administrador.
 
 La integración de comprobantes quedó completamente implementada y validada. `operacionID`, rollback transaccional, reconciliación y bloqueo operativo no forman parte del trabajo pendiente.
 
@@ -397,7 +397,7 @@ Estado: **IMPLEMENTADO, AUDITADO (Codex, favorable) Y VALIDADO CON DOS E2E REALE
 
 ✔ Tratamiento de errores de integración WebDev y logs persistentes por empresa (retención de 24 meses).
 
-✔ `compras_dev` y `compras_e2e` al día con las 15 migraciones.
+✔ `compras_dev` con las 18 migraciones (07/12/2026); `compras_e2e` quedó en 15.
 
 ✔ E2E reales: Lincoln A 0004-00254179 (`stockMovId` 14344) y Nexo A 0002-00019353 (`stockMovId` 14345). Incidente de WebDev (`actualizarArticulosStock` sobrescrito) recuperado y validado.
 
@@ -442,6 +442,8 @@ Sección distinta de la evolución funcional del negocio: reúne la infraestruct
 **Etapa 7 — Reanudación de documentos históricos (07/12/2026): implementada, auditada y versionada en `6cd7885`** (auditoría independiente de Codex: backend 34/34, frontend 16/16 y PostgreSQL real 4/4; limitaciones no bloqueantes). Regla: el destino del botón habitual de la bandeja lo decide la ejecución operativa vigente en PostgreSQL: sin ejecución, Preparación (cualesquiera sean los indicadores de `datos_json`); con ejecución, Revisión; con la confirmación ligada a esa ejecución y el documento confirmado, ingreso; sin lectura de archivos ni de circuitos históricos. Limitaciones y pruebas: [documento 11](../01-Backend/11-Consolidacion-Persistencia-Operativa-PostgreSQL.md), sección 26. Una nueva confirmación económica anula la confirmación documental anterior y el registro la exige (sección 26.5, alternativa B).
 
 **Etapa 8 — Validación integral (07/12/2026):** **cerrada definitivamente** (07/12/2026): auditoría independiente de Codex favorable (**APTO PARA COMMIT**) y aprobación del propietario; con ella queda cerrada la consolidación. Prueba integral 11/11 con servicios simulados, recorrido por la interfaz hasta la registración y reanudación real aprobada por el propietario; hallazgos y limitaciones en el [documento 11](../01-Backend/11-Consolidacion-Persistencia-Operativa-PostgreSQL.md), sección 27.
+
+**Identidad y vinculación de usuarios (07/12/2026): diseño aprobado; vinculación sin implementar.** Vínculo SES ↔ WinDev GroupWare guardado en ambos sistemas, identificación del operador comercial y acceso desde Gestión Ventas. El UUID del operador en comprobantes y remitos está implementado, probado en bases descartables y con la migración aplicada en `compras_dev`; **etapa I1 cerrada** (auditoría de Codex favorable y aprobación del propietario); I2 a I7 pendientes de implementación. Referencia, pendientes y etapas propuestas: [documento 12](../01-Backend/12-Identidad-y-Vinculacion-de-Usuarios.md).
 
 2. **Migraciones automatizadas multiempresa.** Aplicar y verificar las migraciones en todas las bases de empresa, con informe por base, apoyándose en las herramientas estándar de Prisma. *Tarea separada; su procedimiento conceptual por empresa está en el documento 10, sección 9.*
 3. **Respaldos automáticos y recuperación ante fallos.** Respaldos programados y verificados de las bases de empresa y de `ses_global`, con una prueba de restauración documentada.
@@ -580,7 +582,7 @@ Estado
 
 # Largo plazo
 
-- Completar capacidades avanzadas de la plataforma multiempresa: permisos granulares, recuperación/reset de contraseñas, auditoría administrativa, identidades asociadas a múltiples empresas, `idExternal`, provisioning y runner multiempresa.
+- Completar capacidades avanzadas de la plataforma multiempresa: permisos granulares, recuperación/reset de contraseñas, auditoría administrativa, identidades asociadas a múltiples empresas, vinculación de usuarios con WinDev, provisioning y runner multiempresa.
 - Auditoría avanzada
 - Dashboard operativo
 - Reportes

@@ -21,6 +21,7 @@ const URL_A = 'http://comprobantes-a.test'
 const URL_B = 'https://comprobantes-b.test/instalacion'
 const DOCUMENTO_ID = '11111111-1111-4111-8111-111111111111'
 const USUARIO_ID = '22222222-2222-4222-8222-222222222222'
+const SUPLANTADO = '99999999-9999-4999-8999-999999999999'
 
 const datosDocumentoConfirmado = () => ({
   tipoDocumento: { estadoResolucion: 'RESUELTO', codigoSesResuelto: 'FacCmp_A' },
@@ -263,7 +264,7 @@ const ejecutarController = async (controller, opciones) => {
     body = {},
     query = {},
     params = {},
-    auth = { usuarioId: USUARIO_ID },
+    auth = { usuarioId: USUARIO_ID, login: 'operador' },
     fetchImpl = async () => { throw new Error('WinDev no esperado') },
     reservaDocumento,
   } = opciones
@@ -1862,4 +1863,66 @@ test('multiempresa con archivos reales: cada empresa escribe sólo en su carpeta
   } finally {
     await rm(raiz, { recursive: true, force: true })
   }
+})
+
+test('operador: dos usuarios quedan identificados por su sesión; el navegador no puede suplantarlo', async () => {
+  const operadores = [
+    { usuarioId: USUARIO_ID, login: 'ana' },
+    { usuarioId: '33333333-3333-4333-8333-333333333333', login: 'bruno' },
+  ]
+  for (const auth of operadores) {
+    const db = crearDb({ nombre: 'BD_A', documento: {
+      id: DOCUMENTO_ID, estado: 'PENDIENTE', proveedor_id: 10,
+      comprobante_id: null, remito_id: null, datos_json: datosDocumentoConfirmado(),
+    } })
+    const resultado = await ejecutarController(registrarComprobante, {
+      db,
+      auth,
+      body: bodyIntegrado({ documento_id: DOCUMENTO_ID, usuario_id: 999, usuario_nombre: 'suplantado', creado_por_usuario_id: SUPLANTADO }),
+      fetchImpl: async () => respuestaWinDev({ ok: true, estado: 'APLICADA' }),
+    })
+    assert.equal(resultado.res.statusCode, 201)
+    const enviado = JSON.parse(resultado.urls[0].options.body)
+    assert.deepEqual([enviado.usuarioId, enviado.usuarioNombre], [1, auth.login])
+    const cabecera = db.eventos.find(([tipo]) => tipo === 'crearCabecera')[1]
+    assert.deepEqual([cabecera.usuario_id, cabecera.creado_por_usuario_id], [1, auth.usuarioId])
+    const cierre = db.eventos.find(([tipo, args]) => tipo === 'actualizarDocumento' && args.data.estado === 'PROCESADO')[1]
+    assert.equal(cierre.data.procesado_por_usuario_id, auth.usuarioId)
+  }
+})
+
+test('operador: el alta manual guarda el UUID de cada sesión y no el que envía el navegador', async () => {
+  for (const usuarioId of [USUARIO_ID, '33333333-3333-4333-8333-333333333333']) {
+    const db = crearDb({ nombre: 'BD_A' })
+    const resultado = await ejecutarController(registrarComprobante, {
+      db,
+      auth: { usuarioId, login: 'operador' },
+      body: bodyIntegrado({ creado_por_usuario_id: SUPLANTADO, usuarioId: SUPLANTADO }),
+      fetchImpl: async () => respuestaWinDev({ ok: true, estado: 'APLICADA' }),
+    })
+    assert.equal(resultado.res.statusCode, 201)
+    assert.equal(db.eventos.find(([tipo]) => tipo === 'crearCabecera')[1].creado_por_usuario_id, usuarioId)
+    assert.equal(db.eventos.some(([tipo]) => tipo === 'actualizarDocumento'), false)
+  }
+})
+
+test('operador: sin identidad en la sesión no se registra ni se llama a WinDev', async () => {
+  for (const auth of [null, {}, { login: 'operador' }, { usuarioId: 1, login: 'operador' }]) {
+    const db = crearDb({ nombre: 'BD_A' })
+    const resultado = await ejecutarController(registrarComprobante, {
+      db, auth, body: bodyIntegrado({ creado_por_usuario_id: SUPLANTADO }),
+    })
+    assert.equal(resultado.res.statusCode, 401)
+    assert.deepEqual([db.eventos, resultado.urls], [[], []])
+  }
+})
+
+test('operador: el registro no exige usuario_id en la petición', async () => {
+  const { usuario_id: _id, usuario_nombre: _nombre, ...body } = bodyIntegrado()
+  const resultado = await ejecutarController(registrarComprobante, {
+    db: crearDb({ nombre: 'BD_A' }),
+    body,
+    fetchImpl: async () => respuestaWinDev({ ok: true, estado: 'APLICADA' }),
+  })
+  assert.equal(resultado.res.statusCode, 201)
 })

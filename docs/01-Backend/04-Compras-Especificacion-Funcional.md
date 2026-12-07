@@ -452,7 +452,7 @@ El E2E OCR v2 de WINEROD SRL, Factura A `0014-00094172`, documento `4579e987-bce
 
 ### Identidad como prerrequisito de captura
 
-La necesidad de identidad y autenticación surgió durante el diseño del portal y la captura móvil. Ya están operativos `SES_GLOBAL`, empresas, usuarios, sesiones, autenticación backend/frontend, recuperación de sesión, invalidación global ante `401`, `req.auth`, `req.contextoEmpresa` y `req.prismaEmpresa`. También están terminados el CRUD global de empresas y usuarios por `ADMIN_SES` y la administración aislada de usuarios de la propia empresa por `ADMIN_EMPRESA`. Permanecen pendientes permisos granulares, recuperación/reset de contraseñas, auditoría administrativa completa, provisioning y la eventual vinculación operativa desde WinDev mediante `idExternal`, campo que aún no existe en `ses_usuarios`.
+La necesidad de identidad y autenticación surgió durante el diseño del portal y la captura móvil. Ya están operativos `SES_GLOBAL`, empresas, usuarios, sesiones, autenticación backend/frontend, recuperación de sesión, invalidación global ante `401`, `req.auth`, `req.contextoEmpresa` y `req.prismaEmpresa`. También están terminados el CRUD global de empresas y usuarios por `ADMIN_SES` y la administración aislada de usuarios de la propia empresa por `ADMIN_EMPRESA`. Permanecen pendientes permisos granulares, recuperación/reset de contraseñas, auditoría administrativa completa, provisioning y la vinculación de usuarios SES con WinDev GroupWare y la identificación del operador comercial, con diseño aprobado y sin implementar ([documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md)).
 
 ## Alta Inteligente de Artículos — definición futura
 

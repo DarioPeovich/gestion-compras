@@ -104,6 +104,7 @@ const ejecutar = async ({
   fetchImpl,
   query = {},
   params = {},
+  auth = { usuarioId: '22222222-2222-4222-8222-222222222222', login: 'operador' },
 }) => {
   const fetchAnterior = globalThis.fetch
   const urls = []
@@ -121,6 +122,7 @@ const ejecutar = async ({
     body,
     query,
     params,
+    auth,
   }
   const res = crearRes()
   let error
@@ -370,3 +372,44 @@ test.after(async () => {
   await desconectarPrismasEmpresa()
 })
 
+
+test('operador: dos usuarios quedan identificados por su sesión; el navegador no puede suplantarlo', async () => {
+  for (const [login, usuarioId] of [['ana', '22222222-2222-4222-8222-222222222222'], ['bruno', '33333333-3333-4333-8333-333333333333']]) {
+    const db = crearDb({ nombre: 'BD_A' })
+    const resultado = await ejecutar({
+      db,
+      windevApiUrl: URL_EMPRESA_A,
+      auth: { usuarioId, login },
+      body: bodyValido({ usuario_id: 999, usuario_nombre: 'suplantado', creado_por_usuario_id: '99999999-9999-4999-8999-999999999999' }),
+      fetchImpl: async () => respuestaWinDev({ ok: true, estado: 'APLICADA' }),
+    })
+    assert.equal(resultado.res.statusCode, 201)
+    const enviado = JSON.parse(resultado.urls[0].options.body)
+    assert.deepEqual([enviado.usuarioId, enviado.usuarioNombre], [1, login])
+    const cabecera = db.eventos.find(([tipo]) => tipo === 'crearCabecera')[1]
+    assert.deepEqual([cabecera.usuario_id, cabecera.creado_por_usuario_id], [1, usuarioId])
+  }
+})
+
+test('operador: sin identidad en la sesión no se registra el remito ni se llama a WinDev', async () => {
+  for (const auth of [null, {}, { login: 'operador' }]) {
+    const db = crearDb({ nombre: 'BD_A' })
+    const resultado = await ejecutar({
+      db, windevApiUrl: URL_EMPRESA_A, auth,
+      fetchImpl: async () => { throw new Error('No debe llamar WinDev') },
+    })
+    assert.equal(resultado.res.statusCode, 401)
+    assert.deepEqual([db.eventos, resultado.urls], [[], []])
+  }
+})
+
+test('operador: el remito no exige usuario_id en la petición', async () => {
+  const { usuario_id: _id, usuario_nombre: _nombre, ...body } = bodyValido()
+  const resultado = await ejecutar({
+    db: crearDb({ nombre: 'BD_A' }),
+    windevApiUrl: URL_EMPRESA_A,
+    body,
+    fetchImpl: async () => respuestaWinDev({ ok: true, estado: 'APLICADA' }),
+  })
+  assert.equal(resultado.res.statusCode, 201)
+})

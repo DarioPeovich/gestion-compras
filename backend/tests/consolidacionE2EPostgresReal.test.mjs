@@ -8,8 +8,10 @@ import test, { after, before } from 'node:test'
 import { PrismaClient } from '@prisma/client'
 
 import {
-  RAIZ_BACKEND, adquirirReserva, confirmarFactura, crearCliente, crearEntorno, cuerpoRegistro, liberarReserva, prepararFactura,
+  ARTICULOS, CLAVE_PRUEBA, PROVEEDOR, RAIZ_BACKEND, adquirirReserva, confirmarFactura, crearCliente, crearEntorno, cuerpoRegistro, liberarReserva,
+  prepararFactura,
 } from './helpers/entornoE2E.mjs'
+import { generarPasswordHash } from '../src/utils/password.js'
 
 // Etapa 8 de la consolidación de persistencia operativa (docs/01-Backend/11-…): validación integral. Backend REAL en dos procesos (modo producción),
 // PostgreSQL REAL con bases descartables (ses_e2e8_*), WinDev/HFSQL y OpenAI SIMULADOS. Nunca toca compras_dev, compras_e2e ni otra base. Opt-in:
@@ -20,6 +22,8 @@ const HABILITADO = process.env.SES_PARAMETROS_PG_REAL === '1' && Boolean(process
 const pg = (nombre, fn) => test(nombre, { skip: !HABILITADO && 'requiere SES_PARAMETROS_PG_REAL=1 y DATABASE_URL', timeout: 180_000 }, fn)
 // Último commit anterior a la persistencia operativa en PostgreSQL (padre de la Etapa 1).
 const VERSION_ANTERIOR = '7c817dd'
+// Último commit anterior a la columna del operador (compras_comprobantes/compras_remitos.creado_por_usuario_id).
+const VERSION_SIN_OPERADOR = '6cd7885'
 
 let entorno
 let a // cliente de la empresa A (por defecto contra el primer proceso)
@@ -116,6 +120,12 @@ pg('dos empresas: cada una opera sólo su base y no alcanza los documentos de la
   assert.deepEqual(await totales(entorno.dbs.a), antesA)
   assert.deepEqual(await totales(entorno.dbs.b), { comprobantes: 1, cc: 1 })
   assert.ok(operacionesStock().at(-1).ruta.startsWith('/b/'), 'la integración usa el WinDev de la empresa')
+  // El cuerpo envía «Operador»: llega a WinDev el login de la sesión y queda el UUID del usuario que registró.
+  assert.equal(operacionesStock().at(-1).cuerpo.usuarioNombre, 'operador-b')
+  const registrante = await b.pedir('GET', '/auth/me')
+  assert.equal(registrante.status, 200, registrante.texto)
+  const { procesado_por_usuario_id: procesadoPor } = await entorno.dbs.b.compras_documentos.findUnique({ where: { id: deB.documentoId } })
+  assert.ok(registrante.texto.includes(procesadoPor))
   assert.equal(await entorno.dbs.a.compras_ejecuciones_economicas_operativas.count({ where: { documento_id: deB.documentoId } }), 0)
 })
 
@@ -291,6 +301,160 @@ pg('coexistencia controlada: la versión anterior sigue operando al aplicar la m
     await confirmarFactura(entorno, nuevaCliente, deVersionNueva, { db })
     assert.equal((await registrar(nuevaCliente, deVersionNueva, { db })).status, 201)
     assert.equal(await db.compras_ejecuciones_economicas_operativas.count(), 1)
+  } finally {
+    for (const puerto of entorno.puertosBackend) await entorno.detenerBackend(puerto)
+    await entorno.global.sesEmpresa.update({ where: { id: entorno.empresas.a.id }, data: { postgresDatabase: 'ses_e2e8_a' } })
+    await db?.$disconnect()
+    await entorno.borrarBase(BASE)
+    try { rmdirSync(enlace) } catch { /* no se llegó a crear */ } // quita sólo el enlace, nunca su contenido
+    rmSync(anterior, { recursive: true, force: true })
+  }
+})
+
+// ───────────────────────── operador de la registración (documento 12, etapa I1) ─────────────────────────
+const envios = (sufijo) => entorno.simulado.llamadas.filter((l) => l.servicio === 'windev' && l.ruta.endsWith(sufijo))
+const enviosRemito = () => envios('/apicompras/stock/actualizar')
+const cuerpoRemito = (numero, extra = {}) => ({
+  proveedor_id: PROVEEDOR.id, punto_venta: 9, numero_remito: numero, fecha: '2026-12-01', deposito_id: 1, actualizar_stock: true,
+  items: [{ hfsql_articulos_id: 7001, articulo_codigo: ARTICULOS[7001].codBarras, articulo_descrip: ARTICULOS[7001].descripcion, cantidad: 1 }],
+  ...extra,
+})
+// Alta manual: el mismo cuerpo de la registración, sin documento de origen.
+const cuerpoManual = async (numero, extra = {}) => ({
+  ...(await cuerpoRegistro({ compras_documentos: { findUnique: async () => ({ datos_json: { encabezado: { numero } } }) } }, null)),
+  documento_id: null,
+  ...extra,
+})
+const levantarBackends = async () => {
+  for (const puerto of entorno.puertosBackend) if (!entorno.procesos.has(puerto)) await entorno.iniciarBackend(puerto)
+}
+const idDeUsuario = async (login) => (await entorno.global.sesUsuario.findFirst({ where: { login } })).id
+
+pg('operador: el UUID guardado sale de la sesión en alta manual, desde documento y remito, para dos usuarios y aunque el cuerpo declare otro', async () => {
+  await levantarBackends()
+  const passwordHash = await generarPasswordHash(CLAVE_PRUEBA)
+  await entorno.global.sesUsuario.create({ data: { login: 'segundo-a', passwordHash, empresaId: entorno.empresas.a.id, rol: 'USUARIO' } })
+  const segundo = await crearCliente(entorno.backends[0], 'segundo-a')
+  const usuarios = [['operador-a', a, await idDeUsuario('operador-a')], ['segundo-a', segundo, await idDeUsuario('segundo-a')]]
+
+  for (const [indice, [login, cliente, usuarioId]] of usuarios.entries()) {
+    const [, , ajeno] = usuarios[1 - indice]
+    const suplantado = { usuario_id: 999, usuarioId: ajeno, usuario_nombre: 'Suplantado', usuarioNombre: 'Suplantado', creado_por_usuario_id: ajeno }
+    const verificarEnvio = (envio) => assert.deepEqual([envio.cuerpo.usuarioId, envio.cuerpo.usuarioNombre], [1, login])
+
+    const manual = await cliente.pedir('POST', '/comprobantes/registrar', { cuerpo: await cuerpoManual(700001 + indice, suplantado) })
+    assert.equal(manual.status, 201, manual.texto)
+    const deManual = await entorno.dbs.a.compras_comprobantes.findFirst({ where: { numero_comprobante: 700001 + indice } })
+    assert.deepEqual([deManual.creado_por_usuario_id, deManual.usuario_id], [usuarioId, 1])
+    verificarEnvio(envios('/actualizar-articulos-stock').at(-1))
+
+    const factura = await prepararFactura(entorno, cliente)
+    await confirmarFactura(entorno, cliente, factura)
+    const desdeDocumento = await cliente.pedir('POST', '/comprobantes/registrar', {
+      reserva: factura.reserva, cuerpo: { ...(await cuerpoRegistro(entorno.dbs.a, factura.documentoId)), ...suplantado },
+    })
+    assert.equal(desdeDocumento.status, 201, desdeDocumento.texto)
+    const documento = await comprobantesDe(entorno.dbs.a, factura.documentoId)
+    const deDocumento = await entorno.dbs.a.compras_comprobantes.findUnique({ where: { id: documento.comprobante_id } })
+    assert.deepEqual([deDocumento.creado_por_usuario_id, deDocumento.usuario_id, documento.procesado_por_usuario_id], [usuarioId, 1, usuarioId])
+    verificarEnvio(envios('/actualizar-articulos-stock').at(-1))
+
+    const remito = await cliente.pedir('POST', '/remitos/registrar', { cuerpo: cuerpoRemito(500 + indice, suplantado) })
+    assert.equal(remito.status, 201, remito.texto)
+    const fila = await entorno.dbs.a.compras_remitos.findUnique({ where: { id: remito.json.data.id } })
+    assert.deepEqual([fila.creado_por_usuario_id, fila.usuario_id, fila.stock_actualizado], [usuarioId, 1, true])
+    verificarEnvio(enviosRemito().at(-1))
+  }
+})
+
+pg('operador: sin sesión y con ADMIN_SES no se registra nada ni se llama a WinDev', async () => {
+  await levantarBackends()
+  const passwordHash = await generarPasswordHash(CLAVE_PRUEBA)
+  await entorno.global.sesUsuario.create({ data: { login: 'admin-ses', passwordHash, rol: 'ADMIN_SES' } })
+  const admin = await crearCliente(entorno.backends[0], 'admin-ses')
+  const estado = async () => ({ ...(await totales(entorno.dbs.a)), remitos: await entorno.dbs.a.compras_remitos.count(), windev: entorno.simulado.llamadas.filter((l) => l.metodo === 'POST').length })
+  const antes = await estado()
+  for (const [ruta, cuerpo] of [['/comprobantes/registrar', await cuerpoManual(700100)], ['/remitos/registrar', cuerpoRemito(600)]]) {
+    const deAdmin = await admin.pedir('POST', ruta, { cuerpo })
+    assert.equal(deAdmin.status, 403, `${ruta}: ${deAdmin.status} ${deAdmin.texto}`)
+    const sinSesion = await fetch(`${entorno.backends[0]}/api${ruta}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cuerpo) })
+    assert.equal(sinSesion.status, 401, ruta)
+  }
+  assert.deepEqual(await estado(), antes)
+})
+
+pg('operador: la migración deja las filas históricas intactas en NULL, la versión anterior sigue registrando y la nueva falla cerrada sin la columna', async () => {
+  const anterior = mkdtempSync(join(tmpdir(), 'ses-e2e8-sin-operador-'))
+  const enlace = join(anterior, 'backend', 'node_modules')
+  const BASE = 'ses_e2e8_historico'
+  let db
+  try {
+    execFileSync('git', ['archive', '--format=tar', '-o', join(anterior, 'v.tar'), VERSION_SIN_OPERADOR, 'backend/index.js', 'backend/package.json', 'backend/src', 'backend/prisma', 'backend/scripts'], { cwd: join(RAIZ_BACKEND, '..') })
+    const tar = spawnSync('tar', ['-xf', 'v.tar'], { cwd: anterior })
+    assert.equal(tar.status, 0, String(tar.stderr))
+    symlinkSync(join(RAIZ_BACKEND, 'node_modules'), enlace, 'junction')
+    cpSync(join(RAIZ_BACKEND, 'generated'), join(anterior, 'backend', 'generated'), { recursive: true })
+
+    await entorno.crearBase(BASE)
+    entorno.migrar(BASE, { schema: join(anterior, 'backend', 'prisma', 'schema.prisma') })
+    db = new PrismaClient({ datasources: { db: { url: entorno.urlDe(BASE) } } })
+    for (const tabla of ['compras_parametros', 'compras_proveedores', 'compras_tributos_destino_empresa']) {
+      for (const fila of await entorno.dbs.a[tabla].findMany()) await db[tabla].upsert({ where: tabla === 'compras_parametros' ? { clave: fila.clave } : { id: fila.id }, create: fila, update: fila })
+    }
+    // Filas históricas anteriores a la columna, escritas por SQL (el cliente Prisma actual ya la conoce).
+    await db.$executeRawUnsafe(`INSERT INTO compras_comprobantes (comprobante_tipo_id, proveedor_id, punto_venta, numero_comprobante, fecha, fecha_vto, periodo_fiscal, subtotal, total, saldo, usuario_id)
+      VALUES (1, ${PROVEEDOR.id}, 4, 800001, '2026-10-01', '2026-10-01', '10/2026', 100, 121, 121, 1)`)
+    await db.$executeRawUnsafe(`INSERT INTO compras_remitos (proveedor_id, punto_venta, numero_remito, fecha, deposito_id, estado, stock_actualizado, usuario_id)
+      VALUES (${PROVEEDOR.id}, 9, 800, '2026-10-01', 1, 'CONFIRMADO', false, 1)`)
+    const filas = async () => {
+      const salida = {}
+      for (const tabla of ['compras_comprobantes', 'compras_remitos']) salida[tabla] = (await db.$queryRawUnsafe(`SELECT to_jsonb(t) AS fila FROM ${tabla} t ORDER BY id`)).map((r) => r.fila)
+      return salida
+    }
+
+    await entorno.global.sesEmpresa.update({ where: { id: entorno.empresas.a.id }, data: { postgresDatabase: BASE } })
+    const [viejo, nuevo] = entorno.puertosBackend
+    for (const puerto of entorno.puertosBackend) await entorno.detenerBackend(puerto)
+    await entorno.iniciarBackend(viejo, { raiz: join(anterior, 'backend') })
+    await entorno.iniciarBackend(nuevo)
+    const enViejo = await crearCliente(`http://localhost:${viejo}`, 'operador-a')
+    const enNuevo = await crearCliente(`http://localhost:${nuevo}`, 'operador-a')
+
+    const antes = await filas()
+    const llamadasAntes = entorno.simulado.llamadas.filter((l) => l.metodo === 'POST').length
+    for (const [ruta, cuerpo] of [['/comprobantes/registrar', await cuerpoManual(800002)], ['/remitos/registrar', cuerpoRemito(801)]]) {
+      const cerrada = await enNuevo.pedir('POST', ruta, { cuerpo })
+      assert.equal(cerrada.status, 500, `${ruta}: ${cerrada.status} ${cerrada.texto}`)
+    }
+    assert.deepEqual(await filas(), antes)
+    assert.equal(entorno.simulado.llamadas.filter((l) => l.metodo === 'POST').length, llamadasAntes, 'sin la columna no se llega a WinDev')
+
+    const salida = entorno.migrar(BASE)
+    assert.match(salida, /20261207000000_operador_registro_comprobantes_remitos/)
+    assert.deepEqual(await filas(), Object.fromEntries(Object.entries(antes).map(([tabla, lista]) => [tabla, lista.map((f) => ({ ...f, creado_por_usuario_id: null }))])))
+    const columnas = await db.$queryRawUnsafe(`SELECT table_name, data_type, is_nullable, column_default FROM information_schema.columns
+      WHERE column_name = 'creado_por_usuario_id' AND table_name IN ('compras_comprobantes', 'compras_remitos') ORDER BY table_name`)
+    assert.deepEqual(columnas, ['compras_comprobantes', 'compras_remitos'].map((table_name) => ({ table_name, data_type: 'uuid', is_nullable: 'YES', column_default: null })))
+
+    const operador = await idDeUsuario('operador-a')
+    for (const [cliente, numero, esperado] of [[enViejo, 800003, null], [enNuevo, 800004, operador]]) {
+      // Cada versión recibe lo que envía su propio frontend: la anterior exigía usuario_id y usuario_nombre en el cuerpo.
+      const operadorDelCuerpo = cliente === enViejo ? { usuario_id: 1, usuario_nombre: 'Operador' } : {}
+      const comprobante = await cliente.pedir('POST', '/comprobantes/registrar', { cuerpo: await cuerpoManual(numero) })
+      assert.equal(comprobante.status, 201, comprobante.texto)
+      assert.equal((await db.compras_comprobantes.findFirst({ where: { numero_comprobante: numero } })).creado_por_usuario_id, esperado)
+      const remito = await cliente.pedir('POST', '/remitos/registrar', { cuerpo: cuerpoRemito(numero, operadorDelCuerpo) })
+      assert.equal(remito.status, 201, remito.texto)
+      assert.equal((await db.compras_remitos.findUnique({ where: { id: remito.json.data.id } })).creado_por_usuario_id, esperado)
+    }
+    // El frontend nuevo ya no envía esos campos: contra el backend anterior se rechaza (el backend se actualiza antes que el frontend).
+    for (const [ruta, cuerpo] of [['/comprobantes/registrar', await cuerpoManual(800005, { usuario_id: undefined, usuario_nombre: undefined })], ['/remitos/registrar', cuerpoRemito(802)]]) {
+      const rechazo = await enViejo.pedir('POST', ruta, { cuerpo })
+      assert.equal(rechazo.status, 400, `${ruta}: ${rechazo.status} ${rechazo.texto}`)
+    }
+    // La versión nueva sigue reconociendo la fila histórica.
+    const repetido = await enNuevo.pedir('POST', '/remitos/registrar', { cuerpo: cuerpoRemito(800) })
+    assert.equal(repetido.status, 409, repetido.texto)
   } finally {
     for (const puerto of entorno.puertosBackend) await entorno.detenerBackend(puerto)
     await entorno.global.sesEmpresa.update({ where: { id: entorno.empresas.a.id }, data: { postgresDatabase: 'ses_e2e8_a' } })

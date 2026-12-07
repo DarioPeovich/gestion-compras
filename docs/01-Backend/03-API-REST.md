@@ -75,7 +75,7 @@ Las validaciones de contrato responden como errores 4xx con su mensaje funcional
 
 La primera validación controlada creó **Puma 7 y 50** (`CUIT 30665855127`, `postgresDatabase = compras_dev`, `windevApiUrl = http://localhost`) y el usuario **Admin** con rol `ADMIN_EMPRESA`. Se verificaron login, contexto, Proveedores y búsquedas de proveedor y artículo mediante la infraestructura dinámica. No se documentan contraseñas, hashes, tokens ni UUID reales.
 
-Pendientes: recuperación/restablecimiento de contraseña, eliminación física —no implementada ni prevista por estos contratos—, permisos granulares, auditoría administrativa completa, integración de `idExternal` y provisioning productivo.
+Pendientes: recuperación/restablecimiento de contraseña, eliminación física —no implementada ni prevista por estos contratos—, permisos granulares, auditoría administrativa completa, vinculación con WinDev GroupWare (diseño aprobado, sin implementar: [documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md)) y provisioning productivo.
 
 ---
 
@@ -609,7 +609,9 @@ Los contratos documentales versionados conservan los tributos tal como fueron ob
 
 ## Cierre mediante POST /api/comprobantes/registrar
 
-El alta manual continúa aceptando su contrato histórico. El flujo documental agrega opcionalmente `documento_id`, valida que el documento siga pendiente, corresponda al proveedor y posea revisión confirmada, y dentro de la misma transacción crea el comprobante y marca el documento `PROCESADO`.
+El alta manual continúa aceptando su contrato histórico, salvo el usuario (ver abajo). El flujo documental agrega opcionalmente `documento_id`, valida que el documento siga pendiente, corresponda al proveedor y posea revisión confirmada, y dentro de la misma transacción crea el comprobante y marca el documento `PROCESADO`.
+
+**Operador** (comprobantes y remitos; 07/12/2026): el cuerpo ya no lleva `usuario_id` ni `usuario_nombre` y cualquier identificador enviado se ignora. Se guarda el UUID de la sesión en `creado_por_usuario_id`; sin él responde `401`.
 
 - `201`: alta confirmada sin integración o con WinDev `APLICADA`.
 - `202`: comprobante persistido con integración WinDev `PENDIENTE`.
@@ -638,9 +640,9 @@ El frontend documental puede entregar `netoLinea`; backend persiste `ajuste_prec
 
 # Identidad GroupWare ↔ usuario SES
 
-La infraestructura de estos endpoints apareció como prerrequisito durante el diseño del portal y la captura móvil del Repositorio Documental. No constituye un módulo funcional prioritario independiente.
+**Referencia rectora:** [documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md). Esta sección describe sólo los contratos WinDev existentes. SES y WinDev conservan usuarios, credenciales y autenticación propios; el vínculo identifica a una misma persona y no comparte autenticación. *Antecedente:* los endpoints surgieron en agosto de 2026 durante el diseño del portal y la captura móvil.
 
-El backend ya dispone del modelo de usuarios SES en `SES_GLOBAL`, autenticación y sesiones. En WinDev, `idExternal` se trata como string y representa el identificador externo destinado a vincular GroupWare con un usuario SES. El campo todavía no existe en `ses_usuarios` ni integra los contratos administrativos; la infraestructura WinDev está preparada, pero la vinculación operativa con usuarios reales permanece pendiente.
+En WinDev, `idExternal` se trata como string. **Node no consume estos endpoints** y `ses_usuarios` no guarda todavía el identificador WinDev: La vinculación tiene **diseño aprobado (07/12/2026) y no está implementada**: [documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md). Las limitaciones conocidas de estos contratos están en su sección 7.
 
 ## GET /apicompras/usuarios
 
@@ -688,7 +690,7 @@ Body:
 }
 ```
 
-El contrato vincula un usuario WinDev GroupWare con un usuario SES. La persistencia de `idExternal` está disponible en WinDev; su utilización operativa con el catálogo real de `SES_GLOBAL` continúa pendiente:
+El contrato vincula un usuario WinDev GroupWare con un usuario SES. La persistencia de `idExternal` está disponible en WinDev; su utilización operativa con el catálogo real de `SES_GLOBAL` no está implementada ([documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md)):
 
 ```text
 GPU_User.UserID
@@ -725,4 +727,4 @@ Se realizaron las siguientes pruebas manuales; no son pruebas automatizadas:
 - Otro usuario GroupWare con `SES-USER-001`: `SES_USUARIO_YA_VINCULADO`.
 - Un GET posterior confirmó `GPU_WebUser.IDExternal = SES-USER-001` para `userID = 1`.
 
-`SES-USER-001` es un identificador ficticio de prueba y no está vinculado al usuario real Admin creado posteriormente. `idExternal` continúa pendiente en el modelo y los contratos de `SES_GLOBAL`.
+`SES-USER-001` es un identificador ficticio de prueba y no está vinculado al usuario real Admin creado posteriormente. El dato sigue almacenado (verificado por el propietario el 07/12/2026); no eliminarlo ni modificarlo sin autorización.

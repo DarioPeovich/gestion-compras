@@ -689,6 +689,8 @@ Los campos principales enviados por el controlador son:
 | Artículo | `articulosID`, `descripcion`, `cantidad`, `precioCosto`, `actualizarCosto`, `codigoProveedor`, `actualizarCodigoProveedor`, `actualizarPackCompra`, `packCompra`, `proveedoresID` |
 | Impuestos | `impTransfComb`, `impDioxidoCarbono`, `impInternoMonto`, `ivaTiposID` |
 
+**Identidad del operador** (referencia: [documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md), sección 9). El objetivo aprobado es enviar el identificador numérico y los datos del usuario WinDev vinculado. **Todavía no se cumple:** se envía `1` y el login de la sesión (PostgreSQL sí guarda su UUID); hasta `6cd7885` se enviaba «Operador». Rige igual para remitos.
+
 Si no se actualiza stock, `depositoId` se envía como `0`. No existen dos POST
 separados y el flujo no encadena los endpoints antiguos de costo y stock.
 
@@ -1031,11 +1033,11 @@ GET  /apicompras/usuarios
 POST /apicompras/usuarios/{userID}/vincular
 ```
 
-El GET declara dinámicamente `GPU_User`, `GPU_User_Group`, `GPU_Group` y `GPU_WebUser`, y devuelve los usuarios GroupWare con su vínculo externo opcional. El POST persiste la relación conceptual `GPU_User.UserID → GPU_WebUser.IDExternal → futuro ID de usuario SES`, con idempotencia y unicidad 1:1.
+El GET declara dinámicamente `GPU_User`, `GPU_User_Group`, `GPU_Group` y `GPU_WebUser`, y devuelve los usuarios GroupWare con su vínculo externo opcional. El POST persiste la relación conceptual `GPU_User.UserID → GPU_WebUser.IDExternal → ID de usuario SES`, con idempotencia y unicidad 1:1.
 
 El contrato completo, los estados funcionales y las pruebas manuales mediante WDTestREST se encuentran en `03-API-REST.md`.
 
-El backend ya dispone del modelo real de empresas, usuarios y sesiones en `SES_GLOBAL`, autenticación y contexto empresarial; el frontend de login, recuperación y logout también está operativo. `ADMIN_SES` dispone del CRUD global de empresas y usuarios empresariales, y `ADMIN_EMPRESA` administra usuarios exclusivamente dentro de su empresa. Continúan pendientes permisos más granulares, recuperación/reset de contraseñas, auditoría administrativa, provisioning y la integración operativa que utilice `GPU_WebUser.IDExternal` para vincular una identidad WinDev con un usuario SES real. `idExternal` aún no existe en `ses_usuarios` ni forma parte de esos contratos. Infraestructura Documental ya está implementada y no depende de esta vinculación futura.
+SES tiene sus propios usuarios, autenticación y sesiones en `SES_GLOBAL`, y Node todavía no consume estos endpoints. La vinculación tiene **diseño aprobado (07/12/2026) y no está implementada**: [documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md). Infraestructura Documental ya está implementada y no depende de esta vinculación.
 
 ---
 

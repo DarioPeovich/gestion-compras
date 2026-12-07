@@ -103,6 +103,7 @@ model compras_comprobantes {
   fecha_actualizacion_stock             DateTime?                               @db.Timestamptz(6)
   observaciones                         String?
   usuario_id                            Int
+  creado_por_usuario_id                 String?                                 @db.Uuid
   created_at                            DateTime                                @default(now()) @db.Timestamptz(6)
   updated_at                            DateTime                                @default(now()) @db.Timestamptz(6)
   periodo_fiscal                        String?                                 @db.VarChar(7)
@@ -177,6 +178,7 @@ model compras_remitos {
   stock_actualizado         Boolean                     @default(false)
   observaciones             String?
   usuario_id                Int
+  creado_por_usuario_id     String?                     @db.Uuid
   created_at                DateTime                    @default(now()) @db.Timestamp(6)
   updated_at                DateTime                    @default(now()) @db.Timestamp(6)
   punto_venta               Int

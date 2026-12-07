@@ -163,6 +163,11 @@ const crearSimuladores = () => {
       estado.operaciones.set(cuerpo.operacionID, respuesta)
       return respuesta
     }
+    if (recurso === 'stock' && resto[0] === 'actualizar' && metodo === 'POST') { // remitos
+      const respuesta = { ok: true, operacionID: cuerpo.operacionID, estado: 'APLICADA' }
+      estado.operaciones.set(cuerpo.operacionID, respuesta)
+      return respuesta
+    }
     if (recurso === 'articulos-proveedores' && resto[0] === 'actualizar') {
       for (const item of cuerpo.items) {
         const clave = `${empresa}|${item.proveedoresID}|${item.articulosID}`

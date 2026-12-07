@@ -156,7 +156,7 @@ Al 01/12/2026: frontend, 1 falla («Nanni»); backend, 5 fallas (el guard de nom
 
 ## 7. Siguiente paso recomendado
 1. La consolidación funcional anterior del circuito operativo y la parametrización por empresa (cerrada definitivamente, sección 9) ya están versionadas. Es un antecedente distinto de la **consolidación de la persistencia operativa en PostgreSQL** del [documento 11](../01-Backend/11-Consolidacion-Persistencia-Operativa-PostgreSQL.md): su diseño técnico está aprobado y documentado; las **Etapas 1 a 4 están implementadas, auditadas y aprobadas** (05-06/12/2026) la **Etapa 5 quedó aprobada y versionada en `e32367c`** la **Etapa 6 quedó versionada en `4bc5a2e`** y la **Etapa 7 está versionada en `6cd7885`**; la **Etapa 8 está cerrada** (07/12/2026), y con ella la consolidación.
-2. Paso inmediato: la Etapa 8 quedó cerrada y con ella la consolidación; no hay implementación autorizada. Push sólo con autorización expresa.
+2. Paso inmediato: no hay implementación autorizada. La Etapa 8 y la identidad I1 están cerradas; según el documento 12 sigue **I2** (API WinDev), pendiente de decisiones y autorización. Push sólo con autorización expresa.
 3. No hay etapas posteriores de esta consolidación. Siguen fuera de alcance los snapshots nuevos, la migración de resultados experimentales, las tablas experimentales, la modernización de los laboratorios y las refactorizaciones motivadas sólo por nombres históricos.
 4. No consultar a la IA, registrar comprobantes ni aplicar migraciones como parte del desarrollo sin autorización expresa de esa acción.
 5. La Identificación Tributaria Inteligente continúa suspendida (sección 4).
@@ -255,5 +255,15 @@ Validación **cerrada definitivamente** (07/12/2026): auditoría independiente d
 
 - **Simulado (bases descartables, WinDev y OpenAI simulados):** prueba integral 11/11 y recorrido por la interfaz hasta la registración; frontend completo 1403/1404; backend completo 2693 aprobadas, 124 omitidas y 11 fallos explicados.
 - **Real (propietario, `compras_dev`):** reanudación de Trafigura y Lincoln aprobada, sin OCR, Terra ni registración.
-- **Hallazgos:** prueba de inventario **corregida** (20/20; relacionadas 256/256 y 76/76); usuario fijo en la registración **abierto**, ajeno a la persistencia (documento 11, 27.8); dependencia de `backend/scripts/experimentos` **registrada como requisito de despliegue** (documento 10, sección 3).
+- **Hallazgos:** prueba de inventario **corregida** (20/20; relacionadas 256/256 y 76/76); identidad del operador **corregida en PostgreSQL**, pendiente en WinDev (sección 16); dependencia de `backend/scripts/experimentos` **registrada como requisito de despliegue** (documento 10, sección 3).
 - **No ejecutado:** registración real con WinDev/HFSQL posterior a la consolidación.
+
+## 16. Identidad y vinculación de usuarios (07/12/2026)
+
+Referencia rectora: [documento 12](../01-Backend/12-Identidad-y-Vinculacion-de-Usuarios.md). **Diseño aprobado; vinculación sin implementar.**
+
+- **Qué se decidió:** SES y WinDev conservan usuarios y autenticación propios; la identidad se vincula y se guarda en ambos; los perfiles de empresa exigen vínculo; el operador comercial sale de la sesión.
+- **Dónde quedó el trabajo:** comprobantes y remitos guardan el UUID del operador (documento 12, 9.2); WinDev recibe el login y un número fijo. `compras_dev` tiene la migración aplicada desde el 07/12/2026, con respaldo previo verificado.
+- **Cuidado:** `compras_e2e` y `ses_compras_baseline_test` no tienen la columna; el backend nuevo no puede registrar sobre ellas y las pruebas de aislamiento de comprobantes y remitos, que usan `ses_compras_baseline_test`, fallan mientras no se migre.
+- **Estado:** **I1 implementada, verificada y cerrada** (auditoría de Codex favorable y aprobación del propietario). La Etapa 8 quedó versionada en `0c124e6`.
+- **Siguiente:** I2 a I7 pendientes de implementación; requieren decisiones (documento 12, sección 11) y autorización.
