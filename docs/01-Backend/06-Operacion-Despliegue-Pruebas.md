@@ -2,6 +2,8 @@
 
 **Alcance de esta versión:** documenta las dos capacidades de IA de Review V2 y la configuración empresarial necesaria para registrar tributos especiales. El resto de la operación del sistema continúa fuera de este archivo.
 
+**Protección DEV/PROD (Etapa 6, 07/12/2026).** Review V2 (incluidas sus capacidades de IA) y los laboratorios existen **sólo en DEV**: con `NODE_ENV=production` sus rutas exclusivas responden 404 y un build de producción del frontend no muestra sus accesos. Ver el [documento 11](11-Consolidacion-Persistencia-Operativa-PostgreSQL.md), sección 25.
+
 ## 1. IA contextual para descuentos comerciales
 
 La funcionalidad asocia renglones negativos de descuentos comerciales con artículos. La IA sólo propone; SES verifica de forma determinística y el operador aplica o descarta. No es una interpretación económica integral. Contrato funcional: [Compras — Especificación funcional](04-Compras-Especificacion-Funcional.md); API: [API REST](03-API-REST.md).
@@ -177,11 +179,11 @@ Con el interruptor encendido, `POST /interpretar-etapa` con etapa `ECONOMIA` pue
 
 Pantalla de solo lectura para revisar el contexto documental y el matching de una factura ([Laboratorio IA](08-Investigacion-IA-Contextual-Review-V2.md#18-laboratorio-ia--etapa-1-contexto-documental-y-matching-24102026)).
 
-- **Bandera del backend:** `SES_LABORATORIO_IA_HABILITADO`. Apagada por omisión; solo el valor exacto `true` la enciende. Sin ella, `/api/laboratorio-ia` responde 404.
+- **Bandera del backend:** `SES_LABORATORIO_IA_HABILITADO`. Apagada por omisión; solo el valor exacto `true` la enciende, y **nunca con `NODE_ENV=production`**. Sin el laboratorio habilitado, `/api/laboratorio-ia` responde 404, salvo la ruta `contexto` que usa el circuito operativo.
 - **Activar en DEV:** agregar `SES_LABORATORIO_IA_HABILITADO=true` en `backend/.env` y reiniciar el proceso Node (`nodemon` no reinicia por cambios en `.env`).
-- **Frontend:** el acceso aparece en el servidor de desarrollo de Vite. En un build hace falta `VITE_LABORATORIO_IA_HABILITADO=true`.
+- **Frontend:** el acceso aparece sólo en desarrollo (`import.meta.env.DEV === true`) y con `VITE_LABORATORIO_IA_HABILITADO` distinta de `false`. En un build de producción no aparece, valga lo que valga la variable.
 - **Consulta real (Etapa 2):** `SES_LABORATORIO_IA_CONSULTA_HABILITADA=true` en `backend/.env` (apagada por omisión) y reinicio. Usa la configuración de la IA integral; cada consulta tiene costo y la inicia el operador. Los resultados se guardan en `SES_LAB_RESULTADOS_DIR` (o `~/.ses-compras/laboratorio-ia`), fuera del repositorio y del almacenamiento de documentos; no se versionan.
-- **Producción:** no habilitar.
+- **Producción (ESTABLE y PILOTO):** bloqueado; las banderas experimentales no lo habilitan.
 - **Uso:** Documentos de Compras → «Laboratorio IA» → elegir una factura pendiente o procesada → «Abrir laboratorio». Las correcciones de matching son locales y se pierden al salir.
 
 
@@ -194,6 +196,7 @@ Pantalla de solo lectura para revisar el contexto documental y el matching de un
 
 | Variable | Desarrollo | Producción |
 |---|---|---|
+| `NODE_ENV` (backend) | distinto de `production` | `production` (obligatorio en ESTABLE y PILOTO) |
 | `SES_LABORATORIO_IA_HABILITADO` (backend) | `true` | `false` |
 | `VITE_LABORATORIO_IA_HABILITADO` (frontend, al compilar) | `true` o sin definir | `false` o sin definir |
 | `SES_LABORATORIO_IA_CONSULTA_HABILITADA` | según necesidad | `false` |
@@ -202,7 +205,7 @@ Pantalla de solo lectura para revisar el contexto documental y el matching de un
 | `SES_LOG_DIR` | opcional | recomendada (ruta absoluta fuera del repositorio) |
 
 - Es la configuración **prevista**; no se modificó ningún `.env` ni se desplegó nada en la consolidación. Estado local actual de `backend/.env`: laboratorio y consulta del laboratorio habilitados, consulta operativa `true`, exigencia de reservas `true`; `frontend/.env.local`: `VITE_LABORATORIO_IA_HABILITADO=true`.
-- Con el laboratorio apagado el circuito operativo y Review V2 siguen funcionando; lo experimental responde 404 en el backend. La variable del frontend sólo oculta pantallas (en el servidor de desarrollo de Vite se muestran salvo que valga `false`; en el build de producción se ocultan salvo que valga `true`) y debe mantenerse coherente a mano con la del backend.
+- Con el laboratorio apagado el circuito operativo sigue funcionando y lo experimental responde 404 en el backend; en DEV, Review V2 sigue disponible. **En producción (Etapa 6)** los laboratorios y Review V2 están bloqueados cualquiera sea el valor de las banderas. La variable del frontend sólo permite ocultar el laboratorio en desarrollo (`false`) y no habilita nada en un build de producción. El frontend de ESTABLE y PILOTO debe compilarse en modo producción ([documento 10](10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 3).
 - Una pestaña abierta antes de activar la exigencia no tiene token de reserva: hay que recargar los navegadores.
 - Cada consulta a Terra tiene costo; la ejecución de Nexo costó USD 0,0302 estimados (tarifa configurada, no facturado).
 

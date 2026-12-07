@@ -2,7 +2,7 @@
 
 Documento rector del diseño técnico **aprobado por el propietario** para consolidar en PostgreSQL empresarial la persistencia operativa de SES Compras. Registrado el 04/12/2026 sobre el commit `df1a610` (diseño de despliegue, [documento 10](10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md)). Pertenece al bloque «Infraestructura transversal» del [Roadmap](../00-Proyecto/Roadmap.md) y se originó en la verificación técnica del diseño de despliegue seguro.
 
-**Esta etapa es exclusivamente documental.** No se implementó ni se autoriza implementar nada: ni esquema Prisma, ni migraciones, ni repositorios, ni cambios en rutas, middleware o frontend. La implementación requerirá planificación y autorización expresa del propietario, etapa por etapa (sección 14).
+**El registro inicial (04/12/2026) fue exclusivamente documental.** Después, con planificación y autorización expresa del propietario etapa por etapa (sección 14), se implementaron las Etapas 1 a 6 (la 6, pendiente de commit; secciones 18 a 25). Las Etapas 7 y 8 no están autorizadas. Estado actual: sección 17.
 
 Clasificación de las afirmaciones:
 
@@ -281,6 +281,7 @@ Definición técnica aprobada:
 - Frontend experimental: `import.meta.env.DEV === true` y `VITE_LABORATORIO_IA_HABILITADO !== 'false'`.
 - `VITE_LABORATORIO_IA_HABILITADO=true` nunca habilita accesos en un build de producción.
 - ESTABLE y PILOTO se ejecutan con `NODE_ENV=production`; una configuración accidental de banderas experimentales no sortea el 404 del backend.
+- Los frontends de ESTABLE y PILOTO se compilan en modo producción (`import.meta.env.DEV === false`); ver el [documento 10](10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 3. Implementación: sección 25.
 - Después de separar la persistencia, sólo permanecen exceptuadas del guard experimental las rutas realmente necesarias para el circuito operativo. En particular, una ruta de presentaciones que quede exclusivamente experimental deja de ser una excepción.
 
 ## 12. Relación con el diseño de despliegue (documento 10)
@@ -296,7 +297,7 @@ Definición técnica aprobada:
 
 ## 14. Secuencia de implementación futura
 
-**APROBADO como secuencia recomendada; ninguna etapa está autorizada.** Cada una requiere planificación y autorización expresa.
+**APROBADO como secuencia recomendada.** Cada etapa requiere planificación y autorización expresa (estado actual en la sección 17).
 
 1. **Esquema Prisma, migración aditiva y repositorios PostgreSQL.** Implementar el modelo de la sección 3 sin conectarlo aún al circuito. Verificar contra PostgreSQL real: CRUD de ambos repositorios, FK, cascade, restricciones JSONB e índices; rechazo de identidad, PDF, versión o familia inconsistentes; y dos bases empresariales con el mismo UUID documental sin cruce de datos.
 2. **Matching operativo e integración con reservas.** Sustituir sólo el store operativo por documento y exponer `tx` según la sección 7. Verificar el orden HFSQL → aprendizaje → matching; fallo de aprendizaje después de HFSQL; fallo del matching después de HFSQL y aprendizaje; reintento idempotente; reserva vencida o reemplazada; y ausencia de escrituras operativas bajo `SES_LAB_RESULTADOS_DIR`.
@@ -307,7 +308,7 @@ Definición técnica aprobada:
 7. **Reanudación coherente de documentos pendientes de Dev** (sección 6). Verificar que un documento antiguo sin ejecución PostgreSQL vuelve a Preparación aunque `datos_json` conserve indicadores históricos; que después recorre matching, Terra y Review nuevos; y que no se modifica, migra ni elimina el archivo histórico.
 8. **Validación integral y regresión E2E.** Consolidar pruebas de PostgreSQL real, dos empresas, dos procesos, fallos inducidos y regresión de OCR, Preparación, Terra, Review, NuevoComprobante y Registración; comprobar además la migración aditiva con versión anterior y nueva durante la coexistencia controlada.
 
-**Las Etapas 1 a 5 están implementadas y auditadas (secciones 18 a 24); las Etapas 6 a 8 no están autorizadas todavía.** Esta consolidación es **previa a la implementación del diseño de despliegue** del [documento 10](10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md) (sección 12 de este documento).
+**Las Etapas 1 a 6 están implementadas y auditadas (secciones 18 a 25; la 6 pendiente de commit); las Etapas 7 y 8 no están autorizadas todavía.** Esta consolidación es **previa a la implementación del diseño de despliegue** del [documento 10](10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md) (sección 12 de este documento).
 
 El alcance y los criterios de cada etapa están definidos arriba. La implementación deberá comprobarlos, pero no volver a decidir el modelo físico, la selección, la frontera experimental ni las reglas de entorno.
 
@@ -345,8 +346,9 @@ Las decisiones técnicas están resueltas en las secciones anteriores. Permanece
 | Etapa 2 de la secuencia (sección 14) | **Implementada, auditada y aprobada** (05/12/2026); detalle en la sección 19 |
 | Etapa 3 de la secuencia (sección 14) | **Implementada, auditada y aprobada** (05/12/2026); detalle en la sección 20 |
 | Etapa 4 de la secuencia (sección 14) | **Implementada, auditada y aprobada** (06/12/2026); detalle en la sección 21 |
-| Etapa 5 de la secuencia (sección 14) | **Implementada y auditada satisfactoriamente en sus aspectos funcionales** (06/12/2026), conforme al alcance redefinido (sección 23) y a la alternativa C (sección 24). Resta la revalidación documental de Codex y la autorización expresa del commit; detalle en la sección 24 |
-| Etapas 6 a 8 de la secuencia (sección 14) | **Se mantienen sin cambios y no están autorizadas** (6: protección DEV/PROD; 7: reanudación de documentos históricos; 8: validación integral E2E). |
+| Etapa 5 de la secuencia (sección 14) | **Implementada, auditada, aprobada y versionada en `e32367c`** (06/12/2026), conforme al alcance redefinido (sección 23) y a la alternativa C; detalle en la sección 24 |
+| Etapa 6 de la secuencia (sección 14) | **Implementada y auditada satisfactoriamente** (07/12/2026; Codex: APTO PARA CIERRE DOCUMENTAL). Pendiente de revalidación documental y autorización del commit; detalle en la sección 25 |
+| Etapas 7 y 8 de la secuencia (sección 14) | **Sin autorización** (7: reanudación de documentos históricos; 8: validación integral E2E). |
 
 ## 18. Implementación de la Etapa 1 (05/12/2026)
 
@@ -396,7 +398,7 @@ Las decisiones técnicas están resueltas en las secciones anteriores. Permanece
 - **Pruebas.** Resultado definitivo confirmado por Codex: **42/42 pruebas backend focalizadas, 9/9 sobre PostgreSQL real y 12/12 frontend focalizadas**. Bases descartables y servicios externos simulados. La suite general del backend mantiene **cinco fallos preexistentes**, ajenos.
 - **Deuda de adecuación de pruebas y simuladores (categoría B).** Codex clasificó **22 fallos del frontend** como pruebas y simuladores que todavía representan la arquitectura anterior (operativas y experimentales mezcladas en un almacén de archivos; servicio por defecto en servidores HTTP): `revisionFacturaOperativa` 2, `erroresDominioHttp` 1, `aislamientoEjecucionesOperativas` 4 y `laboratorioDeshabilitadoHttp` 15. Además, el simulador manual `frontend/simulador/servidor.mjs` **todavía no incorpora** la nueva ruta operativa de confirmación. Codex confirmó que **no son impedimentos funcionales** para cerrar la etapa. **No se corrigen ahora ni se eliminan, deshabilitan o debilitan pruebas.** Su adecuación se **agenda al finalizar la Etapa 5**, trasladando a la Etapa 6 únicamente los casos que dependan específicamente de la protección DEV/PROD.
 - **Limitaciones pendientes (Etapa 5; redefinida posteriormente).** En este cierre todavía existía el GET compartido de presentaciones y las lecturas experimentales permanecían sobre archivos. La decisión posterior de la sección 23 conserva deliberadamente estas últimas como experimentales y limita la Etapa 5 a eliminar dependencias operativas y efectos productivos desde experimentos.
-- **Estado histórico al cierre de la Etapa 4.** La migración todavía no se había aplicado a bases existentes y se había solicitado una prueba funcional previa a la Etapa 5. Esa prueba se realizó y aprobó después sobre `compras_dev` (sección 22); la Etapa 5 fue redefinida posteriormente (sección 23) y su implementación continúa sin autorización.
+- **Estado histórico al cierre de la Etapa 4.** La migración todavía no se había aplicado a bases existentes y se había solicitado una prueba funcional previa a la Etapa 5. Esa prueba se realizó y aprobó después sobre `compras_dev` (sección 22); la Etapa 5 fue redefinida posteriormente (sección 23), implementada (sección 24) y versionada en `e32367c`.
 
 ## 22. Prueba funcional intermedia (06/12/2026)
 
@@ -407,7 +409,7 @@ Las decisiones técnicas están resueltas en las secciones anteriores. Permanece
 - **Recorrido.** Carga nueva, OCR exitoso, Preparación y matching automático de los 11 renglones con el aprendizaje conservado, matching persistido en PostgreSQL, consulta real a Terra SIN_PACK con interpretación económica completa de los 11 renglones, confirmación de Review desde la interfaz operativa e hidratación correcta de NuevoComprobante (artículos bonificados al 100 % conservados con la actualización de precios desmarcada; cantidades, costos, IVA, impuestos internos y percepción trasladados). Total documental $175.568,63; diferencia final $0,00.
 - **Verificación independiente de Codex.** Matching 11/11 persistido con identidades y huellas del PDF coincidentes; **una única ejecución** COMPLETADA con solicitud, respuesta original, respuesta del proveedor, interpretación, métricas y costos conservados (gpt-6.1-terra, razonamiento low, 18.609 tokens, 70.599 ms, costo estimado USD 0,0432, no facturado); `confirmacionReview` persistida dentro del JSONB de la misma ejecución (PER. 5329: $4.016,46, tributo IVA, rol Percepción); **ninguna escritura nueva en archivos JSON operativos**; documento todavía PENDIENTE, sin registración definitiva.
 - **No probado.** Registración definitiva, integración WinDev, reanudación efectiva del documento y validación integral de la Etapa 8.
-- **Recordatorio para la Etapa 6.** El propietario solicitó verificar expresamente que los botones **Laboratorio IA** y **Review V2 experimental** estén disponibles **exclusivamente en DEV**, comprobando tanto su visibilidad en el frontend como la protección efectiva de las rutas backend. **No se implementa ahora.**
+- **Recordatorio para la Etapa 6.** El propietario solicitó verificar expresamente que los botones **Laboratorio IA** y **Review V2 experimental** estén disponibles **exclusivamente en DEV**, comprobando tanto su visibilidad en el frontend como la protección efectiva de las rutas backend. **No se implementa ahora** (cumplido después en la Etapa 6; sección 25).
 - **Deuda conservada.** Los 22 fallos de frontend de categoría B (`revisionFacturaOperativa` 2, `erroresDominioHttp` 1, `aislamientoEjecucionesOperativas` 4, `laboratorioDeshabilitadoHttp` 15) y la adecuación del simulador manual `frontend/simulador/servidor.mjs` (sección 21) siguen pendientes, agendados al finalizar la Etapa 5 (**resueltos en la Etapa 5; ver sección 24**). Cinco fallos generales del backend preexistentes, ajenos.
 - **Estado.** La migración está aplicada **sólo en `compras_dev`** (no en `compras_e2e` ni en otras bases). La Etapa 5 fue redefinida después de esta prueba (sección 23) y luego implementada (sección 24).
 
@@ -452,11 +454,11 @@ Se preserva la deuda de **22 fallos frontend de categoría B** (`revisionFactura
 - **Etapa 7:** reanudación de documentos históricos, sin migrar ni eliminar archivos experimentales.
 - **Etapa 8:** validación integral E2E.
 
-**Estado (histórico, al 06/12/2026 al registrar la redefinición):** la documentación de la redefinición estaba autorizada y la implementación no. **Actualización:** la implementación posterior fue autorizada, completada y auditada; ver la sección 24. Las Etapas 6 a 8 continúan sin autorizar.
+**Estado (histórico, al 06/12/2026 al registrar la redefinición):** la documentación de la redefinición estaba autorizada y la implementación no. **Actualización:** la implementación posterior fue autorizada, completada y auditada; ver las secciones 24 y 25. Las Etapas 7 y 8 continúan sin autorizar.
 
 ## 24. Implementación y cierre funcional de la Etapa 5 (06/12/2026)
 
-**IMPLEMENTADA Y AUDITADA SATISFACTORIAMENTE EN SUS ASPECTOS FUNCIONALES.** Sobre HEAD `d0b8e34`, conforme al alcance redefinido (sección 23) y a la alternativa C aprobada por el propietario. La auditoría independiente de Codex no halló defectos críticos, altos ni medios en el código ni regresiones nuevas; su único impedimento fue la desactualización de la documentación rectora, que este cierre corrige. **Resta la revalidación documental de Codex y la autorización expresa del commit** (sin commit ni push hasta entonces).
+**IMPLEMENTADA Y AUDITADA SATISFACTORIAMENTE EN SUS ASPECTOS FUNCIONALES.** Sobre HEAD `d0b8e34`, conforme al alcance redefinido (sección 23) y a la alternativa C aprobada por el propietario. La auditoría independiente de Codex no halló defectos críticos, altos ni medios en el código ni regresiones nuevas; su único impedimento fue la desactualización de la documentación rectora, que este cierre corrigió. **Quedó definitivamente aprobada y versionada en `e32367c`.**
 
 ### 24.1 Implementación
 
@@ -483,7 +485,51 @@ Se preserva la deuda de **22 fallos frontend de categoría B** (`revisionFactura
 
 ### 24.4 Límites y pendientes legítimos
 
-- El backend no puede distinguir quién invoca la ruta productiva común `confirmar-revision`: el cierre del recorrido experimental se logró en la aplicación (alternativa C). La protección efectiva de las rutas experimentales en el servidor **no está resuelta por esta etapa**.
-- **Etapa 6 — Protección DEV/PROD (no iniciada):** conserva la exigencia de que **Laboratorio IA** y **Review V2 experimental** estén disponibles exclusivamente en DEV, verificando tanto su visibilidad en el frontend como el bloqueo efectivo de sus rutas backend.
+- El backend no puede distinguir quién invoca la ruta productiva común `confirmar-revision`: el cierre del recorrido experimental se logró en la aplicación (alternativa C). La protección efectiva de las rutas experimentales en el servidor **no se resolvió en esta etapa** (ver la sección 25).
+- **Etapa 6 — Protección DEV/PROD (implementada después; sección 25):** conserva la exigencia de que **Laboratorio IA** y **Review V2 experimental** estén disponibles exclusivamente en DEV, verificando tanto su visibilidad en el frontend como el bloqueo efectivo de sus rutas backend.
 - **Etapa 7 — Reanudación de documentos históricos** y **Etapa 8 — Validación integral E2E:** sin cambios, no autorizadas.
 - Siguen sin tocarse los dos tests experimentales sin versionar (`laboratorio2EconomicaV2.test.mjs`, `ocrLivianoTerra.test.mjs`).
+
+## 25. Implementación y cierre de la Etapa 6 — Protección DEV/PROD (07/12/2026)
+
+**IMPLEMENTADA Y AUDITADA SATISFACTORIAMENTE.** Sobre HEAD `e32367c`, conforme a la definición técnica de la sección 11. La auditoría independiente de Codex emitió el dictamen **APTO PARA CIERRE DOCUMENTAL**, sin hallazgos bloqueantes ni regresiones operativas atribuibles a la etapa. **Resta la revalidación documental de Codex y la autorización expresa del commit** (sin commit ni push hasta entonces).
+
+### 25.1 Implementación
+
+- **Protección efectiva en producción** de Laboratorio IA, Laboratorio 2 y Review V2: botones, pantallas, URLs directas y endpoints experimentales.
+- **Backend.** Con `NODE_ENV=production` responden 404 las **20 rutas experimentales de los laboratorios** y las **11 rutas exclusivas de Review V2**, aunque las banderas experimentales estén en `true`. La bandera de consulta experimental no tiene efecto por sí sola.
+- **Frontend.** El laboratorio exige `import.meta.env.DEV === true` y que su bandera no sea `false`; Review V2 exige `import.meta.env.DEV === true` (decisión del propietario: todo Review V2 queda sólo en DEV). En un build de producción no hay botones y las URLs directas no montan ninguna pantalla experimental.
+- **Rutas compartidas preservadas.** Siguen disponibles las que necesita el circuito operativo, incluidas las excepciones de `contexto`, `entrada` con la familia operativa e `hidratacion-compacta`, y `confirmar-revision`, la lectura de la revisión, los candidatos y el PDF.
+- **Independencia operativa.** Las banderas experimentales no gobiernan el OCR ni la consulta operativa a Terra, que conserva `SES_CONSULTA_IA_OPERATIVA_HABILITADA`.
+- **Barreras preservadas** de autenticación, empresa, OCR y reservas.
+- **NuevoComprobante.** Cuando el regreso lleva a la bandeja (producción), el botón dice «Volver a Documentos de Compras»; cuando lleva a Review V2 conserva su etiqueta anterior. Sin cambios de navegación.
+- **Desarrollo.** Los laboratorios conservan sus mecanismos de habilitación.
+- **Sin cambios** en persistencia, Prisma, migraciones, contratos económicos ni parametrización.
+
+### 25.2 Auditoría independiente de Codex
+
+- Backend focalizado: 34/34. Frontend focalizado: 64/64.
+- Build de producción con las banderas experimentales activadas: aprobado.
+- Reproducción aislada en producción: 4/6. Codex confirmó expresamente que los dos fallos corresponden a `circuitoOperativoSinLaboratorio` y `laboratorio2HidratacionGuardada`: expectativas experimentales incompatibles con producción, correctamente explicadas y no bloqueantes.
+- Dictamen: **APTO PARA CIERRE DOCUMENTAL**.
+
+### 25.3 Pruebas de Claude (implementación y autoauditoría)
+
+Ejecutadas por Claude, autor de la implementación; **no fueron ejecutadas de forma independiente por Codex**.
+
+- Backend completo: 2806 pruebas, 2695 aprobadas, 109 omitidas y 2 fallos preexistentes (guard de nombres de proveedor y `contingenciaReview`). Se excluyeron las tres pruebas de aislamiento PostgreSQL real, porque usan bases existentes, y los dos tests experimentales sin versionar.
+- Frontend completo: 1400/1401, con el fallo preexistente «Nanni».
+- Suites operativas (33 archivos) con `NODE_ENV=production` y las banderas experimentales en `true`: 502 pruebas, 492 aprobadas, 8 omitidas y 2 fallos.
+- **Explicación de esos dos fallos.** `circuitoOperativoSinLaboratorio.test.mjs` («con la bandera, todo sigue disponible…») y `laboratorio2HidratacionGuardada.test.mjs` («el servicio usa la ejecución guardada…», que llama a la hidratación sin familia) esperan comportamiento experimental que en producción debe estar cerrado.
+
+### 25.4 Deudas y limitaciones (sin corregir)
+
+- Se mantienen fuera del alcance los **seis fallos preexistentes**: cinco de backend (guard de nombres de proveedor, `contingenciaReview` y tres de aislamiento PostgreSQL real) y «Nanni» de frontend.
+- **Deuda técnica preexistente, no bloqueante:** `laboratorio2HidratacionGuardada.test.mjs` no es hermética; su resultado depende de la configuración ambiental del laboratorio.
+- **Review V2 ya no es una alternativa manual disponible en producción.**
+- La ruta compartida `confirmar-revision` permanece disponible en producción.
+- La protección depende de las condiciones de ejecución y compilación obligatorias para ESTABLE y PILOTO ([documento 10](10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 3); un build hecho con `NODE_ENV=development` mostraría los accesos experimentales (el backend productivo seguiría respondiendo 404). El mecanismo de despliegue que las garantice no está diseñado ni implementado.
+
+### 25.5 Próximas etapas
+
+- **Etapa 7 — Reanudación de documentos históricos** y **Etapa 8 — Validación integral E2E:** sin autorización.

@@ -25,7 +25,7 @@ import IngresoFacturaPage from '../components/facturasIa/IngresoFacturaPage.jsx'
 import RutaConReserva from '../components/reservas/RutaConReserva.jsx'
 import RutaOcr from '../components/ocr/RutaOcr.jsx'
 import { useOcrHabilitado } from '../components/ocr/useOcrHabilitado.js'
-import { laboratorioIaHabilitado } from '../components/laboratorioIa/laboratorioIaEstado.js'
+import { laboratorioIaHabilitado, reviewV2Habilitada } from '../components/laboratorioIa/laboratorioIaEstado.js'
 import ProveedoresList from '../components/proveedores/ProveedoresList.jsx'
 import ArticulosList from '../components/articulos/ArticulosList.jsx'
 import NuevoComprobante from '../components/comprobantes/NuevoComprobante.jsx'
@@ -489,16 +489,19 @@ export default function AppRouter() {
           }
         />
 
-        <Route
-          path="/documentos-compras/:documentoId/revisar"
-          element={
-            <SESLayout>
-              <RutaOcr><RutaConReserva>
-                <RevisionDocumentoComprasPage />
-              </RutaConReserva></RutaOcr>
-            </SESLayout>
-          }
-        />
+        {/* Review V2: revisión manual alternativa, experimental; sólo en desarrollo. */}
+        {reviewV2Habilitada() && (
+          <Route
+            path="/documentos-compras/:documentoId/revisar"
+            element={
+              <SESLayout>
+                <RutaOcr><RutaConReserva>
+                  <RevisionDocumentoComprasPage />
+                </RutaConReserva></RutaOcr>
+              </SESLayout>
+            }
+          />
+        )}
 
         <Route
           path="/documentos-compras/:documentoId/ingresar"

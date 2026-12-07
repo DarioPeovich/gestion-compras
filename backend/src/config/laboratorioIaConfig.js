@@ -2,18 +2,25 @@ import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-// Laboratorio IA (experimental, sólo lectura). Deshabilitado salvo SES_LABORATORIO_IA_HABILITADO=true:
-// sin la bandera, sus endpoints responden 404 como si no existieran.
+// Laboratorio IA (experimental, sólo lectura). Sólo existe fuera de producción y con SES_LABORATORIO_IA_HABILITADO=true:
+// si falta alguna de las dos condiciones, sus endpoints responden 404 como si no existieran.
+
+// ESTABLE y PILOTO se ejecutan con NODE_ENV=production: ahí ninguna bandera habilita nada experimental.
+export const entornoProductivo = (env = process.env) => env.NODE_ENV === 'production'
 
 export const ENV_LABORATORIO_IA_HABILITADO = 'SES_LABORATORIO_IA_HABILITADO'
 
-export const laboratorioIaHabilitado = (env = process.env) => env[ENV_LABORATORIO_IA_HABILITADO] === 'true'
+export const laboratorioIaHabilitado = (env = process.env) => !entornoProductivo(env) && env[ENV_LABORATORIO_IA_HABILITADO] === 'true'
 
 // Etapa 2: la consulta REAL a OpenAI tiene su propia bandera, también apagada por omisión. Con el
 // laboratorio habilitado y esta bandera apagada se puede revisar la entrada, pero no consultar.
+// Sin el laboratorio habilitado, esta bandera no produce ningún efecto.
 export const ENV_LABORATORIO_IA_CONSULTA_HABILITADA = 'SES_LABORATORIO_IA_CONSULTA_HABILITADA'
 
-export const consultaLaboratorioIaHabilitada = (env = process.env) => env[ENV_LABORATORIO_IA_CONSULTA_HABILITADA] === 'true'
+export const consultaLaboratorioIaHabilitada = (env = process.env) => laboratorioIaHabilitado(env) && env[ENV_LABORATORIO_IA_CONSULTA_HABILITADA] === 'true'
+
+// Review V2 (revisión manual alternativa, experimental): disponible fuera de producción, sin depender de las banderas del laboratorio.
+export const reviewV2Habilitada = (env = process.env) => !entornoProductivo(env)
 
 // Costo estimado (opcional): precios en USD por millón de tokens. Sin ambos valores válidos, el costo
 // no se estima (null); nunca se inventa.

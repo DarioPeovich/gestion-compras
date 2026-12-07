@@ -258,6 +258,8 @@ export default function NuevoComprobante({
   onDesdeDocumento,
   datosIniciales = null,
   documentoId = null,
+  // Sólo cambia el texto del botón de regreso, para quien lo envía a un destino distinto del habitual. Sin él rige el texto de siempre.
+  cancelarLabel = null,
 }) {
   const { showToast } = useSESToast();
   // Parametrización de la empresa (valores vigentes entregados al ingresar). Fuera de un AuthProvider (simulador de pruebas) no hay valores.
@@ -1681,9 +1683,9 @@ export default function NuevoComprobante({
         cargando={cargando || integracionPendiente != null}
         tieneDatosIngresados={tieneDatosIngresados}
         confirmarLabel={esRemito ? "Confirmar remito" : "Confirmar comprobante"}
-        cancelarLabel={datosIniciales?.metadataDocumental?.schemaVersion === "compras_documento_v2"
+        cancelarLabel={cancelarLabel ?? (datosIniciales?.metadataDocumental?.schemaVersion === "compras_documento_v2"
           ? "Volver a revisión"
-          : "Cancelar"}
+          : "Cancelar")}
       />
 
       <SESConfirmDialog

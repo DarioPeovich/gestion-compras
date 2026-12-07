@@ -3,24 +3,43 @@ import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import test from 'node:test'
 
-import { laboratorioIaHabilitado } from '../src/components/laboratorioIa/laboratorioIaEstado.js'
+import { laboratorioIaHabilitado, reviewV2Habilitada } from '../src/components/laboratorioIa/laboratorioIaEstado.js'
 
 // Visibilidad del Laboratorio IA en el navegador. Es sólo una comodidad de la interfaz: la protección real es la del backend (laboratorioDeshabilitadoHttp.test.mjs).
 const SRC = new URL('../src/', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')
 const leer = (ruta) => readFileSync(join(SRC, ruta), 'utf8').replace(/\r\n/g, '\n')
 
-test('bandera del frontend: producción oculta el laboratorio salvo VITE_LABORATORIO_IA_HABILITADO=true; el servidor de desarrollo lo muestra salvo que se lo apague', () => {
+test('bandera del frontend: un build de producción nunca muestra el laboratorio; el servidor de desarrollo lo muestra salvo que se lo apague', () => {
   assert.equal(laboratorioIaHabilitado({ DEV: false }), false)
   assert.equal(laboratorioIaHabilitado({ DEV: false, VITE_LABORATORIO_IA_HABILITADO: 'false' }), false)
   assert.equal(laboratorioIaHabilitado({ DEV: false, VITE_LABORATORIO_IA_HABILITADO: '1' }), false)
-  assert.equal(laboratorioIaHabilitado({ DEV: false, VITE_LABORATORIO_IA_HABILITADO: 'true' }), true)
+  assert.equal(laboratorioIaHabilitado({ DEV: false, VITE_LABORATORIO_IA_HABILITADO: 'true' }), false, 'la bandera no habilita nada en producción')
   assert.equal(laboratorioIaHabilitado({ DEV: true }), true)
   assert.equal(laboratorioIaHabilitado({ DEV: true, VITE_LABORATORIO_IA_HABILITADO: 'true' }), true)
   assert.equal(laboratorioIaHabilitado({ DEV: true, VITE_LABORATORIO_IA_HABILITADO: 'false' }), false, 'un «false» explícito lo oculta también en desarrollo')
   assert.equal(laboratorioIaHabilitado(undefined), false)
 })
 
-test('rutas: toda ruta experimental depende de la bandera (la URL directa no existe sin ella) y las del circuito operativo y Review V2 no', () => {
+test('Review V2: sólo en desarrollo (sin depender de la bandera del laboratorio): ruta, botón de la bandeja y regreso desde el ingreso', () => {
+  assert.equal(reviewV2Habilitada({ DEV: true }), true)
+  assert.equal(reviewV2Habilitada({ DEV: true, VITE_LABORATORIO_IA_HABILITADO: 'false' }), true)
+  assert.equal(reviewV2Habilitada({ DEV: false }), false)
+  assert.equal(reviewV2Habilitada({ DEV: false, VITE_LABORATORIO_IA_HABILITADO: 'true' }), false)
+  assert.equal(reviewV2Habilitada(undefined), false)
+  assert.match(leer('router/AppRouter.jsx'), /\{reviewV2Habilitada\(\) && \(\s*<Route\s+path="\/documentos-compras\/:documentoId\/revisar"/)
+  const bandeja = leer('components/documentos/DocumentosComprasPage.jsx')
+  assert.match(bandeja, /\{reviewV2Habilitada\(\) && listoParaRegistrar[^\n]*&& \(\s*<SESButton[^>]*?onClick=\{\(\) => navigate\(`\/documentos-compras\/\$\{documento\.id\}\/revisar`\)\}/)
+  assert.equal(bandeja.match(/\/revisar`/g).length, 1)
+  const ingreso = leer('components/documentos/IngresoDocumentoComprasPage.jsx')
+  assert.match(ingreso, /const rutaRevision = conReviewV2 \? rutaRevisionDocumentoCompras\(idValido\) : '\/documentos-compras'/)
+  assert.equal(ingreso.match(/rutaRevisionDocumentoCompras\(/g).length, 1)
+  // La etiqueta del regreso dice a dónde lleva: a la bandeja sin Review V2 (en el error y en NuevoComprobante); con Review V2, la de siempre.
+  assert.match(ingreso, /conReviewV2 \? estado\.error\?\.accionRevision \|\| 'Volver a revisión' : 'Volver a Documentos de Compras'/)
+  assert.match(ingreso, /cancelarLabel=\{conReviewV2 \? null : 'Volver a Documentos de Compras'\}/)
+  assert.match(leer('components/comprobantes/NuevoComprobante.jsx'), /cancelarLabel=\{cancelarLabel \?\? \(datosIniciales\?\.metadataDocumental\?\.schemaVersion === "compras_documento_v2"\s*\? "Volver a revisión"\s*: "Cancelar"\)\}/)
+})
+
+test('rutas: toda ruta experimental depende de la bandera (la URL directa no existe sin ella) y las del circuito operativo no', () => {
   const router = leer('router/AppRouter.jsx')
   const rutas = [...router.matchAll(/(\{laboratorioIaHabilitado\(\) && \(\s*)?<Route\s+path="([^"]+)"/g)].map(([, condicion, ruta]) => ({ ruta, condicionada: condicion != null }))
   const experimental = (ruta) => /laboratorio-ia|\/labo-2|imagen-directa/.test(ruta)
@@ -30,7 +49,7 @@ test('rutas: toda ruta experimental depende de la bandera (la URL directa no exi
     '/documentos-compras/:documentoId/laboratorio-ia', '/documentos-compras/imagen-directa', '/documentos-compras/laboratorio-ia',
   ])
   for (const { ruta, condicionada } of experimentales) assert.equal(condicionada, true, `${ruta} debe depender de la bandera`)
-  for (const ruta of ['/documentos-compras', '/documentos-compras/:documentoId/revisar', '/documentos-compras/:documentoId/ingresar',
+  for (const ruta of ['/documentos-compras', '/documentos-compras/:documentoId/ingresar',
     '/documentos-compras/:documentoId/preparacion-factura', '/documentos-compras/:documentoId/revision-factura', '/documentos-compras/:documentoId/ingreso-factura']) {
     const encontrada = rutas.find((r) => r.ruta === ruta)
     assert.ok(encontrada, `falta ${ruta}`)

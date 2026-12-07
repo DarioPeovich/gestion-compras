@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 
 import NuevoComprobante from '../comprobantes/NuevoComprobante.jsx'
 import SESButton from '../ui/actions/SESButton.jsx'
+import { reviewV2Habilitada } from '../laboratorioIa/laboratorioIaEstado.js'
 import { prepararPrecargaDocumentoComprobante } from '../../services/precargaDocumentoComprobanteService.js'
 import {
   detalleErrorIngresoDocumento,
@@ -17,7 +18,9 @@ export default function IngresoDocumentoComprasPage() {
   const [intento, setIntento] = useState(0)
   const [estado, setEstado] = useState({ cargando: true, dto: null, error: null })
   const idValido = documentoId.trim()
-  const rutaRevision = rutaRevisionDocumentoCompras(idValido)
+  // Review V2 sólo existe en desarrollo: en producción «volver» regresa a la bandeja y no se ofrece corregir en una pantalla que no está.
+  const conReviewV2 = reviewV2Habilitada()
+  const rutaRevision = conReviewV2 ? rutaRevisionDocumentoCompras(idValido) : '/documentos-compras'
 
   useEffect(() => {
     solicitudRef.current += 1
@@ -55,10 +58,10 @@ export default function IngresoDocumentoComprasPage() {
       <div className="flex flex-col items-center gap-4 py-16 text-center">
         <div className="max-w-xl rounded-lg border border-red-200 bg-red-50 px-4 py-3">
           <p className="text-sm font-medium text-red-800">{estado.error?.mensaje || 'No se pudo preparar el comprobante.'}</p>
-          {estado.error?.ayuda && <p className="mt-1 text-sm text-red-700">{estado.error.ayuda}</p>}
+          {conReviewV2 && estado.error?.ayuda && <p className="mt-1 text-sm text-red-700">{estado.error.ayuda}</p>}
         </div>
         <div className="flex gap-2">
-          <SESButton variant="secondary" onClick={() => navigate(rutaRevision)}>{estado.error?.accionRevision || 'Volver a revisión'}</SESButton>
+          <SESButton variant="secondary" onClick={() => navigate(rutaRevision)}>{conReviewV2 ? estado.error?.accionRevision || 'Volver a revisión' : 'Volver a Documentos de Compras'}</SESButton>
           <SESButton onClick={() => setIntento((actual) => actual + 1)}>Reintentar</SESButton>
         </div>
       </div>
@@ -80,6 +83,7 @@ export default function IngresoDocumentoComprasPage() {
         datosIniciales={estado.dto}
         documentoId={idValido}
         onCancelar={() => navigate(rutaRevision)}
+        cancelarLabel={conReviewV2 ? null : 'Volver a Documentos de Compras'}
         onRegistrado={() => navigate('/documentos-compras')}
       />
     </div>

@@ -726,9 +726,9 @@ Preparar el terreno para experimentar con una interpretación integral de factur
 
 ### 18.5 Habilitación en DEV
 
-- **Backend:** `SES_LABORATORIO_IA_HABILITADO=true` en `backend/.env` y reinicio del proceso Node. Solo el valor exacto `true` lo habilita; sin él, los endpoints responden 404 antes de autenticar o leer.
-- **Frontend:** el acceso aparece en el servidor de desarrollo de Vite. En un build hace falta `VITE_LABORATORIO_IA_HABILITADO=true`.
-- **Producción:** no se habilita.
+- **Backend:** `SES_LABORATORIO_IA_HABILITADO=true` en `backend/.env` y reinicio del proceso Node. Solo el valor exacto `true` lo habilita; sin él, los endpoints responden 404 antes de autenticar o leer (salvo `contexto`, que usa el circuito operativo). Con `NODE_ENV=production` la bandera no tiene efecto.
+- **Frontend:** el acceso aparece sólo en desarrollo (`import.meta.env.DEV === true`) y con `VITE_LABORATORIO_IA_HABILITADO` distinta de `false`.
+- **Producción:** bloqueado (Etapa 6, 07/12/2026; [documento 11](11-Consolidacion-Persistencia-Operativa-PostgreSQL.md), sección 25).
 
 ### 18.6 Limitaciones
 
@@ -826,7 +826,7 @@ Dentro del alcance: columnas, cantidades, precios, descuentos, impuestos y pie f
 - **Entrada (`LABORATORIO_IA_ENTRADA_1`):** separa `observadoEnDocumento` (OCR V2: columnas, celdas impresas y pie) de `conocidoPorSes` (artículo asociado a cada renglón y datos maestros). Excluye costos históricos, perfiles, fórmulas aprendidas, IDs internos y credenciales.
 - **Consulta multimodal (`PDF_JSON`):** una sola llamada a la Responses API, sin reintentos y con `store: false`. El PDF viaja como `input_file` en base64 (`detail: high`), junto al JSON. Modelo y razonamiento: los de la IA integral (`gpt-6-astra`, `xhigh`). Instrucciones `LABORATORIO_IA_PROMPT_2`.
 - **Seguridad del PDF:** se lee del almacenamiento documental de la empresa autenticada (solo lectura), nunca de rutas del navegador. Se exige el hash registrado y la cabecera `%PDF-`. Si el PDF no está disponible o no coincide, la consulta no se ejecuta (`PDF_NO_DISPONIBLE`). El PDF no se copia ni se registra en logs.
-- **Banderas:** `SES_LABORATORIO_IA_HABILITADO` (acceso) y `SES_LABORATORIO_IA_CONSULTA_HABILITADA` (consulta real). Ambas apagadas por omisión; solo el valor exacto `true` las enciende. La consulta la inicia y confirma el operador desde la interfaz.
+- **Banderas:** `SES_LABORATORIO_IA_HABILITADO` (acceso) y `SES_LABORATORIO_IA_CONSULTA_HABILITADA` (consulta real). Ambas apagadas por omisión; solo el valor exacto `true` las enciende. Desde la Etapa 6 sólo tienen efecto fuera de producción, y la de consulta exige además el laboratorio habilitado. La consulta la inicia y confirma el operador desde la interfaz.
 - **Interfaz (sección D de la pantalla):** columnas interpretadas, tabla de renglones con las cantidades y los importes propuestos, verificación SES por renglón y global, pie fiscal interpretado, conciliación y decisiones del operador (aceptar o corregir cada valor).
 
 ### 19.3 Contratos y componentes principales
@@ -2430,7 +2430,7 @@ Fiscal completo conserva la verificación `analizarPieFiscal` de COMPACTA_2 sobr
 
 ### 42.10 Prueba manual desde la aplicación
 
-Con `SES_LABORATORIO_IA_HABILITADO=true` y `SES_LABORATORIO_IA_CONSULTA_HABILITADA=true`: abrir `/documentos-compras/<id>/labo-2`, confirmar artículo SES y Pack Compra de cada renglón, elegir **Fiscal completo (experimental)** en «Interpretación a ejecutar», confirmar los dos avisos, revisar el resultado en «Revisar y continuar a NuevoComprobante», resolver las percepciones y confirmar. No se registra ningún comprobante automáticamente.
+Sólo en DEV (desde la Etapa 6 no es posible en producción). Con `SES_LABORATORIO_IA_HABILITADO=true` y `SES_LABORATORIO_IA_CONSULTA_HABILITADA=true`: abrir `/documentos-compras/<id>/labo-2`, confirmar artículo SES y Pack Compra de cada renglón, elegir **Fiscal completo (experimental)** en «Interpretación a ejecutar», confirmar los dos avisos, revisar el resultado en «Revisar y continuar a NuevoComprobante», resolver las percepciones y confirmar. No se registra ningún comprobante automáticamente.
 
 ## 43. Laboratorio 2 — Fiscal completo por objetivos (LABORATORIO_2_PROMPT_8_FISCAL_OBJETIVOS_1), cierre experimental (20/11/2026)
 

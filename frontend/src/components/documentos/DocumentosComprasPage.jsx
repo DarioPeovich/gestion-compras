@@ -15,7 +15,7 @@ import {
   subirDocumento,
 } from '../../services/documentosComprasService'
 import PdfPreviewDialog from './PdfPreviewDialog'
-import { laboratorioIaHabilitado } from '../laboratorioIa/laboratorioIaEstado'
+import { laboratorioIaHabilitado, reviewV2Habilitada } from '../laboratorioIa/laboratorioIaEstado'
 import { resolverRutaDocumento } from '../labo2/rutaRegistroDocumento.js'
 import { obtenerFuenteHidratacionLabo2 } from '../../services/laboratorio2Service.js'
 import { ejecutarConReserva } from '../../services/accionConReserva.js'
@@ -400,7 +400,7 @@ export default function DocumentosComprasPage() {
                       </SESButton>
                     )}
                     {/* Alternativa voluntaria. No se ofrece sobre lo confirmado en la revisión económica, para no pisarlo. */}
-                    {listoParaRegistrar && documento.revisadoEnLaboratorio2 !== true && (
+                    {reviewV2Habilitada() && listoParaRegistrar && documento.revisadoEnLaboratorio2 !== true && (
                       <SESButton
                         variant="secondary"
                         size="sm"

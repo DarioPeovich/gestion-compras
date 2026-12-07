@@ -533,9 +533,21 @@ El manejador de errores sólo expone `code` y mensaje en 5xx para estos cinco c�
 
 `columnas` es obligatorio desde `CANTIDAD` y `cantidad` en `ECONOMIA` (decisiones del operador de las etapas anteriores). Todo artículo debe estar asociado; un renglón reclasificado por el operador (artículo → concepto o concepto → artículo) declara su tipo y la huella de su evidencia vigente, que el backend emite en `huellasEvidencia` (`GET revision` y respuesta de `PATCH verificacion-documental`) y revalida. En `ECONOMIA`, `propuesta.ivaConceptos` lista sólo las alícuotas de IVA de conceptos que SES verificó; el operador las aplica y viajan como `ivaConceptos: [{ numeroLinea, alicuota }]` (6 decimales) en `evaluar-economia-revision`, y se persisten con origen `OPERADOR` al confirmar. Hasta ahora validado sólo con respuestas simuladas. La IA no recibe IDs locales. Respuesta: `etapa`, `estado` (`VERIFICADA`, `CON_PENDIENTES`, `NO_APLICABLE`), `propuesta`, `calculos` (Cantidad SES por renglón o propuestas económicas y conciliación calculadas por SES), `explicaciones` y `ambiguedades` de la IA (texto breve, no se persiste), `incoherencias`, `pendientes` y `contradicciones` con lo confirmado. En `ECONOMIA` agrega el campo opcional `observabilidadEconomia` (`REVIEW_V3_OBSERVABILIDAD_1`: modo V2/V3, intentos, motivo de detención, selección, clasificación y duración), que no es una decisión económica ni se confirma: [contrato](08-Investigacion-IA-Contextual-Review-V2.md#16-review-v3--paso-41-observabilidad-de-economia-22102026). No escribe en la base.
 
+## Protección DEV/PROD de las rutas experimentales (07/12/2026)
+
+Con `NODE_ENV=production` (ESTABLE y PILOTO) responden `404` las 20 rutas experimentales de Laboratorio IA y Laboratorio 2 y estas 11 rutas exclusivas de Review V2, bajo `/api/documentos-compras`, aunque las banderas experimentales estén en `true`:
+
+- `POST /evaluar-cantidad`
+- `GET /:id/reglas-economicas-proveedor/:proveedorId` y `GET /:id/mapeos-exactos-proveedor/:proveedorId`
+- `POST /:id/evaluar-economia-revision`, `/:id/sugerir-interpretacion-economica`, `/:id/sugerir-interpretacion-integral`, `/:id/verificar-interpretacion-integral` y `/:id/interpretar-etapa`
+- `PATCH /:id/verificacion-documental`
+- `POST /:id/pie-v2/descartar` y `/:id/pie-v2/preparar`
+
+Las rutas compartidas con el circuito operativo (entre ellas la revisión, `confirmar-revision`, los candidatos y el PDF) se conservan. Detalle: [documento 11](11-Consolidacion-Persistencia-Operativa-PostgreSQL.md), sección 25.
+
 ## Laboratorio IA (experimental)
 
-Solo lectura y deshabilitado por defecto: sin `SES_LABORATORIO_IA_HABILITADO=true`, responde 404 antes de autenticar. Usa la cadena empresarial de Documentos y lee solo la base de la empresa autenticada.
+Solo lectura y deshabilitado por defecto: sin `SES_LABORATORIO_IA_HABILITADO=true`, o con `NODE_ENV=production`, responde 404 antes de autenticar (salvo `contexto`, que usa el circuito operativo). Usa la cadena empresarial de Documentos y lee solo la base de la empresa autenticada.
 
 - `GET /api/laboratorio-ia/documentos`: documentos `PENDIENTE` y `PROCESADO` (hasta 200), con estado, versión OCR, proveedor (SES e impreso) y comprobante.
 - `GET /api/laboratorio-ia/documentos/:id/contexto`: `documento`, `evidencia` (de `construirEvidenciaIntegral`, o `null` sin OCR), `ocrV2` y `matching` (la `resolucionArticulo` de cada renglón). 404 para otra empresa, otro estado o un documento inexistente.
@@ -552,7 +564,7 @@ El PDF y los datos maestros usan los endpoints existentes `GET /api/documentos-c
 
 ## Laboratorio 2 (experimental)
 
-Mismo control de acceso que Laboratorio IA (`SES_LABORATORIO_IA_HABILITADO=true`, cadena empresarial de Documentos); la consulta real exige además `SES_LABORATORIO_IA_CONSULTA_HABILITADA=true`. No escribe en HFSQL ni registra comprobantes; las ejecuciones y el modo documental se guardan en archivos JSON propios.
+Mismo control de acceso que Laboratorio IA (fuera de producción y con `SES_LABORATORIO_IA_HABILITADO=true`, cadena empresarial de Documentos); la consulta real exige además `SES_LABORATORIO_IA_CONSULTA_HABILITADA=true`. No escribe en HFSQL ni registra comprobantes; las ejecuciones y el modo documental se guardan en archivos JSON propios.
 
 - `GET /api/laboratorio-2/documentos/:id/entrada`: sólo lectura. Devuelve la entrada exacta que recibiría la IA (`preparada`, `entrada`, `problemas`, `huellas`, catálogo de modelos) y `modoDocumental`, que desde la simplificación del 16/11/2026 siempre es `null`: la pantalla ya no pide el modo; cada renglón se deriva del Pack Compra operativo confirmado (siempre `PACK` con `unidadesPorPackConfirmadas` igual al pack real, también con 1). `preparada` es `false` sólo por matching o Pack Compra pendientes; `MODO_DOCUMENTAL_PENDIENTE` ya no se informa.
 - `PUT /api/laboratorio-2/documentos/:id/modo-documental`: cuerpo `{ general: "UNIDADES" | "PACKS" | "MIXTO", renglones?: { "<numeroLinea>": "UNIDAD" | "PACK" } }` (`renglones` sólo con MIXTO y sólo de renglones requeridos). **Sin uso desde la simplificación del 16/11/2026:** la pantalla no lo invoca y la preparación de la entrada ya no lee lo guardado (se conserva sin retirar). Guarda la confirmación del operador en `modo-documental-laboratorio-2.json`, atada al SHA-256 del PDF; no consulta a la IA ni toca matching, Pack Compra ni la base. Errores: 400 `MODO_DOCUMENTAL_INVALIDO`, 422 `DOCUMENTO_SIN_HASH`. Devuelve `{ documentoId, modoDocumental }`.
@@ -564,7 +576,7 @@ Versiones de prompt: PROMPT_2 (base histórica), PROMPT_3 (+ impuesto interno de
 
 ## Circuito operativo de Laboratorio 2: reserva y matching (27/11/2026)
 
-**Estado vigente (01/12/2026).** El circuito operativo no depende de `SES_LABORATORIO_IA_HABILITADO`. Rutas de los routers del laboratorio disponibles sin esa bandera (siguen exigiendo autenticación, contexto de empresa y reserva): `GET /api/laboratorio-2/documentos/:id/entrada` (sólo con `familia=FISCAL_AUTONOMA_SIN_PACK_1`), `GET /api/laboratorio-2/documentos/:id/hidratacion-compacta`, `PUT /api/laboratorio-2/documentos/:id/ejecuciones/:ejecucionId/confirmacion-review`, `GET /api/laboratorio-ia/documentos/:id/contexto` y `GET …/presentaciones`. El resto de las rutas de ambos routers responde `404` con la bandera apagada. Con el laboratorio deshabilitado, la hidratación sin `familia` se restringe a la familia operativa (sin ejecución: `404 LABO2_HIDRATACION_SIN_EJECUCION`) y la confirmación de una ejecución no operativa o inexistente responde `404`; confirmar una ejecución operativa exige siempre la reserva (`409 RESERVA_REQUERIDA` sin ella). La consulta operativa («Procesar factura») se habilita con `SES_CONSULTA_IA_OPERATIVA_HABILITADA` (`403 CONSULTA_OPERATIVA_NO_HABILITADA` si está apagada).
+**Estado vigente (07/12/2026).** El circuito operativo no depende de `SES_LABORATORIO_IA_HABILITADO`. Rutas de los routers del laboratorio disponibles sin el laboratorio habilitado, también en producción (siguen exigiendo autenticación, contexto de empresa y OCR habilitado): `GET /api/laboratorio-2/documentos/:id/entrada` (sólo con `familia=FISCAL_AUTONOMA_SIN_PACK_1`), `GET /api/laboratorio-2/documentos/:id/hidratacion-compacta` y `GET /api/laboratorio-ia/documentos/:id/contexto`. El resto de las rutas de ambos routers responde `404`. Con el laboratorio deshabilitado, la hidratación sin `familia` responde `404 LABO2_HIDRATACION_SIN_EJECUCION`. El circuito operativo lee las presentaciones por `GET /api/matching-operativo/documentos/:id/presentaciones` y confirma el Review por `PUT /api/matching-operativo/documentos/:id/ejecuciones/:ejecucionId/confirmacion-review`, que exige siempre la reserva (`409 RESERVA_REQUERIDA` sin ella). La consulta operativa («Procesar factura») se habilita con `SES_CONSULTA_IA_OPERATIVA_HABILITADA` (`403 CONSULTA_OPERATIVA_NO_HABILITADA` si está apagada).
 
 **Errores de dominio.** `errorHandler` incluye `code` en la respuesta sólo para `DocumentosComprasError` con estado 4xx; los demás errores no exponen su código. La bandeja y la vigencia de Preparación dependen de ese `code`.
 

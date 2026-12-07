@@ -65,6 +65,16 @@ Cada afirmación está clasificada con una de estas etiquetas:
 - **No se mantienen versiones particulares permanentes por cliente.**
 - **SES conserva una única versión oficial ESTABLE.** La coexistencia temporal de una segunda versión PILOTO está destinada exclusivamente a la validación y a la distribución progresiva; no implica mantener versiones particulares permanentes por empresa.
 
+### Requisitos obligatorios de ejecución y compilación (ESTABLE y PILOTO)
+
+**ACORDADO** (fijado por el propietario al cerrar la Etapa 6 del [documento 11](11-Consolidacion-Persistencia-Operativa-PostgreSQL.md), 07/12/2026). **PILOTO es un entorno productivo y no debe confundirse con DEV.**
+
+- Los **backends** de ESTABLE y PILOTO deben ejecutarse obligatoriamente con `NODE_ENV=production`.
+- Los **frontends** de ESTABLE y PILOTO deben compilarse en **modo producción**, garantizando que `import.meta.env.DEV` sea `false`.
+- El **mecanismo de despliegue** deberá garantizar estas condiciones.
+
+De ellas depende el bloqueo de Laboratorio IA, Laboratorio 2 y Review V2 en producción (documento 11, secciones 11 y 25). Aquí sólo se registran los requisitos: **no se diseñan ni implementan** todavía mecanismos adicionales de despliegue.
+
 ## 4. Acceso único y asignación por empresa
 
 **ACORDADO**
@@ -292,4 +302,4 @@ Se informan sin resolverlas unilateralmente.
 | Verificaciones técnicas (sección 15) | **Pendientes** |
 | Planificación e implementación | **Sin planificar; no autorizadas** |
 | Módulo de parametrización por empresa | **Cerrado** (documento 09) |
-| Consolidación de la persistencia operativa en PostgreSQL | Diseño técnico aprobado ([documento 11](11-Consolidacion-Persistencia-Operativa-PostgreSQL.md)); **es previa a la implementación de este diseño de despliegue**; sin implementar ni autorizada |
+| Consolidación de la persistencia operativa en PostgreSQL | Diseño técnico aprobado ([documento 11](11-Consolidacion-Persistencia-Operativa-PostgreSQL.md)); **es previa a la implementación de este diseño de despliegue**; Etapas 1 a 5 implementadas y versionadas (la 5 en `e32367c`), Etapa 6 implementada y auditada (pendiente de commit), Etapas 7 y 8 sin autorización |

@@ -20,10 +20,10 @@ const DOC = '11111111-1111-4111-8111-111111111111'
 const conMatching = { numeroLinea: 1, resolucionArticulo: { estado: 'RESUELTO', articuloId: 501, codigoSes: '501', descripcionSes: 'NAFTA SUPER' } }
 const sinMatching = { numeroLinea: 2, resolucionArticulo: { estado: 'PENDIENTE', articuloId: null, codigoSes: null, descripcionSes: null } }
 
-test('habilitación: sólo en desarrollo o con la bandera explícita', () => {
+test('habilitación: sólo en desarrollo; en producción ni la bandera explícita lo habilita', () => {
   assert.equal(laboratorioIaHabilitado({ DEV: true }), true)
   assert.equal(laboratorioIaHabilitado({ DEV: false }), false)
-  assert.equal(laboratorioIaHabilitado({ DEV: false, VITE_LABORATORIO_IA_HABILITADO: 'true' }), true)
+  assert.equal(laboratorioIaHabilitado({ DEV: false, VITE_LABORATORIO_IA_HABILITADO: 'true' }), false)
   assert.equal(laboratorioIaHabilitado({ DEV: false, VITE_LABORATORIO_IA_HABILITADO: '1' }), false)
   assert.equal(laboratorioIaHabilitado(undefined), false)
 })

@@ -228,7 +228,11 @@ test('consulta deshabilitada: 403 sin leer fichas ni llamar a la IA; preparar la
   assert.equal(fichasLeidas.length, 5, 'una lectura de ficha por artículo')
   assert.match(fichasLeidas[0], /^http:\/\/windev\.test\/base\/apicompras\/articulos\/por-id\/555\/7703$/)
   assert.equal(consultaLaboratorioIaHabilitada({}), false)
-  assert.equal(consultaLaboratorioIaHabilitada({ SES_LABORATORIO_IA_CONSULTA_HABILITADA: 'true' }), true)
+  // Etapa 6: la bandera de consulta sólo produce efectos con el laboratorio habilitado, y nunca en producción.
+  const banderas = { SES_LABORATORIO_IA_HABILITADO: 'true', SES_LABORATORIO_IA_CONSULTA_HABILITADA: 'true' }
+  assert.equal(consultaLaboratorioIaHabilitada(banderas), true)
+  assert.equal(consultaLaboratorioIaHabilitada({ SES_LABORATORIO_IA_CONSULTA_HABILITADA: 'true' }), false)
+  assert.equal(consultaLaboratorioIaHabilitada({ ...banderas, NODE_ENV: 'production' }), false)
 })
 
 test('consulta: una sola llamada estricta, sin almacenamiento, con PDF y JSON; métricas, validación y verificación', async () => {
