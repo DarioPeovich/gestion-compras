@@ -503,16 +503,19 @@ export default function AppRouter() {
           />
         )}
 
-        <Route
-          path="/documentos-compras/:documentoId/ingresar"
-          element={
-            <SESLayout>
-              <RutaOcr><RutaConReserva>
-                <IngresoDocumentoComprasPage />
-              </RutaConReserva></RutaOcr>
-            </SESLayout>
-          }
-        />
+        {/* Ingreso de Review V2: carga sólo los datos del documento; sólo en desarrollo. El circuito operativo usa «ingreso-factura». */}
+        {reviewV2Habilitada() && (
+          <Route
+            path="/documentos-compras/:documentoId/ingresar"
+            element={
+              <SESLayout>
+                <RutaOcr><RutaConReserva>
+                  <IngresoDocumentoComprasPage />
+                </RutaConReserva></RutaOcr>
+              </SESLayout>
+            }
+          />
+        )}
 
         {/* Laboratorio IA: experimental y de sólo lectura; sólo en desarrollo o con su bandera. */}
         {laboratorioIaHabilitado() && (

@@ -388,7 +388,7 @@ Cobertura mínima inventariada:
 
 | Acceso actual | Cobertura requerida |
 | --- | --- |
-| `/documentos-compras/:documentoId/revisar` y `/ingresar` | guard de ruta; mutaciones de Review y registro condicionadas por reserva cuando llevan `documento_id` |
+| `/documentos-compras/:documentoId/revisar` y `/ingresar` (sólo DEV) | guard de ruta; mutaciones de Review y registro condicionadas por reserva cuando llevan `documento_id` |
 | `/documentos-compras/:documentoId/laboratorio-ia` | guard de ruta; presentaciones, cambio de artículo, decisiones e interpretación protegidos |
 | `/documentos-compras/:documentoId/labo-2`, `/review` y `/ingreso` | guard de ruta; modo documental, consulta, evaluación, confirmación y registro protegidos |
 | nuevas Preparación y Revisión | adquisición obligatoria antes de cargar estado editable |
@@ -758,7 +758,7 @@ Esta sección es la **referencia vigente**: describe el estado final del circuit
 
 Bandeja → **Preparación** (`/documentos-compras/:id/preparacion-factura`) → **Revisión** (`/documentos-compras/:id/revision-factura`) → **ingreso** (`/documentos-compras/:id/ingreso-factura`, que hidrata `NuevoComprobante` sin cambiar su contrato) → registración. Ninguna de esas rutas depende de `SES_LABORATORIO_IA_HABILITADO`. `Labo2Page`, `Labo2ReviewPage` y sus rutas `/labo-2…` se conservan como referencia experimental. Review V2 (`/revisar`) no depende de las banderas del laboratorio. Desde la Etapa 6 (07/12/2026), las rutas `/labo-2…` y Review V2 existen sólo en DEV.
 
-La bandeja decide el destino con `resolverRutaDocumento` (`rutaRegistroDocumento.js`), usando la última ejecución de la familia `FISCAL_AUTONOMA_SIN_PACK_1` (las experimentales no la desplazan): sin ejecución → Preparación; ejecución sin confirmar → Revisión; ejecución confirmada con decisiones ligadas → ingreso. Los documentos resueltos por Review V2 (`listoParaRegistrar`) o confirmados en el Laboratorio 2 histórico conservan su camino; un error indeterminado no navega y pide reintentar.
+La bandeja decide el destino con `resolverRutaDocumento` (`rutaRegistroDocumento.js`), usando la última ejecución de la familia `FISCAL_AUTONOMA_SIN_PACK_1` (las experimentales no la desplazan): sin ejecución → Preparación; ejecución sin confirmar → Revisión; ejecución confirmada con decisiones ligadas y documento confirmado → ingreso. Desde la Etapa 7 (07/12/2026, pendiente de auditoría) los indicadores de Review V2 o del Laboratorio 2 histórico ya no cambian el destino ni se leen archivos; un error indeterminado no navega y pide reintentar. La bandeja muestra «Datos extraídos» y un único botón «Continuar», y `/documentos-compras/:id/ingresar` existe sólo en DEV. Confirmar la Revisión anula la confirmación documental anterior: si falla la nueva, la factura vuelve a Revisión y no puede registrarse ([documento 11](../01-Backend/11-Consolidacion-Persistencia-Operativa-PostgreSQL.md), sección 26.5).
 
 ### 13.2 Pantalla de Revisión
 
@@ -772,7 +772,7 @@ Preparación, Revisión e ingreso usan la reserva documental (`useReservaDocumen
 
 - Rutas del laboratorio disponibles sin la bandera, también en producción, porque las usa el circuito: `GET /api/laboratorio-2/documentos/:id/entrada` (sólo con `familia=FISCAL_AUTONOMA_SIN_PACK_1`), `GET …/hidratacion-compacta` y `GET /api/laboratorio-ia/documentos/:id/contexto`. El resto responde 404; las presentaciones y la confirmación operativas usan `/api/matching-operativo`.
 - **Aislamiento (hallazgo bloqueante de Codex, resuelto):** con el laboratorio deshabilitado, la hidratación sin `familia` responde 404 y las rutas experimentales de confirmación no están disponibles. En DEV, con el laboratorio habilitado, el acceso experimental se conserva. La confirmación de una ejecución operativa exige siempre la reserva (409 `RESERVA_REQUERIDA` sin ella).
-- Frontend: el botón «Laboratorio IA», las seis rutas experimentales y el «Recorrido experimental» de Review V2 dependen de `laboratorioIaHabilitado()` (sólo en desarrollo, salvo que `VITE_LABORATORIO_IA_HABILITADO` valga `false`; en un build de producción nunca). El botón y la ruta de Review V2 dependen de `reviewV2Habilitada()` (sólo en desarrollo). El backend aplica su propia protección: con `NODE_ENV=production` responde 404.
+- Frontend: el botón «Laboratorio IA», las seis rutas experimentales y el «Recorrido experimental» de Review V2 dependen de `laboratorioIaHabilitado()` (sólo en desarrollo, salvo que `VITE_LABORATORIO_IA_HABILITADO` valga `false`; en un build de producción nunca). El botón y la ruta de Review V2, y la ruta `/ingresar`, dependen de `reviewV2Habilitada()` (sólo en desarrollo). El backend aplica su propia protección: con `NODE_ENV=production` responde 404.
 - Las ejecuciones operativas y experimentales conviven en `laboratorio-ia/laboratorio-2/<empresaId>/<documentoId>/` y se distinguen por familia. Ese directorio **no es descartable**.
 
 ### 13.5 Validación

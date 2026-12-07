@@ -2,9 +2,21 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Persistencia operativa en PostgreSQL — Etapa 7 (Reanudación de documentos históricos) — 07/12/2026
+
+Sobre HEAD `4bc5a2e` ([documento 11](../01-Backend/11-Consolidacion-Persistencia-Operativa-PostgreSQL.md), secciones 6 y 26). **Implementada y auditada satisfactoriamente.**
+
+- **Cambio.** El destino del botón habitual de la bandeja lo decide la ejecución operativa vigente en PostgreSQL: sin ejecución, Preparación (cualesquiera sean los indicadores de `datos_json`); con ejecución, Revisión; con la confirmación ligada a esa ejecución y el documento confirmado, ingreso; sin lectura de archivos ni de circuitos históricos. Antes, los indicadores de Review V2 y del Laboratorio 2 histórico llevaban a sus pantallas.
+- **Correcciones posteriores.** La bandeja muestra «Datos extraídos» y un único botón «Continuar»; la ruta histórica `/documentos-compras/:id/ingresar` existe sólo en DEV. Pruebas focalizadas 147/147.
+- **Alcance.** Navegación y textos de la bandeja en el frontend, y en el backend la confirmación de la Revisión operativa y el registro; sin cambios en Prisma, migraciones, contratos, laboratorios ni datos.
+- **Pruebas de Claude (previas a las correcciones posteriores).** Frontend completo 1402/1403 («Nanni» preexistente), compilación correcta, backend relacionado 146/146 y PostgreSQL real sobre bases descartables 48/48.
+- **Corrección de correspondencia (autorizada tras reconsiderar el pendiente).** Una nueva confirmación económica operativa anula en la misma transacción la confirmación documental anterior, y el registro exige `resultadoRevision` en documentos v2. Sin tablas ni migraciones; la alternativa A no se implementó. Pruebas focalizadas y PostgreSQL descartable 52/52 (documento 11, sección 26.5).
+- **Auditoría independiente de Codex.** Implementación técnicamente apta, sin defectos funcionales bloqueantes; alternativa B aprobada; atomicidad, rollback, pérdida de reserva, reconfirmación, protección del registro y reanudación verificados; backend 34/34, frontend 16/16 y PostgreSQL real 4/4; limitaciones no bloqueantes. El primer dictamen (NO APTO PARA COMMIT) se debió sólo a documentación desactualizada. Etapa 8: única restante, sin autorización.
+- **Limitaciones y hallazgos menores.** Documentos históricos con pie V2 o formato v1 sin mecanismo de compatibilidad; ver el documento 11, secciones 26.4 y 26.6.
+
 ## Persistencia operativa en PostgreSQL — Etapa 6 (Protección DEV/PROD) — 07/12/2026
 
-Sobre HEAD `e32367c` ([documento 11](../01-Backend/11-Consolidacion-Persistencia-Operativa-PostgreSQL.md), secciones 11 y 25). **Implementada y auditada satisfactoriamente**; pendiente la revalidación documental de Codex y la autorización del commit.
+Sobre HEAD `e32367c` ([documento 11](../01-Backend/11-Consolidacion-Persistencia-Operativa-PostgreSQL.md), secciones 11 y 25). **Implementada, auditada, aprobada y versionada en `4bc5a2e`**.
 
 - **Protección.** En producción, Laboratorio IA, Laboratorio 2 y Review V2 quedan bloqueados (botones, pantallas, URLs directas y endpoints: 404 en 20 rutas de laboratorios y 11 exclusivas de Review V2), preservando las rutas compartidas del circuito operativo y las barreras de autenticación, empresa, OCR y reservas. Ninguna bandera experimental habilita nada en producción.
 - **Circuito operativo.** OCR y Terra operativa no dependen de las banderas experimentales. NuevoComprobante dice «Volver a Documentos de Compras» cuando el regreso lleva a la bandeja.

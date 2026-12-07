@@ -49,6 +49,7 @@ import { ESQUEMA_RESPUESTA } from '../../scripts/experimentos/laboratorio2Lincol
 import { crearClienteOpenAIContextual } from './clienteOpenAIContextual.js'
 import { DocumentosComprasError } from './documentosComprasService.js'
 import { InterpretacionContextualError } from './errorInterpretacionContextual.js'
+import { invalidarConfirmacionDocumental } from './invalidacionConfirmacionDocumentalService.js'
 import { consultarIAConGuarda, guardaIAContextualProceso, registradorIAConsola } from './iaContextualOperacion.js'
 import { obtenerTextoEstructurado, traducirErrorOpenAI } from './interpretacionEconomicaContextualService.js'
 import laboratorioIaInterpretacionService, {
@@ -1010,7 +1011,8 @@ export const crearLaboratorio2Service = ({
 
     // Confirmación del Review: liga las decisiones del operador (tributo/rol del pie, importes como IVA, total calculado) a ESTA ejecución.
     // Sólo se acepta sobre la interpretación COMPACTA_2 vigente (la más reciente y no desactualizada): una anterior o diferente se rechaza.
-    // Guarda la confirmación junto a la ejecución; no consulta a la IA, no cambia la respuesta original ni toca la base.
+    // Guarda la confirmación junto a la ejecución; no consulta a la IA ni cambia la respuesta original. En el circuito operativo anula además, en la misma
+    // transacción, la confirmación documental anterior; el experimental no toca la base.
     //
     // `reserva` la deja el middleware cuando la petición trae un token vigente. Confirmar una ejecución OPERATIVA exige siempre la reserva de la factura (como
     // la consulta operativa y el matching operativo), esté o no activada la exigencia global. Con el Laboratorio IA deshabilitado sólo se confirman ejecuciones
@@ -1076,7 +1078,7 @@ export const crearLaboratorio2Service = ({
         await reservas.conReservaVigente({ db, empresaId, documentoId: id, token: reserva.token, instanciaId: reserva.instanciaId }, async ({ tx }) => {
           const fuente = await cargarFuenteVigente({ db, id, empresaId, familia: FAMILIA_FISCAL_AUTONOMA_SIN_PACK, lectorEjecuciones: tx })
           confirmacionReview = armarConfirmacion(fuente, confirmadaEn)
-          return ejecucionesOperativas.actualizar({
+          await ejecucionesOperativas.actualizar({
             tx,
             empresaId,
             documentoId: id,
@@ -1086,6 +1088,8 @@ export const crearLaboratorio2Service = ({
               return { confirmacionReview }
             },
           })
+          // La confirmación documental anterior no corresponde a estas decisiones: se anula con el mismo `tx`.
+          await invalidarConfirmacionDocumental({ tx, documentoId: id, usuarioId, fecha: new Date(confirmadaEn) })
         })
         // Prisma 5.22 no informa un commit revertido por un disparador diferido: sólo se informa éxito si la confirmación quedó persistida (y la ejecución sigue COMPLETADA).
         const persistida = await ejecucionesOperativas.obtener({ db, empresaId, documentoId: id, ejecucionId })

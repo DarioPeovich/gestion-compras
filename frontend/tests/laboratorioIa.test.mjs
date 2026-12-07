@@ -99,7 +99,7 @@ test('pantallas: no usan la carga de Review ni servicios de escritura; la bandej
   // El PDF y la búsqueda de artículos reutilizan los lectores existentes.
   assert.match(pagina, /import \{ obtenerPdf \} from '..\/..\/services\/documentosComprasService'/)
   assert.match(pagina, /mostrarCosto=\{false\}/)
-  for (const accion of ['Registrar en Compras', 'Completar ingreso', 'Eliminar', 'Ver', 'Subir documento']) assert.match(bandeja, new RegExp(accion))
+  for (const accion of ['Continuar', 'Eliminar', 'Ver', 'Subir documento']) assert.match(bandeja, new RegExp(accion))
   assert.match(bandeja, /laboratorioIaHabilitado\(\) && \(/)
   assert.match(bandeja, /listarPendientes\(\)/, 'la bandeja sigue listando sólo pendientes')
 })

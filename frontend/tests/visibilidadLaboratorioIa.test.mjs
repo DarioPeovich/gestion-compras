@@ -27,6 +27,7 @@ test('Review V2: sólo en desarrollo (sin depender de la bandera del laboratorio
   assert.equal(reviewV2Habilitada({ DEV: false, VITE_LABORATORIO_IA_HABILITADO: 'true' }), false)
   assert.equal(reviewV2Habilitada(undefined), false)
   assert.match(leer('router/AppRouter.jsx'), /\{reviewV2Habilitada\(\) && \(\s*<Route\s+path="\/documentos-compras\/:documentoId\/revisar"/)
+  assert.match(leer('router/AppRouter.jsx'), /\{reviewV2Habilitada\(\) && \(\s*<Route\s+path="\/documentos-compras\/:documentoId\/ingresar"/)
   const bandeja = leer('components/documentos/DocumentosComprasPage.jsx')
   assert.match(bandeja, /\{reviewV2Habilitada\(\) && listoParaRegistrar[^\n]*&& \(\s*<SESButton[^>]*?onClick=\{\(\) => navigate\(`\/documentos-compras\/\$\{documento\.id\}\/revisar`\)\}/)
   assert.equal(bandeja.match(/\/revisar`/g).length, 1)
@@ -49,7 +50,7 @@ test('rutas: toda ruta experimental depende de la bandera (la URL directa no exi
     '/documentos-compras/:documentoId/laboratorio-ia', '/documentos-compras/imagen-directa', '/documentos-compras/laboratorio-ia',
   ])
   for (const { ruta, condicionada } of experimentales) assert.equal(condicionada, true, `${ruta} debe depender de la bandera`)
-  for (const ruta of ['/documentos-compras', '/documentos-compras/:documentoId/ingresar',
+  for (const ruta of ['/documentos-compras',
     '/documentos-compras/:documentoId/preparacion-factura', '/documentos-compras/:documentoId/revision-factura', '/documentos-compras/:documentoId/ingreso-factura']) {
     const encontrada = rutas.find((r) => r.ruta === ruta)
     assert.ok(encontrada, `falta ${ruta}`)
@@ -61,7 +62,8 @@ test('bandeja: el botón «Laboratorio IA» depende de la bandera', () => {
   const pagina = leer('components/documentos/DocumentosComprasPage.jsx')
   assert.match(pagina, /\{laboratorioIaHabilitado\(\) && \(\s*<SESButton[^>]*onClick=\{\(\) => navigate\('\/documentos-compras\/laboratorio-ia'\)\}/)
   assert.equal(pagina.match(/navigate\('\/documentos-compras\/laboratorio-ia'\)/g).length, 1)
-  assert.match(pagina, /laboratorioHabilitado: laboratorioIaHabilitado\(\)/)
+  // Desde la Etapa 7 el destino del botón habitual no depende del laboratorio.
+  assert.doesNotMatch(pagina, /laboratorioHabilitado/)
 })
 
 test('Review V2: el recorrido experimental hacia el Laboratorio IA sólo se ofrece con la bandera; el resto de Review V2 no depende de ella', () => {

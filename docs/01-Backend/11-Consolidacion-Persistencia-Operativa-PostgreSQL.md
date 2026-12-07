@@ -2,7 +2,7 @@
 
 Documento rector del diseño técnico **aprobado por el propietario** para consolidar en PostgreSQL empresarial la persistencia operativa de SES Compras. Registrado el 04/12/2026 sobre el commit `df1a610` (diseño de despliegue, [documento 10](10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md)). Pertenece al bloque «Infraestructura transversal» del [Roadmap](../00-Proyecto/Roadmap.md) y se originó en la verificación técnica del diseño de despliegue seguro.
 
-**El registro inicial (04/12/2026) fue exclusivamente documental.** Después, con planificación y autorización expresa del propietario etapa por etapa (sección 14), se implementaron las Etapas 1 a 6 (la 6, pendiente de commit; secciones 18 a 25). Las Etapas 7 y 8 no están autorizadas. Estado actual: sección 17.
+**El registro inicial (04/12/2026) fue exclusivamente documental.** Después, con planificación y autorización expresa del propietario etapa por etapa (sección 14), se implementaron las Etapas 1 a 7 (secciones 18 a 26), auditadas. Resta únicamente la Etapa 8, sin autorización. Estado actual: sección 17.
 
 Clasificación de las afirmaciones:
 
@@ -308,7 +308,7 @@ Definición técnica aprobada:
 7. **Reanudación coherente de documentos pendientes de Dev** (sección 6). Verificar que un documento antiguo sin ejecución PostgreSQL vuelve a Preparación aunque `datos_json` conserve indicadores históricos; que después recorre matching, Terra y Review nuevos; y que no se modifica, migra ni elimina el archivo histórico.
 8. **Validación integral y regresión E2E.** Consolidar pruebas de PostgreSQL real, dos empresas, dos procesos, fallos inducidos y regresión de OCR, Preparación, Terra, Review, NuevoComprobante y Registración; comprobar además la migración aditiva con versión anterior y nueva durante la coexistencia controlada.
 
-**Las Etapas 1 a 6 están implementadas y auditadas (secciones 18 a 25; la 6 pendiente de commit); las Etapas 7 y 8 no están autorizadas todavía.** Esta consolidación es **previa a la implementación del diseño de despliegue** del [documento 10](10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md) (sección 12 de este documento).
+**Las Etapas 1 a 7 están implementadas y auditadas (secciones 18 a 26); la Etapa 8 es la única restante y no está autorizada todavía.** Esta consolidación es **previa a la implementación del diseño de despliegue** del [documento 10](10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md) (sección 12 de este documento).
 
 El alcance y los criterios de cada etapa están definidos arriba. La implementación deberá comprobarlos, pero no volver a decidir el modelo físico, la selección, la frontera experimental ni las reglas de entorno.
 
@@ -347,8 +347,9 @@ Las decisiones técnicas están resueltas en las secciones anteriores. Permanece
 | Etapa 3 de la secuencia (sección 14) | **Implementada, auditada y aprobada** (05/12/2026); detalle en la sección 20 |
 | Etapa 4 de la secuencia (sección 14) | **Implementada, auditada y aprobada** (06/12/2026); detalle en la sección 21 |
 | Etapa 5 de la secuencia (sección 14) | **Implementada, auditada, aprobada y versionada en `e32367c`** (06/12/2026), conforme al alcance redefinido (sección 23) y a la alternativa C; detalle en la sección 24 |
-| Etapa 6 de la secuencia (sección 14) | **Implementada y auditada satisfactoriamente** (07/12/2026; Codex: APTO PARA CIERRE DOCUMENTAL). Pendiente de revalidación documental y autorización del commit; detalle en la sección 25 |
-| Etapas 7 y 8 de la secuencia (sección 14) | **Sin autorización** (7: reanudación de documentos históricos; 8: validación integral E2E). |
+| Etapa 6 de la secuencia (sección 14) | **Implementada, auditada, aprobada y versionada en `4bc5a2e`** (07/12/2026); detalle en la sección 25 |
+| Etapa 7 de la secuencia (sección 14) | **implementada y auditada satisfactoriamente** (07/12/2026); reanudación de documentos históricos; la confirmación económica anula la documental anterior (alternativa B); detalle en la sección 26 |
+| Etapa 8 de la secuencia (sección 14) | **Sin autorización** (validación integral E2E). |
 
 ## 18. Implementación de la Etapa 1 (05/12/2026)
 
@@ -454,7 +455,7 @@ Se preserva la deuda de **22 fallos frontend de categoría B** (`revisionFactura
 - **Etapa 7:** reanudación de documentos históricos, sin migrar ni eliminar archivos experimentales.
 - **Etapa 8:** validación integral E2E.
 
-**Estado (histórico, al 06/12/2026 al registrar la redefinición):** la documentación de la redefinición estaba autorizada y la implementación no. **Actualización:** la implementación posterior fue autorizada, completada y auditada; ver las secciones 24 y 25. Las Etapas 7 y 8 continúan sin autorizar.
+**Estado (histórico, al 06/12/2026 al registrar la redefinición):** la documentación de la redefinición estaba autorizada y la implementación no. **Actualización:** la implementación posterior fue autorizada, completada y auditada; ver las secciones 24 a 26. La Etapa 8 continúa sin autorizar.
 
 ## 24. Implementación y cierre funcional de la Etapa 5 (06/12/2026)
 
@@ -492,7 +493,7 @@ Se preserva la deuda de **22 fallos frontend de categoría B** (`revisionFactura
 
 ## 25. Implementación y cierre de la Etapa 6 — Protección DEV/PROD (07/12/2026)
 
-**IMPLEMENTADA Y AUDITADA SATISFACTORIAMENTE.** Sobre HEAD `e32367c`, conforme a la definición técnica de la sección 11. La auditoría independiente de Codex emitió el dictamen **APTO PARA CIERRE DOCUMENTAL**, sin hallazgos bloqueantes ni regresiones operativas atribuibles a la etapa. **Resta la revalidación documental de Codex y la autorización expresa del commit** (sin commit ni push hasta entonces).
+**IMPLEMENTADA Y AUDITADA SATISFACTORIAMENTE.** Sobre HEAD `e32367c`, conforme a la definición técnica de la sección 11. La auditoría independiente de Codex emitió el dictamen **APTO PARA CIERRE DOCUMENTAL**, sin hallazgos bloqueantes ni regresiones operativas atribuibles a la etapa. Tras la revalidación documental (dictamen **APTO PARA COMMIT**) quedó **versionada en `4bc5a2e`**.
 
 ### 25.1 Implementación
 
@@ -532,4 +533,101 @@ Ejecutadas por Claude, autor de la implementación; **no fueron ejecutadas de fo
 
 ### 25.5 Próximas etapas
 
-- **Etapa 7 — Reanudación de documentos históricos** y **Etapa 8 — Validación integral E2E:** sin autorización.
+- **Etapa 7 — Reanudación de documentos históricos** (implementada después; sección 26) y **Etapa 8 — Validación integral E2E** (sin autorización).
+
+## 26. Implementación de la Etapa 7 — Reanudación de documentos históricos (07/12/2026)
+
+**IMPLEMENTADA Y AUDITADA SATISFACTORIAMENTE.** Sobre HEAD `4bc5a2e`, conforme a la sección 6 y al punto 7 de la sección 14. Auditoría independiente de Codex en la sección 26.8.
+
+### 26.1 Comportamiento anterior
+
+El resolutor de la bandeja (`frontend/src/components/labo2/rutaRegistroDocumento.js`) todavía decidía con indicadores históricos:
+
+- un documento resuelto o en contingencia de Review V2 iba a `/ingresar` sin consultar la persistencia operativa, aun con una ejecución en PostgreSQL;
+- un documento confirmado en el Laboratorio 2 histórico y sin ejecución operativa iba a `labo-2/review` (laboratorio habilitado) o a `/ingresar`;
+- un documento confirmado con ejecución operativa sin decisiones leía además la fuente histórica en archivos.
+
+El backend ya cumplía: la lectura con familia operativa usa sólo PostgreSQL y sin ejecución responde 404, sin recurrir a archivos.
+
+### 26.2 Implementación
+
+- Regla única: el destino del botón habitual de la bandeja lo decide la ejecución operativa vigente en PostgreSQL: sin ejecución, Preparación (cualesquiera sean los indicadores de `datos_json`); con ejecución, Revisión; con la confirmación ligada a esa ejecución y el documento confirmado, ingreso; sin lectura de archivos ni de circuitos históricos.
+- **Etiquetas de la bandeja (corrección posterior, 07/12/2026).** Todo documento extraído muestra «Datos extraídos» y un único botón «Continuar»; ya no se anuncia un paso a partir de `datos_json`. El destino lo sigue resolviendo `resolverRutaDocumento`, sin duplicar la lógica.
+- **Ruta histórica `/ingresar` (corrección posterior, 07/12/2026).** `/documentos-compras/:id/ingresar` existe sólo en DEV (`reviewV2Habilitada()`). Antes de restringirla se comprobó que sólo Review V2 navega allí.
+- La reanudación y sus dos correcciones cambian sólo el frontend: `rutaRegistroDocumento.js`, `DocumentosComprasPage.jsx` y `AppRouter.jsx`. El backend cambia únicamente por la sección 26.5. Sin cambios en Prisma, migraciones, prompts, contratos económicos ni laboratorios. No se migra, borra ni reinicializa nada.
+- Se conservan: lectura sin reserva ni consulta a la IA; «no se adivina el destino» ante errores indeterminados; selección de la ejecución vigente sin retroceso (si no es utilizable, Preparación).
+
+### 26.3 Pruebas de Claude (implementación y autoauditoría)
+
+- Nueva `frontend/tests/reanudacionDocumentosEtapa7.test.mjs`: histórico en archivos ignorado y sin cambios (huellas), recorrido nuevo hasta ingreso, recuperación del trabajo confirmado, INICIADA/FALLIDA que no desplazan y vigente no utilizable sin retroceso.
+- Adecuadas `bandejaCircuitoOperativo` y `visibilidadLaboratorioIa` (fijaban el comportamiento anterior) y un caso nuevo en `laboratorio2RevisionConfirmada` (un documento con indicadores de Review V2 admite la confirmación nueva).
+- Frontend completo: 1402/1403, con el fallo preexistente «Nanni». Compilación correcta.
+- Backend relacionado: 146/146. PostgreSQL real sobre bases descartables (selección, reservas y aislamiento multiempresa): 48/48. No se repitió el backend completo (las pruebas del cambio posterior de backend están en la sección 26.5).
+- Los resultados completos anteriores (frontend, backend y PostgreSQL) son previos a las dos correcciones posteriores y no se repitieron.
+- **Correcciones posteriores:** pruebas focalizadas 147/147. La primera corrida dio 146/147 porque una prueba todavía esperaba dos botones; se actualizó. Pruebas ajustadas: `bandejaCircuitoOperativo`, `labo2`, `laboratorioIa` y `visibilidadLaboratorioIa`. Compilación de producción en carpeta temporal y comprobación en navegador con API simulada: textos nuevos en desarrollo y producción, y `/ingresar` sin ruta en producción.
+- `compras_dev` sólo se leyó (transacción de sólo lectura). Tenía dos documentos pendientes: Lincoln A 0004-00254179 (ejecución confirmada; sin cambios) y uno `compras_documento_v1` sin ejecución ni confirmación. Ninguno con pie V2.
+
+### 26.4 Limitaciones históricas (sin corregir)
+
+Por decisión del propietario **no se implementan mecanismos de compatibilidad** con pie V2 ni con formato v1 históricos. SES Compras está en preproducción.
+
+- **Formato `compras_documento_v1`.** Exclusivamente histórico: la extracción actual sólo graba `compras_documento_v2`. La confirmación documental de la Revisión no admite v1.
+- **Pie V2 vigente.** Sólo lo genera Review V2, que existe únicamente en DEV; el circuito operativo no lo crea. La confirmación documental de la Revisión rechaza esos documentos. También puede ocurrirle en DEV a un documento nuevo si se lo lleva voluntariamente por Review V2. No se verificó si un pedido armado a mano al endpoint de confirmación podría generar pie V2 en producción.
+- Esos documentos vuelven a Preparación, por lo que podrían consultarse a Terra sin poder llegar al ingreso.
+- La Revisión puede precargar proveedor y tributos de una confirmación documental anterior; el operador debe confirmarlos.
+
+### 26.5 Correspondencia entre la confirmación documental y la ejecución económica (resuelta con la alternativa B)
+
+**Defecto (circuito operativo, no sólo históricos).** Con una confirmación documental anterior, si se confirmaba en PostgreSQL una ejecución nueva y fallaba la confirmación documental posterior, la anterior bastaba para abrir el ingreso y registrar: el comprobante salía de la ejecución nueva y el documento conservaba las decisiones anteriores. Se detectó leyendo el código.
+
+**Decisiones del propietario (07/12/2026).** Descartó comparar `json_updated_at` con `confirmadaEn`. Primero dejó el problema como pendiente sin autorizar alternativas; después **reconsideró y autorizó la alternativa B**, porque no corresponde postergar un defecto operativo conocido que debe resolverse antes de producción. La alternativa A (guardar en `datos_json` un vínculo explícito con la ejecución y su `confirmadaEn`) **no se implementó**.
+
+**Implementación.** Sin tablas, migraciones ni cambios de contrato.
+
+- `backend/src/services/invalidacionConfirmacionDocumentalService.js` (nuevo), invocado desde `confirmarRevision` de `laboratorio2Service.js` sólo en el circuito operativo, con el mismo `tx` que graba `confirmacionReview`: borra `datos_json.resultadoRevision` del documento pendiente. Se aplican las dos cosas o ninguna.
+- `updated_at` del documento cambia en toda confirmación económica operativa, haya o no marca previa: una confirmación documental que quedó en vuelo con la versión anterior se rechaza (control de versión existente, por igualdad). La primera escritura bloquea la fila.
+- Registro (`comprobantes.controller.js`): un documento `compras_documento_v2` exige un `resultadoRevision` válido. Era necesario: el control anterior no miraba la marca y un documento con la economía resuelta por Review V2 seguía pasando.
+- La confirmación documental posterior, sin cambios, vuelve a grabar la marca. Si falla, la bandeja lleva a Revisión y el servidor rechaza el registro.
+
+**Consumidores del registro.** El único cliente que envía `documento_id` es `NuevoComprobante` (ingreso operativo, `/ingresar` y Laboratorio 2, los dos últimos sólo en DEV). Todas las salidas de la confirmación documental v2 graban `resultadoRevision`. El ingreso manual sin documento y los documentos v1 no cambian.
+
+**Documentos ya confirmados.** No cambian. En `compras_dev` (sólo lectura) la factura Lincoln conserva su marca, sus fechas y sigue siendo registrable; el otro pendiente (v1 sin confirmación) tampoco cambia.
+
+**Pruebas de Claude (focalizadas; no se repitieron las suites completas).**
+
+- PostgreSQL real sobre bases descartables (cuatro suites de persistencia operativa): 52/52. Incluye anulación al confirmar y al reconfirmar, versión anterior rechazada, atomicidad ante fallo de la anulación, commit revertido y reserva perdida, y concurrencia con una escritura documental en curso.
+- Backend: grupo focalizado 242 (233 aprobadas, 8 omitidas, 1 fallo) y las 26 suites restantes que registran o confirman 281 (258 aprobadas, 23 omitidas, sin fallos); los grupos se superponen en parte. El fallo es «aislamiento PostgreSQL real» de `comprobantesMultiempresa`: falta una columna en la base `ses_compras_baseline_test`; la transacción se revirtió y no pasa por el código cambiado. `contingenciaReview` no carga por un módulo inexistente (`packCompraArticulo.js`, ausente también en HEAD).
+- Frontend: 126/126 focalizadas.
+- Se agregó `resultadoRevision` a dos fixtures de registro v2 y un doble de `compras_documentos` para la sección transaccional en pruebas y simulador.
+
+**Límites.**
+
+- No identifica qué ejecución originó la confirmación documental vigente: sólo garantiza que no sobreviva una anterior.
+- No cubre un pedido armado a mano que confirme el documento con otros datos, ni dos envíos simultáneos del mismo operador cuya confirmación documental se arme después de la segunda confirmación económica (la pantalla deshabilita el botón mientras confirma).
+- La URL directa `/ingreso-factura` todavía abre el formulario tras un fallo parcial; el rechazo ocurre al registrar.
+- Una consulta nueva a Terra sin confirmar no anula nada: el ingreso la bloquea porque no tiene decisiones.
+- Un documento v2 confirmado sin `resultadoRevision` (anterior a ese campo) debe volver a confirmarse. En `compras_dev` no hay pendientes en esa situación.
+
+### 26.6 Hallazgos menores (sin resolver)
+
+- En producción, una dirección inexistente (por ejemplo `/documentos-compras/:id/ingresar`) muestra una pantalla en blanco: el enrutador del operador no tiene ruta por defecto.
+- `IngresoDocumentoComprasPage` conserva ramas y textos para producción que, con la ruta restringida a DEV, ya no se usan.
+
+### 26.7 Pendientes diferidos a la Etapa 8
+
+Se conservan hasta el cierre integral de la Etapa 8: `06-Operacion-Despliegue-Pruebas.md` (sección 8) y `Laboratorio2-Interfaces-Operativas.md` (sección 13.4) todavía describen ejecuciones y confirmaciones operativas en archivos. Además, la sección 13.1 de este último conserva la mención «pendiente de auditoría» para la Etapa 7 (quedó fuera de la actualización autorizada en el cierre).
+
+### 26.8 Auditoría independiente de Codex
+
+La implementación es **técnicamente apta, sin defectos funcionales bloqueantes**. El primer dictamen fue **NO APTO PARA COMMIT** exclusivamente porque el estado documental estaba desactualizado; este cierre lo corrige.
+
+- **Alternativa B aprobada técnicamente** (sección 26.5).
+- **Verificado:** atomicidad, rollback, pérdida de reserva, reconfirmación y protección del registro; la reanudación de documentos cumple el diseño aprobado.
+- **Pruebas independientes de Codex:** backend 34/34, frontend 16/16 y PostgreSQL real 4/4.
+- Las limitaciones registradas (secciones 26.4 a 26.6) se consideran **no bloqueantes**.
+
+Los resultados de las secciones 26.3 y 26.5 son de Claude (implementación) y no de Codex.
+
+### 26.9 Próximos pasos
+
+**Etapa 8 — Validación integral E2E:** única etapa restante, todavía sin autorización. Queda además la comprobación funcional del propietario con la factura Lincoln.

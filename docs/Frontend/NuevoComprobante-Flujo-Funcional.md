@@ -63,7 +63,7 @@ La ficha de proveedor y su ID se hidratan juntos. `SESProveedorSection` mantiene
 
 ## 3. Retorno a Review
 
-Desde `/documentos-compras/:id/ingresar`, `Volver a revisión` navega nuevamente a la revisión del mismo documento. Al continuar otra vez, el servicio vuelve a obtener la revisión persistida y reconstruye la precarga; no depende de conservar el estado efímero de `NuevoComprobante`.
+Desde `/documentos-compras/:id/ingresar` (ingreso de Review V2, sólo en DEV desde la Etapa 7), `Volver a revisión` navega nuevamente a la revisión del mismo documento. Al continuar otra vez, el servicio vuelve a obtener la revisión persistida y reconstruye la precarga; no depende de conservar el estado efímero de `NuevoComprobante`.
 
 Review conserva resoluciones persistidas que no dependen del dato corregido. Los cambios que sí invalidan dependencias —por ejemplo proveedor, artículo, magnitud económica o semántica de cantidad— reabren solamente los controles afectados. La navegación al ingreso exige documento `PENDIENTE`, `listoParaRegistrar = true`, revisión persistida y completa, y ausencia de cambios locales sin guardar.
 

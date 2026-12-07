@@ -16,6 +16,7 @@ import { crearRegistrarComprobante } from '../src/controllers/comprobantes.contr
 import { adaptarOcrLivianoADocumentoV2 } from '../src/domain/ocrLiviano/adaptadorDocumentoComprasV2.js'
 import { cargarCatalogoTributarioEmpresa } from '../src/services/catalogoTributarioEmpresaService.js'
 import { crearConfirmacionRevisionDocumentoComprasService } from '../src/services/confirmacionRevisionDocumentoComprasService.js'
+import { invalidarConfirmacionDocumental } from '../src/services/invalidacionConfirmacionDocumentalService.js'
 import { estadoSalidaDocumentoCompras } from '../src/services/listoParaRegistrarDocumentoComprasService.js'
 import {
   MOTIVOS_CONTINGENCIA, resultadoRevisionValido, revisadoEnLaboratorio2, revisionEnContingencia,
@@ -225,6 +226,18 @@ test('reanudar no pierde las decisiones de tributo y del total ya confirmadas', 
   assert.equal(proveedorPersistido({ proveedorResuelto: { estado: 'PENDIENTE', proveedorId: null } }), null)
 })
 
+test('Etapa 7: un documento con indicadores históricos de Review V2 se confirma con la revisión nueva y queda para completar en ingreso', async () => {
+  for (const [estado, motivosContingencia] of [['RESUELTO', []], ['CONTINGENCIA', ['DECISION_OPERADOR']]]) {
+    const historico = { ...documentoOcr(), resultadoRevision: { version: 1, estado, confirmadoPorOperador: true, motivosContingencia } }
+    const entorno = crearEntorno(historico)
+    await confirmar({ entorno, payload: payloadDe({ entorno }).payload })
+    assert.equal(revisadoEnLaboratorio2(entorno.estado.datos), true, estado)
+    assert.deepEqual(estadoSalidaDocumentoCompras({ jsonSchemaVersion: 'compras_documento_v2', datos: entorno.estado.datos }),
+      { listoParaRegistrar: false, listoParaCompletarEnIngreso: true }, estado)
+    assert.deepEqual(entorno.intentos, [], 'sin escrituras ajenas a la revisión')
+  }
+})
+
 test('reconfirmar un documento ya confirmado en Laboratorio 2 no genera conflicto y conserva las decisiones', async () => {
   const entorno = crearEntorno(documentoOcr())
   await confirmar({ entorno, payload: payloadDe({ entorno }).payload })
@@ -422,4 +435,67 @@ test('con la salida real de OCR_LIVIANO_2 (Rojo, 18 renglones) se confirma, se r
   await confirmar({ entorno, payload: armar().payload })
   assert.equal(entorno.estado.mapeos.length, mapeos, 'la reconfirmación no duplica los mapeos aprendidos')
   assert.deepEqual(entorno.intentos, [])
+})
+
+// ═════════════ nueva confirmación económica: la documental anterior queda sin efecto ═════════════
+// Cliente de la transacción que confirma el Review operativo, sobre el mismo estado del documento.
+const invalidar = (entorno) => invalidarConfirmacionDocumental({
+  documentoId: DOC, usuarioId: USUARIO, fecha: new Date(T0.getTime() + (++reloj) * 60_000),
+  tx: {
+    compras_documentos: {
+      updateMany: async ({ data }) => {
+        if (entorno.estado.estado !== 'PENDIENTE') return { count: 0 }
+        if (data.datos_json) entorno.estado.datos = structuredClone(data.datos_json)
+        if (data.updated_at) entorno.estado.updatedAt = data.updated_at
+        if (data.json_updated_at) entorno.estado.jsonUpdatedAt = data.json_updated_at
+        return { count: 1 }
+      },
+      findUnique: async () => ({ datos_json: structuredClone(entorno.estado.datos) }),
+    },
+  },
+})
+const salidaDe = (entorno) => estadoSalidaDocumentoCompras({ jsonSchemaVersion: 'compras_documento_v2', datos: entorno.estado.datos })
+
+test('si falla la confirmación documental posterior no queda habilitada la anterior: no se registra y se retoma desde Revisión', async () => {
+  const entorno = crearEntorno(documentoOcr())
+  await confirmar({ entorno, payload: payloadDe({ entorno }).payload })
+  assert.equal(salidaDe(entorno).listoParaCompletarEnIngreso, true)
+  const confirmados = structuredClone(entorno.estado.datos)
+  const enVuelo = payloadDe({ entorno }).payload
+
+  await invalidar(entorno)
+  const { resultadoRevision, ...resto } = confirmados
+  assert.ok(resultadoRevision)
+  assert.deepEqual(entorno.estado.datos, resto, 'sólo se quita la marca de confirmación')
+  assert.deepEqual(salidaDe(entorno), { listoParaRegistrar: false, listoParaCompletarEnIngreso: false })
+  assert.equal(revisadoEnLaboratorio2(entorno.estado.datos), false)
+  const rechazado = await registrar(entorno, cuerpoRegistro())
+  assert.equal(rechazado.status, 409, JSON.stringify(rechazado.json))
+  assert.equal(rechazado.json.error, 'La revisión del documento no está confirmada')
+  assert.deepEqual(rechazado.db.comprometido, [])
+
+  // Una confirmación documental armada con la versión anterior no la restituye.
+  await assert.rejects(() => confirmar({ entorno, payload: enVuelo }), { status: 409 })
+  assert.deepEqual(entorno.estado.datos, resto)
+
+  // Reanudación: la confirmación documental sobre la versión vigente la vuelve a habilitar.
+  await confirmar({ entorno, payload: payloadDe({ entorno }).payload })
+  assert.equal(salidaDe(entorno).listoParaCompletarEnIngreso, true)
+  const registrado = await registrar(entorno, cuerpoRegistro())
+  assert.ok(registrado.status === 201 || registrado.status === 200, JSON.stringify(registrado.json))
+})
+
+test('primera confirmación económica: no hay nada que anular; sólo cambia la versión del documento. Un documento procesado no se toca', async () => {
+  const entorno = crearEntorno(documentoOcr())
+  const antes = structuredClone(entorno.estado.datos)
+  await invalidar(entorno)
+  assert.deepEqual(entorno.estado.datos, antes)
+  assert.notEqual(entorno.estado.updatedAt.getTime(), T0.getTime())
+  await confirmar({ entorno, payload: payloadDe({ entorno }).payload })
+  assert.equal(salidaDe(entorno).listoParaCompletarEnIngreso, true)
+
+  entorno.estado.estado = 'PROCESADO'
+  const procesado = structuredClone(entorno.estado)
+  await invalidar(entorno)
+  assert.deepEqual(entorno.estado, procesado)
 })

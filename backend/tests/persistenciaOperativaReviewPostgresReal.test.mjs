@@ -319,3 +319,83 @@ pg('FRONTERA: una confirmación EXPERIMENTAL con el UUID de una ejecución opera
 })
 
 
+
+// ═════════════ la confirmación económica anula la confirmación documental anterior en la MISMA transacción ═════════════
+const MARCA = { version: 1, estado: 'CONTINGENCIA', confirmadoPorOperador: true, motivosContingencia: ['LABORATORIO_2'] }
+const DOCUMENTALES = { schemaVersion: 'compras_documento_v2', otro: { se: 'conserva' } }
+const VERSION_PREVIA = new Date('2026-12-01T00:00:00.000Z')
+const marcar = (db) => db.compras_documentos.update({
+  where: { id: DOCUMENTO_ID },
+  data: { datos_json: { ...DOCUMENTALES, resultadoRevision: MARCA }, json_schema_version: 'compras_documento_v2', json_updated_at: VERSION_PREVIA, json_updated_by_usuario_id: USUARIO, updated_at: VERSION_PREVIA },
+})
+const documentoDe = (db) => db.compras_documentos.findUnique({ where: { id: DOCUMENTO_ID }, select: { datos_json: true, updated_at: true } })
+const confirmacionDe = async (db, ejecucionId) => (await filaDe(db, ejecucionId)).contenido_json.confirmacionReview ?? null
+
+pg('anula la confirmación documental al confirmar y al reconfirmar; cambia la versión, de modo que una confirmación documental en vuelo no entra', async () => {
+  const e = await preparar(dbs.a)
+  const { ejecucionId } = await consultar(e, e.reserva)
+  for (const vez of ['primera', 'reconfirmación']) {
+    await marcar(dbs.a)
+    await confirmar(e, e.reserva, ejecucionId)
+    const documento = await documentoDe(dbs.a)
+    assert.deepEqual(documento.datos_json, DOCUMENTALES, vez)
+    assert.notEqual(documento.updated_at.getTime(), VERSION_PREVIA.getTime(), vez)
+    const enVuelo = await dbs.a.compras_documentos.updateMany({ where: { id: DOCUMENTO_ID, updated_at: VERSION_PREVIA }, data: { datos_json: { ...DOCUMENTALES, resultadoRevision: MARCA } } })
+    assert.equal(enVuelo.count, 0, vez)
+  }
+  // Sin confirmación documental previa los datos no cambian.
+  await confirmar(e, e.reserva, ejecucionId)
+  assert.deepEqual((await documentoDe(dbs.a)).datos_json, DOCUMENTALES)
+})
+
+pg('atomicidad: si falla la anulación del documento tampoco queda la confirmación económica', async () => {
+  const e = await preparar(dbs.b)
+  const { ejecucionId } = await consultar(e, e.reserva)
+  await marcar(dbs.b)
+  await dbs.b.$executeRawUnsafe("CREATE OR REPLACE FUNCTION ses_prueba_rechazar_documento() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NOT (NEW.datos_json ? 'resultadoRevision') THEN RAISE EXCEPTION 'rechazo de prueba'; END IF; RETURN NEW; END $$")
+  await dbs.b.$executeRawUnsafe('CREATE TRIGGER ses_prueba_rechazo_documento BEFORE UPDATE ON compras_documentos FOR EACH ROW EXECUTE FUNCTION ses_prueba_rechazar_documento()')
+  try {
+    await assert.rejects(confirmar(e, e.reserva, ejecucionId))
+  } finally { await dbs.b.$executeRawUnsafe('DROP TRIGGER IF EXISTS ses_prueba_rechazo_documento ON compras_documentos') }
+  assert.equal(await confirmacionDe(dbs.b, ejecucionId), null)
+  assert.deepEqual(await documentoDe(dbs.b), { datos_json: { ...DOCUMENTALES, resultadoRevision: MARCA }, updated_at: VERSION_PREVIA })
+})
+
+pg('atomicidad: commit revertido o reserva perdida dejan intacta la confirmación documental', async () => {
+  const e = await preparar(dbs.b)
+  const { ejecucionId } = await consultar(e, e.reserva)
+  await marcar(dbs.b)
+  const intacto = { datos_json: { ...DOCUMENTALES, resultadoRevision: MARCA }, updated_at: VERSION_PREVIA }
+  await dbs.b.$executeRawUnsafe("CREATE OR REPLACE FUNCTION ses_prueba_rechazar_commit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'rechazo diferido de prueba'; END $$")
+  await dbs.b.$executeRawUnsafe('CREATE CONSTRAINT TRIGGER ses_prueba_rechazo_commit AFTER UPDATE ON compras_documentos DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION ses_prueba_rechazar_commit()')
+  try {
+    await assert.rejects(confirmar(e, e.reserva, ejecucionId))
+  } finally { await dbs.b.$executeRawUnsafe('DROP TRIGGER IF EXISTS ses_prueba_rechazo_commit ON compras_documentos') }
+  assert.equal(await confirmacionDe(dbs.b, ejecucionId), null)
+  assert.deepEqual(await documentoDe(dbs.b), intacto)
+  await dbs.b.$executeRawUnsafe('DELETE FROM compras_reservas_documento')
+  await assert.rejects(confirmar(e, e.reserva, ejecucionId))
+  assert.deepEqual(await documentoDe(dbs.b), intacto)
+})
+
+pg('concurrencia: una confirmación documental que se está escribiendo termina antes y queda anulada igual', async () => {
+  const e = await preparar(dbs.a)
+  const { ejecucionId } = await consultar(e, e.reserva)
+  let soltar
+  const retenida = new Promise((resolver) => { soltar = resolver })
+  let escrita
+  const escribiendo = new Promise((resolver) => { escrita = resolver })
+  const documental = dbs.a.$transaction(async (tx) => {
+    await tx.compras_documentos.update({ where: { id: DOCUMENTO_ID }, data: { datos_json: { ...DOCUMENTALES, resultadoRevision: MARCA }, json_schema_version: 'compras_documento_v2', json_updated_at: VERSION_PREVIA, json_updated_by_usuario_id: USUARIO } })
+    escrita()
+    await retenida
+  }, { timeout: 10000 })
+  await escribiendo
+  let terminada = false
+  const economica = confirmar(e, e.reserva, ejecucionId).then(() => { terminada = true })
+  await new Promise((resolver) => setTimeout(resolver, 1000))
+  assert.equal(terminada, false, 'espera el bloqueo de la fila del documento')
+  soltar()
+  await Promise.all([documental, economica])
+  assert.deepEqual((await documentoDe(dbs.a)).datos_json, DOCUMENTALES)
+})

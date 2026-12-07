@@ -34,6 +34,7 @@ const datosDocumentoConfirmado = () => ({
 const datosDocumentoV2Confirmado = (total = '24.200000') => {
   const datos = datosDocumentoConfirmado()
   datos.schemaVersion = 'compras_documento_v2'
+  datos.resultadoRevision = { version: 1, estado: 'RESUELTO', confirmadoPorOperador: true, motivosContingencia: [] }
   datos.totalesExtraidos = { total, tributosTotalesExtraidos: [] }
   datos.tributosGlobalesExtraidos = []
   datos.ivaExtraido = []

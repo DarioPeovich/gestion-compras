@@ -303,6 +303,7 @@ test('el control de diferencia de total conserva sus umbrales vigentes', () => {
 const DOCUMENTO_ID = '33333333-3333-4333-8333-333333333333'
 const datosConfirmados = () => ({
   schemaVersion: 'compras_documento_v2',
+  resultadoRevision: { version: 1, estado: 'RESUELTO', confirmadoPorOperador: true, motivosContingencia: [] },
   tipoDocumento: { categoriaExtraida: 'FACTURA', letraExtraida: 'A', codigoSesResuelto: 'FacCmp_A', estadoResolucion: 'RESUELTO' },
   proveedorResuelto: { estado: 'RESUELTO', proveedorId: 7 },
   lineas: [{
@@ -443,5 +444,16 @@ test('sin revisión confirmada en Review el documento no puede registrarse', asy
   const salida = await registrar(db, cuerpo())
   assert.equal(salida.status, 409)
   assert.match(salida.json.error, /La revisión del documento no está confirmada/)
+  assert.deepEqual(db.comprometido, [])
+})
+
+test('sin «resultadoRevision» un documento V2 no se registra, aunque conserve proveedor, artículos, economía y pie resueltos', async () => {
+  const datos = datosConfirmados()
+  delete datos.resultadoRevision
+  assert.equal(documentoComprasListoParaRegistrar({ jsonSchemaVersion: datos.schemaVersion, datos }), true, 'sin la regla del registro pasaría')
+  const db = crearDb({ datos })
+  const salida = await registrar(db, cuerpo())
+  assert.equal(salida.status, 409)
+  assert.equal(salida.json.error, 'La revisión del documento no está confirmada')
   assert.deepEqual(db.comprometido, [])
 })

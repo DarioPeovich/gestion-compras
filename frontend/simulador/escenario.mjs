@@ -8,6 +8,7 @@ import { VERSION_INSTRUCCIONES_PROMPT_8_8_SIN_PACK } from '../../backend/src/dom
 import { errorHandler } from '../../backend/src/middleware/errorHandler.js'
 import { crearEjecucionesLaboratorioIaStore } from '../../backend/src/services/laboratorioIaEjecucionesStore.js'
 import { crearLaboratorio2Service } from '../../backend/src/services/laboratorio2Service.js'
+import { crearDocumentosPendientesMemoria } from '../../backend/tests/helpers/documentosPendientesMemoria.mjs'
 import { crearEjecucionesOperativasEnMemoria } from '../../backend/tests/helpers/ejecucionesOperativasMemoria.mjs'
 
 // Las respuestas de error del simulador son las del backend: pasan por su errorHandler real (mismo status, mensaje, código y datos expuestos).
@@ -259,7 +260,8 @@ export const crearEstadoSimulado = async ({ directorio, procesados = true }) => 
   // Las ejecuciones OPERATIVAS viven en PostgreSQL (aquí: repositorio real sobre un cliente en memoria); las experimentales, en archivos.
   const operativas = crearEjecucionesOperativasEnMemoria()
   const ejecucionesOperativas = operativas.repo
-  const reservas = { conReservaVigente: async (_credenciales, operacion) => operacion({ tx: {} }) }
+  const documentos = crearDocumentosPendientesMemoria()
+  const reservas = { conReservaVigente: async (_credenciales, operacion) => operacion({ tx: documentos.cliente }) }
   const servicio = crearLaboratorio2Service({ contextoService, presentacionesService, ejecuciones, ejecucionesOperativas, reservas })
 
   // «Procesar factura» del simulador: guarda la interpretación ficticia con las asociaciones actuales. NO consulta a ninguna IA.
@@ -305,7 +307,7 @@ export const crearEstadoSimulado = async ({ directorio, procesados = true }) => 
 
   const parametros = (documentoId) => ({ db, id: documentoId, empresaId: EMPRESA_SIMULADA })
   return {
-    servicio, ejecuciones, ejecucionesOperativas, asociaciones, procesar, parametros,
+    servicio, ejecuciones, ejecucionesOperativas, asociaciones, procesar, parametros, documentos: documentos.filas,
     revision: (documentoId, cuerpo = {}) => servicio.revisionOperativa({ ...parametros(documentoId), cuerpo }),
     confirmar: (documentoId, ejecucionId, cuerpo) => servicio.confirmarRevision({ ...parametros(documentoId), usuarioId: USUARIO, ejecucionId, cuerpo, reserva: { validadaPorElGuard: true, token: 't', instanciaId: 'i' }, operativa: true }),
     // El circuito operativo pide SIEMPRE su familia: la lectura sin familia es la de los laboratorios (archivos) y no recurre a PostgreSQL.

@@ -21,6 +21,7 @@ import {
   revisionConfirmadaConLineasResueltas,
 } from '../services/listoParaRegistrarDocumentoComprasService.js'
 import {
+  resultadoRevisionValido,
   revisionEnContingencia,
   totalDocumentalConfirmado as totalImpresoConfirmadoEnRevision,
 } from '../utils/resultadoRevision.js'
@@ -133,7 +134,9 @@ class CierreDocumentoError extends Error {
 // Un documento sólo se registra si su Review está confirmada: RESUELTO y listo para registrar, o
 // CONTINGENCIA confirmada por el operador y lista para completarse en este ingreso. En contingencia
 // la economía viene íntegramente del cuerpo de NuevoComprobante y se recalcula aquí.
+// En V2 toda confirmación documental deja «resultadoRevision»: sin ella el documento nunca se confirmó o la anuló una confirmación económica posterior.
 const revisionDocumentoConfirmada = (datos) => revisionConfirmadaConLineasResueltas(datos)
+  && (datos.schemaVersion !== 'compras_documento_v2' || resultadoRevisionValido(datos.resultadoRevision))
   && (documentoComprasListoParaRegistrar({ jsonSchemaVersion: datos.schemaVersion, datos })
     || documentoComprasListoParaCompletarEnIngreso({ jsonSchemaVersion: datos.schemaVersion, datos }))
 

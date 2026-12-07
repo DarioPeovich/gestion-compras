@@ -155,7 +155,7 @@ export default function DocumentosComprasPage() {
     continuandoRef.current = true
     setContinuandoId(documento.id)
     try {
-      const destino = await resolverRutaDocumento(documento, { obtenerFuente: obtenerFuenteHidratacionLabo2, laboratorioHabilitado: laboratorioIaHabilitado() })
+      const destino = await resolverRutaDocumento(documento, { obtenerFuente: obtenerFuenteHidratacionLabo2 })
       if (!montadaRef.current) return
       if (destino.ruta) navigate(destino.ruta)
       else showToast({ type: 'error', message: destino.mensaje })
@@ -360,12 +360,9 @@ export default function DocumentosComprasPage() {
                         Procesando documento...
                       </span>
                     )}
-                    {/* Una revisión en contingencia nunca se informa como lista para registrar. */}
-                    {estadoExtraccion === ESTADO_EXTRACCION.LISTO && documento.listoParaCompletarEnIngreso === true && (
-                      <span className="text-xs font-medium text-amber-700">Pendiente de completar en ingreso</span>
-                    )}
-                    {estadoExtraccion === ESTADO_EXTRACCION.LISTO && documento.listoParaCompletarEnIngreso !== true && (
-                      <span className="text-xs font-medium text-emerald-700">Listo para registrar</span>
+                    {/* Texto neutro: el paso siguiente se determina recién al continuar, no con los datos del documento. */}
+                    {estadoExtraccion === ESTADO_EXTRACCION.LISTO && (
+                      <span className="text-xs font-medium text-emerald-700">Datos extraídos</span>
                     )}
                     {estadoExtraccion === ESTADO_EXTRACCION.ERROR && (
                       <span className="text-xs font-medium text-red-700">No se pudieron extraer los datos.</span>
@@ -374,21 +371,13 @@ export default function DocumentosComprasPage() {
                 </td>
                 <td className="px-4 py-3">
                   <div className="flex justify-end gap-2">
-                    {listoParaRegistrar && documento.listoParaCompletarEnIngreso === true ? (
+                    {listoParaRegistrar ? (
                       <SESButton
                         size="sm"
                         onClick={() => void continuarDocumento(documento)}
                         disabled={cargandoPdf || eliminando || continuandoId != null}
                       >
-                        {continuandoId === documento.id ? 'Abriendo…' : 'Completar ingreso'}
-                      </SESButton>
-                    ) : listoParaRegistrar ? (
-                      <SESButton
-                        size="sm"
-                        onClick={() => void continuarDocumento(documento)}
-                        disabled={cargandoPdf || eliminando || continuandoId != null}
-                      >
-                        {continuandoId === documento.id ? 'Abriendo…' : 'Registrar en Compras'}
+                        {continuandoId === documento.id ? 'Abriendo…' : 'Continuar'}
                       </SESButton>
                     ) : !extrayendo && (
                       <SESButton
