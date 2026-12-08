@@ -2,6 +2,14 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Acceso desde Gestión Ventas — I7 y cierre del proyecto de identidad — 08/12/2026
+
+**Cerrada** ([documento 12](../01-Backend/12-Identidad-y-Vinculacion-de-Usuarios.md), 12.16). Con ella quedan cerradas I1 a I7 y el proyecto de identidad y vinculación de usuarios.
+
+- **Cambio** (Gestión Ventas, WinDev 25, implementado por el propietario; fuera de este repositorio). Botón «Ir a Web Compras» en la pestaña Compras, que abre en el navegador predeterminado la dirección del parámetro `SESCompras_URL`. Sin autenticación automática ni transferencia de credenciales.
+- **Pruebas.** Satisfactorias según el propietario, con `http://localhost:4174`.
+- **Pendiente para el despliegue.** Configurar la URL oficial y proteger la API WinDev antes de exponerla fuera de la red local.
+
 ## Usuario vinculado en las registraciones — I6 — 08/12/2026
 
 **Cerrada funcionalmente** ([documento 12](../01-Backend/12-Identidad-y-Vinculacion-de-Usuarios.md), 12.15).

@@ -101,7 +101,7 @@ De ellas depende el bloqueo de Laboratorio IA, Laboratorio 2 y Review V2 en prod
 
 **EXISTENTE** (contexto): `ses_global` contiene `SesEmpresa`, `SesUsuario` y `SesSesion` (con `empresaId`, vencimiento y revocación); no existe hoy ninguna columna de instancia ni de versión por empresa.
 
-**Acceso desde Gestión Ventas** (aprobado conceptualmente el 07/12/2026, sin implementar; referencia: [documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md), sección 10): abrirá en el navegador esta única dirección oficial, sin autenticación automática ni envío de contraseñas o tokens; la asignación ESTABLE/PILOTO la sigue resolviendo SES. Una URL configurable en WinDev es **propuesta**.
+**Acceso desde Gestión Ventas** (**implementado y verificado en desarrollo** el 08/12/2026 por el propietario; referencia: [documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md), sección 10 y 12.16): abre en el navegador predeterminado la dirección del parámetro `SESCompras_URL`, sin autenticación automática ni envío de contraseñas o tokens; la asignación ESTABLE/PILOTO la sigue resolviendo SES. Se probó con `http://localhost:4174`; **pendiente para el despliegue:** configurar en cada instalación esta única dirección oficial.
 
 ## 5. Administración Central SES
 

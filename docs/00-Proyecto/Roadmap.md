@@ -1,7 +1,7 @@
 # ROADMAP
 
 Última actualización:
-2026-12-04
+2026-12-08
 
 Versión del producto:
 Compras v1.1.0
@@ -443,7 +443,7 @@ Sección distinta de la evolución funcional del negocio: reúne la infraestruct
 
 **Etapa 8 — Validación integral (07/12/2026):** **cerrada definitivamente** (07/12/2026): auditoría independiente de Codex favorable (**APTO PARA COMMIT**) y aprobación del propietario; con ella queda cerrada la consolidación. Prueba integral 11/11 con servicios simulados, recorrido por la interfaz hasta la registración y reanudación real aprobada por el propietario; hallazgos y limitaciones en el [documento 11](../01-Backend/11-Consolidacion-Persistencia-Operativa-PostgreSQL.md), sección 27.
 
-**Identidad y vinculación de usuarios (07-08/12/2026): diseño aprobado; I1 a I6 cerradas.** Vínculo SES ↔ WinDev GroupWare guardado en ambos sistemas, identificación del operador comercial y acceso desde Gestión Ventas. El UUID del operador en comprobantes y remitos está implementado, probado en bases descartables y con la migración aplicada en `compras_dev`; **etapa I1 cerrada** (auditoría de Codex favorable y aprobación del propietario); **etapa I2 (API WinDev) terminada** con dos limitaciones aceptadas del tratamiento JSON; **I3 e I4 (datos de identidad y administración del vínculo) cerradas**; **I5 (validación al iniciar sesión) cerrada**; **I6 (envío del usuario vinculado a WinDev) cerrada**; I7 pendiente de implementación. Referencia, pendientes y etapas propuestas: [documento 12](../01-Backend/12-Identidad-y-Vinculacion-de-Usuarios.md).
+**Identidad y vinculación de usuarios (07-08/12/2026): ✅ proyecto cerrado; I1 a I7 cerradas.** Vínculo SES ↔ WinDev GroupWare guardado en ambos sistemas, identificación del operador comercial y acceso desde Gestión Ventas. El UUID del operador en comprobantes y remitos está implementado, probado en bases descartables y con la migración aplicada en `compras_dev`; **etapa I1 cerrada** (auditoría de Codex favorable y aprobación del propietario); **etapa I2 (API WinDev) terminada** con dos limitaciones aceptadas del tratamiento JSON; **I3 e I4 (datos de identidad y administración del vínculo) cerradas**; **I5 (validación al iniciar sesión) cerrada**; **I6 (envío del usuario vinculado a WinDev) cerrada**; **I7 (acceso desde Gestión Ventas) cerrada**, implementada y probada por el propietario en WinDev 25 con la URL de desarrollo. Quedan para el despliegue la URL oficial y la protección de la API WinDev si se expone fuera de la red local. Referencia y pendientes: [documento 12](../01-Backend/12-Identidad-y-Vinculacion-de-Usuarios.md).
 
 2. **Migraciones automatizadas multiempresa.** Aplicar y verificar las migraciones en todas las bases de empresa, con informe por base, apoyándose en las herramientas estándar de Prisma. *Tarea separada; su procedimiento conceptual por empresa está en el documento 10, sección 9.*
 3. **Respaldos automáticos y recuperación ante fallos.** Respaldos programados y verificados de las bases de empresa y de `ses_global`, con una prueba de restauración documentada.

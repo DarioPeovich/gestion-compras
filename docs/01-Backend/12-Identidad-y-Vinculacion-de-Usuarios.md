@@ -2,7 +2,7 @@
 
 **Documento rector** de la identidad de los usuarios SES, su vinculación con los usuarios de WinDev GroupWare y la identificación del operador en las operaciones comerciales. Registrado el 07/12/2026 sobre HEAD `6cd7885`.
 
-**La API WinDev de consulta, vinculación y desvinculación está terminada (etapa I2, cerrada el 08/12/2026, 12.11); la administración de la vinculación en SES (I3 e I4) está **cerrada funcionalmente (08/12/2026)**, con `ses_global` migrada y prueba real contra WinDev (12.12, 12.13); la validación al iniciar sesión (I5) está **cerrada funcionalmente (08/12/2026)** con prueba real desde la interfaz (12.14); el envío del usuario vinculado a WinDev (I6) está **cerrado funcionalmente (08/12/2026)** con registraciones reales (12.15); I7 no está implementada.** Este documento no autoriza implementar código, migraciones ni cambios en bases de datos: cada etapa de la sección 12 requiere autorización expresa.
+**La API WinDev de consulta, vinculación y desvinculación está terminada (etapa I2, cerrada el 08/12/2026, 12.11); la administración de la vinculación en SES (I3 e I4) está **cerrada funcionalmente (08/12/2026)**, con `ses_global` migrada y prueba real contra WinDev (12.12, 12.13); la validación al iniciar sesión (I5) está **cerrada funcionalmente (08/12/2026)** con prueba real desde la interfaz (12.14); el envío del usuario vinculado a WinDev (I6) está **cerrado funcionalmente (08/12/2026)** con registraciones reales (12.15); el acceso desde Gestión Ventas (I7) está **cerrado (08/12/2026)**, implementado y probado por el propietario (12.16). Con I1 a I7 cerradas, el proyecto de identidad y vinculación de usuarios queda cerrado.** Este documento no autoriza implementar código, migraciones ni cambios en bases de datos: cada etapa de la sección 12 requiere autorización expresa.
 
 Los contratos HTTP definitivos están en [API REST](03-API-REST.md) («Identidad GroupWare ↔ usuario SES») y no se repiten aquí.
 
@@ -21,7 +21,7 @@ Cada columna se lee por separado: **aprobado** no significa implementado, y cód
 | Operador sin datos del navegador | Sí | Sí | **Sí** (sección 9.2) | Sí, en bases descartables con WinDev simulado |
 | UUID del operador en comprobantes y remitos | Sí | Sí | **Sí; migración aplicada sólo en `compras_dev`** | Sí, en bases descartables; sin registraciones en `compras_dev` |
 | WinDev recibe usuario numérico y datos del vinculado (I6) | Sí | Sí | Sí (12.15) | WinDev simulado y registraciones reales (12.15) |
-| Acceso a SES Compras desde Gestión Ventas | Conceptual | Sí | **No** | No |
+| Acceso a SES Compras desde Gestión Ventas (I7) | Sí | Sí | Sí, en WinDev 25 (fuera de este repositorio) (12.16) | Por el propietario, con la URL de desarrollo (12.16) |
 
 ## 2. Antecedentes
 
@@ -258,14 +258,14 @@ Los comprobantes originados en un documento guardan además `compras_documentos.
 
 ## 10. Acceso desde Gestión Ventas
 
-Aprobado conceptualmente, pendiente de implementación.
+Implementado como etapa I7 (12.16).
 
-- Gestión Ventas abre SES Compras en el navegador con la **URL oficial única de producción**.
+- Gestión Ventas abre SES Compras en el navegador predeterminado con la dirección configurada, que en producción debe ser la **URL oficial única**.
 - El usuario inicia sesión con sus credenciales SES cuando corresponda.
 - Sin autenticación automática; no se transmiten contraseñas ni tokens.
 - Respeta el acceso único y la asignación ESTABLE/PILOTO por empresa del [documento 10](10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 4: la opción no apunta a una instancia.
 
-**Propuesta (no aprobada):** URL configurable en WinDev.
+La dirección es **configurable en WinDev** (parámetro `SESCompras_URL`). Reemplaza a la propuesta que figuraba sin aprobar.
 
 ## 11. Pendientes que requieren decisión
 
@@ -299,9 +299,9 @@ Aprobado conceptualmente, pendiente de implementación.
 | I4 | Administración: alta, completar, modificar y reintentar. | Alta incompleta inactiva; mismo UUID al reintentar; confirmación; sesiones revocadas; usuario WinDev ocupado rechazado. |
 | I5 | Transición y validación al iniciar sesión. | Usuarios existentes vinculados; ingreso rechazado con motivo; `ADMIN_SES` ingresa con WinDev caído; sin consultas de vínculo durante la operación. |
 | I6 | Envío del usuario vinculado a WinDev. | `StockMov` muestra la persona correcta en comprobantes y remitos; prueba real del propietario. |
-| I7 | Acceso desde Gestión Ventas. | Abre la URL oficial; pide credenciales SES; no transmite secretos. Depende del despliegue. |
+| I7 | Acceso desde Gestión Ventas. **Implementada, probada y cerrada (12.16).** | Abre la URL oficial; pide credenciales SES; no transmite secretos. La URL oficial depende del despliegue. |
 
-**Estado (08/12/2026):** I1 e **I2 cerradas**. **I3 e I4 cerradas funcionalmente** por el propietario (12.12, 12.13). **I5 cerrada funcionalmente** por el propietario (12.14). **I6 cerrada funcionalmente** por el propietario (12.15). I7 pendiente y sin autorizar.
+**Estado (08/12/2026):** I1 e **I2 cerradas**. **I3 e I4 cerradas funcionalmente** por el propietario (12.12, 12.13). **I5 cerrada funcionalmente** por el propietario (12.14). **I6 cerrada funcionalmente** por el propietario (12.15). **I7 cerrada** (12.16). **Proyecto de identidad y vinculación de usuarios cerrado.**
 
 ### 12.1 División aprobada de I2
 
@@ -788,6 +788,39 @@ El remito se registró sin el aviso incorrecto de stock. La base de SES TEST E2E
 | El backend guardaba un remito sin actualizar stock si `actualizar_stock` era `false` o faltaba, contra la obligatoriedad documentada. | `400` sin persistir ni llamar a WinDev. La pantalla ya enviaba `true`. |
 
 Verificado: pruebas de remitos (13/13, sin la de aislamiento), integral (14/14) y compilación del frontend. El aviso no tiene prueba automática; el propietario comprobó desde la interfaz que el remito se confirma sin él. No cambiaron los comprobantes ni la API WebDev.
+
+### 12.16 Implementación de I7 y cierre del proyecto (08/12/2026)
+
+**Implementada manualmente por el propietario** en Gestión Ventas (WinDev 25). El código está fuera de este repositorio y ningún agente lo revisó ni lo probó: lo que sigue registra lo informado por el propietario. No hubo cambios en SES Compras ni en la API WebDev.
+
+**Implementación:**
+
+- Botón «Ir a Web Compras» en la pestaña Compras.
+- Parámetro `SESCompras_URL`, leído con el procedimiento existente `ParametroEstado_2_String` de `COL_ProcedimientosGlobales`.
+- Si el parámetro no existe se crea automáticamente, con valor vacío.
+- El Supervisor lo configura desde Parámetros Generales.
+- Sin URL configurada se muestra un mensaje informativo.
+- Con URL, se abre con `ShellExecute` en el navegador predeterminado.
+- Sin autenticación automática ni transferencia de credenciales.
+
+**Fundamento.** El operador llega a SES Compras sin recordar la dirección (D14) y se autentica con sus credenciales SES, sin compartir contraseñas ni sesiones (D1). Confirmado además por el propietario:
+
+| Elección | Fundamento |
+| --- | --- |
+| URL configurable | Poder cambiar la dirección sin recompilar Gestión Ventas. |
+| Creación automática del parámetro, con valor vacío | Seguir el mecanismo existente de parametrización. |
+| Apertura en el navegador predeterminado | Mantener independientes ambos sistemas y sus autenticaciones. |
+
+**Pruebas.** El propietario informó la implementación probada satisfactoriamente, con la URL de desarrollo `http://localhost:4174`. No se informó el detalle de cada caso. No se probó con la URL oficial de producción, que todavía no existe.
+
+**Al desplegar:** configurar `SESCompras_URL` en cada instalación con la URL oficial única (sección 10 y [documento 10](10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 4).
+
+**Cierre del proyecto.** Con I1 a I7 cerradas, el propietario dio por cerrado el proyecto de identidad y vinculación de usuarios. El cierre no resuelve:
+
+- Proteger el acceso a la API WinDev antes de exponerla fuera de la red local (4.4).
+- Las cuestiones P7, P8, P11 y P15 (sección 11), sin resolución registrada.
+- Los límites y escenarios sin verificar de cada etapa (12.11 a 12.15).
+- Las bases empresariales distintas de `compras_dev`, sin la columna del operador (9.2).
 
 ## 13. Contradicciones documentales identificadas
 
