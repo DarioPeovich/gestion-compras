@@ -178,6 +178,25 @@ export const desvincularUsuarioWinDev = async (
   })
 }
 
+// Ingreso (I5): exige que ambos sentidos coincidan. El motivo se informa porque ya se validó la credencial.
+export const validarVinculoIngreso = async (usuario, { db = prismaGlobal, fetchImpl = fetchWinDev } = {}) => {
+  const denegar = (motivo) => new AuthError(motivo, 403)
+  if (usuario.windevUserId == null) {
+    throw denegar('Tu usuario no está vinculado con WinDev. Pedí a un administrador que lo vincule.')
+  }
+  let lista
+  try {
+    lista = await leerUsuariosWinDev(await obtenerWindevApiUrl(db, usuario.empresaId), fetchImpl)
+  } catch (error) {
+    if (!(error instanceof AuthError)) throw error
+    throw denegar('No se pudo verificar tu vinculación porque WinDev no responde. Intentá nuevamente.')
+  }
+  const propios = lista.filter((item) => item.vinculadoA === usuario.id)
+  if (propios.length !== 1 || propios[0].userId !== usuario.windevUserId) {
+    throw denegar('Tu vinculación con WinDev no coincide. Pedí a un administrador que la revise.')
+  }
+}
+
 // No se habilita un usuario sin comprobar que ambos sistemas coinciden.
 const verificarVinculo = async (id, empresaId, { db, fetchImpl }) => {
   const usuario = await obtenerUsuarioVinculable(db, id, empresaId)

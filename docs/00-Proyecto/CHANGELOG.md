@@ -2,6 +2,14 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Validación del vínculo al iniciar sesión — I5 — 08/12/2026
+
+**Cerrada funcionalmente** por el propietario ([documento 12](../01-Backend/12-Identidad-y-Vinculacion-de-Usuarios.md), 12.14).
+
+- **Cambio.** Salvo `ADMIN_SES`, el ingreso exige un vínculo coincidente en SES y WinDev; si falta, no coincide o WinDev no responde, se rechaza con el motivo.
+- **Pruebas.** WinDev simulado: 83/83 focalizadas y 14/14 integrales sobre bases descartables. Prueba real del propietario: ingreso correcto, rechazo por falta de vínculo, por falta de coincidencia y por WinDev sin respuesta, e ingreso de `ADMIN_SES` en ese caso.
+- **Datos.** Se retiró el identificador ficticio `SES-USER-001` del usuario WinDev 1.
+
 ## Vinculación de usuarios en SES — I3 e I4 — 08/12/2026
 
 **Cerradas funcionalmente** por el propietario ([documento 12](../01-Backend/12-Identidad-y-Vinculacion-de-Usuarios.md), 12.12 y 12.13). I5 a I7 pendientes.

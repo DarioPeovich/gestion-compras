@@ -156,7 +156,7 @@ Al 01/12/2026: frontend, 1 falla («Nanni»); backend, 5 fallas (el guard de nom
 
 ## 7. Siguiente paso recomendado
 1. La consolidación funcional anterior del circuito operativo y la parametrización por empresa (cerrada definitivamente, sección 9) ya están versionadas. Es un antecedente distinto de la **consolidación de la persistencia operativa en PostgreSQL** del [documento 11](../01-Backend/11-Consolidacion-Persistencia-Operativa-PostgreSQL.md): su diseño técnico está aprobado y documentado; las **Etapas 1 a 4 están implementadas, auditadas y aprobadas** (05-06/12/2026) la **Etapa 5 quedó aprobada y versionada en `e32367c`** la **Etapa 6 quedó versionada en `4bc5a2e`** y la **Etapa 7 está versionada en `6cd7885`**; la **Etapa 8 está cerrada** (07/12/2026), y con ella la consolidación.
-2. Paso inmediato: no hay implementación autorizada. La Etapa 8 y las etapas de identidad I1 a I4 están cerradas; según el documento 12 sigue **I5** (transición y validación al iniciar sesión), pendiente de decisiones y autorización. Push sólo con autorización expresa.
+2. Paso inmediato: no hay implementación autorizada. La Etapa 8 y las etapas de identidad I1 a I5 están cerradas (documento 12, 12.14). I6 no está autorizada. Push sólo con autorización expresa.
 3. No hay etapas posteriores de esta consolidación. Siguen fuera de alcance los snapshots nuevos, la migración de resultados experimentales, las tablas experimentales, la modernización de los laboratorios y las refactorizaciones motivadas sólo por nombres históricos.
 4. No consultar a la IA, registrar comprobantes ni aplicar migraciones como parte del desarrollo sin autorización expresa de esa acción.
 5. La Identificación Tributaria Inteligente continúa suspendida (sección 4).
@@ -260,12 +260,13 @@ Validación **cerrada definitivamente** (07/12/2026): auditoría independiente d
 
 ## 16. Identidad y vinculación de usuarios (07/12/2026)
 
-Referencia rectora: [documento 12](../01-Backend/12-Identidad-y-Vinculacion-de-Usuarios.md). **Diseño aprobado; I1 a I4 cerradas.**
+Referencia rectora: [documento 12](../01-Backend/12-Identidad-y-Vinculacion-de-Usuarios.md). **Diseño aprobado; I1 a I5 cerradas.**
 
 - **Qué se decidió:** SES y WinDev conservan usuarios y autenticación propios; la identidad se vincula y se guarda en ambos; los perfiles de empresa exigen vínculo; el operador comercial sale de la sesión.
 - **Dónde quedó el trabajo:** comprobantes y remitos guardan el UUID del operador (documento 12, 9.2); WinDev recibe el login y un número fijo. `compras_dev` tiene la migración aplicada desde el 07/12/2026, con respaldo previo verificado.
 - **Cuidado:** `compras_e2e` y `ses_compras_baseline_test` no tienen la columna; el backend nuevo no puede registrar sobre ellas y las pruebas de aislamiento de comprobantes y remitos, que usan `ses_compras_baseline_test`, fallan mientras no se migre.
 - **Estado:** **I1 implementada, verificada y cerrada** (auditoría de Codex favorable y aprobación del propietario). La Etapa 8 quedó versionada en `0c124e6`.
-- **I2 terminada (08/12/2026):** la API WinDev local consulta, vincula y desvincula (contratos en [API REST](../01-Backend/03-API-REST.md)). Limitaciones aceptadas del JSON de WebDev 25 y escenarios sin verificar: documento 12, 12.11. `SES-USER-001` sigue almacenado y no se retira sin autorización. Para tocar la API leer el [documento 13](../01-Backend/13-Metodologia-WebDev25-ComputerUse.md): depurar en WebDev **reemplaza la API local**.
+- **I2 terminada (08/12/2026):** la API WinDev local consulta, vincula y desvincula (contratos en [API REST](../01-Backend/03-API-REST.md)). Limitaciones aceptadas del JSON de WebDev 25 y escenarios sin verificar: documento 12, 12.11. `SES-USER-001` se retiró el 08/12/2026. Para tocar la API leer el [documento 13](../01-Backend/13-Metodologia-WebDev25-ComputerUse.md): depurar en WebDev **reemplaza la API local**.
 - **I3 e I4 cerradas (08/12/2026):** SES administra el vínculo (documento 12, 12.12 y 12.13). `ses_global` migrada con respaldo; al actualizar otro entorno, migrar **antes** de regenerar el cliente global. `prueba_i4` quedó inactivo en SES TEST E2E.
-- **Siguiente:** I5 a I7 pendientes. Antes de I5 hay que vincular a los usuarios existentes (P8); el usuario WinDev 1 sigue ocupado por `SES-USER-001`.
+- **I5 cerrada (08/12/2026):** salvo `ADMIN_SES`, no se ingresa sin vínculo coincidente (documento 12, 12.14). Probada desde la interfaz por el propietario. `UsuarioPrueba` y `operador_e2e_2` no tienen vínculo y no pueden ingresar.
+- **Siguiente:** I6 e I7 pendientes y sin autorizar.

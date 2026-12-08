@@ -7,6 +7,8 @@ import {
   cambiarEstadoUsuarioEmpresaVinculado,
   desvincularUsuarioWinDev,
 } from '../src/services/vinculacionUsuariosService.js'
+import { iniciarSesion } from '../src/services/authService.js'
+import { generarPasswordHash } from '../src/utils/password.js'
 
 const EMPRESA = '11111111-1111-4111-8111-111111111111'
 const OTRA_EMPRESA = '22222222-2222-4222-8222-222222222222'
@@ -190,4 +192,57 @@ test('desvincular: sólo inactivos; libera el usuario WinDev y es repetible', as
   await desvincularUsuarioWinDev(OPERADOR, CONTEXTO, opciones)
   assert.deepEqual([windev.estado[2], db.buscar(OPERADOR).windevUserId], ['', null])
   assert.equal(windev.estado[1], 'ses-user-001')
+})
+
+// Ingreso (I5): credencial válida más vínculo coincidente; ADMIN_SES no consulta WinDev.
+const CLAVE = 'password-de-prueba'
+
+const prepararIngreso = async (cambios = {}) => {
+  const db = crearDb()
+  Object.assign(db.buscar(OPERADOR), { passwordHash: await generarPasswordHash(CLAVE), ...cambios })
+  db.sesiones = []
+  db.sesSesion.create = async ({ data }) => { db.sesiones.push(data) }
+  const buscar = db.sesUsuario.findFirst
+  db.sesUsuario.findFirst = async (consulta) => {
+    if (!consulta.include) return buscar(consulta)
+    const usuario = await buscar({ where: { login: consulta.where.login } })
+    return usuario && { ...usuario, empresa: usuario.empresaId ? { id: usuario.empresaId, activa: true } : null }
+  }
+  return db
+}
+const ingresar = (db, windev, password = CLAVE) =>
+  iniciarSesion({ login: 'operador', password }, { db, fetchImpl: windev.fetchImpl })
+
+test('ingreso: con vínculo coincidente abre la sesión', async () => {
+  const db = await prepararIngreso({ windevUserId: 2 })
+  const resultado = await ingresar(db, crearWinDev({ 2: OPERADOR }))
+  assert.equal(resultado.usuario.id, OPERADOR)
+  assert.equal(db.sesiones.length, 1)
+})
+
+test('ingreso: rechaza sin sesión cuando falta, no coincide o WinDev no responde', async () => {
+  const caido = crearWinDev({ 2: OPERADOR })
+  caido.fallar.add('listar')
+  const casos = [
+    [{ windevUserId: null }, crearWinDev(), /no está vinculado/],
+    [{ windevUserId: 2 }, crearWinDev(), /no coincide/],
+    [{ windevUserId: 2 }, crearWinDev({ 3: OPERADOR }), /no coincide/],
+    [{ windevUserId: 2 }, crearWinDev({ 2: OPERADOR, 3: OPERADOR }), /no coincide/],
+    [{ windevUserId: 2 }, caido, /no responde/],
+  ]
+  for (const [cambios, windev, motivo] of casos) {
+    const db = await prepararIngreso(cambios)
+    await assert.rejects(ingresar(db, windev), (error) => error.status === 403 && motivo.test(error.message))
+    assert.equal(db.sesiones.length, 0)
+    assert.deepEqual(windev.escrituras, [])
+  }
+})
+
+test('ingreso: ADMIN_SES no consulta WinDev y una clave errónea no revela el vínculo', async () => {
+  const sinWinDev = { fetchImpl: async () => { throw new Error('no debe consultarse') } }
+  const admin = await prepararIngreso({ rol: 'ADMIN_SES', empresaId: null })
+  await ingresar(admin, sinWinDev)
+  assert.equal(admin.sesiones.length, 1)
+  const db = await prepararIngreso({ windevUserId: null })
+  await assert.rejects(ingresar(db, sinWinDev, 'clave-equivocada'), { status: 401, message: 'Credenciales inválidas' })
 })

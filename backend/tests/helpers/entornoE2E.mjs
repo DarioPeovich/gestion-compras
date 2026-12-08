@@ -121,6 +121,7 @@ const leerCuerpo = async (req) => {
 
 const crearSimuladores = () => {
   const estado = {
+    vinculos: {}, // por empresa: UUID vinculados en WinDev; la posición + 1 es el UserID
     llamadas: [], // { servicio, metodo, ruta, empresa, cuerpo }
     desconocidas: [],
     operaciones: new Map(), // operacionID → respuesta aplicada
@@ -217,6 +218,10 @@ const crearSimuladores = () => {
         return enviar(r.status, r.body)
       }
       const [empresa, prefijo, ...ruta] = url.pathname.split('/').filter(Boolean)
+      // Consulta de usuarios que hace el ingreso (documento 12, I5); no cuenta como llamada de la operación.
+      if (prefijo === 'apicompras' && ruta[0] === 'usuarios' && req.method === 'GET') {
+        return enviar(200, { ok: true, usuarios: (estado.vinculos[empresa] ?? []).map((idExternal, i) => ({ userID: i + 1, login: `gw${i + 1}`, apellido: 'E2E', nombre: 'Operador', idExternal })) })
+      }
       if (prefijo === 'apicompras') {
         estado.llamadas.push({ servicio: 'windev', metodo: req.method, ruta: url.pathname, empresa, cuerpo })
         const r = windev(empresa, req.method, ruta, cuerpo)
@@ -277,7 +282,8 @@ export const crearEntorno = async ({ puertoSimuladores = 3912, puertosBackend = 
   const empresas = {}
   for (const [clave, cuit] of [['a', '30000000001'], ['b', '30000000002']]) {
     empresas[clave] = await global.sesEmpresa.create({ data: { razonSocial: `Empresa E2E ${clave.toUpperCase()}`, cuit, postgresDatabase: BASES[clave], windevApiUrl: `${urlSimuladores}/${clave}` } })
-    await global.sesUsuario.create({ data: { login: `operador-${clave}`, passwordHash, empresaId: empresas[clave].id, rol: 'ADMIN_EMPRESA' } })
+    const operador = await global.sesUsuario.create({ data: { login: `operador-${clave}`, passwordHash, empresaId: empresas[clave].id, rol: 'ADMIN_EMPRESA', windevUserId: 1 } })
+    simuladores.estado.vinculos[clave] = [operador.id]
     const db = dbs[clave]
     await db.compras_parametros.upsert({ where: { clave: 'ocr.habilitado' }, create: { clave: 'ocr.habilitado', valor: true }, update: { valor: true } })
     await db.compras_proveedores.create({ data: { id: PROVEEDOR.id, hfsql_proveedores_id: PROVEEDOR.hfsqlId, razon_social: PROVEEDOR.razonSocial, cuit: PROVEEDOR.cuit } })

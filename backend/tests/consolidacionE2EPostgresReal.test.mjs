@@ -333,7 +333,8 @@ const idDeUsuario = async (login) => (await entorno.global.sesUsuario.findFirst(
 pg('operador: el UUID guardado sale de la sesión en alta manual, desde documento y remito, para dos usuarios y aunque el cuerpo declare otro', async () => {
   await levantarBackends()
   const passwordHash = await generarPasswordHash(CLAVE_PRUEBA)
-  await entorno.global.sesUsuario.create({ data: { login: 'segundo-a', passwordHash, empresaId: entorno.empresas.a.id, rol: 'USUARIO' } })
+  const nuevo = await entorno.global.sesUsuario.create({ data: { login: 'segundo-a', passwordHash, empresaId: entorno.empresas.a.id, rol: 'USUARIO', windevUserId: 2 } })
+  entorno.simulado.vinculos.a.push(nuevo.id)
   const segundo = await crearCliente(entorno.backends[0], 'segundo-a')
   const usuarios = [['operador-a', a, await idDeUsuario('operador-a')], ['segundo-a', segundo, await idDeUsuario('segundo-a')]]
 

@@ -4,7 +4,7 @@ Endpoints vigentes:
 
 - `POST /api/auth/identificar`: identifica el login e informa si requiere activación inicial.
 - `POST /api/auth/activar-supervisor`: activa exclusivamente al Supervisor inicial todavía no activado.
-- `POST /api/auth/login`: valida credenciales, crea la sesión y entrega la cookie `ses_session`.
+- `POST /api/auth/login`: valida credenciales, crea la sesión y entrega la cookie `ses_session`. Salvo `ADMIN_SES`, exige además que el vínculo WinDev exista y coincida; si falta, no coincide o WinDev no responde, devuelve `403` con el motivo y no crea la sesión ([documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md), 12.14).
 - `POST /api/auth/logout`: revoca idempotentemente la sesión presentada y elimina la cookie.
 - `GET /api/auth/me`: devuelve la identidad de la sesión autenticada.
 - `GET /api/auth/contexto-empresa`: devuelve la empresa efectiva resuelta desde la sesión.
@@ -76,7 +76,7 @@ Las validaciones de contrato responden como errores 4xx con su mensaje funcional
 
 La primera validación controlada creó **Puma 7 y 50** (`CUIT 30665855127`, `postgresDatabase = compras_dev`, `windevApiUrl = http://localhost`) y el usuario **Admin** con rol `ADMIN_EMPRESA`. Se verificaron login, contexto, Proveedores y búsquedas de proveedor y artículo mediante la infraestructura dinámica. No se documentan contraseñas, hashes, tokens ni UUID reales.
 
-Pendientes: recuperación/restablecimiento de contraseña, eliminación física —no implementada ni prevista por estos contratos—, permisos granulares, auditoría administrativa completa, exigencia del vínculo WinDev al iniciar sesión y envío del usuario vinculado en las operaciones ([documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md), I5 e I6) y provisioning productivo.
+Pendientes: recuperación/restablecimiento de contraseña, eliminación física —no implementada ni prevista por estos contratos—, permisos granulares, auditoría administrativa completa, envío del usuario vinculado en las operaciones ([documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md), I6) y provisioning productivo.
 
 ---
 
@@ -661,7 +661,7 @@ El frontend documental puede entregar `netoLinea`; backend persiste `ajuste_prec
 
 **Referencia rectora:** [documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md). Esta sección contiene los **contratos definitivos** de la API WinDev/WebDev para consultar, vincular y desvincular (etapa I2, cerrada el 08/12/2026). SES y WinDev conservan usuarios, credenciales y autenticación propios; el vínculo identifica a una misma persona y no comparte autenticación. *Antecedente:* la consulta y la vinculación surgieron en agosto de 2026 durante el diseño del portal y la captura móvil.
 
-Node los consume desde la administración de usuarios (ver «Vinculación desde SES»); el inicio de sesión y las operaciones comerciales todavía no usan el vínculo (I5 e I6 del documento 12). El código WinDev no está en este repositorio.
+Node los consume desde la administración de usuarios (ver «Vinculación desde SES»); el inicio de sesión lo valida (I5 del documento 12) y las operaciones comerciales todavía no lo usan (I6). El código WinDev no está en este repositorio.
 
 ## Reglas comunes
 
@@ -751,6 +751,6 @@ Quita **sólo el vínculo indicado**: vacía `IDExternal` y conserva el registro
 
 Ambos `POST` bloquean `GPU_WebUser` mientras comprueban y escriben. Si el bloqueo está tomado responden **de inmediato** `ERROR_GRABACION` («No se pudo bloquear…»), sin esperar ni reintentar: el consumidor debe tratarlo como reintentable. Repetir una solicitud es seguro: si la escritura anterior había ocurrido, responde `YA_VINCULADO` o `YA_DESVINCULADO`. Cambiar un vínculo se hace con `desvincular` y luego `vincular`.
 
-## Dato de prueba existente
+## Dato de prueba retirado
 
-`SES-USER-001`, identificador ficticio de las pruebas de agosto, sigue almacenado en `userID = 1` y no corresponde a ningún usuario SES. No eliminarlo ni modificarlo sin autorización. Mientras esté, `vincular` sobre ese usuario responde `YA_VINCULADO_OTRO_USUARIO`.
+`SES-USER-001`, identificador ficticio de las pruebas de agosto, se retiró de `userID = 1` con `desvincular` el 08/12/2026, con autorización del propietario. El registro `GPU_WebUser` se conserva.

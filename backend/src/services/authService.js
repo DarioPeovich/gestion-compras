@@ -1,6 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto'
 
 import prismaGlobal from '../config/prismaGlobal.js'
+// Import circular (el servicio de vinculación usa AuthError): válido porque sólo se usa dentro de funciones.
+import { validarVinculoIngreso } from './vinculacionUsuariosService.js'
 import { generarPasswordHash, verificarPassword } from '../utils/password.js'
 
 export const DURACION_SESION_MS = 8 * 60 * 60 * 1000
@@ -159,7 +161,7 @@ export const activarSupervisor = async (
 
 export const iniciarSesion = async (
   { login, password },
-  { db = prismaGlobal, ahora = new Date() } = {},
+  { db = prismaGlobal, ahora = new Date(), fetchImpl } = {},
 ) => {
   const loginNormalizado = normalizarLogin(login)
   if (!loginNormalizado || typeof password !== 'string' || !password) {
@@ -186,6 +188,11 @@ export const iniciarSesion = async (
 
   if (!credencialesUtilizables || !passwordValida || !empresaValida) {
     throw new AuthError(ERROR_CREDENCIALES, 401)
+  }
+
+  // Sólo con credenciales válidas y sólo al ingresar (documento 12, D10). ADMIN_SES no depende de WinDev (D11).
+  if (usuario.rol !== 'ADMIN_SES') {
+    await validarVinculoIngreso(usuario, { db, fetchImpl })
   }
 
   const token = randomBytes(32).toString('base64url')

@@ -2,7 +2,7 @@
 
 **Documento rector** de la identidad de los usuarios SES, su vinculación con los usuarios de WinDev GroupWare y la identificación del operador en las operaciones comerciales. Registrado el 07/12/2026 sobre HEAD `6cd7885`.
 
-**La API WinDev de consulta, vinculación y desvinculación está terminada (etapa I2, cerrada el 08/12/2026, 12.11); la administración de la vinculación en SES (I3 e I4) está **cerrada funcionalmente (08/12/2026)**, con `ses_global` migrada y prueba real contra WinDev (12.12, 12.13); I5 a I7 no están implementadas.** Este documento no autoriza implementar código, migraciones ni cambios en bases de datos: cada etapa de la sección 12 requiere autorización expresa.
+**La API WinDev de consulta, vinculación y desvinculación está terminada (etapa I2, cerrada el 08/12/2026, 12.11); la administración de la vinculación en SES (I3 e I4) está **cerrada funcionalmente (08/12/2026)**, con `ses_global` migrada y prueba real contra WinDev (12.12, 12.13); la validación al iniciar sesión (I5) está **cerrada funcionalmente (08/12/2026)** con prueba real desde la interfaz (12.14); I6 e I7 no están implementadas.** Este documento no autoriza implementar código, migraciones ni cambios en bases de datos: cada etapa de la sección 12 requiere autorización expresa.
 
 Los contratos HTTP definitivos están en [API REST](03-API-REST.md) («Identidad GroupWare ↔ usuario SES») y no se repiten aquí.
 
@@ -16,7 +16,7 @@ Cada columna se lee por separado: **aprobado** no significa implementado, y cód
 | API WinDev: consulta, vinculación y desvinculación (I2) | Sí | Sí | Sí, en WinDev (fuera de este repositorio), desplegada en la API local | Sí, con datos ficticios; escenarios sin verificar en 12.11 |
 | Identificador WinDev, apellido y nombre en SES (I3) | Sí | Sí | Sí; `ses_global` migrada | Base descartable y real (12.12, 12.13) |
 | Alta, modificación y recuperación de la vinculación (I4) | Sí | Sí | Sí | WinDev simulado y prueba real (12.12, 12.13) |
-| Validación de la vinculación al iniciar sesión | Conceptual | Sí | **No** | No |
+| Validación de la vinculación al iniciar sesión (I5) | Sí | Sí | Sí (12.14) | WinDev simulado y prueba real desde la interfaz (12.14) |
 | `ADMIN_SES` sin operaciones comerciales | Sí | Sí | Ya resulta del control de empresa (sección 3.2) | Sí: `403` en comprobantes y remitos (bases descartables) |
 | Operador sin datos del navegador | Sí | Sí | **Sí** (sección 9.2) | Sí, en bases descartables con WinDev simulado |
 | UUID del operador en comprobantes y remitos | Sí | Sí | **Sí; migración aplicada sólo en `compras_dev`** | Sí, en bases descartables; sin registraciones en `compras_dev` |
@@ -30,7 +30,7 @@ Cada columna se lee por separado: **aprobado** no significa implementado, y cód
 | 13/06 | Diseño original: a Compras se entraba desde WinDev con un token temporal y WinDev era la fuente de verdad de la identidad (`99-Historico/Backend/Modulo_Compras_Diseno.docx`). | Reemplazado. |
 | 01/07 | Contrato del movimiento de stock: `usuarioId` entero («ID del usuario de la sesión») y `usuarioNombre` («Apellido y nombre») (`99-Historico/Backend/Modulo_Compras_Estado_v1_0_5.docx`). El frontend salió con los valores fijos `1` y «Operador». | La necesidad sigue vigente. |
 | 12/08 | WinDev incorpora `GET /apicompras/usuarios` y `POST /apicompras/usuarios/{userID}/vincular`, que persiste en `GPU_WebUser.IDExternal` (commit documental `c4ed2db`). Surgió para el portal y la captura móvil. | Contratos vigentes. |
-| 12/08 | Pruebas manuales con WDTestREST usando el identificador **ficticio** `SES-USER-001` sobre `userID = 1`. | El dato sigue almacenado. |
+| 12/08 | Pruebas manuales con WDTestREST usando el identificador **ficticio** `SES-USER-001` sobre `userID = 1`. | Retirado el 08/12/2026 (D15). |
 | 20–21/08 | SES incorpora sus usuarios, autenticación y sesiones en `SES_GLOBAL`. La integración de `idExternal` queda pendiente, sin diseño. | Base actual. |
 | 07/12 | Diagnóstico del usuario fijo ([documento 11](11-Consolidacion-Persistencia-Operativa-PostgreSQL.md), 27.8), corrección parcial (27.9) y aprobación del diseño de este documento. | Vigente. |
 
@@ -49,13 +49,13 @@ Node nunca consumió los endpoints de usuarios y `ses_usuarios` nunca tuvo `idEx
 - `req.auth = { usuarioId, login, rol, empresaId }`; sesión de ocho horas, revocable (`ses_sesiones.revoked_at`).
 - Cada petición revalida que el usuario y la empresa sigan activos y que la empresa de la sesión coincida con la del usuario. Cambiar otros datos del usuario no revoca sus sesiones.
 - Las rutas comerciales usan `resolverContextoEmpresa`, que responde `403` sin empresa: hoy `ADMIN_SES` no alcanza la registración. Su único acceso a una base empresarial es la administración de parámetros.
-- El inicio de sesión no consulta WinDev.
+- El inicio de sesión no consultaba WinDev (desde I5 lo hace, 12.14).
 
 ### 3.3 WinDev y HFSQL
 
 Verificado por el propietario el 07/12/2026 con HFSQL Control Center (no verificado por un agente):
 
-- `GPU_WebUser` existe en `CSGroupWare` y conserva la vinculación ficticia de agosto.
+- `GPU_WebUser` existe en `CSGroupWare`; entonces conservaba la vinculación ficticia de agosto (retirada el 08/12/2026, sección 7).
 - `IDExternal` es texto de 50 bytes y admite el UUID de SES (36 caracteres).
 - `UserID` tiene clave única; `IDExternal` **admite duplicados**.
 - **No se determinó la finalidad de `ActivationOK`.** No usarlo como indicador de habilitación sin investigación y aprobación.
@@ -87,11 +87,11 @@ Fuera de alcance: el sistema general de permisos del ERP, la autenticación comp
 
 ### 4.1 Decisiones de la etapa I2 (API WinDev)
 
-Aprobadas por el propietario el 07/12/2026. D16 a D19 quedaron implementadas con el cierre de I2 (08/12/2026, 12.11); D15 y D20 siguen vigentes.
+Aprobadas por el propietario el 07/12/2026. D16 a D19 quedaron implementadas con el cierre de I2 (08/12/2026, 12.11); D15 se cumplió el 08/12/2026 y D20 sigue vigente.
 
 | N.º | Decisión | Fundamento |
 | --- | --- | --- |
-| D15 | `SES-USER-001` **no se toca en I2**. Se quitará más adelante con la desvinculación, con autorización específica. | Es un dato existente; I2 no necesita modificarlo y la operación para quitarlo todavía no existe. |
+| D15 | `SES-USER-001` **no se toca en I2**. Se quitará más adelante con la desvinculación, con autorización específica. | Es un dato existente; I2 no necesita modificarlo y la operación para quitarlo todavía no existía. **Cumplida:** retirado el 08/12/2026 con autorización (sección 7). |
 | D16 | Para cambiar un vínculo se agrega **`desvincular`**, que exige indicar el identificador actual; `vincular` conserva su contrato. Es **idempotente** y no puede eliminar una vinculación distinta de la expresamente solicitada. | Un reemplazo sobre el mismo usuario WinDev no cubre el caso de haber elegido la persona equivocada: hay que liberar el UUID del usuario anterior. `desvincular` + `vincular` cubre ambos casos y un fallo intermedio se reintenta (D12). `vincular` sigue sin sobrescribir. |
 | D17 | La concurrencia se protege **bloqueando `GPU_WebUser` en HFSQL** mientras se comprueba y escribe. **Verificada para las solicitudes de la API** (aprobado por el propietario el 08/12/2026, 12.8). Si no se obtiene el bloqueo se **rechaza de inmediato, sin esperas ni reintentos automáticos**. | HFSQL admite duplicados en `IDExternal`. El bloqueo frente a otras aplicaciones no se probó. |
 | D18 | `vincular` sólo acepta un **UUID**; `desvincular` acepta el texto actualmente almacenado. | Evitar nuevos identificadores arbitrarios sin impedir que se quite el ficticio. |
@@ -148,7 +148,7 @@ ses_usuarios                                  GPU_User            GPU_WebUser
 
 Las observaciones que tenía la API antes de I2 (usuarios sin grupo omitidos o con varios grupos repetidos, vínculo que no podía quitarse, falta de protección de concurrencia y de validación del identificador) se atendieron en I2 con los límites de 12.11.
 
-`SES-USER-001` sigue almacenado en `userID = 1`: **no eliminarlo ni modificarlo sin autorización** (D15). Mientras esté, vincular ese usuario responde `YA_VINCULADO_OTRO_USUARIO`.
+`SES-USER-001`, el identificador ficticio de agosto, **se retiró de `userID = 1` el 08/12/2026** con autorización del propietario: `desvincular` respondió `DESVINCULADO`. La operación sólo vacía `IDExternal` y conserva el registro `GPU_WebUser`; los demás campos no se compararon en HFSQL Control Center. Las menciones posteriores a ese identificador describen pruebas anteriores al retiro.
 
 **Lado SES:** los contratos administrativos de vinculación están en [API REST](03-API-REST.md) (I4). La correspondencia de un usuario se verifica con el `GET` general.
 
@@ -289,7 +289,7 @@ Aprobado conceptualmente, pendiente de implementación.
 | I6 | Envío del usuario vinculado a WinDev. | `StockMov` muestra la persona correcta en comprobantes y remitos; prueba real del propietario. |
 | I7 | Acceso desde Gestión Ventas. | Abre la URL oficial; pide credenciales SES; no transmite secretos. Depende del despliegue. |
 
-**Estado (08/12/2026):** I1 e **I2 cerradas**. **I3 e I4 cerradas funcionalmente** por el propietario (12.12, 12.13). I5 a I7 pendientes y sin autorizar.
+**Estado (08/12/2026):** I1 e **I2 cerradas**. **I3 e I4 cerradas funcionalmente** por el propietario (12.12, 12.13). **I5 cerrada funcionalmente** por el propietario (12.14). I6 e I7 pendientes y sin autorizar.
 
 ### 12.1 División aprobada de I2
 
@@ -629,7 +629,6 @@ Las pruebas de bloqueo, excepciones y concurrencia corrieron antes de la correcc
 | --- | --- |
 | Bloqueo frente a otras aplicaciones (Gestión Ventas). | No se probó. |
 | Alta por `INSERT` (usuario sin registro en `GPU_WebUser`). | Los usuarios de prueba ya tenían registro. |
-| Baja de un identificador no UUID realmente almacenado. | Prueba omitida; `SES-USER-001` no se retiró. |
 | Duplicado preexistente y salidas de verificación fallida. | Requieren fabricar datos o fallas. |
 | Respuestas de error del `GET`. | No se provocaron. |
 | Usuarios con varios grupos. | No existen en los datos. |
@@ -637,7 +636,7 @@ Las pruebas de bloqueo, excepciones y concurrencia corrieron antes de la correcc
 | `POST` comerciales de SES con la biblioteca nueva. | Tienen efectos comerciales y no estaban autorizados. |
 | Recorrido completo desde Node. | Node todavía no consume estos endpoints. |
 
-**Fuera de I2:** retirar `SES-USER-001` (D15) e iniciar I3 requieren autorización expresa.
+**Fuera de I2:** retirar `SES-USER-001` (D15) e iniciar I3 requerían autorización expresa; ambos se hicieron después. La baja de un identificador no UUID realmente almacenado, omitida en I2, quedó verificada con ese retiro (sección 7).
 
 ### 12.12 Implementación de I3 e I4 (08/12/2026)
 
@@ -704,6 +703,39 @@ La desvinculación no tuvo fallos: antes del primer aviso el propietario sólo h
 **Sin verificar en real:** la pantalla de `ADMIN_EMPRESA`, completar un usuario existente, reactivar, y los fallos y reintentos (cubiertos sólo con WinDev simulado).
 
 **Cierre.** El propietario aprobó el cierre funcional de I3 e I4. Como mejora de uso se agregó en ambas pantallas el texto de ayuda de los botones (atributo `title`, sin cambios de lógica): «Desactivar» impide el acceso a SES conservando la vinculación; «Desvincular» libera el usuario WinDev sin eliminar el usuario SES. Posterior a las pruebas: sólo se verificó lint y compilación.
+
+### 12.14 Implementación de I5 (08/12/2026)
+
+Autorizada por el propietario. Antes se verificó en PostgreSQL y WinDev que los vínculos hechos desde la interfaz coincidieran: `Admin` con el usuario 1 y `operador_e2e` con el 3.
+
+**Operación.** Con credenciales y empresa válidas, y antes de crear la sesión, `iniciarSesion` valida el vínculo (`validarVinculoIngreso`) de todo usuario que no sea `ADMIN_SES`. Es coincidente cuando exactamente un usuario WinDev de la empresa tiene su UUID y es el de `windev_user_id`. Los rechazos responden `403`, no crean sesión ni modifican datos:
+
+| Causa | Mensaje |
+| --- | --- |
+| Sin `windev_user_id` | «Tu usuario no está vinculado con WinDev. Pedí a un administrador que lo vincule.» |
+| WinDev no coincide | «Tu vinculación con WinDev no coincide. Pedí a un administrador que la revise.» |
+| WinDev no responde o la consulta falla | «No se pudo verificar tu vinculación porque WinDev no responde. Intentá nuevamente.» |
+
+Sólo se consulta al ingresar (D10): las sesiones ya abiertas siguen vigentes hasta vencer o revocarse. No hubo cambios en el frontend, el esquema ni la API WebDev.
+
+**Verificado:** pruebas de vinculación, autenticación y administración, 83/83; prueba integral sobre bases PostgreSQL descartables con WinDev simulado, 14/14.
+
+**Prueba real desde la interfaz (08/12/2026).** La ejecutó el propietario; todas fueron satisfactorias.
+
+| Prueba | Resultado |
+| --- | --- |
+| Ingreso de `Admin` y de `operador_e2e` | Ingresaron |
+| `UsuarioPrueba`, sin vínculo | Rechazado |
+| URL WinDev de SES TEST E2E cambiada a una dirección sin servicio | `operador_e2e` rechazado porque WinDev no responde |
+| Ingreso de `Supervisor` (`ADMIN_SES`) con la URL cambiada | Ingresó |
+| URL restaurada | `operador_e2e` volvió a ingresar |
+| Usuario WinDev 3 desvinculado temporalmente con autorización | `operador_e2e` rechazado con el mensaje de falta de coincidencia; el vínculo se restauró |
+
+Al cierre el agente verificó en sólo lectura que ambas empresas tienen la URL `http://localhost` y que los vínculos coinciden: `Admin` con el usuario 1, `operador_e2e` con el 3 y el 2 libre. Para la prueba, el propietario restableció la contraseña de `UsuarioPrueba` con un script de un solo uso y el mecanismo de hash existente, sin cambiar sus demás datos; SES no tiene una función de restablecimiento.
+
+**Cierre.** El propietario aprobó el cierre funcional de I5 y aceptó la reparación manual descripta a continuación.
+
+**Límites conocidos.** Si el vínculo está grabado en SES pero WinDev no coincide, «Editar» con el mismo usuario WinDev no envía nada: se repara con «Desactivar», «Desvincular», «Editar» y «Activar». Un administrador no puede hacerlo sobre su propia cuenta; sí otro administrador o `ADMIN_SES`.
 
 ## 13. Contradicciones documentales identificadas
 
