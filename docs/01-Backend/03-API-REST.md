@@ -75,7 +75,7 @@ Las validaciones de contrato responden como errores 4xx con su mensaje funcional
 
 La primera validación controlada creó **Puma 7 y 50** (`CUIT 30665855127`, `postgresDatabase = compras_dev`, `windevApiUrl = http://localhost`) y el usuario **Admin** con rol `ADMIN_EMPRESA`. Se verificaron login, contexto, Proveedores y búsquedas de proveedor y artículo mediante la infraestructura dinámica. No se documentan contraseñas, hashes, tokens ni UUID reales.
 
-Pendientes: recuperación/restablecimiento de contraseña, eliminación física —no implementada ni prevista por estos contratos—, permisos granulares, auditoría administrativa completa, vinculación con WinDev GroupWare (diseño aprobado, sin implementar: [documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md)) y provisioning productivo.
+Pendientes: recuperación/restablecimiento de contraseña, eliminación física —no implementada ni prevista por estos contratos—, permisos granulares, auditoría administrativa completa, vinculación con WinDev GroupWare (API WinDev terminada; lado SES sin implementar: [documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md)) y provisioning productivo.
 
 ---
 
@@ -640,91 +640,98 @@ El frontend documental puede entregar `netoLinea`; backend persiste `ajuste_prec
 
 # Identidad GroupWare ↔ usuario SES
 
-**Referencia rectora:** [documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md). Esta sección describe sólo los contratos WinDev existentes. SES y WinDev conservan usuarios, credenciales y autenticación propios; el vínculo identifica a una misma persona y no comparte autenticación. *Antecedente:* los endpoints surgieron en agosto de 2026 durante el diseño del portal y la captura móvil.
+**Referencia rectora:** [documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md). Esta sección contiene los **contratos definitivos** de la API WinDev/WebDev para consultar, vincular y desvincular (etapa I2, cerrada el 08/12/2026). SES y WinDev conservan usuarios, credenciales y autenticación propios; el vínculo identifica a una misma persona y no comparte autenticación. *Antecedente:* la consulta y la vinculación surgieron en agosto de 2026 durante el diseño del portal y la captura móvil.
 
-En WinDev, `idExternal` se trata como string. **Node no consume estos endpoints** y `ses_usuarios` no guarda todavía el identificador WinDev: La vinculación tiene **diseño aprobado (07/12/2026) y no está implementada**: [documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md). Las limitaciones conocidas de estos contratos están en su sección 7.
+**Node todavía no consume estos endpoints** y `ses_usuarios` no guarda el identificador WinDev: la vinculación del lado SES no está implementada (etapas I3 a I6 del documento 12). El código WinDev no está en este repositorio.
+
+## Reglas comunes
+
+- Base: `/apicompras`. Las respuestas del contrato son HTTP 200 con JSON; el resultado se expresa en `ok` y, en los `POST`, en `estado`. El servidor puede responder además con errores HTTP propios, como el 500 `ERR_MAX_CONNECTION` (máximo 10 conexiones) observado con solicitudes muy seguidas.
+- `{userID}` es el `UserID` de GroupWare. El vínculo se guarda en `GPU_WebUser.IDExternal` (base `CSGroupWare`); un identificador vacío significa «sin vínculo».
+- Cada solicitud abre y cierra su propia conexión a `CSGroupWare`.
 
 ## GET /apicompras/usuarios
 
-Devuelve los usuarios WinDev GroupWare necesarios para la integración con SES.
-
-En cada solicitud el endpoint:
-
-1. abre una conexión local a `CSGroupWare`;
-2. declara dinámicamente mediante `HDeclareExternal` los archivos `GPU_User`, `GPU_User_Group`, `GPU_Group` y `GPU_WebUser`;
-3. ejecuta una consulta SQL embebida;
-4. relaciona usuario, pertenencia y grupo mediante `INNER JOIN`;
-5. relaciona opcionalmente `GPU_WebUser` mediante `LEFT JOIN`;
-6. construye la respuesta;
-7. libera las declaraciones y cierra los recursos locales.
-
-`CSGroupWare` no queda como conexión persistente de la inicialización general de la API.
-
-### Campos de respuesta
-
-```text
-userID
-login
-nombre
-apellido
-grupo
-idExternal
-```
-
-`idExternal` puede estar vacío cuando el usuario GroupWare todavía no fue vinculado.
-
-No se documentan códigos HTTP adicionales no comprobados; la implementación actual expresa principalmente sus estados en el JSON de respuesta.
-
-## POST /apicompras/usuarios/{userID}/vincular
-
-```http
-POST /apicompras/usuarios/{userID}/vincular
-Content-Type: application/json
-```
-
-Body:
+Sin parámetros ni cuerpo. Devuelve **cada usuario de GroupWare una sola vez**, tenga o no grupo y vínculo.
 
 ```json
 {
-  "idExternal": "..."
+  "ok": true,
+  "cantidad": 1,
+  "usuarios": [
+    { "userID": 3, "login": "...", "nombre": "...", "apellido": "...", "grupo": "...", "idExternal": "" }
+  ]
 }
 ```
 
-El contrato vincula un usuario WinDev GroupWare con un usuario SES. La persistencia de `idExternal` está disponible en WinDev; su utilización operativa con el catálogo real de `SES_GLOBAL` no está implementada ([documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md)):
+| Campo | Contenido |
+| --- | --- |
+| `grupo` | Vacío sin grupo; con varios, los nombres separados por coma y espacio (no verificado: no hay datos). |
+| `idExternal` | Identificador almacenado, o texto vacío sin vínculo. |
 
-```text
-GPU_User.UserID
-        ↓
-GPU_WebUser.IDExternal
-        ↓
-ID del usuario SES
+Ante un fallo de configuración, conexión, declaración de archivos o consulta responde `{ "ok": false, "cantidad": 0, "error": "..." }`, sin `estado` (por lectura del código; no probado).
+
+## Cuerpo de vincular y desvincular
+
+```http
+POST /apicompras/usuarios/{userID}/vincular
+POST /apicompras/usuarios/{userID}/desvincular
+Content-Type: application/json
+
+{ "idExternal": "..." }
 ```
 
-### Invariantes
+El cuerpo se valida antes de acceder a HFSQL. `idExternal` es obligatorio y debe ser **texto**; los campos adicionales se ignoran.
 
-- `userID` debe ser válido y corresponder a un usuario existente en `GPU_User`.
-- `idExternal` es obligatorio y se trata como string.
-- Un usuario GroupWare sólo puede vincularse a un usuario SES.
-- Un usuario SES no puede vincularse simultáneamente a dos usuarios GroupWare.
-- Un vínculo existente distinto no se sobrescribe silenciosamente.
+| Cuerpo | `estado` |
+| --- | --- |
+| Vacío, sin `idExternal`, o `idExternal` nulo, vacío, sólo espacios o de otro tipo | `DATOS_INVALIDOS` |
+| JSON malformado | `JSON_INVALIDO` |
 
-### Estados funcionales
+**Limitaciones aceptadas del tratamiento JSON de WebDev 25** (fundamentos en el documento 12, 12.11):
 
-| Estado | Significado |
-|---|---|
-| `VINCULADO` | Se persistió el vínculo en `GPU_WebUser.IDExternal`. |
-| `YA_VINCULADO` | El usuario ya tenía exactamente el mismo vínculo; la operación es idempotente y no lo modifica innecesariamente. |
-| `YA_VINCULADO_OTRO_USUARIO` | El usuario GroupWare ya posee otro `IDExternal`; no se reemplaza. |
-| `SES_USUARIO_YA_VINCULADO` | El `idExternal` solicitado ya pertenece a otro usuario GroupWare. |
+1. Un objeto con **coma sobrante** (`{"idExternal":"...",}`) se procesa como válido y **puede escribir**.
+2. Una raíz que no es un objeto (lista o texto) se rechaza sin escribir, pero con `ERROR_GRABACION` («Error inesperado») en lugar de `DATOS_INVALIDOS`.
 
-### Pruebas manuales mediante WDTestREST
+El consumidor debe construir el cuerpo serializando un objeto.
 
-Se realizaron las siguientes pruebas manuales; no son pruebas automatizadas:
+## POST /apicompras/usuarios/{userID}/vincular
 
-- `userID = 1`, `idExternal = SES-USER-001`: `VINCULADO`.
-- Repetición exacta: `YA_VINCULADO`.
-- Usuario 1 con otro identificador: `YA_VINCULADO_OTRO_USUARIO`.
-- Otro usuario GroupWare con `SES-USER-001`: `SES_USUARIO_YA_VINCULADO`.
-- Un GET posterior confirmó `GPU_WebUser.IDExternal = SES-USER-001` para `userID = 1`.
+Establece el vínculo. **Nunca reemplaza** un identificador existente y no admite el mismo identificador en dos usuarios. `idExternal` debe ser un UUID `8-4-4-4-12` distinto del de ceros; se guarda en minúsculas.
 
-`SES-USER-001` es un identificador ficticio de prueba y no está vinculado al usuario real Admin creado posteriormente. El dato sigue almacenado (verificado por el propietario el 07/12/2026); no eliminarlo ni modificarlo sin autorización.
+| `estado` | `ok` | Cuándo | Otros campos | Escribe |
+| --- | --- | --- | --- | --- |
+| `VINCULADO` | `true` | Se grabó y se verificó releyendo. | `userID`, `idExternal` (en minúsculas) | Sí |
+| `YA_VINCULADO` | `true` | El usuario ya tenía ese mismo identificador y es único. | `userID`, `idExternal` | No |
+| `YA_VINCULADO_OTRO_USUARIO` | `false` | El usuario GroupWare tiene otro identificador. | `userID`, `idExternalActual`, `error` | No |
+| `SES_USUARIO_YA_VINCULADO` | `false` | El identificador pertenece a otro usuario GroupWare. | `userID` (el que lo tiene), `error` | No |
+| `USUARIO_NO_ENCONTRADO` | `false` | No existe en `GPU_User`. | `userID`, `error` | No |
+| `DATOS_INVALIDOS` | `false` | Cuerpo inválido, identificador que no es UUID o `userID` no positivo. | `error` | No |
+| `JSON_INVALIDO` | `false` | JSON malformado. | `error` | No |
+| `ERROR_CONFIGURACION`, `ERROR_CONEXION`, `ERROR_GROUPWARE` | `false` | Fallos previos a la consulta. | `error` | No |
+| `ERROR_SQL` | `false` | Falla una consulta, incluida la verificación posterior a la escritura. | `error` | Puede haber escrito |
+| `ERROR_GRABACION` | `false` | No se obtiene el bloqueo, falla la escritura o su verificación, o hay un error inesperado. | `error` | Puede haber escrito |
+
+## POST /apicompras/usuarios/{userID}/desvincular
+
+Quita **sólo el vínculo indicado**: vacía `IDExternal` y conserva el registro. Acepta cualquier texto no vacío, para poder quitar identificadores históricos; la coincidencia es exacta, salvo que un UUID no distingue mayúsculas.
+
+| `estado` | `ok` | Cuándo | Otros campos | Escribe |
+| --- | --- | --- | --- | --- |
+| `DESVINCULADO` | `true` | El vínculo solicitado existía y se verificó que quedó vacío. | `userID`, `idExternal` (como se recibió) | Sí |
+| `YA_DESVINCULADO` | `true` | El usuario no tiene registro de vínculo o está vacío. No informa si el identificador está en otro usuario. | `userID` | No |
+| `VINCULO_DISTINTO` | `false` | El usuario tiene otro identificador. | `userID`, `idExternalActual`, `error` | No |
+| `USUARIO_NO_ENCONTRADO` | `false` | No existe en `GPU_User`. | `userID`, `error` | No |
+| `DATOS_INVALIDOS` | `false` | Cuerpo inválido o `userID` no positivo. | `error` | No |
+| `JSON_INVALIDO` | `false` | JSON malformado. | `error` | No |
+| `ERROR_CONFIGURACION`, `ERROR_CONEXION`, `ERROR_GROUPWARE` | `false` | Fallos previos a la consulta. | `error` | No |
+| `ERROR_SQL` | `false` | Falla una consulta, incluida la verificación posterior a la escritura. | `error` | Puede haber escrito |
+| `ERROR_GRABACION` | `false` | No se obtiene el bloqueo, falla la escritura o su verificación, o hay un error inesperado. | `error` | Puede haber escrito |
+
+## Concurrencia y reintentos
+
+Ambos `POST` bloquean `GPU_WebUser` mientras comprueban y escriben. Si el bloqueo está tomado responden **de inmediato** `ERROR_GRABACION` («No se pudo bloquear…»), sin esperar ni reintentar: el consumidor debe tratarlo como reintentable. Repetir una solicitud es seguro: si la escritura anterior había ocurrido, responde `YA_VINCULADO` o `YA_DESVINCULADO`. Cambiar un vínculo se hace con `desvincular` y luego `vincular`.
+
+## Dato de prueba existente
+
+`SES-USER-001`, identificador ficticio de las pruebas de agosto, sigue almacenado en `userID = 1` y no corresponde a ningún usuario SES. No eliminarlo ni modificarlo sin autorización. Mientras esté, `vincular` sobre ese usuario responde `YA_VINCULADO_OTRO_USUARIO`.

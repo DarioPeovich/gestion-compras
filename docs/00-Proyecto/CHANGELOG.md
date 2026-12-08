@@ -2,6 +2,16 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## API WinDev de usuarios — I2 — 08/12/2026
+
+**Etapa terminada** por el propietario ([documento 12](../01-Backend/12-Identidad-y-Vinculacion-de-Usuarios.md), 12.11). Los cambios están en el proyecto WebDev, fuera de este repositorio, y desplegados en la API local; en este repositorio sólo cambió documentación. I3 a I7 pendientes.
+
+- **Cambio.** La consulta de usuarios devuelve cada usuario una vez, también sin grupo; `vincular` sólo acepta UUID y no reemplaza ni duplica; nuevo `desvincular`; bloqueo de `GPU_WebUser` con rechazo inmediato; validación del cuerpo. Contratos definitivos en [API REST](../01-Backend/03-API-REST.md).
+- **Pruebas.** Con datos ficticios sobre la API local: bloqueo, idempotencia, concurrencia, 20 cuerpos por endpoint y regresión de los `GET` que consume SES. Los datos quedaron como al inicio; `SES-USER-001` no se modificó.
+- **Limitaciones aceptadas.** El analizador JSON de WebDev 25 tolera una coma sobrante (y procesa la solicitud); una raíz que no es objeto se informa como error inesperado.
+- **Sin verificar.** Entre otros, bloqueo frente a Gestión Ventas, usuarios con varios grupos y los `POST` comerciales con la biblioteca nueva (documento 12, 12.11).
+- **Documentación.** Nuevo [documento 13](../01-Backend/13-Metodologia-WebDev25-ComputerUse.md): metodología para modificar la API WebDev mediante Computer Use.
+
 ## Identidad del operador — I1 — 07/12/2026
 
 Posterior a la Etapa 8 y separada de ella ([documento 12](../01-Backend/12-Identidad-y-Vinculacion-de-Usuarios.md), 9.2). **Implementada, verificada y cerrada:** auditoría independiente de Codex favorable y aprobación del propietario. I2 a I7 pendientes de implementación.

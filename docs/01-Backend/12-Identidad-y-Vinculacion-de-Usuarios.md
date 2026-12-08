@@ -2,9 +2,9 @@
 
 **Documento rector** de la identidad de los usuarios SES, su vinculación con los usuarios de WinDev GroupWare y la identificación del operador en las operaciones comerciales. Registrado el 07/12/2026 sobre HEAD `6cd7885`.
 
-**El diseño está aprobado por el propietario y la vinculación no está implementada.** Este documento no autoriza implementar código, migraciones ni cambios en bases de datos: cada etapa de la sección 12 requiere autorización expresa.
+**La API WinDev de consulta, vinculación y desvinculación está terminada (etapa I2, cerrada el 08/12/2026, 12.11); la vinculación del lado SES no está implementada** (I3 a I7). Este documento no autoriza implementar código, migraciones ni cambios en bases de datos: cada etapa de la sección 12 requiere autorización expresa.
 
-Los contratos HTTP existentes se describen en [API REST](03-API-REST.md) («Identidad GroupWare ↔ usuario SES») y no se repiten aquí.
+Los contratos HTTP definitivos están en [API REST](03-API-REST.md) («Identidad GroupWare ↔ usuario SES») y no se repiten aquí.
 
 ## 1. Estado resumido
 
@@ -13,7 +13,7 @@ Cada columna se lee por separado: **aprobado** no significa implementado, y cód
 | Capacidad | Diseño | Aprobado | Implementado | Verificado |
 | --- | --- | --- | --- | --- |
 | Usuarios, credenciales y sesiones propios de SES | Sí | Sí | Sí, versionado | Sí (documentos 03 y 05) |
-| Endpoints WinDev de consulta y vinculación | Sí | Sí (12/08) | Sí, en WinDev (fuera de este repositorio) | Manual con datos ficticios |
+| API WinDev: consulta, vinculación y desvinculación (I2) | Sí | Sí | Sí, en WinDev (fuera de este repositorio), desplegada en la API local | Sí, con datos ficticios; escenarios sin verificar en 12.11 |
 | Identificador WinDev, apellido y nombre en SES | Conceptual | Sí | **No** | No |
 | Alta, modificación y recuperación de la vinculación | Conceptual | Sí | **No** | No |
 | Validación de la vinculación al iniciar sesión | Conceptual | Sí | **No** | No |
@@ -83,6 +83,19 @@ Aprobadas por el propietario el 07/12/2026. El fundamento marcado *(inferido)* n
 
 Fuera de alcance: el sistema general de permisos del ERP, la autenticación compartida y la sincronización automática.
 
+### 4.1 Decisiones de la etapa I2 (API WinDev)
+
+Aprobadas por el propietario el 07/12/2026. D16 a D19 quedaron implementadas con el cierre de I2 (08/12/2026, 12.11); D15 y D20 siguen vigentes.
+
+| N.º | Decisión | Fundamento |
+| --- | --- | --- |
+| D15 | `SES-USER-001` **no se toca en I2**. Se quitará más adelante con la desvinculación, con autorización específica. | Es un dato existente; I2 no necesita modificarlo y la operación para quitarlo todavía no existe. |
+| D16 | Para cambiar un vínculo se agrega **`desvincular`**, que exige indicar el identificador actual; `vincular` conserva su contrato. Es **idempotente** y no puede eliminar una vinculación distinta de la expresamente solicitada. | Un reemplazo sobre el mismo usuario WinDev no cubre el caso de haber elegido la persona equivocada: hay que liberar el UUID del usuario anterior. `desvincular` + `vincular` cubre ambos casos y un fallo intermedio se reintenta (D12). `vincular` sigue sin sobrescribir. |
+| D17 | La concurrencia se protege **bloqueando `GPU_WebUser` en HFSQL** mientras se comprueba y escribe. **Verificada para las solicitudes de la API** (aprobado por el propietario el 08/12/2026, 12.8). Si no se obtiene el bloqueo se **rechaza de inmediato, sin esperas ni reintentos automáticos**. | HFSQL admite duplicados en `IDExternal`. El bloqueo frente a otras aplicaciones no se probó. |
+| D18 | `vincular` sólo acepta un **UUID**; `desvincular` acepta el texto actualmente almacenado. | Evitar nuevos identificadores arbitrarios sin impedir que se quite el ficticio. |
+| D19 | La consulta devuelve **cada usuario una sola vez**, con el mismo contrato de respuesta: `grupo` queda vacío sin grupo o reúne los nombres separados por coma. | Cumplir el criterio de I2 sin cambiar el contrato existente. |
+| D20 | No se construye por ahora una máquina virtual ni otro entorno HFSQL; se aplica la metodología del [documento 13](13-Metodologia-WebDev25-ComputerUse.md). | Desarrollo y compilación en una copia, revisión previa al traslado y pruebas controladas con autorización. |
+
 ## 5. Alternativas consideradas
 
 | Alternativa | Motivo del descarte |
@@ -113,18 +126,13 @@ ses_usuarios                                  GPU_User            GPU_WebUser
 
 ## 7. Contratos existentes y necesidades
 
-**Existentes** (detalle en [API REST](03-API-REST.md)): `GET /apicompras/usuarios` devuelve `userID`, `login`, `nombre`, `apellido`, `grupo` e `idExternal`. `POST /apicompras/usuarios/{userID}/vincular` responde `VINCULADO`, `YA_VINCULADO` (idempotente), `YA_VINCULADO_OTRO_USUARIO` o `SES_USUARIO_YA_VINCULADO`.
+**Existentes** (definición en [API REST](03-API-REST.md)): `GET /apicompras/usuarios`, `POST /apicompras/usuarios/{userID}/vincular` y `POST /apicompras/usuarios/{userID}/desvincular`.
 
-**Observaciones a contemplar al implementar** (no autorizan modificar la API):
+Las observaciones que tenía la API antes de I2 (usuarios sin grupo omitidos o con varios grupos repetidos, vínculo que no podía quitarse, falta de protección de concurrencia y de validación del identificador) se atendieron en I2 con los límites de 12.11.
 
-- el `INNER JOIN` con grupos puede excluir usuarios sin grupo;
-- un usuario de varios grupos puede aparecer repetido;
-- se puede establecer un vínculo, **no reemplazarlo**;
-- la comprobación de duplicados y la escritura necesitan protección frente a concurrencia;
-- debe validarse el identificador externo recibido;
-- `SES-USER-001` sigue almacenado en `userID = 1`: **no eliminarlo ni modificarlo sin autorización**. Mientras esté, vincular ese usuario responde `YA_VINCULADO_OTRO_USUARIO` (P3).
+`SES-USER-001` sigue almacenado en `userID = 1`: **no eliminarlo ni modificarlo sin autorización** (D15). Mientras esté, vincular ese usuario responde `YA_VINCULADO_OTRO_USUARIO`.
 
-**Necesidades futuras:** reemplazo explícito de un vínculo, también idempotente; respuesta que permita verificar la correspondencia de un usuario; y, del lado SES, contratos administrativos que admitan el identificador WinDev, apellido y nombre.
+**Necesidades futuras (lado SES):** contratos administrativos que admitan el identificador WinDev, apellido y nombre; verificación de la correspondencia de un usuario (hoy sólo es posible con el `GET` general).
 
 ## 8. Flujos
 
@@ -153,7 +161,7 @@ Consecuencia de validar sólo al ingresar: un cambio hecho **directamente en Win
 
 ### 8.4 Fallos parciales y concurrencia
 
-PostgreSQL y HFSQL no comparten transacción. La implementación debe proteger la integridad frente a solicitudes concurrentes y fallos entre ambas escrituras, conservando la idempotencia del endpoint. **No hay solución técnica aprobada.**
+PostgreSQL y HFSQL no comparten transacción. La implementación debe proteger la integridad frente a solicitudes concurrentes y fallos entre ambas escrituras, conservando la idempotencia del endpoint. Del lado HFSQL está aprobado el bloqueo de `GPU_WebUser` (D17), verificado entre solicitudes de la API y no frente a otras aplicaciones (12.8). Los fallos entre ambas escrituras se recuperan manualmente (D12).
 
 ## 9. Identificación del operador comercial
 
@@ -235,7 +243,7 @@ Aprobado conceptualmente, pendiente de implementación.
 | --- | --- |
 | P1 | Resuelta (07/12/2026): la columna del operador se completó y se aplicó a `compras_dev` (9.2). Las demás bases requieren autorización. |
 | P2 | Resuelta (07/12/2026): la identidad del operador se mantiene separada de la consolidación de persistencia, en un commit propio posterior al de la Etapa 8. |
-| P3 | Qué hacer con `SES-USER-001` en `userID = 1`. |
+| P3 | Resuelta (07/12/2026): no se toca en I2 (D15). Quitarlo requerirá autorización específica. |
 | P4 | Apellido y nombre: se copian de GroupWare o se cargan en SES, quién los edita, si se actualizan y qué longitud admite WinDev. |
 | P5 | Qué pasa con el vínculo cuando `ADMIN_SES` cambia de empresa a un usuario (hoy está permitido). |
 | P6 | Si desactivar un usuario SES libera su usuario WinDev. |
@@ -244,28 +252,374 @@ Aprobado conceptualmente, pendiente de implementación.
 | P9 | Qué envía WinDev hasta que exista el vínculo (hoy `1` y el login). |
 | P10 | Campos exactos que graba `StockMov` (el nombre `usuario_apellido_Nombre` no pudo confirmarse sin el procedimiento WinDev) y qué hacer si WinDev rechaza al usuario. |
 | P11 | Finalidad de `ActivationOK`. |
-| P12 | Contrato de reemplazo, protección de concurrencia y validación del identificador en WinDev. |
+| P12 | Resuelta en diseño (07/12/2026): D16 a D18. La protección de concurrencia se verificó el 08/12/2026 con los límites de 12.8. |
 | P13 | Quién vincula (`ADMIN_SES`, `ADMIN_EMPRESA` o ambos) y cómo consulta `ADMIN_SES` la API WinDev de la empresa elegida. |
 | P14 | Nombres y tipos de las columnas nuevas en `ses_usuarios`. |
 | P15 | Dónde vivirá esta administración cuando exista la Administración Central (documento 10, secciones 5 y 16). |
 
 ## 12. Estrategia de implementación y criterios de aceptación
 
-**Propuesta de etapas, no aprobada.** Cada una requiere autorización, se prueba en bases descartables con WinDev simulado y deja la validación real para el propietario.
+**Propuesta de etapas; sólo la división de I2 fue aprobada (12.1).** Cada una requiere autorización. Las de SES se prueban en bases descartables con WinDev simulado y dejan la validación real para el propietario; la de la API WinDev (I2) sigue el [documento 13](13-Metodologia-WebDev25-ComputerUse.md).
 
 | Etapa | Contenido | Criterios de aceptación |
 | --- | --- | --- |
 | I1 | UUID del operador en comprobantes y remitos. **Implementada, probada en bases descartables y aplicada a `compras_dev` (9.2); auditada por Codex, aprobada y cerrada.** | Migración aditiva sin tocar filas; dos usuarios distinguidos; manual, desde documento y remito; suplantación ignorada; sin identidad no se registra; la versión anterior sigue operando. |
-| I2 | API WinDev: consulta sin omitir ni repetir usuarios, validación, concurrencia y reemplazo. | Usuarios sin grupo o con varios grupos aparecen una vez; reintentos idempotentes; dos solicitudes concurrentes no duplican el vínculo. |
+| I2 | API WinDev: consulta sin omitir ni repetir usuarios, validación, concurrencia y desvinculación (12.1). **Terminada (08/12/2026, 12.11).** | Usuarios sin grupo o con varios grupos aparecen una vez; reintentos idempotentes; dos solicitudes concurrentes no duplican el vínculo. |
 | I3 | Datos de identidad en `ses_global` (identificador WinDev, apellido y nombre). | Migración aditiva; unicidad por empresa; usuarios existentes intactos. |
 | I4 | Administración: alta, completar, modificar y reintentar. | Alta incompleta inactiva; mismo UUID al reintentar; confirmación; sesiones revocadas; usuario WinDev ocupado rechazado. |
 | I5 | Transición y validación al iniciar sesión. | Usuarios existentes vinculados; ingreso rechazado con motivo; `ADMIN_SES` ingresa con WinDev caído; sin consultas de vínculo durante la operación. |
 | I6 | Envío del usuario vinculado a WinDev. | `StockMov` muestra la persona correcta en comprobantes y remitos; prueba real del propietario. |
 | I7 | Acceso desde Gestión Ventas. | Abre la URL oficial; pide credenciales SES; no transmite secretos. Depende del despliegue. |
 
-**Estado (07/12/2026):** I1 cerrada; **I2 a I7 pendientes de implementación** y de autorización.
+**Estado (08/12/2026):** I1 e **I2 cerradas**. I3 a I7 pendientes y sin autorizar.
+
+### 12.1 División aprobada de I2
+
+| Paso | Contenido | Estado |
+| --- | --- | --- |
+| I2.1 | Consulta de usuarios `GET` (D19). | **Terminada** (12.4, 12.5). |
+| I2.2 | Fortalecimiento de la vinculación existente (D17, D18). | **Terminada** (12.6, 12.8 a 12.10). |
+| I2.3 | Incorporación de la desvinculación (D16). | **Terminada** (12.7 a 12.10). |
+| I2.4 | Verificación funcional y consolidación documental. | **Terminada** (12.11). |
+
+Las secciones 12.2 a 12.10 son el registro cronológico: lo que allí figura como pendiente o sin autorizar describe ese momento. El estado vigente es el de 12.11.
+
+### 12.2 I2.1 en la copia experimental (07/12/2026)
+
+Cambios en `obtenerUsuariosGroupWare` de `gestionCompras_API_PruebaIA`:
+
+- `LEFT JOIN` con grupos en lugar de `INNER JOIN`, ordenado por usuario y nombre de grupo;
+- una entrada por usuario, con los nombres de sus grupos separados por coma en `grupo`; `cantidad` pasa a contar usuarios;
+- tres correcciones menores de la prueba de Computer Use: los mensajes de error al declarar `GPU_User` y `GPU_Group`, y la liberación de `GPU_WebUser` al terminar.
+
+**Comprobado:** recompilación con 0 errores y 0 advertencias; proyecto original sin cambios. **No comprobado:** el comportamiento. La compilación no valida la consulta SQL, que es texto; no se ejecutó, generó ni publicó, ni se accedió a HFSQL.
+
+### 12.3 Traslado al proyecto original e intento de prueba (07/12/2026)
+
+El propietario aprobó el código de 12.2 y autorizó su traslado y las pruebas del `GET`, sin publicar.
+
+| Paso | Resultado |
+| --- | --- |
+| Respaldo previo | `C:\Users\Dario\respaldos-ses\webdev_original_antes_I2_1_20261207195332`: 1043 archivos idénticos por SHA-256 (manifiesto `D1FA82B367EA24AE3AD6204D57443C17A661E973670FA84E26F479B65656BA18`) y exportación del registro REST. |
+| Texto trasladado | `obtenerUsuariosGroupWare` idéntico, carácter por carácter, al aprobado. |
+| Compilación del original | 0 errores y 0 advertencias. |
+| Prueba del código nuevo | **No realizada** (ver abajo). |
+
+**Impedimento.** En esta PC, IIS sirve `/apicompras` desde `Exe\gestionCompras_API.wdl` del proyecto original, y «Depurar Webservice» (paso previo a WDTestREST) **regenera ese archivo**: probar exige desplegar localmente, lo que no estaba autorizado.
+
+**Incidente.** Al iniciar la depuración, el archivo servido fue reemplazado a las 19:59:59. Se restauró desde el respaldo a las 20:00:29 y se verificó por SHA-256; el log de la API no registró actividad en ese intervalo. El registro REST no cambió. El asistente de instalación y la ventana de prueba se cerraron sin ejecutar. El archivo generado se conservó en la carpeta del respaldo.
+
+**Estado resultante:** el código fuente del original contiene I2.1 y **la API servida sigue siendo la anterior** (30/11/2026). Cualquier generación o depuración posterior del original desplegará I2.1.
+
+**Línea base de la versión anterior** (un `GET /apicompras/usuarios` a `localhost` posterior a la restauración; no prueba I2.1): HTTP 200, `ok` verdadero, 2 entradas y 2 usuarios únicos (`userID` 1 y 3), cada uno con un grupo; `idExternal` es `SES-USER-001` en el 1 y texto vacío (no `null`) en el 3; campos sin cambios.
+
+**Escenarios pendientes:**
+
+| Escenario | Situación |
+| --- | --- |
+| Usuarios únicos, `idExternal` conservado y JSON | Verificables al probar, contra la línea base. |
+| Usuarios con varios grupos | **No verificable con los datos actuales:** ninguno de los listados tiene más de un grupo. |
+| Usuarios sin grupo | Sin determinar: la versión anterior los omite y no se consultó `GPU_User` directamente. |
+
+### 12.4 Despliegue local y prueba (07/12/2026)
+
+Autorizados por el propietario después de 12.3. La API local se reemplazó a las 20:02:46 (`Exe\gestionCompras_API.wdl`, SHA-256 `DD1D8A6423B4645EDBB8E9781E774FA8B3BE772FF435BA12F2771E7BCF677DEA`). La versión anterior está en el respaldo de 12.3.
+
+`GET /apicompras/usuarios` con WDTestREST (200 en 127 ms) y, terminada la depuración, tres repeticiones contra IIS con el mismo resultado:
+
+| Comprobación | Resultado |
+| --- | --- |
+| Usuarios | `ok` verdadero, `cantidad` 3, tres `userID` distintos (la versión anterior devolvía 2). |
+| Sin grupo | `userID` 2, antes omitido, aparece una vez con `grupo` vacío. |
+| Con un grupo | `userID` 1 y 3, sin cambios. |
+| `idExternal` | `SES-USER-001` conservado en el 1; texto vacío en el 2 y el 3. |
+| NULL y JSON | Sin valores `null`; mismos seis campos. |
+| Log de la API | «Usuarios obtenidos: 3», sin errores. |
+| Estado | `GET /apicompras/status`: activo, base activa. |
+
+**Sin verificar:** usuarios con **varios grupos** (no existen en los datos; no se modificaron). La unión de nombres con coma no se ejecutó nunca. En esta prueba no se ejercitaron los demás endpoints (ver 12.5); el archivo desplegado es menor que el anterior (136 244 frente a 138 823 bytes) y la diferencia no está explicada.
+
+No se ejecutaron `POST` ni se modificaron datos HFSQL.
+
+### 12.5 Regresión de los `GET` que consume SES (07/12/2026)
+
+Autorizada por el propietario porque el despliegue de 12.4 reemplazó la biblioteca completa. Se hicieron 60 solicitudes `GET` a `http://localhost/apicompras` contra el mismo archivo desplegado (SHA-256 sin cambios): 60 respondieron HTTP 200 y las respuestas inspeccionadas fueron JSON válido. Cuando Node tiene un validador o un cliente propio de la lectura, se ejecutó ese mismo código, sin persistir en PostgreSQL. **No se detectaron regresiones.**
+
+| `GET /apicompras/…` | Comprobación | Resultado |
+| --- | --- | --- |
+| `status` | Cliente de estado de Node | Disponible; API y base activas. |
+| `articulos/count`, `articulos/inicial/{desde}/{hasta}` | Catálogo completo, en rangos de 2.000, con el mapeo de la sincronización | 12.347 de 12.347 artículos; ninguno rechazado. |
+| `articulos/sync/{fecha}` | Desde el 01/11/2026, mismo mapeo | 70 artículos; ninguno rechazado. |
+| `proveedores/sync/{fecha}` | Sin fecha y desde el 01/11/2026; campos que usa Node | 337 y 1; sin incompatibilidades. |
+| `articulos/por-id/{proveedor}/{articulo}` | 11 artículos del proveedor 149 contra la captura del 30/11/2026 | Mismos campos y tipos; sin cambios en descripción, código de barras, código de proveedor, `pack_compra` ni `relacion_existe`. Ficha general (proveedor 0) y artículo inexistente (lista vacía) correctos. |
+| `articulos/por-proveedor`, `por-codigo-barras`, `por-codigo-ses`, `por-descripcion` | Casos con resultado; código inexistente en los dos primeros | Devuelven el artículo esperado o una lista vacía, sin objetos `error`. |
+| `sucursales`, `sucursales/depositos/{id}` | Sucursal existente e inexistente | 1 sucursal y 2 depósitos; la inexistente devuelve `data: null`, que Node trata como lista vacía. |
+| `tributos`, `tributos-roles`, `iva-tipos` | Validadores de Node | 9 tributos, 3 roles y 3 alícuotas. |
+| `operaciones/{operacionID}` | Operación aplicada del 30/11/2026 e inexistentes | La aplicada conserva campos y tipos; las demás responden `NO_ENCONTRADA`. |
+
+**Log de la API:** sin entradas `ERROR` ni `WARN`; las solicitudes de la prueba sólo agregaron mensajes de inicio y conexión correcta. Estos endpoints no registran su resultado en el log, por lo que el log por sí solo no prueba el éxito.
+
+**No verificado:**
+
+- Los `POST` que usa SES (`comprobantes/actualizar-articulos-stock`, `stock/actualizar`, `articulos-proveedores/actualizar`, `articulos/incorporar-codigo-barras`): tienen efectos comerciales y no estaban autorizados. **Su funcionamiento con la biblioteca nueva no está comprobado.**
+- El recorrido completo a través de las rutas de Node (sesión, traducción de identificadores y persistencia de las sincronizaciones).
+- Los estados `ERROR`, `RECIBIDA` y `PROCESANDO` de una operación, y el estado no disponible de la API.
+- Respuestas previas al despliegue para comparar, salvo `por-id` y `operaciones`: el resto se contrastó con lo que exige el código de Node.
+- Usuarios con varios grupos (12.4).
+
+### 12.6 I2.2 en la copia experimental (07/12/2026)
+
+Autorizada por el propietario. Sólo cambió `vincularUsuarioGroupWare` de `gestionCompras_API_PruebaIA`. **Recompilación con 0 errores y 0 advertencias.** No se ejecutó, generó ni publicó, no se accedió a HFSQL y los fuentes y la biblioteca servida del original no cambiaron. Compilar no verifica el bloqueo, la consulta SQL ni la validación.
+
+**Decisiones técnicas** (aprobadas por el propietario):
+
+| Decisión | Fundamento |
+| --- | --- |
+| `idExternal` debe tener formato UUID `8-4-4-4-12` hexadecimal; si no, `DATOS_INVALIDOS` antes de abrir la conexión. No se exige versión ni variante. | D18. Se comprueba carácter por carácter para no depender del dialecto de expresiones regulares de WLanguage. |
+| El UUID se pasa a minúsculas antes de comparar y guardar. | Evita que el mismo UUID escrito con otra capitalización cuente como otro. SES (PostgreSQL) los entrega en minúsculas. |
+| `HLockFile("GPU_WebUser", hLockWrite)` antes de leer el vínculo actual; se libera con `HUnlockFile` en las 12 salidas posteriores. | D17. El bloqueo de escritura permite leer a los demás (la consulta `GET` no se detiene), pero impide que otra aplicación modifique el archivo o lo bloquee. |
+| Si no se obtiene el bloqueo, no se escribe y se responde `ERROR_GRABACION`. | Falla cerrada, sin estados nuevos; el reintento es manual (D12). |
+| El `UPDATE` sólo afecta un `IDExternal` vacío o `NULL`. | Segunda barrera contra el reemplazo, independiente del bloqueo. |
+| Si al releer después del `UPDATE` hay otro identificador, se responde `YA_VINCULADO_OTRO_USUARIO`. | Antes ese caso habría informado `VINCULADO`. Sólo es alcanzable si el bloqueo no protegiera. |
+
+**Correcciones posteriores a la revisión del código** (autorizadas por el propietario; mismo procedimiento y misma copia, recompilada con 0 errores y 0 advertencias; sin ejecutar):
+
+| Corrección | Fundamento |
+| --- | --- |
+| Después del `INSERT` se vuelve a leer `IDExternal` por `UserID`. Si la lectura falla, `ERROR_SQL`; si el valor no es el pedido, `ERROR_GRABACION`. | Que el `INSERT` no devuelva error no demuestra que el vínculo quedó grabado. El `UPDATE` ya se releía. |
+| El control de duplicados se ejecuta antes de responder `YA_VINCULADO`. | `IDExternal` admite duplicados: la repetición de una solicitud no debe confirmar un vínculo que no es único. |
+| Bloque `CASE EXCEPTION:` que libera el bloqueo, cierra `GPU_WebUser`, cancela las declaraciones, cierra la conexión, registra el detalle en el log y responde `ERROR_GRABACION` sin exponerlo. | Un error fatal salta las liberaciones escritas en cada salida. Cuatro indicadores evitan liberar lo que no llegó a tomarse. |
+| El UUID compuesto sólo por ceros responde `DATOS_INVALIDOS`. | Tiene el formato correcto pero no identifica a ningún usuario. |
+| Se quitó la variable `GPU_WebUser is Data Source`. El archivo se nombra siempre como texto y se cierra con `HClose` antes de `HCancelDeclaration`. | Un mismo nombre designaba una variable y un archivo declarado. El patrón anterior figura en un [ejemplo de PC SOFT](https://help.windev.com/en-US/?1000003044204&name=hdeclareexternal_function&product=WD): era una ambigüedad, no un error demostrado. [`HCancelDeclaration`](https://doc.windev.com/en-US/?3044174&name=hcanceldeclaration_function) requiere el archivo cerrado. |
+
+**Requisito para el traslado al proyecto original.** `CASE EXCEPTION:` sólo se ejecuta si el procedimiento tiene activada la opción: encabezado del código «En caso de excepción» → «Implementar un tratamiento específico» → «Ejecutar tratamiento ('CASE EXCEPTION:' en el código)». **Copiar el texto no la copia**, y sin ella el procedimiento compila igual sin advertencias. Debe verificarse que el encabezado muestre «ejecutar CASE EXCEPTION» ([gestión automática de excepciones](https://doc.windev.com/en-US/?3034013&name=automatic_management_exceptions)). En la copia quedó activada y persistió al recargar.
+
+**Alcance del tratamiento de excepciones.** No cubre la caída del proceso ni el reinicio del servidor. Abarca todo el procedimiento: un error fatal anterior a la conexión también respondería `ERROR_GRABACION` (sin verificar). Si ocurriera después de grabar, la respuesta sería `ERROR_GRABACION` y el reintento respondería `YA_VINCULADO`.
+
+**Contrato:** mismos campos y estados. Cambian estos comportamientos:
+
+- `idExternal` se devuelve en minúsculas.
+- Pedir `SES-USER-001` responde `DATOS_INVALIDOS` en lugar de `YA_VINCULADO` (consecuencia de D18; el dato no se toca). Lo mismo el UUID de ceros.
+- Repetir un vínculo que ya está duplicado responde `SES_USUARIO_YA_VINCULADO` en lugar de `YA_VINCULADO`.
+- Un error inesperado responde `ERROR_GRABACION` en el formato del contrato.
+
+SES no consume hoy este endpoint. El [documento 03](03-API-REST.md) se actualizó al cerrar I2.
+
+**Sin cambiar.** La variable `GPU_User is Data Source` conserva el mismo patrón, también presente en `obtenerUsuariosGroupWare`: quedó fuera de lo autorizado.
+
+**Límites del bloqueo.** La [documentación de HLockFile](https://doc.windev.com/en-US/?3044153&name=hlockfile_function) (consultada en su versión 2026, no la 25) indica que aplica a archivos HFSQL cliente/servidor, que devuelve `False` si no puede bloquear, que reintenta 50 veces por omisión, que no puede bloquearse un archivo con un registro bloqueado por otra aplicación y que no tiene efecto en modo monousuario. **No indica** si funciona con archivos declarados con `HDeclareExternal`, ni si dos solicitudes simultáneas del mismo webservice cuentan como aplicaciones distintas, ni si las consultas SQL propias escriben sin ser frenadas por el bloqueo. No se encontró un impedimento, pero **D17 sigue sin resolver hasta probarlo**. La desvinculación (I2.3) deberá usar el mismo bloqueo.
+
+**Pruebas pendientes.** Requieren autorización: trasladar, respaldar, desplegar en la API local y ejecutar `POST`.
+
+| Orden | Prueba | Esperado | Escribe |
+| --- | --- | --- | --- |
+| 1 | `SES-USER-001`, UUID de ceros, texto corto, 36 caracteres con guiones mal ubicados o no hexadecimales, vacío y JSON inválido | `DATOS_INVALIDOS` o `JSON_INVALIDO` | No |
+| 2 | Cuerpo sin `idExternal` (comportamiento heredado, desconocido) | Respuesta controlada, con `DATOS_INVALIDOS` o, si es un error fatal, `ERROR_GRABACION` y registro en el log | No |
+| 3 | `userID` inexistente con un UUID | `USUARIO_NO_ENCONTRADO` | No |
+| 4 | `userID` 1 con un UUID: **primera comprobación de que el bloqueo se obtiene** | `YA_VINCULADO_OTRO_USUARIO`; `SES-USER-001` intacto | No |
+| 5 | Igual que 4 con `GPU_WebUser` bloqueado desde otra aplicación | `ERROR_GRABACION` tras los reintentos; medir la demora | No |
+| 6 | Alta sin registro previo en `GPU_WebUser` y alta sobre registro con `IDExternal` vacío | `VINCULADO` en ambos, después de la relectura; confirmar con `GET` | **Sí** |
+| 7 | Repetir, también en mayúsculas; otro UUID al mismo usuario; mismo UUID a otro usuario | `YA_VINCULADO`, `YA_VINCULADO_OTRO_USUARIO`, `SES_USUARIO_YA_VINCULADO` | No, si 6 resultó |
+| 8 | Dos solicitudes simultáneas, repetidas: mismo UUID a dos usuarios, y dos UUID al mismo usuario | Un solo `VINCULADO`; sin duplicados en el `GET` | **Sí** |
+
+- Las pruebas 6 a 8 dejan vínculos: se ejecutarán junto con las de `desvincular` (12.7), previa autorización y con respaldo de `GPU_WebUser`.
+- En la prueba 8 usar sólo dos solicitudes en curso: con tres, el servidor ya rechaza conexiones (`backend/src/services/windevHttp.js`). Que no aparezcan duplicados no demuestra por sí solo que las solicitudes se hayan superpuesto; la prueba 5 es la que muestra la exclusión de forma determinista.
+- **Liberación ante excepciones:** no hay una entrada conocida que provoque un error fatal con el bloqueo tomado. Probarlo requiere inducirlo temporalmente en la copia desplegada, con autorización: se espera `ERROR_GRABACION`, el registro en el log y que la solicitud siguiente obtenga el bloqueo. Hasta entonces queda **sin verificar**.
+- **Sin prueba prevista:** la respuesta ante un duplicado preexistente y las dos salidas nuevas posteriores al `INSERT` (lectura fallida o valor distinto) exigen fabricar datos o fallas; no hacerlo sin autorización. Quedan verificadas sólo por lectura del código.
+
+### 12.7 I2.3 en la copia experimental (08/12/2026)
+
+Autorizada por el propietario. En `gestionCompras_API_PruebaIA` se agregó el procedimiento `desvincularUsuarioGroupWare` y su punto de entrada en `WebserviceREST`; `vincularUsuarioGroupWare` no cambió. **Recompilación con 0 errores y 0 advertencias** y código verificado después de recargarlo desde disco. No se ejecutó, generó ni publicó, no se accedió a HFSQL y el proyecto original y la biblioteca servida no cambiaron.
+
+#### Contrato REST
+
+```http
+POST /apicompras/usuarios/{userID}/desvincular
+Content-Type: application/json
+
+{ "idExternal": "identificador que se quiere quitar" }
+```
+
+`{userID}` es el `UserID` de GroupWare. La respuesta es JSON, igual que en `vincular`: el resultado se expresa en `ok` y `estado`.
+
+| `estado` | `ok` | Cuándo | Otros campos | Escribe |
+| --- | --- | --- | --- | --- |
+| `DESVINCULADO` | `true` | El vínculo solicitado existía y se verificó que quedó vacío. | `userID`, `idExternal` (como se recibió) | Sí |
+| `YA_DESVINCULADO` | `true` | El usuario no tiene registro en `GPU_WebUser` o su `IDExternal` está vacío. | `userID` | No |
+| `VINCULO_DISTINTO` | `false` | El usuario tiene otro identificador. | `userID`, `idExternalActual`, `error` | No |
+| `USUARIO_NO_ENCONTRADO` | `false` | No existe en `GPU_User`. | `userID`, `error` | No |
+| `DATOS_INVALIDOS` | `false` | Cuerpo vacío, `idExternal` vacío o `userID` no positivo. | `error` | No |
+| `JSON_INVALIDO` | `false` | El cuerpo no es JSON. | `error` | No |
+| `ERROR_CONFIGURACION`, `ERROR_CONEXION`, `ERROR_GROUPWARE` | `false` | Fallos previos a la consulta. | `error` | No |
+| `ERROR_SQL` | `false` | Falla una consulta, incluida la verificación posterior a la escritura. | `error` | Puede haber escrito |
+| `ERROR_GRABACION` | `false` | No se obtiene el bloqueo, falla el `UPDATE`, la verificación no encuentra el campo vacío o hay un error inesperado. | `error` | Puede haber escrito |
+
+Ante `ERROR_SQL` o `ERROR_GRABACION` el reintento es manual (D12) y seguro: si la escritura había ocurrido, responde `YA_DESVINCULADO`.
+
+#### Decisiones y fundamentos
+
+Aprobadas con los resultados de 12.8.
+
+| Decisión | Fundamento |
+| --- | --- |
+| `POST` sobre un recurso propio, con el identificador en el cuerpo. | Simétrico con `vincular`; el identificador no queda en la URL. |
+| Estados nuevos `DESVINCULADO`, `YA_DESVINCULADO` y `VINCULO_DISTINTO`; los de error son los existentes. | `YA_VINCULADO_OTRO_USUARIO` diría algo distinto de lo que ocurre al desvincular. |
+| `YA_DESVINCULADO` es éxito. | Idempotencia: el estado pedido ya se cumple. **No** informa si ese identificador está vinculado a otro usuario. |
+| No se exige UUID. La coincidencia es exacta; sólo si lo recibido es un UUID no se distinguen mayúsculas. | D18: debe poder quitarse `SES-USER-001`. `vincular` guarda los UUID en minúsculas y aceptarlos en mayúsculas mantiene la simetría. |
+| Se comprueba primero que el usuario exista. | Requisito. Consecuencia: no se puede quitar por este medio un registro de `GPU_WebUser` sin usuario en `GPU_User`. |
+| Mismo `HLockFile("GPU_WebUser", hLockWrite)` que `vincular`, antes de leer. | D17: ambas operaciones se excluyen entre sí. **Sin verificar.** |
+| `UPDATE` sólo de `IDExternal` (a texto vacío), condicionado a `UserID` y al valor leído. | Preserva el registro y sus demás campos; segunda barrera contra quitar otro vínculo. |
+| Se relee: debe existir el registro y estar vacío. | Que el `UPDATE` no dé error no demuestra que escribió. |
+| Procedimiento interno `LiberarRecursos`, llamado en todas las salidas posteriores a la conexión y desde `CASE EXCEPTION:`. | Un solo lugar libera sólo lo que se llegó a tomar. |
+| `GPU_User` y `GPU_WebUser` se nombran siempre como texto. | Evita la ambigüedad corregida en I2.2. |
+| No se controlan duplicados. | Quitar el vínculo de un usuario no puede crearlos, y permite corregir uno existente. |
+
+**Requisito para el traslado al original:** crear el procedimiento, **activar el tratamiento de excepciones** en su encabezado ([documento 13](13-Metodologia-WebDev25-ComputerUse.md), 4.7) y agregar el punto de entrada (`POST`, solicitud y respuesta JSON, sin deserialización automática, `{nUserID}` como parámetro del procedimiento). Copiar el texto no crea ninguna de las dos configuraciones.
+
+#### Pruebas pendientes
+
+Se ejecutan junto con las de `vincular` (12.6), previa autorización. Preparar un vínculo de prueba sobre un usuario sin vínculo; **`userID` 1 sólo se usa en pruebas que no escriben**.
+
+| Orden | Prueba | Esperado | Escribe |
+| --- | --- | --- | --- |
+| D1 | Cuerpo vacío, JSON inválido, sin `idExternal`, `idExternal` vacío | `DATOS_INVALIDOS` o `JSON_INVALIDO`; sin `idExternal`, respuesta controlada | No |
+| D2 | `userID` inexistente | `USUARIO_NO_ENCONTRADO` | No |
+| D3 | `userID` 1 con un UUID, y con `ses-user-001` en minúsculas | `VINCULO_DISTINTO`; `SES-USER-001` intacto | No |
+| D4 | Usuario sin vínculo, sin registro y con registro vacío | `YA_DESVINCULADO` | No |
+| D5 | Con `GPU_WebUser` bloqueado desde otra aplicación | `ERROR_GRABACION`; sin cambios | No |
+| D6 | Vincular, desvincular con otro UUID, desvincular con el correcto en mayúsculas y repetir | `VINCULO_DISTINTO`, `DESVINCULADO`, `YA_DESVINCULADO`; los demás campos del registro sin cambios (comparar antes y después) | **Sí** |
+| D7 | Volver a vincular el mismo UUID a otro usuario | `VINCULADO` | **Sí** |
+| D8 | `vincular` y `desvincular` simultáneos sobre el mismo usuario, repetidos | Resultado coherente con alguno de los dos órdenes; sin duplicados | **Sí** |
+
+La liberación ante excepciones y las salidas de verificación fallida quedan **sin verificar**, igual que en 12.6. Quitar `SES-USER-001` no forma parte de estas pruebas: requiere autorización específica (D15).
 
 La restricción comercial de `ADMIN_SES` (D5) ya resulta del control actual y quedó cubierta con una prueba explícita en I1.
+
+### 12.8 Traslado y pruebas conjuntas de I2.2 e I2.3 (08/12/2026)
+
+Autorizadas por el propietario. Los dos procedimientos y el punto de entrada `desvincular` se trasladaron al proyecto original y se desplegaron en la API local. **Reemplaza las listas de pruebas pendientes de 12.6 y 12.7**, con las excepciones indicadas abajo.
+
+**Respaldo previo** en `C:\Users\Dario\respaldos-ses\webdev_original_antes_I2_3_20261208001512` (proyecto completo con manifiesto SHA-256, registro REST, copia de seguridad HFSQL de `CSGroupWare` y exportación de `GPU_WebUser` inicial y final).
+
+**Versión temporal.** Para probar el bloqueo, ambos procedimientos tuvieron durante las pruebas una pausa de 20 segundos y una excepción provocada, activadas sólo por dos UUID ficticios. Se quitaron; después, ambos textos resultaron idénticos a los aprobados, compilaron con 0 errores y 0 advertencias y se volvieron a desplegar. **API servida definitiva:** `Exe\gestionCompras_API.wdl`, SHA-256 `BB9B775D…B1B8B`.
+
+| Grupo | Resultado |
+| --- | --- |
+| Bloqueo | `HLockFile` funciona con los archivos declarados: se obtiene, no frena la escritura propia y permite el `GET` en paralelo. Mientras una solicitud lo retiene, otra (`vincular` o `desvincular`, mismo u otro usuario) recibe `ERROR_GRABACION` «No se pudo bloquear» y no escribe. |
+| Excepciones | En ambos procedimientos: `ERROR_GRABACION`, detalle en el log y la solicitud siguiente obtiene el bloqueo. |
+| Funcionales e idempotencia | Estados de 12.6 y 12.7 obtenidos, con la salvedad del cuerpo inválido. Mayúsculas aceptadas. `userID` 1 rechazó `vincular` y `desvincular` y conservó `SES-USER-001`. |
+| Concurrencia sin demora | 30 rondas (mismo UUID a dos usuarios; dos UUID al mismo usuario; `vincular` y `desvincular` a la vez): todas coherentes y sin duplicados. |
+| Versión definitiva | Prueba de humo correcta; los dos UUID de la versión temporal ya no demoran ni fallan. Las pruebas anteriores corrieron sobre la versión temporal. |
+| Datos | `GPU_WebUser` final idéntico al inicial (3 registros, mismo SHA-256 de la exportación) y sin bloqueos pendientes. No se borraron registros. |
+| Regresión | 50 `GET` de la batería de 12.5, todos HTTP 200 y sin diferencias. En el log, los únicos `ERROR` son los 30 rechazos de bloqueo y las 2 excepciones provocadas. |
+
+**Hallazgos.** El propietario autorizó corregir sólo el primero (12.9), mantener el segundo como está y documentar el tercero:
+
+1. **El JSON inválido o sin `idExternal` no se detecta.** `StringToJSON` no lanzó excepción y la lectura del campo ausente no devolvió texto vacío. `JSON_INVALIDO` no se obtuvo nunca. `vincular` responde `DATOS_INVALIDOS` («debe ser un UUID»); `desvincular` sigue adelante y responde `YA_DESVINCULADO` (`ok` verdadero) si el usuario no tiene vínculo, o `VINCULO_DISTINTO` si lo tiene. No escribió en ningún caso. Contradice las filas `DATOS_INVALIDOS` y `JSON_INVALIDO` del contrato de 12.7.
+2. **El bloqueo rechaza sin esperar** (unos 140 ms): en 26 de las 30 rondas simultáneas una solicitud recibió `ERROR_GRABACION`. El consumidor (I4) debe tratarlo como reintentable.
+3. **Límite de conexiones:** con solicitudes consecutivas muy seguidas, el servidor respondió HTTP 500 `ERR_MAX_CONNECTION` (máximo 10) en dos solicitudes (`vincular` y el `GET` que le seguía); las pruebas se repitieron espaciadas, 1,5 a 2 segundos entre pasos. El mensaje atribuye el máximo a la configuración del sitio. Las rechazadas no escribieron. **No se modificó el límite** ni se midió cuántas conexiones quedan abiertas o cuánto tardan en liberarse.
+
+**Sin verificar:**
+
+- El bloqueo frente a otra aplicación (Gestión Ventas).
+- El alta por `INSERT`: los usuarios de prueba ya tenían registro.
+- La baja de un identificador histórico no UUID (prueba opcional omitida).
+- El duplicado preexistente y las salidas de verificación fallida.
+- Los `POST` comerciales con la biblioteca nueva y los usuarios con varios grupos.
+
+**Desvío del plan:** el paso 0.1 preveía detener el backend de SES durante la ventana de prueba y **no se detuvo**. No se encontraron en su código tareas periódicas que llamen a WinDev y los datos finales coinciden con los iniciales, pero no se registró si el backend envió solicitudes en ese lapso; podrían haber ocupado conexiones del límite anterior.
+
+### 12.9 Corrección de la validación del cuerpo en la copia (08/12/2026)
+
+Autorizada por el propietario. Cambió sólo la lectura del cuerpo de `vincularUsuarioGroupWare` y `desvincularUsuarioGroupWare` en `gestionCompras_API_PruebaIA`. **Recompilación con 0 errores y 0 advertencias.** No se ejecutó, generó ni publicó; los fuentes del original y la biblioteca servida no cambiaron (mismo SHA-256).
+
+**Causa:** [`StringToJSON`](https://doc.windev.com/en-US/?1000024531=) informa el fallo en `ErrorOccurred` en lugar de lanzar una excepción, y leer un campo ausente no devolvía texto vacío.
+
+| Cuerpo | Respuesta esperada |
+| --- | --- |
+| JSON malformado (`ErrorOccurred` o excepción) | `JSON_INVALIDO` |
+| Sin `idExternal` ([`..Exist`](https://doc.windev.com/en-US/?1000020570=&name=Exist_R)), `null`, vacío o sólo espacios | `DATOS_INVALIDOS`, «idExternal es obligatorio» |
+
+Las dos respuestas salen antes de abrir la conexión: no leen ni escriben HFSQL. El resto de ambos procedimientos, el bloqueo y los estados no cambiaron.
+
+**Sin verificar: el comportamiento.** Se apoya en la documentación (consultada en línea, no la de la versión 25); compilar no lo comprueba. En particular, no se sabe si `StringToJSON` tolera algún cuerpo malformado que sí contenga `idExternal` (por ejemplo, sin la llave final): en ese caso se procesaría como válido.
+
+**Fuera de esta corrección:** un `idExternal` numérico, booleano, objeto o lista no se rechaza por su tipo (la documentación no define constantes para distinguirlo). `vincular` los rechaza por no ser UUID; `desvincular` podría responder `YA_DESVINCULADO` sin escribir.
+
+**Pruebas al trasladar (requieren autorización):** en ambos endpoints, sobre un usuario sin vínculo y otro con vínculo: texto que no es JSON, sin llave final, coma sobrante, `{}`, otro nombre de campo, lista como raíz, `null`, vacío y sólo espacios (ninguno debe responder `ok` ni escribir); después, un ciclo válido de `vincular` y `desvincular`.
+
+**Pendientes de verificación que se mantienen:** los de 12.8.
+
+### 12.10 Traslado y pruebas de la validación del cuerpo (08/12/2026)
+
+Autorizadas por el propietario, que aprobó conceptualmente 12.9 y pidió comprobar además que `idExternal` sea texto.
+
+**Comprobación de tipo.** WLanguage lo permite de forma nativa: `jBody.idExternal..Type` comparado con `wlString`, `wlAnsiString` y `wlUnicodeString`. Se incorporó en ambos procedimientos y reemplaza la comparación con `Null`; el mensaje pasa a «idExternal es obligatorio y debe ser texto».
+
+**Traslado.** Respaldo previo en `C:\Users\Dario\respaldos-ses\webdev_original_antes_fix_json_20261208005635` (1.043 archivos idénticos por SHA-256, registro REST y exportación de `GPU_WebUser`). Los dos procedimientos del original quedaron iguales a los de la copia, compilaron con 0 errores y 0 advertencias y se desplegaron. **API servida:** SHA-256 `320D6A85…9D864`.
+
+**Pruebas.** 20 cuerpos en cada endpoint, sobre un usuario con vínculo y otro sin vínculo (usuarios 2 y 3), comprobando los datos después de cada solicitud.
+
+| Cuerpo | Respuesta de ambos endpoints | Escribe |
+| --- | --- | --- |
+| Texto que no es JSON, sin llave final, comillas simples, texto después del objeto, campo sin valor | `JSON_INVALIDO` | No |
+| Vacío, `{}`, otro nombre de campo | `DATOS_INVALIDOS` | No |
+| `idExternal` nulo, vacío, sólo espacios, número, `true`, `false`, objeto, lista, lista vacía | `DATOS_INVALIDOS` | No |
+| Raíz que es una lista o un texto | `ERROR_GRABACION` «Error inesperado»; el log registra «El variant no es un objeto» | No |
+| **Coma sobrante** (`{"idExternal":"…",}`) | **Éxito: se procesa como válido** | **Sí** |
+
+Solicitudes válidas correctas: `vincular` y `desvincular`, repeticiones, UUID en mayúsculas, JSON con saltos de línea y campos adicionales, y un identificador no UUID en `desvincular`.
+
+**Datos:** la exportación final de `GPU_WebUser` es idéntica a la inicial y `SES-USER-001` no cambió. Durante las pruebas, la coma sobrante escribió tres veces sobre los usuarios 2 y 3; se restauró con los propios endpoints.
+
+**Limitaciones comprobadas (sin corregir):**
+
+1. `StringToJSON` **tolera la coma sobrante** y no activa `ErrorOccurred`. No se cumple por completo el requisito de que un JSON malformado nunca produzca éxito ni cambios. Escribe sólo el identificador que el cuerpo trae. Rechazarlo exigiría analizar el texto por cuenta propia, descartado por el propietario. No se exploraron otras tolerancias del analizador.
+2. Una raíz que no es un objeto se rechaza sin escribir, pero con el estado de error inesperado en lugar de `DATOS_INVALIDOS`.
+
+No se repitieron las rondas de concurrencia ni la regresión completa: no cambiaron el bloqueo ni los demás endpoints. Siguen vigentes los escenarios sin verificar de 12.8.
+
+### 12.11 Cierre de la etapa I2 (08/12/2026)
+
+El propietario aceptó expresamente las limitaciones del tratamiento JSON y **dio por terminada I2**, sin más cambios de código ni pruebas. API local servida: `Exe\gestionCompras_API.wdl`, SHA-256 `320D6A858202C65846D01B0882B56B488D081661F7E5D3162F0D1B252E89D864`. Los contratos definitivos están en [API REST](03-API-REST.md).
+
+#### Implementado y verificado
+
+| Funcionalidad | Evidencia |
+| --- | --- |
+| Consulta con cada usuario una sola vez, incluidos los que no tienen grupo; `idExternal` vacío sin vínculo. | 12.4 |
+| `vincular`: sólo UUID, en minúsculas, sin reemplazar ni duplicar, con relectura después de actualizar, idempotente. | 12.8 |
+| `desvincular`: quita sólo el vínculo indicado, conserva el registro, idempotente. | 12.8 |
+| Bloqueo de `GPU_WebUser` entre solicitudes de la API, con rechazo inmediato; liberación ante excepciones. | 12.8 |
+| Rechazo del cuerpo vacío o malformado y de `idExternal` ausente, vacío o que no sea texto. | 12.10 |
+| Sin regresiones en los `GET` que consume SES. | 12.5, 12.8 |
+
+Las pruebas de bloqueo, excepciones y concurrencia corrieron antes de la corrección del cuerpo (12.10), que no cambió esas partes; las de bloqueo y excepciones usaron una versión temporal con una pausa y una falla provocada, ya retiradas.
+
+#### Limitaciones y comportamientos aceptados
+
+| Limitación | Fundamento de la aceptación |
+| --- | --- |
+| Un objeto JSON con coma sobrante se procesa como válido y puede escribir. | Es una tolerancia de `StringToJSON` en WebDev 25. El propietario descartó un analizador propio o soluciones complejas. Sólo se graba o quita el identificador que el cuerpo trae, con todas las demás validaciones. SES construirá el cuerpo serializando un objeto. |
+| Una raíz que no es un objeto responde `ERROR_GRABACION` («Error inesperado») en lugar de `DATOS_INVALIDOS`. | Se rechaza sin escribir; sólo difiere el estado informado. |
+| Con el bloqueo tomado se rechaza de inmediato, sin esperas ni reintentos automáticos. | Decisión del propietario (D17); el reintento es manual (D12). |
+| Límite de 10 conexiones del servidor web (`ERR_MAX_CONNECTION`). | Por decisión del propietario no se modificó. Los consumidores no deben enviar ráfagas. |
+
+#### Sin verificar
+
+| Escenario | Motivo |
+| --- | --- |
+| Bloqueo frente a otras aplicaciones (Gestión Ventas). | No se probó. |
+| Alta por `INSERT` (usuario sin registro en `GPU_WebUser`). | Los usuarios de prueba ya tenían registro. |
+| Baja de un identificador no UUID realmente almacenado. | Prueba omitida; `SES-USER-001` no se retiró. |
+| Duplicado preexistente y salidas de verificación fallida. | Requieren fabricar datos o fallas. |
+| Respuestas de error del `GET`. | No se provocaron. |
+| Usuarios con varios grupos. | No existen en los datos. |
+| Otras tolerancias del analizador JSON. | No se exploraron. |
+| `POST` comerciales de SES con la biblioteca nueva. | Tienen efectos comerciales y no estaban autorizados. |
+| Recorrido completo desde Node. | Node todavía no consume estos endpoints. |
+
+**Fuera de I2:** retirar `SES-USER-001` (D15) e iniciar I3 requieren autorización expresa.
 
 ## 13. Contradicciones documentales identificadas
 
@@ -275,5 +629,5 @@ La restricción comercial de `ADMIN_SES` (D5) ya resulta del control actual y qu
 | Documentos 02, 03, 04, 05, Estado Actual y Roadmap: `idExternal` «pendiente» o «eventual», sin diseño. | Remiten a este documento. |
 | Notas del 07/12 en los documentos 05 y 11 («no se crean vínculos»), previas a esta aprobación. | Reemplazadas: la independencia es de usuarios, credenciales y sesiones (D1), con identidad vinculada. |
 | Contrato de julio (`usuarioNombre` = apellido y nombre) frente al envío actual del login. | Pendiente (I6). |
-| «No se sobrescribe un vínculo» (API) frente a la modificación explícita aprobada. | Compatible, pero requiere contrato nuevo (P12). |
+| «No se sobrescribe un vínculo» (API) frente a la modificación explícita aprobada. | Compatible: se agrega `desvincular` (D16). |
 | `ADMIN_SES` administra dentro de la aplicación operativa frente a una Administración Central independiente. | Abierta (P15). |

@@ -74,7 +74,7 @@ Versión del módulo: Compras v1.1.0
 
 ✔ Acceso bajo demanda a `CSGroupWare`
 
-✔ Infraestructura WinDev preparada para vinculación GroupWare ↔ usuario SES mediante `idExternal` (la vinculación operativa no está implementada: [documento 12](../01-Backend/12-Identidad-y-Vinculacion-de-Usuarios.md))
+✔ API WinDev de consulta, vinculación y desvinculación GroupWare ↔ usuario SES (`idExternal`), etapa I2 cerrada el 08/12/2026 (la vinculación del lado SES no está implementada: [documento 12](../01-Backend/12-Identidad-y-Vinculacion-de-Usuarios.md))
 
 ✔ Prisma independiente para `SES_GLOBAL`
 
@@ -443,7 +443,7 @@ Sección distinta de la evolución funcional del negocio: reúne la infraestruct
 
 **Etapa 8 — Validación integral (07/12/2026):** **cerrada definitivamente** (07/12/2026): auditoría independiente de Codex favorable (**APTO PARA COMMIT**) y aprobación del propietario; con ella queda cerrada la consolidación. Prueba integral 11/11 con servicios simulados, recorrido por la interfaz hasta la registración y reanudación real aprobada por el propietario; hallazgos y limitaciones en el [documento 11](../01-Backend/11-Consolidacion-Persistencia-Operativa-PostgreSQL.md), sección 27.
 
-**Identidad y vinculación de usuarios (07/12/2026): diseño aprobado; vinculación sin implementar.** Vínculo SES ↔ WinDev GroupWare guardado en ambos sistemas, identificación del operador comercial y acceso desde Gestión Ventas. El UUID del operador en comprobantes y remitos está implementado, probado en bases descartables y con la migración aplicada en `compras_dev`; **etapa I1 cerrada** (auditoría de Codex favorable y aprobación del propietario); I2 a I7 pendientes de implementación. Referencia, pendientes y etapas propuestas: [documento 12](../01-Backend/12-Identidad-y-Vinculacion-de-Usuarios.md).
+**Identidad y vinculación de usuarios (07-08/12/2026): diseño aprobado; I1 e I2 cerradas; vinculación del lado SES sin implementar.** Vínculo SES ↔ WinDev GroupWare guardado en ambos sistemas, identificación del operador comercial y acceso desde Gestión Ventas. El UUID del operador en comprobantes y remitos está implementado, probado en bases descartables y con la migración aplicada en `compras_dev`; **etapa I1 cerrada** (auditoría de Codex favorable y aprobación del propietario); **etapa I2 (API WinDev) terminada** con dos limitaciones aceptadas del tratamiento JSON; I3 a I7 pendientes de implementación. Referencia, pendientes y etapas propuestas: [documento 12](../01-Backend/12-Identidad-y-Vinculacion-de-Usuarios.md).
 
 2. **Migraciones automatizadas multiempresa.** Aplicar y verificar las migraciones en todas las bases de empresa, con informe por base, apoyándose en las herramientas estándar de Prisma. *Tarea separada; su procedimiento conceptual por empresa está en el documento 10, sección 9.*
 3. **Respaldos automáticos y recuperación ante fallos.** Respaldos programados y verificados de las bases de empresa y de `ses_global`, con una prueba de restauración documentada.
