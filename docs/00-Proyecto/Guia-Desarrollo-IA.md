@@ -348,4 +348,17 @@ No se debe esperar a agotar la cuota ni a perder contexto útil. Ante un cierre 
 13. **Un diseño Excalidraw validado es la especificación UX del bloque.** No debe reinterpretarse silenciosamente desde el código existente. El flujo de validación UX es: Dario dibuja → ChatGPT explicita qué entendió → Dario confirma o corrige → el ejecutor implementa.
 14. **Ante un bug, evidencia de ejecución real antes que teoría.** Priorizar pantalla, F12, Network, Console y logs de backend para reducir el problema, antes de abrir una auditoría de código amplia.
 
+### Principio de simplicidad y proporcionalidad del esfuerzo
+
+Aprobado por el propietario el 08/12/2026. Orienta el trabajo de ChatGPT, Claude Code y Codex.
+
+- Definir el objetivo funcional antes de diseñar una solución.
+- Evaluar la necesidad real de cada control, modificación y prueba.
+- Adoptar la solución más sencilla que satisfaga el objetivo.
+- Ajustar el rigor técnico al riesgo y al impacto real de la operación.
+- Establecer criterios de finalización antes de comenzar.
+- No convertir hallazgos secundarios en nuevas implementaciones sin autorización.
+- Evitar ciclos innecesarios de implementación, auditoría y corrección.
+- Priorizar la confiabilidad, la mantenibilidad y la velocidad de desarrollo por encima de la perfección técnica.
+
 El cumplimiento de estos principios es obligatorio para cualquier asistente de IA que participe en SES Compras.
