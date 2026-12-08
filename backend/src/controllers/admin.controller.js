@@ -2,18 +2,23 @@ import {
   actualizarEmpresa,
   actualizarUsuario,
   cambiarEstadoEmpresa as cambiarEstadoEmpresaService,
-  cambiarEstadoUsuario as cambiarEstadoUsuarioService,
   crearEmpresa,
-  crearUsuario,
   listarEmpresas as listarEmpresasService,
   listarUsuarios as listarUsuariosService,
   obtenerEmpresa as obtenerEmpresaService,
   obtenerUsuario as obtenerUsuarioService,
 } from '../services/adminService.js'
+import {
+  altaUsuarioVinculado,
+  asignarUsuarioWinDev,
+  cambiarEstadoUsuarioVinculado,
+  desvincularUsuarioWinDev,
+  listarUsuariosWinDev,
+} from '../services/vinculacionUsuariosService.js'
 
 export const crearControladoresAdmin = ({
   crearEmpresaImpl = crearEmpresa,
-  crearUsuarioImpl = crearUsuario,
+  crearUsuarioImpl = altaUsuarioVinculado,
   listarEmpresasImpl = listarEmpresasService,
   obtenerEmpresaImpl = obtenerEmpresaService,
   actualizarEmpresaImpl = actualizarEmpresa,
@@ -21,8 +26,32 @@ export const crearControladoresAdmin = ({
   listarUsuariosImpl = listarUsuariosService,
   obtenerUsuarioImpl = obtenerUsuarioService,
   actualizarUsuarioImpl = actualizarUsuario,
-  cambiarEstadoUsuarioImpl = cambiarEstadoUsuarioService,
+  cambiarEstadoUsuarioImpl = cambiarEstadoUsuarioVinculado,
+  listarWinDevImpl = listarUsuariosWinDev,
+  vincularImpl = asignarUsuarioWinDev,
+  desvincularImpl = desvincularUsuarioWinDev,
 } = {}) => ({
+  listarUsuariosWinDevEmpresa: async (req, res, next) => {
+    try {
+      res.json({ ok: true, usuarios: await listarWinDevImpl(req.params.empresaId) })
+    } catch (error) {
+      next(error)
+    }
+  },
+  vincularUsuario: async (req, res, next) => {
+    try {
+      res.json({ ok: true, usuario: await vincularImpl(req.params.id, req.body) })
+    } catch (error) {
+      next(error)
+    }
+  },
+  desvincularUsuario: async (req, res, next) => {
+    try {
+      res.json({ ok: true, usuario: await desvincularImpl(req.params.id) })
+    } catch (error) {
+      next(error)
+    }
+  },
   listarEmpresas: async (req, res, next) => {
     try {
       res.json({ ok: true, empresas: await listarEmpresasImpl() })
@@ -47,8 +76,8 @@ export const crearControladoresAdmin = ({
   },
   altaUsuario: async (req, res, next) => {
     try {
-      const usuario = await crearUsuarioImpl(req.body)
-      res.status(201).json({ ok: true, usuario })
+      const { avisoVinculo, ...usuario } = await crearUsuarioImpl(req.body)
+      res.status(201).json({ ok: true, usuario, ...(avisoVinculo ? { aviso: avisoVinculo } : {}) })
     } catch (error) {
       next(error)
     }
@@ -106,10 +135,13 @@ export const {
   altaUsuario,
   cambiarEstadoEmpresa,
   cambiarEstadoUsuario,
+  desvincularUsuario,
   editarEmpresa,
   editarUsuario,
   listarEmpresas,
   listarUsuarios,
+  listarUsuariosWinDevEmpresa,
   obtenerEmpresa,
   obtenerUsuario,
+  vincularUsuario,
 } = crearControladoresAdmin()

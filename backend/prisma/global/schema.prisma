@@ -35,11 +35,15 @@ model SesUsuario {
   empresaId    String?     @map("empresa_id") @db.Uuid
   rol          String      @db.VarChar(30)
   activo       Boolean     @default(true)
+  windevUserId Int?        @map("windev_user_id")
+  apellido     String?
+  nombre       String?
   createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt    DateTime    @default(now()) @map("updated_at") @db.Timestamptz(6)
   empresa      SesEmpresa? @relation(fields: [empresaId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_ses_usuarios_empresa")
   sesiones     SesSesion[] @relation("SesionUsuario")
 
+  @@unique([empresaId, windevUserId], map: "uq_ses_usuarios_empresa_windev_user")
   @@index([empresaId], map: "ix_ses_usuarios_empresa")
   @@map("ses_usuarios")
 }

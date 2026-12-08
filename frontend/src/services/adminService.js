@@ -75,6 +75,22 @@ export const obtenerUsuario = async (id) => {
 
 export const crearUsuario = async (datos) => {
   const data = await leerRespuesta(await enviarJson('/admin/usuarios', 'POST', datos))
+  // `aviso`: el usuario se creó inactivo porque el vínculo con WinDev no se completó.
+  return data.aviso ? { ...data.usuario, aviso: data.aviso } : data.usuario
+}
+
+export const listarUsuariosWinDev = async (empresaId) => {
+  const data = await leerRespuesta(await apiClient(`/admin/empresas/${empresaId}/usuarios-windev`))
+  return data.usuarios
+}
+
+export const vincularUsuario = async (id, windevUserId) => {
+  const data = await leerRespuesta(await enviarJson(`/admin/usuarios/${id}/vinculo`, 'PUT', { windevUserId }))
+  return data.usuario
+}
+
+export const desvincularUsuario = async (id) => {
+  const data = await leerRespuesta(await apiClient(`/admin/usuarios/${id}/vinculo`, { method: 'DELETE' }))
   return data.usuario
 }
 

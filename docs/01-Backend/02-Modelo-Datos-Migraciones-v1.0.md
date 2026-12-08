@@ -668,7 +668,7 @@ Este baseline corresponde exclusivamente a las bases empresariales de Compras. `
 
 `SES_GLOBAL` contiene `SesEmpresa → ses_empresas`, `SesUsuario → ses_usuarios` y `SesSesion → ses_sesiones`. Un usuario empresarial pertenece a una empresa; Supervisor/`ADMIN_SES` conserva `empresaId = NULL`. La sesión registra de manera independiente usuario y empresa histórica de emisión. Tiene vigencia de ocho horas; se entrega el token mediante la cookie HTTP-only `ses_session` y se persiste sólo su hash SHA-256, junto con expiración y eventual revocación.
 
-La administración global permite CRUD de empresas y usuarios empresariales; la empresarial limita cada operación de usuario a la empresa autenticada. `ses_usuarios` no guarda identificador WinDev, apellido ni nombre. La vinculación tiene **diseño aprobado (07/12/2026) y no está implementada**: [documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md). No se documentan secretos ni identificadores internos de filas.
+La administración global permite CRUD de empresas y usuarios empresariales; la empresarial limita cada operación de usuario a la empresa autenticada. `ses_usuarios` guarda además, opcionales, `windev_user_id`, `apellido` y `nombre` (migración global `20261208000000_identidad_windev_usuarios`), con unicidad por `(empresa_id, windev_user_id)`: [documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md), 12.12.
 
 ## 8.10 FORM Administrativo
 

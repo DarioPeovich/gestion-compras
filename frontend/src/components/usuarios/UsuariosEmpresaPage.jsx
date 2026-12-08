@@ -6,7 +6,10 @@ import {
   actualizarUsuario,
   cambiarEstadoUsuario,
   crearUsuario,
+  desvincularUsuario,
   listarUsuarios,
+  listarUsuariosWinDev,
+  vincularUsuario,
   obtenerUsuario,
 } from '../../services/usuariosEmpresaService.js'
 import UsuarioForm from '../admin/UsuarioForm.jsx'
@@ -35,6 +38,8 @@ export default function UsuariosEmpresaPage() {
   const [guardando, setGuardando] = useState(false)
   const [usuarioEstado, setUsuarioEstado] = useState(null)
   const [cambiandoEstado, setCambiandoEstado] = useState(false)
+  const [usuarioDesvincular, setUsuarioDesvincular] = useState(null)
+  const [desvinculando, setDesvinculando] = useState(false)
 
   const cargarUsuarios = useCallback(async () => {
     setCargando(true)
@@ -69,21 +74,42 @@ export default function UsuariosEmpresaPage() {
     }
   }
 
-  const guardar = async (datos) => {
+  const confirmarDesvinculo = async () => {
+    if (!usuarioDesvincular || desvinculando) return
+    setDesvinculando(true)
+    try {
+      await desvincularUsuario(usuarioDesvincular.id)
+      setUsuarioDesvincular(null)
+      await cargarUsuarios()
+      showToast({ type: 'success', message: 'Usuario WinDev liberado correctamente.' })
+    } catch (error) {
+      showToast({ type: 'error', message: mensajeOperacion(error, 'No fue posible desvincular el usuario.') })
+    } finally {
+      setDesvinculando(false)
+    }
+  }
+
+  const guardar = async (datos, nuevoVinculo) => {
     if (guardando) return
     setGuardando(true)
     try {
       const editando = formulario.modo === 'editar'
-      if (editando) await actualizarUsuario(formulario.usuario.id, datos)
-      else await crearUsuario(datos)
+      let aviso
+      if (editando) {
+        await actualizarUsuario(formulario.usuario.id, datos)
+        if (nuevoVinculo) await vincularUsuario(formulario.usuario.id, nuevoVinculo)
+      } else {
+        ({ aviso } = await crearUsuario(datos))
+      }
       setFormulario(null)
       await cargarUsuarios()
       showToast({
-        type: 'success',
-        message: editando ? 'Usuario actualizado correctamente.' : 'Usuario creado correctamente.',
+        type: aviso ? 'error' : 'success',
+        message: aviso ?? (editando ? 'Usuario actualizado correctamente.' : 'Usuario creado correctamente.'),
       })
     } catch (error) {
       showToast({ type: 'error', message: mensajeOperacion(error, 'No fue posible guardar el usuario.') })
+      await cargarUsuarios()
     } finally {
       setGuardando(false)
     }
@@ -123,6 +149,7 @@ export default function UsuariosEmpresaPage() {
             key={formulario.usuario?.id ?? 'nuevo-empresa'}
             usuario={formulario.usuario}
             incluirEmpresa={false}
+            cargarUsuariosWinDev={listarUsuariosWinDev}
             bloquearRolAdministrador={formulario.usuario?.id === usuarioAutenticado.id}
             guardando={guardando}
             onGuardar={guardar}
@@ -160,6 +187,7 @@ export default function UsuariosEmpresaPage() {
               <tr>
                 <th className="px-5 py-3 font-semibold">Login</th>
                 <th className="px-5 py-3 font-semibold">Rol</th>
+                <th className="px-5 py-3 font-semibold">Usuario WinDev</th>
                 <th className="px-5 py-3 font-semibold">Estado</th>
                 <th className="px-5 py-3 text-right font-semibold">Acciones</th>
               </tr>
@@ -171,6 +199,11 @@ export default function UsuariosEmpresaPage() {
                   <tr key={usuario.id} className="text-slate-700 hover:bg-slate-50/70">
                     <td className="px-5 py-4 font-medium text-slate-900">{usuario.login}</td>
                     <td className="px-5 py-4"><SESBadge variant="info">{etiquetaRol(usuario.rol)}</SESBadge></td>
+                    <td className="px-5 py-4">
+                      {usuario.windevUserId
+                        ? [usuario.apellido, usuario.nombre].filter(Boolean).join(', ') || `n.º ${usuario.windevUserId}`
+                        : <SESBadge variant="warning">Sin vínculo</SESBadge>}
+                    </td>
                     <td className="px-5 py-4">
                       <SESBadge variant={usuario.activo ? 'success' : 'danger'}>
                         {usuario.activo ? 'Activo' : 'Inactivo'}
@@ -187,11 +220,22 @@ export default function UsuariosEmpresaPage() {
                         >
                           {cargandoUsuarioId === usuario.id ? 'Cargando…' : 'Editar'}
                         </SESButton>
+                        {!usuario.activo && usuario.windevUserId && (
+                          <SESButton
+                            size="sm"
+                            variant="secondary"
+                            title="Libera el usuario WinDev para que pueda vincularse a otro usuario SES. No elimina el usuario SES."
+                            onClick={() => setUsuarioDesvincular(usuario)}
+                          >
+                            Desvincular
+                          </SESButton>
+                        )}
                         {!esPropio && (
                           <SESButton
                             size="sm"
                             variant={usuario.activo ? 'danger' : 'secondary'}
                             icon={Power}
+                            title={usuario.activo ? 'Impide el acceso a SES, conservando la vinculación con WinDev.' : undefined}
                             onClick={() => setUsuarioEstado(usuario)}
                           >
                             {usuario.activo ? 'Desactivar' : 'Activar'}
@@ -206,6 +250,17 @@ export default function UsuariosEmpresaPage() {
           </SESTable>
         )}
       </SESSection>
+
+      <SESConfirmDialog
+        open={usuarioDesvincular !== null}
+        title="Desvincular usuario WinDev"
+        message={`¿Liberar el usuario WinDev de ${usuarioDesvincular?.login}? Para volver a activarlo habrá que vincularlo de nuevo.`}
+        confirmLabel="Desvincular"
+        variant="danger"
+        loading={desvinculando}
+        onConfirm={confirmarDesvinculo}
+        onCancel={() => setUsuarioDesvincular(null)}
+      />
 
       <SESConfirmDialog
         open={usuarioEstado !== null}

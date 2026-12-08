@@ -2,6 +2,15 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Vinculación de usuarios en SES — I3 e I4 — 08/12/2026
+
+**Cerradas funcionalmente** por el propietario ([documento 12](../01-Backend/12-Identidad-y-Vinculacion-de-Usuarios.md), 12.12 y 12.13). I5 a I7 pendientes.
+
+- **Cambio.** `ses_usuarios` suma identificador WinDev, apellido y nombre; el alta exige elegir un usuario WinDev y activa sólo con el vínculo verificado; se puede cambiar, reintentar y desvincular desde las dos administraciones. Contratos en [API REST](../01-Backend/03-API-REST.md).
+- **Pruebas.** WinDev simulado (84/84), base descartable, compilación del frontend y prueba real del propietario: alta, cambio, desactivación y desvinculación.
+- **Migración.** `ses_global` migrada con respaldo verificado; ninguna base empresarial.
+- **Pendiente.** Proteger el acceso a la API WinDev antes de exponerla fuera de la red local (documento 12, 4.3).
+
 ## API WinDev de usuarios — I2 — 08/12/2026
 
 **Etapa terminada** por el propietario ([documento 12](../01-Backend/12-Identidad-y-Vinculacion-de-Usuarios.md), 12.11). Los cambios están en el proyecto WebDev, fuera de este repositorio, y desplegados en la API local; en este repositorio sólo cambió documentación. I3 a I7 pendientes.

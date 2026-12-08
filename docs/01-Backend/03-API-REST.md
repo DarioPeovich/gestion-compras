@@ -63,19 +63,20 @@ Body estricto, sin campos adicionales ni omitidos:
   "login": "...",
   "password": "...",
   "empresaId": "UUID de la empresa",
-  "rol": "ADMIN_EMPRESA"
+  "rol": "ADMIN_EMPRESA",
+  "windevUserId": 2
 }
 ```
 
 El login admite de 1 a 100 caracteres y es único sin distinguir mayúsculas. La contraseña exige al menos ocho caracteres y se persiste mediante Argon2id. `empresaId` debe ser un UUID de una empresa existente y activa. Los roles admitidos por este contrato son `ADMIN_EMPRESA` y `USUARIO`.
 
-Respuesta exitosa: `201 { ok: true, usuario }`, con `id`, `login`, `empresaId`, `rol` y `activo`. Ninguna respuesta proyecta `password`, `passwordHash` ni tokens. `idExternal` no existe actualmente en `ses_usuarios` y no forma parte del payload.
+`windevUserId` es obligatorio (ver «Vinculación desde SES»). Respuesta: `201 { ok: true, usuario }`, con `id`, `login`, `empresaId`, `rol`, `activo`, `windevUserId`, `apellido` y `nombre`. Si el vínculo no se completa, el usuario queda inactivo y la respuesta agrega `aviso` con el motivo. Ninguna respuesta proyecta `password`, `passwordHash` ni tokens.
 
 Las validaciones de contrato responden como errores 4xx con su mensaje funcional; los errores no controlados de nivel 500 exponen únicamente `Error interno del servidor`.
 
 La primera validación controlada creó **Puma 7 y 50** (`CUIT 30665855127`, `postgresDatabase = compras_dev`, `windevApiUrl = http://localhost`) y el usuario **Admin** con rol `ADMIN_EMPRESA`. Se verificaron login, contexto, Proveedores y búsquedas de proveedor y artículo mediante la infraestructura dinámica. No se documentan contraseñas, hashes, tokens ni UUID reales.
 
-Pendientes: recuperación/restablecimiento de contraseña, eliminación física —no implementada ni prevista por estos contratos—, permisos granulares, auditoría administrativa completa, vinculación con WinDev GroupWare (API WinDev terminada; lado SES sin implementar: [documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md)) y provisioning productivo.
+Pendientes: recuperación/restablecimiento de contraseña, eliminación física —no implementada ni prevista por estos contratos—, permisos granulares, auditoría administrativa completa, exigencia del vínculo WinDev al iniciar sesión y envío del usuario vinculado en las operaciones ([documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md), I5 e I6) y provisioning productivo.
 
 ---
 
@@ -92,9 +93,27 @@ autenticarRequest
 
 Endpoints: `GET /api/usuarios`, `GET /api/usuarios/:id`, `POST /api/usuarios`, `PUT /api/usuarios/:id` y `PATCH /api/usuarios/:id/estado`.
 
-`ADMIN_EMPRESA` sólo administra roles `ADMIN_EMPRESA` y `USUARIO` de su empresa. `empresaId` se toma exclusivamente de `req.contextoEmpresa`; no forma parte de los payloads empresariales. Las búsquedas de un UUID combinan `id + empresaId`, por lo que un usuario de otra empresa responde como no encontrado. POST recibe `login`, `password` y `rol`; PUT recibe sólo `login` y `rol`; PATCH de estado recibe sólo `activo`. Ninguna proyección expone contraseña, hash o token.
+`ADMIN_EMPRESA` sólo administra roles `ADMIN_EMPRESA` y `USUARIO` de su empresa. `empresaId` se toma exclusivamente de `req.contextoEmpresa`; no forma parte de los payloads empresariales. Las búsquedas de un UUID combinan `id + empresaId`, por lo que un usuario de otra empresa responde como no encontrado. POST recibe `login`, `password`, `rol` y `windevUserId`; PUT recibe sólo `login` y `rol`; PATCH de estado recibe sólo `activo`. Ninguna proyección expone contraseña, hash o token.
 
 El administrador autenticado no puede desactivarse ni degradarse, aunque puede editar su login. Al desactivar o degradar otro administrador activo, backend exige que exista otro `ADMIN_EMPRESA` activo y responde `409` si la empresa quedaría sin administradores. El frontend no calcula esta regla. La comprobación actual `count` seguida de `update` deja como deuda no bloqueante un posible endurecimiento atómico ante alta concurrencia.
+
+---
+
+## Vinculación desde SES
+
+Contratos de I3 e I4 ([documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md), 12.12). `ADMIN_EMPRESA` opera sólo sobre su empresa; `ADMIN_SES` sobre cualquiera y no se vincula.
+
+| Operación | `ADMIN_EMPRESA` | `ADMIN_SES` |
+| --- | --- | --- |
+| Usuarios WinDev de la empresa | `GET /api/usuarios/windev` | `GET /api/admin/empresas/:empresaId/usuarios-windev` |
+| Vincular, cambiar o reintentar | `PUT /api/usuarios/:id/vinculo` | `PUT /api/admin/usuarios/:id/vinculo` |
+| Desvincular (sólo inactivos) | `DELETE /api/usuarios/:id/vinculo` | `DELETE /api/admin/usuarios/:id/vinculo` |
+
+- La consulta devuelve `{ ok, usuarios: [{ userId, login, apellido, nombre, vinculadoA }] }`; `vinculadoA` es el identificador almacenado en WinDev o `null`.
+- El `PUT` recibe `{ "windevUserId": n }`; ambas escrituras devuelven `{ ok, usuario }`.
+- Usuario ajeno o inexistente: `404`; datos inválidos: `400`; rechazo de vinculación o WinDev no disponible: `409` con el motivo.
+- Activar un usuario (`PATCH …/estado`) exige vínculo y que coincida con WinDev.
+- No se cambia la empresa de un usuario vinculado, y un administrador no cambia su propio vínculo ya establecido.
 
 ---
 
@@ -642,7 +661,7 @@ El frontend documental puede entregar `netoLinea`; backend persiste `ajuste_prec
 
 **Referencia rectora:** [documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md). Esta sección contiene los **contratos definitivos** de la API WinDev/WebDev para consultar, vincular y desvincular (etapa I2, cerrada el 08/12/2026). SES y WinDev conservan usuarios, credenciales y autenticación propios; el vínculo identifica a una misma persona y no comparte autenticación. *Antecedente:* la consulta y la vinculación surgieron en agosto de 2026 durante el diseño del portal y la captura móvil.
 
-**Node todavía no consume estos endpoints** y `ses_usuarios` no guarda el identificador WinDev: la vinculación del lado SES no está implementada (etapas I3 a I6 del documento 12). El código WinDev no está en este repositorio.
+Node los consume desde la administración de usuarios (ver «Vinculación desde SES»); el inicio de sesión y las operaciones comerciales todavía no usan el vínculo (I5 e I6 del documento 12). El código WinDev no está en este repositorio.
 
 ## Reglas comunes
 

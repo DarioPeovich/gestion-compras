@@ -27,12 +27,14 @@ const SELECT_EMPRESA = {
   windevApiUrl: true,
   activa: true,
 }
+const SELECT_VINCULO = { windevUserId: true, apellido: true, nombre: true }
 const SELECT_USUARIO = {
   id: true,
   login: true,
   empresaId: true,
   rol: true,
   activo: true,
+  ...SELECT_VINCULO,
 }
 const SELECT_USUARIO_CON_EMPRESA = {
   ...SELECT_USUARIO,
@@ -43,7 +45,10 @@ const SELECT_USUARIO_EMPRESA = {
   login: true,
   rol: true,
   activo: true,
+  ...SELECT_VINCULO,
 }
+const vinculoDe = ({ windevUserId = null, apellido = null, nombre = null }) =>
+  ({ windevUserId, apellido, nombre })
 
 const validarContratoEstricto = (datos, campos, nombre) => {
   if (!datos || typeof datos !== 'object' || Array.isArray(datos)) {
@@ -195,7 +200,7 @@ export const crearEmpresa = async (datos, { db = prismaGlobal } = {}) => {
   }
 }
 
-export const crearUsuario = async (datos, { db = prismaGlobal } = {}) => {
+export const crearUsuario = async (datos, { db = prismaGlobal, activo = true } = {}) => {
   const { login, empresaId, rol } = validarDatosUsuario(datos, { conPassword: true })
 
   const usuarioExistente = await db.sesUsuario.findFirst({
@@ -214,7 +219,7 @@ export const crearUsuario = async (datos, { db = prismaGlobal } = {}) => {
         passwordHash,
         empresaId: empresa.id,
         rol,
-        activo: true,
+        activo,
       },
       select: SELECT_USUARIO,
     })
@@ -314,9 +319,12 @@ export const actualizarUsuario = async (id, datos, { db = prismaGlobal } = {}) =
   const normalizados = validarDatosUsuario(datos, { conPassword: false })
   const actual = await db.sesUsuario.findFirst({
     where: { id, rol: { in: [...ROLES_EMPRESARIALES] } },
-    select: { id: true, empresaId: true },
+    select: { id: true, empresaId: true, windevUserId: true },
   })
   if (!actual) throw new AuthError('Usuario no encontrado', 404)
+  if (actual.windevUserId != null && normalizados.empresaId !== actual.empresaId) {
+    throw new AuthError('El usuario está vinculado a WinDev: desactivalo y desvinculalo antes de cambiar su empresa', 409)
+  }
 
   const existente = await db.sesUsuario.findFirst({
     where: {
@@ -418,18 +426,20 @@ export const obtenerUsuarioEmpresa = async (id, empresaId, { db = prismaGlobal }
     login: usuario.login,
     rol: usuario.rol,
     activo: usuario.activo,
+    ...vinculoDe(usuario),
   }
 }
 
-export const crearUsuarioEmpresa = async (datos, empresaId, { db = prismaGlobal } = {}) => {
+export const crearUsuarioEmpresa = async (datos, empresaId, { db = prismaGlobal, activo = true } = {}) => {
   validarContratoEstricto(datos, CAMPOS_USUARIO_EMPRESA, 'usuario')
   validarEmpresaContexto(empresaId)
-  const usuario = await crearUsuario({ ...datos, empresaId }, { db })
+  const usuario = await crearUsuario({ ...datos, empresaId }, { db, activo })
   return {
     id: usuario.id,
     login: usuario.login,
     rol: usuario.rol,
     activo: usuario.activo,
+    ...vinculoDe(usuario),
   }
 }
 
