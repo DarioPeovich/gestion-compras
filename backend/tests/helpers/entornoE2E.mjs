@@ -282,7 +282,7 @@ export const crearEntorno = async ({ puertoSimuladores = 3912, puertosBackend = 
   const empresas = {}
   for (const [clave, cuit] of [['a', '30000000001'], ['b', '30000000002']]) {
     empresas[clave] = await global.sesEmpresa.create({ data: { razonSocial: `Empresa E2E ${clave.toUpperCase()}`, cuit, postgresDatabase: BASES[clave], windevApiUrl: `${urlSimuladores}/${clave}` } })
-    const operador = await global.sesUsuario.create({ data: { login: `operador-${clave}`, passwordHash, empresaId: empresas[clave].id, rol: 'ADMIN_EMPRESA', windevUserId: 1 } })
+    const operador = await global.sesUsuario.create({ data: { login: `operador-${clave}`, passwordHash, empresaId: empresas[clave].id, rol: 'ADMIN_EMPRESA', windevUserId: 1, apellido: 'E2E', nombre: `Operador ${clave}` } })
     simuladores.estado.vinculos[clave] = [operador.id]
     const db = dbs[clave]
     await db.compras_parametros.upsert({ where: { clave: 'ocr.habilitado' }, create: { clave: 'ocr.habilitado', valor: true }, update: { valor: true } })

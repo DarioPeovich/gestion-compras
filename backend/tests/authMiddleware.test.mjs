@@ -27,6 +27,7 @@ const crearDb = ({
   empresaId = null,
   empresa = null,
   sesionEmpresaId = empresaId,
+  vinculo = { windevUserId: null, apellido: null, nombre: null },
 } = {}) => ({
   sesSesion: {
     findUnique: async ({ where }) => {
@@ -44,6 +45,7 @@ const crearDb = ({
           empresaId,
           activo,
           empresa,
+          ...vinculo,
         },
       }
     },
@@ -98,6 +100,9 @@ test('GET /api/auth/me con Supervisor válido devuelve identidad no sensible', a
     login: 'Supervisor',
     rol: 'ADMIN_SES',
     empresaId: null,
+    windevUserId: null,
+    apellido: null,
+    nombre: null,
   })
 
   let body
@@ -146,11 +151,13 @@ test('usuario empresarial con empresa activa es permitido', async () => {
       rol: 'ADMIN_EMPRESA',
       empresaId: EMPRESA_ID,
       empresa: { id: EMPRESA_ID, activa: true },
+      vinculo: { windevUserId: 7, apellido: 'Pérez', nombre: 'Ana' },
     }),
     ahora: AHORA,
   })
   assert.equal(auth.rol, 'ADMIN_EMPRESA')
   assert.equal(auth.empresaId, EMPRESA_ID)
+  assert.deepEqual([auth.windevUserId, auth.apellido, auth.nombre], [7, 'Pérez', 'Ana'])
 })
 
 test('sesión de empresa anterior devuelve 403 y elimina la cookie', async () => {

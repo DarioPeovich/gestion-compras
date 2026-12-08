@@ -76,7 +76,7 @@ Las validaciones de contrato responden como errores 4xx con su mensaje funcional
 
 La primera validación controlada creó **Puma 7 y 50** (`CUIT 30665855127`, `postgresDatabase = compras_dev`, `windevApiUrl = http://localhost`) y el usuario **Admin** con rol `ADMIN_EMPRESA`. Se verificaron login, contexto, Proveedores y búsquedas de proveedor y artículo mediante la infraestructura dinámica. No se documentan contraseñas, hashes, tokens ni UUID reales.
 
-Pendientes: recuperación/restablecimiento de contraseña, eliminación física —no implementada ni prevista por estos contratos—, permisos granulares, auditoría administrativa completa, envío del usuario vinculado en las operaciones ([documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md), I6) y provisioning productivo.
+Pendientes: recuperación/restablecimiento de contraseña, eliminación física —no implementada ni prevista por estos contratos—, permisos granulares, auditoría administrativa completa, y provisioning productivo.
 
 ---
 
@@ -198,6 +198,7 @@ Detalle:
 - número obligatorio
 - fecha válida
 - depósito obligatorio
+- `actualizar_stock` debe ser `true`: si es `false` o falta, responde `400` («El remito debe actualizar stock») sin persistir ni llamar a WinDev
 - sucursal obligatoria (**pendiente, observado el 07/12/2026:** el backend no la valida ni la guarda; ver [Continuidad](../00-Proyecto/Continuidad.md), 3.4)
 - al menos un artículo
 - cantidades mayores que cero
@@ -661,7 +662,7 @@ El frontend documental puede entregar `netoLinea`; backend persiste `ajuste_prec
 
 **Referencia rectora:** [documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md). Esta sección contiene los **contratos definitivos** de la API WinDev/WebDev para consultar, vincular y desvincular (etapa I2, cerrada el 08/12/2026). SES y WinDev conservan usuarios, credenciales y autenticación propios; el vínculo identifica a una misma persona y no comparte autenticación. *Antecedente:* la consulta y la vinculación surgieron en agosto de 2026 durante el diseño del portal y la captura móvil.
 
-Node los consume desde la administración de usuarios (ver «Vinculación desde SES»); el inicio de sesión lo valida (I5 del documento 12) y las operaciones comerciales todavía no lo usan (I6). El código WinDev no está en este repositorio.
+Node los consume desde la administración de usuarios (ver «Vinculación desde SES»); el inicio de sesión lo valida (I5 del documento 12) y las registraciones comerciales envían el usuario vinculado (I6). El código WinDev no está en este repositorio.
 
 ## Reglas comunes
 

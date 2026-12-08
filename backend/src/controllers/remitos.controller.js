@@ -7,7 +7,7 @@ import {
 } from "../services/windevClient.js";
 import {
   ERROR_OPERADOR_NO_IDENTIFICADO,
-  USUARIO_ID_SIN_EQUIVALENTE,
+  nombreOperador,
   sesionIdentificaOperador,
 } from "../utils/operadorRegistro.js";
 
@@ -65,6 +65,13 @@ export const registrarRemito = async (req, res, next) => {
     return res
       .status(401)
       .json({ ok: false, error: ERROR_OPERADOR_NO_IDENTIFICADO });
+  }
+
+  if (actualizar_stock !== true) {
+    return res.status(400).json({
+      ok: false,
+      error: "El remito debe actualizar stock",
+    });
   }
 
   if (
@@ -163,7 +170,7 @@ export const registrarRemito = async (req, res, next) => {
           estado: "CONFIRMADO",
           stock_actualizado: false,
           observaciones: observaciones || null,
-          usuario_id: USUARIO_ID_SIN_EQUIVALENTE,
+          usuario_id: req.auth.windevUserId,
           creado_por_usuario_id: req.auth.usuarioId,
         },
       });
@@ -216,8 +223,8 @@ export const registrarRemito = async (req, res, next) => {
                 comprobanteTipoId: tipoRemito.hfsql_comprobante_tipo_id,
                 depositoId: Number(deposito_id),
                 factor: tipoRemito.factor,
-                usuarioId: USUARIO_ID_SIN_EQUIVALENTE,
-                usuarioNombre: req.auth.login,
+                usuarioId: req.auth.windevUserId,
+                usuarioNombre: nombreOperador(req.auth),
                 observaciones:
                   observaciones ||
                   `${DESCRIP_ABREV_REMITO} ${String(punto_venta).padStart(

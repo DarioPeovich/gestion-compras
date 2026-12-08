@@ -2,6 +2,21 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Usuario vinculado en las registraciones — I6 — 08/12/2026
+
+**Cerrada funcionalmente** ([documento 12](../01-Backend/12-Identidad-y-Vinculacion-de-Usuarios.md), 12.15).
+
+- **Cambio.** Comprobantes y remitos envían a WinDev el número y «Apellido, Nombre» (hasta 50 caracteres) del usuario vinculado, y guardan ese número en `usuario_id`. Sin vínculo no se registra.
+- **Pruebas.** WinDev simulado y bases descartables: 130/130 focalizadas, 2/2 de aislamiento y 14/14 integrales. Prueba real del propietario: un remito y una factura con `usuarioID` 2 y «De anton, Diego» en `StockMov`, coincidentes en PostgreSQL.
+- **Sin cambios** en la API WebDev, el frontend, el esquema ni los registros anteriores.
+
+## Remitos: actualización de stock obligatoria — 08/12/2026
+
+Defectos **preexistentes**, detectados durante la prueba funcional de I6 ([documento 12](../01-Backend/12-Identidad-y-Vinculacion-de-Usuarios.md), 12.15).
+
+- **Pantalla.** Los remitos ya no muestran «Confirmar sin actualizar stock».
+- **Backend.** Un remito con `actualizar_stock` en `false` o sin el campo se rechaza con `400`, sin persistir.
+
 ## Validación del vínculo al iniciar sesión — I5 — 08/12/2026
 
 **Cerrada funcionalmente** por el propietario ([documento 12](../01-Backend/12-Identidad-y-Vinculacion-de-Usuarios.md), 12.14).
@@ -17,7 +32,7 @@ No se asigna una nueva versión de producto en esta entrada; registra el estado 
 - **Cambio.** `ses_usuarios` suma identificador WinDev, apellido y nombre; el alta exige elegir un usuario WinDev y activa sólo con el vínculo verificado; se puede cambiar, reintentar y desvincular desde las dos administraciones. Contratos en [API REST](../01-Backend/03-API-REST.md).
 - **Pruebas.** WinDev simulado (84/84), base descartable, compilación del frontend y prueba real del propietario: alta, cambio, desactivación y desvinculación.
 - **Migración.** `ses_global` migrada con respaldo verificado; ninguna base empresarial.
-- **Pendiente.** Proteger el acceso a la API WinDev antes de exponerla fuera de la red local (documento 12, 4.3).
+- **Pendiente.** Proteger el acceso a la API WinDev antes de exponerla fuera de la red local (documento 12, 4.4).
 
 ## API WinDev de usuarios — I2 — 08/12/2026
 

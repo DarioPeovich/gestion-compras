@@ -689,7 +689,7 @@ Los campos principales enviados por el controlador son:
 | Artículo | `articulosID`, `descripcion`, `cantidad`, `precioCosto`, `actualizarCosto`, `codigoProveedor`, `actualizarCodigoProveedor`, `actualizarPackCompra`, `packCompra`, `proveedoresID` |
 | Impuestos | `impTransfComb`, `impDioxidoCarbono`, `impInternoMonto`, `ivaTiposID` |
 
-**Identidad del operador** (referencia: [documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md), sección 9). El objetivo aprobado es enviar el identificador numérico y los datos del usuario WinDev vinculado. **Todavía no se cumple:** se envía `1` y el login de la sesión (PostgreSQL sí guarda su UUID); hasta `6cd7885` se enviaba «Operador». Rige igual para remitos.
+**Identidad del operador** (referencia: [documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md), 12.15). `usuarioId` es el número del usuario WinDev vinculado a la sesión y `usuarioNombre` su «Apellido, Nombre» (hasta 50 caracteres, longitud de `StockMov.usuario_apellido_Nombre`); sin vínculo no se registra. Rige igual para remitos. Implementado y verificado el 08/12/2026 con WinDev simulado y con un remito y una factura reales. Antes se enviaban `1` y el login (hasta `6cd7885`, «Operador»).
 
 Si no se actualiza stock, `depositoId` se envía como `0`. No existen dos POST
 separados y el flujo no encadena los endpoints antiguos de costo y stock.

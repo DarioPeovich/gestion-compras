@@ -264,7 +264,7 @@ const ejecutarController = async (controller, opciones) => {
     body = {},
     query = {},
     params = {},
-    auth = { usuarioId: USUARIO_ID, login: 'operador' },
+    auth = { usuarioId: USUARIO_ID, login: 'operador', windevUserId: 3 },
     fetchImpl = async () => { throw new Error('WinDev no esperado') },
     reservaDocumento,
   } = opciones
@@ -1867,8 +1867,8 @@ test('multiempresa con archivos reales: cada empresa escribe sólo en su carpeta
 
 test('operador: dos usuarios quedan identificados por su sesión; el navegador no puede suplantarlo', async () => {
   const operadores = [
-    { usuarioId: USUARIO_ID, login: 'ana' },
-    { usuarioId: '33333333-3333-4333-8333-333333333333', login: 'bruno' },
+    { usuarioId: USUARIO_ID, login: 'ana', windevUserId: 2, apellido: 'Pérez', nombre: 'Ana' },
+    { usuarioId: '33333333-3333-4333-8333-333333333333', login: 'bruno', windevUserId: 3, apellido: 'Gómez', nombre: 'Bruno' },
   ]
   for (const auth of operadores) {
     const db = crearDb({ nombre: 'BD_A', documento: {
@@ -1883,9 +1883,9 @@ test('operador: dos usuarios quedan identificados por su sesión; el navegador n
     })
     assert.equal(resultado.res.statusCode, 201)
     const enviado = JSON.parse(resultado.urls[0].options.body)
-    assert.deepEqual([enviado.usuarioId, enviado.usuarioNombre], [1, auth.login])
+    assert.deepEqual([enviado.usuarioId, enviado.usuarioNombre], [auth.windevUserId, `${auth.apellido}, ${auth.nombre}`])
     const cabecera = db.eventos.find(([tipo]) => tipo === 'crearCabecera')[1]
-    assert.deepEqual([cabecera.usuario_id, cabecera.creado_por_usuario_id], [1, auth.usuarioId])
+    assert.deepEqual([cabecera.usuario_id, cabecera.creado_por_usuario_id], [auth.windevUserId, auth.usuarioId])
     const cierre = db.eventos.find(([tipo, args]) => tipo === 'actualizarDocumento' && args.data.estado === 'PROCESADO')[1]
     assert.equal(cierre.data.procesado_por_usuario_id, auth.usuarioId)
   }
@@ -1896,7 +1896,7 @@ test('operador: el alta manual guarda el UUID de cada sesión y no el que envía
     const db = crearDb({ nombre: 'BD_A' })
     const resultado = await ejecutarController(registrarComprobante, {
       db,
-      auth: { usuarioId, login: 'operador' },
+      auth: { usuarioId, login: 'operador', windevUserId: 3 },
       body: bodyIntegrado({ creado_por_usuario_id: SUPLANTADO, usuarioId: SUPLANTADO }),
       fetchImpl: async () => respuestaWinDev({ ok: true, estado: 'APLICADA' }),
     })
@@ -1907,7 +1907,7 @@ test('operador: el alta manual guarda el UUID de cada sesión y no el que envía
 })
 
 test('operador: sin identidad en la sesión no se registra ni se llama a WinDev', async () => {
-  for (const auth of [null, {}, { login: 'operador' }, { usuarioId: 1, login: 'operador' }]) {
+  for (const auth of [null, {}, { login: 'operador' }, { usuarioId: 1, login: 'operador', windevUserId: 3 }, { usuarioId: USUARIO_ID, login: 'operador' }, { usuarioId: USUARIO_ID, login: 'operador', windevUserId: 0 }]) {
     const db = crearDb({ nombre: 'BD_A' })
     const resultado = await ejecutarController(registrarComprobante, {
       db, auth, body: bodyIntegrado({ creado_por_usuario_id: SUPLANTADO }),

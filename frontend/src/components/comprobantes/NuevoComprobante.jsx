@@ -436,7 +436,7 @@ export default function NuevoComprobante({
   const mostrarImpInt = items.length > 0;
   const hayItemsReales = items.some((i) => Number(i.hfsql_articulos_id) !== -99);
   const requiereConfirmacionSinStock =
-    llevaItems && hayItemsReales && !actualizarStock;
+    !esRemito && llevaItems && hayItemsReales && !actualizarStock;
 
   // ── Totales desde items ───────────────────────────────────────────────────────
   const resumenDetallado = calcularResumenVisual({

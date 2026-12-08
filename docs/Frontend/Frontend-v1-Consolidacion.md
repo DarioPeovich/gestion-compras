@@ -195,7 +195,7 @@ La diferencia es informativa: `0,05` sólo cambia el color visual entre verde y 
 
 La categoría Remito activa el encabezado “Nuevo remito”, la sección “Datos del remito”, la grilla “Mercadería recibida”, la sección “Recepción” y la acción “Confirmar remito”. Solicita proveedor, punto de venta, número, fecha, sucursal, depósito y al menos un artículo real.
 
-No presenta vencimiento, período fiscal, IVA, percepciones, tributos, Total ni Total impreso. Tampoco permite modo simplificado o conceptos manuales. La recepción indica que la actualización de stock es obligatoria.
+No presenta vencimiento, período fiscal, IVA, percepciones, tributos, Total ni Total impreso. Tampoco permite modo simplificado o conceptos manuales. La recepción indica que la actualización de stock es obligatoria y la confirmación no muestra el aviso «Confirmar sin actualizar stock», propio de los comprobantes (corregido el 08/12/2026).
 
 Tras la validación se construye un payload propio y se envía exclusivamente a `POST /api/remitos/registrar`. Los ítems incluyen identificación HFSQL, código, descripción, cantidad y costo opcional cuando existe. Este flujo no reutiliza `POST /api/comprobantes/registrar`.
 

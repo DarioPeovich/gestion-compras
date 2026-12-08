@@ -104,6 +104,10 @@ export const autenticarTokenSesion = async (
     login: usuario.login,
     rol: usuario.rol,
     empresaId: usuario.empresaId,
+    // Identidad del operador en las registraciones. Cambiar el vínculo revoca las sesiones (D9).
+    windevUserId: usuario.windevUserId,
+    apellido: usuario.apellido,
+    nombre: usuario.nombre,
   }
 }
 

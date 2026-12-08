@@ -104,7 +104,7 @@ const ejecutar = async ({
   fetchImpl,
   query = {},
   params = {},
-  auth = { usuarioId: '22222222-2222-4222-8222-222222222222', login: 'operador' },
+  auth = { usuarioId: '22222222-2222-4222-8222-222222222222', login: 'operador', windevUserId: 3 },
 }) => {
   const fetchAnterior = globalThis.fetch
   const urls = []
@@ -284,20 +284,21 @@ test('WinDev inaccesible elimina el remito y devuelve resultado no confirmable',
   }
 })
 
-test('sin actualizar stock persiste operacion_id null y no llama WinDev', async () => {
-  const db = crearDb({ nombre: 'BD_A' })
-  const resultado = await ejecutar({
-    db,
-    windevApiUrl: undefined,
-    body: bodyValido({ actualizar_stock: false }),
-    fetchImpl: async () => { throw new Error('No debe llamar WinDev') },
-  })
+test('actualizar_stock false o ausente rechaza el remito sin persistir ni llamar WinDev', async () => {
+  const { actualizar_stock: _omitido, ...sinCampo } = bodyValido()
+  for (const body of [bodyValido({ actualizar_stock: false }), sinCampo]) {
+    const db = crearDb({ nombre: 'BD_A' })
+    const resultado = await ejecutar({
+      db,
+      windevApiUrl: URL_EMPRESA_A,
+      body,
+      fetchImpl: async () => { throw new Error('No debe llamar WinDev') },
+    })
 
-  assert.equal(resultado.res.statusCode, 201)
-  assert.equal(resultado.urls.length, 0)
-  const cabecera = db.eventos.find(([tipo]) => tipo === 'crearCabecera')[1]
-  assert.equal(cabecera.operacion_id, null)
-  assert.equal(resultado.res.body.data.stock_actualizado, false)
+    assert.equal(resultado.res.statusCode, 400)
+    assert.equal(resultado.res.body.error, 'El remito debe actualizar stock')
+    assert.deepEqual([db.eventos, resultado.urls], [[], []])
+  }
 })
 
 test('URL WinDev faltante o inválida compensa y devuelve 503 sin fallback', async () => {
@@ -374,25 +375,29 @@ test.after(async () => {
 
 
 test('operador: dos usuarios quedan identificados por su sesión; el navegador no puede suplantarlo', async () => {
-  for (const [login, usuarioId] of [['ana', '22222222-2222-4222-8222-222222222222'], ['bruno', '33333333-3333-4333-8333-333333333333']]) {
+  for (const [auth, nombreEnviado] of [
+    [{ usuarioId: '22222222-2222-4222-8222-222222222222', login: 'ana', windevUserId: 2, apellido: 'Pérez', nombre: 'Ana' }, 'Pérez, Ana'],
+    [{ usuarioId: '44444444-4444-4444-8444-444444444444', login: 'largo', windevUserId: 4, apellido: 'A'.repeat(40), nombre: 'B'.repeat(40) }, `${'A'.repeat(40)}, ${'B'.repeat(8)}`],
+    [{ usuarioId: '33333333-3333-4333-8333-333333333333', login: 'bruno', windevUserId: 3, apellido: null, nombre: '' }, 'bruno'],
+  ]) {
     const db = crearDb({ nombre: 'BD_A' })
     const resultado = await ejecutar({
       db,
       windevApiUrl: URL_EMPRESA_A,
-      auth: { usuarioId, login },
+      auth,
       body: bodyValido({ usuario_id: 999, usuario_nombre: 'suplantado', creado_por_usuario_id: '99999999-9999-4999-8999-999999999999' }),
       fetchImpl: async () => respuestaWinDev({ ok: true, estado: 'APLICADA' }),
     })
     assert.equal(resultado.res.statusCode, 201)
     const enviado = JSON.parse(resultado.urls[0].options.body)
-    assert.deepEqual([enviado.usuarioId, enviado.usuarioNombre], [1, login])
+    assert.deepEqual([enviado.usuarioId, enviado.usuarioNombre], [auth.windevUserId, nombreEnviado])
     const cabecera = db.eventos.find(([tipo]) => tipo === 'crearCabecera')[1]
-    assert.deepEqual([cabecera.usuario_id, cabecera.creado_por_usuario_id], [1, usuarioId])
+    assert.deepEqual([cabecera.usuario_id, cabecera.creado_por_usuario_id], [auth.windevUserId, auth.usuarioId])
   }
 })
 
 test('operador: sin identidad en la sesión no se registra el remito ni se llama a WinDev', async () => {
-  for (const auth of [null, {}, { login: 'operador' }]) {
+  for (const auth of [null, {}, { login: 'operador' }, { usuarioId: '22222222-2222-4222-8222-222222222222', login: 'operador', windevUserId: null }]) {
     const db = crearDb({ nombre: 'BD_A' })
     const resultado = await ejecutar({
       db, windevApiUrl: URL_EMPRESA_A, auth,

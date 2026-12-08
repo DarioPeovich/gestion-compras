@@ -2,7 +2,7 @@
 
 **Documento rector** de la identidad de los usuarios SES, su vinculación con los usuarios de WinDev GroupWare y la identificación del operador en las operaciones comerciales. Registrado el 07/12/2026 sobre HEAD `6cd7885`.
 
-**La API WinDev de consulta, vinculación y desvinculación está terminada (etapa I2, cerrada el 08/12/2026, 12.11); la administración de la vinculación en SES (I3 e I4) está **cerrada funcionalmente (08/12/2026)**, con `ses_global` migrada y prueba real contra WinDev (12.12, 12.13); la validación al iniciar sesión (I5) está **cerrada funcionalmente (08/12/2026)** con prueba real desde la interfaz (12.14); I6 e I7 no están implementadas.** Este documento no autoriza implementar código, migraciones ni cambios en bases de datos: cada etapa de la sección 12 requiere autorización expresa.
+**La API WinDev de consulta, vinculación y desvinculación está terminada (etapa I2, cerrada el 08/12/2026, 12.11); la administración de la vinculación en SES (I3 e I4) está **cerrada funcionalmente (08/12/2026)**, con `ses_global` migrada y prueba real contra WinDev (12.12, 12.13); la validación al iniciar sesión (I5) está **cerrada funcionalmente (08/12/2026)** con prueba real desde la interfaz (12.14); el envío del usuario vinculado a WinDev (I6) está **cerrado funcionalmente (08/12/2026)** con registraciones reales (12.15); I7 no está implementada.** Este documento no autoriza implementar código, migraciones ni cambios en bases de datos: cada etapa de la sección 12 requiere autorización expresa.
 
 Los contratos HTTP definitivos están en [API REST](03-API-REST.md) («Identidad GroupWare ↔ usuario SES») y no se repiten aquí.
 
@@ -20,7 +20,7 @@ Cada columna se lee por separado: **aprobado** no significa implementado, y cód
 | `ADMIN_SES` sin operaciones comerciales | Sí | Sí | Ya resulta del control de empresa (sección 3.2) | Sí: `403` en comprobantes y remitos (bases descartables) |
 | Operador sin datos del navegador | Sí | Sí | **Sí** (sección 9.2) | Sí, en bases descartables con WinDev simulado |
 | UUID del operador en comprobantes y remitos | Sí | Sí | **Sí; migración aplicada sólo en `compras_dev`** | Sí, en bases descartables; sin registraciones en `compras_dev` |
-| WinDev recibe usuario numérico y datos del vinculado | Conceptual | Sí | **No** | No |
+| WinDev recibe usuario numérico y datos del vinculado (I6) | Sí | Sí | Sí (12.15) | WinDev simulado y registraciones reales (12.15) |
 | Acceso a SES Compras desde Gestión Ventas | Conceptual | Sí | **No** | No |
 
 ## 2. Antecedentes
@@ -110,7 +110,19 @@ Aprobadas por el propietario el 08/12/2026.
 | D24 | Desactivar conserva el vínculo. A un usuario inactivo se lo puede desvincular expresamente para liberar el usuario WinDev. | Reactivar no exige volver a elegir; la liberación es una acción deliberada. |
 | D25 | Un administrador no cambia su propio vínculo ya establecido (sí puede completarlo). | Un cambio interrumpido lo dejaría inactivo y sin poder repararlo. |
 
-### 4.3 Requisito de seguridad pendiente
+### 4.3 Decisiones de la etapa I6
+
+Aprobadas por el propietario el 08/12/2026.
+
+| N.º | Decisión | Fundamento |
+| --- | --- | --- |
+| D26 | La identidad enviada sale de la sesión autenticada y de los datos del vínculo guardados en SES, sin consultar WinDev al registrar. | Los datos ya están disponibles, el vínculo se valida al ingresar (D10) y cambiarlo revoca las sesiones (D9). |
+| D27 | `usuario_id` de comprobantes y remitos guarda el mismo número WinDev que se envía; `creado_por_usuario_id` sigue siendo la identidad propia de SES. | Los registros nuevos dejan de parecer del usuario WinDev `1`. No requiere migración y el historial no se toca. |
+| D28 | `usuarioNombre` se envía como «Apellido, Nombre», recortado a 50 caracteres. | Consistencia con los movimientos de Gestión Ventas y con el contrato de julio; 50 es la longitud de `StockMov.usuario_apellido_Nombre`, y la estructura HFSQL no se modifica. |
+| D29 | Sin identidad vinculada válida no se registra: no se envía ningún valor sustituto (resuelve P9). | Toda operación comercial debe identificar a la persona en los dos sistemas (D6, D13). |
+| D30 | Si WinDev rechaza la operación se aplica el manejo de errores existente, sin tratamiento propio del usuario (resuelve P10 en esa parte). | El rechazo ya deshace el comprobante o el remito; no se justifica otro mecanismo. |
+
+### 4.4 Requisito de seguridad pendiente
 
 **Antes de exponer la API WinDev fuera de la red local debe protegerse el acceso a ella.** En las pruebas de I2, `vincular` y `desvincular` se invocaron sin credenciales: quien alcance la API puede alterar los vínculos. Afecta al acceso por Cloudflare Tunnel del [documento 10](10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md). No está diseñado ni implementado.
 
@@ -203,7 +215,7 @@ Etapa I1 de la sección 12, autorizada por el propietario.
 - Columna `creado_por_usuario_id` (UUID, admite `NULL`, sin clave foránea porque los usuarios están en `ses_global`) en `compras_comprobantes` y `compras_remitos`, con la migración aditiva `20261207000000_operador_registro_comprobantes_remitos`.
 - Los dos controladores la toman exclusivamente de `req.auth.usuarioId` y responden `401` sin escribir ni llamar a WinDev si la sesión no la trae (`utils/operadorRegistro.js`).
 - El navegador ya no envía usuario y el backend ignora cualquier identificador del cuerpo.
-- La columna entera `usuario_id` conserva el valor fijo `1`. WinDev recibe `usuarioId: 1` y en `usuarioNombre` el **login** de la sesión. **No cumple todavía D13** (etapa I6).
+- Entonces la columna entera `usuario_id` conservaba el valor fijo `1`, y WinDev recibía ese número y el **login** de la sesión. Reemplazado en I6 (12.15).
 - Las filas anteriores quedan en `NULL`: no se completa el historial.
 
 **Verificado** en PostgreSQL real con bases descartables y WinDev/OpenAI simulados:
@@ -262,13 +274,13 @@ Aprobado conceptualmente, pendiente de implementación.
 | P1 | Resuelta (07/12/2026): la columna del operador se completó y se aplicó a `compras_dev` (9.2). Las demás bases requieren autorización. |
 | P2 | Resuelta (07/12/2026): la identidad del operador se mantiene separada de la consolidación de persistencia, en un commit propio posterior al de la Etapa 8. |
 | P3 | Resuelta (07/12/2026): no se toca en I2 (D15). Quitarlo requerirá autorización específica. |
-| P4 | Resuelta (08/12/2026): D22. La longitud que admite WinDev al recibirlos queda para I6. |
+| P4 | Resuelta (08/12/2026): D22. La longitud que admite WinDev al recibirlos es de 50 caracteres (D28). |
 | P5 | Resuelta (08/12/2026): D23. |
 | P6 | Resuelta (08/12/2026): D24. |
 | P7 | Unicidad cuando dos empresas SES apunten a la misma instalación WinDev. |
 | P8 | Transición: vincular a los usuarios existentes antes de exigir el vínculo al ingresar, sin dejar empresas sin administrador. |
-| P9 | Qué envía WinDev hasta que exista el vínculo (hoy `1` y el login). |
-| P10 | Campos exactos que graba `StockMov` (el nombre `usuario_apellido_Nombre` no pudo confirmarse sin el procedimiento WinDev) y qué hacer si WinDev rechaza al usuario. |
+| P9 | Resuelta (08/12/2026): D29. |
+| P10 | Resuelta (08/12/2026): D30 y verificación del propietario en WDMap: `StockMov` guarda `usuarioID` y `usuario_apellido_Nombre` (50 caracteres). |
 | P11 | Finalidad de `ActivationOK`. |
 | P12 | Resuelta en diseño (07/12/2026): D16 a D18. La protección de concurrencia se verificó el 08/12/2026 con los límites de 12.8. |
 | P13 | Resuelta (08/12/2026): D21; la API de cada empresa se toma de `ses_empresas.windev_api_url`. |
@@ -289,7 +301,7 @@ Aprobado conceptualmente, pendiente de implementación.
 | I6 | Envío del usuario vinculado a WinDev. | `StockMov` muestra la persona correcta en comprobantes y remitos; prueba real del propietario. |
 | I7 | Acceso desde Gestión Ventas. | Abre la URL oficial; pide credenciales SES; no transmite secretos. Depende del despliegue. |
 
-**Estado (08/12/2026):** I1 e **I2 cerradas**. **I3 e I4 cerradas funcionalmente** por el propietario (12.12, 12.13). **I5 cerrada funcionalmente** por el propietario (12.14). I6 e I7 pendientes y sin autorizar.
+**Estado (08/12/2026):** I1 e **I2 cerradas**. **I3 e I4 cerradas funcionalmente** por el propietario (12.12, 12.13). **I5 cerrada funcionalmente** por el propietario (12.14). **I6 cerrada funcionalmente** por el propietario (12.15). I7 pendiente y sin autorizar.
 
 ### 12.1 División aprobada de I2
 
@@ -737,6 +749,46 @@ Al cierre el agente verificó en sólo lectura que ambas empresas tienen la URL 
 
 **Límites conocidos.** Si el vínculo está grabado en SES pero WinDev no coincide, «Editar» con el mismo usuario WinDev no envía nada: se repara con «Desactivar», «Desvincular», «Editar» y «Activar». Un administrador no puede hacerlo sobre su propia cuenta; sí otro administrador o `ADMIN_SES`.
 
+### 12.15 Implementación de I6 (08/12/2026)
+
+Autorizada por el propietario (D26 a D30).
+
+**Cambio** (sólo backend). La autenticación entrega en `req.auth` el número WinDev, el apellido y el nombre del registro que ya leía. Los controladores de comprobantes y remitos envían ese número y «Apellido, Nombre» (hasta 50 caracteres), y lo guardan en `usuario_id`; se eliminó el valor fijo. Una sesión sin UUID o sin número WinDev recibe el `401` de operador no identificado, sin escrituras ni envíos. Si GroupWare no tiene apellido ni nombre se envía el login, para no mandar un nombre vacío (criterio de implementación).
+
+Sin cambios en la API WebDev, el frontend ni el esquema. Los registros anteriores no se modifican.
+
+**Registros previos** (verificados por el propietario en WDMap, 08/12/2026). Los movimientos de Gestión Ventas tienen `usuarioID` y `usuario_apellido_Nombre` con formato «Apellido, Nombre». Los de SES Compras, entre ellos Trafigura, Lincoln y Nexo, tienen `usuarioID` = `1` y «Operador»; **no se corrigen** (D13).
+
+**Verificado** con WinDev simulado:
+
+| Prueba | Resultado |
+| --- | --- |
+| Comprobantes, remitos, autenticación, vinculación y registro de integración | 130/130 |
+| Aislamiento de comprobantes y remitos, sobre bases temporales | 2/2 |
+| Integral sobre bases PostgreSQL descartables (alta manual, desde documento y remito, con dos operadores) | 14/14 |
+
+**Prueba real (08/12/2026).** La ejecutó el propietario con `UsuarioPrueba` (usuario WinDev 2) en Puma 7 y 50, y verificó `StockMov` en WDMap. El agente verificó `compras_dev` en sólo lectura.
+
+| Documento | `StockMov` (WDMap) | PostgreSQL |
+| --- | --- | --- |
+| Remito `9001-00000056` | `StockMovID` 14346: `usuarioID` 2, «De anton, Diego» | `usuario_id` 2, `creado_por_usuario_id` de `UsuarioPrueba`, `CONFIRMADO`, stock actualizado |
+| Factura A `9001-00000057` | `StockMovID` 14347: `usuarioID` 2, «De anton, Diego» | `usuario_id` 2, `creado_por_usuario_id` de `UsuarioPrueba`, integración `APLICADA` |
+
+El remito se registró sin el aviso incorrecto de stock. La base de SES TEST E2E sigue sin la columna del operador (9.2).
+
+**Cierre.** El propietario informó exitosas las dos registraciones y pidió el cierre documental de I6.
+
+#### Defectos de remitos detectados en la prueba de I6
+
+**Preexistentes: no los introdujo I6.** Se detectaron el 08/12/2026 durante la prueba funcional y el propietario autorizó corregirlos.
+
+| Defecto | Corrección |
+| --- | --- |
+| Todo remito mostraba «Confirmar sin actualizar stock», aunque al aceptar sí actualizaba stock. La condición del aviso, agregada el 07/08/2026 (`96c0449`), no excluía remitos, que no tienen esa casilla. | El aviso excluye los remitos. |
+| El backend guardaba un remito sin actualizar stock si `actualizar_stock` era `false` o faltaba, contra la obligatoriedad documentada. | `400` sin persistir ni llamar a WinDev. La pantalla ya enviaba `true`. |
+
+Verificado: pruebas de remitos (13/13, sin la de aislamiento), integral (14/14) y compilación del frontend. El aviso no tiene prueba automática; el propietario comprobó desde la interfaz que el remito se confirma sin él. No cambiaron los comprobantes ni la API WebDev.
+
 ## 13. Contradicciones documentales identificadas
 
 | Contradicción | Tratamiento |
@@ -744,6 +796,6 @@ Al cierre el agente verificó en sólo lectura que ambas empresas tienen la URL 
 | Diseño del 13/06 (WinDev como identidad) frente a usuarios propios de SES. | Histórico; no se edita. |
 | Documentos 02, 03, 04, 05, Estado Actual y Roadmap: `idExternal` «pendiente» o «eventual», sin diseño. | Remiten a este documento. |
 | Notas del 07/12 en los documentos 05 y 11 («no se crean vínculos»), previas a esta aprobación. | Reemplazadas: la independencia es de usuarios, credenciales y sesiones (D1), con identidad vinculada. |
-| Contrato de julio (`usuarioNombre` = apellido y nombre) frente al envío actual del login. | Pendiente (I6). |
+| Contrato de julio (`usuarioNombre` = apellido y nombre) frente al envío del login. | Resuelta en I6 (D28). |
 | «No se sobrescribe un vínculo» (API) frente a la modificación explícita aprobada. | Compatible: se agrega `desvincular` (D16). |
 | `ADMIN_SES` administra dentro de la aplicación operativa frente a una Administración Central independiente. | Abierta (P15). |

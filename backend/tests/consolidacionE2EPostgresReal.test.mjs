@@ -120,8 +120,8 @@ pg('dos empresas: cada una opera sólo su base y no alcanza los documentos de la
   assert.deepEqual(await totales(entorno.dbs.a), antesA)
   assert.deepEqual(await totales(entorno.dbs.b), { comprobantes: 1, cc: 1 })
   assert.ok(operacionesStock().at(-1).ruta.startsWith('/b/'), 'la integración usa el WinDev de la empresa')
-  // El cuerpo envía «Operador»: llega a WinDev el login de la sesión y queda el UUID del usuario que registró.
-  assert.equal(operacionesStock().at(-1).cuerpo.usuarioNombre, 'operador-b')
+  // El cuerpo envía «Operador»: llega a WinDev el usuario vinculado de la sesión y queda el UUID del que registró.
+  assert.equal(operacionesStock().at(-1).cuerpo.usuarioNombre, 'E2E, Operador b')
   const registrante = await b.pedir('GET', '/auth/me')
   assert.equal(registrante.status, 200, registrante.texto)
   const { procesado_por_usuario_id: procesadoPor } = await entorno.dbs.b.compras_documentos.findUnique({ where: { id: deB.documentoId } })
@@ -333,20 +333,21 @@ const idDeUsuario = async (login) => (await entorno.global.sesUsuario.findFirst(
 pg('operador: el UUID guardado sale de la sesión en alta manual, desde documento y remito, para dos usuarios y aunque el cuerpo declare otro', async () => {
   await levantarBackends()
   const passwordHash = await generarPasswordHash(CLAVE_PRUEBA)
-  const nuevo = await entorno.global.sesUsuario.create({ data: { login: 'segundo-a', passwordHash, empresaId: entorno.empresas.a.id, rol: 'USUARIO', windevUserId: 2 } })
+  const nuevo = await entorno.global.sesUsuario.create({ data: { login: 'segundo-a', passwordHash, empresaId: entorno.empresas.a.id, rol: 'USUARIO', windevUserId: 2, apellido: 'E2E', nombre: 'Segundo' } })
   entorno.simulado.vinculos.a.push(nuevo.id)
   const segundo = await crearCliente(entorno.backends[0], 'segundo-a')
-  const usuarios = [['operador-a', a, await idDeUsuario('operador-a')], ['segundo-a', segundo, await idDeUsuario('segundo-a')]]
+  const usuarios = [[[1, 'E2E, Operador a'], a, await idDeUsuario('operador-a')], [[2, 'E2E, Segundo'], segundo, await idDeUsuario('segundo-a')]]
 
-  for (const [indice, [login, cliente, usuarioId]] of usuarios.entries()) {
+  for (const [indice, [operador, cliente, usuarioId]] of usuarios.entries()) {
+    const [numero] = operador
     const [, , ajeno] = usuarios[1 - indice]
     const suplantado = { usuario_id: 999, usuarioId: ajeno, usuario_nombre: 'Suplantado', usuarioNombre: 'Suplantado', creado_por_usuario_id: ajeno }
-    const verificarEnvio = (envio) => assert.deepEqual([envio.cuerpo.usuarioId, envio.cuerpo.usuarioNombre], [1, login])
+    const verificarEnvio = (envio) => assert.deepEqual([envio.cuerpo.usuarioId, envio.cuerpo.usuarioNombre], operador)
 
     const manual = await cliente.pedir('POST', '/comprobantes/registrar', { cuerpo: await cuerpoManual(700001 + indice, suplantado) })
     assert.equal(manual.status, 201, manual.texto)
     const deManual = await entorno.dbs.a.compras_comprobantes.findFirst({ where: { numero_comprobante: 700001 + indice } })
-    assert.deepEqual([deManual.creado_por_usuario_id, deManual.usuario_id], [usuarioId, 1])
+    assert.deepEqual([deManual.creado_por_usuario_id, deManual.usuario_id], [usuarioId, numero])
     verificarEnvio(envios('/actualizar-articulos-stock').at(-1))
 
     const factura = await prepararFactura(entorno, cliente)
@@ -357,13 +358,13 @@ pg('operador: el UUID guardado sale de la sesión en alta manual, desde document
     assert.equal(desdeDocumento.status, 201, desdeDocumento.texto)
     const documento = await comprobantesDe(entorno.dbs.a, factura.documentoId)
     const deDocumento = await entorno.dbs.a.compras_comprobantes.findUnique({ where: { id: documento.comprobante_id } })
-    assert.deepEqual([deDocumento.creado_por_usuario_id, deDocumento.usuario_id, documento.procesado_por_usuario_id], [usuarioId, 1, usuarioId])
+    assert.deepEqual([deDocumento.creado_por_usuario_id, deDocumento.usuario_id, documento.procesado_por_usuario_id], [usuarioId, numero, usuarioId])
     verificarEnvio(envios('/actualizar-articulos-stock').at(-1))
 
     const remito = await cliente.pedir('POST', '/remitos/registrar', { cuerpo: cuerpoRemito(500 + indice, suplantado) })
     assert.equal(remito.status, 201, remito.texto)
     const fila = await entorno.dbs.a.compras_remitos.findUnique({ where: { id: remito.json.data.id } })
-    assert.deepEqual([fila.creado_por_usuario_id, fila.usuario_id, fila.stock_actualizado], [usuarioId, 1, true])
+    assert.deepEqual([fila.creado_por_usuario_id, fila.usuario_id, fila.stock_actualizado], [usuarioId, numero, true])
     verificarEnvio(enviosRemito().at(-1))
   }
 })

@@ -6,7 +6,7 @@ import {
 import { describirErrorRegistrable, registroIntegracionWinDev } from '../services/integracionWinDevLog.js'
 import {
   ERROR_OPERADOR_NO_IDENTIFICADO,
-  USUARIO_ID_SIN_EQUIVALENTE,
+  nombreOperador,
   sesionIdentificaOperador,
 } from '../utils/operadorRegistro.js'
 import {
@@ -791,7 +791,7 @@ export const crearRegistrarComprobante = ({
           operacion_id:        operacionId,
           estado_integracion:  hayIntegracionWinDev ? 'PENDIENTE' : 'NO_REQUIERE',
           observaciones:       datosNotaInterna?.motivo ?? (observaciones || null),
-          usuario_id:          USUARIO_ID_SIN_EQUIVALENTE,
+          usuario_id:          req.auth.windevUserId,
           creado_por_usuario_id: req.auth.usuarioId,
         }
       })
@@ -908,8 +908,8 @@ export const crearRegistrarComprobante = ({
           comprobanteTipoId: hfsqlTipoId,
           depositoId: actualizarStock ? depositoId : 0,
           factor,
-          usuarioId: USUARIO_ID_SIN_EQUIVALENTE,
-          usuarioNombre: req.auth.login,
+          usuarioId: req.auth.windevUserId,
+          usuarioNombre: nombreOperador(req.auth),
           observaciones: observaciones || `${tipo.descrip_abrev} ${String(puntoVentaAsignado).padStart(4,'0')}-${String(numeroAsignado).padStart(8,'0')}`,
           puntoVenta: puntoVentaAsignado,
           nroComprobante: numeroAsignado,
