@@ -235,7 +235,7 @@ La validación real en **SES TEST E2E** cargó 12.339 registros distintos en `co
 - Protección del acceso a la API WinDev antes de exponerla fuera de la red local, y configuración de `SESCompras_URL` con la URL oficial al desplegar ([documento 12](../01-Backend/12-Identidad-y-Vinculacion-de-Usuarios.md), 4.4 y 12.16)
 - Provisioning de nuevas bases empresariales
 - Automatización de despliegue de migraciones sobre múltiples bases empresariales
-- Extensión de la reserva de documentos al resto del circuito (implementada el 26/11/2026 y usada hoy por la Preparación operativa): activación desde la bandeja, exigencia global y migración en las demás bases empresariales
+- Extensión de la reserva de documentos al resto del circuito (implementada el 26/11/2026 y usada hoy por la Preparación operativa): exigencia global y migración en las demás bases empresariales
 - Escalabilidad del matching fuzzy para catálogos grandes (`pg_trgm`, índices o estrategia equivalente a evaluar)
 
 ### Estado de Prisma Migrate para bases empresariales
@@ -870,7 +870,7 @@ Ya operan con este contexto Proveedores, sincronización de Proveedores, Artícu
 
 `DATABASE_URL` sigue siendo legítima como datasource estándar, conexión del health general y plantilla técnica de `prismaEmpresaManager`, que conserva host, puerto, credenciales y parámetros y sustituye únicamente la base por `req.contextoEmpresa.postgresDatabase`. `SES_GLOBAL_DATABASE_URL` permanece como configuración transversal de empresas, usuarios y sesiones. La variable histórica `WINDEV_API_URL` puede seguir existiendo físicamente, pero ya no es fuente runtime de los módulos empresariales activos.
 
-La infraestructura base de **autenticación, sesiones, multiempresa y administración global/empresarial** está terminada. Siguen pendientes permisos granulares, recuperación y reset de contraseñas, auditoría administrativa completa, soporte de un mismo login en múltiples empresas, endurecimiento atómico de la regla del último administrador, provisioning, runner de migraciones para múltiples empresas, vinculación de usuarios con WinDev y el futuro contexto de sucursales autorizadas.
+La infraestructura base de **autenticación, sesiones, multiempresa y administración global/empresarial** está terminada. Siguen pendientes permisos granulares, recuperación y reset de contraseñas, auditoría administrativa completa, soporte de un mismo login en múltiples empresas, endurecimiento atómico de la regla del último administrador, provisioning, runner de migraciones para múltiples empresas y el futuro contexto de sucursales autorizadas.
 
 ### Decisiones futuras de Tesorería y Sucursal
 
