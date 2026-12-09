@@ -4,6 +4,8 @@
 
 **Protección DEV/PROD (Etapa 6, 07/12/2026).** Review V2 (incluidas sus capacidades de IA) y los laboratorios existen **sólo en DEV**: con `NODE_ENV=production` sus rutas exclusivas responden 404 y un build de producción del frontend no muestra sus accesos. Ver el [documento 11](11-Consolidacion-Persistencia-Operativa-PostgreSQL.md), sección 25.
 
+**Paquete de producción (etapa 1A del [documento 10](10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md)).** Preparación, instalación y ejecución: [despliegue/INSTALACION.md](../../despliegue/INSTALACION.md). Validación en Linux pendiente (1B).
+
 ## 1. IA contextual para descuentos comerciales
 
 La funcionalidad asocia renglones negativos de descuentos comerciales con artículos. La IA sólo propone; SES verifica de forma determinística y el operador aplica o descarta. No es una interpretación económica integral. Contrato funcional: [Compras — Especificación funcional](04-Compras-Especificacion-Funcional.md); API: [API REST](03-API-REST.md).

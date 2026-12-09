@@ -1,9 +1,6 @@
 import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 
-import { prepararAB, RAIZ_RESULTADOS_AB } from '../../scripts/experimentos/abTerraLunaLincoln.mjs'
-import { prepararBaidist, RAIZ_RESULTADOS_BAIDIST } from '../../scripts/experimentos/abTerraLunaBaidist.mjs'
-import { prepararTrafigura, RAIZ_RESULTADOS_TRAFIGURA } from '../../scripts/experimentos/abTerraLunaTrafigura.mjs'
 import { analizarPieFiscal, VERSION_RESPUESTA_COMPACTA_2 } from '../domain/laboratorioIa/contratoCompacta2.js'
 import { VERSION_RESPUESTA_FISCAL_EXPERIMENTAL_1, verificarResultadoFiscal } from '../domain/laboratorioIa/contratoFiscalCompleto.js'
 import { VERSION_INSTRUCCIONES_PROMPT_7_FISCAL_EXPERIMENTAL_1 } from '../domain/laboratorioIa/promptsLaboratorio2FiscalCompleto.js'
@@ -23,17 +20,10 @@ import { DocumentosComprasError } from './documentosComprasService.js'
 
 const VERSION_RESPUESTA = 'LABORATORIO_2_RESPUESTA_COMPACTA_1'
 
-const CASOS = Object.freeze({
-  '266c09b3-2748-409e-a7cb-b85ddfcd247d': Object.freeze({
-    nombre: 'Lincoln A 0004-00254179', preparar: prepararAB, raiz: RAIZ_RESULTADOS_AB,
-  }),
-  'ed646cdc-6ef0-4bc6-b1b0-74fed8740bc3': Object.freeze({
-    nombre: 'Baidist A 0013-00044198', preparar: prepararBaidist, raiz: RAIZ_RESULTADOS_BAIDIST,
-  }),
-  'd2479e39-43bd-458f-859c-63dede2833dd': Object.freeze({
-    nombre: 'Trafigura/Puma A 01111-00197635', preparar: prepararTrafigura, raiz: RAIZ_RESULTADOS_TRAFIGURA,
-  }),
-})
+// Los casos fijos de la prueba de hidratación son experimentales: en producción no se cargan (sus datos no viajan en el paquete).
+const CASOS = process.env.NODE_ENV === 'production'
+  ? Object.freeze({})
+  : (await import('../../scripts/experimentos/casosHidratacionLaboratorio2.mjs')).CASOS
 
 const leerJson = async (ruta) => JSON.parse(await readFile(ruta, 'utf8'))
 
@@ -76,7 +66,7 @@ export const cargarFuenteHidratacionLaboratorio2 = async ({ documentoId, pdfSha2
   const caso = CASOS[documentoId]
   if (caso == null) {
     throw new DocumentosComprasError(
-      'La prueba de hidratación sólo está disponible para Lincoln, Baidist y Trafigura/Puma',
+      'La prueba de hidratación sólo está disponible para sus casos fijos de desarrollo',
       404,
       CODIGO_CASO_NO_ADMITIDO,
     )

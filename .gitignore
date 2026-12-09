@@ -61,3 +61,5 @@ backend/scripts/experimentos/*
 !backend/scripts/experimentos/criteriosIntegral5LaboratorioIa.js
 !backend/scripts/experimentos/reutilizacionReglasIntegral5.js
 !backend/scripts/experimentos/prepararRepositorioReglasIntegral5.mjs
+!backend/scripts/experimentos/casosHidratacionLaboratorio2.mjs
+!backend/scripts/experimentos/identidadLaboratorio2Lincoln.mjs

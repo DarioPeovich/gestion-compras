@@ -635,14 +635,16 @@ export default function AppRouter() {
           }
         />
 
-        <Route
-          path="/ui"
-          element={
-            <SESLayout>
-              <UIDesign />
-            </SESLayout>
-          }
-        />
+        {import.meta.env.DEV && (
+          <Route
+            path="/ui"
+            element={
+              <SESLayout>
+                <UIDesign />
+              </SESLayout>
+            }
+          />
+        )}
 
       </Routes>
   )

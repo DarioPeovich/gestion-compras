@@ -4,6 +4,8 @@ Documento rector del diseño conceptual **consensuado entre el propietario del p
 
 **Esta etapa es exclusivamente documental.** No se implementó ni se autoriza implementar nada: ni código, ni esquemas Prisma, ni migraciones, ni scripts de despliegue, ni configuración de infraestructura. Cada decisión de este documento es un criterio de diseño; su implementación requerirá, además de las verificaciones técnicas de la sección 15, planificación y aprobación expresas del propietario.
 
+**Actualización del 09/12/2026.** El propietario aprobó la secuencia de seis etapas de la sección 18 y autorizó exclusivamente la etapa 1A (preparación del paquete de producción), ya terminada. **El resto del diseño sigue sin autorización de implementar**; cada etapa posterior requiere la suya.
+
 Cada afirmación está clasificada con una de estas etiquetas:
 
 | Etiqueta | Significado |
@@ -72,7 +74,7 @@ Cada afirmación está clasificada con una de estas etiquetas:
 - Los **backends** de ESTABLE y PILOTO deben ejecutarse obligatoriamente con `NODE_ENV=production`.
 - Los **frontends** de ESTABLE y PILOTO deben compilarse en **modo producción**, garantizando que `import.meta.env.DEV` sea `false`.
 - El **mecanismo de despliegue** deberá garantizar estas condiciones.
-- El paquete desplegado deberá **incluir las dependencias operativas ubicadas hoy en `backend/scripts/experimentos`**: el código de `backend/src` importa módulos de esa carpeta, directa o indirectamente (18 archivos al 07/12/2026, todos versionados), y sin ellos el backend no arranca. La carpeta está en `.gitignore`: un módulo nuevo que se importe debe versionarse expresamente. No excluirla del paquete ni de la imagen. Registrado el 07/12/2026; los archivos no se movieron ni se refactorizaron.
+- El paquete desplegado deberá **incluir las dependencias operativas ubicadas hoy en `backend/scripts/experimentos`**: el código de `backend/src` importa módulos de esa carpeta, directa o indirectamente (18 archivos al 07/12/2026, todos versionados), y sin ellos el backend no arranca. La carpeta está en `.gitignore`: un módulo nuevo que se importe debe versionarse expresamente. No excluirla del paquete ni de la imagen. Registrado el 07/12/2026; los archivos no se movieron ni se refactorizaron. **Actualización del 09/12/2026 (etapa 1A, sección 18):** el empaquetador deriva de las importaciones los archivos de esa carpeta que el backend necesita (18 en el paquete, 22 antes de separar los datos de casos) y excluye el resto; los datos de facturas reales de los experimentos no viajan en el paquete.
 - La versión que guarde el UUID del operador exige **migrar cada base empresarial antes de arrancar su backend** y **actualizar el backend antes que el frontend o junto con él** ([documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md), 9.2). Registrado el 07/12/2026.
 
 De ellas depende el bloqueo de Laboratorio IA, Laboratorio 2 y Review V2 en producción (documento 11, secciones 11 y 25). Aquí sólo se registran los requisitos: **no se diseñan ni implementan** todavía mecanismos adicionales de despliegue.
@@ -275,7 +277,7 @@ Reglas:
 
 **PENDIENTE DE VERIFICACIÓN.** Se registran sin ejecutarlas en esta etapa. **No constituyen autorización de implementación.** La verificación técnica inicial del repositorio detectó que parte del circuito operativo depende de archivos JSON de los laboratorios; su consolidación en PostgreSQL ([documento 11](11-Consolidacion-Persistencia-Operativa-PostgreSQL.md)) es **previa a la implementación de este diseño**.
 
-1. **Compatibilidad del repositorio con Linux** (rutas, scripts, dependencias, línea de comandos de desarrollo).
+1. **Compatibilidad del repositorio con Linux** (rutas, scripts, dependencias, línea de comandos de desarrollo). *Se verificará en la etapa 1B (sección 18); la 1A sólo se validó en Windows.*
 2. **Reutilización de autenticación, sesiones y resolución del contexto de empresa** para la asignación de instancia.
 3. **Enrutamiento y correspondencia frontend/backend** de una misma versión.
 4. **Procesos desacoplados de las peticiones HTTP** (tareas asíncronas, segundo plano, reintentos, integración WebDev).
@@ -304,6 +306,50 @@ Se informan sin resolverlas unilateralmente.
 | --- | --- |
 | Diseño conceptual (este documento) | **Consensuado**, 04/12/2026 |
 | Verificaciones técnicas (sección 15) | **Pendientes** |
-| Planificación e implementación | **Sin planificar; no autorizadas** |
+| Planificación e implementación | Secuencia de seis etapas aprobada (sección 18); **sólo la etapa 1A está autorizada y terminada**; el resto, no autorizado |
+| Etapa 1A: paquete de producción | **Terminada (09/12/2026), validada sólo en local (Windows)** |
+| Etapa 1B: validación en Linux | **Próximo paso; pendiente de autorización expresa** |
 | Módulo de parametrización por empresa | **Cerrado** (documento 09) |
 | Consolidación de la persistencia operativa en PostgreSQL | Diseño técnico aprobado ([documento 11](11-Consolidacion-Persistencia-Operativa-PostgreSQL.md)); **es previa a la implementación de este diseño de despliegue**; Etapas 1 a 6 implementadas y versionadas (la 6 en `4bc5a2e`), Etapa 7 versionada en `6cd7885`, Etapa 8 auditada, aprobada y cerrada (documento 11, sección 27; la dependencia respecto de `backend/scripts/experimentos` está registrada en la sección 3) |
+
+## 18. Secuencia de implementación aprobada y estado (09/12/2026)
+
+**ACORDADO** (propietario, 09/12/2026, tras la verificación técnica de la sección 15; Codex confirmó que ninguna dependencia obliga a cambiar el diseño). La implementación se divide en seis etapas, cada una con su propia autorización:
+
+| Etapa | Contenido | Estado |
+| --- | --- | --- |
+| 1 | **Paquete de producción.** 1A: preparación (instalación reproducible, compilación, arranque productivo, un único origen). 1B: validación en Linux | **1A terminada (09/12/2026, validada sólo en local). 1B: próximo paso, sin autorizar** |
+| 2 | Actualización por empresa | Sin autorizar |
+| 3 | Primer servidor Linux real | Sin autorizar |
+| 4 | Mantenimiento seguro por empresa | Sin autorizar |
+| 5 | Instancias ESTABLE y PILOTO | Sin autorizar |
+| 6 | Administración Central | Sin autorizar |
+
+**El primer VPS se usa exclusivamente para validación hasta que exista un mecanismo de actualización segura.** Quedan fuera de la etapa 1: mecanismos de actualización, mantenimiento, enrutamiento y Administración Central, Docker, CI/CD, etiquetas oficiales y máquinas virtuales.
+
+### 18.1 Etapa 1A: qué se implementó
+
+- **Preparación** (`scripts/prepararPaquete.mjs <carpeta> [--sin-commit]`): carpeta de destino vacía y fuera del repositorio; sólo archivos versionados; compila el frontend en una copia temporal con `NODE_ENV=production` y `VITE_API_URL=/api`. Sin `--sin-commit` rechaza la preparación si hay cambios sin commit, incluido el propio empaquetador; con la opción, la versión queda marcada `-sin-commit`. Escribe `VERSION.json` (etiqueta Git o hash del commit).
+- **Contenido:** `backend/` (`src`, Prisma, arranque, inicialización de parámetros, el SQL del Supervisor inicial y sólo los módulos de `scripts/experimentos` que el código importa), `frontend/dist/`, `VERSION.json`, [despliegue/INSTALACION.md](../../despliegue/INSTALACION.md) y `configuracion.ejemplo.env`. No incluye pruebas, `.env`, SQL histórico, scripts de desarrollo ni datos de facturas reales.
+- **Arranque productivo** (`backend/scripts/iniciarProduccion.mjs`): fija `NODE_ENV=production`, informa la versión, se niega a arrancar sin el frontend compilado y **no ejecuta migraciones ni inicializa parámetros**. La configuración se pasa con `node --env-file=<ruta>` desde un archivo **fuera del paquete**.
+- **Un único origen:** Express sirve el frontend compilado sólo en producción (`backend/src/config/frontendEstatico.js`), antes de CORS; las rutas de la aplicación recargan correctamente y `/api` y `/assets` desconocidos responden 404. `SES_FRONTEND_ORIGINS` debe coincidir con la dirección pública.
+- **Datos de casos reales fuera del paquete** (corrección posterior a la auditoría): la lista de casos de la hidratación y la identidad de la prueba Lincoln pasaron a `casosHidratacionLaboratorio2.mjs` e `identidadLaboratorio2Lincoln.mjs`, que sólo se cargan en desarrollo o por consola; el empaquetador los excluye. La página de muestra `/ui` existe sólo en desarrollo. Esquema, validador y prompts operativos no cambiaron (31 huellas idénticas). El nombre histórico `laboratorio2Lincoln254179.mjs` se conserva.
+
+### 18.2 Validación local realizada (Windows, Node 24.14.1, npm 11.17.0, PostgreSQL 17)
+
+- Paquete preparado con `--sin-commit` e instalado en una carpeta limpia (`npm ci --omit=dev`, ambos clientes Prisma); 252 módulos cargan con `NODE_ENV=production`.
+- Servidor del paquete sobre bases descartables, con WinDev y OpenAI simulados: 22/22 comprobaciones (frontend y API en el mismo origen, recarga de rutas, `/api` y `/assets` desconocidos en 404, ingreso con cookie `Secure` y `HttpOnly`, origen no configurado rechazado, laboratorios en 404, negativa a arrancar sin frontend, versión informada, sin parámetros inicializados al arrancar). Recorrido en el navegador con sesión iniciada; `/ui` queda sin página.
+- Circuito operativo: prueba integral de la Etapa 8 del documento 11 en modo producción, 14/14, sobre bases descartables. 110/110 pruebas que leen `backend/index.js` y 73/73 de las que leen el enrutador del frontend.
+- Auditoría independiente de Codex: dictamen inicial **NO APTO PARA COMMIT** (59 archivos de `experimentos` en el paquete, con datos y herramientas de desarrollo; 18 eran necesarios). Corregido: empaquetador acotado y bajo control de cambios y datos de casos separados; verificado de nuevo y dada por suficiente por el propietario.
+- Pruebas focalizadas de laboratorios después de la corrección: backend 497 = **493 aprobadas + 3 fallidas + 1 omitida**; frontend 209 = **208 aprobadas + 1 fallida** («Nanni», fallo conocido). Los 4 fallos fueron los mismos **antes y después** de la corrección. Los 3 del backend son de `laboratorio2RevisionConfirmada.test.mjs` (401 «No se pudo identificar al operador de la sesión»); no figuran entre los 5 fallos conocidos y **no se analizaron**.
+- No se probaron desde el paquete: OCR, consulta a la IA, registración, los comandos de base de datos de las instrucciones ni la preparación sobre un commit limpio.
+
+### 18.3 Pendiente: etapa 1B, validación en Linux (sin autorizar)
+
+Instalar y ejecutar las dependencias nativas (`sharp`, `argon2`, motores de Prisma; npm avisa que sus scripts de instalación no están aprobados); fijar y declarar la versión de Node; migrar bases vacías y crear el Supervisor con los comandos de `INSTALACION.md`; permisos de las carpetas de documentos y registros; señales y ejecución como servicio; HTTPS y cookie `Secure` con la dirección pública; carga de PDF y fotos, OCR y registración desde el paquete; compilar o transportar el frontend construido en Windows; preparación sobre un commit limpio.
+
+### 18.4 Observaciones y pendientes de seguridad que se conservan
+
+- **Vulnerabilidades npm** (8 productivas del backend, 2 críticas; `react-router` en el frontend; el resto, herramientas de compilación o desarrollo): resolver o evaluar **antes de exponer SES externamente** ([Roadmap](../00-Proyecto/Roadmap.md), pendiente 9 de infraestructura). No se actualizaron dependencias.
+- Una ruta inexistente muestra la pantalla en blanco en la aplicación de empresa (preexistente, fuera de alcance).
+- Persisten los requisitos de la sección 3 (`NODE_ENV=production`, frontend en modo producción, migrar antes de arrancar y backend antes que frontend), la protección de la API WinDev fuera de la red local y la URL oficial `SESCompras_URL` ([documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md)).

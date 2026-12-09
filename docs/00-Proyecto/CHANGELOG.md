@@ -2,6 +2,16 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Paquete de producción — etapa 1A del despliegue — 09/12/2026
+
+**Terminada, validada sólo en local (Windows).** Secuencia de seis etapas y estado en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 18. Próximo paso: etapa 1B, validación en Linux (sin autorizar).
+
+- **Cambio.** `scripts/prepararPaquete.mjs` arma un paquete identificable (`VERSION.json`, etiqueta Git o hash) con el backend, Prisma, el frontend compilado en modo producción y sólo los 18 archivos de `scripts/experimentos` que el backend importa; `backend/scripts/iniciarProduccion.mjs` lo arranca con `NODE_ENV=production`, sin migraciones ni inicialización de parámetros; Express sirve el frontend y la API en un único origen (`frontendEstatico.js`, sólo en producción); instrucciones y plantilla de configuración en `despliegue/`.
+- **Tras la auditoría de Codex (NO APTO inicial).** Se acotó el contenido del paquete (de 59 a 18 archivos de `experimentos`), el empaquetador quedó bajo control de cambios, los datos de facturas reales (`casosHidratacionLaboratorio2.mjs`, `identidadLaboratorio2Lincoln.mjs`) se cargan sólo en desarrollo y la página `/ui` existe sólo en DEV. Sin cambios en esquema, validador ni prompts operativos (31 huellas idénticas); `.gitignore` con las excepciones de los dos archivos nuevos.
+- **Pruebas locales (bases descartables).** Servidor del paquete 22/22; prueba integral de la Etapa 8 en producción 14/14; pruebas focalizadas de laboratorios: backend 497 = 493 aprobadas + 3 fallidas + 1 omitida y frontend 209 = 208 + 1, con los mismos fallos antes y después (los 3 del backend, en `laboratorio2RevisionConfirmada.test.mjs` por 401 de operador, no figuran entre los 5 conocidos y no se analizaron); 73/73 de las pruebas que leen el enrutador.
+- **No validado.** Linux (dependencias nativas, versión de Node, permisos, servicio, HTTPS), OCR, IA y registración desde el paquete.
+- **Sin cambios** de dependencias (las vulnerabilidades npm quedaron agendadas en el Roadmap) ni de comportamiento operativo o comercial; sin etiquetas ni push.
+
 ## Acceso desde Gestión Ventas — I7 y cierre del proyecto de identidad — 08/12/2026
 
 **Cerrada** ([documento 12](../01-Backend/12-Identidad-y-Vinculacion-de-Usuarios.md), 12.16). Con ella quedan cerradas I1 a I7 y el proyecto de identidad y vinculación de usuarios.

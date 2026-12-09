@@ -2,7 +2,7 @@
 
 Versión vigente: **Compras v1.1.0**
 
-Última actualización: **08/12/2026**
+Última actualización: **09/12/2026**
 
 ## Punto de corte y etapa vigente
 
@@ -114,6 +114,16 @@ Las pantallas históricas (Laboratorio 2, Laboratorio IA, imagen directa) y el R
 - **Auditoría.** Auditoría independiente de Codex: backend focalizado 34/34, frontend focalizado 64/64, build de producción con las banderas experimentales activadas aprobado y reproducción aislada en producción 4/6 (dos fallos por expectativas experimentales incompatibles con producción, no bloqueantes); dictamen **APTO PARA CIERRE DOCUMENTAL**. Las suites completas son de la autoauditoría de Claude, no de Codex ([documento 11](../01-Backend/11-Consolidacion-Persistencia-Operativa-PostgreSQL.md), sección 25.3).
 - **Limitaciones.** Review V2 ya no es una alternativa manual disponible en producción; seis fallos preexistentes fuera del alcance; `laboratorio2HidratacionGuardada.test.mjs` depende de la configuración ambiental del laboratorio (deuda preexistente, no bloqueante).
 
+### Paquete de producción (etapa 1A del despliegue, 09/12/2026)
+
+- **Estado.** Terminada y **validada sólo en local (Windows)**; la validación en Linux (etapa 1B) es el próximo paso y no está autorizada. Detalle y secuencia de seis etapas: [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 18.
+- **Qué hay.** `scripts/prepararPaquete.mjs` arma un paquete identificable (`VERSION.json`) con el backend, Prisma y sólo los módulos de `scripts/experimentos` que el código importa (18 archivos), más el frontend compilado en modo producción; `backend/scripts/iniciarProduccion.mjs` lo arranca con `NODE_ENV=production`, sin migrar ni inicializar parámetros y con la configuración fuera del paquete; Express sirve el frontend y la API en un único origen. Instrucciones: `despliegue/INSTALACION.md`.
+- **Fuera del paquete.** Pruebas, `.env`, SQL histórico, scripts de desarrollo y datos de facturas reales de los experimentos; la página `/ui` existe sólo en DEV.
+- **Validado en local.** Instalación en carpeta limpia, servidor del paquete 22/22 sobre bases descartables, prueba integral de la Etapa 8 en producción 14/14 y 31 huellas de prompts y esquemas operativos idénticas. Pruebas focalizadas de laboratorios: backend 497 (493 aprobadas, 3 fallidas y 1 omitida) y frontend 209 (208 y 1), idénticas antes y después de la corrección; los 3 fallos del backend (`laboratorio2RevisionConfirmada.test.mjs`, 401 de operador) no figuran entre los 5 conocidos y no se analizaron.
+- **Pendiente en Linux (1B).** Dependencias nativas, versión de Node (sin declarar), permisos, servicio, HTTPS y cookie `Secure`, OCR, IA y registración desde el paquete, migración de bases vacías y alta del Supervisor, preparación sobre un commit limpio.
+- **Auditoría.** Codex dio inicialmente NO APTO PARA COMMIT (datos y herramientas de desarrollo en el paquete); corregido y dado por suficiente por el propietario.
+- **Seguridad pendiente.** Vulnerabilidades npm a resolver o evaluar antes de la exposición externa (Roadmap, pendiente 9); sin actualizar dependencias. Una ruta inexistente muestra la pantalla en blanco.
+
 ### Configuración por entorno
 
 | Variable | Desarrollo | Producción |
@@ -126,7 +136,7 @@ Las pantallas históricas (Laboratorio 2, Laboratorio IA, imagen directa) y el R
 | `SES_RESERVA_DOCUMENTO_EXIGIDA` | `true` (activada el 01/12/2026) | `true` (antes de habilitar a más de un operador) |
 | `SES_LOG_DIR` | opcional | recomendada (ruta absoluta fuera del repositorio) |
 
-Es la configuración **prevista**: en esta consolidación no se modificó ningún `.env` ni se desplegó nada. Las variables de frontend y backend son independientes y se mantienen coherentes a mano. Desde la Etapa 6, ESTABLE y PILOTO (productivo, no es DEV) deben ejecutar el backend con `NODE_ENV=production` y compilar el frontend en modo producción (`import.meta.env.DEV === false`); el despliegue deberá garantizarlo ([documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 3), sin mecanismos diseñados ni implementados todavía; en producción las banderas experimentales no habilitan nada.
+Es la configuración **prevista**: en esta consolidación no se modificó ningún `.env` ni se desplegó nada. Las variables de frontend y backend son independientes y se mantienen coherentes a mano. Desde la Etapa 6, ESTABLE y PILOTO (productivo, no es DEV) deben ejecutar el backend con `NODE_ENV=production` y compilar el frontend en modo producción (`import.meta.env.DEV === false`); el despliegue deberá garantizarlo ([documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 3); la etapa 1A lo cumple en la preparación y el arranque del paquete (validada sólo en Windows; ver «Paquete de producción»); en producción las banderas experimentales no habilitan nada.
 
 ### Pruebas E2E reales
 

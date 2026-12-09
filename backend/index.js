@@ -23,11 +23,15 @@ import matchingOperativoRouter from './src/routes/matchingOperativo.routes.js'
 import { crearCorsOptions } from './src/config/corsConfig.js'
 import { backendRuntime } from './src/config/backendRuntime.js'
 import { desconectarPrismasEmpresa } from './src/config/prismaEmpresaManager.js'
+import { montarFrontend } from './src/config/frontendEstatico.js'
 
 import { errorHandler } from './src/middleware/errorHandler.js'
 
 const app = express()
 const PORT = backendRuntime.puerto
+
+// Antes de CORS: los archivos del frontend no son la API (el navegador envía Origin al pedir los módulos).
+montarFrontend(app)
 
 app.use(cors(crearCorsOptions()))
 app.use(express.json())

@@ -1,4 +1,4 @@
-// Laboratorio 2 — prueba AISLADA con Lincoln Refrescos A 0004-00254179 (11 renglones): ¿puede OpenAI interpretar los renglones con una
+// Laboratorio 2 — prueba AISLADA con una factura real (identidad en identidadLaboratorio2Lincoln.mjs): ¿puede OpenAI interpretar los renglones con una
 // respuesta MUCHO más chica que INTEGRAL_5? La IA se usaría en cada factura: no se le piden fórmulas ejecutables, condiciones,
 // derivaciones alternativas ni reglas reutilizables; sólo, por renglón, los valores económicos y una explicación breve.
 //
@@ -27,19 +27,8 @@ import Ajv2020 from 'ajv/dist/2020.js'
 import { PATRON_DECIMAL_LABORATORIO } from '../../src/domain/laboratorioIa/contratoInterpretacionIntegral.js'
 import { contenidoConsultaLaboratorioIa } from '../../src/services/laboratorioIaInterpretacionService.js'
 
-// ── Identidad y fuentes congeladas ─────────────────────────────────────────────────────────────────────────────────────────────────────
-const IDENTIDAD = Object.freeze({
-  descripcion: 'Lincoln Refrescos FACTURA A 0004-00254179',
-  empresaId: '603a6243-4c30-469d-a321-0f06fa0dbe7f',
-  documentoId: 'b4c39069-840f-4af7-b1aa-cd7dc8c20d51',
-  pdfSha256: '7c96866b2fc9d980186068f11ba143adfd6c8dfec40598d67bb3c6f800af1b36',
-  pdfBytes: 173936,
-  entradaSha256: '982790fddd50d3708b1ec6ba220db1fa949c23a01e6b99aa1b78585a048f23c3',
-  // Referencias históricas de INTEGRAL_5: sólo se verifican y sirven para comparar tamaños; NO se envían a la IA.
-  respuestaHistoricaSha256: '9ea0d2922d042aee3e9b0408c164ad933017897c34f9c2fd0db86f6e69164a74',
-  evaluacionHistoricaSha256: 'cc3df16cf15d9c546cfbc3173c2bee573e6e1b257e8fb50abe52743ea1853844',
-  renglones: 11,
-})
+// La identidad del caso es dato de desarrollo: la aplicación sólo usa de este módulo las instrucciones, el esquema y su revisión.
+const cargarIdentidad = async () => (await import('./identidadLaboratorio2Lincoln.mjs')).IDENTIDAD
 const MODELO = 'gpt-6-astra'
 // Por omisión xhigh (lab2-2); --razonamiento <nivel> permite otra corrida (lab2-3: medium) sin tocar nada más de la solicitud.
 const opcionArgumento = (nombre) => { const i = process.argv.indexOf(nombre); return i < 0 ? null : process.argv[i + 1] }
@@ -130,6 +119,7 @@ const textoDeSalida = (response) => {
 
 // ── Preparación: verifica todo y arma la solicitud (sin red) ─────────────────────────────────────────────────────────────────────────────
 export async function prepararSolicitud({ rutaPdf, rutaEntrada, rutaHistorica }) {
+  const IDENTIDAD = await cargarIdentidad()
   const errores = []
   const pdfBytes = await readFile(rutaPdf)
   const entradaBytes = await readFile(rutaEntrada)
@@ -228,6 +218,7 @@ export const revisarEstructura = ({ json, entrada }) => {
 
 // ── Línea de comandos ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 const principal = async () => {
+  const IDENTIDAD = await cargarIdentidad()
   const argumentos = process.argv.slice(2)
   const opcion = (nombre) => {
     const indice = argumentos.indexOf(nombre)
