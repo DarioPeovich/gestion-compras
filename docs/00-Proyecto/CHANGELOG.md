@@ -2,6 +2,15 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Actualización por empresa y restauración — etapa 2 del despliegue — 10/12/2026
+
+**Implementada, sin commit; pruebas locales 21/21; sin validar todavía en Ubuntu.** Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 18.8.
+
+- **Cambio.** `backend/src/services/actualizacionBasesService.js` y los scripts `actualizarEmpresa.mjs`, `actualizarGlobal.mjs` y `restaurarBase.mjs` (incluidos en el empaquetador). Respaldo previo obligatorio (`pg_dump` verificado, manifiesto con SHA-256), migraciones de Prisma, inicialización de parámetros sin modificar valores existentes, protección por conexiones activas y restauración manual por base nueva y renombrado (la anterior se conserva como `<base>_previa_<fecha>`; usa `SES_PG_ADMIN_URL`), con verificación de destino único. `construirDatabaseUrl` pasó a exportarse. Configuración nueva: `SES_BACKUP_DIR` (y `SES_PG_BIN_DIR` opcional); procedimiento en `despliegue/INSTALACION.md`, sección 9. Sin cambios de esquema, tablas ni comportamiento de SES en ejecución.
+- **Pruebas.** `actualizacionBases.test.mjs` 21/21 (9 unitarias, 12 de integración) sobre bases descartables, incluida la restauración tras una migración que crea una tabla y otra que falla; comprobación aparte con un rol sin superusuario.
+- **No probado.** Ubuntu con `ses_app`, contenido del paquete, bases grandes.
+- **Limitaciones.** SES detenido para todas las empresas; los PDF no se respaldan; la restauración no recupera HFSQL ni archivos externos.
+
 ## Validación en Ubuntu — etapa 1B del despliegue — 10/12/2026
 
 **Ejecutada con pruebas manuales; validación funcional satisfactoria, HTTPS con autenticación completa pendiente.** Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), secciones 18.3 a 18.7.

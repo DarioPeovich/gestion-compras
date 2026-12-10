@@ -4,7 +4,7 @@ import { validarPostgresDatabase } from '../utils/postgresDatabase.js'
 
 const prismasPorBase = new Map()
 
-const construirDatabaseUrl = (postgresDatabase) => {
+export const construirDatabaseUrl = (postgresDatabase) => {
   validarPostgresDatabase(postgresDatabase)
 
   const databaseUrlBase = process.env.DATABASE_URL
