@@ -2,6 +2,17 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Validación en Ubuntu — etapa 1B del despliegue — 10/12/2026
+
+**Ejecutada con pruebas manuales; validación funcional satisfactoria, HTTPS con autenticación completa pendiente.** Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), secciones 18.3 a 18.7.
+
+- **Entorno.** VirtualBox, Ubuntu Server 24.04.5 LTS, Node.js 24.24.0, npm 11.21.3, PostgreSQL 17.12; paquete del commit `34bf206` (sin `--sin-commit`); bases descartables `ses_global` y `compras_prueba` creadas con las migraciones; WebDev en Windows.
+- **Validado.** Instalación y clientes Prisma, `sharp` y `argon2` en Linux, migraciones, parámetros, arranque productivo, Supervisor, empresa y administrador, vinculación con WinDev, proveedores y artículos, ingreso de comprobante sin registrarlo, JPEG a PDF con almacenamiento externo, recarga de rutas y sesión, laboratorios ocultos (seis endpoints 404; ruta operativa 401 sin sesión).
+- **Hallazgos.** El Supervisor lo crea la migración base (el SQL 003 duplica y falla); la URL base de WinDev va sin `/apicompras`; `IDExternal` duplicado en el Groupware nativo de WinDev (corregido sólo el dato de prueba; causa pendiente); procedimiento de instalación documentado.
+- **HTTPS (parcial).** Cloudflare Quick Tunnel: conectividad, frontend y autenticación de Cloudflare correctos, pero `POST /api/auth/identificar` dio 401 `Unauthorized` (causa sin confirmar); se descartó esa modalidad y se restauró `localhost`. Pendiente el túnel definitivo.
+- **No probado.** OCR con IA (sin clave de OpenAI), registración definitiva, ejecución como servicio, respaldo y restauración.
+- **Documentación.** Se actualizaron `despliegue/INSTALACION.md`, documento 10, Roadmap (pendientes 10 a 14 de infraestructura), Continuidad y Estado Actual. **Sin cambios de código**, de dependencias ni de comportamiento; sin commit, etiquetas ni push al registrar esta entrada.
+
 ## Paquete de producción — etapa 1A del despliegue — 09/12/2026
 
 **Terminada, validada sólo en local (Windows).** Secuencia de seis etapas y estado en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 18. Próximo paso: etapa 1B, validación en Linux (sin autorizar).

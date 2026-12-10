@@ -2,7 +2,7 @@
 
 Versión vigente: **Compras v1.1.0**
 
-Última actualización: **09/12/2026**
+Última actualización: **10/12/2026**
 
 ## Punto de corte y etapa vigente
 
@@ -116,11 +116,11 @@ Las pantallas históricas (Laboratorio 2, Laboratorio IA, imagen directa) y el R
 
 ### Paquete de producción (etapa 1A del despliegue, 09/12/2026)
 
-- **Estado.** Terminada y **validada sólo en local (Windows)**; la validación en Linux (etapa 1B) es el próximo paso y no está autorizada. Detalle y secuencia de seis etapas: [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 18.
+- **Estado.** 1A terminada y validada en local (Windows). **1B (Ubuntu) ejecutada el 10/12/2026: validación funcional satisfactoria; HTTPS con autenticación completa, OCR con IA y registración definitiva sin validar** (ver «Etapa 1B» más abajo). Detalle y secuencia de seis etapas: [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 18.
 - **Qué hay.** `scripts/prepararPaquete.mjs` arma un paquete identificable (`VERSION.json`) con el backend, Prisma y sólo los módulos de `scripts/experimentos` que el código importa (18 archivos), más el frontend compilado en modo producción; `backend/scripts/iniciarProduccion.mjs` lo arranca con `NODE_ENV=production`, sin migrar ni inicializar parámetros y con la configuración fuera del paquete; Express sirve el frontend y la API en un único origen. Instrucciones: `despliegue/INSTALACION.md`.
 - **Fuera del paquete.** Pruebas, `.env`, SQL histórico, scripts de desarrollo y datos de facturas reales de los experimentos; la página `/ui` existe sólo en DEV.
 - **Validado en local.** Instalación en carpeta limpia, servidor del paquete 22/22 sobre bases descartables, prueba integral de la Etapa 8 en producción 14/14 y 31 huellas de prompts y esquemas operativos idénticas. Pruebas focalizadas de laboratorios: backend 497 (493 aprobadas, 3 fallidas y 1 omitida) y frontend 209 (208 y 1), idénticas antes y después de la corrección; los 3 fallos del backend (`laboratorio2RevisionConfirmada.test.mjs`, 401 de operador) no figuran entre los 5 conocidos y no se analizaron.
-- **Pendiente en Linux (1B).** Dependencias nativas, versión de Node (sin declarar), permisos, servicio, HTTPS y cookie `Secure`, OCR, IA y registración desde el paquete, migración de bases vacías y alta del Supervisor, preparación sobre un commit limpio.
+- **Etapa 1B (10/12/2026, Ubuntu Server 24.04.5, Node 24.24.0, npm 11.21.3, PostgreSQL 17.12, paquete `34bf206`, bases descartables).** *Validado:* dependencias y Prisma, `sharp` y `argon2`, migraciones, parámetros, arranque productivo, Supervisor, empresa y administrador, vinculación con WinDev, proveedores y artículos, ingreso de comprobante sin registrarlo, JPEG a PDF con almacenamiento externo, recarga de rutas, laboratorios ocultos (6 endpoints en 404, ruta operativa en 401). *No probado:* OCR con IA (sin clave de OpenAI), registración definitiva, ejecución como servicio, respaldo. *Parcial:* HTTPS; un Quick Tunnel de Cloudflare dio 401 `Unauthorized` en `POST /api/auth/identificar` (causa sin confirmar) y quedó descartado; pendiente el túnel definitivo. No se modificó código de SES. Hallazgos (Supervisor creado por la migración base, URL de WinDev sin `/apicompras`, `IDExternal` duplicado en el Groupware nativo de WinDev) y pendientes: [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), 18.3 a 18.7, y [Roadmap](Roadmap.md), pendientes 10 a 14 de infraestructura.
 - **Auditoría.** Codex dio inicialmente NO APTO PARA COMMIT (datos y herramientas de desarrollo en el paquete); corregido y dado por suficiente por el propietario.
 - **Seguridad pendiente.** Vulnerabilidades npm a resolver o evaluar antes de la exposición externa (Roadmap, pendiente 9); sin actualizar dependencias. Una ruta inexistente muestra la pantalla en blanco.
 

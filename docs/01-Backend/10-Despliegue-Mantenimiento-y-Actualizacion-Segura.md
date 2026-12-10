@@ -4,7 +4,9 @@ Documento rector del diseño conceptual **consensuado entre el propietario del p
 
 **Esta etapa es exclusivamente documental.** No se implementó ni se autoriza implementar nada: ni código, ni esquemas Prisma, ni migraciones, ni scripts de despliegue, ni configuración de infraestructura. Cada decisión de este documento es un criterio de diseño; su implementación requerirá, además de las verificaciones técnicas de la sección 15, planificación y aprobación expresas del propietario.
 
-**Actualización del 09/12/2026.** El propietario aprobó la secuencia de seis etapas de la sección 18 y autorizó exclusivamente la etapa 1A (preparación del paquete de producción), ya terminada. **El resto del diseño sigue sin autorización de implementar**; cada etapa posterior requiere la suya.
+**Actualización del 09/12/2026.** El propietario aprobó la secuencia de seis etapas de la sección 18 y autorizó la etapa 1A (preparación del paquete de producción) y, luego, la validación de la etapa 1B en Ubuntu; ambas ya se ejecutaron. **La implementación de la etapa 2 y de las siguientes sigue sin autorización**; cada una requiere la suya.
+
+**Actualización del 10/12/2026.** La etapa 1A está finalizada. La instalación y la validación funcional de la etapa 1B en Ubuntu Server 24.04 fueron satisfactorias (pruebas manuales); **la validación HTTPS permanece parcial** y se conservan las pruebas pendientes (OCR con IA, registración definitiva, ejecución como servicio, respaldo), sección 18.3 a 18.7. No se modificó código de SES. **Próximo objetivo: retomar el diseño del mecanismo de actualización segura por empresa (etapa 2); su implementación todavía no está autorizada.**
 
 Cada afirmación está clasificada con una de estas etiquetas:
 
@@ -305,10 +307,10 @@ Se informan sin resolverlas unilateralmente.
 | Elemento | Estado |
 | --- | --- |
 | Diseño conceptual (este documento) | **Consensuado**, 04/12/2026 |
-| Verificaciones técnicas (sección 15) | **Pendientes** |
-| Planificación e implementación | Secuencia de seis etapas aprobada (sección 18); **sólo la etapa 1A está autorizada y terminada**; el resto, no autorizado |
-| Etapa 1A: paquete de producción | **Terminada (09/12/2026), validada sólo en local (Windows)** |
-| Etapa 1B: validación en Linux | **Próximo paso; pendiente de autorización expresa** |
+| Verificaciones técnicas (sección 15) | **Revisión del repositorio realizada** antes de aprobar la secuencia. En 1B se verificaron la instalación y el funcionamiento del paquete en Ubuntu, con validación HTTPS parcial. Las pruebas de OCR con IA, registración definitiva, ejecución como servicio y respaldo con restauración siguen pendientes (sección 18.3 a 18.7). Las verificaciones de las etapas 2 a 6 corresponden a sus respectivas etapas. |
+| Planificación e implementación | Secuencia de seis etapas aprobada (sección 18); **las etapas 1A y 1B (validación en Ubuntu) están ejecutadas**; la implementación de la etapa 2 y de las siguientes, no autorizada |
+| Etapa 1A: paquete de producción | **Terminada (09/12/2026)** |
+| Etapa 1B: validación en Linux | **Ejecutada (10/12/2026): instalación y validación funcional satisfactorias en Ubuntu; HTTPS parcial; OCR con IA, registración definitiva, servicio y respaldo sin probar** (sección 18.3 a 18.7). **Próximo objetivo: retomar el diseño del mecanismo de actualización segura por empresa (etapa 2); su implementación todavía no está autorizada** |
 | Módulo de parametrización por empresa | **Cerrado** (documento 09) |
 | Consolidación de la persistencia operativa en PostgreSQL | Diseño técnico aprobado ([documento 11](11-Consolidacion-Persistencia-Operativa-PostgreSQL.md)); **es previa a la implementación de este diseño de despliegue**; Etapas 1 a 6 implementadas y versionadas (la 6 en `4bc5a2e`), Etapa 7 versionada en `6cd7885`, Etapa 8 auditada, aprobada y cerrada (documento 11, sección 27; la dependencia respecto de `backend/scripts/experimentos` está registrada en la sección 3) |
 
@@ -318,14 +320,14 @@ Se informan sin resolverlas unilateralmente.
 
 | Etapa | Contenido | Estado |
 | --- | --- | --- |
-| 1 | **Paquete de producción.** 1A: preparación (instalación reproducible, compilación, arranque productivo, un único origen). 1B: validación en Linux | **1A terminada (09/12/2026, validada sólo en local). 1B: próximo paso, sin autorizar** |
+| 1 | **Paquete de producción.** 1A: preparación (instalación reproducible, compilación, arranque productivo, un único origen). 1B: validación en Linux | **1A terminada (09/12/2026). 1B ejecutada (10/12/2026): instalación y validación funcional en Ubuntu satisfactorias; HTTPS parcial** |
 | 2 | Actualización por empresa | Sin autorizar |
 | 3 | Primer servidor Linux real | Sin autorizar |
 | 4 | Mantenimiento seguro por empresa | Sin autorizar |
 | 5 | Instancias ESTABLE y PILOTO | Sin autorizar |
 | 6 | Administración Central | Sin autorizar |
 
-**El primer VPS se usa exclusivamente para validación hasta que exista un mecanismo de actualización segura.** Quedan fuera de la etapa 1: mecanismos de actualización, mantenimiento, enrutamiento y Administración Central, Docker, CI/CD, etiquetas oficiales y máquinas virtuales.
+**El primer VPS se usa exclusivamente para validación hasta que exista un mecanismo de actualización segura.** Quedan fuera de la etapa 1A (preparación del paquete): mecanismos de actualización, mantenimiento, enrutamiento y Administración Central, Docker, CI/CD, etiquetas oficiales y máquinas virtuales. La exclusión de máquinas virtuales se refiere a la preparación del paquete productivo; no alcanza a la validación de la etapa 1B, que se realizó en una máquina virtual con Ubuntu.
 
 ### 18.1 Etapa 1A: qué se implementó
 
@@ -344,12 +346,46 @@ Se informan sin resolverlas unilateralmente.
 - Pruebas focalizadas de laboratorios después de la corrección: backend 497 = **493 aprobadas + 3 fallidas + 1 omitida**; frontend 209 = **208 aprobadas + 1 fallida** («Nanni», fallo conocido). Los 4 fallos fueron los mismos **antes y después** de la corrección. Los 3 del backend son de `laboratorio2RevisionConfirmada.test.mjs` (401 «No se pudo identificar al operador de la sesión»); no figuran entre los 5 fallos conocidos y **no se analizaron**.
 - No se probaron desde el paquete: OCR, consulta a la IA, registración, los comandos de base de datos de las instrucciones ni la preparación sobre un commit limpio.
 
-### 18.3 Pendiente: etapa 1B, validación en Linux (sin autorizar)
+### 18.3 Etapa 1B: validación en Ubuntu (10/12/2026)
 
-Instalar y ejecutar las dependencias nativas (`sharp`, `argon2`, motores de Prisma; npm avisa que sus scripts de instalación no están aprobados); fijar y declarar la versión de Node; migrar bases vacías y crear el Supervisor con los comandos de `INSTALACION.md`; permisos de las carpetas de documentos y registros; señales y ejecución como servicio; HTTPS y cookie `Secure` con la dirección pública; carga de PDF y fotos, OCR y registración desde el paquete; compilar o transportar el frontend construido en Windows; preparación sobre un commit limpio.
+**Entorno.** VirtualBox sobre Windows; Ubuntu Server 24.04.5 LTS; Node.js 24.24.0; npm 11.21.3; PostgreSQL 17.12; paquete productivo del commit `34bf206` generado **sin** `--sin-commit`; acceso SSH desde Windows por NAT y reenvío de puerto 2222; configuración, documentos y logs **fuera** del paquete; bases descartables `ses_global` y `compras_prueba` (creadas desde cero con las migraciones Prisma, sin restaurar datos de desarrollo); WebDev ejecutándose en Windows y accesible desde Ubuntu por la IP de Windows. Pruebas **manuales** del propietario; no se modificó código de SES.
+
+**Validado (satisfactorio):**
+
+- Instalación de dependencias (`npm ci --omit=dev`) y generación de los clientes Prisma; compatibilidad de `sharp` y `argon2` con Linux.
+- Migraciones globales y empresariales; inicialización de parámetros; arranque en modo producción.
+- Activación y autenticación del Supervisor; alta de empresa y de administrador empresarial; vinculación del usuario SES con WinDev.
+- Consulta de proveedores y artículos; ingreso de un comprobante **sin registrarlo**; IVA predeterminado en concepto manual.
+- Carga de JPEG, conversión a PDF, almacenamiento externo y visualización.
+- Recarga de páginas internas y persistencia de sesión.
+- Laboratorio 2 oculto en la bandeja de Documentos de Compras; seis endpoints experimentales respondieron 404 sin autenticación y la ruta operativa de control respondió 401 sin sesión.
+
+**No probado / sin validar:**
+
+- **Circuito OCR con IA**: no se configuró la clave de OpenAI ni se hicieron llamadas reales.
+- **Registración definitiva** de comprobantes (no se registraron comprobantes).
+- **HTTPS con autenticación completa** (sección 18.6).
+- Ejecución como servicio (`systemd`), señales y reinicio; respaldo y restauración; preparación del paquete sobre un commit con etiqueta oficial; rendimiento y carga.
+
+**La etapa 1B no puede declararse completamente validada**: la parte funcional en Ubuntu quedó validada, pero falta el acceso HTTPS con autenticación (requisito de la cookie `Secure` fuera de `localhost`), el OCR con IA y la registración definitiva.
 
 ### 18.4 Observaciones y pendientes de seguridad que se conservan
 
 - **Vulnerabilidades npm** (8 productivas del backend, 2 críticas; `react-router` en el frontend; el resto, herramientas de compilación o desarrollo): resolver o evaluar **antes de exponer SES externamente** ([Roadmap](../00-Proyecto/Roadmap.md), pendiente 9 de infraestructura). No se actualizaron dependencias.
 - Una ruta inexistente muestra la pantalla en blanco en la aplicación de empresa (preexistente, fuera de alcance).
 - Persisten los requisitos de la sección 3 (`NODE_ENV=production`, frontend en modo producción, migrar antes de arrancar y backend antes que frontend), la protección de la API WinDev fuera de la red local y la URL oficial `SESCompras_URL` ([documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md)).
+
+### 18.5 Hallazgos de instalación (etapa 1B)
+
+1. **El Supervisor ya existe después de migrar `ses_global`.** La migración base (`20260821000000_baseline_ses_global`) inserta al usuario Supervisor; ejecutar luego a mano `esquemas_control_global/003_crear_supervisor_inicial.sql` falló por duplicidad y se revirtió por la transacción, sin dejar datos alterados. Corregido el texto en [INSTALACION.md](../../despliegue/INSTALACION.md): no ejecutar ese SQL después de migrar. El paquete `34bf206` ya generado conserva la versión anterior de ese archivo; el SQL sigue incluido en el paquete (sin uso en una instalación con Prisma): no se modificó el empaquetador ni se regeneró el paquete.
+2. **La URL base de WinDev se configura sin `/apicompras`** (SES la agrega). Con ese prefijo repetido el catálogo de IVA y los demás datos no cargan. Documentado en INSTALACION.md.
+3. **Usuario recién creado en el Groupware nativo de WinDev con `IDExternal` duplicado en `GPU_WebUser`.** Hizo que los usuarios WinDev aparecieran como «ocupados» al vincular (SES trata como ocupado cualquier `idExternal` no vacío distinto del usuario). Se corrigió **solamente el dato del usuario de prueba**. **Causa pendiente de investigación en WinDev**, sin modificar SES.
+4. **Procedimiento reproducible de instalación en Ubuntu**: documentado en INSTALACION.md a partir de los pasos validados (versiones, repositorios, usuario y bases, paquete, configuración, migraciones, arranque).
+
+### 18.6 Validación HTTPS parcial (Cloudflare Quick Tunnel)
+
+Se instaló `cloudflared` 2026.12.0 y se creó un Quick Tunnel protegido por correo electrónico y PIN. **Funcionaron** la conectividad, el acceso HTTPS al frontend y la autenticación de Cloudflare. **No funcionó** el ingreso: `POST /api/auth/identificar` devolvió HTTP 401 con cuerpo de texto plano `Unauthorized` (la API de SES responde JSON, por lo que el 401 podría no provenir de SES). **La causa no está confirmada**; se sospecha del mecanismo de protección del Quick Tunnel. Se decidió no invertir más tiempo en esa modalidad temporal; el túnel se detuvo, se restauró la configuración `localhost` y se comprobó nuevamente el funcionamiento de SES. **La autenticación completa por HTTPS queda pendiente para el túnel definitivo** (sección 12).
+
+### 18.7 Pendientes derivados de la etapa 1B
+
+Registrados en el [Roadmap](../00-Proyecto/Roadmap.md): script automatizado de preparación inicial de Ubuntu/VPS; validación HTTPS con Cloudflare Tunnel permanente; investigación del `IDExternal` duplicado en el Groupware nativo de WinDev; filtro por empresa en la administración de usuarios del Supervisor; evaluar una mejor presentación de nombre y apellido aprovechando la identidad WinDev sin duplicar datos innecesariamente. Ninguno está autorizado para implementar.
