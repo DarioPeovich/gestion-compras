@@ -248,6 +248,8 @@ test('Multer real traduce el exceso de partes y limpia archivos temporales', asy
   const form = new FormData()
   form.append('imagenes', new Blob(['imagen'], { type: 'image/jpeg' }), 'imagen.jpg')
   form.append('rotaciones', '[0]')
+  // Multer 2.5.0: `parts` es el máximo admitido; con parts: 2, la tercera parte lo excede.
+  form.append('adicional', 'x')
   const response = await fetch(`http://127.0.0.1:${server.address().port}/captura`, {
     method: 'POST',
     body: form,

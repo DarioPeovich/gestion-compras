@@ -9,7 +9,8 @@ export const CAPTURA_MOVIL_MAX_BYTES_POR_IMAGEN = 10 * 1024 * 1024
 export const CAPTURA_MOVIL_MAX_BYTES_TOTALES = 60 * 1024 * 1024
 export const CAPTURA_MOVIL_MAX_CAMPOS = 1
 export const CAPTURA_MOVIL_MAX_BYTES_POR_CAMPO = 4096
-// Busboy emite partsLimit al alcanzar el valor configurado: 12 permite las 11 partes válidas.
+// Desde Multer 2.5.0 `parts` es el máximo admitido (se rechaza a partir de parts + 1): 12 admite las 11 partes válidas
+// (10 imágenes y `rotaciones`) con una de margen; `files` y `fields` acotan el contenido exacto.
 export const CAPTURA_MOVIL_LIMITE_PARTES = 12
 
 const upload = multer({

@@ -2,6 +2,17 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Actualización de dependencias productivas del backend — 11/12/2026
+
+Corrección de las vulnerabilidades de `npm audit --omit=dev` posteriores al paquete `b6ce444` (pendiente 9 del [Roadmap](Roadmap.md)), previa a publicar SES. **Sólo cambia `backend/package-lock.json`; `package.json` queda intacto.**
+
+- **Actualizadas dentro de sus rangos (7).** `body-parser` 2.2.2 → 2.4.0, `multer` 2.2.0 → 2.5.0, `proxy-addr` 2.0.7 → 2.0.8, `qs` 6.15.2 → 6.17.2, `fast-uri` 3.1.6 → 3.1.9, `cross-spawn` 7.0.6 → 7.1.2 y `sharp` 0.35.4 → 0.35.6 (con sus binarios `@img/*` y libvips 1.3.5). Cambios transitivos incidentales: `iconv-lite`, `semver` y `tslib`; `multer` 2.5.0 deja de depender de `concat-stream` y paquetes asociados.
+- **Evaluación de riesgo.** Alcanzables en SES: `body-parser` (se aplica antes de autenticar) y `multer` (rutas autenticadas de carga de documentos y captura móvil). Sin ruta de explotación en el código actual: `proxy-addr` (no hay `trust proxy` ni uso de IP), `cross-spawn` (fallas de Windows), `fast-uri` (sólo esquemas propios de `ajv`) y `qs` (sin `urlencoded` ni query extendida). `sharp`: exposición mínima (imágenes de operadores autenticados).
+- **`undici` se mantiene fijado en 7.24.4, a propósito.** Las fallas que informa `npm audit` corresponden a funciones que SES no usa (proxy, caché, cookies, WebSocket, EventSource, interceptores de reintento y descompresión, TLS personalizado); sólo se usa `Agent` y `fetch` hacia OpenAI. Subirlo exige editar `package.json` (está fijado exacto desde `eb115e6` por los timeouts de transporte, `headersTimeout` y `bodyTimeout`) y validarlo con una llamada real. Queda como única vulnerabilidad de `npm audit --omit=dev`.
+- **Compatibilidad con `multer` 2.5.0.** Ahora `parts` (también `fileSize` y `fieldSize`) es el máximo admitido, no el valor que dispara el rechazo. Se mantiene `CAPTURA_MOVIL_LIMITE_PARTES = 12` (sin cambio funcional; `fields` y `files` siguen acotando) y se corrigieron el comentario de `capturaMovilUpload.js` y la prueba de exceso de partes de `capturaMovilUpload.test.mjs`. Con el middleware real, cinco casos de captura dieron resultados idénticos con 2.2.0 y 2.5.0.
+- **Pruebas locales (sin `.env`, sin bases ni OpenAI).** 12 archivos del backend (carga y captura móvil, rutas y controlador de documentos, `sharp`, autenticación, CORS, protección dev/prod, circuito operativo, esquemas `ajv`, IA contextual): 132/132 antes y 132/132 después, idénticas caso por caso. `npm audit --omit=dev`: sólo `undici`.
+- **No validado.** La subida de PDF e imágenes desde el navegador con las versiones nuevas (pendiente 16 del Roadmap), la suite completa del backend y pruebas contra PostgreSQL real. No se generó paquete productivo: el VPS sigue con `b6ce444`, con las ocho vulnerabilidades, hasta que se despliegue con Docker.
+
 ## Actualización por empresa y restauración — etapa 2 del despliegue — 10/12/2026
 
 **Etapa 2 finalizada dentro del alcance validado con `b6ce444`.** Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 18.8.
