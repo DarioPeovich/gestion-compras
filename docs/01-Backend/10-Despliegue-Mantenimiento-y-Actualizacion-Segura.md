@@ -324,7 +324,7 @@ Se informan sin resolverlas unilateralmente.
 | --- | --- | --- |
 | 1 | **Paquete de producción.** 1A: preparación (instalación reproducible, compilación, arranque productivo, un único origen). 1B: validación en Linux | **1A terminada (09/12/2026). 1B ejecutada (10/12/2026): instalación y validación funcional en Ubuntu satisfactorias; HTTPS parcial** |
 | 2 | Actualización por empresa | **Finalizada dentro del alcance validado (sección 18.8), paquete `b6ce444`** |
-| 3 | Primer servidor Linux real | **Con Docker Compose (sección 18.9): paso 1 validado en VirtualBox (12/12/2026), con pendientes; pasos siguientes sin autorizar;** el VPS de Hostinger sigue con la instalación tradicional |
+| 3 | Primer servidor Linux real | **Con Docker Compose (sección 18.9): pasos 1 (12/12/2026, con pendientes) y 2 (13/12/2026) validados en VirtualBox; pasos siguientes sin autorizar;** el VPS de Hostinger sigue con la instalación tradicional |
 | 4 | Mantenimiento seguro por empresa | Sin autorizar |
 | 5 | Instancias ESTABLE y PILOTO | Sin autorizar |
 | 6 | Administración Central | Sin autorizar |
@@ -404,7 +404,7 @@ Registrados en el [Roadmap](../00-Proyecto/Roadmap.md): script automatizado de p
 - Con una sola instancia, actualizar una empresa obliga a detener SES para **todas**: no hay mantenimiento individual ni mantenimiento seguro (avisos, bloqueo de ingresos, espera de operaciones).
 - No hay cambio de instancia asignada ni rehabilitación de acceso (pasos 6 y 7 de la sección 9).
 - La restauración no recupera modificaciones de HFSQL ni archivos externos (PDF); restaurar después de que SES operó con la versión nueva pierde esas operaciones.
-- **Pendiente: los PDF y archivos de `SES_DOCUMENT_STORAGE_ROOT` no forman parte del respaldo.**
+- **Pendiente: los PDF y archivos de `SES_DOCUMENT_STORAGE_ROOT` no forman parte del respaldo.** (Los PDF referenciados se incorporaron después: sección 18.10.)
 - Sin rotación ni retención de respaldos, sin comprobación de espacio en disco, sin cifrado ni copia fuera del servidor. El manifiesto detecta alteraciones accidentales, no manipulación deliberada.
 - La actualización global es manual y asume SES detenido; no resuelve la coexistencia de dos versiones (sección 9).
 
@@ -437,3 +437,19 @@ Registrados en el [Roadmap](../00-Proyecto/Roadmap.md): script automatizado de p
 - **Antes de trasladar a Hostinger.** La imagen validada es `-sin-commit` y no debe viajar: hay que construirla de nuevo en la VM desde un paquete con commit y volver a comprobarla.
 
 No se implementaron el respaldo de documentos, Cloudflare Tunnel, SES PILOTO ni cambios del mecanismo de actualización. Límite de reproducibilidad: el lockfile fija npm, pero los paquetes `apt` y los motores de Prisma no; la base de Node se puede fijar por *digest* tras la primera construcción.
+
+### 18.10 Docker, paso 2: mantenimiento, respaldos y sustitución de imágenes (implementado el 12/12/2026; validado en VirtualBox el 13/12/2026)
+
+**Decisiones del propietario.** Reutilizar la actualización, el respaldo y la restauración de PostgreSQL de la etapa 2; incorporar los PDF al respaldo de cada empresa y un respaldo a pedido; servicio de mantenimiento independiente, con los respaldos inaccesibles desde el SES en ejecución; la restauración **no elimina ni sobrescribe documentos** y, si un documento existente no coincide con el SHA-256 esperado, informa el conflicto y **no continúa con la restauración de la base**. Sin automatización, rotación, registro de imágenes ni gestor de versiones.
+
+**Implementación.** `actualizacionBasesService.js`: el respaldo de una empresa copia a `<respaldo>.dump.documentos/` los PDF referenciados en `compras_documentos`, verifica cada SHA-256 y los lista en el manifiesto; si falta o difiere alguno, falla el respaldo completo. La restauración comprueba la copia y el almacenamiento antes de modificar nada y agrega los faltantes antes de sustituir la base. Función y script `respaldar.mjs`. `documentStorage.js` expone la ruta validada de un documento. `compose.yaml` agrega el servicio `mantenimiento` (perfil propio). Los respaldos anteriores, sin documentos, siguen siendo restaurables. La vuelta a una imagen anterior es un cambio de `SES_ESTABLE_VERSION`, sin restaurar datos, precedida por los planes de actualización con esa imagen. Afecta también a la instalación tradicional. Procedimiento: [INSTALACION-DOCKER.md](../../despliegue/INSTALACION-DOCKER.md), secciones 11 y 12.
+
+**Pruebas.** `actualizacionBases.test.mjs` 27/27 en Windows sobre bases descartables (21 anteriores y 6 de documentos). La copia coherente supone SES detenido; cada respaldo copia todos los PDF que la base referencia.
+
+**Validación práctica A-G en VirtualBox (13/12/2026), satisfactoria, sin cambios de código.** Imagen `ba44f98-sin-commit`, sustituida sin reiniciar PostgreSQL; respaldo a pedido de `compras_prueba` y `ses_global` con los PDF; respaldos inaccesibles desde SES; rechazo ante un PDF ausente sin dejar respaldos incompletos; recuperación del registro y del PDF de una factura eliminada; conflicto por PDF alterado en plan y ejecución, y SHA-256 idénticos tras reponer el original; actualización estructural con una migración descartable (imagen `prueba-migracion`) y respaldo previo; la imagen anterior rechazó la base más nueva; restauración del respaldo previo (`SIN_CAMBIOS`) y de `ses_global`; continuidad de la sesión y listado de tres facturas.
+
+**Incidencias de ejecución.** `respaldar.mjs` no admite `--help` (sólo `--database <base>`). `--confirm-respaldo` exige el nombre del archivo, no la ruta. La clave administrativa debe ir codificada en `SES_PG_ADMIN_URL`, sin exponerla (procedimiento en INSTALACION-DOCKER.md, sección 11; la variante documentada todavía no se ejecutó en la VM). El control de incompatibilidad estructural se verificó **mediante el procedimiento de mantenimiento; no es un bloqueo automático del arranque de SES**.
+
+**Límites.** Restaurar PostgreSQL no restaura HFSQL. Volver a una imagen anterior no restaura datos. La imagen validada es `-sin-commit`: la que viaje a Hostinger se construye desde un paquete con commit.
+
+**Pendiente previo a producción:** respaldos externos, automatización, rotación y el procedimiento de **recuperación completa en otro VPS** (bases, documentos y configuración). El restaurador actual rechaza respaldos de otra instalación de PostgreSQL; ese control no se modificó.

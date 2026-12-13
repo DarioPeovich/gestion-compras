@@ -1,12 +1,13 @@
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync, chmodSync, createReadStream } from 'node:fs'
+import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync, chmodSync, createReadStream, mkdirSync, rmSync } from 'node:fs'
 import { basename, isAbsolute, join, relative, resolve } from 'node:path'
 
 import { PrismaClient } from '@prisma/client'
 
 import { construirDatabaseUrl } from '../config/prismaEmpresaManager.js'
 import { validarPostgresDatabase } from '../utils/postgresDatabase.js'
+import { crearDocumentStorage } from './documentStorage.js'
 import { ejecutarInicializacionParametros } from './inicializacionParametrosEmpresas.js'
 
 // Etapa 2 del despliegue (documento 10, sección 18): actualización de una base y restauración de un respaldo, por script.
@@ -18,8 +19,13 @@ import { ejecutarInicializacionParametros } from './inicializacionParametrosEmpr
 //    la intercambia con la original por renombrado (la original se conserva como <base>_previa_<fecha>; eliminarla requiere autorización expresa).
 //    Si algo falla, la base original no se toca. Usa permisos administrativos de PostgreSQL (SES_PG_ADMIN_URL) sólo para crear y renombrar.
 //
+//  - respaldar: respaldo a pedido de una base, haya o no algo que actualizar.
+//
+// El respaldo de una empresa incluye sus documentos PDF (carpeta <respaldo>.dump.documentos/), comprobados contra compras_documentos.
+// La restauración sólo agrega los PDF que faltan: nunca sobrescribe ni elimina, y ante un PDF existente distinto no restaura la base.
+//
 // SES debe estar detenido (responsabilidad del Supervisor); como protección se rechaza la operación si hay otras conexiones a la base.
-// No recupera modificaciones de HFSQL (WinDev) ni archivos externos (PDF).
+// No recupera modificaciones de HFSQL (WinDev).
 
 export class ErrorActualizacion extends Error {
   constructor(mensaje, detalle = {}) {
@@ -33,7 +39,7 @@ export const ADVERTENCIAS_RESTAURACION = Object.freeze([
   'La restauración reemplaza TODA la base por el contenido del respaldo: se pierden las operaciones registradas después de esa fecha.',
   'La base actual no se elimina: queda renombrada como <base>_previa_<fecha>. Eliminarla requiere autorización expresa.',
   'Requiere SES_PG_ADMIN_URL (permisos administrativos de PostgreSQL) sólo durante la restauración.',
-  'No recupera modificaciones hechas en HFSQL (WinDev) ni archivos externos (PDF): pueden quedar inconsistentes con la base restaurada.',
+  'De los documentos PDF sólo se agregan los que faltan (nunca se sobrescriben ni se eliminan); no recupera modificaciones hechas en HFSQL (WinDev), que pueden quedar inconsistentes con la base restaurada.',
   'SES debe estar detenido durante la restauración.',
 ])
 
@@ -171,6 +177,84 @@ const parametrosDe = async (db, database, ejecutar) => {
   return resultado
 }
 
+// ───────────────────────── documentos (PDF) ─────────────────────────
+const carpetaDocumentosDe = (archivo) => `${archivo}.documentos`
+
+const almacenEn = (raiz) => {
+  if (!raiz || !isAbsolute(raiz)) throw new ErrorActualizacion('SES_DOCUMENT_STORAGE_ROOT debe estar configurada con una ruta absoluta para respaldar o restaurar los documentos.')
+  return crearDocumentStorage({ root: raiz })
+}
+
+// Ruta física de un documento de la empresa; una clave o empresa inválida detiene la operación.
+const rutaDocumento = (almacen, empresaId, storageKey) => {
+  try {
+    return almacen.resolvePath({ empresaId, storageKey })
+  } catch (error) {
+    throw new ErrorActualizacion(`Referencia documental inválida (${storageKey}): ${error.message}`)
+  }
+}
+
+// 'falta' | 'igual' | 'distinto'
+const compararArchivo = async (ruta, sha256) => {
+  let info
+  try { info = statSync(ruta) } catch (error) {
+    if (error.code === 'ENOENT') return 'falta'
+    throw new ErrorActualizacion(`No se puede leer el documento ${ruta}: ${error.message}`)
+  }
+  return info.isFile() && await sha256DeArchivo(ruta) === sha256 ? 'igual' : 'distinto'
+}
+
+const leerDocumentos = async (db) => {
+  const [{ existe }] = await db.$queryRawUnsafe("SELECT to_regclass('public.compras_documentos') IS NOT NULL AS existe")
+  if (!existe) return []
+  const filas = await db.$queryRawUnsafe('SELECT pdf_storage_key, pdf_sha256 FROM compras_documentos ORDER BY pdf_storage_key')
+  return filas.map((f) => ({ storageKey: f.pdf_storage_key, sha256: f.pdf_sha256 }))
+}
+
+const resumen = (lista) => `${lista.slice(0, 10).join('; ')}${lista.length > 10 ? ` (y ${lista.length - 10} más)` : ''}`
+
+// Copia al respaldo los PDF que la base referencia y comprueba cada uno. Si alguno falta o no coincide, el respaldo completo falla.
+const respaldarDocumentos = async ({ db, objetivo, carpeta, env }) => {
+  const archivos = await leerDocumentos(db)
+  const empresaId = objetivo.empresa?.id ?? null
+  if (archivos.length === 0) return { empresaId, archivos }
+  if (!empresaId) throw new ErrorActualizacion('No se pudo identificar la empresa para respaldar sus documentos.')
+  const origen = almacenEn(env.SES_DOCUMENT_STORAGE_ROOT)
+  mkdirSync(carpeta, { mode: 0o700 })
+  const copia = almacenEn(carpeta)
+  const problemas = []
+  for (const { storageKey, sha256 } of archivos) {
+    const sourcePath = rutaDocumento(origen, empresaId, storageKey)
+    if (!existsSync(sourcePath)) { problemas.push(`falta ${storageKey}`); continue }
+    try {
+      const copiado = await copia.put({ empresaId, storageKey, sourcePath })
+      if (copiado.sha256 !== sha256) problemas.push(`${storageKey} no coincide con el SHA-256 registrado`)
+    } catch (error) {
+      problemas.push(`no se pudo copiar ${storageKey}: ${error.cause?.message ?? error.message}`)
+    }
+  }
+  if (problemas.length > 0) throw new ErrorActualizacion(`El respaldo falló (documentos): ${resumen(problemas)}`)
+  return { empresaId, archivos }
+}
+
+// Antes de restaurar: la copia del respaldo tiene que estar íntegra y se informa qué falta y qué difiere en el almacenamiento actual.
+const compararDocumentos = async ({ manifiesto, archivo, objetivo, env }) => {
+  const { empresaId, archivos } = manifiesto.documentos
+  if (empresaId !== objetivo.empresa?.id) throw new ErrorActualizacion('Los documentos del respaldo pertenecen a otra identificación de empresa. No se hizo ningún cambio.')
+  const copia = almacenEn(carpetaDocumentosDe(archivo))
+  const destino = almacenEn(env.SES_DOCUMENT_STORAGE_ROOT)
+  const faltantes = []
+  const conflictos = []
+  for (const { storageKey, sha256 } of archivos) {
+    const origen = rutaDocumento(copia, empresaId, storageKey)
+    if (await compararArchivo(origen, sha256) !== 'igual') throw new ErrorActualizacion(`La copia de documentos del respaldo está incompleta o alterada (${storageKey}). No se hizo ningún cambio.`)
+    const estado = await compararArchivo(rutaDocumento(destino, empresaId, storageKey), sha256)
+    if (estado === 'falta') faltantes.push({ empresaId, storageKey, sourcePath: origen })
+    else if (estado === 'distinto') conflictos.push(storageKey)
+  }
+  return { total: archivos.length, faltantes, conflictos, destino }
+}
+
 // ───────────────────────── respaldo ─────────────────────────
 const sha256DeArchivo = (ruta) => new Promise((resolver, rechazar) => {
   const hash = createHash('sha256')
@@ -180,12 +264,13 @@ const sha256DeArchivo = (ruta) => new Promise((resolver, rechazar) => {
 const sello = (fecha) => fecha.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '')
 
 export const crearRespaldo = async ({
-  objetivo, carpeta, version, aplicadas = null, instalacion = null, ahora = () => new Date(), ejecutar = ejecutarProceso, env = process.env,
+  objetivo, carpeta, version, aplicadas = null, instalacion = null, ahora = () => new Date(), ejecutar = ejecutarProceso, env = process.env, db = null,
 }) => {
   try { accessSync(carpeta, constants.W_OK) } catch { throw new ErrorActualizacion(`La carpeta de respaldos no existe o no se puede escribir: ${carpeta}`) }
   const fecha = ahora()
   const archivo = join(carpeta, `${objetivo.database}_${sello(fecha)}.dump`)
-  if (existsSync(archivo)) throw new ErrorActualizacion(`Ya existe un respaldo con ese nombre: ${archivo}`)
+  const carpetaDocumentos = carpetaDocumentosDe(archivo)
+  if (existsSync(archivo) || existsSync(carpetaDocumentos)) throw new ErrorActualizacion(`Ya existe un respaldo con ese nombre: ${archivo}`)
   const destino = objetivo.destino ?? destinoDe(objetivo.url)
   const entorno = { PGPASSWORD: destino.clave }
   const quitar = () => { try { unlinkSync(archivo) } catch { /* no se creó */ } }
@@ -195,6 +280,17 @@ export const crearRespaldo = async ({
   const lista = await ejecutar(binario('pg_restore', env), ['--list', archivo], { env: entorno })
   if (lista.codigo !== 0 || lista.salida.trim() === '') { quitar(); throw new ErrorActualizacion(`El respaldo no pasó la verificación (pg_restore --list): ${lista.salida.trim()}`) }
   try { chmodSync(archivo, 0o600) } catch { /* sistemas sin permisos POSIX */ }
+
+  let documentos = null
+  if (objetivo.tipo === 'empresa') {
+    try {
+      documentos = await respaldarDocumentos({ db, objetivo, carpeta: carpetaDocumentos, env })
+    } catch (error) {
+      quitar()
+      rmSync(carpetaDocumentos, { recursive: true, force: true })
+      throw error
+    }
+  }
 
   const manifiesto = {
     formato: 1,
@@ -209,6 +305,7 @@ export const crearRespaldo = async ({
     versionPaquete: version,
     migracionesAplicadas: aplicadas ? aplicadas.length : null,
     ultimaMigracion: aplicadas?.length ? aplicadas[aplicadas.length - 1] : null,
+    ...(documentos ? { documentos } : {}),
   }
   writeFileSync(`${archivo}.json`, `${JSON.stringify(manifiesto, null, 2)}\n`)
   return { archivo, manifiesto }
@@ -259,7 +356,7 @@ export const actualizar = async ({
 
     const { instalacion } = await verificarDestino({ db, objetivo, ejecutar: ejecutarComando, env, cwd: rutaBackend })
     await exigirSinConexiones(db, objetivo.database)
-    const { archivo, manifiesto } = await crearRespaldo({ objetivo, carpeta: carpetaRespaldos, version, aplicadas: estado.aplicadas, instalacion, ahora, ejecutar: ejecutarComando, env })
+    const { archivo, manifiesto } = await crearRespaldo({ objetivo, carpeta: carpetaRespaldos, version, aplicadas: estado.aplicadas, instalacion, ahora, ejecutar: ejecutarComando, env, db })
     informe.respaldo = archivo
     informe.sha256 = manifiesto.sha256
     try {
@@ -281,6 +378,26 @@ export const actualizar = async ({
   }
 }
 
+// ───────────────────────── respaldo a pedido ─────────────────────────
+export const respaldar = async ({
+  objetivo: objetivoPedido, carpetaRespaldos, rutaBackend, version, conectar = conectarBase, ejecutarComando = ejecutarProceso, ahora, env,
+}) => {
+  const objetivo = normalizarObjetivo(objetivoPedido)
+  const db = conectar(objetivo.url)
+  try {
+    const { instalacion } = await verificarDestino({ db, objetivo, ejecutar: ejecutarComando, env, cwd: rutaBackend })
+    await exigirSinConexiones(db, objetivo.database)
+    const aplicadas = await leerAplicadasOpcional(db)
+    const { archivo, manifiesto } = await crearRespaldo({ objetivo, carpeta: carpetaRespaldos, version, aplicadas, instalacion, ahora, ejecutar: ejecutarComando, env, db })
+    return {
+      tipo: objetivo.tipo, base: objetivo.database, empresa: objetivo.empresa, destino: mostrarDestino(objetivo.destino), estado: 'RESPALDADA',
+      respaldo: archivo, sha256: manifiesto.sha256, documentos: manifiesto.documentos?.archivos.length ?? 0,
+    }
+  } finally {
+    await db.$disconnect()
+  }
+}
+
 // ───────────────────────── restauración ─────────────────────────
 const selloCorto = (fecha) => fecha.toISOString().replace(/\D/g, '').slice(0, 14)
 const hayBase = async (adm, nombre) => (await adm.$queryRawUnsafe('SELECT 1 AS x FROM pg_database WHERE datname = $1', nombre)).length > 0
@@ -295,10 +412,23 @@ export const restaurar = async ({
     tipo: objetivo.tipo, base: objetivo.database, empresa: objetivo.empresa, destino: mostrarDestino(objetivo.destino), respaldo: archivo, creadoEn: manifiesto.creadoEn,
     versionDelRespaldo: manifiesto.versionPaquete, empresaDelRespaldo: manifiesto.empresa, advertencias: ADVERTENCIAS_RESTAURACION, modo: ejecutar ? 'EXECUTE' : 'PLAN',
   }
+  let documentos = null
+  if (objetivo.tipo === 'empresa') {
+    if (manifiesto.documentos?.archivos.length > 0) {
+      documentos = await compararDocumentos({ manifiesto, archivo, objetivo, env: env ?? process.env })
+      informe.documentos = { enRespaldo: documentos.total, aAgregar: documentos.faltantes.length, conflictos: documentos.conflictos }
+    } else {
+      informe.documentos = manifiesto.documentos ? { enRespaldo: 0 } : 'el respaldo no incluye documentos'
+    }
+  }
   if (!ejecutar) return { ...informe, estado: 'PLAN' }
   if (confirmaBase !== objetivo.database) throw new ErrorActualizacion('Para restaurar, --confirm-database debe coincidir exactamente con la base.')
   if (confirmaRespaldo !== basename(archivo)) throw new ErrorActualizacion('Para restaurar, --confirm-respaldo debe coincidir exactamente con el nombre del archivo de respaldo.')
   if (!urlAdmin) throw new ErrorActualizacion('Falta SES_PG_ADMIN_URL: la restauración necesita permisos administrativos de PostgreSQL para crear y renombrar bases (ver INSTALACION.md, sección 9).')
+
+  if (documentos?.conflictos.length > 0) {
+    throw new ErrorActualizacion(`Conflicto de documentos: hay archivos existentes que no coinciden con el SHA-256 del respaldo (${resumen(documentos.conflictos)}). No se restauró la base ni se modificó ningún archivo.`)
+  }
 
   const admin = destinoDe(urlAdmin)
   const sufijo = selloCorto(ahora())
@@ -339,6 +469,15 @@ export const restaurar = async ({
       }
     } finally {
       await nuevaDb.$disconnect()
+    }
+
+    // Los PDF que faltan se agregan antes de sustituir la base, para que ésta nunca referencie archivos ausentes. put() nunca sobrescribe.
+    for (const { empresaId, storageKey, sourcePath } of documentos?.faltantes ?? []) {
+      try {
+        await documentos.destino.put({ empresaId, storageKey, sourcePath })
+      } catch (error) {
+        throw new ErrorActualizacion(`No se pudo reponer el documento ${storageKey}; la base original no se modificó. ${error.cause?.message ?? error.message}`)
+      }
     }
 
     // 4) Sustitución por renombrado, en una sola transacción: la original se conserva como «previa». Si falla, no cambia ninguna.
@@ -395,13 +534,13 @@ const carpetaDeRespaldos = (env, rutaBackend) => {
 const buscarEmpresaGlobal = async (database) => {
   const { default: prismaGlobal } = await import('../config/prismaGlobal.js')
   try {
-    return await prismaGlobal.sesEmpresa.findUnique({ where: { postgresDatabase: database }, select: { razonSocial: true, cuit: true } })
+    return await prismaGlobal.sesEmpresa.findUnique({ where: { postgresDatabase: database }, select: { id: true, razonSocial: true, cuit: true } })
   } finally {
     await prismaGlobal.$disconnect()
   }
 }
 
-// `modo`: 'empresa' | 'global' | 'restaurar'. Devuelve { codigoSalida, informe | error }.
+// `modo`: 'empresa' | 'global' | 'restaurar' | 'respaldar'. Devuelve { codigoSalida, informe | error }.
 export const ejecutarCLI = async (modo, argv, { env = process.env, rutaBackend, buscarEmpresa = buscarEmpresaGlobal, ...deps } = {}) => {
   try {
     const opciones = leerArgumentos(argv)
@@ -429,6 +568,11 @@ export const ejecutarCLI = async (modo, argv, { env = process.env, rutaBackend, 
       if (!opciones.database) throw new ErrorActualizacion('Indicá --database <base de la empresa>.')
       if (opciones.ejecutar && opciones.confirmDatabase !== opciones.database) throw new ErrorActualizacion('Para ejecutar, --confirm-database debe coincidir exactamente con --database.')
       informe = await actualizar({ ...comunes, objetivo: await objetivoEmpresa(opciones.database), ejecutar: opciones.ejecutar, carpetaMigraciones: join(prismaDir, 'migrations') })
+    } else if (modo === 'respaldar') {
+      if (!opciones.database) throw new ErrorActualizacion('Indicá --database <base> (una empresa o ses_global).')
+      if (opciones.ejecutar || opciones.respaldo) throw new ErrorActualizacion('El respaldo a pedido sólo admite --database.')
+      const objetivo = opciones.database === nombreGlobal ? objetivoGlobal() : await objetivoEmpresa(opciones.database)
+      informe = await respaldar({ ...comunes, objetivo })
     } else {
       if (!opciones.database || !opciones.respaldo) throw new ErrorActualizacion('Indicá --database <base> y --respaldo <archivo .dump>.')
       const objetivo = opciones.database === nombreGlobal ? objetivoGlobal() : await objetivoEmpresa(opciones.database)

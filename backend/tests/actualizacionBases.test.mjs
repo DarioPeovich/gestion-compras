@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { PrismaClient } from '@prisma/client'
 
 import {
-  actualizar, crearRespaldo, destinoDe, ejecutarCLI, ejecutarProceso, leerArgumentos, normalizarObjetivo, restaurar, verificarRespaldo,
+  actualizar, crearRespaldo, destinoDe, ejecutarCLI, ejecutarProceso, leerArgumentos, normalizarObjetivo, respaldar, restaurar, verificarRespaldo,
 } from '../src/services/actualizacionBasesService.js'
 import { ejecutarInicializacionParametros } from '../src/services/inicializacionParametrosEmpresas.js'
 
@@ -439,5 +439,116 @@ describe('actualización y restauración sobre bases descartables', { skip: !hay
     // El paquete real no incluye la migración de la prueba: la base es "más nueva" y se rechaza de forma controlada.
     assert.equal(r.codigoSalida, 1)
     assert.match(r.error, /más nueva que el paquete/)
+  })
+
+  // ── documentos (PDF) junto con la base de la empresa ──
+  const EMPRESA_DOCS = { ...EMPRESA, id: randomUUID() }
+  const raizDocs = join(TEMP, 'almacen')
+  const envDocs = { ...ENV_PG, SES_DOCUMENT_STORAGE_ROOT: raizDocs }
+  const documentos = []
+  const rutaDoc = (d) => join(raizDocs, EMPRESA_DOCS.id, ...d.storageKey.split('/'))
+  const comunesDocs = (extra = {}) => ({ ...comunesEmp(v2, { env: envDocs, ...extra }), objetivo: { ...objetivoEmpresa(v2.esquema), empresa: EMPRESA_DOCS } })
+  const sql = async (consulta, ...valores) => {
+    const c = cliente(BASE_EMP)
+    try { return await c.$queryRawUnsafe(consulta, ...valores) } finally {
+      await c.$disconnect(); clientes.splice(clientes.indexOf(c), 1); await new Promise((r) => setTimeout(r, 300))
+    }
+  }
+  const insertar = (d) => sql(`INSERT INTO compras_documentos (id, clase, origen, pdf_nombre_original, pdf_storage_key, pdf_size_bytes, pdf_sha256, pdf_page_count, creado_por_usuario_id)
+    VALUES ($1::uuid, 'COMPROBANTE_COMPRAS', 'PDF_SUBIDO', 'prueba.pdf', $2, $3, $4, 1, $5::uuid) RETURNING 1 AS ok`, d.id, d.storageKey, d.contenido.length, d.sha256, randomUUID())
+  const cantidad = async () => (await sql('SELECT count(*)::int AS n FROM compras_documentos'))[0].n
+  const restaurarDocs = (archivo, extra = {}) => restaurar({
+    ...comunesDocs(), archivo, ejecutar: true, urlAdmin: urlBase, confirmaBase: BASE_EMP, confirmaRespaldo: basename(archivo), ...extra,
+  })
+  const enRespaldo = (archivo, d) => join(`${archivo}.documentos`, EMPRESA_DOCS.id, ...d.storageKey.split('/'))
+  let respaldoDocs
+
+  test('respaldo a pedido: la empresa incluye sus PDF, comprobados contra la base', async () => {
+    for (const texto of ['primer documento', 'segundo documento']) {
+      const id = randomUUID()
+      const d = { id, storageKey: `documentos/2026/12/${id}.pdf`, contenido: Buffer.from(`%PDF ${texto}`) }
+      d.sha256 = createHash('sha256').update(d.contenido).digest('hex')
+      mkdirSync(join(raizDocs, EMPRESA_DOCS.id, 'documentos', '2026', '12'), { recursive: true })
+      writeFileSync(rutaDoc(d), d.contenido)
+      await insertar(d)
+      documentos.push(d)
+    }
+    const r = await respaldar(comunesDocs())
+    respaldoDocs = r.respaldo
+    assert.deepEqual([r.estado, r.documentos], ['RESPALDADA', 2])
+    for (const d of documentos) assert.deepEqual(readFileSync(enRespaldo(respaldoDocs, d)), d.contenido)
+    const manifiesto = JSON.parse(readFileSync(`${respaldoDocs}.json`, 'utf8'))
+    assert.equal(manifiesto.documentos.empresaId, EMPRESA_DOCS.id)
+    assert.equal(manifiesto.documentos.archivos.length, 2)
+  })
+
+  test('un PDF ausente o distinto hace fallar el respaldo, sin dejar archivos, y no se migra', async () => {
+    const [d] = documentos
+    const antes = readdirSync(respaldos).length
+    const despues = async (patron) => {
+      await new Promise((r) => setTimeout(r, 1100)) // nombre de respaldo distinto
+      await assert.rejects(respaldar(comunesDocs()), patron)
+      assert.equal(readdirSync(respaldos).length, antes)
+    }
+    rmSync(rutaDoc(d))
+    await despues(/falta documentos/)
+    writeFileSync(rutaDoc(d), 'otro contenido')
+    await despues(/no coincide con el SHA-256/)
+    await sql("DELETE FROM compras_parametros WHERE clave = 'ocr.habilitado' RETURNING 1 AS ok")
+    await assert.rejects(actualizar(comunesDocs({ ejecutar: true })), /documentos/)
+    assert.equal((await sql("SELECT count(*)::int AS n FROM compras_parametros WHERE clave = 'ocr.habilitado'"))[0].n, 0, 'sin respaldo no se inicializó nada')
+    writeFileSync(rutaDoc(d), d.contenido)
+    const r = await actualizar(comunesDocs({ ejecutar: true }))
+    assert.equal(r.estado, 'ACTUALIZADA')
+    assert.equal(JSON.parse(readFileSync(`${r.respaldo}.json`, 'utf8')).documentos.archivos.length, 2, 'la actualización también respalda los PDF')
+  })
+
+  test('restauración: con un PDF existente distinto informa el conflicto y no cambia la base ni los archivos', async () => {
+    const [uno, dos] = documentos
+    writeFileSync(rutaDoc(uno), 'contenido modificado')
+    rmSync(rutaDoc(dos))
+    const plan = await restaurarDocs(respaldoDocs, { ejecutar: false })
+    assert.deepEqual(plan.documentos, { enRespaldo: 2, aAgregar: 1, conflictos: [uno.storageKey] })
+    const previas = await derivadas('previa')
+    await assert.rejects(restaurarDocs(respaldoDocs), /Conflicto de documentos/)
+    assert.deepEqual(await derivadas('previa'), previas)
+    assert.deepEqual(await derivadas('nueva'), [])
+    assert.equal(readFileSync(rutaDoc(uno), 'utf8'), 'contenido modificado', 'no se sobrescribe')
+    assert.ok(!existsSync(rutaDoc(dos)), 'tampoco se agregan los faltantes')
+    writeFileSync(rutaDoc(uno), uno.contenido)
+  })
+
+  test('restauración: copia del respaldo alterada se rechaza', async () => {
+    const [uno] = documentos
+    writeFileSync(enRespaldo(respaldoDocs, uno), 'alterado')
+    await assert.rejects(restaurarDocs(respaldoDocs, { ejecutar: false }), /copia de documentos del respaldo está incompleta o alterada/)
+    writeFileSync(enRespaldo(respaldoDocs, uno), uno.contenido)
+  })
+
+  test('restauración: repone el registro y el PDF eliminados, sin borrar los posteriores', async () => {
+    const [, dos] = documentos
+    await sql('DELETE FROM compras_documentos WHERE id = $1::uuid RETURNING 1 AS ok', dos.id)
+    rmSync(rutaDoc(dos), { force: true })
+    const posterior = join(raizDocs, EMPRESA_DOCS.id, 'documentos', '2026', '12', `${randomUUID()}.pdf`)
+    writeFileSync(posterior, 'documento posterior al respaldo')
+    const r = await restaurarDocs(respaldoDocs)
+    assert.equal(r.estado, 'RESTAURADA')
+    creadas.push(r.basePrevia)
+    assert.equal(await cantidad(), 2)
+    assert.deepEqual(readFileSync(rutaDoc(dos)), dos.contenido)
+    assert.ok(existsSync(posterior), 'no se elimina nada')
+  })
+
+  test('línea de comandos: respaldar no depende de que haya algo que actualizar', async () => {
+    const env = { ...envDocs, SES_GLOBAL_DATABASE_URL: urlDe(BASE_GLOBAL), DATABASE_URL: urlDe('postgres'), SES_BACKUP_DIR: respaldos }
+    const cli = (argv) => ejecutarCLI('respaldar', argv, { env, rutaBackend: RAIZ, buscarEmpresa: async () => EMPRESA_DOCS })
+    await new Promise((r) => setTimeout(r, 1100))
+    const r = await cli(['--database', BASE_EMP])
+    assert.equal(r.codigoSalida, 0, r.error)
+    assert.equal(r.informe.documentos, 2)
+    assert.match((await cli([])).error, /Indicá --database/)
+    assert.match((await cli(['--database', BASE_EMP, '--execute'])).error, /sólo admite --database/)
+    const global = await cli(['--database', BASE_GLOBAL])
+    assert.deepEqual([global.codigoSalida, global.informe.documentos], [0, 0])
   })
 })

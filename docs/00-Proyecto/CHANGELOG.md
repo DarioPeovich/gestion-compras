@@ -2,6 +2,16 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Respaldo de documentos y mantenimiento con Docker, paso 2 — 12/12/2026
+
+**Implementado y validado en VirtualBox (13/12/2026).** Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 18.10.
+
+- **Cambio.** El respaldo de una empresa incluye sus PDF, verificados por SHA-256; la restauración sólo agrega los que faltan y no restaura ante un PDF distinto. Script `respaldar.mjs` y servicio `mantenimiento` en Compose.
+- **Pruebas locales.** `actualizacionBases.test.mjs` 27/27 sobre bases descartables.
+- **Validación práctica A-G.** Imagen `ba44f98-sin-commit`; respaldo a pedido con PDF, aislamiento de respaldos, rechazo ante PDF ausente o alterado, recuperación de un documento eliminado, actualización con migración descartable, detección por la imagen anterior y restauración de empresa y `ses_global`.
+- **Incidencias.** `respaldar.mjs` no admite `--help`; `--confirm-respaldo` sólo el nombre del archivo; clave administrativa codificada en `SES_PG_ADMIN_URL`; la incompatibilidad estructural no bloquea el arranque de SES.
+- **Límites y pendiente.** No restaura HFSQL; volver de imagen no restaura datos. Antes de producción: respaldos externos, automatización, rotación y recuperación en otro VPS (Roadmap 18).
+
 ## Despliegue con Docker Compose, paso 1 — 12/12/2026
 
 **Validado funcionalmente en Ubuntu VirtualBox, con pendientes.** Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 18.9. Sin cambios de código funcional.

@@ -246,6 +246,8 @@ export const crearDocumentStorage = ({ root = process.env.SES_DOCUMENT_STORAGE_R
   }
 
   return {
+    // Ruta física validada de un documento (la usan los respaldos para copiarlo y comprobarlo).
+    resolvePath: (args) => resolvePath(args).filePath,
     put,
     exists,
     openReadStream,

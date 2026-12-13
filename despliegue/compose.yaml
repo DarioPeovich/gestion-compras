@@ -34,3 +34,21 @@ services:
     ports:
       # Sólo en el propio servidor (validación por túnel SSH). Docker publica saltándose el cortafuegos: no abrir a 0.0.0.0.
       - "127.0.0.1:${SES_PUERTO_LOCAL:-3001}:3001"
+
+  # Mantenimiento (actualizar, respaldar, restaurar) con la misma imagen. No arranca con "up": se usa con "docker compose run --rm mantenimiento ...",
+  # con ses-estable detenido. Sólo este servicio monta los respaldos: el SES en ejecución no puede leerlos ni borrarlos.
+  mantenimiento:
+    image: ses-compras:${SES_ESTABLE_VERSION:?definir SES_ESTABLE_VERSION en .env (la de VERSION.json)}
+    profiles: ["mantenimiento"]
+    init: true
+    env_file:
+      - ${SES_CONFIG_DIR:?definir SES_CONFIG_DIR en .env}/ses-estable.env
+    environment:
+      SES_BACKUP_DIR: /datos/respaldos
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ${SES_DATOS_DIR}/documentos:/datos/documentos
+      - ${SES_DATOS_DIR}/logs:/datos/logs
+      - ${SES_DATOS_DIR}/respaldos:/datos/respaldos
