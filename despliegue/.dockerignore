@@ -1,0 +1,10 @@
+# Contexto de construcción = carpeta del paquete. Nada de configuración, claves ni material de despliegue entra en la imagen.
+**/node_modules
+**/.env
+**/.env.*
+*.env
+compose.yaml
+INSTALACION.md
+INSTALACION-DOCKER.md
+Dockerfile
+.dockerignore

@@ -1,0 +1,36 @@
+# SES Compras con Docker Compose (documento 10, sección 18.9). Paso 1: PostgreSQL 17 y SES ESTABLE.
+# Copiar a /srv/ses/compose.yaml. Las variables se leen de /srv/ses/.env (plantilla: compose.ejemplo.env). Guía: INSTALACION-DOCKER.md.
+name: ses
+
+services:
+  postgres:
+    image: postgres:${SES_POSTGRES_VERSION:-17.12}-bookworm
+    restart: unless-stopped
+    environment:
+      # Superusuario de arranque (sirve además para SES_PG_ADMIN_URL durante una restauración). SES NO lo usa: usa el rol ses_app.
+      POSTGRES_USER: ses_admin
+      POSTGRES_PASSWORD: ${SES_POSTGRES_ADMIN_PASSWORD:?definir SES_POSTGRES_ADMIN_PASSWORD en .env}
+    volumes:
+      - ${SES_DATOS_DIR:?definir SES_DATOS_DIR en .env}/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ses_admin -d postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    # Sin puertos publicados: sólo los contenedores de esta red llegan a PostgreSQL.
+
+  ses-estable:
+    image: ses-compras:${SES_ESTABLE_VERSION:?definir SES_ESTABLE_VERSION en .env (la de VERSION.json)}
+    restart: unless-stopped
+    init: true
+    env_file:
+      - ${SES_CONFIG_DIR:?definir SES_CONFIG_DIR en .env}/ses-estable.env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ${SES_DATOS_DIR}/documentos:/datos/documentos
+      - ${SES_DATOS_DIR}/logs:/datos/logs
+    ports:
+      # Sólo en el propio servidor (validación por túnel SSH). Docker publica saltándose el cortafuegos: no abrir a 0.0.0.0.
+      - "127.0.0.1:${SES_PUERTO_LOCAL:-3001}:3001"

@@ -107,6 +107,8 @@ De ellas depende el bloqueo de Laboratorio IA, Laboratorio 2 y Review V2 en prod
 
 **Acceso desde Gestión Ventas** (**implementado y verificado en desarrollo** el 08/12/2026 por el propietario; referencia: [documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md), sección 10 y 12.16): abre en el navegador predeterminado la dirección del parámetro `SESCompras_URL`, sin autenticación automática ni envío de contraseñas o tokens; la asignación ESTABLE/PILOTO la sigue resolviendo SES. Se probó con `http://localhost:4174`; **pendiente para el despliegue:** configurar en cada instalación esta única dirección oficial.
 
+**REGISTRADO PARA EL DISEÑO DE LA ETAPA 5** (propietario, 12/12/2026; **sin diseño ni autorización de implementar**). Concepto de **SES Central**: un **módulo superior, independiente de ESTABLE y PILOTO**, responsable del **acceso único**, la **autenticación**, la **administración central** y el **direccionamiento por empresa**. Su relación con lo acordado en esta sección y en la sección 5 (Administración Central, etapa 6) y con la autenticación que hoy vive dentro de la aplicación operativa se definirá al diseñarlo.
+
 ## 5. Administración Central SES
 
 **ACORDADO** (se desarrollará **posteriormente**; no está autorizada su implementación)
@@ -136,7 +138,7 @@ Responsabilidades conceptuales (**ACORDADO**): consultar empresas y versiones as
 
 **PENDIENTE DE VERIFICACIÓN**
 
-- El mecanismo concreto de publicación: **scripts propios, Coolify, GitHub Actions u otra herramienta existente y sencilla.** Se prefiere la herramienta estándar más simple (principio 3).
+- El mecanismo concreto de publicación: **scripts propios, Coolify, GitHub Actions u otra herramienta existente y sencilla.** Se prefiere la herramienta estándar más simple (principio 3). **Decidido el 11/12/2026: imágenes Docker y Docker Compose, construidas a partir del paquete y trasladadas con `docker save` y `docker load` (sección 18.9).**
 
 ## 7. Mantenimiento individual por empresa
 
@@ -322,7 +324,7 @@ Se informan sin resolverlas unilateralmente.
 | --- | --- | --- |
 | 1 | **Paquete de producción.** 1A: preparación (instalación reproducible, compilación, arranque productivo, un único origen). 1B: validación en Linux | **1A terminada (09/12/2026). 1B ejecutada (10/12/2026): instalación y validación funcional en Ubuntu satisfactorias; HTTPS parcial** |
 | 2 | Actualización por empresa | **Finalizada dentro del alcance validado (sección 18.8), paquete `b6ce444`** |
-| 3 | Primer servidor Linux real | Sin autorizar |
+| 3 | Primer servidor Linux real | **Con Docker Compose (sección 18.9): paso 1 validado en VirtualBox (12/12/2026), con pendientes; pasos siguientes sin autorizar;** el VPS de Hostinger sigue con la instalación tradicional |
 | 4 | Mantenimiento seguro por empresa | Sin autorizar |
 | 5 | Instancias ESTABLE y PILOTO | Sin autorizar |
 | 6 | Administración Central | Sin autorizar |
@@ -417,3 +419,21 @@ Registrados en el [Roadmap](../00-Proyecto/Roadmap.md): script automatizado de p
 **Límites de la validación en Ubuntu.** El plan global se verificó en modo de consulta. No se ejecutaron migraciones estructurales pendientes ni una restauración efectiva de `ses_global`. Los tiempos y el espacio con bases grandes y la coordinación con SES en ejecución más allá del control de conexiones siguen sin probarse. Se conservan las limitaciones y pendientes del Roadmap.
 
 **Cierre.** La etapa 2 quedó finalizada dentro del alcance validado con el paquete `b6ce444` en Ubuntu Server 24.04.5 y PostgreSQL 17.12. El próximo objetivo es planificar la etapa 3, el primer servidor Linux real para validación. Su implementación sigue sin autorización.
+
+### 18.9 Despliegue con Docker Compose (decidido el 11/12/2026; paso 1 validado en VirtualBox el 12/12/2026)
+
+**Decisiones del propietario (aprobadas conceptualmente el 11/12/2026).** Arquitectura de despliegue con **Docker completo mediante Docker Compose**, sin Kubernetes ni herramientas adicionales. 1) **PostgreSQL 17 en contenedor**, con los datos en directorios del anfitrión (una base por empresa y `ses_global`, sin cambios). 2) Las imágenes de SES se **construyen en Ubuntu VirtualBox**; la **misma imagen**, ya validada, se traslada a Hostinger con `docker save` y `docker load`, verificando arquitectura e identidad (`Id`) de la imagen y su suma SHA-256, **sin reconstruir en producción**; la imagen que viaje debe provenir de un paquete con commit. 3) El **respaldo coherente de PostgreSQL y de los documentos PDF** se incorpora en el paso 2, aprovechando el mantenimiento existente (cierra el pendiente de la sección 18.8). 4) El **enrutamiento por empresa entre ESTABLE y PILOTO se difiere a la etapa 5**: Docker permite tener ambas instancias, pero hoy no existe asignación de instancia por empresa (sección 4) y su diseño es propio. Sin `tmpfs` para las subidas (`multer` escribe en `/tmp` del contenedor) mientras no se justifique por necesidad y consumo de memoria. Esto concreta el mecanismo de publicación pendiente de las secciones 6 y 15 (punto 6).
+
+**Qué se conserva (sin cambios de código).** El paquete de `prepararPaquete.mjs` pasa a ser el contexto de construcción de la imagen (ya incluye `despliegue/`); `iniciarProduccion.mjs` es el comando de la imagen; el backend, Prisma, la inicialización de parámetros, los scripts de actualización y restauración y el servicio que los implementa siguen igual (se ejecutan con `docker compose run --rm` desde la imagen de la versión destino). La imagen reproduce la disposición del paquete (`/app/backend`, `/app/frontend/dist`, `/app/VERSION.json`).
+
+**Qué se agregó (paso 1).** En `despliegue/` (viajan en el paquete): `Dockerfile` (Node 24.24.0 sobre Debian, dependencias de producción con `npm ci --omit=dev`, ambos clientes Prisma, `postgresql-client-17`, usuario no root, `HEALTHCHECK` sobre `/api/status`), `.dockerignore`, `compose.yaml` (servicios `postgres` y `ses-estable`; sin puertos de PostgreSQL publicados; SES sólo en `127.0.0.1`), plantillas `compose.ejemplo.env` y `configuracion.docker.ejemplo.env` e [INSTALACION-DOCKER.md](../../despliegue/INSTALACION-DOCKER.md). Un `.gitattributes` fija fin de línea LF para esos archivos (se interpretan en Linux). Configuración, claves, datos y documentos quedan **fuera de la imagen**, en `/srv/ses`. La instalación tradicional (`INSTALACION.md`) no se modificó y se conserva.
+
+**Estado: paso 1 validado funcionalmente en Ubuntu VirtualBox (12/12/2026)**, con pruebas manuales del propietario. No fue necesario modificar el `Dockerfile`, Compose ni código funcional.
+
+- **Entorno e imagen.** Docker Engine 29.10.2 y Docker Compose 5.8.1; imagen `ses-compras:5337848-sin-commit` (685 MB en disco, 166 MB de contenido), con Node.js 24.24.0 y cliente PostgreSQL 17.12; servidor `postgres:17.12-bookworm`; ambos contenedores `healthy`; SES como `uid=1000(node)`.
+- **Comprobado.** 3 migraciones globales y 18 empresariales; inicialización consistente de los dos parámetros; activación del Supervisor, alta de empresa y administrador; vinculación con usuario WinDev y consultas de proveedores, artículos y costos; carga de un JPEG (convertido a PDF) y de un PDF original, ambos almacenados fuera del contenedor; `down` y `up -d` con persistencia de sesión, empresa, documentos e IVA 21 %, y visualización de ambos PDF después.
+- **Incidencias.** Error de escritura en `DATABASE_URL`, corregido a mano; `IDExternal` duplicado en GroupWare al crear `PruebaDocker` (conocido, Roadmap 12), corregido sólo para ese usuario. Docker se administró con `sudo`, sin agregar el usuario al grupo `docker`.
+- **Pendiente de validar.** Archivos cercanos a los límites de tamaño, captura móvil, OCR real, comprobación directa del bloqueo de las rutas de laboratorio y persistencia del parámetro de OCR desde Supervisor.
+- **Antes de trasladar a Hostinger.** La imagen validada es `-sin-commit` y no debe viajar: hay que construirla de nuevo en la VM desde un paquete con commit y volver a comprobarla.
+
+No se implementaron el respaldo de documentos, Cloudflare Tunnel, SES PILOTO ni cambios del mecanismo de actualización. Límite de reproducibilidad: el lockfile fija npm, pero los paquetes `apt` y los motores de Prisma no; la base de Node se puede fijar por *digest* tras la primera construcción.

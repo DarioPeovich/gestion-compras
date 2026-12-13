@@ -2,6 +2,14 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Despliegue con Docker Compose, paso 1 — 12/12/2026
+
+**Validado funcionalmente en Ubuntu VirtualBox, con pendientes.** Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 18.9. Sin cambios de código funcional.
+
+- **Cambio.** `despliegue/Dockerfile`, `compose.yaml`, `.dockerignore`, plantillas de configuración e `INSTALACION-DOCKER.md`; `.gitattributes` para fin de línea LF. Imagen de SES construida desde el paquete existente, PostgreSQL 17 y SES ESTABLE; configuración, datos y documentos fuera de la imagen. La instalación tradicional no cambia.
+- **Validado.** Docker 29.10.2 y Compose 5.8.1; imagen `5337848-sin-commit`; migraciones (3 globales, 18 empresariales), parámetros, Supervisor, empresa, administrador, WinDev, carga y visualización de JPEG y PDF, persistencia tras `down` y `up -d`, ejecución sin root.
+- **Pendiente.** Archivos cercanos a los límites, captura móvil, OCR real, bloqueo de rutas de laboratorio y persistencia del parámetro de OCR.
+
 ## Actualización de dependencias productivas del backend — 11/12/2026
 
 Corrección de las vulnerabilidades de `npm audit --omit=dev` posteriores al paquete `b6ce444` (pendiente 9 del [Roadmap](Roadmap.md)), previa a publicar SES. **Sólo cambia `backend/package-lock.json`; `package.json` queda intacto.**

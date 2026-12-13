@@ -1,0 +1,5 @@
+# Los archivos de Docker se interpretan en Linux: siempre con fin de línea LF, aunque se prepare el paquete desde Windows.
+despliegue/Dockerfile text eol=lf
+despliegue/.dockerignore text eol=lf
+despliegue/compose.yaml text eol=lf
+despliegue/*.env text eol=lf
