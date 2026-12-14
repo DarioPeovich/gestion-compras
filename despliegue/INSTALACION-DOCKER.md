@@ -340,7 +340,7 @@ Validación ejecutada por el propietario en VirtualBox, sin cambios de código.
 
 **Medición de IA** (WineRod A 0014-00094172): modelo `gpt-6.1-terra`, motor `LIVIANO_TERRA`, razonamiento `low`; 26.521 ms en el backend y 26,64 s en el navegador; 6.124 tokens de entrada, 2.074 de salida, 8.198 en total; HTTP 200, sin error 524. Los registros no informan el costo. No se llegó a la interpretación económica de Terra ni se registró el comprobante.
 
-**Medición posterior (14/12/2026, imagen `460c6cf`).** WineRod completó la interpretación económica y el Review a través de `https://pruebas.ses-erp.com`: modelo `gpt-6-astra`, 49.934 ms, sin error 524. No se registró el comprobante.
+**Medición posterior (14/12/2026, imagen `460c6cf`).** WineRod completó la interpretación económica y el Review a través de `https://pruebas.ses-erp.com`: modelo `gpt-6.1-terra` con razonamiento `low` (verificado en PostgreSQL; el log de esa imagen informa por error `gpt-6-astra`), 49.934 ms, sin error 524. No se registró el comprobante.
 
 **Pendiente, no aprobado:**
 

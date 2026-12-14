@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 
 import { VERSION_RESPUESTA_FISCAL_INCERTIDUMBRE_1 } from '../src/domain/laboratorioIa/contratoFiscalIncertidumbre.js'
+import { construirRegistroIA } from '../src/services/iaContextualOperacion.js'
 import { crearModoDocumentalStore } from '../src/services/laboratorio2ModoDocumentalStore.js'
 import { FAMILIA_FISCAL_AUTONOMA_SIN_PACK, crearLaboratorio2Service } from '../src/services/laboratorio2Service.js'
 import { crearEjecucionesLaboratorioIaStore } from '../src/services/laboratorioIaEjecucionesStore.js'
@@ -66,7 +67,7 @@ const respuestaValida = ({ alternativasEn = [] } = {}) => ({
 })
 
 
-const armar = ({ crear = async () => respuestaValida() } = {}) => {
+const armar = ({ crear = async () => respuestaValida(), registrarIA = () => {} } = {}) => {
   const dir = mkdtempSync(join(tmpdir(), 'labo2-etapa3-'))
   const almacenReservas = crearAlmacenReservasMemoria()
   const operativas = crearEjecucionesOperativasEnMemoria()
@@ -87,7 +88,7 @@ const armar = ({ crear = async () => respuestaValida() } = {}) => {
         estadoTerra.transaccionesAbiertasAlResponder = seguimiento.abiertas
         estadoTerra.filasAlResponder = [...operativas.memoria.filas.values()].map((fila) => fila.estado)
         const json = await crear(solicitud)
-        return { id: 'resp_sintetica', status: 'completed', model: 'gpt-6.1-terra', reasoning: { effort: 'low' }, usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 }, output_text: JSON.stringify(json) }
+        return { id: 'resp_sintetica', _request_id: 'req_sintetico', status: 'completed', model: 'gpt-6.1-terra', reasoning: { effort: 'low' }, usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 }, output_text: JSON.stringify(json) }
       },
     },
     cerrar: async () => {},
@@ -113,7 +114,7 @@ const armar = ({ crear = async () => respuestaValida() } = {}) => {
   const archivosExperimentales = crearEjecucionesLaboratorioIaStore({ obtenerDirectorio: () => join(dir, 'laboratorio-2') })
   const servicio = crearLaboratorio2Service({
     contextoService, presentacionesService: presentaciones, interpretacionService: interpretacion, crearCliente: () => cliente,
-    obtenerConfig: () => ({ apiKey: 'clave-sintetica' }), guardaIA: { ejecutar: async (_ctx, accion) => accion() }, registrarIA: () => {},
+    obtenerConfig: () => ({ apiKey: 'clave-sintetica' }), guardaIA: { ejecutar: async (_ctx, accion) => accion() }, registrarIA,
     consultaHabilitada: () => false, consultaOperativaHabilitada: () => true, cargarDatosOcr: async () => null, precios: () => null,
     ejecuciones: archivosExperimentales, ejecucionesOperativas: operativas.repo,
     modosDocumentales: crearModoDocumentalStore({ obtenerDirectorio: () => join(dir, 'laboratorio-2') }),
@@ -158,6 +159,24 @@ test('ciclo completo: INICIADA queda CONFIRMADA en PostgreSQL antes de llamar a 
   assert.equal(guardado.versiones.pdfSha256, guardado.documento.pdf.sha256)
   assert.ok(guardado.solicitud && guardado.metricas && guardado.entrada, 'solicitud reproducible, métricas y entrada conservadas')
   assert.ok(sinArchivos(ctx), 'no se escribió ningún archivo (ni experimental ni copia alternativa)')
+})
+
+test('el registro de la consulta operativa informa el modelo que respondió, los tokens y el identificador de la petición (nunca el modelo de la IA contextual)', async () => {
+  const eventos = []
+  const { ctx, ana } = await preparado({ registrarIA: (evento) => eventos.push(construirRegistroIA(evento)) })
+  await consultar(ctx, reservaDe(ana))
+  assert.equal(eventos.length, 1)
+  const { resultado, modelo, requestId, usage } = eventos[0]
+  assert.deepEqual({ resultado, modelo, requestId }, { resultado: 'ok', modelo: 'gpt-6.1-terra', requestId: 'req_sintetico' })
+  assert.deepEqual(usage, { input_tokens: 10, output_tokens: 5, total_tokens: 15, reasoning_tokens: null })
+})
+
+test('si Terra falla sin responder, el registro informa el modelo solicitado y no inventa tokens', async () => {
+  const eventos = []
+  const { ctx, ana } = await preparado({ crear: async () => { throw new Error('corte sintético') }, registrarIA: (evento) => eventos.push(construirRegistroIA(evento)) })
+  await assert.rejects(consultar(ctx, reservaDe(ana)))
+  assert.equal(eventos.length, 1)
+  assert.deepEqual({ resultado: eventos[0].resultado, modelo: eventos[0].modelo, usage: eventos[0].usage }, { resultado: 'error', modelo: 'gpt-6.1-terra', usage: null })
 })
 
 test('si la ejecución INICIADA no se puede persistir, NO se consulta a Terra', async () => {

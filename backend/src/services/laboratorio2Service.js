@@ -933,7 +933,14 @@ export const crearLaboratorio2Service = ({
             },
           },
           guardaIA,
-          registrarIA,
+          // Circuito operativo: el registro informa el modelo realmente utilizado y, cuando el proveedor los devolvió, tokens e identificador de la petición.
+          // Sin esto rige el modelo de la IA contextual, que acá no interviene.
+          registrarIA: operativa !== true ? registrarIA : (evento) => registrarIA({
+            ...evento,
+            modelo: captura.respuestaProveedor?.modelo ?? solicitud.model,
+            usage: captura.usage,
+            requestId: captura.respuestaProveedor?.requestId ?? evento.requestId,
+          }),
           datos: entrada,
           empresaId,
           usuarioId,

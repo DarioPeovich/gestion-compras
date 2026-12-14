@@ -2,6 +2,13 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Registro del modelo de IA en la consulta económica operativa — 14/12/2026
+
+- El log informaba `gpt-6-astra` (modelo de la IA contextual) aunque la consulta usaba `gpt-6.1-terra` con razonamiento `low`, verificado en PostgreSQL.
+- Ahora registra el modelo que respondió (o el solicitado si falla) y, cuando el proveedor los devuelve, tokens e identificador de la petición.
+- Sin cambios en el modelo, el razonamiento, los prompts ni el comportamiento de la interpretación; las consultas experimentales no cambian.
+- Pruebas relacionadas 101/101, sin llamadas reales a la IA. La VM sigue en `460c6cf`: se incorpora en la próxima actualización.
+
 ## Agotamiento del pool de conexiones en la confirmación de matching — 14/12/2026
 
 **Cerrado: validado en simulación y en VirtualBox** (commit `460c6cf`). Documento 11, sección 28.
