@@ -8,6 +8,8 @@ Documento rector del diseño conceptual **consensuado entre el propietario del p
 
 **Actualización del 10/12/2026.** La etapa 1A está finalizada. La instalación y la validación funcional de la etapa 1B en Ubuntu Server 24.04 fueron satisfactorias (pruebas manuales); **la validación HTTPS permanece parcial** y se conservan las pruebas pendientes (OCR con IA, registración definitiva, ejecución como servicio, respaldo), sección 18.3 a 18.7. No se modificó código de SES. **La etapa 2 quedó finalizada dentro del alcance validado con el paquete `b6ce444` en Ubuntu Server 24.04.5 y PostgreSQL 17.12.** El próximo objetivo es planificar la etapa 3, el primer servidor Linux real para validación. Su implementación sigue sin autorización.
 
+**Actualización del 14/12/2026.** Despliegue con Docker Compose validado en VirtualBox en sus pasos 1 a 3 (secciones 18.9 a 18.11), con pendientes. El acceso HTTPS con autenticación completa quedó validado con túnel permanente (18.11). El traslado a Hostinger está pendiente.
+
 Cada afirmación está clasificada con una de estas etiquetas:
 
 | Etiqueta | Significado |
@@ -121,6 +123,8 @@ De ellas depende el bloqueo de Laboratorio IA, Laboratorio 2 y Review V2 en prod
 Responsabilidades conceptuales (**ACORDADO**): consultar empresas y versiones asignadas; seleccionar la empresa piloto; solicitar y cancelar mantenimiento; consultar sesiones y respuestas de operadores; autorizar desconexiones controladas; consultar operaciones backend pendientes; autorizar actualizaciones individuales; consultar resultados y errores; aprobar o suspender la distribución de versiones; promover PILOTO a ESTABLE.
 
 **EXISTENTE** (contexto): el rol `ADMIN_SES` y su pantalla de administración viven hoy **dentro** de la aplicación operativa (`AdminPage`), por lo que no cumplen la independencia pedida (ver sección 16).
+
+**REGISTRADO PARA EL DISEÑO DE SES CENTRAL** (propietario, 13/12/2026; **sin diseño ni autorización de implementar**). SES Central necesitará una **interfaz gráfica de administración de infraestructura, versiones, mantenimiento, respaldos y restauraciones**, reutilizando los mecanismos ya implementados, para administrar SES **sin depender de comandos manuales de Linux** en las operaciones habituales. Antecedente a considerar al diseñarlo: una aplicación web con capacidad de manejar Docker tiene en la práctica control total del servidor. No modifica lo acordado en esta sección sobre no convertirse en un panel genérico de administración de servidores; el alcance se precisará al diseñarlo.
 
 ## 6. Publicación de versiones
 
@@ -324,7 +328,7 @@ Se informan sin resolverlas unilateralmente.
 | --- | --- | --- |
 | 1 | **Paquete de producción.** 1A: preparación (instalación reproducible, compilación, arranque productivo, un único origen). 1B: validación en Linux | **1A terminada (09/12/2026). 1B ejecutada (10/12/2026): instalación y validación funcional en Ubuntu satisfactorias; HTTPS parcial** |
 | 2 | Actualización por empresa | **Finalizada dentro del alcance validado (sección 18.8), paquete `b6ce444`** |
-| 3 | Primer servidor Linux real | **Con Docker Compose (sección 18.9): pasos 1 (12/12/2026, con pendientes) y 2 (13/12/2026) validados en VirtualBox; pasos siguientes sin autorizar;** el VPS de Hostinger sigue con la instalación tradicional |
+| 3 | Primer servidor Linux real | **Con Docker Compose (sección 18.9): pasos 1 (12/12/2026, con pendientes) y 2 (13/12/2026) validados en VirtualBox; paso 3 (14/12/2026, con pendientes) validado en VirtualBox (sección 18.11); traslado a Hostinger pendiente;** el VPS de Hostinger sigue con la instalación tradicional |
 | 4 | Mantenimiento seguro por empresa | Sin autorizar |
 | 5 | Instancias ESTABLE y PILOTO | Sin autorizar |
 | 6 | Administración Central | Sin autorizar |
@@ -388,6 +392,8 @@ Se informan sin resolverlas unilateralmente.
 
 Se instaló `cloudflared` 2026.12.0 y se creó un Quick Tunnel protegido por correo electrónico y PIN. **Funcionaron** la conectividad, el acceso HTTPS al frontend y la autenticación de Cloudflare. **No funcionó** el ingreso: `POST /api/auth/identificar` devolvió HTTP 401 con cuerpo de texto plano `Unauthorized` (la API de SES responde JSON, por lo que el 401 podría no provenir de SES). **La causa no está confirmada**; se sospecha del mecanismo de protección del Quick Tunnel. Se decidió no invertir más tiempo en esa modalidad temporal; el túnel se detuvo, se restauró la configuración `localhost` y se comprobó nuevamente el funcionamiento de SES. **La autenticación completa por HTTPS queda pendiente para el túnel definitivo** (sección 12).
 
+**Resuelto el 14/12/2026:** la autenticación completa por HTTPS se validó con el túnel permanente (sección 18.11). La causa del 401 del Quick Tunnel no se determinó.
+
 ### 18.7 Pendientes derivados de la etapa 1B
 
 Registrados en el [Roadmap](../00-Proyecto/Roadmap.md): script automatizado de preparación inicial de Ubuntu/VPS; validación HTTPS con Cloudflare Tunnel permanente; investigación del `IDExternal` duplicado en el Groupware nativo de WinDev; filtro por empresa en la administración de usuarios del Supervisor; evaluar una mejor presentación de nombre y apellido aprovechando la identidad WinDev sin duplicar datos innecesariamente. Ninguno está autorizado para implementar.
@@ -438,6 +444,8 @@ Registrados en el [Roadmap](../00-Proyecto/Roadmap.md): script automatizado de p
 
 No se implementaron el respaldo de documentos, Cloudflare Tunnel, SES PILOTO ni cambios del mecanismo de actualización. Límite de reproducibilidad: el lockfile fija npm, pero los paquetes `apt` y los motores de Prisma no; la base de Node se puede fijar por *digest* tras la primera construcción.
 
+Del listado de pendientes anterior, el OCR real quedó probado en la validación del paso 3 (sección 18.11).
+
 ### 18.10 Docker, paso 2: mantenimiento, respaldos y sustitución de imágenes (implementado el 12/12/2026; validado en VirtualBox el 13/12/2026)
 
 **Decisiones del propietario.** Reutilizar la actualización, el respaldo y la restauración de PostgreSQL de la etapa 2; incorporar los PDF al respaldo de cada empresa y un respaldo a pedido; servicio de mantenimiento independiente, con los respaldos inaccesibles desde el SES en ejecución; la restauración **no elimina ni sobrescribe documentos** y, si un documento existente no coincide con el SHA-256 esperado, informa el conflicto y **no continúa con la restauración de la base**. Sin automatización, rotación, registro de imágenes ni gestor de versiones.
@@ -453,3 +461,25 @@ No se implementaron el respaldo de documentos, Cloudflare Tunnel, SES PILOTO ni 
 **Límites.** Restaurar PostgreSQL no restaura HFSQL. Volver a una imagen anterior no restaura datos. La imagen validada es `-sin-commit`: la que viaje a Hostinger se construye desde un paquete con commit.
 
 **Pendiente previo a producción:** respaldos externos, automatización, rotación y el procedimiento de **recuperación completa en otro VPS** (bases, documentos y configuración). El restaurador actual rechaza respaldos de otra instalación de PostgreSQL; ese control no se modificó.
+
+### 18.11 Docker, paso 3: Cloudflare Tunnel y HTTPS (validado en VirtualBox el 14/12/2026, con pendientes)
+
+**Decisiones del propietario.** Contenedor `cloudflared` independiente, con versión fija y activación por perfil; configuración y token fuera de la imagen y del repositorio; redes separadas, con PostgreSQL inaccesible desde `cloudflared`; se conserva el acceso local de administración y contingencia; **un único nombre público neutro**, compatible con SES Central; **Cloudflare Access** para restringir el entorno de pruebas. No se modifica todavía el circuito OCR ni la interpretación económica: se medirán tiempos reales y se decidirá después. Evaluar la limitación de intentos de Cloudflare Free y verificar el Supervisor activado antes de publicar.
+
+**Preparado.** `compose.yaml`: servicio `cloudflared` (imagen 2026.12.0, perfil `publicacion`) y redes `datos` y `borde`; plantilla `cloudflared.ejemplo.env`; procedimiento y validación en [INSTALACION-DOCKER.md](../../despliegue/INSTALACION-DOCKER.md), secciones 13 y 14. **Sin cambios de código funcional.**
+
+**Riesgos registrados.** Cloudflare corta las peticiones sin respuesta alrededor de los 120 segundos y las operaciones de IA son síncronas, con tiempos configurados de hasta 15 minutos: falta medir. El plan gratuito ofrece una sola regla de limitación por IP (ventana y bloqueo de 10 segundos), que frena ráfagas y no reemplaza claves fuertes; SES no limita intentos fallidos.
+
+**Validación (14/12/2026, pruebas manuales del propietario, sin cambios de código).** `https://pruebas.ses-erp.com` por el túnel permanente `ses-pruebas` (dominio `ses-erp.com`, adquirido en Hostinger y administrado en Cloudflare Free): Access con código por correo y token exigido por `cloudflared`; HTTPS y redirección 301; autenticación, sesión y cookie `Secure`/`HttpOnly`/`Lax`; CORS; limitación de intentos (429 en el undécimo); redes separadas y puertos no expuestos; recuperación tras reinicio; acceso local de contingencia; cambio de etiqueta de imagen; documentos y captura móvil multipágina; OCR real (26,5 s, sin error 524). Detalle y medición en INSTALACION-DOCKER.md, sección 14.
+
+**Pendiente, no aprobado.** PDF cercano a 25 MiB; tiempo de la interpretación económica de Terra a través de Cloudflare; cambio entre imágenes de distinto contenido; rechazo de un token de Access inválido; CORS responde HTTP 500 ante un origen no autorizado; procedimiento seguro de la clave administrativa de PostgreSQL (paso 2).
+
+**Incidencia observada, prioritaria al retomar SES Compras.** Durante Preparación y Matching de la factura WineRod A 0014-00094172, con **un único operador** (SES en Docker, validación del paso 3), se observaron errores 503, fallos de aprendizaje local y respuestas 409. Los registros contienen `Timed out fetching a new connection from the connection pool. Current connection pool timeout: 10, connection limit: 5`, en una invocación que incluye `prisma.compras_parametros.findUnique()`. **La causa raíz no está determinada**; no asumir que aumentar la cantidad de conexiones es la solución. No se investigó ni se corrigió. (Roadmap, «Incidencia prioritaria».)
+
+**PROPUESTAS PARA DISEÑO Y CONSENSO POSTERIOR** (registradas el 14/12/2026; **no autorizan implementación**):
+
+- Cloudflare Access protege hoy sólo el **entorno de pruebas**. Para el SES comercial se propone que Cloudflare proteja la infraestructura y que **SES administre directamente los usuarios**, sin duplicar su administración.
+- Posible uso de Cloudflare Access para **SES Central**.
+- Comunicación futura con las **API WebDev** de los comercios mediante `cloudflared` instalado como **servicio de Windows**, con autenticación entre servidores y aislamiento por empresa.
+- Sin una cuenta de Cloudflare por comercio ni configuración individual por operador.
+- Siguen pendientes la interfaz gráfica de administración (Roadmap 19) y la preparación automatizada y reproducible de un VPS Ubuntu limpio (Roadmap 10).

@@ -2,9 +2,13 @@
 
 Versión vigente: **Compras v1.1.0**
 
-Última actualización: **10/12/2026**
+Última actualización: **14/12/2026**
 
 ## Punto de corte y etapa vigente
+
+**Despliegue con Docker Compose (14/12/2026):** pasos 1 a 3 (imagen y PostgreSQL 17; mantenimiento, respaldos con PDF y restauración; Cloudflare Tunnel con HTTPS) validados en VirtualBox, con pendientes; detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), secciones 18.9 a 18.11. Hostinger sigue con la instalación tradicional. Las etapas descritas como vigentes más abajo en materia de despliegue son anteriores a esta actualización.
+
+**Incidencia prioritaria al retomar el desarrollo funcional (abierta):** agotamiento del pool de conexiones de Prisma. Durante Preparación y Matching de la factura WineRod A 0014-00094172, con **un único operador** (SES en Docker, validación del paso 3), se observaron errores 503, fallos de aprendizaje local y respuestas 409. Los registros contienen `Timed out fetching a new connection from the connection pool. Current connection pool timeout: 10, connection limit: 5`, en una invocación que incluye `prisma.compras_parametros.findUnique()`. **La causa raíz no está determinada**; no asumir que aumentar la cantidad de conexiones es la solución. No se investigó ni se corrigió.
 
 ```text
 Compras V1

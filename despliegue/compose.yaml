@@ -1,4 +1,4 @@
-# SES Compras con Docker Compose (documento 10, sección 18.9). Paso 1: PostgreSQL 17 y SES ESTABLE.
+# SES Compras con Docker Compose (documento 10, secciones 18.9 a 18.11): PostgreSQL 17, SES ESTABLE, mantenimiento y Cloudflare Tunnel.
 # Copiar a /srv/ses/compose.yaml. Las variables se leen de /srv/ses/.env (plantilla: compose.ejemplo.env). Guía: INSTALACION-DOCKER.md.
 name: ses
 
@@ -17,7 +17,8 @@ services:
       interval: 10s
       timeout: 5s
       retries: 6
-    # Sin puertos publicados: sólo los contenedores de esta red llegan a PostgreSQL.
+    # Sin puertos publicados: sólo los contenedores de la red «datos» llegan a PostgreSQL.
+    networks: [datos]
 
   ses-estable:
     image: ses-compras:${SES_ESTABLE_VERSION:?definir SES_ESTABLE_VERSION en .env (la de VERSION.json)}
@@ -31,6 +32,7 @@ services:
     volumes:
       - ${SES_DATOS_DIR}/documentos:/datos/documentos
       - ${SES_DATOS_DIR}/logs:/datos/logs
+    networks: [datos, borde]
     ports:
       # Sólo en el propio servidor (validación por túnel SSH). Docker publica saltándose el cortafuegos: no abrir a 0.0.0.0.
       - "127.0.0.1:${SES_PUERTO_LOCAL:-3001}:3001"
@@ -45,6 +47,7 @@ services:
       - ${SES_CONFIG_DIR:?definir SES_CONFIG_DIR en .env}/ses-estable.env
     environment:
       SES_BACKUP_DIR: /datos/respaldos
+    networks: [datos]
     depends_on:
       postgres:
         condition: service_healthy
@@ -52,3 +55,19 @@ services:
       - ${SES_DATOS_DIR}/documentos:/datos/documentos
       - ${SES_DATOS_DIR}/logs:/datos/logs
       - ${SES_DATOS_DIR}/respaldos:/datos/respaldos
+
+  # Publicación por HTTPS. Sólo arranca con el perfil «publicacion» (COMPOSE_PROFILES en .env). La salida hacia Cloudflare es saliente:
+  # no publica puertos. Está en la red «borde», sin acceso a PostgreSQL. El destino (http://ses-estable:3001) se define en el panel de Cloudflare.
+  cloudflared:
+    image: cloudflare/cloudflared:2026.12.0
+    profiles: ["publicacion"]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    env_file:
+      - path: ${SES_CONFIG_DIR}/cloudflared.env
+        required: false
+    networks: [borde]
+
+networks:
+  datos: {}
+  borde: {}

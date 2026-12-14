@@ -1,6 +1,6 @@
-# SES Compras con Docker Compose — imagen, PostgreSQL 17, SES ESTABLE y mantenimiento
+# SES Compras con Docker Compose — imagen, PostgreSQL 17, SES ESTABLE, mantenimiento y HTTPS
 
-Documento 10, secciones 18.9 (paso 1) y 18.10 (paso 2). **Estado: validado funcionalmente en Ubuntu VirtualBox (12/12/2026)**, con los pendientes de la sección 8. No reemplaza a [INSTALACION.md](INSTALACION.md) (instalación tradicional, que se conserva). El mantenimiento con respaldo de documentos (paso 2) está en las secciones 11 y 12, validado el 13/12/2026. Quedan fuera: Cloudflare Tunnel, SES PILOTO y el enrutamiento por empresa.
+Documento 10, secciones 18.9 (paso 1), 18.10 (paso 2) y 18.11 (paso 3). **Estado: validado funcionalmente en Ubuntu VirtualBox (12/12/2026)**, con los pendientes de la sección 8. No reemplaza a [INSTALACION.md](INSTALACION.md) (instalación tradicional, que se conserva). El mantenimiento con respaldo de documentos (paso 2) está en las secciones 11 y 12, validado el 13/12/2026. La publicación por Cloudflare Tunnel (paso 3) está en las secciones 13 y 14, **validada en VirtualBox el 14/12/2026 con pendientes** (sección 14). Quedan fuera: SES PILOTO y el enrutamiento por empresa.
 
 **Modelo.** La imagen `ses-compras:<versión>` contiene sólo el código del paquete (backend, frontend compilado, `VERSION.json`, dependencias y clientes Prisma, más `psql`, `pg_dump` y `pg_restore` 17). **No contiene configuración, claves, datos ni documentos.** Todo eso vive en `/srv/ses` del anfitrión.
 
@@ -9,6 +9,7 @@ Documento 10, secciones 18.9 (paso 1) y 18.10 (paso 2). **Estado: validado funci
   compose.yaml               (copia de despliegue/compose.yaml del paquete)
   .env                       (variables de Compose, permisos 600; plantilla compose.ejemplo.env)
   config/ses-estable.env     (configuración de SES, permisos 600; plantilla configuracion.docker.ejemplo.env)
+  config/cloudflared.env     (token del túnel, permisos 600; plantilla cloudflared.ejemplo.env)
   datos/postgres/            (datos de PostgreSQL)
   datos/documentos/          (SES_DOCUMENT_STORAGE_ROOT)
   datos/logs/                (SES_LOG_DIR)
@@ -247,3 +248,103 @@ Las pruebas A-G fueron satisfactorias (ejecutadas manualmente por el propietario
 - **E.** El PDF alterado se detectó en el plan y en la ejecución, y la restauración se rechazó; repuesto el original, SHA-256 idénticos.
 - **F.** Imagen experimental `prueba-migracion`: migración pendiente detectada, respaldo previo automático y actualización estructural correcta; el plan con la imagen anterior rechazó la base «más nueva que el paquete»; restaurado el respaldo previo, `SIN_CAMBIOS`.
 - **G.** Restauración de `ses_global` correcta. Arranque final con continuidad de la sesión `AdminPrueba` y listado con las tres facturas.
+
+## 13. Publicación por Cloudflare Tunnel y HTTPS (paso 3)
+
+**Estado: validado en VirtualBox (14/12/2026), con las pruebas pendientes de la sección 14.** `cloudflared` es un contenedor aparte, con versión fija, que sale hacia Cloudflare y entrega el tráfico a `ses-estable:3001`. No se abre ningún puerto de entrada. El acceso local (`127.0.0.1:3001` por túnel SSH) se conserva para administración y contingencias.
+
+**Entorno de pruebas actual:** `https://pruebas.ses-erp.com`, túnel permanente `ses-pruebas`; dominio `ses-erp.com` adquirido en Hostinger y administrado en Cloudflare (plan Free). El nombre comercial definitivo no está decidido.
+
+**Requisitos (los crea el responsable):** cuenta de Cloudflare y un dominio administrado en ella. El nombre público es **único y neutro**, por ejemplo `ses.<dominio>` (no «estable» ni «piloto»): cuando exista SES Central se cambia sólo el destino del túnel y los usuarios conservan el enlace. Los nombres de los menús del panel pueden variar.
+
+Respetar este orden:
+
+**1. Supervisor activado.** La activación inicial no pide autenticación: sin este paso, el primero que abra la dirección podría definir la clave.
+
+```
+sudo docker compose exec -T postgres psql -U ses_admin -d ses_global -c "SELECT login, activo, password_hash IS NOT NULL AS activado FROM ses_usuarios WHERE rol = 'ADMIN_SES'"
+```
+
+Todas las filas deben mostrar `activado = t`. Revisar además que las claves no sean de prueba fáciles de adivinar.
+
+**2. Crear el túnel** (Zero Trust → Networks → Tunnels → tipo Cloudflared) y copiar el token. **Todavía no agregar el nombre público.**
+
+**3. Restringir el acceso de pruebas con Cloudflare Access, antes de publicar el nombre:** Access → Applications → Self-hosted, dominio `ses.<dominio>` (todo el sitio, sin ruta), política *Allow* sólo con los correos autorizados e ingreso por código enviado al correo (One-time PIN), duración de sesión 24 horas.
+
+**4. Nombre público** del túnel: `ses.<dominio>` → tipo **HTTP**, destino `ses-estable:3001`. En la configuración de ese nombre público, exigir además el token de Access (**Protect with Access**, con el *team name* y el *AUD tag* de la aplicación de Access), para que `cloudflared` rechace solicitudes que no pasaron por Access; comprobar en `docker compose logs cloudflared` que la configuración aplicada muestra `required=true`, `teamName` y `audTag`. En SSL/TLS → Edge Certificates, activar **Always Use HTTPS** (redirige con 301).
+
+**5. Configurar el servidor.**
+
+```
+sudo cp ~/<paquete>/compose.yaml /srv/ses/compose.yaml
+sudo cp ~/<paquete>/cloudflared.ejemplo.env /srv/ses/config/cloudflared.env
+sudo chmod 600 /srv/ses/config/cloudflared.env
+sudo nano /srv/ses/config/cloudflared.env     # TUNNEL_TOKEN=...
+sudo nano /srv/ses/config/ses-estable.env     # SES_FRONTEND_ORIGINS=http://localhost:3001,https://ses.<dominio>
+sudo nano /srv/ses/.env                       # COMPOSE_PROFILES=publicacion
+cd /srv/ses
+sudo docker compose up -d
+sudo docker compose ps
+sudo docker compose logs cloudflared          # «Registered tunnel connection»
+```
+
+El primer `up -d` recrea los contenedores para aplicar las redes separadas; los datos están en directorios del anfitrión y no se pierden. No agregar `SES_AUTH_COOKIE_SECURE=false`. No escribir el token en documentos ni mensajes.
+
+**OCR.** `OPENAI_API_KEY` se escribe sólo en `/srv/ses/config/ses-estable.env` (permisos 600), nunca en documentos, comandos ni mensajes, y se aplica con `sudo docker compose up -d ses-estable`.
+
+**Operación.** Sin publicar: dejar `COMPOSE_PROFILES=` vacío, `sudo docker compose stop cloudflared`. Durante un mantenimiento (SES detenido) la dirección pública responde un error 502; con `cloudflared` detenido responde el error 1033. No crear reglas de caché para `/api`.
+
+### Límite de intentos de autenticación (Cloudflare Free)
+
+Según la [documentación de Cloudflare](https://developers.cloudflare.com/waf/rate-limiting-rules/) consultada el 13/12/2026, el plan gratuito permite **una** regla, que filtra por ruta, cuenta **por dirección IP** en períodos de **10 segundos** y bloquea durante **10 segundos**. Regla propuesta (Security → WAF → Rate limiting rules):
+
+- Expresión: `(starts_with(lower(http.request.uri.path), "/api/auth/login")) or (starts_with(lower(http.request.uri.path), "/api/auth/activar-supervisor"))`
+- Umbral: **10 solicitudes en 10 segundos** por IP; acción: bloquear 10 segundos.
+
+No incluir `/api/auth/` completo: la aplicación consulta `/api/auth/me` y el contexto de empresa durante el uso normal. Varios operadores del mismo comercio comparten IP; el umbral deja margen para eso. SES acepta la ruta con mayúsculas o barra final, por eso la expresión normaliza y compara el comienzo; **si el plan gratuito no admite `lower` o `starts_with`**, usar igualdad sobre las dos rutas y registrar que la regla se puede eludir variando mayúsculas.
+
+**Alcance real:** frena ráfagas, pero sigue permitiendo del orden de 40.000 intentos diarios por IP. No reemplaza claves fuertes. Un bloqueo por usuario en SES requeriría cambiar código (no autorizado).
+
+## 14. Validación del paso 3 en VirtualBox
+
+Sólo con datos de prueba. Registrar el resultado de cada punto.
+
+1. **Arranque.** `sudo docker compose ps`: tres servicios activos; el registro de `cloudflared` muestra la conexión.
+2. **Acceso restringido.** Desde una ventana privada, la dirección pide Cloudflare Access; un correo no autorizado no recibe acceso. `http://ses.<dominio>` redirige a HTTPS.
+3. **Autenticación.** Ingreso, recarga, navegación interna, cierre de sesión e ingreso de nuevo. En las herramientas del navegador, la cookie de sesión figura `Secure`, `HttpOnly` y `SameSite=Lax`. Tras `sudo docker compose restart ses-estable` la sesión continúa. Si aparece un 401 en `/api/auth/identificar` (como en el Quick Tunnel), anotar el cuerpo de la respuesta.
+4. **CORS** (en la VM): `curl -si -X POST -H 'Origin: https://ajeno.example' -H 'Content-Type: application/json' -d '{"login":"x"}' http://localhost:3001/api/auth/identificar | head -1` → responde **HTTP 500** sin conceder permiso CORS (no es 200).
+5. **Documentos** por la dirección pública: un JPEG, un PDF cercano a 25 MiB y una captura móvil de varias fotos desde un teléfono real; se visualizan después.
+6. **Tiempos de IA** (llamadas con costo: sólo con autorización expresa). Medir en la pestaña Red la duración de cada extracción e interpretación y anotar si aparece un error 524 (Cloudflare corta alrededor de los 120 segundos). No se modifica el circuito: se decide con las mediciones.
+7. **Puertos**, desde otra máquina: `Test-NetConnection <IP de la VM> -Port 3001` y `-Port 5432` (PowerShell) deben fallar. En la VM, comprobar la separación de redes con `sudo docker network inspect ses_borde --format '{{range .Containers}}{{.Name}} {{end}}'` → sólo `cloudflared` y `ses-estable`.
+8. **Límite de intentos.** Desde un navegador o `curl` repetido sobre `/api/auth/login` (también con mayúsculas), comprobar el bloqueo y que el uso normal no se ve afectado. Con Access activo, hacerlo desde el navegador ya autorizado.
+9. **Recuperación.** Reiniciar la VM: los servicios y el túnel vuelven solos. Detener `cloudflared`: el acceso local sigue funcionando. Cambiar `SES_ESTABLE_VERSION` entre dos imágenes: el enlace no cambia.
+10. **Acceso local** de contingencia: `ssh -p 2222 -L 3001:localhost:3001` e ingreso por `http://localhost:3001`.
+
+### Resultado (14/12/2026)
+
+Validación ejecutada por el propietario en VirtualBox, sin cambios de código.
+
+**Comprobado:**
+
+- Publicación de `https://pruebas.ses-erp.com` con `cloudflared` 2026.12.0 en Docker; HTTPS válido y redirección 301 desde HTTP.
+- Cloudflare Access con código por correo autorizado; el acceso público sin autenticación se rechaza. Los registros de `cloudflared` muestran la validación del token exigida (`required=true`, `teamName`, `audTag`).
+- Ingreso de SES, persistencia de sesión, recarga y cierre; cookie `ses_session` con `Secure`, `HttpOnly` y `SameSite=Lax`.
+- CORS para `localhost:3001` y `pruebas.ses-erp.com`.
+- Regla de limitación aplicada tal como está en la sección 13; el plan gratuito aceptó `lower` y `starts_with`. HTTP 429 en el intento 11, en `/api/auth/login` y en `/api/auth/LOGIN`, y recuperación posterior del acceso legítimo.
+- Redes `ses_borde` y `ses_datos` separadas; PostgreSQL sin puertos publicados y SES sólo en `127.0.0.1:3001`. Las pruebas externas de 3001 y 5432 fueron negativas; como la VM usa NAT, se complementaron con la inspección de Docker.
+- `COMPOSE_PROFILES=publicacion` persistente; tras reiniciar Ubuntu volvieron solos los tres contenedores.
+- Con `cloudflared` detenido: error 1033 en la dirección pública, acceso local por SSH operativo y recuperación posterior.
+- Cambio de etiqueta de imagen y recreación de SES sin tocar Cloudflare ni perder datos; se volvió a `ba44f98-sin-commit`, con SES y PostgreSQL `healthy`.
+- Carga y visualización remota de documentos; captura móvil real simple y multipágina (una de tres páginas, 2,5 MB). Los seis documentos existentes se conservaron.
+- `OPENAI_API_KEY` configurada en el servidor y OCR ejecutado correctamente a través de Internet.
+
+**Medición de IA** (WineRod A 0014-00094172): modelo `gpt-6.1-terra`, motor `LIVIANO_TERRA`, razonamiento `low`; 26.521 ms en el backend y 26,64 s en el navegador; 6.124 tokens de entrada, 2.074 de salida, 8.198 en total; HTTP 200, sin error 524. Los registros no informan el costo. No se llegó a la interpretación económica de Terra ni se registró el comprobante.
+
+**Pendiente, no aprobado:**
+
+- Carga de un PDF cercano a 25 MiB.
+- Tiempo de la interpretación económica de Terra a través de Cloudflare.
+- Cambio entre imágenes de **distinto contenido** (se probó con dos etiquetas de la misma imagen).
+- Rechazo de un token de Access inválido por `cloudflared`: se comprobó la configuración aplicada y el acceso restringido, sin desactivar protecciones.
+- CORS responde HTTP 500 ante un origen no autorizado (no concede permiso, pero no es una respuesta prolija).
+- Del paso 2: el procedimiento seguro de la clave administrativa de PostgreSQL (sección 11) sigue sin ejecutarse.

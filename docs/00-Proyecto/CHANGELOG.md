@@ -2,6 +2,16 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Publicación por Cloudflare Tunnel, paso 3 — 13/12/2026
+
+**Validado en VirtualBox el 14/12/2026, con pendientes.** Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 18.11. Sin cambios de código funcional.
+
+- Contenedor `cloudflared` de versión fija bajo el perfil `publicacion`, redes separadas, plantilla del token y guía con Cloudflare Access, regla de limitación y validación.
+- Registrada para SES Central la interfaz gráfica de administración de infraestructura, versiones, mantenimiento, respaldos y restauraciones.
+- **Validado.** `https://pruebas.ses-erp.com` con Access, HTTPS, sesión y cookie segura, CORS, limitación de intentos (429), redes separadas, recuperación tras reinicio, contingencia local, documentos y captura móvil, OCR real (26,5 s, sin error 524).
+- **Pendiente.** PDF cercano a 25 MiB, tiempos de la interpretación económica, imágenes de distinto contenido, token de Access inválido, respuesta CORS 500 y clave administrativa de PostgreSQL (Roadmap 20).
+- **Incidencia abierta, prioritaria.** Agotamiento del pool de conexiones de Prisma con un operador durante Preparación y Matching; causa sin determinar.
+
 ## Respaldo de documentos y mantenimiento con Docker, paso 2 — 12/12/2026
 
 **Implementado y validado en VirtualBox (13/12/2026).** Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 18.10.
