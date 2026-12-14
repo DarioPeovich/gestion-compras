@@ -599,3 +599,17 @@ Del listado de pendientes anterior, el OCR real quedó probado en la validación
 - **Restauración:** restaurar PostgreSQL no revierte HFSQL; la diferencia se resuelve por conciliación, como hoy.
 
 No se modificó la integración. Las consultas (`GET`) a WinDev sin plazo propio dependen del cliente HTTP y pueden demorar la confirmación; el Supervisor las ve como peticiones en curso.
+
+### 19.11 Hallazgo de la validación 4E: el control de estado ocupaba una base empresarial (14/12/2026)
+
+**Síntoma (VirtualBox, `d5e059c`).** `compras_prueba` quedó **LISTA**, sin peticiones en curso, pero `respaldar.mjs` con SES en ejecución la rechazó por una conexión activa. Tras reiniciar `ses-estable` se observó una conexión de `ses_app` a esa base, `idle` / `ClientRead`.
+
+**Causa (reproducida en local).** `GET /api/status` comprobaba PostgreSQL con un cliente Prisma propio (`config/prisma.js`) sobre la base de `DATABASE_URL`, que en la VM es `compras_prueba`. La confirmación sólo libera el cliente de la empresa, y el `HEALTHCHECK` (cada 30 segundos) y el frontend vuelven a abrir el otro, también después de un reinicio. Sólo afectaba a la empresa cuya base figura en `DATABASE_URL`.
+
+**Por qué no se detectó.** Las pruebas de 19.9, incluido el ciclo integrado, no consultaban `/api/status`.
+
+**Corrección.** `/api/status` comprueba PostgreSQL sobre `ses_global`, con el cliente global que SES ya mantiene. El contrato de la respuesta no cambia; el estado de la base informa ahora el de `ses_global`. Sin cambios en `DATABASE_URL`, en los controles de los scripts ni en migraciones; `config/prisma.js` se conserva.
+
+**Pruebas.** Regresión sobre PostgreSQL real con el backend completo y `DATABASE_URL` apuntando a la empresa: el estado no abre conexiones empresariales; la empresa confirmada sigue sin conexiones después de consultarlo; el respaldo se rechaza con una conexión ajena y se realiza sin ella. Fallaba antes de la corrección. Resultados: `mantenimientoEmpresaPostgresReal` 8/8; `mantenimientoEmpresa` y `actualizacionBases` 40/40. No se repitieron las suites completas.
+
+Corrección y resultados **aprobados por el propietario** (14/12/2026). **Pendiente.** Paquete nuevo y repetición en VirtualBox del respaldo de `compras_prueba` con SES en ejecución. **La etapa 4E sigue abierta.**

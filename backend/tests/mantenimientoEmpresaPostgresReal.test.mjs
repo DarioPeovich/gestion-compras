@@ -1,14 +1,18 @@
 // Concurrencia del mantenimiento por empresa sobre PostgreSQL real (documento 10, sección 19). Se activa con SES_MANTENIMIENTO_PG_REAL=1.
 // Crea dos bases propias con nombre aleatorio y las elimina al terminar; no usa ninguna base existente.
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
+import { spawn, spawnSync } from 'node:child_process'
+import { createHash, randomBytes } from 'node:crypto'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { after, before, describe } from 'node:test'
 
 import { PrismaClient } from '@prisma/client'
 
 import { PrismaClient as PrismaGlobalClient } from '../generated/prisma-global/index.js'
+import { ejecutarCLI } from '../src/services/actualizacionBasesService.js'
 import { iniciarSesion } from '../src/services/authService.js'
 import { crearServicioMantenimiento } from '../src/services/mantenimientoEmpresaService.js'
 import { generarPasswordHash } from '../src/utils/password.js'
@@ -164,6 +168,67 @@ describe('mantenimiento por empresa: concurrencia en PostgreSQL real', { skip: !
       assert.deepEqual(await db.sesEmpresa.findUnique({ where: { id: empresaId } }), antes)
     })
   }
+
+  // Backend real como en producción: DATABASE_URL apunta a una empresa y el control de estado se consulta periódicamente (HEALTHCHECK y frontend).
+  test('/api/status no toma conexiones de empresa: confirmada, sigue sin conexiones y el respaldo mantiene su control', async (t) => {
+    await limpiar()
+    await empresa.$disconnect()
+    const conexiones = async () => (await admin.$queryRawUnsafe('SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = $1', BASE_EMP))[0].n
+    const tokens = {}
+    for (const [quien, usuario] of [['supervisor', await db.sesUsuario.findFirst({ where: { rol: 'ADMIN_SES' } })], ['ana', await db.sesUsuario.findUnique({ where: { id: usuarioId } })]]) {
+      tokens[quien] = randomBytes(16).toString('hex')
+      await db.sesSesion.create({ data: { tokenHash: createHash('sha256').update(tokens[quien]).digest('hex'), usuarioId: usuario.id, empresaId: usuario.empresaId, expiresAt: new Date(Date.now() + 3_600_000) } })
+    }
+
+    const puerto = await new Promise((resolve) => { const s = createServer().listen(0, () => { const { port } = s.address(); s.close(() => resolve(port)) }) })
+    const servidor = spawn(process.execPath, ['index.js'], { cwd: RAIZ, env: { ...process.env, DATABASE_URL: urlDe(BASE_EMP), SES_GLOBAL_DATABASE_URL: urlDe(BASE_GLOBAL), PORT: String(puerto), OPENAI_API_KEY: '' } })
+    let salida = ''
+    t.after(() => servidor.kill())
+    await new Promise((resolve, reject) => {
+      const leer = (dato) => { salida += dato; if (salida.includes('Servidor corriendo')) resolve() }
+      servidor.stdout.on('data', leer)
+      servidor.stderr.on('data', leer)
+      servidor.once('exit', () => reject(new Error(salida)))
+    })
+    const url = `http://127.0.0.1:${puerto}/api`
+    const pedir = (ruta, quien, opciones = {}) => fetch(url + ruta, { ...opciones, headers: quien ? { cookie: `ses_session=${tokens[quien]}`, 'content-type': 'application/json' } : {} })
+    const estado = async () => {
+      const respuesta = await pedir('/status')
+      const cuerpo = await respuesta.json()
+      assert.equal(respuesta.status, 200)
+      assert.deepEqual({ ...cuerpo, runtime: undefined }, { ok: true, servicio: 'SES Compras API', estado: 'ACTIVO', database: { estado: 'ACTIVA' }, runtime: undefined })
+    }
+
+    for (let i = 0; i < 3; i += 1) await estado()
+    assert.equal(await conexiones(), 0, 'el control de estado no conecta con la empresa')
+
+    assert.equal((await pedir('/comprobantes/tipos', 'ana')).status, 200)
+    assert.ok(await conexiones() > 0, 'la operación de la empresa sí abre su conexión')
+    assert.equal((await pedir(`/admin/mantenimiento/${empresaId}`, 'supervisor', { method: 'POST', body: JSON.stringify({ avisoMinutos: 5 }) })).status, 200)
+    await db.sesEmpresa.update({ where: { id: empresaId }, data: { mantenimientoBloqueoDesde: new Date(Date.now() - 1000) } })
+    assert.equal((await pedir(`/admin/mantenimiento/${empresaId}/confirmar`, 'supervisor', { method: 'POST' })).status, 200)
+    for (let i = 0; i < 3; i += 1) await estado()
+    await esperar(500)
+    assert.equal(await conexiones(), 0, 'confirmada y consultado el estado: sin conexiones')
+
+    // El control de los scripts sigue vigente: con una conexión ajena rechazan; sin ninguna, respaldan.
+    const carpeta = mkdtempSync(join(tmpdir(), 'ses-mant-status-'))
+    t.after(() => rmSync(carpeta, { recursive: true, force: true }))
+    const BIN_WINDOWS = 'C:/Program Files/PostgreSQL/17/bin'
+    const env = {
+      ...process.env, SES_GLOBAL_DATABASE_URL: urlDe(BASE_GLOBAL), DATABASE_URL: urlDe(BASE_EMP), SES_BACKUP_DIR: carpeta, SES_DOCUMENT_STORAGE_ROOT: carpeta,
+      ...(process.env.SES_PG_BIN_DIR || !existsSync(BIN_WINDOWS) ? {} : { SES_PG_BIN_DIR: BIN_WINDOWS }),
+    }
+    const respaldar = () => ejecutarCLI('respaldar', ['--database', BASE_EMP], { env, rutaBackend: RAIZ, buscarEmpresa: async () => ({ id: empresaId, razonSocial: 'Simulada', cuit: '30000000001' }) })
+    await empresa.$queryRaw`SELECT 1`
+    const rechazado = await respaldar()
+    assert.equal(rechazado.codigoSalida, 1)
+    assert.match(rechazado.error, /conexión\(es\) activa/)
+    await empresa.$disconnect()
+    await esperar(500)
+    const respaldado = await respaldar()
+    assert.equal(respaldado.codigoSalida, 0, respaldado.error)
+  })
 
   test('si el borrado de reservas falla, la empresa sigue lista y las sesiones vigentes', async () => {
     await limpiar()

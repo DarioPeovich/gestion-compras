@@ -1,4 +1,4 @@
-import prisma from '../config/prisma.js'
+import prismaGlobal from '../config/prismaGlobal.js'
 import { informacionRuntimePublica } from '../config/backendRuntime.js'
 import { consultarStatusWinDev } from '../services/windevClient.js'
 
@@ -12,7 +12,8 @@ const STATUS_WINDEV_NO_VERIFICADO = {
 export const getStatus = async (req, res) => {
   const runtime = informacionRuntimePublica()
   try {
-    await prisma.$queryRaw`SELECT 1`
+    // Sobre ses_global: este control es periódico y no debe tomar conexiones de ninguna empresa (mantenimiento, documento 10, sección 19).
+    await prismaGlobal.$queryRaw`SELECT 1`
 
     res.json({
       ok: true,

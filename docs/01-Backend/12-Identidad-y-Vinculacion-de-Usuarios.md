@@ -832,3 +832,62 @@ Verificado: pruebas de remitos (13/13, sin la de aislamiento), integral (14/14) 
 | Contrato de julio (`usuarioNombre` = apellido y nombre) frente al envío del login. | Resuelta en I6 (D28). |
 | «No se sobrescribe un vínculo» (API) frente a la modificación explícita aprobada. | Compatible: se agrega `desvincular` (D16). |
 | `ADMIN_SES` administra dentro de la aplicación operativa frente a una Administración Central independiente. | Abierta (P15). |
+
+## 14. Pendiente prioritario antes de producción: arrastre o duplicación de `IDExternal`
+
+**PENDIENTE PRIORITARIO, a resolver antes de producción** (clasificado por el propietario el 14/12/2026). **Causa raíz sin investigar.** No hay corrección autorizada ni implementada, y no forma parte de la etapa 4 del despliegue (documento 10). El cierre del proyecto de identidad (12.16) no lo incluye.
+
+**La corrección manual de `IDExternal` no es una solución**: repara el dato afectado y no impide que vuelva a ocurrir.
+
+### 14.1 El problema
+
+Al crear un usuario con el **GroupWare nativo de WinDev**, su registro en `GPU_WebUser` puede quedar con un `IDExternal` que no le corresponde, arrastrado o duplicado de otro. Un usuario nuevo debería no tener vínculo (texto vacío).
+
+Es **recurrente**. Registrado en la validación en Ubuntu (10/12/2026, documento 10, sección 18.5) y en la de Docker con el usuario `PruebaDocker` (12/12/2026). En ambos casos se corrigió sólo el dato de prueba.
+
+### 14.2 Síntomas
+
+- El usuario recién creado figura como **«ocupado»** al vincularlo desde SES, o SES rechaza: «El usuario WinDev elegido ya está vinculado a otro usuario».
+- En la primera aparición **todos** los usuarios WinDev figuraban como «ocupados».
+- `GET /apicompras/usuarios` devuelve `idExternal` no vacío en un usuario nunca vinculado, o el mismo valor en dos usuarios.
+- Un usuario que ingresaba con normalidad pasa a recibir «Tu vinculación con WinDev no coincide».
+
+### 14.3 Consecuencias sobre la vinculación
+
+Según el código de `vinculacionUsuariosService.js`:
+
+| Situación | Efecto |
+| --- | --- |
+| El usuario nuevo tiene cualquier `idExternal` no vacío | No se puede vincular: el alta en SES queda **inactiva** con el aviso |
+| El valor arrastrado es el UUID de un usuario SES vinculado | Ese usuario **no puede ingresar**: el ingreso exige que exactamente un usuario WinDev tenga su UUID. Las sesiones ya abiertas no se revisan |
+| El afectado es el único administrador de una empresa | La empresa queda sin administrador que pueda ingresar; el Supervisor sí ingresa |
+
+El segundo caso alcanza a un usuario **distinto del que se está creando**. La comprobación al **activar** un usuario no detecta el duplicado.
+
+La API de SES en WinDev rechaza repetir un identificador (12.6, D17), pero esa protección no alcanza a las escrituras del GroupWare nativo, y HFSQL admite duplicados en `IDExternal` (sección 3).
+
+### 14.4 Diagnóstico (sólo lectura)
+
+1. **Consultar WinDev** (PowerShell; reemplazar por la URL de la empresa, sin `/apicompras`):
+
+```powershell
+(Invoke-RestMethod "http://<servidor-windev>/apicompras/usuarios").usuarios | Select-Object userID, login, idExternal | Format-Table -AutoSize
+```
+
+2. Buscar usuarios no vinculados con `idExternal` no vacío y valores repetidos. Comparar sin distinguir mayúsculas.
+3. **Identificar al dueño del valor** en `ses_global`: `SELECT u.id, u.login, u.windev_user_id, e.razon_social FROM ses_usuarios u JOIN ses_empresas e ON e.id = u.empresa_id;`. El usuario SES cuyo `id` coincide es el afectado; su `windev_user_id` indica cuál es el registro WinDev legítimo. Si no coincide ninguno, el valor es ajeno a SES o de otra instalación.
+4. Si hace falta confirmar el dato almacenado, mirar `GPU_WebUser` (`UserID`, `IDExternal`) en HFSQL Control Center, sin modificarlo.
+5. **Antes de corregir nada**, guardar la evidencia: la consulta del paso 1, el usuario creado, qué usuario se había abierto o editado justo antes en el GroupWare, y la fecha y hora.
+
+**Salida provisoria.** La usada hasta ahora es vaciar a mano el `IDExternal` sobrante, con autorización del propietario. Según el código, desactivar el usuario SES afectado, **Desvincular** y volver a vincularlo quita su UUID de todos los usuarios WinDev; **no se probó para este caso** y cierra sus sesiones. Ninguna de las dos resuelve la causa.
+
+### 14.5 Investigación pendiente de la causa raíz
+
+Del lado de WinDev, sin modificar SES:
+
+- Reproducirlo en un entorno de prueba, consultando antes y después de cada alta, y variando qué usuario está seleccionado o editado antes.
+- Determinar qué escribe `GPU_WebUser` al crear o guardar un usuario desde el GroupWare nativo, y si reutiliza datos del registro anterior. Esto último es una **hipótesis sin verificar**.
+- Comprobar si ocurre también al **editar** usuarios existentes y si depende de la versión de WinDev.
+- Con la causa identificada, proponer la corrección y la forma de sanear y detectar duplicados existentes, para aprobación.
+
+**Condición para producción:** causa identificada, corrección aprobada y aplicada, y altas repetidas sin que aparezca el arrastre.
