@@ -7,7 +7,7 @@ Versión del producto:
 Compras v1.1.0
 
 Próximo objetivo:
-Retomar el desarrollo funcional de SES Compras, comenzando por la **incidencia prioritaria** del pool de conexiones de Prisma (abajo). El despliegue con Docker Compose quedó validado en VirtualBox en sus pasos 1 a 3, con pendientes (pendientes 17 y 20); nada de eso se llevó todavía a Hostinger.
+Retomar el desarrollo funcional de SES Compras, validando antes en VirtualBox la corrección de la **incidencia prioritaria** del pool de conexiones de Prisma (abajo). El despliegue con Docker Compose quedó validado en VirtualBox en sus pasos 1 a 3, con pendientes (pendientes 17 y 20); nada de eso se llevó todavía a Hostinger.
 
 Antecedente (10/12/2026):
 Despliegue, mantenimiento y actualización segura de versiones (documento rector: docs/01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md, sección 18). Secuencia aprobada de seis etapas: la **etapa 1A (preparación del paquete de producción) está terminada**; la **instalación y la validación funcional de la etapa 1B en Ubuntu Server 24.04 (10/12/2026, pruebas manuales) fueron satisfactorias; la validación HTTPS permanece parcial** (túnel definitivo) y se conservan como pendientes el OCR con IA y la registración definitiva; **La etapa 2 quedó finalizada dentro del alcance validado con el paquete `b6ce444` en Ubuntu Server 24.04.5 y PostgreSQL 17.12.** El próximo objetivo es planificar la etapa 3, el primer servidor Linux real para validación. Su implementación sigue sin autorización. Las etapas 4 a 6 siguen sin autorización. La Parametrización por Empresa quedó definitivamente cerrada (dos parámetros operativos: alícuota de IVA predeterminada y habilitación del OCR; auditoría de Codex y reauditoría satisfactorias). El circuito operativo de facturas (consolidación del 01/12/2026) permanece como se describe en la sección «Circuito operativo de facturas: consolidación (01/12/2026)»; los pendientes registrados están en «Pendientes registrados tras la consolidación».
@@ -25,7 +25,7 @@ Cada etapa puede contener uno o varios sprints de implementación.
 
 # Incidencia prioritaria al retomar SES Compras
 
-**Agotamiento del pool de conexiones de Prisma (registrada el 14/12/2026; sin investigar).** Durante Preparación y Matching de la factura WineRod A 0014-00094172, con **un único operador** (SES en Docker, validación del paso 3), se observaron errores 503, fallos de aprendizaje local y respuestas 409. Los registros contienen `Timed out fetching a new connection from the connection pool. Current connection pool timeout: 10, connection limit: 5`, en una invocación que incluye `prisma.compras_parametros.findUnique()`. **La causa raíz no está determinada**; no asumir que aumentar la cantidad de conexiones es la solución. No se investigó ni se corrigió.
+**Agotamiento del pool de conexiones de Prisma (registrada el 14/12/2026).** **Corregida en código y validada en simulación; pendiente la validación real en VirtualBox** antes de darla por cerrada. Se observó con un único operador durante Preparación y Matching (503, fallos de aprendizaje, `connection limit: 5`). Causa, corrección, resultados y límites: documento 11, sección 28.
 
 ---
 
@@ -479,6 +479,7 @@ Sección distinta de la evolución funcional del negocio: reúne la infraestruct
 18. **Continuidad ante pérdida del servidor — previa a producción** (registrada el 12 y 13/12/2026; sin autorizar implementación): respaldos externos, automatización, rotación y procedimiento de **recuperación completa en otro VPS** para recuperar bases, documentos y configuración en un servidor nuevo. El restaurador actual rechaza respaldos de otra instalación de PostgreSQL y la configuración no forma parte de los respaldos.
 19. **SES Central: interfaz gráfica de administración** (registrada el 13/12/2026; sin diseño ni autorización): infraestructura, versiones, mantenimiento, respaldos y restauraciones sin depender de comandos manuales de Linux (documento 10, sección 5).
 20. **Pruebas pendientes del despliegue con Docker** (registradas el 14/12/2026, no aprobadas): PDF cercano a 25 MiB; tiempo de la interpretación económica de Terra a través de Cloudflare; cambio entre imágenes de distinto contenido; rechazo de un token de Access inválido por `cloudflared`; CORS responde HTTP 500 ante un origen no autorizado; ejecución del procedimiento seguro de la clave administrativa de PostgreSQL. Las propuestas de arquitectura futura (usuarios administrados por SES, Access para SES Central, túnel hacia las API WebDev) están en el documento 10, sección 18.11, sin consensuar.
+21. **Hallazgos de la corrección del pool** (registrados el 14/12/2026, sin implementar; documento 11, sección 28.4): aprendizaje concurrente del mismo código nuevo; secciones de OCR y Review fuera del tope de 2; registración sin evaluar bajo concurrencia; 20 fallas preexistentes de la suite general del backend, sin investigar.
 
 ## Pendientes registrados tras la consolidación (sin autorización de implementar)
 

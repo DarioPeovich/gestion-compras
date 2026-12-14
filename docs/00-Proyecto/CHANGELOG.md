@@ -2,6 +2,15 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Agotamiento del pool de conexiones en la confirmación de matching — 14/12/2026
+
+**Validado en simulación; pendiente la validación real en VirtualBox.** Documento 11, sección 28.
+
+- Cola en memoria por empresa y documento antes de abrir la transacción de reserva.
+- Las confirmaciones de una factura pasan de a una, en orden de llegada.
+- Hasta 2 confirmaciones protegidas simultáneas por empresa.
+- Sin cambios en el frontend, los límites de conexiones, los timeouts ni el aprendizaje.
+
 ## Publicación por Cloudflare Tunnel, paso 3 — 13/12/2026
 
 **Validado en VirtualBox el 14/12/2026, con pendientes.** Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 18.11. Sin cambios de código funcional.
@@ -10,7 +19,7 @@ No se asigna una nueva versión de producto en esta entrada; registra el estado 
 - Registrada para SES Central la interfaz gráfica de administración de infraestructura, versiones, mantenimiento, respaldos y restauraciones.
 - **Validado.** `https://pruebas.ses-erp.com` con Access, HTTPS, sesión y cookie segura, CORS, limitación de intentos (429), redes separadas, recuperación tras reinicio, contingencia local, documentos y captura móvil, OCR real (26,5 s, sin error 524).
 - **Pendiente.** PDF cercano a 25 MiB, tiempos de la interpretación económica, imágenes de distinto contenido, token de Access inválido, respuesta CORS 500 y clave administrativa de PostgreSQL (Roadmap 20).
-- **Incidencia abierta, prioritaria.** Agotamiento del pool de conexiones de Prisma con un operador durante Preparación y Matching; causa sin determinar.
+- **Incidencia observada.** Agotamiento del pool de conexiones de Prisma con un operador durante Preparación y Matching (corrección posterior en la entrada del 14/12/2026).
 
 ## Respaldo de documentos y mantenimiento con Docker, paso 2 — 12/12/2026
 

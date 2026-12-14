@@ -37,11 +37,23 @@ const primitivas = (tx, documentoId) => ({
 })
 const tomarLock = (tx, documentoId) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`reserva-documento:${documentoId}`}, 0))`
 
+// Cola en memoria por empresa (su cliente Prisma) y documento: las operaciones de un mismo documento esperan su turno ANTES de abrir la transacción, sin
+// retener una conexión del pool mientras otra tiene el advisory lock (que se conserva: es el que protege entre procesos). Un fallo no detiene la cola.
+// No es reentrante: dentro de una operación no se puede pedir otra del mismo documento (tampoco lo permitía el advisory lock).
+const colasPorCliente = new WeakMap()
+const enColaDelDocumento = (db, documentoId, operacion) => {
+  let colas = colasPorCliente.get(db)
+  if (!colas) colasPorCliente.set(db, colas = new Map())
+  const actual = (colas.get(documentoId) ?? Promise.resolve()).catch(() => {}).then(operacion)
+  colas.set(documentoId, actual)
+  return actual.finally(() => { if (colas.get(documentoId) === actual) colas.delete(documentoId) })
+}
+
 export const crearAlmacenReservasPg = (db) => ({
-  transaccion: (documentoId, operacion) => db.$transaction(async (tx) => {
+  transaccion: (documentoId, operacion) => enColaDelDocumento(db, documentoId, () => db.$transaction(async (tx) => {
     await tomarLock(tx, documentoId)
     return operacion(primitivas(tx, documentoId))
-  }, { maxWait: 5000, timeout: 15000 }),
+  }, { maxWait: 5000, timeout: 15000 })),
 })
 
 // Para una transacción AJENA (la principal de registración): toma el MISMO advisory lock por documento dentro de esa transacción. El lock se

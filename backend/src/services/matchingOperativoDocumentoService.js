@@ -40,6 +40,7 @@ const enteroPositivo = (valor) => Number.isSafeInteger(valor) && valor > 0
 const errorDominio = (mensaje, status, codigo) => new DocumentosComprasError(mensaje, status, codigo)
 // PackCompra con el que se inicializa una relación proveedor-artículo NUEVA (decisión del propietario).
 export const PACK_COMPRA_RELACION_NUEVA = 1
+export const MAXIMO_CONFIRMACIONES_SIMULTANEAS = 2
 
 export const crearMatchingOperativoDocumentoService = ({
   webdev = articulosProveedoresWebDevService,
@@ -48,13 +49,31 @@ export const crearMatchingOperativoDocumentoService = ({
   reservas = reservaTrabajoDocumentoService,
   ahora = () => new Date(),
 } = {}) => {
-  // Serialización por renglón dentro del proceso (no hay un lock PostgreSQL adicional de matching).
+  // Serialización por factura dentro del proceso, en el orden de llegada (no hay un lock PostgreSQL adicional de matching): así cada factura ocupa como
+  // máximo un turno de los de la empresa y una tanda de renglones no demora a las confirmaciones de otra.
   const colas = new Map()
   const enCola = (clave, operacion) => {
     const previa = colas.get(clave) ?? Promise.resolve()
     const actual = previa.catch(() => {}).then(operacion)
     colas.set(clave, actual)
     return actual.finally(() => { if (colas.get(clave) === actual) colas.delete(clave) })
+  }
+
+  // Tope por empresa de secciones protegidas simultáneas: cada una retiene la conexión de su transacción y necesita otra para el aprendizaje, que queda
+  // fuera de ella. Quien espera turno no ocupa conexiones. El turno se entrega al siguiente también si la sección falla.
+  const turnos = new Map()
+  const conTurnoDeEmpresa = async (empresaId, operacion) => {
+    let turno = turnos.get(empresaId)
+    if (!turno) turnos.set(empresaId, turno = { enCurso: 0, espera: [] })
+    if (turno.enCurso < MAXIMO_CONFIRMACIONES_SIMULTANEAS) turno.enCurso += 1
+    else await new Promise((continuar) => turno.espera.push(continuar))
+    try {
+      return await operacion()
+    } finally {
+      const siguiente = turno.espera.shift()
+      if (siguiente) siguiente()
+      else if ((turno.enCurso -= 1) === 0) turnos.delete(empresaId)
+    }
   }
 
   const cargarContexto = async ({ db, documentoId }) => {
@@ -248,7 +267,7 @@ export const crearMatchingOperativoDocumentoService = ({
     // B1: la confirmación SIEMPRE exige una reserva válida, esté o no activada la exigencia global (que sólo gobierna a los circuitos históricos).
     if (reserva == null || typeof reserva.token !== 'string' || reserva.token === '') throw new ReservaDocumentoError('La operación requiere la reserva de la factura', 'RESERVA_REQUERIDA')
 
-    const clave = `${empresaId}:${documentoId}:${numeroLinea}`
+    const clave = `${empresaId}:${documentoId}`
     return enCola(clave, async () => {
       const { renglon, proveedorId, proveedorHfsqlId, documentoId: documentoReal } = await cargarRenglon({ db, documentoId, numeroLinea })
       const credenciales = { db, empresaId, documentoId: documentoReal, token: reserva.token, instanciaId: reserva.instanciaId }
@@ -304,10 +323,10 @@ export const crearMatchingOperativoDocumentoService = ({
       }
       let resultadoSeccion = null
       try {
-        const salida = await reservas.conReservaVigente(credenciales, async ({ tx } = {}) => {
+        const salida = await conTurnoDeEmpresa(empresaId, () => reservas.conReservaVigente(credenciales, async ({ tx } = {}) => {
           resultadoSeccion = await secuencia({ tx })
           return resultadoSeccion
-        })
+        }))
         if (salida.estado === ESTADOS_RENGLON_MATCHING.GUARDADO && etapas.factura?.estado === ESTADOS_ETAPA.APLICADA && !(await confirmadoEnBase())) {
           return factura('No se pudo confirmar el matching por documento')
         }

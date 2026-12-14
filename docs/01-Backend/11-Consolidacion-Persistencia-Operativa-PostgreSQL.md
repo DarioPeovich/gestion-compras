@@ -756,3 +756,45 @@ Sobre el código del repositorio; no se consultó WinDev ni HFSQL. Describe el e
 - **Backend completo**, exportado a una carpeta limpia como en 27.3: 2829 pruebas, 2691 aprobadas, 127 omitidas y los mismos 11 fallos. Las dos pruebas de aislamiento de comprobantes y remitos, dirigidas a bases descartables junto con el resto de sus archivos, 100/100; esquema y migraciones sin diferencias.
 - El recorrido por la interfaz de 27.3 **no se repitió** con la columna.
 - La independencia entre SES y WinDev se refiere a usuarios, credenciales y sesiones; la identidad sí se vinculará.
+
+## 28. Concurrencia de la confirmación y pool de conexiones (14/12/2026)
+
+**Estado: corregido en código y validado en simulación; pendiente la validación real en VirtualBox. Sin commit.**
+
+### 28.1 Incidencia y causa
+
+Durante la validación del despliegue con Docker, con un único operador, Preparación y Matching agotaron el pool de Prisma (`connection limit: 5`, espera de 10 s): 503, fallos de aprendizaje y confirmaciones demoradas.
+
+Causa, deducida del código y **reproducida**: la pantalla confirma a la vez todos los renglones ya resueltos; cada confirmación abre una transacción y espera el advisory lock del documento reteniendo una conexión; la que tiene el lock necesita **otra** conexión para el aprendizaje, que queda fuera de la transacción, y no la hay. Prisma dimensiona el pool según los núcleos (no se fija `connection_limit`): con 8 núcleos son 17 conexiones y el problema no aparecía en desarrollo. Los núcleos de la VM no se comprobaron.
+
+El 409 «sin interpretación vigente» observado corresponde al comportamiento previsto de `revision` antes de procesar la factura.
+
+### 28.2 Corrección
+
+1. **Cola en memoria por empresa y documento** antes de abrir la transacción de reserva (`almacenReservasDocumentoPg.js`): quien espera no retiene conexiones. El advisory lock se conserva.
+2. **Confirmaciones de una factura de a una, en orden de llegada** (antes la cola era por renglón).
+3. **Tope de 2 secciones protegidas de confirmación por empresa** (`MAXIMO_CONFIRMACIONES_SIMULTANEAS`); el turno se libera también ante errores.
+
+Sin cambios en el frontend, los límites de conexiones, los timeouts, la reserva ni el aprendizaje, que sigue fuera de la transacción. Se descartó escribirlo con el `tx` de la reserva: en la prueba, una sección que superó los 15 s pasó a perder el aprendizaje, que hoy se conserva.
+
+Las colas viven en el proceso: suponen **una sola instancia** de SES por base, que es el despliegue actual.
+
+### 28.3 Validación en simulación
+
+Código real de SES, PostgreSQL local en una base descartable con `connection_limit=5` y WebDev simulado (1 s por llamada; 250 ms en el escenario de 48). No incluyó HTTP, navegador, HFSQL ni Docker.
+
+| Escenario | Antes | Corregido |
+| --- | --- | --- |
+| 8 renglones de una factura | 4 de 8, con un 503 | 8 de 8 (16 s) |
+| 6 facturas concurrentes, un renglón | 4 de 6 | 6 de 6 (6 s) |
+| 6 facturas de 8 renglones | no probado | 48 de 48 |
+| Segundo operador durante una tanda de 8 | no probado | guardado en 2 s (15,6 s con la cola por renglón) |
+
+Las lecturas y la petición `revision` hechas durante la carga respondieron sin timeout. Pruebas: `tests/concurrenciaReservaMatching.test.mjs` (orden, liberación ante errores, independencia entre empresas) y las de persistencia operativa y E2E sobre PostgreSQL real, 66/66. La suite completa conserva las mismas 20 fallas que antes del cambio, no investigadas.
+
+### 28.4 Pendiente (no implementado)
+
+- **Validación real en VirtualBox:** repetir Preparación de una factura con 5 o más renglones resueltos y sin confirmar, y revisar los registros.
+- **Aprendizaje concurrente del mismo código nuevo:** dos facturas que lo aprenden a la vez pueden dar `ERROR_APRENDIZAJE` (observado en la simulación).
+- **OCR y Review:** algunas secciones protegidas también usan el cliente general; la cola las ordena por documento, pero el tope de 2 no las cubre.
+- **Registración:** toma el mismo advisory lock dentro de su propia transacción, sin pasar por la cola; no se evaluó bajo concurrencia.
