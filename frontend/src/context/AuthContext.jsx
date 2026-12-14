@@ -75,6 +75,9 @@ export function AuthProvider({ children }) {
   const operacionVigenteRef = useRef(0)
   const montadoRef = useRef(true)
   const revalidacionSesionInvalidaRef = useRef(null)
+  const usuarioDeEmpresaRef = useRef(false)
+
+  useEffect(() => { usuarioDeEmpresaRef.current = sesion.usuario?.empresaId != null }, [sesion.usuario])
 
   const iniciarOperacion = useCallback(() => {
     operacionVigenteRef.current += 1
@@ -133,7 +136,12 @@ export function AuthProvider({ children }) {
     const desuscribir = suscribirSesionInvalida(() => {
       if (revalidacionSesionInvalidaRef.current) return
 
+      // Si un usuario de empresa pierde la sesión (p. ej. tras un mantenimiento), se recarga para no seguir con un frontend anterior.
+      const eraDeEmpresa = usuarioDeEmpresaRef.current
       const revalidacion = ejecutarRevalidacion({ silenciosa: true })
+      revalidacion.then((identidad) => {
+        if (eraDeEmpresa && identidad?.estado === ESTADOS_AUTH.NO_AUTENTICADO) window.location.reload()
+      }, () => {})
       revalidacionSesionInvalidaRef.current = revalidacion
       revalidacion.catch(() => {}).finally(() => {
         if (revalidacionSesionInvalidaRef.current === revalidacion) {

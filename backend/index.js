@@ -20,6 +20,7 @@ import laboratorioIaRouter from './src/routes/laboratorioIa.routes.js'
 import laboratorio2Router from './src/routes/laboratorio2.routes.js'
 import reservasDocumentoRouter from './src/routes/reservasDocumento.routes.js'
 import matchingOperativoRouter from './src/routes/matchingOperativo.routes.js'
+import mantenimientoRouter from './src/routes/mantenimiento.routes.js'
 import { crearCorsOptions } from './src/config/corsConfig.js'
 import { backendRuntime } from './src/config/backendRuntime.js'
 import { desconectarPrismasEmpresa } from './src/config/prismaEmpresaManager.js'
@@ -39,6 +40,7 @@ app.use(express.json())
 // Rutas
 app.use('/api/status', statusRouter)
 app.use('/api/auth', authRouter)
+app.use('/api/mantenimiento', mantenimientoRouter)
 app.use('/api/admin', adminRouter)
 app.use('/api/usuarios', usuariosEmpresaRouter)
 app.use('/api/parametros', parametrosRouter)

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { NavLink } from "react-router-dom";
 import SESTopBar from "@/components/ui/layout/SESTopBar.jsx";
 import { useAuth } from "@/context/AuthContext.jsx";
+import { useMantenimiento } from "@/context/MantenimientoContext.jsx";
 import { filtrarMenuPorOcr } from "@/components/ocr/ocrHabilitado.js";
 import { useOcrHabilitado } from "@/components/ocr/useOcrHabilitado.js";
 import {
@@ -28,6 +29,16 @@ const menuPrincipal = [
   { label: "Artículos", to: "/articulos", icon: Package },
   { label: "Reportes", to: "/reportes", icon: BarChart3 },
 ];
+
+// Con un mantenimiento anunciado las opciones del menú quedan deshabilitadas; el trabajo abierto se puede terminar.
+function ZonaMenu({ children }) {
+  const { enMantenimiento } = useMantenimiento();
+  return (
+    <div inert={enMantenimiento} aria-disabled={enMantenimiento} className={cn("space-y-1", enMantenimiento && "opacity-40")}>
+      {children}
+    </div>
+  );
+}
 
 function EnlacesMenu({ onNavigate }) {
   // Con el OCR deshabilitado (parámetro ocr.habilitado) o sin poder saberlo no se ofrece Documentos de Compras.
@@ -158,17 +169,21 @@ export default function SESLayout({ children }) {
             Compras
           </div>
 
-          <EnlacesMenu />
+          <ZonaMenu>
+            <EnlacesMenu />
+          </ZonaMenu>
         </nav>
 
         <div className="border-t border-slate-800 p-3">
           {puedeAdministrarUsuarios && (
             <>
-              <div className="mb-2 px-4 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Configuración
-              </div>
-              <EnlaceUsuarios />
-              <EnlaceParametros />
+              <ZonaMenu>
+                <div className="mb-2 px-4 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Configuración
+                </div>
+                <EnlaceUsuarios />
+                <EnlaceParametros />
+              </ZonaMenu>
             </>
           )}
 
@@ -214,7 +229,9 @@ export default function SESLayout({ children }) {
               <div className="mb-3 px-4 text-xs font-semibold uppercase tracking-wider text-slate-500">
                 Compras
               </div>
-              <EnlacesMenu onNavigate={cerrarMenuMovil} />
+              <ZonaMenu>
+                <EnlacesMenu onNavigate={cerrarMenuMovil} />
+              </ZonaMenu>
             </nav>
 
             {puedeAdministrarUsuarios && (
@@ -222,8 +239,10 @@ export default function SESLayout({ children }) {
                 <div className="mb-2 px-4 text-xs font-semibold uppercase tracking-wider text-slate-500">
                   Configuración
                 </div>
-                <EnlaceUsuarios onNavigate={cerrarMenuMovil} />
-                <EnlaceParametros onNavigate={cerrarMenuMovil} />
+                <ZonaMenu>
+                  <EnlaceUsuarios onNavigate={cerrarMenuMovil} />
+                  <EnlaceParametros onNavigate={cerrarMenuMovil} />
+                </ZonaMenu>
               </div>
             )}
           </aside>

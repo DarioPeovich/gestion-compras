@@ -3,6 +3,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import prismaGlobal from '../config/prismaGlobal.js'
 // Import circular (el servicio de vinculación usa AuthError): válido porque sólo se usa dentro de funciones.
 import { validarVinculoIngreso } from './vinculacionUsuariosService.js'
+import { errorEnMantenimiento } from './mantenimientoEmpresaService.js'
 import { generarPasswordHash, verificarPassword } from '../utils/password.js'
 
 export const DURACION_SESION_MS = 8 * 60 * 60 * 1000
@@ -35,7 +36,7 @@ const buscarUsuarioPorLogin = (db, login, includeEmpresa = false) =>
       ? {
           include: {
             empresa: {
-              select: { id: true, activa: true },
+              select: { id: true, activa: true, mantenimientoBloqueoDesde: true },
             },
           },
         }
@@ -163,6 +164,17 @@ export const activarSupervisor = async (
   return { activado: true }
 }
 
+// La validación con WinDev puede demorar y en el medio puede anunciarse un mantenimiento: la sesión de un usuario de empresa se crea
+// comprobando el estado con la fila de la empresa bloqueada. El anuncio espera a esta transacción, o ésta ve el anuncio y no crea la sesión.
+const crearSesion = (db, data) => {
+  if (data.empresaId === null) return db.sesSesion.create({ data })
+  return db.$transaction(async (tx) => {
+    const [empresa] = await tx.$queryRaw`SELECT mantenimiento_bloqueo_desde FROM ses_empresas WHERE id = ${data.empresaId}::uuid FOR SHARE`
+    if (empresa?.mantenimiento_bloqueo_desde != null) throw errorEnMantenimiento(409)
+    return tx.sesSesion.create({ data })
+  })
+}
+
 export const iniciarSesion = async (
   { login, password },
   { db = prismaGlobal, ahora = new Date(), fetchImpl } = {},
@@ -194,6 +206,9 @@ export const iniciarSesion = async (
     throw new AuthError(ERROR_CREDENCIALES, 401)
   }
 
+  // Desde el anuncio de mantenimiento no se admiten ingresos nuevos a la empresa (el Supervisor no pertenece a ninguna).
+  if (usuario.empresaId !== null && usuario.empresa?.mantenimientoBloqueoDesde != null) throw errorEnMantenimiento(409)
+
   // Sólo con credenciales válidas y sólo al ingresar (documento 12, D10). ADMIN_SES no depende de WinDev (D11).
   if (usuario.rol !== 'ADMIN_SES') {
     await validarVinculoIngreso(usuario, { db, fetchImpl })
@@ -203,15 +218,13 @@ export const iniciarSesion = async (
   const tokenHash = hashTokenSesion(token)
   const expiresAt = new Date(ahora.getTime() + DURACION_SESION_MS)
 
-  await db.sesSesion.create({
-    data: {
-      tokenHash,
-      usuarioId: usuario.id,
-      empresaId: usuario.empresaId,
-      createdAt: ahora,
-      expiresAt,
-      revokedAt: null,
-    },
+  await crearSesion(db, {
+    tokenHash,
+    usuarioId: usuario.id,
+    empresaId: usuario.empresaId,
+    createdAt: ahora,
+    expiresAt,
+    revokedAt: null,
   })
 
   return {

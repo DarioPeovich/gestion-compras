@@ -45,6 +45,14 @@ export const obtenerPrismaEmpresa = (postgresDatabase) => {
   return prismaEmpresa
 }
 
+// Libera las conexiones de UNA empresa (mantenimiento). La próxima petición vuelve a crear el cliente.
+export const desconectarPrismaEmpresa = async (postgresDatabase) => {
+  const prismaEmpresa = prismasPorBase.get(postgresDatabase)
+  if (!prismaEmpresa) return
+  prismasPorBase.delete(postgresDatabase)
+  await prismaEmpresa.$disconnect()
+}
+
 export const desconectarPrismasEmpresa = async () => {
   const prismasEmpresa = [...prismasPorBase.values()]
   prismasPorBase.clear()

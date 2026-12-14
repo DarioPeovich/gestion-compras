@@ -4,10 +4,12 @@ import { useNavigate } from 'react-router-dom'
 import { MENSAJE_OCR_NO_HABILITADO, TITULO_OCR_NO_HABILITADO } from '../ocr/ocrHabilitado.js'
 import { useOcrHabilitado } from '../ocr/useOcrHabilitado.js'
 import SESCapturaOpcion from './SESCapturaOpcion.jsx'
+import { useMantenimiento } from '../../context/MantenimientoContext.jsx'
 
 export default function SESCapturaInicioPage() {
   const navigate = useNavigate()
   const ocrHabilitado = useOcrHabilitado()
+  const { enMantenimiento } = useMantenimiento()
 
   // La captura móvil de comprobantes alimenta el circuito OCR: con el OCR deshabilitado no se ofrece.
   if (!ocrHabilitado) {
@@ -29,7 +31,7 @@ export default function SESCapturaInicioPage() {
         Seleccioná el tipo de información que querés enviar a SES.
       </p>
 
-      <div className="mt-6">
+      <div className={enMantenimiento ? 'mt-6 opacity-40' : 'mt-6'} inert={enMantenimiento}>
         <SESCapturaOpcion
           icon={FileText}
           titulo="Comprobante de Compras"

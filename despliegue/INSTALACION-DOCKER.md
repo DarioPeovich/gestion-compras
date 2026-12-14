@@ -151,7 +151,16 @@ En el destino: `sha256sum` del `.tar`, `sudo docker load -i ses-compras-$VERSION
 
 **Estado: validado en VirtualBox (13/12/2026, sección 12).** Todo se ejecuta en `/srv/ses` con el servicio `mantenimiento` (misma imagen que SES; no arranca con `up`). Es el único que monta los respaldos.
 
-**Regla: detener SES antes** (`sudo docker compose stop ses-estable`) y volver a arrancarlo al terminar (`sudo docker compose up -d ses-estable`). Los scripts se niegan si hay otras conexiones a la base.
+**Regla: detener SES antes** (`sudo docker compose stop ses-estable`) y volver a arrancarlo al terminar (`sudo docker compose up -d ses-estable`), salvo que la empresa esté confirmada en mantenimiento (abajo). Los scripts se niegan si hay otras conexiones a la base.
+
+**Mantenimiento de una empresa con SES en ejecución** (documento 10, sección 19; *todavía sin validar en la VM*). Sirve para respaldar, restaurar o actualizar **la base de esa empresa** sin cambiar la versión de SES:
+
+1. Ingresar como Supervisor, abrir **Mantenimiento** y **Anunciar** (5 o 10 minutos).
+2. Vencido el plazo, esperar a que no queden peticiones en ejecución y **Confirmar** (estado «Lista para mantenimiento»).
+3. Ejecutar los comandos de la tabla sobre la base de esa empresa.
+4. Comprobar el resultado y **Habilitar**. Los operadores vuelven a ingresar.
+
+**Cancelar** sólo antes de confirmar. Entre el anuncio y la confirmación, los scripts rechazan modificar esa base. Para `ses_global` y para **cambiar de versión** hay que detener SES igual: anunciar **a todas**, confirmar cada empresa, detener, seguir «Cambiar de versión», arrancar y habilitar cada una. La primera versión con mantenimiento se instala con el procedimiento habitual (SES detenido), migrando `ses_global` antes de arrancarla.
 
 | Operación | Comando (anteponer `sudo docker compose run --rm mantenimiento`) |
 | --- | --- |

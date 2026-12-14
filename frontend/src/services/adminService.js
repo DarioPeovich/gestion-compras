@@ -107,3 +107,26 @@ export const cambiarEstadoUsuario = async (id, activo) => {
   ))
   return data.usuario
 }
+
+// Mantenimiento por empresa (documento 10, sección 19).
+const RUTAS_MANTENIMIENTO = {
+  anunciar: ['POST', ''],
+  confirmar: ['POST', '/confirmar'],
+  habilitar: ['POST', '/habilitar'],
+  cancelar: ['DELETE', ''],
+}
+
+export const listarMantenimientos = async () => {
+  const data = await leerRespuesta(await apiClient('/admin/mantenimiento'))
+  return data.empresas
+}
+
+export const anunciarMantenimientoATodas = async (avisoMinutos) => (
+  leerRespuesta(await enviarJson('/admin/mantenimiento', 'POST', { avisoMinutos }))
+)
+
+export const accionMantenimiento = async (empresaId, accion, datos = {}) => {
+  const [metodo, sufijo] = RUTAS_MANTENIMIENTO[accion]
+  const data = await leerRespuesta(await enviarJson(`/admin/mantenimiento/${empresaId}${sufijo}`, metodo, datos))
+  return data.empresa
+}

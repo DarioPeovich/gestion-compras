@@ -2,6 +2,16 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Mantenimiento seguro por empresa, etapa 4 — 14/12/2026
+
+**4A a 4D implementadas, probadas y auditadas; pendiente la validación 4E en VirtualBox.** Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 19.
+
+- El Supervisor anuncia el mantenimiento de una empresa (o de todas) con 5 o 10 minutos, espera las peticiones en curso, confirma, actualiza con los scripts y habilita.
+- El backend bloquea las peticiones nuevas y los ingresos; las demás empresas siguen operando y el bloqueo se conserva ante reinicios.
+- Al habilitar se cierran las sesiones de la empresa y se liberan sus reservas de factura.
+- **Requiere migrar `ses_global`** antes de arrancar esta versión.
+- **Auditoría de Codex.** Primer dictamen NO APTO por tres defectos (empaquetado, ingreso concurrente con el anuncio y habilitaciones simultáneas), corregidos; dictamen final **APTO PARA COMMIT**.
+
 ## Registro del modelo de IA en la consulta económica operativa — 14/12/2026
 
 - El log informaba `gpt-6-astra` (modelo de la IA contextual) aunque la consulta usaba `gpt-6.1-terra` con razonamiento `low`, verificado en PostgreSQL.

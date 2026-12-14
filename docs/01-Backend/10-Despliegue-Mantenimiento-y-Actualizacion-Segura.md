@@ -146,50 +146,31 @@ Responsabilidades conceptuales (**ACORDADO**): consultar empresas y versiones as
 
 ## 7. Mantenimiento individual por empresa
 
-**ACORDADO.** El mecanismo habitual es el **mantenimiento individual**, para no coordinar a todos los clientes a la vez. Las demás empresas **siguen trabajando con normalidad.**
+**ACORDADO (14/12/2026; reemplaza el circuito del 04/12/2026).** El mecanismo habitual es el **mantenimiento individual**, para no coordinar a todos los clientes a la vez. Las demás empresas **siguen trabajando con normalidad.** Criterio rector: comercios con horarios definidos y pocos operadores; priorizar **simplicidad, integridad de los datos y facilidad de mantenimiento**, sin infraestructura de alta disponibilidad. El mecanismo es **transversal** (Compras y futuros módulos), sin adaptaciones por módulo.
 
-Circuito:
+1. **Anuncio.** El **Supervisor** elige la empresa y un plazo de aviso de **5 o 10 minutos**. Los operadores reciben un mensaje general: finalizar y guardar antes del vencimiento.
+2. **Período de aviso.** Se **bloquean los nuevos ingresos** y se **deshabilitan las opciones del menú**; los operadores pueden finalizar y guardar lo que tienen abierto; el backend sigue operativo. Se **confía** en que respeten la instrucción: no se controla qué pantalla usan ni qué hacen.
+3. **Bloqueo efectivo.** Al vencer el plazo el backend **no admite nuevas peticiones operativas** de la empresa; las admitidas terminan normalmente. Las sesiones abiertas sin actividad **no impiden** actualizar y no se exige que los operadores cierren sesión.
+4. **Condición indispensable.** No se actualiza mientras Node esté procesando peticiones operativas de la empresa (sección 8).
+5. **Actualización y rehabilitación.** Se reutilizan los mecanismos existentes de respaldo, migraciones y actualización. Al finalizar, los operadores **recargan la aplicación y vuelven a iniciar sesión**, para no seguir con un frontend anterior.
 
-1. El administrador **solicita mantenimiento** para una empresa.
-2. Se **bloquean nuevos ingresos.**
-3. Los operadores conectados **reciben un aviso.**
-4. Los operadores pueden indicar que están **listos para desconectarse** o que **necesitan finalizar su trabajo.**
-5. Administración Central **muestra las respuestas.**
-6. Los operadores **finalizan su actividad y cierran sesión.**
-7. Ante operadores que **no respondan**, el administrador **decide si invalida sus sesiones**, considerando la **posible pérdida de trabajo no guardado.**
-8. Se **bloquea la admisión de nuevas peticiones operativas.**
-9. Se **espera la finalización efectiva** de las operaciones ya admitidas.
-10. Cumplidas las condiciones de seguridad, el administrador **autoriza manualmente** la actualización.
+**Evolución prevista (no forma parte de la etapa 4):** actualización manual y supervisada de la PILOTO, validación, autorización expresa del Supervisor para distribuir y actualización general programada, preferentemente de madrugada.
 
-**PROPUESTA TÉCNICA**
+**FUERA DE ALCANCE / NO AUTORIZADO:** monitoreo permanente de la actividad de los operadores; mecanismos por módulo; clasificación por criticidad; WebSocket, mensajería, monitoreo o coordinación distribuida sin necesidad demostrada; programación y distribución automáticas.
 
-- Un **Heartbeat sencillo** para comunicar avisos y conocer la disponibilidad de los navegadores.
-
-**FUERA DE ALCANCE / NO AUTORIZADO** (inicialmente): WebSocket ni un sistema general de mensajería; conocer el módulo activo; registrar interacciones de teclado o mouse; monitoreo de productividad.
-
-**PENDIENTE DE VERIFICACIÓN**: estados operativos concretos, intervalos del Heartbeat y detalles de persistencia.
-
-**EXISTENTE** (contexto): las reservas de trabajo por factura (`compras_reservas_documento`, 30 minutos de inactividad, token e instancia de pestaña) son un antecedente de coordinación entre operadores; no son un aviso ni un bloqueo por empresa.
+**EXISTENTE** (contexto): las reservas de trabajo por factura (`compras_reservas_documento`, 30 minutos de inactividad, token e instancia de pestaña) coordinan operadores; no son un aviso ni un bloqueo por empresa.
 
 ## 8. Control sencillo de operaciones en ejecución
 
 **ACORDADO**
 
 - **No clasificar operaciones por criticidad.**
-- Se distinguen tres conceptos que **no deben confundirse**: **sesión autenticada**, **petición HTTP** y **finalización efectiva de una operación backend.**
-- Una **desconexión del navegador no implica** que el procesamiento haya terminado.
-- Una vez bloqueado el ingreso de nuevas peticiones, **la migración no comienza hasta que todas las operaciones pendientes hayan terminado efectivamente.**
-- El bloqueo y el control de peticiones deben **coordinarse para evitar condiciones de carrera.**
-- **No** diseñar anticipadamente un motor general de control de operaciones; contemplar **sólo los casos cuya existencia se compruebe.**
+- No confundir **sesión autenticada**, **petición HTTP** y **finalización efectiva de la operación backend**; una desconexión del navegador **no implica** que el procesamiento haya terminado.
+- La actualización **no comienza** hasta que terminen efectivamente las peticiones admitidas. **No se cancelan operaciones** para permitirla.
+- Si una petición demora, el Supervisor puede identificar **usuario, petición y tiempo de ejecución** para contactar al operador o investigar.
+- El bloqueo y el control de peticiones deben garantizar que **no pueda comenzar una operación** entre la comprobación de disponibilidad y el inicio del mantenimiento.
 
-**PROPUESTA TÉCNICA**
-
-- Aprovechar el **middleware de Express** y el **contexto de empresa** existente para **contabilizar las peticiones operativas admitidas que todavía no finalizaron.**
-
-**PENDIENTE DE VERIFICACIÓN**
-
-- **Antes de definir la implementación:** comprobar si existen **tareas asíncronas, procesos en segundo plano, reintentos u operaciones de integración WebDev cuyo procesamiento continúe después de finalizar la petición HTTP.**
-- La **persistencia de los contadores** y su comportamiento ante **reinicios.**
+La propuesta técnica, pendiente de aprobación, está en la sección 19.
 
 ## 9. Migraciones PostgreSQL e inicialización de parámetros
 
@@ -304,7 +285,7 @@ Se informan sin resolverlas unilateralmente.
 
 1. **Cloudflare Tunnel: decisión ratificada.** El propietario **ratificó expresamente** esta decisión arquitectónica el 04/12/2026. No se continúa buscando antecedentes documentales; este documento **no afirma** que exista documentación histórica del túnel (no se encontró en la documentación vigente ni en `99-Historico`). Queda pendiente sólo su autenticación y configuración productiva (sección 15).
 2. **«Versión común» frente a dos instancias.** El documento 09 y el Roadmap registraron como acordado un servidor único con *una versión común del software*. SES **conserva una única versión oficial ESTABLE**; la coexistencia temporal de una segunda versión PILOTO sirve a la validación y a la distribución progresiva y **no implica versiones particulares permanentes por empresa** (sección 3). El servidor sigue siendo uno solo (centralizado).
-3. **Ideas del documento 09, sección 4.** Allí se propuso distinguir «usuarios conectados, operadores trabajando y procesos críticos» y verificar «operaciones críticas». Este diseño **descarta la clasificación por criticidad** (sección 8) y adopta, como **acordado**, bloquear las nuevas operaciones y esperar la finalización efectiva de todas las previamente admitidas; el conteo de peticiones mediante middleware de Express es **PROPUESTA TÉCNICA** y su mecanismo concreto se verificará contra el repositorio. Prevalece este documento; las demás ideas de la sección 4 (ventana de mantenimiento, bloqueo de nuevas operaciones, señal periódica —el Heartbeat sencillo es **PROPUESTA TÉCNICA**—, respaldos, migraciones e inicialización antes de habilitar) se retoman aquí. La clasificación por criticidad queda como **antecedente superado**.
+3. **Ideas del documento 09, sección 4.** Allí se propuso distinguir «usuarios conectados, operadores trabajando y procesos críticos» y verificar «operaciones críticas». Este diseño **descarta la clasificación por criticidad** (sección 8) y adopta, como **acordado**, bloquear las nuevas operaciones y esperar la finalización efectiva de todas las previamente admitidas; el conteo de peticiones mediante middleware de Express es **PROPUESTA TÉCNICA** y su mecanismo concreto se verificará contra el repositorio. Prevalece este documento; las demás ideas de la sección 4 (ventana de mantenimiento, bloqueo de nuevas operaciones, señal periódica —el Heartbeat sencillo es **PROPUESTA TÉCNICA**—, respaldos, migraciones e inicialización antes de habilitar) se retoman aquí. La clasificación por criticidad queda como **antecedente superado**. **Actualización (14/12/2026):** la propuesta técnica vigente, pendiente de aprobación, usa consulta periódica en lugar de Heartbeat (sección 19).
 4. **Administración Central frente a `ADMIN_SES`.** La administración existente (`ADMIN_SES`, `AdminPage`) forma parte de la aplicación operativa; Administración Central debe ser independiente de las instancias. **La relación queda deliberadamente abierta**: no se definió si la reemplaza, la complementa o la reutiliza, y no se resuelve ni se diseña en esta etapa.
 5. **«Próximo objetivo» y «Siguiente paso recomendado»: actualizados.** El encabezado del Roadmap y la sección 7 de Continuidad describían como próximo paso el commit de la consolidación del circuito operativo (anterior a la parametrización); se actualizaron el 04/12/2026 para reflejar el cierre de la parametrización y la etapa actual de diseño del despliegue.
 
@@ -329,7 +310,7 @@ Se informan sin resolverlas unilateralmente.
 | 1 | **Paquete de producción.** 1A: preparación (instalación reproducible, compilación, arranque productivo, un único origen). 1B: validación en Linux | **1A terminada (09/12/2026). 1B ejecutada (10/12/2026): instalación y validación funcional en Ubuntu satisfactorias; HTTPS parcial** |
 | 2 | Actualización por empresa | **Finalizada dentro del alcance validado (sección 18.8), paquete `b6ce444`** |
 | 3 | Primer servidor Linux real | **Con Docker Compose (sección 18.9): pasos 1 (12/12/2026, con pendientes) y 2 (13/12/2026) validados en VirtualBox; paso 3 (14/12/2026, con pendientes) validado en VirtualBox (sección 18.11); traslado a Hostinger pendiente;** el VPS de Hostinger sigue con la instalación tradicional |
-| 4 | Mantenimiento seguro por empresa | Sin autorizar |
+| 4 | Mantenimiento seguro por empresa | **4A a 4D implementadas, probadas y auditadas (sección 19)**; pendiente la validación 4E en VirtualBox |
 | 5 | Instancias ESTABLE y PILOTO | Sin autorizar |
 | 6 | Administración Central | Sin autorizar |
 
@@ -485,3 +466,136 @@ Del listado de pendientes anterior, el OCR real quedó probado en la validación
 - Comunicación futura con las **API WebDev** de los comercios mediante `cloudflared` instalado como **servicio de Windows**, con autenticación entre servidores y aislamiento por empresa.
 - Sin una cuenta de Cloudflare por comercio ni configuración individual por operador.
 - Siguen pendientes la interfaz gráfica de administración (Roadmap 19) y la preparación automatizada y reproducible de un VPS Ubuntu limpio (Roadmap 10).
+
+## 19. Etapa 4: propuesta técnica e implementación (14/12/2026)
+
+**Etapas 4A a 4D implementadas, probadas y auditadas (dictamen final de Codex: APTO PARA COMMIT, 14/12/2026). Pendiente la validación 4E en VirtualBox.** Las decisiones funcionales aprobadas son las de las secciones 7 y 8; el resultado está en 19.8 a 19.10.
+
+### 19.1 Qué se reutiliza
+
+- **`autenticarRequest`** (identifica usuario, login y empresa en cada petición) y **`resolverContextoEmpresa`**, que ya lee `ses_empresas` en **cada** petición empresarial: el estado de mantenimiento se lee ahí, sin consultas adicionales.
+- **`resolverEmpresaSeleccionada`** (única vía del Supervisor a la base de una empresa) y **`iniciarSesion`** (ya rechaza empresas inactivas).
+- `requerirAdminSes`, las rutas `/api/admin` y `AdminPage`; `apiClient` (punto único de llamadas del frontend).
+- Respaldo, actualización y restauración de la etapa 2, con su control de conexiones activas; el servicio `mantenimiento` de Compose.
+
+### 19.2 Cambios mínimos
+
+**Persistencia (`ses_global`).** Dos columnas opcionales en `ses_empresas`: `mantenimiento_bloqueo_desde` (nulo: sin mantenimiento; futuro: aviso; pasado: bloqueo) y `mantenimiento_listo_en` (el backend comprobó que no queda nada en curso y liberó la base). Migración aditiva, compatible con el código anterior. El estado sobrevive a un reinicio.
+
+**Backend.**
+
+- Un servicio de mantenimiento con el estado y el **registro en memoria de peticiones en curso** (usuario, método, ruta sin parámetros de consulta, inicio). Sólo existe mientras la petición está activa y sólo lo ve el Supervisor.
+- **Compuerta única** en los dos middlewares de empresa: **primero registra** la petición y **después evalúa** el estado; si está bloqueada, la retira y responde **503** con el código `EMPRESA_EN_MANTENIMIENTO`.
+- La petición se descuenta cuando el backend **responde** (`res.end`), no cuando se corta la conexión (19.4, punto 1). En respuestas ya iniciadas que se transmiten (descarga de PDF), también al cerrarse la conexión.
+- `iniciarSesion`: rechaza el ingreso de usuarios de la empresa con mantenimiento anunciado (después de validar la clave). El Supervisor ingresa siempre.
+- Liberar las conexiones Prisma **de esa empresa** (hoy sólo existe la desconexión de todas).
+- Endpoints: del Supervisor, anunciar (5 o 10 minutos), consultar estado y peticiones en curso, confirmar, cancelar y habilitar; de los operadores, `GET /api/mantenimiento` (estado, segundos restantes y versión).
+
+**Excepciones al bloqueo:** `/api/status`; `/api/auth` (identificar, login, logout, `me` y `contexto-empresa`, que sólo leen `ses_global`); `GET /api/mantenimiento`; las rutas de `/api/admin` que no abren la base de la empresa. Las rutas `/api/admin/empresas/:empresaId/parametros` **sí** se bloquean.
+
+**Frontend.** Consulta periódica (cada 30 segundos y al volver a la pestaña), sin WebSocket; reacción inmediata en `apiClient` ante el 503; aviso con cuenta regresiva **calculada con los segundos del servidor**; menú deshabilitado; pantalla de mantenimiento; recarga completa al terminar o al cambiar la versión; controles del Supervisor en `AdminPage`. La navegación interna de un trabajo abierto (Preparación → Review → NuevoComprobante) no es menú y sigue disponible.
+
+**Scripts.** `actualizarEmpresa` y `restaurarBase`: rechazar una empresa **anunciada que todavía no está lista**. Sin mantenimiento anunciado se comportan como hoy (procedimiento con SES detenido).
+
+### 19.3 Funcionamiento
+
+1. **Anunciar:** el Supervisor elige empresa y plazo; se guarda `bloqueo_desde`.
+2. **Aviso:** ingresos bloqueados, menú deshabilitado, trabajo abierto operativo.
+3. **Bloqueo:** pasada la hora, toda petición nueva recibe 503, también la de una pestaña suspendida o una llamada directa: lo decide el servidor.
+4. **Espera:** el Supervisor ve las peticiones en curso. No se cancelan.
+5. **Confirmar:** sólo con la hora cumplida y ninguna en curso; el backend libera las conexiones de la empresa y marca `listo_en`.
+6. **Actualizar:** respaldo, migraciones y parámetros con los scripts existentes.
+7. **Habilitar:** revoca las sesiones de la empresa, elimina sus reservas de factura y limpia las dos columnas. **Cancelar** (antes de actualizar) sólo limpia las columnas.
+
+**Sin condición de carrera:** hay un solo proceso y el registro de la petición es anterior a la evaluación del estado. Toda petición que pasó la compuerta se registró antes de la hora de bloqueo, así que la comprobación posterior la ve; las que llegan después son rechazadas.
+
+### 19.4 Hallazgos y limitaciones
+
+1. **La desconexión no detiene el trabajo** (comprobado con una prueba aislada de Express 5): al cortar el cliente, el evento `close` ocurre **antes** de que termine el manejador. Contar por cierre de conexión daría por terminadas operaciones que siguen (por ejemplo, tras un corte de Cloudflare).
+2. **No se puede actualizar la versión de una sola empresa mientras las demás trabajan.** Con una única instancia, el código es común: si la base de una empresa migra al esquema nuevo, el SES en ejecución sigue siendo el anterior, y cambiar la imagen reinicia a todas. En la etapa 4 el mantenimiento individual sirve para operaciones que no cambian el código (respaldo, restauración, inicialización o correcciones compatibles); **un cambio de versión requiere anunciar a todas las empresas** hasta la etapa 5. Las migraciones de `ses_global` siguen siendo globales (sección 9).
+3. **Las bases quedan con conexiones abiertas** en el pool de Node: sin liberarlas, los scripts rechazan la operación.
+4. **No se encontraron tareas en segundo plano** que escriban después de responder: no hay temporizadores periódicos ni planificadores, y las sincronizaciones se esperan dentro de la petición. `backend/src/jobs/cargaArticulos.js` viaja en el paquete pero nada lo importa.
+5. **Esperas largas.** La IA admite hasta 15 minutos y las llamadas a WinDev sin plazo propio dependen del cliente HTTP: la espera puede superar el aviso.
+6. **Fuera de Node no hay control:** si vence el plazo de una llamada a WinDev, WinDev puede completar la escritura después. Las integraciones quedan `PENDIENTE` y se reconcilian más tarde.
+7. **Reservas de factura:** durante el bloqueo no se pueden liberar; sin limpiarlas al habilitar, el operador podría ver su propia factura «en uso» hasta el vencimiento (30 minutos).
+8. **Reinicio de Node:** el registro en memoria se pierde junto con las peticiones que estaban en curso; el estado de mantenimiento se conserva. Las transacciones abiertas se revierten; una escritura en WinDev puede quedar como en el punto 6.
+9. **ESTABLE y PILOTO:** el estado en `ses_global` lo comparten; cada instancia cuenta sus peticiones. La confirmación deberá consultar a la instancia asignada (o a ambas); esa coordinación pertenece a la etapa 5.
+
+### 19.5 Secuencia propuesta (cada paso con su autorización)
+
+1. **4A – Bloqueo en el backend:** migración, servicio, compuerta, ingreso y pruebas.
+2. **4B – Supervisor:** endpoints, peticiones en curso, confirmación con liberación de conexiones y habilitación.
+3. **4C – Frontend:** aviso, menú, pantalla, recarga y panel del Supervisor.
+4. **4D – Procedimiento:** control en los scripts e instrucciones de uso.
+5. **4E – Validación en VirtualBox** con dos empresas.
+
+### 19.6 Pruebas funcionales indispensables
+
+1. Aviso: no hay ingresos nuevos, el menú queda deshabilitado y un trabajo abierto se guarda.
+2. Bloqueo: una petición directa y una pestaña reactivada reciben 503 sin escribir.
+3. Una petición larga admitida antes termina; no se puede confirmar mientras esté en curso y el Supervisor la identifica.
+4. Cliente desconectado a mitad de una operación: sigue contada hasta que el backend termina.
+5. Petición que llega en el instante del bloqueo: o se cuenta o se rechaza, nunca ambas cosas ni ninguna.
+6. La otra empresa trabaja con normalidad durante todo el mantenimiento.
+7. Confirmar, respaldar y actualizar con SES en ejecución; los scripts rechazan una empresa anunciada sin confirmar.
+8. Habilitar: recarga, nuevo ingreso y la factura que estaba tomada vuelve a estar disponible. Cancelar: se continúa sin nuevo ingreso.
+9. Reinicio de Node durante el mantenimiento: el bloqueo se conserva.
+10. El Supervisor no queda bloqueado.
+
+### 19.7 Decisiones aprobadas (14/12/2026)
+
+- Hasta la etapa 5, **un cambio de versión es un mantenimiento de todas las empresas** (con la acción «anunciar a todas»).
+- Al habilitar se cierran las sesiones de la empresa y se eliminan sus reservas de factura.
+- Los scripts rechazan una empresa anunciada y todavía no confirmada.
+- Los controles del Supervisor en `AdminPage` forman parte de la etapa 4 (no es Administración Central).
+
+### 19.8 Implementación (4A a 4D)
+
+| Parte | Contenido |
+| --- | --- |
+| Persistencia | Migración `20261214000000_mantenimiento_empresa` de `ses_global`: `mantenimiento_bloqueo_desde` y `mantenimiento_listo_en` en `ses_empresas`. |
+| Backend | `mantenimientoEmpresaService.js` (estado, registro en memoria y acciones del Supervisor), compuerta en los dos middlewares de empresa, rechazo de ingresos, `desconectarPrismaEmpresa`. |
+| API | Supervisor: `GET` y `POST /api/admin/mantenimiento` (la segunda anuncia a todas), `POST` y `DELETE /api/admin/mantenimiento/:empresaId`, `POST .../confirmar` y `POST .../habilitar`. Operadores: `GET /api/mantenimiento`. |
+| Interfaz | Aviso con cuenta regresiva, menú deshabilitado, pantalla de mantenimiento, recarga, y sección **Mantenimiento** de la administración. |
+| Scripts | `actualizarEmpresa` y `restaurarBase` rechazan, al ejecutar, una empresa anunciada sin confirmar. Los planes sin `--execute` no cambian. |
+
+**Precisiones sobre la propuesta.** Las peticiones en curso sólo se informan de empresas en mantenimiento. Durante el bloqueo, `contexto-empresa` responde la identidad de la empresa con `parametros: null`, sin abrir su base. La versión que provoca la recarga es la de `VERSION.json` del paquete (en desarrollo, la huella del código). Un usuario de empresa que pierde la sesión recarga la aplicación.
+
+**Despliegue.** `ses_global` **debe migrarse antes de arrancar esta versión** (`actualizarGlobal.mjs`): sin las columnas, las peticiones empresariales fallan. La migración es aditiva y la versión anterior funciona con ella aplicada. En el entorno local de desarrollo se aplicó satisfactoriamente a `ses_global` (14/12/2026), con respaldo previo.
+
+**Uso.** `despliegue/INSTALACION-DOCKER.md`, sección 11.
+
+### 19.9 Pruebas (14/12/2026)
+
+- **Focalizadas:** `backend/tests/mantenimientoEmpresa.test.mjs` 13/13 y `frontend/tests/mantenimientoEstado.test.mjs` 4/4. Cubren los puntos de 19.6 salvo la validación con dos empresas reales en VirtualBox.
+- **Ciclo integrado local:** 21/21 controles con el servidor real, un WinDev simulado y tres bases PostgreSQL descartables (eliminadas al terminar): aviso, bloqueo, desconexión del cliente, confirmación rechazada con usuario y ruta, otra empresa operativa, conexiones liberadas, actualización real con respaldo y SES en ejecución, reinicio de Node, habilitación con una reserva liberada y sesiones revocadas.
+- **Navegador:** panel del Supervisor, aviso con menú deshabilitado, pantalla de mantenimiento y vuelta al ingreso tras habilitar. No se probaron la vista móvil ni la de captura.
+- **Suites completas:** frontend 1407/1408 (la falla previa). Backend: las mismas 20 fallas previas; la única nueva fue la consulta esperada en `contextoEmpresa.test.mjs`, actualizada.
+- Sin llamadas a la IA. No se intervino en VirtualBox ni Hostinger.
+
+**Correcciones tras la auditoría de Codex (14/12/2026).** La auditoría focalizada dictaminó **no apto para commit** por tres defectos reproducidos. Corregidos; la verificación de cierre de Codex confirmó los tres y emitió el **dictamen final: APTO PARA COMMIT** (14/12/2026).
+
+| Defecto | Corrección |
+| --- | --- |
+| El paquete no se generaba: la referencia a `VERSION.json` hacía tratarlo como un archivo a copiar | La ruta se resuelve como en `iniciarProduccion.mjs`; la generación e identificación de versiones no cambian |
+| Un ingreso iniciado antes del anuncio podía crear una sesión después (espera de WinDev) | La sesión de un usuario de empresa se crea en una transacción que bloquea la fila de la empresa y vuelve a comprobar el mantenimiento |
+| Dos habilitaciones simultáneas podían borrar reservas y cancelar un anuncio de un ciclo posterior | La habilitación toma el ciclo leído con la fila bloqueada y, si cambió, no actúa; sólo elimina reservas anteriores a ese momento |
+
+**Resultados tras las correcciones.**
+
+- **Regresiones en PostgreSQL real:** `backend/tests/mantenimientoEmpresaPostgresReal.test.mjs` 7/7 (se activa con `SES_MANTENIMIENTO_PG_REAL=1`; usa bases descartables que elimina). Con el código anterior fallaban las 5 de concurrencia.
+- **Focalizadas:** 72/72 (mantenimiento, autenticación, vinculación de usuarios, contexto de empresa y actualización de bases).
+- **Paquete:** generado satisfactoriamente desde el código corregido (`ea87616-sin-commit`).
+- No se repitieron las suites completas, el ciclo integrado ni las pruebas en navegador: sus resultados de arriba son anteriores a las correcciones.
+
+### 19.10 Escrituras en WinDev abandonadas por SES: evaluación
+
+**Limitación.** Las dos escrituras de SES en WinDev (actualizar la relación artículo-proveedor y agregar un código de barras) tienen plazo propio. Si vence, SES deja de esperar, registra el resultado como incierto y responde; **WinDev puede completar la escritura después**. La petición deja de contarse cuando SES responde, así que una empresa puede quedar **LISTA** mientras WinDev todavía procesa esa escritura.
+
+**Evaluación.**
+
+- **No compromete el mantenimiento de las bases PostgreSQL de SES** (respaldo, actualización, restauración): WinDev no escribe en ellas; la escritura tardía ocurre sólo en HFSQL, y SES registra el resultado incierto antes de responder, con la petición todavía contada.
+- **No garantiza que WinDev esté inactivo.** Si un mantenimiento incluye HFSQL o WinDev (fuera del alcance de SES), la confirmación de SES no alcanza: hay que comprobarlo en WinDev.
+- **Restauración:** restaurar PostgreSQL no revierte HFSQL; la diferencia se resuelve por conciliación, como hoy.
+
+No se modificó la integración. Las consultas (`GET`) a WinDev sin plazo propio dependen del cliente HTTP y pueden demorar la confirmación; el Supervisor las ve como peticiones en curso.

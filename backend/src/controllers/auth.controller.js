@@ -1,6 +1,7 @@
 import { obtenerPrismaEmpresa } from '../config/prismaEmpresaManager.js'
 import { ParametrosError } from '../domain/parametros/catalogoParametros.js'
 import { crearServicioParametros } from '../services/parametrosEmpresaService.js'
+import { CODIGO_MANTENIMIENTO } from '../services/mantenimientoEmpresaService.js'
 import {
   activarSupervisor,
   DURACION_SESION_MS,
@@ -114,6 +115,8 @@ export const crearObtenerContextoEmpresa = ({
     postgresDatabase: req.contextoEmpresa.postgresDatabase,
     windevApiUrl: req.contextoEmpresa.windevApiUrl,
   }
+  // En mantenimiento la sesión se puede reconstruir, pero no se abre la base de la empresa.
+  if (req.contextoEmpresa.enMantenimiento) return res.json({ empresa, parametros: null, parametrosError: CODIGO_MANTENIMIENTO })
   try {
     const parametros = await crearServicio(obtenerPrisma(req.contextoEmpresa.postgresDatabase)).valoresVigentes()
     res.json({ empresa, parametros })

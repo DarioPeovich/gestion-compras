@@ -202,6 +202,8 @@ const prepararIngreso = async (cambios = {}) => {
   Object.assign(db.buscar(OPERADOR), { passwordHash: await generarPasswordHash(CLAVE), ...cambios })
   db.sesiones = []
   db.sesSesion.create = async ({ data }) => { db.sesiones.push(data) }
+  // La sesión de un usuario de empresa se crea comprobando el mantenimiento dentro de una transacción.
+  db.$transaction = async (operacion) => operacion({ ...db, $queryRaw: async () => [{ mantenimiento_bloqueo_desde: null }] })
   const buscar = db.sesUsuario.findFirst
   db.sesUsuario.findFirst = async (consulta) => {
     if (!consulta.include) return buscar(consulta)

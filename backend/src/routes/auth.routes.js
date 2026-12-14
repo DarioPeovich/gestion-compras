@@ -10,7 +10,7 @@ import {
   obtenerPrismaContextoEmpresa,
 } from '../controllers/auth.controller.js'
 import autenticarRequest from '../middleware/autenticarRequest.js'
-import resolverContextoEmpresa from '../middleware/resolverContextoEmpresa.js'
+import resolverContextoEmpresa, { crearResolverContextoEmpresa } from '../middleware/resolverContextoEmpresa.js'
 import resolverPrismaEmpresa from '../middleware/resolverPrismaEmpresa.js'
 
 const router = Router()
@@ -23,7 +23,7 @@ router.get('/me', autenticarRequest, me)
 router.get(
   '/contexto-empresa',
   autenticarRequest,
-  resolverContextoEmpresa,
+  crearResolverContextoEmpresa({ permitirBloqueada: true }),
   obtenerContextoEmpresa,
 )
 router.get(

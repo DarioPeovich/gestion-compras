@@ -19,6 +19,9 @@ model SesEmpresa {
   activa           Boolean      @default(true)
   createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime     @default(now()) @map("updated_at") @db.Timestamptz(6)
+  // Mantenimiento por empresa (documento 10, sección 19).
+  mantenimientoBloqueoDesde DateTime? @map("mantenimiento_bloqueo_desde") @db.Timestamptz(6)
+  mantenimientoListoEn      DateTime? @map("mantenimiento_listo_en") @db.Timestamptz(6)
   usuarios         SesUsuario[]
   sesiones         SesSesion[]  @relation("SesionEmpresa")
 

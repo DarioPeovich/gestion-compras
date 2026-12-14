@@ -531,10 +531,18 @@ const carpetaDeRespaldos = (env, rutaBackend) => {
   return carpeta
 }
 
+// Lee el estado de mantenimiento a través de to_jsonb: funciona también antes de migrar ses_global (las columnas todavía no existen).
 const buscarEmpresaGlobal = async (database) => {
   const { default: prismaGlobal } = await import('../config/prismaGlobal.js')
   try {
-    return await prismaGlobal.sesEmpresa.findUnique({ where: { postgresDatabase: database }, select: { id: true, razonSocial: true, cuit: true } })
+    const [empresa] = await prismaGlobal.$queryRawUnsafe(
+      `SELECT e.id::text AS id, e.razon_social AS "razonSocial", e.cuit,
+              to_jsonb(e) ->> 'mantenimiento_bloqueo_desde' AS "mantenimientoBloqueoDesde",
+              to_jsonb(e) ->> 'mantenimiento_listo_en' AS "mantenimientoListoEn"
+         FROM ses_empresas e WHERE e.postgres_database = $1`,
+      database,
+    )
+    return empresa ?? null
   } finally {
     await prismaGlobal.$disconnect()
   }
@@ -554,8 +562,13 @@ export const ejecutarCLI = async (modo, argv, { env = process.env, rutaBackend, 
     const objetivoEmpresa = async (database) => {
       validarPostgresDatabase(database)
       if (database === nombreGlobal) throw new ErrorActualizacion('Esa es la base global: usar el procedimiento global.')
-      const empresa = await buscarEmpresa(database)
-      if (!empresa) throw new ErrorActualizacion(`La base «${database}» no está registrada como empresa en ses_global.`)
+      const registrada = await buscarEmpresa(database)
+      if (!registrada) throw new ErrorActualizacion(`La base «${database}» no está registrada como empresa en ses_global.`)
+      const { mantenimientoBloqueoDesde, mantenimientoListoEn, ...empresa } = registrada
+      // Una empresa con mantenimiento anunciado puede tener SES en ejecución: sólo se modifica su base después de la confirmación del Supervisor.
+      if (opciones.ejecutar && mantenimientoBloqueoDesde != null && mantenimientoListoEn == null) {
+        throw new ErrorActualizacion(`La empresa de «${database}» tiene un mantenimiento anunciado sin confirmar: esperar a que no queden peticiones y confirmarlo (o cancelarlo) antes de continuar.`)
+      }
       return { tipo: 'empresa', database, url: construirDatabaseUrl(database), esquema: join(prismaDir, 'schema.prisma'), variableUrl: 'DATABASE_URL', empresa }
     }
 

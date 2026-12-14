@@ -13,6 +13,21 @@ export const suscribirSesionInvalida = (listener) => {
   return () => listenersSesionInvalida.delete(listener)
 }
 
+const listenersMantenimiento = new Set()
+
+export const suscribirMantenimiento = (listener) => {
+  listenersMantenimiento.add(listener)
+  return () => listenersMantenimiento.delete(listener)
+}
+
+// El servidor rechazó una petición porque la empresa está en mantenimiento: se avisa sin consumir la respuesta del llamador.
+const notificarSiEnMantenimiento = (response) => {
+  if (response.status !== 503 || listenersMantenimiento.size === 0 || typeof response.clone !== 'function') return
+  response.clone().json().then((cuerpo) => {
+    if (cuerpo?.code === 'EMPRESA_EN_MANTENIMIENTO') for (const listener of listenersMantenimiento) listener()
+  }).catch(() => {})
+}
+
 const notificarSesionInvalida = () => {
   for (const listener of listenersSesionInvalida) {
     try {
@@ -57,6 +72,7 @@ export const apiClient = (path, options = {}) => {
     if (debeNotificarSesionInvalida && response.status === 401) {
       notificarSesionInvalida()
     }
+    notificarSiEnMantenimiento(response)
     return response
   })
   return terminar == null ? peticion : peticion.finally(terminar)
