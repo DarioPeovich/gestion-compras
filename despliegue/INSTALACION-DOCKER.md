@@ -340,11 +340,12 @@ Validación ejecutada por el propietario en VirtualBox, sin cambios de código.
 
 **Medición de IA** (WineRod A 0014-00094172): modelo `gpt-6.1-terra`, motor `LIVIANO_TERRA`, razonamiento `low`; 26.521 ms en el backend y 26,64 s en el navegador; 6.124 tokens de entrada, 2.074 de salida, 8.198 en total; HTTP 200, sin error 524. Los registros no informan el costo. No se llegó a la interpretación económica de Terra ni se registró el comprobante.
 
+**Medición posterior (14/12/2026, imagen `460c6cf`).** WineRod completó la interpretación económica y el Review a través de `https://pruebas.ses-erp.com`: modelo `gpt-6-astra`, 49.934 ms, sin error 524. No se registró el comprobante.
+
 **Pendiente, no aprobado:**
 
 - Carga de un PDF cercano a 25 MiB.
-- Tiempo de la interpretación económica de Terra a través de Cloudflare.
-- Cambio entre imágenes de **distinto contenido** (se probó con dos etiquetas de la misma imagen).
+- Vuelta a la imagen anterior entre versiones de distinto contenido (el cambio hacia adelante, `ba44f98-sin-commit` → `460c6cf`, se probó el 14/12/2026).
 - Rechazo de un token de Access inválido por `cloudflared`: se comprobó la configuración aplicada y el acceso restringido, sin desactivar protecciones.
 - CORS responde HTTP 500 ante un origen no autorizado (no concede permiso, pero no es una respuesta prolija).
 - Del paso 2: el procedimiento seguro de la clave administrativa de PostgreSQL (sección 11) sigue sin ejecutarse.

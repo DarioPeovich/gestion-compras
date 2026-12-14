@@ -759,7 +759,7 @@ Sobre el código del repositorio; no se consultó WinDev ni HFSQL. Describe el e
 
 ## 28. Concurrencia de la confirmación y pool de conexiones (14/12/2026)
 
-**Estado: corregido en código y validado en simulación; pendiente la validación real en VirtualBox. Sin commit.**
+**Estado: incidencia cerrada el 14/12/2026.** Corrección versionada en `460c6cf`, validada en simulación y en VirtualBox (28.5).
 
 ### 28.1 Incidencia y causa
 
@@ -794,7 +794,15 @@ Las lecturas y la petición `revision` hechas durante la carga respondieron sin 
 
 ### 28.4 Pendiente (no implementado)
 
-- **Validación real en VirtualBox:** repetir Preparación de una factura con 5 o más renglones resueltos y sin confirmar, y revisar los registros.
+- **Concurrencia completa en la VM:** la prueba real reanudó una factura con renglones ya guardados (28.5); la concurrencia completa se validó sólo en simulación.
 - **Aprendizaje concurrente del mismo código nuevo:** dos facturas que lo aprenden a la vez pueden dar `ERROR_APRENDIZAJE` (observado en la simulación).
 - **OCR y Review:** algunas secciones protegidas también usan el cliente general; la cola las ordena por documento, pero el tope de 2 no las cubre.
 - **Registración:** toma el mismo advisory lock dentro de su propia transacción, sin pasar por la cola; no se evaluó bajo concurrencia.
+
+### 28.5 Validación real en VirtualBox (14/12/2026)
+
+Ejecutada manualmente por el propietario, actualizando la instalación de `ba44f98-sin-commit` a `460c6cf` con el procedimiento documentado (INSTALACION-DOCKER.md, sección 11): paquete desde el commit, imagen construida en la VM, SES detenido, respaldo de `compras_prueba` (con sus seis PDF) y de `ses_global`, planes `SIN_CAMBIOS`, contenedores saludables. Toda la validación funcional de WineRod se hizo por `https://pruebas.ses-erp.com`, a través de Cloudflare Tunnel.
+
+WineRod A 0014-00094172 completó Preparación, Matching (7/7 renglones guardados), interpretación económica, confirmación de Review e hidratación de NuevoComprobante: total SES $277.057,94, impreso $277.057,90, diferencia $0,04. **La factura no se registró.** La búsqueda específica en los registros del contenedor no encontró errores de pool, de transacciones ni `ERROR_APRENDIZAJE`. La ejecución de IA informó resultado OK, 49.934 ms, modelo `gpt-6-astra`, sin error 524.
+
+**Alcance de la prueba:** WineRod se **reanudó con cuatro renglones ya almacenados en Matching**, por lo que no se repitió la carga simultánea de todos los renglones. La concurrencia completa (8 renglones, 6 facturas, 48 confirmaciones) se validó en las simulaciones de 28.3, con PostgreSQL real y WebDev simulado.

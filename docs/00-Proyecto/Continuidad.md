@@ -157,7 +157,7 @@ Al 01/12/2026: frontend, 1 falla («Nanni»); backend, 5 fallas (el guard de nom
 
 ## 7. Siguiente paso recomendado
 
-**Vigente desde el 14/12/2026:** validar en VirtualBox la corrección de la incidencia del pool (sección 18) y retomar el desarrollo funcional de SES Compras. Los puntos siguientes son anteriores.
+**Vigente desde el 14/12/2026:** retomar el diseño del mecanismo de actualización de versiones de SES (documento 10) y el desarrollo funcional de SES Compras. Los puntos siguientes son anteriores.
 
 1. La consolidación funcional anterior del circuito operativo y la parametrización por empresa (cerrada definitivamente, sección 9) ya están versionadas. Es un antecedente distinto de la **consolidación de la persistencia operativa en PostgreSQL** del [documento 11](../01-Backend/11-Consolidacion-Persistencia-Operativa-PostgreSQL.md): su diseño técnico está aprobado y documentado; las **Etapas 1 a 4 están implementadas, auditadas y aprobadas** (05-06/12/2026) la **Etapa 5 quedó aprobada y versionada en `e32367c`** la **Etapa 6 quedó versionada en `4bc5a2e`** y la **Etapa 7 está versionada en `6cd7885`**; la **Etapa 8 está cerrada** (07/12/2026), y con ella la consolidación.
 2. Próximo objetivo (09/12/2026), exclusivamente: publicación, mantenimiento y actualización segura de versiones según el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), con la secuencia de seis etapas de su sección 18. La **etapa 1A (paquete de producción) está terminada**; la **instalación y la validación funcional de la etapa 1B en Ubuntu (10/12/2026) fueron satisfactorias; la validación HTTPS permanece parcial** y se conservan como pendientes el OCR con IA y la registración definitiva (sección 17). **La etapa 2 quedó finalizada dentro del alcance validado con el paquete `b6ce444` en Ubuntu Server 24.04.5 y PostgreSQL 17.12.** El próximo objetivo es planificar la etapa 3, el primer servidor Linux real para validación. Su implementación sigue sin autorización. Ninguna otra implementación está autorizada. La Etapa 8 y el proyecto de identidad de usuarios (I1 a I7) están cerrados (documento 12, 12.16). Push sólo con autorización expresa.
@@ -296,5 +296,5 @@ Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actuali
 ## 18. Despliegue con Docker e incidencia prioritaria (14/12/2026)
 
 - **Despliegue.** Docker Compose validado en VirtualBox en tres pasos: imagen de SES con PostgreSQL 17; mantenimiento, respaldos con PDF y restauración; Cloudflare Tunnel con HTTPS (`https://pruebas.ses-erp.com`, con Access). Guía: `despliegue/INSTALACION-DOCKER.md`; decisiones y resultados: documento 10, secciones 18.9 a 18.11. Nada de esto se llevó a Hostinger.
-- **Incidencia del pool de Prisma:** corregida en código y validada en simulación; **pendiente la validación real en VirtualBox**. Documento 11, sección 28.
+- **Incidencia del pool de Prisma:** cerrada (`460c6cf`), validada en simulación y en VirtualBox. Documento 11, sección 28.
 - **Pendientes.** Roadmap 17, 18, 20 y 21. SES Central, ESTABLE/PILOTO y los túneles hacia WebDev no están autorizados.

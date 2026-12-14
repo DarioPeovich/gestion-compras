@@ -4,12 +4,13 @@ No se asigna una nueva versión de producto en esta entrada; registra el estado 
 
 ## Agotamiento del pool de conexiones en la confirmación de matching — 14/12/2026
 
-**Validado en simulación; pendiente la validación real en VirtualBox.** Documento 11, sección 28.
+**Cerrado: validado en simulación y en VirtualBox** (commit `460c6cf`). Documento 11, sección 28.
 
 - Cola en memoria por empresa y documento antes de abrir la transacción de reserva.
 - Las confirmaciones de una factura pasan de a una, en orden de llegada.
 - Hasta 2 confirmaciones protegidas simultáneas por empresa.
 - Sin cambios en el frontend, los límites de conexiones, los timeouts ni el aprendizaje.
+- **Validación real (14/12/2026).** VM actualizada de `ba44f98-sin-commit` a `460c6cf`; WineRod completó Review e hidratación sin errores de pool, reanudando con cuatro renglones ya guardados en Matching. Toda la prueba fue por `https://pruebas.ses-erp.com`; interpretación económica en 49.934 ms, sin error 524. No se registró la factura.
 
 ## Publicación por Cloudflare Tunnel, paso 3 — 13/12/2026
 
