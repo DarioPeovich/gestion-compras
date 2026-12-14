@@ -112,7 +112,7 @@ y abrir `http://localhost:3001` (con `SES_FRONTEND_ORIGINS=http://localhost:3001
 ### Comprobado (12/12/2026, imagen `5337848-sin-commit`)
 
 1. `sudo docker compose ps`: ambos servicios `healthy`; `sudo docker compose exec ses-estable id` → `uid=1000(node)`.
-2. Activación del Supervisor, alta de la empresa (con la base creada en el paso 5) y del administrador, vinculación con un usuario WinDev y consultas de proveedores, artículos y costos. WinDev debe ser alcanzable **desde el contenedor** (la IP de Windows por la red de la VM; no `localhost`).
+2. Activación del Supervisor, alta de la empresa (con la base creada en el paso 5) y del administrador, vinculación con un usuario WinDev y consultas de proveedores, artículos y costos. WinDev debe ser alcanzable **desde el contenedor** (la IP de Windows por la red de la VM; no `localhost`). Conviene que esa IP sea **fija**: si cambia, hay que actualizar la URL de WebDev de cada empresa desde el Supervisor (en la VM de pruebas pasó a `192.168.100.159`, fija, el 14/12/2026).
 3. Carga de un JPEG (convertido a PDF) y de un PDF original desde el navegador; ambos quedan en `/srv/ses/datos/documentos` y se visualizan.
 4. `sudo docker compose down` y luego `sudo docker compose up -d`: persisten la sesión, la empresa, los documentos y el parámetro de IVA 21 % (**nunca** usar `down -v` ni borrar `/srv/ses/datos`).
 
@@ -153,7 +153,7 @@ En el destino: `sha256sum` del `.tar`, `sudo docker load -i ses-compras-$VERSION
 
 **Regla: detener SES antes** (`sudo docker compose stop ses-estable`) y volver a arrancarlo al terminar (`sudo docker compose up -d ses-estable`), salvo que la empresa esté confirmada en mantenimiento (abajo). Los scripts se niegan si hay otras conexiones a la base.
 
-**Mantenimiento de una empresa con SES en ejecución** (documento 10, sección 19; *todavía sin validar en la VM*). Sirve para respaldar, restaurar o actualizar **la base de esa empresa** sin cambiar la versión de SES:
+**Mantenimiento de una empresa con SES en ejecución** (documento 10, sección 19). Sirve para respaldar, restaurar o actualizar **la base de esa empresa** sin cambiar la versión de SES. **Validado en la VM (14/12/2026, `bd5586b`):** anuncio, confirmación, respaldo con SES en ejecución, habilitación y cancelación. **No ejercitado en la VM:** restaurar ni aplicar una actualización con SES en ejecución (sección 19.12). Requiere `bd5586b` o posterior: en `d5e059c` el control de estado ocupaba la base configurada en `DATABASE_URL` (19.11).
 
 1. Ingresar como Supervisor, abrir **Mantenimiento** y **Anunciar** (5 o 10 minutos).
 2. Vencido el plazo, esperar a que no queden peticiones en ejecución y **Confirmar** (estado «Lista para mantenimiento»).

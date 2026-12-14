@@ -310,7 +310,7 @@ Se informan sin resolverlas unilateralmente.
 | 1 | **Paquete de producción.** 1A: preparación (instalación reproducible, compilación, arranque productivo, un único origen). 1B: validación en Linux | **1A terminada (09/12/2026). 1B ejecutada (10/12/2026): instalación y validación funcional en Ubuntu satisfactorias; HTTPS parcial** |
 | 2 | Actualización por empresa | **Finalizada dentro del alcance validado (sección 18.8), paquete `b6ce444`** |
 | 3 | Primer servidor Linux real | **Con Docker Compose (sección 18.9): pasos 1 (12/12/2026, con pendientes) y 2 (13/12/2026) validados en VirtualBox; paso 3 (14/12/2026, con pendientes) validado en VirtualBox (sección 18.11); traslado a Hostinger pendiente;** el VPS de Hostinger sigue con la instalación tradicional |
-| 4 | Mantenimiento seguro por empresa | **4A a 4D implementadas, probadas y auditadas (sección 19)**; pendiente la validación 4E en VirtualBox |
+| 4 | Mantenimiento seguro por empresa | **Finalizada** (14/12/2026) con el alcance funcional validado en VirtualBox (sección 19.12) |
 | 5 | Instancias ESTABLE y PILOTO | Sin autorizar |
 | 6 | Administración Central | Sin autorizar |
 
@@ -388,7 +388,7 @@ Registrados en el [Roadmap](../00-Proyecto/Roadmap.md): script automatizado de p
 **Restauración (corregida tras la auditoría de Codex; el propietario autorizó usar permisos administrativos de PostgreSQL durante el mantenimiento).** Se descartaron `pg_restore --clean` (deja objetos creados después del respaldo) y el vaciado de `public` sobre la base original (no es atómico). Con SES detenido: se crea una **base nueva** con el mismo propietario que la actual, se restaura allí el respaldo con `pg_restore` (una sola transacción), se verifica y se **sustituye la original por renombrado** (las dos `ALTER DATABASE ... RENAME` en una transacción). La base anterior queda como `<base>_previa_<fecha>` y **no se elimina sin autorización expresa**; si algo falla, la original no se modifica y se retira la base temporal. Los permisos administrativos (`SES_PG_ADMIN_URL`, misma instancia que el destino) se usan sólo para crear y renombrar; el usuario habitual de SES conserva los suyos. **Identidad del destino:** `DATABASE_URL`/`SES_GLOBAL_DATABASE_URL` se interpretan una sola vez (`postgresql://usuario:clave@host:puerto/base`, sin sockets ni otros parámetros) y de ahí salen la conexión de Prisma, `prisma migrate` y los argumentos de `pg_dump`, `pg_restore` y `psql`; antes de modificar nada se verifica con ambas vías que la base, el puerto y la instalación coinciden, el manifiesto del respaldo guarda la instalación y la restauración rechaza un respaldo de otra instalación de PostgreSQL.
 
 **Limitaciones temporales (se mantienen hasta las etapas 4 y 5).**
-- Con una sola instancia, actualizar una empresa obliga a detener SES para **todas**: no hay mantenimiento individual ni mantenimiento seguro (avisos, bloqueo de ingresos, espera de operaciones).
+- Con una sola instancia, actualizar una empresa obliga a detener SES para **todas**: no hay mantenimiento individual ni mantenimiento seguro (avisos, bloqueo de ingresos, espera de operaciones). *(Actualizado el 14/12/2026: el mantenimiento individual existe desde la etapa 4, sección 19. Cambiar la versión de SES sigue afectando a todas hasta la etapa 5.)*
 - No hay cambio de instancia asignada ni rehabilitación de acceso (pasos 6 y 7 de la sección 9).
 - La restauración no recupera modificaciones de HFSQL ni archivos externos (PDF); restaurar después de que SES operó con la versión nueva pierde esas operaciones.
 - **Pendiente: los PDF y archivos de `SES_DOCUMENT_STORAGE_ROOT` no forman parte del respaldo.** (Los PDF referenciados se incorporaron después: sección 18.10.)
@@ -469,7 +469,7 @@ Del listado de pendientes anterior, el OCR real quedó probado en la validación
 
 ## 19. Etapa 4: propuesta técnica e implementación (14/12/2026)
 
-**Etapas 4A a 4D implementadas, probadas y auditadas (dictamen final de Codex: APTO PARA COMMIT, 14/12/2026). Pendiente la validación 4E en VirtualBox.** Las decisiones funcionales aprobadas son las de las secciones 7 y 8; el resultado está en 19.8 a 19.10.
+**Etapa 4 finalizada (14/12/2026)** con el alcance funcional validado: 4A a 4D implementadas, probadas y auditadas (dictamen final de Codex: APTO PARA COMMIT) y 4E validada en VirtualBox (19.12). Las decisiones funcionales aprobadas son las de las secciones 7 y 8; el resultado está en 19.8 a 19.12.
 
 ### 19.1 Qué se reutiliza
 
@@ -612,4 +612,35 @@ No se modificó la integración. Las consultas (`GET`) a WinDev sin plazo propio
 
 **Pruebas.** Regresión sobre PostgreSQL real con el backend completo y `DATABASE_URL` apuntando a la empresa: el estado no abre conexiones empresariales; la empresa confirmada sigue sin conexiones después de consultarlo; el respaldo se rechaza con una conexión ajena y se realiza sin ella. Fallaba antes de la corrección. Resultados: `mantenimientoEmpresaPostgresReal` 8/8; `mantenimientoEmpresa` y `actualizacionBases` 40/40. No se repitieron las suites completas.
 
-Corrección y resultados **aprobados por el propietario** (14/12/2026). **Pendiente.** Paquete nuevo y repetición en VirtualBox del respaldo de `compras_prueba` con SES en ejecución. **La etapa 4E sigue abierta.**
+Corrección y resultados **aprobados por el propietario** (14/12/2026), versionada en `bd5586b` y **validada en VirtualBox** (19.12).
+
+### 19.12 Validación funcional 4E en VirtualBox y cierre de la etapa 4 (14/12/2026)
+
+Ejecutada por el propietario en VirtualBox, con acceso por Cloudflare (`https://pruebas.ses-erp.com`). Comenzó con `d5e059c` y terminó con `bd5586b`.
+
+**Preparación.**
+
+- Segunda empresa creada, con su base `compras_prueba_b` y su administrador.
+- La IP de Windows pasó a `192.168.100.159`, configurada como fija, y se actualizaron las URL de WebDev.
+
+**Comprobado en VirtualBox**, con tres sesiones independientes (Supervisor y un operador de cada empresa; A es la de `compras_prueba` y B la de `compras_prueba_b`):
+
+| Prueba | Resultado |
+| --- | --- |
+| Mantenimiento individual de A: aviso, cuenta regresiva, bloqueo del menú y confirmación | satisfactorio |
+| Aislamiento entre empresas | satisfactorio |
+| Persistencia del mantenimiento al reiniciar SES y al cambiar de versión (`d5e059c` → `bd5586b`) | se conservó |
+| Corrección del control de estado (19.11) | **cero conexiones** a `compras_prueba` y **respaldo satisfactorio con SES en ejecución** |
+| Habilitar A | la sesión de A se cerró automáticamente, la de B se conservó |
+| WineRod, tras habilitar A e ingresar de nuevo | se recuperó con los datos precargados y permitió continuar con su ingreso |
+| Anuncio general y cancelación | satisfactorios; ambas sesiones se conservaron |
+
+**No ejercitado en VirtualBox:** la **restauración** y la **actualización** de bases empresariales **con SES en ejecución**.
+
+**Comprobado sólo en desarrollo** (19.9 y 19.11), **no reproducido en VirtualBox:**
+
+- Peticiones largas que cruzan la hora de bloqueo y su visualización por el Supervisor.
+- Rechazo directo de peticiones por el backend (sin pasar por la pantalla).
+- La totalidad de las pruebas de concurrencia (ingreso simultáneo con el anuncio, habilitaciones simultáneas o atrasadas y fallo al liberar reservas).
+
+**Cierre.** La etapa 4 queda **finalizada con el alcance funcional validado**. Siguen pendientes, fuera de la etapa: el arrastre de `IDExternal` en el GroupWare de WinDev, **prioritario antes de producción** (Roadmap 12; documento 12, sección 14), y la mejora del título del botón **Confirmar** (Roadmap 22). La etapa 5 no se comenzó.

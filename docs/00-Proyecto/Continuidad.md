@@ -157,7 +157,7 @@ Al 01/12/2026: frontend, 1 falla («Nanni»); backend, 5 fallas (el guard de nom
 
 ## 7. Siguiente paso recomendado
 
-**Vigente desde el 14/12/2026:** validar en VirtualBox (4E) la etapa 4, mantenimiento seguro por empresa, ya implementada, probada y auditada en sus partes 4A a 4D (documento 10, sección 19); y continuar el desarrollo funcional de SES Compras. Los puntos siguientes son anteriores.
+**Vigente desde el 14/12/2026:** la etapa 4, mantenimiento seguro por empresa, está **finalizada** (sección 19); continuar el desarrollo funcional de SES Compras. La etapa 5 no está autorizada. Antes de producción, resolver el arrastre de `IDExternal` (Roadmap 12). Los puntos siguientes son anteriores.
 
 1. La consolidación funcional anterior del circuito operativo y la parametrización por empresa (cerrada definitivamente, sección 9) ya están versionadas. Es un antecedente distinto de la **consolidación de la persistencia operativa en PostgreSQL** del [documento 11](../01-Backend/11-Consolidacion-Persistencia-Operativa-PostgreSQL.md): su diseño técnico está aprobado y documentado; las **Etapas 1 a 4 están implementadas, auditadas y aprobadas** (05-06/12/2026) la **Etapa 5 quedó aprobada y versionada en `e32367c`** la **Etapa 6 quedó versionada en `4bc5a2e`** y la **Etapa 7 está versionada en `6cd7885`**; la **Etapa 8 está cerrada** (07/12/2026), y con ella la consolidación.
 2. Próximo objetivo (09/12/2026), exclusivamente: publicación, mantenimiento y actualización segura de versiones según el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), con la secuencia de seis etapas de su sección 18. La **etapa 1A (paquete de producción) está terminada**; la **instalación y la validación funcional de la etapa 1B en Ubuntu (10/12/2026) fueron satisfactorias; la validación HTTPS permanece parcial** y se conservan como pendientes el OCR con IA y la registración definitiva (sección 17). **La etapa 2 quedó finalizada dentro del alcance validado con el paquete `b6ce444` en Ubuntu Server 24.04.5 y PostgreSQL 17.12.** El próximo objetivo es planificar la etapa 3, el primer servidor Linux real para validación. Su implementación sigue sin autorización. Ninguna otra implementación está autorizada. La Etapa 8 y el proyecto de identidad de usuarios (I1 a I7) están cerrados (documento 12, 12.16). Push sólo con autorización expresa.
@@ -303,6 +303,10 @@ Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actuali
 
 - **Aprobado:** decisiones funcionales (aviso de 5 o 10 minutos, bloqueo en el backend, espera de las peticiones admitidas, recarga y nuevo ingreso). Documento 10, secciones 7 y 8.
 - **Implementado, probado y auditado (4A a 4D):** documento 10, secciones 19.8 a 19.10. Dictamen final de Codex: **APTO PARA COMMIT** (14/12/2026).
-- **Pendiente:** validación 4E en VirtualBox.
-- **Antes de arrancar esta versión:** migrar `ses_global`. En el entorno local de desarrollo ya se aplicó satisfactoriamente (14/12/2026); en los demás está pendiente.
+- **Validado en VirtualBox (4E) y etapa finalizada (14/12/2026)** con `bd5586b` y acceso por Cloudflare: dos empresas y tres sesiones, mantenimiento individual y anuncio general (documento 10, sección 19.12).
+- **Sólo probado en desarrollo:** peticiones largas, rechazo directo del backend y la totalidad de la concurrencia.
+- **Corrección durante la validación:** `/api/status` ocupaba una base empresarial (sección 19.11).
+- **Entorno de prueba:** empresas `compras_prueba` y `compras_prueba_b`; IP de Windows fija `192.168.100.159`, con las URL de WebDev actualizadas.
+- **Pendientes:** `IDExternal` en GroupWare, prioritario antes de producción (Roadmap 12), y título del botón **Confirmar** (Roadmap 22).
+- **Antes de arrancar esta versión:** migrar `ses_global`. Aplicado en el desarrollo local y en VirtualBox (14/12/2026); en los demás entornos está pendiente.
 - **Límite:** con una sola instancia, un cambio de versión afecta a todas las empresas; el individual requiere la etapa 5.

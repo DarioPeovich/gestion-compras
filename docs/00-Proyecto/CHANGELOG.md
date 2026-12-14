@@ -4,13 +4,16 @@ No se asigna una nueva versión de producto en esta entrada; registra el estado 
 
 ## Mantenimiento seguro por empresa, etapa 4 — 14/12/2026
 
-**4A a 4D implementadas, probadas y auditadas; pendiente la validación 4E en VirtualBox.** Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 19.
+**Etapa finalizada: 4A a 4D implementadas, probadas y auditadas, y validación funcional 4E satisfactoria en VirtualBox** (`bd5586b`, con acceso por Cloudflare). Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 19.
 
 - El Supervisor anuncia el mantenimiento de una empresa (o de todas) con 5 o 10 minutos, espera las peticiones en curso, confirma, actualiza con los scripts y habilita.
 - El backend bloquea las peticiones nuevas y los ingresos; las demás empresas siguen operando y el bloqueo se conserva ante reinicios.
 - Al habilitar se cierran las sesiones de la empresa y se liberan sus reservas de factura.
 - **Requiere migrar `ses_global`** antes de arrancar esta versión.
 - **Auditoría de Codex.** Primer dictamen NO APTO por tres defectos (empaquetado, ingreso concurrente con el anuncio y habilitaciones simultáneas), corregidos; dictamen final **APTO PARA COMMIT**.
+- **Corrección durante la validación (`bd5586b`).** El control de estado `/api/status`, consultado por el `HEALTHCHECK` y el frontend, mantenía abierta una conexión a la base de `DATABASE_URL` e impedía respaldar esa empresa con SES en ejecución. Ahora comprueba sobre `ses_global`, con el mismo contrato; en la VM quedaron cero conexiones y el respaldo fue satisfactorio.
+- **No ejercitado en VirtualBox:** restaurar ni actualizar bases empresariales con SES en ejecución.
+- **Pendientes:** arrastre de `IDExternal` en el GroupWare de WinDev, prioritario antes de producción, y título del botón **Confirmar**.
 
 ## Registro del modelo de IA en la consulta económica operativa — 14/12/2026
 
