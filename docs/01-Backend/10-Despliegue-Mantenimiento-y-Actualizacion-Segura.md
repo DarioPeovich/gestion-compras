@@ -4,11 +4,13 @@ Documento rector del diseño conceptual **consensuado entre el propietario del p
 
 **Esta etapa es exclusivamente documental.** No se implementó ni se autoriza implementar nada: ni código, ni esquemas Prisma, ni migraciones, ni scripts de despliegue, ni configuración de infraestructura. Cada decisión de este documento es un criterio de diseño; su implementación requerirá, además de las verificaciones técnicas de la sección 15, planificación y aprobación expresas del propietario.
 
-**Actualización del 09/12/2026.** El propietario aprobó la secuencia de seis etapas de la sección 18 y autorizó la etapa 1A (preparación del paquete de producción) y, luego, la validación de la etapa 1B en Ubuntu; ambas ya se ejecutaron. **La etapa 2 se autorizó el 10/12/2026 (sección 18.8); las siguientes siguen sin autorización**; cada una requiere la suya.
+**Actualización del 09/12/2026.** El propietario aprobó la secuencia de seis etapas de la sección 18 y autorizó la etapa 1A (preparación del paquete de producción) y, luego, la validación de la etapa 1B en Ubuntu; ambas ya se ejecutaron. **La etapa 2 se autorizó el 10/12/2026 (sección 18.8)**; cada etapa requiere su propia autorización (estado actual de cada una: tabla de la sección 18).
 
-**Actualización del 10/12/2026.** La etapa 1A está finalizada. La instalación y la validación funcional de la etapa 1B en Ubuntu Server 24.04 fueron satisfactorias (pruebas manuales); **la validación HTTPS permanece parcial** y se conservan las pruebas pendientes (OCR con IA, registración definitiva, ejecución como servicio, respaldo), sección 18.3 a 18.7. No se modificó código de SES. **La etapa 2 quedó finalizada dentro del alcance validado con el paquete `b6ce444` en Ubuntu Server 24.04.5 y PostgreSQL 17.12.** El próximo objetivo es planificar la etapa 3, el primer servidor Linux real para validación. Su implementación sigue sin autorización.
+**Actualización del 10/12/2026.** La etapa 1A está finalizada. La instalación y la validación funcional de la etapa 1B en Ubuntu Server 24.04 fueron satisfactorias (pruebas manuales); **la validación HTTPS permanece parcial** y se conservan las pruebas pendientes (OCR con IA, registración definitiva, ejecución como servicio, respaldo), sección 18.3 a 18.7. No se modificó código de SES. **La etapa 2 quedó finalizada dentro del alcance validado con el paquete `b6ce444` en Ubuntu Server 24.04.5 y PostgreSQL 17.12.** La etapa 3 se desarrolló después con Docker Compose: pasos 1 a 3 validados en VirtualBox, con pendientes; el traslado a Hostinger sigue pendiente (documento 10, secciones 18.9 a 18.11).
 
 **Actualización del 14/12/2026.** Despliegue con Docker Compose validado en VirtualBox en sus pasos 1 a 3 (secciones 18.9 a 18.11), con pendientes. El acceso HTTPS con autenticación completa quedó validado con túnel permanente (18.11). El traslado a Hostinger está pendiente.
+
+**Actualización del 15/12/2026.** La **etapa 5 de despliegue** (instancias ESTABLE y PILOTO) está **en diseño arquitectónico**, sin autorización de implementación. Lo consensuado, lo pendiente y lo reemplazado están en la sección 20.
 
 Cada afirmación está clasificada con una de estas etiquetas:
 
@@ -19,6 +21,8 @@ Cada afirmación está clasificada con una de estas etiquetas:
 | **PENDIENTE DE VERIFICACIÓN** | Cuestión cuya respuesta depende de comprobar el repositorio, la infraestructura o una herramienta. No se resolvió aquí. |
 | **FUERA DE ALCANCE / NO AUTORIZADO** | Expresamente descartado o no autorizado. Requiere justificación y aprobación expresa para incorporarse. |
 | **EXISTENTE** | Infraestructura ya implementada en el repositorio, citada del código o de la documentación vigente. |
+| **IDEA FUTURA** | Idea útil fuera del alcance actual, sin evaluar. No autoriza diseñarla ni implementarla. |
+| **REEMPLAZADO** | Decisión o propuesta que dejó de estar vigente; se conserva por trazabilidad e indica qué la reemplaza. |
 
 ## 1. Principios rectores
 
@@ -99,7 +103,7 @@ De ellas depende el bloqueo de Laboratorio IA, Laboratorio 2 y Review V2 en prod
 
 **PROPUESTA TÉCNICA**
 
-- Un **identificador de instancia A/B** por empresa, para no duplicar direcciones completas cuando no sea necesario.
+- Un **identificador de instancia A/B** por empresa, para no duplicar direcciones completas cuando no sea necesario. **REEMPLAZADO (15/12/2026):** dejó de ser propuesta; es decisión consensuada (`instancia_id`, sección 20.1).
 
 **PENDIENTE DE VERIFICACIÓN**
 
@@ -127,6 +131,8 @@ Responsabilidades conceptuales (**ACORDADO**): consultar empresas y versiones as
 **REGISTRADO PARA EL DISEÑO DE SES CENTRAL** (propietario, 13/12/2026; **sin diseño ni autorización de implementar**). SES Central necesitará una **interfaz gráfica de administración de infraestructura, versiones, mantenimiento, respaldos y restauraciones**, reutilizando los mecanismos ya implementados, para administrar SES **sin depender de comandos manuales de Linux** en las operaciones habituales. Antecedente a considerar al diseñarlo: una aplicación web con capacidad de manejar Docker tiene en la práctica control total del servidor. No modifica lo acordado en esta sección sobre no convertirse en un panel genérico de administración de servidores; el alcance se precisará al diseñarlo.
 
 ## 6. Publicación de versiones
+
+> **Actualización del 15/12/2026 (sección 20):** el mecanismo de construcción y publicación consensuado es GitHub Actions y GitHub Container Registry; reemplaza el traslado con `docker save` y `docker load` como circuito habitual.
 
 **ACORDADO**
 
@@ -295,9 +301,9 @@ Se informan sin resolverlas unilateralmente.
 | --- | --- |
 | Diseño conceptual (este documento) | **Consensuado**, 04/12/2026 |
 | Verificaciones técnicas (sección 15) | **Revisión del repositorio realizada** antes de aprobar la secuencia. En 1B se verificaron la instalación y el funcionamiento del paquete en Ubuntu, con validación HTTPS parcial. Las pruebas de OCR con IA, registración definitiva, ejecución como servicio y respaldo con restauración siguen pendientes (sección 18.3 a 18.7). Las verificaciones de las etapas 2 a 6 corresponden a sus respectivas etapas. |
-| Planificación e implementación | Secuencia de seis etapas aprobada (sección 18); **las etapas 1A y 1B (validación en Ubuntu) están ejecutadas**; la etapa 2 está finalizada dentro del alcance validado (sección 18.8); las siguientes, sin autorización |
+| Planificación e implementación | Secuencia de seis etapas aprobada (sección 18); **las etapas 1A y 1B (validación en Ubuntu) están ejecutadas**; la etapa 2 está finalizada dentro del alcance validado (sección 18.8); la 3, validada en VirtualBox con el traslado a Hostinger pendiente; la 4, finalizada (sección 19); la 5, en diseño (sección 20); la 6, sin autorización |
 | Etapa 1A: paquete de producción | **Terminada (09/12/2026)** |
-| Etapa 1B: validación en Linux | **Ejecutada (10/12/2026): instalación y validación funcional satisfactorias en Ubuntu; HTTPS parcial; OCR con IA, registración definitiva, servicio y respaldo sin probar** (sección 18.3 a 18.7). **Etapa 2 finalizada dentro del alcance validado.** El próximo objetivo es planificar la etapa 3, el primer servidor Linux real para validación. Su implementación sigue sin autorización. |
+| Etapa 1B: validación en Linux | **Ejecutada (10/12/2026): instalación y validación funcional satisfactorias en Ubuntu; HTTPS parcial; OCR con IA, registración definitiva, servicio y respaldo sin probar** (sección 18.3 a 18.7). **Etapa 2 finalizada dentro del alcance validado.** La etapa 3 se desarrolló después con Docker Compose: pasos 1 a 3 validados en VirtualBox, con pendientes; el traslado a Hostinger sigue pendiente (documento 10, secciones 18.9 a 18.11). |
 | Módulo de parametrización por empresa | **Cerrado** (documento 09) |
 | Consolidación de la persistencia operativa en PostgreSQL | Diseño técnico aprobado ([documento 11](11-Consolidacion-Persistencia-Operativa-PostgreSQL.md)); **es previa a la implementación de este diseño de despliegue**; Etapas 1 a 6 implementadas y versionadas (la 6 en `4bc5a2e`), Etapa 7 versionada en `6cd7885`, Etapa 8 auditada, aprobada y cerrada (documento 11, sección 27; la dependencia respecto de `backend/scripts/experimentos` está registrada en la sección 3) |
 
@@ -311,7 +317,7 @@ Se informan sin resolverlas unilateralmente.
 | 2 | Actualización por empresa | **Finalizada dentro del alcance validado (sección 18.8), paquete `b6ce444`** |
 | 3 | Primer servidor Linux real | **Con Docker Compose (sección 18.9): pasos 1 (12/12/2026, con pendientes) y 2 (13/12/2026) validados en VirtualBox; paso 3 (14/12/2026, con pendientes) validado en VirtualBox (sección 18.11); traslado a Hostinger pendiente;** el VPS de Hostinger sigue con la instalación tradicional |
 | 4 | Mantenimiento seguro por empresa | **Finalizada** (14/12/2026) con el alcance funcional validado en VirtualBox (sección 19.12) |
-| 5 | Instancias ESTABLE y PILOTO | Sin autorizar |
+| 5 | Instancias ESTABLE y PILOTO | **En diseño arquitectónico** (sección 20); implementación sin autorizar |
 | 6 | Administración Central | Sin autorizar |
 
 **El primer VPS se usa exclusivamente para validación hasta que exista un mecanismo de actualización segura.** Quedan fuera de la etapa 1A (preparación del paquete): mecanismos de actualización, mantenimiento, enrutamiento y Administración Central, Docker, CI/CD, etiquetas oficiales y máquinas virtuales. La exclusión de máquinas virtuales se refiere a la preparación del paquete productivo; no alcanza a la validación de la etapa 1B, que se realizó en una máquina virtual con Ubuntu.
@@ -405,7 +411,7 @@ Registrados en el [Roadmap](../00-Proyecto/Roadmap.md): script automatizado de p
 
 **Límites de la validación en Ubuntu.** El plan global se verificó en modo de consulta. No se ejecutaron migraciones estructurales pendientes ni una restauración efectiva de `ses_global`. Los tiempos y el espacio con bases grandes y la coordinación con SES en ejecución más allá del control de conexiones siguen sin probarse. Se conservan las limitaciones y pendientes del Roadmap.
 
-**Cierre.** La etapa 2 quedó finalizada dentro del alcance validado con el paquete `b6ce444` en Ubuntu Server 24.04.5 y PostgreSQL 17.12. El próximo objetivo es planificar la etapa 3, el primer servidor Linux real para validación. Su implementación sigue sin autorización.
+**Cierre.** La etapa 2 quedó finalizada dentro del alcance validado con el paquete `b6ce444` en Ubuntu Server 24.04.5 y PostgreSQL 17.12. La etapa 3 se desarrolló después con Docker Compose: pasos 1 a 3 validados en VirtualBox, con pendientes; el traslado a Hostinger sigue pendiente (documento 10, secciones 18.9 a 18.11).
 
 ### 18.9 Despliegue con Docker Compose (decidido el 11/12/2026; paso 1 validado en VirtualBox el 12/12/2026)
 
@@ -426,6 +432,8 @@ Registrados en el [Roadmap](../00-Proyecto/Roadmap.md): script automatizado de p
 No se implementaron el respaldo de documentos, Cloudflare Tunnel, SES PILOTO ni cambios del mecanismo de actualización. Límite de reproducibilidad: el lockfile fija npm, pero los paquetes `apt` y los motores de Prisma no; la base de Node se puede fijar por *digest* tras la primera construcción.
 
 Del listado de pendientes anterior, el OCR real quedó probado en la validación del paso 3 (sección 18.11).
+
+**REEMPLAZADO en parte (15/12/2026, sección 20):** la decisión 2 (construir en VirtualBox y trasladar con `docker save` y `docker load`) deja de ser el circuito previsto; las imágenes las construirá GitHub Actions. Se mantiene validar en VirtualBox la misma imagen que se instale, y el procedimiento manual queda como contingencia. Mientras la etapa 5 no se implemente, el procedimiento manual es el único disponible.
 
 ### 18.10 Docker, paso 2: mantenimiento, respaldos y sustitución de imágenes (implementado el 12/12/2026; validado en VirtualBox el 13/12/2026)
 
@@ -644,3 +652,78 @@ Ejecutada por el propietario en VirtualBox, con acceso por Cloudflare (`https://
 - La totalidad de las pruebas de concurrencia (ingreso simultáneo con el anuncio, habilitaciones simultáneas o atrasadas y fallo al liberar reservas).
 
 **Cierre.** La etapa 4 queda **finalizada con el alcance funcional validado**. Siguen pendientes, fuera de la etapa: el arrastre de `IDExternal` en el GroupWare de WinDev, **prioritario antes de producción** (Roadmap 12; documento 12, sección 14), y la mejora del título del botón **Confirmar** (Roadmap 22). La etapa 5 no se comenzó.
+
+## 20. Etapa 5: diseño arquitectónico (en curso)
+
+**Estado al 15/12/2026: en diseño. Sin autorización de implementación** (ni código, ni migraciones, ni infraestructura). Aquí «etapa 5» es la **de despliegue** (sección 18), distinta de la etapa 5 de la consolidación de la persistencia (documento 11).
+
+### 20.1 ACORDADO (consensuado al 15/12/2026)
+
+**Componentes.**
+
+1. **SES Central** es independiente de las instancias comerciales, con **versión y actualización propias**.
+2. **Reutiliza** la autenticación, la administración y los componentes existentes.
+3. **Un repositorio compartido**, con **paquetes e imágenes Docker independientes**.
+4. **Dos instancias comerciales, A y B**, con los roles **ESTABLE y PILOTO intercambiables** (sección 3). El límite de dos y el descarte de una tercera se refieren a las instancias comerciales; SES Central no es una de ellas.
+5. El **enrutamiento HTTP está integrado en SES Central** y usa el DNS interno de Docker, **sin un servidor proxy externo inicialmente**.
+6. El **diseño de parametrización del [documento 09](09-Parametrizacion-por-Empresa-y-Despliegue.md) se conserva íntegro.** El catálogo permanece en la versión comercial correspondiente y **SES Central delega** en ella las operaciones de parametrización.
+
+**Datos en `ses_global`.**
+
+7. `ses_empresas` incorpora `instancia_id`.
+8. Tabla `ses_instancias` con **dos registros permanentes**: identificador de versión, rol y **versión exacta aprobada para distribución**.
+
+**Distribución de una versión.**
+
+9. Se elige una **empresa piloto**, que **no se sustituye** una vez iniciada su actualización.
+10. Se requiere **aprobación expresa de la versión exacta** antes de distribuirla.
+11. La distribución es **individual, por selección de empresas o total**, siempre con **ejecución secuencial**.
+12. Las **empresas inactivas** quedan fuera de la distribución habitual y **deben actualizarse antes de reactivarse**.
+13. Al **completar la distribución**, PILOTO se **promueve a ESTABLE**.
+14. Con **operaciones comerciales posteriores** a la actualización, se **corrige hacia adelante**. Ante fallos de instalación **previos a la habilitación**, **recuperación manual controlada** (sección 10).
+15. Se **reutilizan** los mecanismos de mantenimiento, migraciones, inicialización de parámetros, respaldos, revocación de sesiones y liberación de reservas.
+
+**Publicación.**
+
+16. **GitHub Actions** construye las imágenes y **GitHub Container Registry** las publica. **Un push no publica ni instala automáticamente.**
+17. En **VirtualBox se valida la misma imagen** que después se instalará en producción.
+18. El **procedimiento manual** existente se conserva como **contingencia**.
+19. SES Central tiene un botón **Buscar nueva versión**.
+20. **No se otorga acceso irrestricto a Docker al backend web.**
+
+### 20.2 PROPUESTA TÉCNICA
+
+- **Ejecutor restringido de operaciones de infraestructura**, propuesta **conceptual para la etapa 6**. Sin diseñar.
+
+### 20.3 Pendiente de diseño o aprobación
+
+Los puntos siguientes **no están decididos**; la lista no propone soluciones.
+
+| Tema | Qué falta |
+| --- | --- |
+| Enrutamiento | Biblioteca y mecanismo concreto, **pendientes de verificación**; correspondencia frontend/backend de una misma versión |
+| Sesiones | Cómo reutilizan autenticación y sesión SES Central y las instancias; cómo valida el backend la instancia autorizada y se invalidan pestañas anteriores (requisito acordado en la sección 4) |
+| Administración | Qué se mueve, comparte o duplica de `AdminPage` (sección 16, punto 4) |
+| Parametrización | Cómo delega SES Central en la versión comercial y cómo se autentican entre sí |
+| `ses_global` | La comparten **tres componentes con versiones distintas**: quién la migra, cuándo y con qué compatibilidad (secciones 9 y 15, punto 7) |
+| Esquema | Columnas y tipos de `ses_instancias`; asignación inicial de las empresas existentes |
+| Ejecución de operaciones | Cómo se instalan y distribuyen versiones desde SES Central **en la etapa 5**, si el ejecutor restringido es de la etapa 6 |
+| Publicación | Qué dispara GitHub Actions, relación con las etiquetas Git (sección 6), permisos sobre el registro, identidad de la imagen (digest) y origen de «Buscar nueva versión» |
+| Actualización de SES Central | Procedimiento, respaldo y recuperación propios |
+| Distribución | Qué ocurre con las restantes si una falla en la secuencia (la sección 10 ya exige suspender nuevas incorporaciones); si una corrección es una versión nueva que requiere nueva aprobación y validación |
+| Límite con la etapa 6 | Qué parte de SES Central y de la Administración Central (sección 5) corresponde a cada etapa |
+| Entorno Docker | Los servicios y variables actuales se nombran por rol (`ses-estable`, `SES_ESTABLE_VERSION`) y los roles A/B se intercambian; `cloudflared` apunta hoy a la instancia y no a SES Central |
+| WebDev | Verificación de compatibilidad (sección 11) |
+
+### 20.4 REEMPLAZADO
+
+| Decisión o propuesta anterior | Reemplazo |
+| --- | --- |
+| Imágenes construidas en VirtualBox y trasladadas con `docker save` y `docker load` (11/12/2026, secciones 6 y 18.9) | GitHub Actions y GitHub Container Registry; el procedimiento manual queda como contingencia |
+| Mecanismo de publicación por elegir (sección 6) | GitHub Actions y GitHub Container Registry |
+| Identificador de instancia A/B como propuesta (sección 4) | `instancia_id` y `ses_instancias` |
+| SES Central como concepto registrado sin diseño (12/12/2026, sección 4) | Componente independiente en diseño (20.1) |
+
+### 20.5 No tratado en este consenso
+
+Siguen como estaban, sin confirmarse ni reemplazarse: la **actualización general programada** de madrugada (sección 7) y el **paso 4, SES PILOTO coexistente sin enrutamiento** (Roadmap 17).

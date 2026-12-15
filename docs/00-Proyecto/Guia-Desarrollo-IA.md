@@ -163,7 +163,7 @@ Durante cada tarea, el asistente debe evaluar si el cambio introduce o modifica 
 
 Si existe impacto documental, debe indicar explícitamente qué debería documentarse y en cuál documento oficial. Si no existe, debe dejar constancia de que el cambio no requiere actualización documental.
 
-Esta evaluación no autoriza a modificar documentación. El asistente sólo debe editarla cuando la tarea lo solicite expresamente o incluya de forma inequívoca la actualización documental dentro de su alcance.
+Esta evaluación no autoriza a modificar documentación. El asistente sólo debe editarla cuando la tarea lo solicite expresamente o incluya de forma inequívoca la actualización documental dentro de su alcance, con la única excepción del registro de decisiones e ideas que sigue.
 
 Cuando una modificación afecte un protocolo distribuido, una integración entre sistemas o un mecanismo de idempotencia, la actualización autorizada debe seguir este orden:
 
@@ -173,6 +173,26 @@ Cuando una modificación afecte un protocolo distribuido, una integración entre
 4. `Roadmap.md`, cuando el cambio afecte etapas, prioridades o estado general.
 
 El documento especializado debe registrar primero el diseño y el comportamiento completo. Los demás documentos sólo se sincronizan después, de acuerdo con su responsabilidad.
+
+### Registro oportuno de decisiones e ideas
+
+Regla permanente del propietario (15/12/2026; [AGENTS.md](../../AGENTS.md), sección 7). Se documentan las decisiones arquitectónicas, funcionales o metodológicas importantes, las propuestas relevantes y las ideas futuras (incluidas las surgidas fuera del alcance), **en el momento**, sin esperar a implementar. La regla es una **autorización permanente** para registrarlas en la documentación oficial, y **detectar la necesidad de hacerlo es responsabilidad del asistente**. Es **importante** lo que condiciona trabajo futuro: si otra conversación pudiera decidir lo contrario por no conocerlo, debe registrarse. Los detalles menores de una implementación no requieren registro.
+
+**Estados.** Cada registro lleva uno:
+
+| Estado | Significado | Cómo se trata |
+| --- | --- | --- |
+| **Decisión consensuada** (`ACORDADO`) | Aprobada por el propietario | Vigente; no autoriza por sí sola a implementar |
+| **Propuesta pendiente** (`PROPUESTA TÉCNICA`, `PENDIENTE DE VERIFICACIÓN`) | Sugerida o sin verificar, a la espera de decisión | No es un requisito |
+| **Idea futura** (`IDEA FUTURA`) | Útil y fuera del alcance actual, sin evaluar | Se conserva; no se diseña ni implementa |
+| **Alternativa descartada** (`DESCARTADO`, `FUERA DE ALCANCE`) | Evaluada y rechazada | No volver a proponerla sin una necesidad nueva; registrar el motivo |
+| **Decisión reemplazada** (`REEMPLAZADO`) | Estuvo vigente y otra la sustituyó | No se borra: indicar fecha y qué la reemplaza |
+
+**Dónde.** En el documento especializado responsable (sección 3), sin duplicar. El Roadmap recibe sólo su efecto sobre etapas y prioridades, y las ideas sin documento responsable, como pendiente. El CHANGELOG **no** registra decisiones ni ideas no implementadas. No se crean documentos nuevos si uno existente puede contenerlas.
+
+**Antes de reconsiderar** una solución, consultar la documentación vigente y sus estados. Lo histórico reemplazado sirve de antecedente, no de instrucción.
+
+**Límites.** El registro no autoriza implementar lo registrado, código, migraciones, commits, push ni otros cambios documentales, y **no permite modificar por iniciativa del asistente una decisión consensuada**: si parece necesario revisarla, se registra como propuesta pendiente y se consulta. En tareas de sólo lectura o que prohíban editar, no se edita: se informa qué registrar y dónde. Si no está claro el estado de algo, se registra como propuesta pendiente y se consulta. Lo dispuesto en las secciones 9 y 10 sobre documentar después de validar se refiere al **estado de una implementación**, no al registro de decisiones.
 
 ## 8. Generación de documentación
 

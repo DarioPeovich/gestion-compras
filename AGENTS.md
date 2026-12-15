@@ -24,7 +24,7 @@ Los problemas, mejoras o inconsistencias que se detecten fuera del alcance se **
 
 ## 4. Autorización y cambios existentes
 
-- **No hacer commits** ni modificar documentación adicional sin autorización expresa. Evaluar el impacto documental de un cambio no autoriza a editar documentos (ver Guía, sección 7).
+- **No hacer commits** ni modificar documentación adicional sin autorización expresa. Evaluar el impacto documental de un cambio no autoriza a editar documentos (ver Guía, sección 7). Única excepción: el registro obligatorio de la sección 7 de este archivo.
 - Respetar los **cambios preexistentes sin commit**: no sobrescribirlos, no revertirlos ni atribuirlos a la tarea.
 - Respetar las restricciones de **sólo lectura** (archivos, bases de datos, documentos originales, resultados de experimentos): no modificar, mover ni borrar evidencia existente.
 - No ejecutar acciones irreversibles o externas (llamadas reales a servicios de pago o a la API de OpenAI, migraciones, despliegues, escrituras en bases) sin autorización expresa de esa acción concreta.
@@ -36,3 +36,16 @@ Informar con honestidad lo que se ejecutó y su resultado real, las limitaciones
 ## 6. Inicio de una tarea
 
 Leer la Guía y los documentos que ella indica según el tipo de tarea (sección 2 de la Guía), revisar el estado del repositorio sin modificarlo e identificar los cambios preexistentes. Las restricciones particulares del pedido tienen prioridad sobre cualquier hábito del agente.
+
+## 7. Registro oportuno de decisiones e ideas (regla permanente)
+
+Establecida por el propietario el 15/12/2026.
+
+- **Toda decisión arquitectónica, funcional o metodológica importante** debe documentarse **oportunamente**, sin esperar al cierre de una implementación. Lo mismo vale para las **propuestas relevantes** y las **ideas futuras**, incluidas las surgidas fuera del alcance de la tarea.
+- **Autorización permanente** (confirmada por el propietario el 15/12/2026): registrarlas en la documentación oficial no requiere autorización individual.
+- **Detectar la necesidad de documentar es responsabilidad del agente**, sin esperar a que el propietario la recuerde.
+- Límites de esa autorización: se limita a la documentación oficial correspondiente; **no autoriza implementar** lo registrado; **no autoriza modificar por iniciativa del agente decisiones consensuadas**; **no autoriza commits ni push**; y respeta las restricciones expresas de sólo lectura (en ese caso se informa qué registrar y dónde).
+- **Distinguir siempre las decisiones aprobadas de las propuestas pendientes.** Cada registro indica su estado: decisión consensuada, propuesta pendiente, idea futura, alternativa descartada o decisión reemplazada.
+- **Antes de reconsiderar o proponer una solución**, consultar la documentación vigente.
+
+El detalle está en la [Guía](docs/00-Proyecto/Guia-Desarrollo-IA.md), sección 7.
