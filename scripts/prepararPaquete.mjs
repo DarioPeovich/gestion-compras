@@ -42,7 +42,7 @@ const archivos = git('ls-files', '-z', '--cached', ...(sinCommit ? ['--others', 
 // Del backend: el servidor, Prisma, el alta del Supervisor y los scripts de arranque y parámetros, más todo lo que importen o abran
 // con new URL('./…', import.meta.url). Así quedan los módulos operativos de scripts/experimentos y no el resto de esa carpeta.
 // Un recurso nuevo que se abra de otra forma desde scripts/ debe agregarse a ENTRADAS.
-const ENTRADAS = ['backend/index.js', 'backend/scripts/iniciarProduccion.mjs', 'backend/scripts/inicializarParametros.mjs', 'backend/scripts/actualizarEmpresa.mjs', 'backend/scripts/actualizarGlobal.mjs', 'backend/scripts/restaurarBase.mjs', 'backend/scripts/respaldar.mjs']
+const ENTRADAS = ['backend/index.js', 'backend/central.js', 'backend/scripts/iniciarCentral.mjs', 'backend/scripts/iniciarProduccion.mjs', 'backend/scripts/inicializarParametros.mjs', 'backend/scripts/actualizarEmpresa.mjs', 'backend/scripts/actualizarGlobal.mjs', 'backend/scripts/restaurarBase.mjs', 'backend/scripts/respaldar.mjs']
 const COMPLETOS = ['backend/src/', 'backend/prisma/']
 const SUELTOS = ['backend/package.json', 'backend/package-lock.json', 'backend/esquemas_control_global/003_crear_supervisor_inicial.sql']
 // Datos de facturas reales para experimentación: el código sólo los carga en desarrollo o por consola. No se incluyen ni se sigue lo que importan.
@@ -83,7 +83,8 @@ try {
   const ejecutar = (comando, extra = {}) => execSync(comando, { cwd: join(compilacion, 'frontend'), stdio: 'inherit', env: { ...entorno, ...extra } })
   ejecutar('npm ci --include=dev')
   ejecutar('npm run build', { NODE_ENV: 'production', VITE_API_URL: '/api' })
-  cpSync(join(compilacion, 'frontend', 'dist'), join(destino, 'frontend', 'dist'), { recursive: true })
+  ejecutar('npm run build:central', { NODE_ENV: 'production', VITE_API_URL: '/api' })
+  for (const carpeta of ['dist', 'dist-central']) cpSync(join(compilacion, 'frontend', carpeta), join(destino, 'frontend', carpeta), { recursive: true })
 } finally {
   rmSync(compilacion, { recursive: true, force: true })
 }

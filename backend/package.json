@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "node scripts/backendDev.mjs",
     "dev:check": "node scripts/verificarBackendDev.mjs",
+    "central": "node central.js",
     "prisma:generate:compras": "prisma generate --schema prisma/schema.prisma",
     "prisma:generate:global": "prisma generate --schema prisma/global/schema.prisma",
     "prisma:generate": "npm run prisma:generate:compras && npm run prisma:generate:global",

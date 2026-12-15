@@ -358,3 +358,13 @@ Validación ejecutada por el propietario en VirtualBox, sin cambios de código.
 - Rechazo de un token de Access inválido por `cloudflared`: se comprobó la configuración aplicada y el acceso restringido, sin desactivar protecciones.
 - CORS responde HTTP 500 ante un origen no autorizado (no concede permiso, pero no es una respuesta prolija).
 - Del paso 2: el procedimiento seguro de la clave administrativa de PostgreSQL (sección 11) sigue sin ejecutarse.
+
+## 15. SES Central (opcional; validado en la VM el 15/12/2026)
+
+SES Central atiende la administración del Supervisor en un proceso propio (documento 10, sección 20.6). Empresas y usuarios funcionan con SES detenido; parámetros y mantenimiento necesitan `ses-estable` en ejecución.
+
+1. Con una imagen que ya incluya Central, agregar `central` a `COMPOSE_PROFILES` en `/srv/ses/.env` (copiar antes el `compose.yaml` del paquete).
+2. `sudo docker compose up -d ses-central`
+3. Desde Windows, `ssh -p 2222 -L 3002:localhost:3002` e ingresar por `http://localhost:3002`.
+
+`SES_CENTRAL_VERSION` permite usar una imagen distinta de la de SES; `SES_CENTRAL_ORIGINS` debe coincidir con la dirección de ingreso. Actualizar Central y `ses_global` sigue las reglas de la sección 20.1, puntos 24 a 28.

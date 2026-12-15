@@ -84,5 +84,6 @@ export const describirErrorGuardado = (error) => {
   if (error?.code === 'PARAMETRO_MODIFICADO') return { mensaje: 'Otro usuario modificó este parámetro. Recargá los valores antes de volver a guardarlo.', conflicto: true }
   if (error?.code === 'PARAMETRO_VALOR_INVALIDO') return { mensaje: error.message, conflicto: false }
   if (error?.status === 403 || error?.status === 404) return { mensaje: 'Ya no tenés acceso a este parámetro. Recargá la pantalla.', conflicto: false }
+  if (error?.status === 503) return { mensaje: error.message, conflicto: false }
   return { mensaje: 'No fue posible guardar este parámetro.', conflicto: false }
 }

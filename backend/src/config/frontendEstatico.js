@@ -8,8 +8,8 @@ export const DIRECTORIO_FRONTEND = resolve(dirname(fileURLToPath(import.meta.url
 
 const SIN_CACHE = 'no-cache'
 
-export const montarFrontend = (app, { env = process.env, directorio = DIRECTORIO_FRONTEND } = {}) => {
-  if (env.NODE_ENV !== 'production' || !existsSync(join(directorio, 'index.html'))) return false
+export const montarFrontend = (app, { env = process.env, directorio = DIRECTORIO_FRONTEND, indice = 'index.html' } = {}) => {
+  if (env.NODE_ENV !== 'production' || !existsSync(join(directorio, indice))) return false
 
   // index.html no se cachea para que una versión nueva se tome al recargar.
   app.use(express.static(directorio, {
@@ -23,7 +23,7 @@ export const montarFrontend = (app, { env = process.env, directorio = DIRECTORIO
     const ruta = req.path.toLowerCase()
     const reservada = ruta === '/api' || ruta.startsWith('/api/') || ruta.startsWith('/assets/')
     if (reservada || (req.method !== 'GET' && req.method !== 'HEAD')) return next()
-    res.sendFile('index.html', { root: directorio, headers: { 'Cache-Control': SIN_CACHE } }, (error) => { if (error) next(error) })
+    res.sendFile(indice, { root: directorio, headers: { 'Cache-Control': SIN_CACHE } }, (error) => { if (error) next(error) })
   })
   return true
 }

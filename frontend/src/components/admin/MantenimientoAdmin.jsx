@@ -29,8 +29,10 @@ export default function MantenimientoAdmin() {
     try {
       setEmpresas(await listarMantenimientos())
       setErrorCarga('')
-    } catch {
-      setErrorCarga('No fue posible consultar el estado de mantenimiento.')
+    } catch (error) {
+      // Sin SES Compras no hay estado que mostrar: no se dejan filas ni acciones anteriores.
+      if (error?.status === 503) setEmpresas([])
+      setErrorCarga(error?.status === 503 ? error.message : 'No fue posible consultar el estado de mantenimiento.')
     }
   }, [])
 
@@ -47,7 +49,7 @@ export default function MantenimientoAdmin() {
     try {
       await accion()
     } catch (error) {
-      showToast({ type: 'error', message: error?.status === 400 || error?.status === 409 ? error.message : 'No fue posible completar la operación.' })
+      showToast({ type: 'error', message: [400, 409, 503].includes(error?.status) ? error.message : 'No fue posible completar la operación.' })
     } finally {
       setConfirmacion(null)
       await cargar()

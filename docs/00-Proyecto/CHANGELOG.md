@@ -2,6 +2,16 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## SES Central independiente, primer objetivo de la etapa 5 — 15/12/2026
+
+Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 20.6.
+
+- SES Central se ejecuta como proceso propio (puerto 3002) sobre `ses_global`: ingreso del Supervisor, empresas, usuarios y vinculación con WinDev, aun con SES Compras detenido.
+- Parámetros y mantenimiento se delegan en SES Compras; si no está disponible, se informa.
+- Docker Compose agrega el servicio opcional `ses-central`. Sin migraciones.
+- Auditoría de Codex favorable y **validación funcional aprobada en VirtualBox**.
+- **Limitaciones:** mismo paquete e imagen para ambos, una sola instancia comercial y sin publicación de Central por Cloudflare.
+
 ## Mantenimiento seguro por empresa, etapa 4 — 14/12/2026
 
 **Etapa finalizada: 4A a 4D implementadas, probadas y auditadas, y validación funcional 4E satisfactoria en VirtualBox** (`bd5586b`, con acceso por Cloudflare). Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 19.

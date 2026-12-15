@@ -33,6 +33,7 @@ WORKDIR /app
 # Misma disposición que el paquete: iniciarProduccion.mjs y el servicio de actualización buscan VERSION.json y frontend/dist relativos al backend.
 COPY --chown=node:node backend ./backend
 COPY --chown=node:node frontend/dist ./frontend/dist
+COPY --chown=node:node frontend/dist-central ./frontend/dist-central
 COPY --chown=node:node VERSION.json ./VERSION.json
 COPY --from=dependencias --chown=node:node /app/backend/node_modules ./backend/node_modules
 COPY --from=dependencias --chown=node:node /app/backend/generated ./backend/generated

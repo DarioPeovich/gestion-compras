@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:central": "vite --config vite.central.config.js",
     "build": "vite build",
+    "build:central": "vite build --config vite.central.config.js",
     "lint": "eslint .",
     "preview": "vite preview"
   },

@@ -55,6 +55,8 @@ function ControlParametro({ parametro, entrada, deshabilitado, error, onCambiar 
   )
 }
 
+const mensajeCarga = (error) => (error?.status === 503 ? error.message : 'No fue posible cargar los parámetros.')
+
 export default function PanelParametros({ cliente, titulo = 'Parámetros', subtitulo, mostrarNivel = false }) {
   const { showToast } = useSESToast()
   const [parametros, setParametros] = useState([])
@@ -73,8 +75,8 @@ export default function PanelParametros({ cliente, titulo = 'Parámetros', subti
       setBorradores({})
       setErroresServidor({})
       setHayConflicto(false)
-    } catch {
-      setErrorCarga('No fue posible cargar los parámetros.')
+    } catch (error) {
+      setErrorCarga(mensajeCarga(error))
     } finally {
       setCargando(false)
     }
@@ -84,7 +86,7 @@ export default function PanelParametros({ cliente, titulo = 'Parámetros', subti
     let vigente = true
     cliente.listar()
       .then((resultado) => { if (vigente) setParametros(resultado) })
-      .catch(() => { if (vigente) setErrorCarga('No fue posible cargar los parámetros.') })
+      .catch((error) => { if (vigente) setErrorCarga(mensajeCarga(error)) })
       .finally(() => { if (vigente) setCargando(false) })
     return () => { vigente = false }
   }, [cliente])

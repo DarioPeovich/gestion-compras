@@ -10,7 +10,7 @@ Documento rector del diseño conceptual **consensuado entre el propietario del p
 
 **Actualización del 14/12/2026.** Despliegue con Docker Compose validado en VirtualBox en sus pasos 1 a 3 (secciones 18.9 a 18.11), con pendientes. El acceso HTTPS con autenticación completa quedó validado con túnel permanente (18.11). El traslado a Hostinger está pendiente.
 
-**Actualización del 15/12/2026.** La **etapa 5 de despliegue** (instancias ESTABLE y PILOTO) está **en diseño arquitectónico**, sin autorización de implementación. Lo consensuado, lo pendiente y lo reemplazado están en la sección 20.
+**Actualización del 15/12/2026.** La **etapa 5 de despliegue** (instancias ESTABLE y PILOTO) está **en diseño arquitectónico**; sólo se autorizó, y ya se aprobó, su primer objetivo (20.6). Lo consensuado, lo pendiente y lo reemplazado están en la sección 20.
 
 Cada afirmación está clasificada con una de estas etiquetas:
 
@@ -317,7 +317,7 @@ Se informan sin resolverlas unilateralmente.
 | 2 | Actualización por empresa | **Finalizada dentro del alcance validado (sección 18.8), paquete `b6ce444`** |
 | 3 | Primer servidor Linux real | **Con Docker Compose (sección 18.9): pasos 1 (12/12/2026, con pendientes) y 2 (13/12/2026) validados en VirtualBox; paso 3 (14/12/2026, con pendientes) validado en VirtualBox (sección 18.11); traslado a Hostinger pendiente;** el VPS de Hostinger sigue con la instalación tradicional |
 | 4 | Mantenimiento seguro por empresa | **Finalizada** (14/12/2026) con el alcance funcional validado en VirtualBox (sección 19.12) |
-| 5 | Instancias ESTABLE y PILOTO | **En diseño arquitectónico** (sección 20); implementación sin autorizar |
+| 5 | Instancias ESTABLE y PILOTO | **En curso:** primer objetivo (SES Central independiente) aprobado en VirtualBox (20.6); el resto en diseño, sin autorizar |
 | 6 | Administración Central | Sin autorizar |
 
 **El primer VPS se usa exclusivamente para validación hasta que exista un mecanismo de actualización segura.** Quedan fuera de la etapa 1A (preparación del paquete): mecanismos de actualización, mantenimiento, enrutamiento y Administración Central, Docker, CI/CD, etiquetas oficiales y máquinas virtuales. La exclusión de máquinas virtuales se refiere a la preparación del paquete productivo; no alcanza a la validación de la etapa 1B, que se realizó en una máquina virtual con Ubuntu.
@@ -655,7 +655,7 @@ Ejecutada por el propietario en VirtualBox, con acceso por Cloudflare (`https://
 
 ## 20. Etapa 5: diseño arquitectónico (en curso)
 
-**Estado al 15/12/2026: en diseño. Sin autorización de implementación** (ni código, ni migraciones, ni infraestructura). Aquí «etapa 5» es la **de despliegue** (sección 18), distinta de la etapa 5 de la consolidación de la persistencia (documento 11).
+**Estado al 15/12/2026: en diseño, con el primer objetivo aprobado** (independizar SES Central, sección 20.6). El resto sigue **sin autorización de implementación**. Aquí «etapa 5» es la **de despliegue** (sección 18), distinta de la etapa 5 de la consolidación de la persistencia (documento 11).
 
 ### 20.1 ACORDADO (consensuado al 15/12/2026)
 
@@ -747,3 +747,60 @@ Los puntos siguientes **no están decididos**; la lista no propone soluciones.
 ### 20.5 No tratado en este consenso
 
 Siguen como estaban, sin confirmarse ni reemplazarse: la **actualización general programada** de madrugada (sección 7) y el **paso 4, SES PILOTO coexistente sin enrutamiento** (Roadmap 17).
+
+### 20.6 Primer objetivo: independizar SES Central
+
+**ACORDADO** (alcance aprobado por el propietario el 15/12/2026).
+
+**Objetivo.** Separar SES Central de SES Compras para que se ejecute de forma independiente, reutilizando la autenticación, la administración y los componentes existentes.
+
+**Criterios de aceptación.**
+
+1. SES Central y SES Compras pueden ejecutarse independientemente.
+2. El Supervisor puede autenticarse y administrar empresas y usuarios desde SES Central, incluso con SES Compras detenido.
+3. Se conservan la autenticación, las sesiones, los permisos y la base `ses_global`.
+4. Las operaciones administrativas que dependen de Compras usan su backend e informan su indisponibilidad.
+5. SES Compras conserva su funcionamiento comercial.
+
+**Restricciones.** Priorizar reutilización y adaptación; no rediseñar mecanismos que funcionan; **una sola instancia comercial**; sin PILOTO, distribución de versiones, GitHub Actions ni automatización de infraestructura; pruebas proporcionales.
+
+**Implementado, auditado y aprobado funcionalmente por el propietario en VirtualBox (15/12/2026).**
+
+**Auditoría de Codex (15/12/2026, informada por el propietario): favorable, APTA PARA VALIDACIÓN FUNCIONAL EN VIRTUALBOX.** La validación se hizo con un paquete de prueba `--sin-commit` (imagen `ff718a6-sin-commit`), que no debe trasladarse a producción.
+
+- **Proceso propio:** `backend/central.js` (desarrollo: `npm run central`; producción: `scripts/iniciarCentral.mjs`), puerto 3002. Usa sólo `ses_global`; no necesita `DATABASE_URL`.
+- **Propio de Central:** activación e ingreso del Supervisor, sesiones, empresas, usuarios, vinculación con WinDev y `/api/status`. Reutiliza los mismos servicios, controladores y rutas (las de empresas y usuarios pasaron a `routes/adminCatalogo.routes.js`, montadas por ambos).
+- **Delegado en Compras** (`SES_COMPRAS_URL`): parámetros (catálogo de la versión comercial) y mantenimiento (las peticiones en curso viven en el proceso de Compras). Se reenvía la cookie y Compras autoriza contra la misma `ses_global`. Sin Compras responde 503 `COMPRAS_NO_DISPONIBLE` y la pantalla lo informa.
+- **Interfaz:** la misma pantalla de ingreso y de administración, con entrada propia (`frontend/central.html`, `npm run build:central`).
+- **Despliegue:** el paquete incluye Central; `compose.yaml` agrega `ses-central` con perfil `central` y versión elegible (`SES_CENTRAL_VERSION`).
+
+**Decisiones de implementación, sujetas a aprobación del propietario.**
+
+- Central **admite sólo el ingreso del Supervisor**; el acceso único de los operadores corresponde al enrutamiento, todavía sin implementar.
+- La delegación usa `fetch` de Node. **No decide** la biblioteca ni el mecanismo de enrutamiento (20.3).
+
+**Pendiente.**
+
+- **Paquetes e imágenes independientes** (punto 3 de 20.1): hoy Central y Compras salen del mismo paquete e imagen.
+- **SES Compras conserva su pantalla del Supervisor.** Retirarla requiere decisión (punto 30).
+- En un mismo nombre de host los dos puertos comparten la cookie `ses_session`: en un mismo navegador, ingresar como Supervisor en Central reemplaza la sesión de un operador, y viceversa.
+- Publicación de SES Central por Cloudflare, sin definir: en la VM se accede por túnel SSH.
+
+**Pruebas (15/12/2026).** `sesCentral.test.mjs` 4/4; `sesCentralPostgresReal.test.mjs` (opcional, `SES_CENTRAL_PG_REAL=1`) 1/1, con ambos procesos sobre bases descartables y WinDev simulado; pruebas de backend relacionadas: 155 aprobadas, 23 omitidas (opcionales), sin fallas; frontend 1407/1408 (la falla preexistente de `labo2PieEstructurado`). Paquete de prueba preparado con `--sin-commit`. En el navegador: ingreso, empresas y mantenimiento sin y con Compras. No se repitió la suite completa del backend ni se probó Docker.
+
+**Validación funcional en VirtualBox (15/12/2026), aprobada por el propietario.** Imagen `ff718a6-sin-commit`.
+
+| Comprobado | Resultado |
+| --- | --- |
+| Construcción de la imagen | correcta |
+| Respaldo de `ses_global`, `compras_prueba` (con sus seis PDF) y `compras_prueba_b` | satisfactorio |
+| `ses-estable` y `ses-central` | operativos, API en estado `ACTIVO` |
+| Empresas y usuarios desde SES Central | se administran |
+| Modificar y restaurar una razón social con Compras detenido | satisfactorio |
+| Parámetros y Mantenimiento con Compras detenido | avisan la indisponibilidad |
+| Desactivar y reactivar el OCR desde Central | efecto comprobado en Compras |
+| Anunciar y cancelar un mantenimiento desde Central | la sesión del operador se conservó |
+| Consulta de proveedores con Central detenido | 337 proveedores |
+| Reiniciar Central e intentar ingresar como `AdminPruebaB` | acceso rechazado |
+
+**No ejercitado en VirtualBox:** no se repitió el ciclo completo de mantenimiento (confirmar y habilitar) desde Central y **no se ejecutaron migraciones** (esta versión no agrega ninguna).
