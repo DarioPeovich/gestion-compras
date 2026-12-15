@@ -691,6 +691,25 @@ Ejecutada por el propietario en VirtualBox, con acceso por Cloudflare (`https://
 19. SES Central tiene un botón **Buscar nueva versión**.
 20. **No se otorga acceso irrestricto a Docker al backend web.**
 
+**Delimitación de las etapas 5 y 6.**
+
+21. La **etapa 5** implementa y valida la coexistencia de versiones, SES Central, el enrutamiento y la actualización individual de empresas **mediante los comandos y scripts existentes**.
+22. La **etapa 6** **automatiza esos mismos procedimientos desde la interfaz del Supervisor**.
+23. **No se desarrollan mecanismos provisionales de automatización** que después deban reemplazarse.
+
+**Actualización de SES Central y `ses_global`.**
+
+24. Se realiza cuando **no hay una distribución ESTABLE/PILOTO en curso**.
+25. **Reutiliza** los mecanismos existentes de respaldo, mantenimiento y migraciones.
+26. Con **cambios incompatibles**: **mantenimiento general programado** y actualización **coordinada** de SES Central, `ses_global` y las instancias comerciales afectadas, **previa validación en VirtualBox**.
+27. Con **cambios compatibles**, SES Central **conserva su independencia** de actualización.
+28. Las **migraciones empresariales** se ejecutan **individualmente**, cuando cada empresa pasa a la nueva versión.
+
+**Aplicación de administración.**
+
+29. El botón **Buscar nueva versión** (punto 19) corresponde a la **etapa 6**.
+30. La **interfaz del Supervisor** y la **Administración Central** (sección 5) son **la misma aplicación: SES Central**.
+
 ### 20.2 PROPUESTA TÉCNICA
 
 - **Ejecutor restringido de operaciones de infraestructura**, propuesta **conceptual para la etapa 6**. Sin diseñar.
@@ -705,13 +724,13 @@ Los puntos siguientes **no están decididos**; la lista no propone soluciones.
 | Sesiones | Cómo reutilizan autenticación y sesión SES Central y las instancias; cómo valida el backend la instancia autorizada y se invalidan pestañas anteriores (requisito acordado en la sección 4) |
 | Administración | Qué se mueve, comparte o duplica de `AdminPage` (sección 16, punto 4) |
 | Parametrización | Cómo delega SES Central en la versión comercial y cómo se autentican entre sí |
-| `ses_global` | La comparten **tres componentes con versiones distintas**: quién la migra, cuándo y con qué compatibilidad (secciones 9 y 15, punto 7) |
+| `ses_global` | Cómo se determina y verifica que un cambio es compatible con los tres componentes (puntos 26 y 27) |
 | Esquema | Columnas y tipos de `ses_instancias`; asignación inicial de las empresas existentes |
-| Ejecución de operaciones | Cómo se instalan y distribuyen versiones desde SES Central **en la etapa 5**, si el ejecutor restringido es de la etapa 6 |
+| Operaciones sin comando existente | La etapa 5 usa comandos y scripts existentes (punto 21), pero hoy no hay ninguno para asignar `instancia_id`, registrar la versión aprobada ni promover PILOTO a ESTABLE |
 | Publicación | Qué dispara GitHub Actions, relación con las etiquetas Git (sección 6), permisos sobre el registro, identidad de la imagen (digest) y origen de «Buscar nueva versión» |
-| Actualización de SES Central | Procedimiento, respaldo y recuperación propios |
+| Actualización de SES Central | Detalle del procedimiento con los mecanismos existentes (puntos 24 a 27), incluida la recuperación del propio SES Central |
+| Corrección durante una distribución | Qué se hace si exige cambiar SES Central o `ses_global`, que se actualizan sin distribución en curso (punto 24) |
 | Distribución | Qué ocurre con las restantes si una falla en la secuencia (la sección 10 ya exige suspender nuevas incorporaciones); si una corrección es una versión nueva que requiere nueva aprobación y validación |
-| Límite con la etapa 6 | Qué parte de SES Central y de la Administración Central (sección 5) corresponde a cada etapa |
 | Entorno Docker | Los servicios y variables actuales se nombran por rol (`ses-estable`, `SES_ESTABLE_VERSION`) y los roles A/B se intercambian; `cloudflared` apunta hoy a la instancia y no a SES Central |
 | WebDev | Verificación de compatibilidad (sección 11) |
 
@@ -723,6 +742,7 @@ Los puntos siguientes **no están decididos**; la lista no propone soluciones.
 | Mecanismo de publicación por elegir (sección 6) | GitHub Actions y GitHub Container Registry |
 | Identificador de instancia A/B como propuesta (sección 4) | `instancia_id` y `ses_instancias` |
 | SES Central como concepto registrado sin diseño (12/12/2026, sección 4) | Componente independiente en diseño (20.1) |
+| Administración Central como aplicación propia, sin relación definida con SES Central (secciones 4 y 5) | Es SES Central, igual que la interfaz del Supervisor (punto 30) |
 
 ### 20.5 No tratado en este consenso
 
