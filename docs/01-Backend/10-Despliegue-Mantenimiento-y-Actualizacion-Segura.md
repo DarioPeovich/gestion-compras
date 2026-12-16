@@ -10,7 +10,7 @@ Documento rector del diseño conceptual **consensuado entre el propietario del p
 
 **Actualización del 14/12/2026.** Despliegue con Docker Compose validado en VirtualBox en sus pasos 1 a 3 (secciones 18.9 a 18.11), con pendientes. El acceso HTTPS con autenticación completa quedó validado con túnel permanente (18.11). El traslado a Hostinger está pendiente.
 
-**Actualización del 15/12/2026.** La **etapa 5 de despliegue** (instancias ESTABLE y PILOTO) está **en diseño arquitectónico**; sólo se autorizó, y ya se aprobó, su primer objetivo (20.6). Lo consensuado, lo pendiente y lo reemplazado están en la sección 20.
+**Actualización del 15/12/2026.** La **etapa 5 de despliegue** (instancias ESTABLE y PILOTO) está **en diseño arquitectónico**; sólo se autorizaron, y ya se aprobaron, sus dos primeros objetivos (20.6 y 20.7). Lo consensuado, lo pendiente y lo reemplazado están en la sección 20.
 
 Cada afirmación está clasificada con una de estas etiquetas:
 
@@ -317,7 +317,7 @@ Se informan sin resolverlas unilateralmente.
 | 2 | Actualización por empresa | **Finalizada dentro del alcance validado (sección 18.8), paquete `b6ce444`** |
 | 3 | Primer servidor Linux real | **Con Docker Compose (sección 18.9): pasos 1 (12/12/2026, con pendientes) y 2 (13/12/2026) validados en VirtualBox; paso 3 (14/12/2026, con pendientes) validado en VirtualBox (sección 18.11); traslado a Hostinger pendiente;** el VPS de Hostinger sigue con la instalación tradicional |
 | 4 | Mantenimiento seguro por empresa | **Finalizada** (14/12/2026) con el alcance funcional validado en VirtualBox (sección 19.12) |
-| 5 | Instancias ESTABLE y PILOTO | **En curso:** primer objetivo (SES Central independiente) aprobado en VirtualBox (20.6); el resto en diseño, sin autorizar |
+| 5 | Instancias ESTABLE y PILOTO | **En curso:** aprobados SES Central independiente (20.6) y acceso único con enrutamiento (20.7); el resto en diseño, sin autorizar |
 | 6 | Administración Central | Sin autorizar |
 
 **El primer VPS se usa exclusivamente para validación hasta que exista un mecanismo de actualización segura.** Quedan fuera de la etapa 1A (preparación del paquete): mecanismos de actualización, mantenimiento, enrutamiento y Administración Central, Docker, CI/CD, etiquetas oficiales y máquinas virtuales. La exclusión de máquinas virtuales se refiere a la preparación del paquete productivo; no alcanza a la validación de la etapa 1B, que se realizó en una máquina virtual con Ubuntu.
@@ -655,7 +655,7 @@ Ejecutada por el propietario en VirtualBox, con acceso por Cloudflare (`https://
 
 ## 20. Etapa 5: diseño arquitectónico (en curso)
 
-**Estado al 15/12/2026: en diseño, con el primer objetivo aprobado** (independizar SES Central, sección 20.6). El resto sigue **sin autorización de implementación**. Aquí «etapa 5» es la **de despliegue** (sección 18), distinta de la etapa 5 de la consolidación de la persistencia (documento 11).
+**Estado al 16/12/2026: en diseño, con dos objetivos aprobados** (SES Central independiente, 20.6, y acceso único y enrutamiento, 20.7). El resto sigue **sin autorización de implementación**. Aquí «etapa 5» es la **de despliegue** (sección 18), distinta de la etapa 5 de la consolidación de la persistencia (documento 11).
 
 ### 20.1 ACORDADO (consensuado al 15/12/2026)
 
@@ -804,3 +804,65 @@ Siguen como estaban, sin confirmarse ni reemplazarse: la **actualización genera
 | Reiniciar Central e intentar ingresar como `AdminPruebaB` | acceso rechazado |
 
 **No ejercitado en VirtualBox:** no se repitió el ciclo completo de mantenimiento (confirmar y habilitar) desde Central y **no se ejecutaron migraciones** (esta versión no agrega ninguna).
+
+### 20.7 Segundo objetivo: acceso único y enrutamiento (autorizado el 15/12/2026; aprobado el 16/12/2026)
+
+**Estado: alcance aprobado por el propietario.**
+
+**Objetivo.** Todos los usuarios ingresan por una única dirección. SES Central autentica y determina el destino según el rol: el Supervisor, a la administración en SES Central; el usuario empresarial, a SES Compras.
+
+**Criterios de aceptación.**
+
+1. Una única dirección de acceso mediante Cloudflare Tunnel.
+2. Se reutilizan la autenticación, las sesiones y los permisos; no hay segunda autenticación.
+3. El enrutamiento HTTP está integrado en SES Central y usa la red interna de Docker.
+4. Correspondencia correcta entre el frontend y el backend comercial.
+5. Funcionan navegación, recarga, API, PDF, imágenes, captura móvil y peticiones prolongadas.
+6. Con Compras detenido, Central mantiene su administración e informa la indisponibilidad comercial.
+7. Los usuarios empresariales no acceden a funciones exclusivas del Supervisor.
+
+**Restricciones.** Una sola instancia comercial; sin PILOTO, tablas ni migraciones; sin rediseñar autenticación, parametrización ni mantenimiento; sin servidores proxy externos; sin refactorizaciones innecesarias; pruebas proporcionales. No se modifica todavía VirtualBox ni la configuración real de Cloudflare.
+
+**Implementado (15/12/2026; sin commit). Auditoría focalizada de Codex: APTA PARA VALIDACIÓN FUNCIONAL EN VIRTUALBOX. Aprobado funcionalmente por el propietario en VirtualBox y con Cloudflare (16/12/2026).** Lo que el dictamen dejaba por comprobar en la VM (PDF e imágenes reales y captura móvil) se verificó: ver la validación al final de esta sección. En una comprobación local en memoria se preservaron el estado `206`, `Content-Disposition` y `Content-Range`, y se verificó que la desconexión después del primer fragmento cierra el flujo hacia Compras.
+
+- **Prefijo `/compras/`.** El frontend de Compras se compila con esa base (API en `/compras/api`). El backend de Compras acepta el prefijo él mismo, así que funciona igual detrás de Central o accediendo directo; una entrada sin prefijo se redirige. Las rutas `/api` en la raíz no cambian (delegación, comprobación de estado). En desarrollo Vite sigue en la raíz.
+- **Enrutamiento** (`central/enrutamientoCompras.js`): Central reenvía `/compras/*` a `SES_COMPRAS_URL` en flujo, sin acumular ni limitar la duración; si el navegador abandona, corta hacia Compras. Comprueba el origen y no lo reenvía: **la dirección pública se configura sólo en `SES_CENTRAL_ORIGINS`**.
+- **Ingreso único.** Central admite a todos los usuarios con la autenticación existente (incluidas la validación de WinDev y el bloqueo por mantenimiento). El Supervisor queda en Central; el usuario empresarial pasa a `/compras/`. Abrir una pantalla sin sesión, o como Supervisor, lleva al ingreso, conservando la pantalla pedida (sólo rutas de `/compras/`); cerrar sesión desde Compras vuelve al ingreso.
+- **Con Compras detenido:** Central sigue administrando; el operador ingresa y ve «SES Compras no está disponible», con reintento y cierre de sesión; la API responde 503 `COMPRAS_NO_DISPONIBLE`.
+- **Biblioteca de proxy: evaluada y no adoptada.** Con un único destino fijo, sin WebSocket ni reescritura de contenido, alcanza el módulo HTTP de Node, sin dependencia nueva. Si aparecen varias instancias (ESTABLE y PILOTO) o WebSocket, se reevalúa.
+- Reemplaza la decisión provisional de 20.6 de que Central admitiera sólo al Supervisor.
+
+**Publicación (aplicada en la validación del 16/12/2026).** Activar el perfil `central`; en `SES_CENTRAL_ORIGINS`, la dirección local y la pública; cambiar el destino del túnel a `ses-central:3002`; mantener Cloudflare Access para todo el host y comprobar el límite de intentos para `login` y `activar-supervisor` en `/api/auth/` y `/compras/api/auth/`, incluidas las variantes de mayúsculas y barra final que acepta el backend. Detalle en [INSTALACION-DOCKER.md](../../despliegue/INSTALACION-DOCKER.md), sección 15.
+
+**Limitaciones.**
+
+- Si Central se detiene, el acceso público se interrumpe aunque Compras siga en ejecución (queda el acceso directo por túnel SSH). Con Compras detenido, en cambio, Central sigue accesible (verificado).
+- El ingreso único se prueba con los frontends compilados: los dos servidores de desarrollo de Vite no se enrutan entre sí.
+- Compras conserva su pantalla de ingreso (acceso directo) y la del Supervisor.
+- Central y Compras deben provenir del mismo paquete o de versiones compatibles con este prefijo.
+- La instalación tradicional (Hostinger), al actualizarse, quedará en `/compras/` con redirección desde la raíz.
+
+**Pruebas (15/12/2026).** `sesCentral.test.mjs` 8/8; `sesCentralPostgresReal.test.mjs` 1/1, con ambos procesos compilados, bases descartables y WinDev simulado; backend relacionado 193 aprobadas, 23 omitidas, sin fallas; frontend: sólo la falla preexistente de `labo2PieEstructurado` (se ajustó una prueba que exigía `BrowserRouter` sin atributos). Paquete de prueba preparado con `--sin-commit`. En el navegador: entrada directa a `/compras/captura`, ingreso del operador, navegación a proveedores, cierre de sesión y Supervisor. No se probó la suite completa del backend, Docker, Cloudflare, un teléfono real, ni PDF e imágenes reales en el navegador (sí el paso binario en flujo).
+
+**Validación funcional en VirtualBox y Cloudflare (16/12/2026), aprobada por el propietario.** Imagen `dd62097-sin-commit` (el commit `dd62097` más los cambios de este objetivo, que aún no estaban en el repositorio); `pruebas.ses-erp.com`.
+
+| Comprobado | Resultado |
+| --- | --- |
+| Construcción de la imagen `dd62097-sin-commit` | satisfactoria |
+| Actualización de `ses-estable` y `ses-central` | satisfactoria, **sin migraciones** |
+| Ingreso único del Supervisor y de AdminPruebaB por `localhost:3002` | satisfactorio |
+| Navegación, consulta de proveedores, recarga y conservación de la sesión | satisfactorias |
+| Carga, visualización y OCR de MaxiConsumo (JPEG) y Trafigura (PDF) | satisfactorios |
+| Regla de límite de intentos de Cloudflare ampliada a ambos prefijos (`/api/auth/…` y `/compras/api/auth/…`), con los mismos límites | aplicada |
+| Access sobre todo el host y conservación de la validación del JWT | verificados |
+| Destino del túnel cambiado a `http://ses-central:3002` | aplicado |
+| Ingreso del Supervisor y de AdminPruebaB desde `pruebas.ses-erp.com` | satisfactorio |
+| Captura móvil real, visualización y OCR de Nanni A 0056-00121648 (961 KB) | satisfactorios |
+| Compras detenido: mensaje de indisponibilidad y administración de Central accesible por Cloudflare | correctos |
+| Recuperación de Compras sin reiniciar Central, con sesión y documentos conservados | satisfactoria |
+
+**No ejercitado:** no se repitieron Matching, Review ni la registración comercial, y **no se verificaron peticiones que excedan el límite de lectura de Cloudflare**.
+
+**Pendiente de infraestructura: DNS permanente de la VM Ubuntu.** Durante la validación la VM no resolvía nombres; se corrigió **sólo de forma temporal** con `resolvectl` sobre `enp0s3` usando 8.8.8.8 y 1.1.1.1. El cambio se pierde al reiniciar la VM o la red: hay que configurarlo de forma permanente antes de volver a depender de ella.
+
+**Estado de los objetivos 1 y 2:** el repositorio contiene el primero (`dd62097`); el segundo está **implementado y aprobado, sin commit**. La VM corre una imagen `-sin-commit`: antes de producción hay que construir desde un paquete con commit.

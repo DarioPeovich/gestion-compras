@@ -47,9 +47,10 @@ describe('SES Central independiente de SES Compras', { skip: !ACTIVA }, () => {
   const arrancar = async (nombre) => {
     const comunes = { ...process.env, SES_GLOBAL_DATABASE_URL: urlDe(BASE_GLOBAL), SES_FRONTEND_ORIGINS: ORIGEN, OPENAI_API_KEY: '' }
     const [archivo, env] = nombre === 'compras'
-      ? ['index.js', { ...comunes, DATABASE_URL: urlDe(BASE_EMP), PORT: String(puertos.compras) }]
+      // NODE_ENV=production sirve el frontend compilado; la cookie sin Secure porque la prueba es por HTTP.
+      ? ['index.js', { ...comunes, NODE_ENV: 'production', SES_AUTH_COOKIE_SECURE: 'false', DATABASE_URL: urlDe(BASE_EMP), PORT: String(puertos.compras) }]
       // DATABASE_URL vacía: SES Central no la necesita.
-      : ['central.js', { ...comunes, DATABASE_URL: '', SES_CENTRAL_PORT: String(puertos.central), SES_CENTRAL_ORIGINS: ORIGEN, SES_COMPRAS_URL: `http://127.0.0.1:${puertos.compras}` }]
+      : ['central.js', { ...comunes, NODE_ENV: 'production', SES_AUTH_COOKIE_SECURE: 'false', DATABASE_URL: '', SES_CENTRAL_PORT: String(puertos.central), SES_CENTRAL_ORIGINS: ORIGEN, SES_COMPRAS_URL: `http://127.0.0.1:${puertos.compras}` }]
     const proceso = spawn(process.execPath, [archivo], { cwd: RAIZ, env })
     let salida = ''
     await new Promise((resolve, reject) => {
@@ -140,14 +141,25 @@ describe('SES Central independiente de SES Compras', { skip: !ACTIVA }, () => {
       assert.equal(r.status, 503, ruta)
       assert.equal(r.cuerpo.code, 'COMPRAS_NO_DISPONIBLE')
     }
-    const operadorEnCentral = await ingresar('central', 'nadie', 'ana')
-    assert.equal(operadorEnCentral.status, 403)
-    assert.equal(await db.sesSesion.count({ where: { empresaId } }), 0, 'Central no crea sesiones de empresa')
+    assert.equal((await ingresar('central', 'ana', 'ana')).status, 200, 'el operador ingresa por Central aun sin Compras')
+    assert.equal((await pedir('central', '/admin/empresas', { quien: 'ana' })).status, 403)
+    assert.equal((await fetch(`http://127.0.0.1:${puertos.central}/compras/`, { headers: { accept: 'text/html', cookie: cookies.ana } })).status, 503)
 
     await arrancar('compras')
     assert.equal((await pedir('compras', '/auth/me', { quien: 'supervisor' })).status, 200, 'la sesión es la misma en ambos')
-    assert.equal((await ingresar('compras', 'ana', 'ana')).status, 200)
+    // La misma sesión, sin segundo ingreso, directo y por el acceso único.
     assert.equal((await pedir('compras', '/comprobantes/tipos', { quien: 'ana' })).status, 200)
+    const unico = (ruta, opciones = {}) => fetch(`http://127.0.0.1:${puertos.central}${ruta}`, { redirect: 'manual', ...opciones, headers: { cookie: cookies.ana, origin: ORIGEN, ...opciones.headers } })
+    assert.equal((await unico('/compras/api/comprobantes/tipos')).status, 200)
+    assert.equal((await (await unico('/compras/api/auth/contexto-empresa')).json()).empresa.razonSocial, 'Simulada')
+    assert.equal((await unico('/compras/api/admin/empresas')).status, 403)
+    const paginaCompras = await (await unico('/compras/proveedores', { headers: { accept: 'text/html' } })).text()
+    const recurso = /src="(\/compras\/assets\/[^"]+\.js)"/.exec(paginaCompras)?.[1]
+    assert.ok(recurso, paginaCompras)
+    assert.match((await unico(recurso)).headers.get('content-type'), /javascript/)
+    assert.match(await (await unico('/', { headers: { accept: 'text/html' } })).text(), /SES Central/)
+    const directo = await fetch(`http://127.0.0.1:${puertos.compras}/captura`, { redirect: 'manual', headers: { accept: 'text/html' } })
+    assert.equal(directo.headers.get('location'), '/compras/captura')
     assert.equal((await pedir('central', '/admin/empresas', { quien: 'ana' })).status, 403)
     const parametros = await pedir('central', `/admin/empresas/${empresaId}/parametros`, { quien: 'supervisor' })
     assert.equal(parametros.status, 200, JSON.stringify(parametros.cuerpo))
@@ -159,7 +171,8 @@ describe('SES Central independiente de SES Compras', { skip: !ACTIVA }, () => {
     assert.equal((await pedir('central', `/admin/mantenimiento/${empresaId}/confirmar`, { quien: 'supervisor', method: 'POST', body: {} })).status, 200)
     assert.equal((await pedir('central', `/admin/mantenimiento/${empresaId}/habilitar`, { quien: 'supervisor', method: 'POST', body: {} })).status, 200)
     assert.equal((await pedir('compras', '/auth/me', { quien: 'ana' })).status, 401, 'habilitar cierra las sesiones de la empresa')
-    assert.equal((await ingresar('compras', 'ana', 'ana')).status, 200)
+    assert.equal((await ingresar('central', 'ana', 'ana')).status, 200)
+    assert.equal((await pedir('compras', '/comprobantes/tipos', { quien: 'ana' })).status, 200)
 
     await detener('central')
     assert.equal((await pedir('compras', '/comprobantes/tipos', { quien: 'ana' })).status, 200, 'Compras sigue operando sin Central')

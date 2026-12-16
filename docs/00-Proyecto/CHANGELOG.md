@@ -2,6 +2,15 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Acceso único y enrutamiento, segundo objetivo de la etapa 5 — 16/12/2026
+
+Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 20.7.
+
+- Todos los usuarios ingresan por una única dirección, atendida por SES Central, que autentica y deriva: el Supervisor, a la administración; el usuario de empresa, a SES Compras bajo `/compras/`. Central reenvía en flujo, sin dependencias nuevas.
+- Sin migraciones ni tablas nuevas. La dirección pública se configura sólo en `SES_CENTRAL_ORIGINS`.
+- Auditoría focalizada de Codex favorable y **validación aprobada en VirtualBox y con Cloudflare** (`pruebas.ses-erp.com`): ingreso único, OCR de JPEG y PDF, captura móvil real, y Compras detenido y recuperado sin reiniciar Central.
+- **Limitaciones:** sin Matching, Review ni registración tras el cambio; sin peticiones que excedan el límite de lectura de Cloudflare; **pendiente de infraestructura** el DNS permanente de la VM; sin commit todavía.
+
 ## SES Central independiente, primer objetivo de la etapa 5 — 15/12/2026
 
 Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 20.6.

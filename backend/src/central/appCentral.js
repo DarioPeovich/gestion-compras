@@ -3,29 +3,27 @@ import express, { Router } from 'express'
 import { resolve } from 'node:path'
 
 import { crearCorsOptions } from '../config/corsConfig.js'
-import { DIRECTORIO_FRONTEND, montarFrontend } from '../config/frontendEstatico.js'
+import { BASE_COMPRAS, DIRECTORIO_FRONTEND, montarFrontend } from '../config/frontendEstatico.js'
 import prismaGlobal from '../config/prismaGlobal.js'
-import { identificarAcceso, activarSupervisorInicial, logout, me, opcionesCookieSesion } from '../controllers/auth.controller.js'
+import { identificarAcceso, activarSupervisorInicial, login, logout, me } from '../controllers/auth.controller.js'
 import autenticarRequest from '../middleware/autenticarRequest.js'
 import { errorHandler } from '../middleware/errorHandler.js'
 import requerirAdminSes from '../middleware/requerirAdminSes.js'
 import adminCatalogoRouter from '../routes/adminCatalogo.routes.js'
-import { iniciarSesion, NOMBRE_COOKIE_SESION } from '../services/authService.js'
 import { crearDelegacionCompras } from './delegacionCompras.js'
+import { crearEnrutamientoCompras } from './enrutamientoCompras.js'
 
 // SES Central (documento 10, sección 20.6): proceso propio con la autenticación y la administración existentes sobre ses_global.
 // No abre bases de empresa: lo que las necesita se delega en SES Compras.
 export const DIRECTORIO_FRONTEND_CENTRAL = resolve(DIRECTORIO_FRONTEND, '..', 'dist-central')
 export const PUERTO_CENTRAL = 3002
 
-const login = async (req, res, next) => {
-  try {
-    const resultado = await iniciarSesion(req.body ?? {}, { soloSupervisor: true })
-    res.cookie(NOMBRE_COOKIE_SESION, resultado.token, opcionesCookieSesion())
-    res.json({ ok: true, usuario: resultado.usuario })
-  } catch (error) {
-    next(error)
-  }
+// Entradas anteriores sin prefijo (por ejemplo /captura): llevan a la misma pantalla bajo /compras/.
+const redirigirEntradasAnteriores = (req, res, next) => {
+  const ruta = req.path.toLowerCase()
+  const propia = ruta === '/' || /^\/(api|assets|compras)(\/|$)/.test(ruta) || ruta.includes('.')
+  if (propia || req.method !== 'GET' || !String(req.headers.accept ?? '').includes('text/html')) return next()
+  res.redirect(302, `${BASE_COMPRAS}${req.originalUrl}`)
 }
 
 export const crearAppCentral = ({
@@ -34,10 +32,15 @@ export const crearAppCentral = ({
   db = prismaGlobal,
   delegar = crearDelegacionCompras({ comprasUrl: env.SES_COMPRAS_URL }),
   directorioFrontend = DIRECTORIO_FRONTEND_CENTRAL,
+  autenticarToken,
 } = {}) => {
   const app = express()
+  const corsOptions = crearCorsOptions({ SES_FRONTEND_ORIGINS: env.SES_CENTRAL_ORIGINS?.trim() || env.SES_FRONTEND_ORIGINS, SES_FRONTEND_ORIGIN: env.SES_FRONTEND_ORIGIN })
+  // Antes de leer cuerpos: lo que va a SES Compras pasa en flujo.
+  crearEnrutamientoCompras({ comprasUrl: env.SES_COMPRAS_URL, corsOptions, autenticarToken })(app)
+  app.use(redirigirEntradasAnteriores)
   montarFrontend(app, { env, directorio: directorioFrontend, indice: 'central.html' })
-  app.use(cors(crearCorsOptions({ SES_FRONTEND_ORIGINS: env.SES_CENTRAL_ORIGINS?.trim() || env.SES_FRONTEND_ORIGINS, SES_FRONTEND_ORIGIN: env.SES_FRONTEND_ORIGIN })))
+  app.use(cors(corsOptions))
   app.use(express.json())
 
   app.get('/api/status', async (req, res) => {
@@ -55,7 +58,7 @@ export const crearAppCentral = ({
   auth.post('/activar-supervisor', activarSupervisorInicial)
   auth.post('/login', login)
   auth.post('/logout', logout)
-  auth.get('/me', autenticar, requerirAdminSes, me)
+  auth.get('/me', autenticar, me)
   app.use('/api/auth', auth)
 
   const admin = Router()

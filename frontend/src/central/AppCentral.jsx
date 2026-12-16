@@ -1,10 +1,18 @@
+import { useEffect } from 'react'
+
 import AdminPage from '../components/admin/AdminPage.jsx'
 import LoginPage from '../components/auth/LoginPage.jsx'
 import { ESTADOS_AUTH, useAuth } from '../context/AuthContext.jsx'
+import { destinoCompras } from './destino.js'
 
-// SES Central: el mismo ingreso y la misma administración del Supervisor que usa SES Compras, servidos por un proceso propio.
+// SES Central: ingreso único. El Supervisor administra acá; el usuario de empresa pasa a SES Compras (documento 10, sección 20.7).
 export default function AppCentral() {
   const { estado, usuario, cerrarSesion, revalidarSesion } = useAuth()
+  const vaACompras = estado === ESTADOS_AUTH.AUTENTICADO && usuario?.rol !== 'ADMIN_SES'
+
+  useEffect(() => {
+    if (vaACompras) window.location.replace(destinoCompras(window.location.search, window.location.origin))
+  }, [vaACompras])
 
   if (estado === ESTADOS_AUTH.NO_AUTENTICADO) return <LoginPage />
   if (estado === ESTADOS_AUTH.AUTENTICADO && usuario?.rol === 'ADMIN_SES') {

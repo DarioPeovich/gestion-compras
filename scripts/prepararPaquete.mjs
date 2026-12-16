@@ -82,7 +82,7 @@ try {
   const entorno = Object.fromEntries(Object.entries(process.env).filter(([nombre]) => !nombre.startsWith('VITE_') && nombre !== 'NODE_ENV'))
   const ejecutar = (comando, extra = {}) => execSync(comando, { cwd: join(compilacion, 'frontend'), stdio: 'inherit', env: { ...entorno, ...extra } })
   ejecutar('npm ci --include=dev')
-  ejecutar('npm run build', { NODE_ENV: 'production', VITE_API_URL: '/api' })
+  ejecutar('npm run build', { NODE_ENV: 'production', VITE_API_URL: '/compras/api' })
   ejecutar('npm run build:central', { NODE_ENV: 'production', VITE_API_URL: '/api' })
   for (const carpeta of ['dist', 'dist-central']) cpSync(join(compilacion, 'frontend', carpeta), join(destino, 'frontend', carpeta), { recursive: true })
 } finally {

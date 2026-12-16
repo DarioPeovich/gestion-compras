@@ -2,11 +2,13 @@
 
 Versión vigente: **Compras v1.1.0**
 
-Última actualización: **15/12/2026**
+Última actualización: **16/12/2026**
 
 ## Punto de corte y etapa vigente
 
-**SES Central (15/12/2026):** primer objetivo de la etapa 5 de despliegue, aprobado en VirtualBox. La administración del Supervisor se puede ejecutar en un proceso propio, separado de SES Compras; parámetros y mantenimiento necesitan SES Compras en ejecución. La VM de pruebas quedó en `ff718a6-sin-commit`; la etapa 4 (mantenimiento por empresa) está finalizada. ESTABLE/PILOTO no está implementado ni autorizado. Detalle y limitaciones en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), secciones 19 y 20.
+**Acceso único (16/12/2026):** segundo objetivo de la etapa 5 de despliegue, aprobado en VirtualBox y con Cloudflare. Todos ingresan por `pruebas.ses-erp.com`, atendido por SES Central; SES Compras está bajo `/compras/`. La VM corre `dd62097-sin-commit` y el cambio aún no tiene commit. Pendiente de infraestructura: DNS permanente de la VM.
+
+**SES Central (15/12/2026):** primer objetivo de la etapa 5 de despliegue, aprobado en VirtualBox. La administración del Supervisor se puede ejecutar en un proceso propio, separado de SES Compras; parámetros y mantenimiento necesitan SES Compras en ejecución. La etapa 4 (mantenimiento por empresa) está finalizada. ESTABLE/PILOTO no está implementado ni autorizado. Detalle y limitaciones en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), secciones 19 y 20.
 
 **Despliegue con Docker Compose (14/12/2026):** pasos 1 a 3 (imagen y PostgreSQL 17; mantenimiento, respaldos con PDF y restauración; Cloudflare Tunnel con HTTPS) validados en VirtualBox, con pendientes; detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), secciones 18.9 a 18.11. Hostinger sigue con la instalación tradicional. Las etapas descritas como vigentes más abajo en materia de despliegue son anteriores a esta actualización.
 

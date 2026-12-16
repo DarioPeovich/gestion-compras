@@ -56,12 +56,12 @@ const crearErrorRespuestaInvalida = () => new AuthServiceError(
   { tipo: TIPOS_ERROR_AUTH.RESPUESTA_INVALIDA },
 )
 
-const resolverIdentidad = async (usuario) => {
+const resolverIdentidad = async (usuario, resolverEmpresa) => {
   if (!esUsuarioValido(usuario)) throw crearErrorRespuestaInvalida()
 
   const empresa = usuario.rol === 'ADMIN_SES'
     ? null
-    : await obtenerContextoEmpresa()
+    : await resolverEmpresa()
 
   return {
     estado: ESTADOS_AUTH.AUTENTICADO,
@@ -70,7 +70,8 @@ const resolverIdentidad = async (usuario) => {
   }
 }
 
-export function AuthProvider({ children }) {
+// SES Central pasa otro resolutor: no atiende el contexto de empresa, que es de SES Compras.
+export function AuthProvider({ children, resolverEmpresa = obtenerContextoEmpresa }) {
   const [sesion, setSesion] = useState(ESTADO_INICIAL)
   const operacionVigenteRef = useRef(0)
   const montadoRef = useRef(true)
@@ -101,7 +102,7 @@ export function AuthProvider({ children }) {
 
     try {
       const respuesta = await obtenerSesion({ notificarSesionInvalida: false })
-      const identidad = await resolverIdentidad(respuesta.usuario)
+      const identidad = await resolverIdentidad(respuesta.usuario, resolverEmpresa)
       aplicarSiVigente(operacionId, identidad)
       return identidad
     } catch (error) {
@@ -126,7 +127,7 @@ export function AuthProvider({ children }) {
       })
       throw error
     }
-  }, [aplicarSiVigente, iniciarOperacion])
+  }, [aplicarSiVigente, iniciarOperacion, resolverEmpresa])
 
   const revalidarSesion = useCallback(() =>
     ejecutarRevalidacion(), [ejecutarRevalidacion])
@@ -171,7 +172,7 @@ export function AuthProvider({ children }) {
     const respuesta = await loginServicio(loginUsuario, password)
 
     try {
-      const identidad = await resolverIdentidad(respuesta.usuario)
+      const identidad = await resolverIdentidad(respuesta.usuario, resolverEmpresa)
       aplicarSiVigente(operacionId, identidad)
       return identidad
     } catch (error) {
@@ -182,11 +183,14 @@ export function AuthProvider({ children }) {
       })
       throw error
     }
-  }, [aplicarSiVigente, iniciarOperacion])
+  }, [aplicarSiVigente, iniciarOperacion, resolverEmpresa])
 
   const cerrarSesion = useCallback(async () => {
     const operacionId = iniciarOperacion()
     await logoutServicio()
+    // Publicado bajo /compras/, se recarga para que SES Central lleve al ingreso único (documento 10, sección 20.7).
+    const base = import.meta.env?.BASE_URL
+    if (usuarioDeEmpresaRef.current && base && base !== '/') return window.location.reload()
     aplicarSiVigente(operacionId, {
       estado: ESTADOS_AUTH.NO_AUTENTICADO,
       usuario: null,

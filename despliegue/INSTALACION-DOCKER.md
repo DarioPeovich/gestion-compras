@@ -310,7 +310,7 @@ Según la [documentación de Cloudflare](https://developers.cloudflare.com/waf/r
 - Expresión: `(starts_with(lower(http.request.uri.path), "/api/auth/login")) or (starts_with(lower(http.request.uri.path), "/api/auth/activar-supervisor"))`
 - Umbral: **10 solicitudes en 10 segundos** por IP; acción: bloquear 10 segundos.
 
-No incluir `/api/auth/` completo: la aplicación consulta `/api/auth/me` y el contexto de empresa durante el uso normal. Varios operadores del mismo comercio comparten IP; el umbral deja margen para eso. SES acepta la ruta con mayúsculas o barra final, por eso la expresión normaliza y compara el comienzo; **si el plan gratuito no admite `lower` o `starts_with`**, usar igualdad sobre las dos rutas y registrar que la regla se puede eludir variando mayúsculas.
+No incluir `/api/auth/` completo: la aplicación consulta `/api/auth/me` y el contexto de empresa durante el uso normal. Varios operadores del mismo comercio comparten IP; el umbral deja margen para eso. SES acepta la ruta con mayúsculas o barra final, por eso la expresión normaliza y compara el comienzo; la igualdad literal deja variantes fuera del límite de intentos. Para publicar mediante SES Central, aplicar la cobertura de ambos prefijos descrita en la sección 15.
 
 **Alcance real:** frena ráfagas, pero sigue permitiendo del orden de 40.000 intentos diarios por IP. No reemplaza claves fuertes. Un bloqueo por usuario en SES requeriría cambiar código (no autorizado).
 
@@ -368,3 +368,32 @@ SES Central atiende la administración del Supervisor en un proceso propio (docu
 3. Desde Windows, `ssh -p 2222 -L 3002:localhost:3002` e ingresar por `http://localhost:3002`.
 
 `SES_CENTRAL_VERSION` permite usar una imagen distinta de la de SES; `SES_CENTRAL_ORIGINS` debe coincidir con la dirección de ingreso. Actualizar Central y `ses_global` sigue las reglas de la sección 20.1, puntos 24 a 28.
+
+### Acceso único (documento 10, sección 20.7; validado en la VM y con Cloudflare el 16/12/2026)
+
+SES Central pasa a ser la única dirección: ingreso de todos los usuarios, administración del Supervisor y SES Compras en `/compras/`. Requiere una imagen que lo incluya, tanto en `ses-estable` como en `ses-central`.
+
+1. En `/srv/ses/.env`: perfil `central` en `COMPOSE_PROFILES` y `SES_CENTRAL_ORIGINS=http://localhost:3002,https://ses.<dominio>`.
+2. `sudo docker compose up -d` y comprobar por túnel SSH en `http://localhost:3002`.
+3. Antes de cambiar el destino público, conservar Cloudflare Access para todo el host y verificar que `cloudflared` sigue exigiendo su token. Ampliar la regla de límite de intentos existente para cubrir ambos prefijos con esta expresión:
+
+   ```text
+   (starts_with(lower(http.request.uri.path), "/api/auth/login")) or
+   (starts_with(lower(http.request.uri.path), "/api/auth/activar-supervisor")) or
+   (starts_with(lower(http.request.uri.path), "/compras/api/auth/login")) or
+   (starts_with(lower(http.request.uri.path), "/compras/api/auth/activar-supervisor"))
+   ```
+
+   Comprobar la cobertura de ambas operaciones con mayúsculas y con barra final. La igualdad literal sobre las cuatro rutas es insuficiente. El límite se aplica a los intentos de ingreso y activación, mientras que Access sigue protegiendo todo el host.
+
+4. Con la protección verificada y la validación local satisfactoria, cambiar el destino HTTP del nombre público de `ses-estable:3001` a `ses-central:3002`, sin cambiar el nombre ni el túnel. Para volver atrás, restaurar el destino anterior.
+
+**Resultado (16/12/2026).** Con la imagen `dd62097-sin-commit` y sin migraciones funcionaron el ingreso único (`localhost:3002` y `pruebas.ses-erp.com`), el OCR de un JPEG y de un PDF, la captura móvil, y la indisponibilidad y recuperación de Compras sin reiniciar Central. La regla de límite de intentos quedó ampliada a ambos prefijos con los mismos límites y Access protege todo el host. No se probaron peticiones que excedan el límite de lectura de Cloudflare.
+
+**Pendiente de infraestructura: DNS de la VM.** Si la VM no resuelve nombres (por ejemplo, fallan `cloudflared` o las llamadas a OpenAI), la corrección temporal es:
+
+```
+sudo resolvectl dns enp0s3 8.8.8.8 1.1.1.1
+```
+
+No es permanente: se pierde al reiniciar. Su configuración definitiva está pendiente.

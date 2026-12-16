@@ -17,7 +17,7 @@ const [app, router, login, layout, inicio, opcion, sinEmpresa, noEncontrada, cap
 ])
 
 test('BrowserRouter envuelve auth y existe una sola vez en la aplicación', () => {
-  assert.match(app, /<BrowserRouter>[\s\S]*<AuthProvider>[\s\S]*<AppRouter/)
+  assert.match(app, /<BrowserRouter[^>]*>[\s\S]*<AuthProvider>[\s\S]*<AppRouter/)
   assert.doesNotMatch(router, /BrowserRouter/)
 })
 

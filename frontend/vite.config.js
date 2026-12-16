@@ -6,7 +6,10 @@ import { fileURLToPath } from 'node:url'
 
 const directorioActual = path.dirname(fileURLToPath(import.meta.url))
 
-export default defineConfig({
+// SES Compras se publica bajo /compras/ (documento 10, sección 20.7); el servidor de desarrollo sigue en la raíz.
+export default defineConfig(({ command, isPreview }) => ({
+  base: command === 'build' || isPreview ? '/compras/' : '/',
+
   server: {
     host: true,
     port: 4174,
@@ -23,4 +26,4 @@ export default defineConfig({
       '@': path.resolve(directorioActual, './src'),
     },
   },
-})
+}))

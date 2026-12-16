@@ -177,7 +177,7 @@ const crearSesion = (db, data) => {
 
 export const iniciarSesion = async (
   { login, password },
-  { db = prismaGlobal, ahora = new Date(), fetchImpl, soloSupervisor = false } = {},
+  { db = prismaGlobal, ahora = new Date(), fetchImpl } = {},
 ) => {
   const loginNormalizado = normalizarLogin(login)
   if (!loginNormalizado || typeof password !== 'string' || !password) {
@@ -205,9 +205,6 @@ export const iniciarSesion = async (
   if (!credencialesUtilizables || !passwordValida || !empresaValida) {
     throw new AuthError(ERROR_CREDENCIALES, 401)
   }
-
-  // SES Central atiende hoy sólo al Supervisor: no crea sesiones de usuarios de empresa (documento 10, sección 20.6).
-  if (soloSupervisor && usuario.rol !== 'ADMIN_SES') throw new AuthError('SES Central sólo admite el ingreso del Supervisor', 403)
 
   // Desde el anuncio de mantenimiento no se admiten ingresos nuevos a la empresa (el Supervisor no pertenece a ninguna).
   if (usuario.empresaId !== null && usuario.empresa?.mantenimientoBloqueoDesde != null) throw errorEnMantenimiento(409)

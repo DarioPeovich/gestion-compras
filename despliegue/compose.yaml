@@ -37,8 +37,8 @@ services:
       # Sólo en el propio servidor (validación por túnel SSH). Docker publica saltándose el cortafuegos: no abrir a 0.0.0.0.
       - "127.0.0.1:${SES_PUERTO_LOCAL:-3001}:3001"
 
-  # SES Central (documento 10, sección 20.6): administración del Supervisor en un proceso propio. Sólo arranca con el perfil «central».
-  # Usa la configuración de SES (de ella, ses_global) y delega parámetros y mantenimiento en ses-estable. Su versión se elige aparte.
+  # SES Central (documento 10, secciones 20.6 y 20.7): ingreso único, administración del Supervisor y enrutamiento de /compras/ hacia ses-estable.
+  # Sólo arranca con el perfil «central». Usa la configuración de SES (de ella, ses_global). Su versión se elige aparte.
   ses-central:
     image: ses-compras:${SES_CENTRAL_VERSION:-${SES_ESTABLE_VERSION}}
     profiles: ["central"]

@@ -4,9 +4,14 @@
 export const CODIGO_COMPRAS_NO_DISPONIBLE = 'COMPRAS_NO_DISPONIBLE'
 const MENSAJE = 'SES Compras no está disponible. Esta operación necesita que esté en ejecución.'
 
-export const crearDelegacionCompras = ({ comprasUrl, fetchImpl = fetch, tiempoMaximoMs = 30_000, registrar = (detalle) => console.error('[central] SES Compras no disponible:', detalle) }) => {
+export const validarUrlCompras = (comprasUrl) => {
   const base = String(comprasUrl ?? '').trim().replace(/\/+$/, '')
   if (!/^https?:\/\/[^/]+$/i.test(base)) throw new Error('SES_COMPRAS_URL debe ser la dirección de SES Compras, sin ruta (por ejemplo http://127.0.0.1:3001)')
+  return base
+}
+
+export const crearDelegacionCompras = ({ comprasUrl, fetchImpl = fetch, tiempoMaximoMs = 30_000, registrar = (detalle) => console.error('[central] SES Compras no disponible:', detalle) }) => {
+  const base = validarUrlCompras(comprasUrl)
 
   return async (req, res) => {
     const conCuerpo = req.method !== 'GET' && req.method !== 'HEAD' && req.body !== undefined
