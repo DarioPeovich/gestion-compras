@@ -100,6 +100,7 @@ test('GET /api/auth/me con Supervisor válido devuelve identidad no sensible', a
     login: 'Supervisor',
     rol: 'ADMIN_SES',
     empresaId: null,
+    instanciaId: null,
     windevUserId: null,
     apellido: null,
     nombre: null,

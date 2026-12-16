@@ -66,7 +66,7 @@ export const autenticarTokenSesion = async (
     include: {
       usuario: {
         include: {
-          empresa: { select: { id: true, activa: true } },
+          empresa: { select: { id: true, activa: true, instanciaId: true } },
         },
       },
     },
@@ -105,6 +105,8 @@ export const autenticarTokenSesion = async (
     login: usuario.login,
     rol: usuario.rol,
     empresaId: usuario.empresaId,
+    // Instancia comercial de la empresa (null para el Supervisor); la usa SES Central para dirigir y cada backend para validar.
+    instanciaId: usuario.empresa?.instanciaId ?? null,
     // Identidad del operador en las registraciones. Cambiar el vínculo revoca las sesiones (D9).
     windevUserId: usuario.windevUserId,
     apellido: usuario.apellido,

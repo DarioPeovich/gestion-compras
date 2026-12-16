@@ -22,10 +22,27 @@ model SesEmpresa {
   // Mantenimiento por empresa (documento 10, sección 19).
   mantenimientoBloqueoDesde DateTime? @map("mantenimiento_bloqueo_desde") @db.Timestamptz(6)
   mantenimientoListoEn      DateTime? @map("mantenimiento_listo_en") @db.Timestamptz(6)
+  // Instancia comercial (A o B) que atiende a la empresa (documento 10, sección 20.8).
+  instanciaId      String       @default("A") @map("instancia_id") @db.VarChar(1)
+  instancia        SesInstancia @relation(fields: [instanciaId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_ses_empresas_instancia")
   usuarios         SesUsuario[]
   sesiones         SesSesion[]  @relation("SesionEmpresa")
 
+  @@index([instanciaId], map: "ix_ses_empresas_instancia")
   @@map("ses_empresas")
+}
+
+/// Instancias comerciales permanentes A y B. Los CHECK (id y rol) no son representables por Prisma 5.22.0.
+model SesInstancia {
+  id              String       @id @db.VarChar(1)
+  rol             String       @db.VarChar(10)
+  version         String?      @db.VarChar(100)
+  versionAprobada String?      @map("version_aprobada") @db.VarChar(100)
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime     @default(now()) @map("updated_at") @db.Timestamptz(6)
+  empresas        SesEmpresa[]
+
+  @@map("ses_instancias")
 }
 
 /// Usuarios globales SES. empresaId es nullable para ADMIN_SES.

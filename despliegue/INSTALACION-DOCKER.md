@@ -1,6 +1,6 @@
 # SES Compras con Docker Compose — imagen, PostgreSQL 17, SES ESTABLE, mantenimiento y HTTPS
 
-Documento 10, secciones 18.9 (paso 1), 18.10 (paso 2) y 18.11 (paso 3). **Estado: validado funcionalmente en Ubuntu VirtualBox (12/12/2026)**, con los pendientes de la sección 8. No reemplaza a [INSTALACION.md](INSTALACION.md) (instalación tradicional, que se conserva). El mantenimiento con respaldo de documentos (paso 2) está en las secciones 11 y 12, validado el 13/12/2026. La publicación por Cloudflare Tunnel (paso 3) está en las secciones 13 y 14, **validada en VirtualBox el 14/12/2026 con pendientes** (sección 14). Quedan fuera: SES PILOTO y el enrutamiento por empresa.
+Documento 10, secciones 18.9 (paso 1), 18.10 (paso 2) y 18.11 (paso 3). **Estado: validado funcionalmente en Ubuntu VirtualBox (12/12/2026)**, con los pendientes de la sección 8. No reemplaza a [INSTALACION.md](INSTALACION.md) (instalación tradicional, que se conserva). El mantenimiento con respaldo de documentos (paso 2) está en las secciones 11 y 12, validado el 13/12/2026. La publicación por Cloudflare Tunnel (paso 3) está en las secciones 13 y 14, **validada en VirtualBox el 14/12/2026 con pendientes** (sección 14). La coexistencia de las instancias A y B y el enrutamiento por empresa están en la sección 15, validados en VirtualBox el 16/12/2026. Quedan fuera la distribución, aprobación y promoción de versiones.
 
 **Modelo.** La imagen `ses-compras:<versión>` contiene sólo el código del paquete (backend, frontend compilado, `VERSION.json`, dependencias y clientes Prisma, más `psql`, `pg_dump` y `pg_restore` 17). **No contiene configuración, claves, datos ni documentos.** Todo eso vive en `/srv/ses` del anfitrión.
 
@@ -397,3 +397,68 @@ sudo resolvectl dns enp0s3 8.8.8.8 1.1.1.1
 ```
 
 No es permanente: se pierde al reiniciar. Su configuración definitiva está pendiente.
+
+### Instancias comerciales A y B (documento 10, sección 20.8; validado en VirtualBox el 16/12/2026)
+
+**Nombres:** las secciones anteriores de esta guía llaman `ses-estable` a lo que ahora es `ses-a`.
+
+Dos versiones de SES pueden convivir. Los servicios son `ses-a` y `ses-b` (nombres permanentes; ESTABLE y PILOTO son roles que se registran aparte). Comparten PostgreSQL, bases, documentos y la configuración (`ses-estable.env`, nombre que se conserva). Central dirige a cada empresa a su instancia.
+
+**Usar sólo A** (lo habitual): dejar `SES_B_VERSION` vacía y no agregar `instancia-b` a `COMPOSE_PROFILES`. `ses-b` no arranca y `ses-central` tolera que no exista. Antes de aplicar, `sudo docker compose config --quiet` no debe dar error.
+
+**Actualizar la VM** (con el paquete que incluya este cambio). El orden importa: el `compose.yaml` **anterior** nombra el servicio `ses-estable` y el nuevo lo llama `ses-a`, así que se detiene y se respalda con el anterior, y sólo después se lo reemplaza. La migración de `ses_global` viaja en la imagen nueva y la ejecuta el servicio `mantenimiento` **con la configuración nueva**.
+
+1. **Preparar sin afectar el servicio.** Construir la imagen (`docker build -t ses-compras:<versión> <carpeta>`) y guardar copias de la configuración vigente: `cd /srv/ses && sudo cp -p compose.yaml compose.yaml.antes-ab && sudo cp -p .env .env.antes-ab`. Todavía no cambiar nada más.
+2. **Detener y respaldar con el `compose.yaml` anterior** (sigue en su lugar): `sudo docker compose stop ses-estable ses-central` (`ses-central` sólo si ya estaba en ejecución) y respaldar `ses_global` y cada base de empresa con `respaldar.mjs` (servicio `mantenimiento` con la imagen anterior). Los respaldos previos no se tocan: cada uno lleva su fecha. Comprobar que cada uno figure como respaldado.
+3. **Poner la configuración nueva.** Copiar el `compose.yaml` del paquete y poner en `/srv/ses/.env` `SES_A_VERSION=<versión>` (puede dejarse `SES_ESTABLE_VERSION` con la anterior, que ya no se usa mientras `SES_A_VERSION` esté definida). `sudo docker compose config --quiet` no debe dar error.
+4. **Migrar `ses_global` con la imagen nueva:** `sudo docker compose run --rm mantenimiento node scripts/actualizarGlobal.mjs --execute --confirm-database ses_global`. El servicio `mantenimiento` usa ahora `SES_A_VERSION`; el script hace además su propio respaldo previo. La migración agrega `ses_instancias` e `instancia_id` y deja todas las empresas en A. No requiere migrar las bases de las empresas.
+5. **Iniciar:** `sudo docker compose up -d --remove-orphans`. `ses-estable` queda reemplazado por `ses-a` (el aviso de contenedor huérfano es esperable). Desde acá los comandos nombran `ses-a` (por ejemplo `stop ses-a`).
+6. Con una sola instancia no hay que hacer nada más: `ses-central` ya conoce `ses-a` y `ses-b`, y las empresas están en A.
+
+**Volver atrás** (la migración es compatible con el código anterior: no hace falta restaurar bases): `sudo docker compose down --remove-orphans`, restaurar `compose.yaml.antes-ab` y `.env.antes-ab` y `sudo docker compose up -d`. Si hiciera falta una base, los respaldos de los pasos 2 y 4 se restauran con `restaurarBase.mjs`.
+
+#### Validar dos versiones distintas (VirtualBox)
+
+La coexistencia sólo se prueba si el identificador de cada versión (el campo `version` de `VERSION.json`) es realmente distinto. Dos paquetes del mismo commit, o dos `--sin-commit`, dan **el mismo** identificador: no sirven. Con el árbol limpio y ya confirmado (en Windows, desde la raíz del repositorio):
+
+```
+node scripts/prepararPaquete.mjs C:\Users\Dario\paquetes-ses\a
+git tag ses-prueba-b
+node scripts/prepararPaquete.mjs C:\Users\Dario\paquetes-ses\b
+git tag -d ses-prueba-b
+```
+
+A se prepara **antes** de crear la etiqueta (su versión es el hash del commit) y B después (su versión es la etiqueta, que se elimina enseguida para no afectar otros paquetes). Si existe un commit posterior, sirve también prepararlo desde él. Comprobar que difieren (debe imprimir dos valores y terminar sin error):
+
+```
+node -e "const a=require('C:/Users/Dario/paquetes-ses/a/VERSION.json').version,b=require('C:/Users/Dario/paquetes-ses/b/VERSION.json').version;console.log(a,b);process.exit(a===b?1:0)"
+```
+
+En la VM, con ambos paquetes copiados:
+
+1. Construir las dos imágenes (`docker build -t ses-compras:<versión> <carpeta>`) y confirmar que cada una trae lo suyo, con dos valores distintos: `sudo docker run --rm ses-compras:<versión> cat /app/VERSION.json`, y que su frontend la lleva: `sudo docker run --rm ses-compras:<versión> sh -c "grep -l <versión> /app/frontend/dist/assets/*.js"`.
+2. En `/srv/ses/.env`: `SES_A_VERSION=<versión de a>`, `SES_B_VERSION=<versión de b>` y `COMPOSE_PROFILES=publicacion,central,instancia-b`. Es la única comprobación de que no coinciden: Compose no la hace. Aplicar la migración de `ses_global` como arriba y `sudo docker compose up -d`.
+3. `sudo docker compose logs ses-a ses-b | grep Versión`: cada instancia informa su versión.
+4. Asignar una empresa de prueba **inactiva** a B (con `--execute`, ver abajo) y reactivarla desde SES Central. Ingresar con un usuario de cada empresa por la dirección única. En las herramientas del navegador (Red), las peticiones a `/compras/api` llevan `x-ses-version` con la versión de **su** instancia, distinta en cada empresa.
+5. Detener una instancia (`sudo docker compose stop ses-b`): sus empresas ven «SES Compras no está disponible»; las de A y SES Central siguen. Repetir con la otra y volver a arrancar sin reiniciar Central.
+6. Comprobar el rechazo de una instancia incorrecta desde la VM, con las cookies de un navegador (no pegarlas en chats): `curl -s -H 'x-ses-version: <versión de b>' -b 'ses_session=<cookie de una empresa de A>' http://127.0.0.1:3003/api/comprobantes/tipos` → 403 `INSTANCIA_INCORRECTA`; el mismo pedido a `127.0.0.1:3001` con una versión que no es la de A → 409 `FRONTEND_INCOMPATIBLE`.
+7. Con la empresa en B, en SES Central: Parámetros y Mantenimiento (anunciar, cancelar) actúan sobre B. Con B detenida, su fila figura «Instancia no disponible» y las acciones de A siguen.
+
+**Asignar una empresa a B** (pruebas; **sólo empresas inactivas**):
+
+```
+sudo docker compose run --rm mantenimiento node scripts/asignarInstancia.mjs --empresa <id> --instancia B --execute
+```
+
+Sin `--execute` sólo informa. Después, reactivar la empresa desde SES Central. La base de esa empresa debe corresponder a la versión de B: el script no migra ni revisa. Si B está detenida, sus empresas figuran como no disponibles; A y Central no se afectan. Cada backend atiende sólo a las empresas de su instancia, también en sus operaciones de Supervisor sobre parámetros y mantenimiento.
+
+#### Resultado (16/12/2026)
+
+Validación del propietario en VirtualBox, con las imágenes `9b33a4a-sin-commit` (A) y `ses-prueba-b-sin-commit` (B): mismo código y distinto identificador, verificado también en los frontends compilados. Como los cambios no tenían commit, ambos paquetes se prepararon con `--sin-commit` y B con la etiqueta temporal `ses-prueba-b`, lo que da identificadores distintos.
+
+- **Actualización:** respaldo de `ses_global`, `compras_prueba` (6 documentos) y `compras_prueba_b` (3); servicios anteriores detenidos antes de reemplazar Compose; `docker compose config` correcto con ambas instancias; migración de `ses_global` correcta, con las dos empresas en A; los cinco servicios arrancaron.
+- **Dos versiones:** Empresa de Prueba B se desactivó, se asignó a B y se reactivó; AdminPrueba y AdminPruebaB operaron a la vez por Cloudflare, cada uno con su versión en las respuestas de mantenimiento; documentos conservados (6 y 3).
+- **Independencia:** cada instancia se detuvo y recuperó por separado, con las sesiones conservadas; el anuncio de mantenimiento de B desde Central no afectó a A; la consulta de parámetros de B funcionó.
+- **Rechazo:** con una sesión válida de B y `x-ses-version` de A, `FRONTEND_INCOMPATIBLE`.
+
+**No ejercitado:** ciclo completo de mantenimiento, recarga automática de una pestaña antigua, traslado operativo de empresas activas y el rechazo `INSTANCIA_INCORRECTA` (paso 6, primera parte; cubierto sólo por pruebas automatizadas).

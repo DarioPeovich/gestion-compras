@@ -2,6 +2,17 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Coexistencia de instancias comerciales A/B, tercer objetivo de la etapa 5 — 16/12/2026
+
+Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 20.8.
+
+- Dos instancias comerciales (`ses-a` y `ses-b`) con versiones distintas funcionan a la vez; SES Central dirige cada empresa a la suya. `ses-estable` pasa a ser `ses-a`.
+- **Migración de `ses_global`:** tabla `ses_instancias` e `instancia_id` en `ses_empresas` (las existentes quedan en A). Compatible con el código anterior.
+- Cada backend rechaza empresas de otra instancia (`INSTANCIA_INCORRECTA`) y frontends de otra versión (`FRONTEND_INCOMPATIBLE`); parámetros y mantenimiento se resuelven en la instancia asignada.
+- Script `asignarInstancia.mjs`, sólo para empresas inactivas.
+- Dos auditorías de Codex y **validación aprobada en VirtualBox** con dos identificadores de versión sobre el mismo código.
+- **Limitaciones:** sin traslado operativo, distribución ni promoción; sin ejercitar en la VM el ciclo completo de mantenimiento ni la recarga de pestañas antiguas.
+
 ## Acceso único y enrutamiento, segundo objetivo de la etapa 5 — 16/12/2026
 
 Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 20.7.
@@ -9,7 +20,7 @@ Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actuali
 - Todos los usuarios ingresan por una única dirección, atendida por SES Central, que autentica y deriva: el Supervisor, a la administración; el usuario de empresa, a SES Compras bajo `/compras/`. Central reenvía en flujo, sin dependencias nuevas.
 - Sin migraciones ni tablas nuevas. La dirección pública se configura sólo en `SES_CENTRAL_ORIGINS`.
 - Auditoría focalizada de Codex favorable y **validación aprobada en VirtualBox y con Cloudflare** (`pruebas.ses-erp.com`): ingreso único, OCR de JPEG y PDF, captura móvil real, y Compras detenido y recuperado sin reiniciar Central.
-- **Limitaciones:** sin Matching, Review ni registración tras el cambio; sin peticiones que excedan el límite de lectura de Cloudflare; **pendiente de infraestructura** el DNS permanente de la VM; sin commit todavía.
+- **Limitaciones:** sin Matching, Review ni registración tras el cambio; sin peticiones que excedan el límite de lectura de Cloudflare; **pendiente de infraestructura** el DNS permanente de la VM. Versionado en `9b33a4a`.
 
 ## SES Central independiente, primer objetivo de la etapa 5 — 15/12/2026
 

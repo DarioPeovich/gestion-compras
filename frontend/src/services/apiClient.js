@@ -28,6 +28,26 @@ const notificarSiEnMantenimiento = (response) => {
   }).catch(() => {})
 }
 
+// Con varias instancias, cada backend sólo atiende al frontend compilado con su misma versión (documento 10, sección 20.8). Una pestaña de otra
+// versión recibe este rechazo y se recarga para tomar la pantalla que corresponde; una sola vez cada 30 segundos, para no recargar sin fin.
+export const VERSION_FRONTEND = import.meta.env?.VITE_SES_VERSION
+const CLAVE_RECARGA_POR_VERSION = 'ses.recargaPorVersion'
+const ESPERA_RECARGA_MS = 30_000
+
+export const recargarSiFrontendIncompatible = (response, { almacen = globalThis.sessionStorage, recargar = () => window.location.reload(), ahora = Date.now } = {}) => {
+  if (response.status !== 409 || typeof response.clone !== 'function') return
+  response.clone().json().then((cuerpo) => {
+    if (cuerpo?.code !== 'FRONTEND_INCOMPATIBLE') return
+    try {
+      if (ahora() - Number(almacen?.getItem(CLAVE_RECARGA_POR_VERSION) ?? 0) < ESPERA_RECARGA_MS) return
+      almacen?.setItem(CLAVE_RECARGA_POR_VERSION, String(ahora()))
+    } catch {
+      return
+    }
+    recargar()
+  }).catch(() => {})
+}
+
 const notificarSesionInvalida = () => {
   for (const listener of listenersSesionInvalida) {
     try {
@@ -55,6 +75,7 @@ export const apiClient = (path, options = {}) => {
   const normalizedPath = String(path).replace(/^\/+/, '')
 
   const cabeceras = new Headers(headers)
+  if (VERSION_FRONTEND && !cabeceras.has('x-ses-version')) cabeceras.set('x-ses-version', VERSION_FRONTEND)
   const reserva = integracionReserva?.cabeceras(normalizedPath, options)
   if (reserva != null) {
     for (const [nombre, valor] of Object.entries(reserva)) if (!cabeceras.has(nombre)) cabeceras.set(nombre, valor)
@@ -73,6 +94,7 @@ export const apiClient = (path, options = {}) => {
       notificarSesionInvalida()
     }
     notificarSiEnMantenimiento(response)
+    recargarSiFrontendIncompatible(response)
     return response
   })
   return terminar == null ? peticion : peticion.finally(terminar)

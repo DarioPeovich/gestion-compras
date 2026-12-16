@@ -10,8 +10,9 @@ import autenticarRequest from '../middleware/autenticarRequest.js'
 import { errorHandler } from '../middleware/errorHandler.js'
 import requerirAdminSes from '../middleware/requerirAdminSes.js'
 import adminCatalogoRouter from '../routes/adminCatalogo.routes.js'
-import { crearDelegacionCompras } from './delegacionCompras.js'
+import { crearDelegacionInstancias } from './delegacionInstancias.js'
 import { crearEnrutamientoCompras } from './enrutamientoCompras.js'
+import { leerDireccionesInstancias } from './instancias.js'
 
 // SES Central (documento 10, sección 20.6): proceso propio con la autenticación y la administración existentes sobre ses_global.
 // No abre bases de empresa: lo que las necesita se delega en SES Compras.
@@ -30,14 +31,15 @@ export const crearAppCentral = ({
   env = process.env,
   autenticar = autenticarRequest,
   db = prismaGlobal,
-  delegar = crearDelegacionCompras({ comprasUrl: env.SES_COMPRAS_URL }),
+  direcciones = leerDireccionesInstancias(env),
+  delegar = crearDelegacionInstancias({ direcciones, db }),
   directorioFrontend = DIRECTORIO_FRONTEND_CENTRAL,
   autenticarToken,
 } = {}) => {
   const app = express()
   const corsOptions = crearCorsOptions({ SES_FRONTEND_ORIGINS: env.SES_CENTRAL_ORIGINS?.trim() || env.SES_FRONTEND_ORIGINS, SES_FRONTEND_ORIGIN: env.SES_FRONTEND_ORIGIN })
   // Antes de leer cuerpos: lo que va a SES Compras pasa en flujo.
-  crearEnrutamientoCompras({ comprasUrl: env.SES_COMPRAS_URL, corsOptions, autenticarToken })(app)
+  crearEnrutamientoCompras({ direcciones, corsOptions, autenticarToken })(app)
   app.use(redirigirEntradasAnteriores)
   montarFrontend(app, { env, directorio: directorioFrontend, indice: 'central.html' })
   app.use(cors(corsOptions))

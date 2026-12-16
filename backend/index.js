@@ -27,6 +27,7 @@ import { desconectarPrismasEmpresa } from './src/config/prismaEmpresaManager.js'
 import { BASE_COMPRAS, montarFrontend, quitarPrefijoCompras } from './src/config/frontendEstatico.js'
 
 import { errorHandler } from './src/middleware/errorHandler.js'
+import exigirVersionFrontend from './src/middleware/exigirVersionFrontend.js'
 
 const app = express()
 const PORT = backendRuntime.puerto
@@ -36,6 +37,7 @@ app.use(quitarPrefijoCompras)
 montarFrontend(app, { base: BASE_COMPRAS })
 
 app.use(cors(crearCorsOptions()))
+app.use(exigirVersionFrontend)
 app.use(express.json())
 
 // Rutas

@@ -15,6 +15,7 @@ const ESTADOS = {
   AVISO: ['warning', 'Aviso'],
   BLOQUEADO: ['danger', 'Bloqueada'],
   LISTO: ['danger', 'Lista para mantenimiento'],
+  NO_DISPONIBLE: ['warning', 'Instancia no disponible'],
 }
 
 export default function MantenimientoAdmin() {
@@ -63,6 +64,8 @@ export default function MantenimientoAdmin() {
 
   const acciones = (empresa) => {
     const { empresaId, razonSocial, estado, peticiones } = empresa
+    // La instancia de la empresa no responde: no hay estado ni acciones hasta que vuelva.
+    if (estado === 'NO_DISPONIBLE') return null
     if (estado === 'NINGUNO') {
       return empresa.activa && boton('Anunciar', () => ejecutar(() => accionMantenimiento(empresaId, 'anunciar', { avisoMinutos: aviso })))
     }
@@ -121,8 +124,8 @@ export default function MantenimientoAdmin() {
                 {empresa.estado === 'AVISO' && <span className="ml-2 text-sm tabular-nums">{formatearCuenta(empresa.segundosRestantes)}</span>}
               </td>
               <td className="px-5 py-4 text-sm">
-                {empresa.estado === 'NINGUNO' && '—'}
-                {empresa.estado !== 'NINGUNO' && empresa.peticiones.length === 0 && 'Ninguna'}
+                {['NINGUNO', 'NO_DISPONIBLE'].includes(empresa.estado) && '—'}
+                {!['NINGUNO', 'NO_DISPONIBLE'].includes(empresa.estado) && empresa.peticiones.length === 0 && 'Ninguna'}
                 {empresa.peticiones.map((peticion, indice) => (
                   <div key={`${peticion.inicio}-${indice}`}>
                     <span className="font-medium">{peticion.login}</span>{peticion.nombre ? ` (${peticion.nombre})` : ''} · <span className="font-mono text-xs">{peticion.metodo} {peticion.ruta}</span> · {formatearCuenta(peticion.segundos)}

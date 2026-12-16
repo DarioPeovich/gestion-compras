@@ -301,7 +301,7 @@ Se informan sin resolverlas unilateralmente.
 | --- | --- |
 | Diseño conceptual (este documento) | **Consensuado**, 04/12/2026 |
 | Verificaciones técnicas (sección 15) | **Revisión del repositorio realizada** antes de aprobar la secuencia. En 1B se verificaron la instalación y el funcionamiento del paquete en Ubuntu, con validación HTTPS parcial. Las pruebas de OCR con IA, registración definitiva, ejecución como servicio y respaldo con restauración siguen pendientes (sección 18.3 a 18.7). Las verificaciones de las etapas 2 a 6 corresponden a sus respectivas etapas. |
-| Planificación e implementación | Secuencia de seis etapas aprobada (sección 18); **las etapas 1A y 1B (validación en Ubuntu) están ejecutadas**; la etapa 2 está finalizada dentro del alcance validado (sección 18.8); la 3, validada en VirtualBox con el traslado a Hostinger pendiente; la 4, finalizada (sección 19); la 5, en diseño (sección 20); la 6, sin autorización |
+| Planificación e implementación | Secuencia de seis etapas aprobada (sección 18); **las etapas 1A y 1B (validación en Ubuntu) están ejecutadas**; la etapa 2 está finalizada dentro del alcance validado (sección 18.8); la 3, validada en VirtualBox con el traslado a Hostinger pendiente; la 4, finalizada (sección 19); la 5, en curso: tres objetivos aprobados en VirtualBox (secciones 20.6 a 20.8) y el resto en diseño (sección 20); la 6, sin autorización |
 | Etapa 1A: paquete de producción | **Terminada (09/12/2026)** |
 | Etapa 1B: validación en Linux | **Ejecutada (10/12/2026): instalación y validación funcional satisfactorias en Ubuntu; HTTPS parcial; OCR con IA, registración definitiva, servicio y respaldo sin probar** (sección 18.3 a 18.7). **Etapa 2 finalizada dentro del alcance validado.** La etapa 3 se desarrolló después con Docker Compose: pasos 1 a 3 validados en VirtualBox, con pendientes; el traslado a Hostinger sigue pendiente (documento 10, secciones 18.9 a 18.11). |
 | Módulo de parametrización por empresa | **Cerrado** (documento 09) |
@@ -720,7 +720,7 @@ Los puntos siguientes **no están decididos**; la lista no propone soluciones.
 
 | Tema | Qué falta |
 | --- | --- |
-| Enrutamiento | Biblioteca y mecanismo concreto, **pendientes de verificación**; correspondencia frontend/backend de una misma versión |
+| Enrutamiento | **Resuelto en 20.7 y 20.8** (módulo HTTP de Node; la instancia sirve su propio frontend y exige su versión). Sigue pendiente reevaluar la biblioteca si aparece WebSocket |
 | Sesiones | Cómo reutilizan autenticación y sesión SES Central y las instancias; cómo valida el backend la instancia autorizada y se invalidan pestañas anteriores (requisito acordado en la sección 4) |
 | Administración | Qué se mueve, comparte o duplica de `AdminPage` (sección 16, punto 4) |
 | Parametrización | Cómo delega SES Central en la versión comercial y cómo se autentican entre sí |
@@ -731,7 +731,7 @@ Los puntos siguientes **no están decididos**; la lista no propone soluciones.
 | Actualización de SES Central | Detalle del procedimiento con los mecanismos existentes (puntos 24 a 27), incluida la recuperación del propio SES Central |
 | Corrección durante una distribución | Qué se hace si exige cambiar SES Central o `ses_global`, que se actualizan sin distribución en curso (punto 24) |
 | Distribución | Qué ocurre con las restantes si una falla en la secuencia (la sección 10 ya exige suspender nuevas incorporaciones); si una corrección es una versión nueva que requiere nueva aprobación y validación |
-| Entorno Docker | Los servicios y variables actuales se nombran por rol (`ses-estable`, `SES_ESTABLE_VERSION`) y los roles A/B se intercambian; `cloudflared` apunta hoy a la instancia y no a SES Central |
+| Entorno Docker | **Resuelto en 20.8:** servicios `ses-a` y `ses-b`; `cloudflared` apunta a SES Central (20.7). Queda el nombre `ses-estable.env` del archivo de configuración compartida |
 | WebDev | Verificación de compatibilidad (sección 11) |
 
 ### 20.4 REEMPLAZADO
@@ -823,7 +823,7 @@ Siguen como estaban, sin confirmarse ni reemplazarse: la **actualización genera
 
 **Restricciones.** Una sola instancia comercial; sin PILOTO, tablas ni migraciones; sin rediseñar autenticación, parametrización ni mantenimiento; sin servidores proxy externos; sin refactorizaciones innecesarias; pruebas proporcionales. No se modifica todavía VirtualBox ni la configuración real de Cloudflare.
 
-**Implementado (15/12/2026; sin commit). Auditoría focalizada de Codex: APTA PARA VALIDACIÓN FUNCIONAL EN VIRTUALBOX. Aprobado funcionalmente por el propietario en VirtualBox y con Cloudflare (16/12/2026).** Lo que el dictamen dejaba por comprobar en la VM (PDF e imágenes reales y captura móvil) se verificó: ver la validación al final de esta sección. En una comprobación local en memoria se preservaron el estado `206`, `Content-Disposition` y `Content-Range`, y se verificó que la desconexión después del primer fragmento cierra el flujo hacia Compras.
+**Implementado (15/12/2026; versionado en `9b33a4a`). Auditoría focalizada de Codex: APTA PARA VALIDACIÓN FUNCIONAL EN VIRTUALBOX. Aprobado funcionalmente por el propietario en VirtualBox y con Cloudflare (16/12/2026).** Lo que el dictamen dejaba por comprobar en la VM (PDF e imágenes reales y captura móvil) se verificó: ver la validación al final de esta sección. En una comprobación local en memoria se preservaron el estado `206`, `Content-Disposition` y `Content-Range`, y se verificó que la desconexión después del primer fragmento cierra el flujo hacia Compras.
 
 - **Prefijo `/compras/`.** El frontend de Compras se compila con esa base (API en `/compras/api`). El backend de Compras acepta el prefijo él mismo, así que funciona igual detrás de Central o accediendo directo; una entrada sin prefijo se redirige. Las rutas `/api` en la raíz no cambian (delegación, comprobación de estado). En desarrollo Vite sigue en la raíz.
 - **Enrutamiento** (`central/enrutamientoCompras.js`): Central reenvía `/compras/*` a `SES_COMPRAS_URL` en flujo, sin acumular ni limitar la duración; si el navegador abandona, corta hacia Compras. Comprueba el origen y no lo reenvía: **la dirección pública se configura sólo en `SES_CENTRAL_ORIGINS`**.
@@ -865,4 +865,98 @@ Siguen como estaban, sin confirmarse ni reemplazarse: la **actualización genera
 
 **Pendiente de infraestructura: DNS permanente de la VM Ubuntu.** Durante la validación la VM no resolvía nombres; se corrigió **sólo de forma temporal** con `resolvectl` sobre `enp0s3` usando 8.8.8.8 y 1.1.1.1. El cambio se pierde al reiniciar la VM o la red: hay que configurarlo de forma permanente antes de volver a depender de ella.
 
-**Estado de los objetivos 1 y 2:** el repositorio contiene el primero (`dd62097`); el segundo está **implementado y aprobado, sin commit**. La VM corre una imagen `-sin-commit`: antes de producción hay que construir desde un paquete con commit.
+**Estado de los objetivos 1 y 2:** el repositorio contiene el primero (`dd62097`); el segundo quedó después versionado en `9b33a4a`. Al cierre de ese objetivo la VM corría una imagen `-sin-commit`: antes de producción hay que construir desde un paquete con commit.
+
+### 20.8 Tercer objetivo: coexistencia de instancias comerciales A/B (autorizado el 16/12/2026)
+
+**Estado: alcance aprobado por el propietario.** Se parte del commit `9b33a4a`.
+
+**Objetivo.** Que dos instancias comerciales con versiones diferentes funcionen simultáneamente, con SES Central como único punto de ingreso, que selecciona el destino según la empresa autenticada.
+
+**Alcance aprobado.**
+
+1. Identificadores permanentes **A** y **B**, y servicios Docker **`ses-a`** y **`ses-b`**, independientes de sus roles ESTABLE/PILOTO.
+2. `ses_instancias` e `instancia_id` en `ses_empresas`, conforme al diseño consensuado (20.1, puntos 7 y 8).
+3. Asignación inicial de todas las empresas existentes a **A**.
+4. Adaptación del enrutamiento HTTP existente para elegir la instancia de la empresa autenticada.
+5. Validación, desde cada backend, de que la empresa está autorizada a operar en esa instancia.
+6. Delegación de parámetros y mantenimiento hacia la instancia asignada, preservando el control de peticiones en curso.
+7. Correspondencia obligatoria entre el frontend y el backend de la misma versión, impidiendo operar desde pestañas antiguas.
+8. Un mecanismo **controlado** de asignación para pruebas con bases descartables, **sin habilitar todavía el traslado operativo de empresas**.
+
+**Criterios de aceptación.**
+
+1. Dos instancias comerciales con versiones diferentes pueden coexistir.
+2. Cada empresa accede exclusivamente a su instancia desde la dirección única.
+3. Se reutilizan la autenticación, las sesiones y los permisos existentes.
+4. No es posible operar desde una instancia incorrecta ni desde un frontend incompatible.
+5. Los parámetros y el mantenimiento se resuelven en la instancia correspondiente.
+6. La indisponibilidad de una instancia no afecta a la otra ni a SES Central.
+7. Se preservan los mecanismos comerciales existentes.
+
+**Restricciones.** Se reutiliza el proxy HTTP de Node salvo impedimento técnico justificado. No se duplican PostgreSQL, bases empresariales, autenticación ni Cloudflare. **No se implementan** el traslado operativo de empresas, la distribución de versiones, la aprobación o promoción de PILOTO, GitHub Actions, GHCR ni la automatización administrativa. Sin refactorizaciones innecesarias; esfuerzo y pruebas proporcionales al riesgo. No se interviene todavía sobre VirtualBox, Hostinger ni Cloudflare.
+
+**Implementado (16/12/2026). Aprobado funcionalmente por el propietario en VirtualBox (16/12/2026; ver la validación al final de esta sección). Auditoría de Codex (16/12/2026): NO APTA PARA VALIDACIÓN FUNCIONAL EN VIRTUALBOX, por tres bloqueantes que se corrigieron más abajo. Segunda auditoría: confirma la corrección de los tres; queda un error documental, corregido también (sin nueva auditoría).**
+
+**Decisiones técnicas** (sujetas a aprobación del propietario).
+
+- **Esquema** (migración `20261216000000_instancias_comerciales`, en `ses_global`): tabla `ses_instancias` con dos registros permanentes (`A` ESTABLE y `B` PILOTO; `id` y `rol` con CHECK; `version` y `version_aprobada` nulos, reservados para la distribución) y `ses_empresas.instancia_id` **NOT NULL DEFAULT 'A'** con clave foránea: las empresas existentes quedan en A y el código anterior, que no conoce la columna, sigue funcionando (cambio compatible, punto 27 de 20.1). El rol no se usa todavía.
+- **Dirección de cada instancia:** `SES_INSTANCIA_A_URL` y `SES_INSTANCIA_B_URL` en SES Central (`SES_COMPRAS_URL` se acepta como la de A). B es opcional: sin ella sus empresas figuran como no disponibles.
+- **Enrutamiento:** `/compras/*` se reenvía a la instancia de la empresa **de la sesión** (consulta de `ses_global` en cada petición, también los archivos). Como la instancia sirve su propio frontend, **frontend y backend siempre son de la misma versión**. Sin sesión, la API y los archivos responden 401 (el ingreso es sólo el de Central); el Supervisor no usa `/compras/`.
+- **Validación en cada backend:** con `SES_INSTANCIA_ID` definido (`ses-a` = A, `ses-b` = B), `autenticarRequest` rechaza con 403 `INSTANCIA_INCORRECTA` a una empresa de otra instancia, aun llegando directo. Sin esa variable (instalación tradicional, desarrollo) nada cambia.
+- **Frontend de la misma versión, exigido por el backend:** el empaquetador compila el frontend con `VITE_SES_VERSION` (la `version` de `VERSION.json`) y éste la envía en `X-SES-Version` en cada petición; con `SES_INSTANCIA_ID` definido el backend rechaza con 409 `FRONTEND_INCOMPATIBLE` toda petición comercial sin la suya (se exceptúan `/api/status` y `/api/admin`, que usa Central entre servidores). Una pestaña antigua se recarga sola, una vez cada 30 segundos como máximo, y toma la pantalla de su instancia. Se **conserva** el mecanismo existente de recarga por cambio de versión en el estado de mantenimiento.
+- **Parámetros y mantenimiento:** Central consulta la instancia de **cada empresa** (el registro de peticiones en curso es de cada proceso). El listado combina las filas de cada instancia; las empresas de una instancia caída figuran como `NO_DISPONIBLE`, sin acciones, y no ocultan a las demás. El anuncio general sólo marca filas de `ses_global`, así que lo hace cualquier instancia en ejecución; el control de peticiones en curso sigue siendo por empresa, en su instancia.
+- **Asignación controlada:** `scripts/asignarInstancia.mjs --empresa <id> --instancia <A|B> [--execute]`. Sin `--execute` sólo informa; **sólo asigna una empresa inactiva**. No migra su base, no revisa su compatibilidad con la versión ni cierra sesiones: no es el traslado operativo, que sigue sin habilitar. La empresa nueva se crea siempre en A.
+- **Docker:** `ses-estable` pasa a `ses-a` (versión en `SES_A_VERSION`; se acepta `SES_ESTABLE_VERSION` mientras tanto); `ses-b` arranca con el perfil `instancia-b` (`SES_B_VERSION`, puerto local 3003). Comparten PostgreSQL, documentos y el archivo de configuración, que conserva el nombre `ses-estable.env` para no tocar las configuraciones existentes (renombrarlo queda pendiente). El servicio `mantenimiento` usa la imagen de A.
+- **Proxy:** se reutiliza el módulo HTTP de Node; no hubo impedimento técnico.
+
+**Limitaciones.**
+
+- **No hay traslado operativo:** cambiar de instancia una empresa activa, migrar su base y mover sus sesiones y reservas es de un objetivo posterior. Tampoco hay distribución, aprobación ni promoción: los roles no tienen efecto.
+- **Un cambio de instancia de una empresa deja abiertas las sesiones** de ella, que Central dirige a la nueva instancia en la petición siguiente; con la asignación sólo permitida para empresas inactivas no ocurre.
+- Los scripts de mantenimiento (migraciones, respaldos) usan la imagen de A: para una base de la instancia B hay que correrlos con la versión de B (ver compose).
+- Una instancia sin la migración de `ses_global` no puede arrancar con `SES_INSTANCIA_ID` (leería una columna inexistente): **migrar `ses_global` antes de actualizar** las instancias y Central.
+- La pantalla de ingreso única sigue siendo la de Central; la actualización de Central y `ses_global` sigue las reglas de 20.1.
+- La administración de empresas de Central no muestra todavía la instancia asignada (sí el listado de mantenimiento, por la API).
+
+**Pruebas (16/12/2026).** `sesCentral.test.mjs` 14/14 (enrutamiento por instancia, instancia caída, delegación por empresa, validación del backend, versión del frontend, asignación); `sesCentralPostgresReal.test.mjs` 1/1 con Central y **dos instancias de versiones distintas** (copias del backend con su propio `VERSION.json` y frontend) sobre tres bases descartables y WinDev simulado: asignación por el script, pantallas de cada instancia, rechazo de pestañas antiguas y de instancia incorrecta, parámetros, mantenimiento completo en B con A en uso, caída de A y de B por separado; frontend `versionFrontend.test.mjs`; backend completo 2820 aprobadas, 20 fallas **preexistentes y ajenas** (15 reproducidas en una copia limpia de `9b33a4a`; las otras, un módulo que ya no existe en `contingenciaReview`), 127 omitidas; frontend, sólo la falla preexistente de `labo2PieEstructurado`. Se ajustó una prueba que fijaba la forma interna de la sesión (`authMiddleware`). Paquete de prueba `--sin-commit` preparado. No se probó Docker, la migración sobre una base con datos reales, ni Cloudflare.
+
+**Corrección de auditoría (16/12/2026).** Dictamen de Codex: **NO APTA PARA VALIDACIÓN FUNCIONAL EN VIRTUALBOX**. Se corrigieron exclusivamente los tres bloqueantes; no se cambió la arquitectura ni se agregó funcionalidad.
+
+1. **Las operaciones administrativas no validaban la instancia.** Un Supervisor podía pedir a una instancia ajena parámetros o mantenimiento de una empresa: esa instancia abría su base y, para el mantenimiento, **confirmaba «lista»** consultando un registro de peticiones que no era el de la empresa. *Corrección:* `middleware/exigirEmpresaDeInstancia.js`, montado en `/api/admin/empresas/:empresaId/parametros` y `/api/admin/mantenimiento/:empresaId` **antes** de los routers que registran la petición y abren la base; responde 403 `INSTANCIA_INCORRECTA`. Inexistente o con identificador inválido sigue su camino (404); sin `SES_INSTANCIA_ID` no actúa. El listado y el anuncio general no se limitan: sólo leen o marcan `ses_global`, y Central usa de cada fila la de su instancia.
+2. **Una instancia con HTTP 503 (u otro 5xx) inutilizaba el listado y el anuncio general.** Sólo se tenía en cuenta la falta de conexión. *Corrección:* en `delegacionInstancias.js` un 5xx se trata como no disponible, igual que una caída: sus empresas figuran `NO_DISPONIBLE` y las demás se muestran; el anuncio general pasa a la siguiente instancia. Un 4xx (sesión o pedido) sigue valiendo para todo el listado, y una operación sobre una empresa informa la respuesta de su instancia.
+3. **Compose no permitía usar sólo A.** `SES_B_VERSION` era obligatoria (`:?`) y Compose evalúa las variables de todos los servicios, también de los de un perfil inactivo. *Corrección:* `ses-b` usa un valor por defecto (la imagen `definir-SES_B_VERSION`, que no existe y hace fallar el arranque si se activa el perfil sin definirla); `compose.ejemplo.env` y la guía indican dejarla vacía para usar sólo A.
+
+**Verificación de la migración de `ses_global`** (`migracionInstanciasPostgresReal.test.mjs`, opcional con `SES_CENTRAL_PG_REAL=1`): sobre una base descartable migrada hasta la versión anterior y **poblada** (dos empresas, una inactiva; dos usuarios, uno con vínculo WinDev; una sesión) se aplicó la migración nueva. Se conservaron todas las filas sin cambios, las empresas (también la inactiva) quedaron en A, `ses_instancias` tiene A ESTABLE y B PILOTO, una inserción con la forma del código anterior queda en A, y no se admite otro identificador.
+
+**Procedimiento de validación con dos versiones distintas:** en la guía Docker, sección «Validar dos versiones distintas». Exige comprobar que los `VERSION.json` difieran: dos paquetes del mismo commit o dos `--sin-commit` dan el mismo identificador. También se corrigió allí el orden de la actualización (la imagen nueva debe existir antes de migrar `ses_global`).
+
+**Pruebas de la corrección (16/12/2026).** `sesCentral.test.mjs` 17/17 (tres pruebas nuevas, una por hallazgo, incluidos el orden de montaje de las rutas y el contenido de Compose); `sesCentralPostgresReal.test.mjs` 1/1 ampliada (con dos procesos reales, una instancia ajena rechaza con 403 parámetros, anuncio, confirmación y cancelación de una empresa que no es suya y no la modifica); `migracionInstanciasPostgresReal.test.mjs` 1/1. Bases descartables eliminadas. No se repitieron las suites completas. **Docker no está instalado en este equipo:** el Compose se verificó por lectura y prueba estática, no con `docker compose config`; queda para la VM.
+
+**Segunda auditoría de Codex (16/12/2026, informada por el propietario).** Confirma que los **tres bloqueantes originales están corregidos**. Deja **un solo error documental** en `INSTALACION-DOCKER.md`: el procedimiento de actualización detenía `ses-estable` y `ses-central` **después** de copiar el `compose.yaml` nuevo, en el que `ses-estable` pasa a llamarse `ses-a`, de modo que el comando habría apuntado a un servicio inexistente.
+
+**Corrección documental (16/12/2026).** Sin cambios de código ni nuevas suites. La secuencia de la guía quedó así: (1) construir la imagen y guardar copias de `compose.yaml` y `.env`; (2) **detener y respaldar con el Compose anterior**, conservando los respaldos previos; (3) poner el Compose y el `.env` nuevos; (4) **migrar `ses_global` con la imagen nueva** (`mantenimiento` ya usa `SES_A_VERSION`), con el respaldo previo propio del script; (5) `up -d --remove-orphans`. Se agregó el procedimiento para volver atrás (restaurar las copias; la migración es compatible con el código anterior). Se verificó por lectura que ningún paso nombra `ses-estable` después de reemplazar el Compose, salvo la explicación del cambio.
+
+**Validación funcional en VirtualBox y Cloudflare (16/12/2026), aprobada por el propietario.** Ejecutada manualmente por el propietario. Imágenes `9b33a4a-sin-commit` (A) y `ses-prueba-b-sin-commit` (B): **el mismo código**, con identificadores de versión distintos (la segunda, mediante una etiqueta Git temporal, ya eliminada).
+
+| Comprobado en la VM | Resultado |
+| --- | --- |
+| Construcción de las dos imágenes e identificador de cada una, también en el frontend compilado | satisfactoria; identificadores distintos |
+| Respaldo de `ses_global`, `compras_prueba` (6 documentos) y `compras_prueba_b` (3 documentos) | satisfactorio |
+| Detención de los servicios anteriores antes de reemplazar Compose | realizada |
+| `docker compose config` con ambas instancias habilitadas | satisfactorio |
+| Migración de `ses_global` | correcta; ambas empresas conservadas y asignadas inicialmente a A |
+| Arranque de los cinco servicios | satisfactorio |
+| Empresa de Prueba B: desactivación, asignación controlada a B y reactivación | satisfactorias |
+| AdminPrueba y AdminPruebaB a la vez por Cloudflare | satisfactorio; las respuestas de mantenimiento informan la versión respectiva |
+| Documentos | se conservan los 6 de A y los 3 de B |
+| Detención y recuperación de cada instancia por separado | satisfactorias; las sesiones se conservaron |
+| Anuncio de mantenimiento de B desde Central | A no se vio afectada |
+| Consulta de parámetros de B desde Central | satisfactoria |
+| Sesión válida de B con `x-ses-version` de A | rechazada con `FRONTEND_INCOMPATIBLE` |
+
+**No ejercitado en la VM:** el ciclo completo de mantenimiento (confirmar, actualizar y habilitar), la recarga automática de una pestaña antigua y el **traslado operativo de empresas activas** (que sigue sin implementarse; la asignación a B se hizo con la empresa inactiva).
+
+**Cubierto por pruebas automatizadas en desarrollo y no ejercitado en la VM:** el rechazo `INSTANCIA_INCORRECTA`, incluidas las operaciones de Supervisor sobre una instancia ajena; el mantenimiento completo en B con A en uso; y el tratamiento de una instancia que responde 5xx (detalle en los párrafos de pruebas anteriores).
+
+**Estado al cierre de esta sección.** El tercer objetivo está **implementado, auditado dos veces y aprobado funcionalmente en VirtualBox** (16/12/2026). Las imágenes validadas son `-sin-commit`: antes de producción hay que construir desde un paquete con commit. Sigue sin habilitar el traslado operativo de empresas, la distribución de versiones, la aprobación y promoción de PILOTO y la automatización.

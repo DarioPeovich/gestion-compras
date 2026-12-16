@@ -1,4 +1,4 @@
-# SES Compras con Docker Compose (documento 10, secciones 18.9 a 18.11): PostgreSQL 17, SES ESTABLE, mantenimiento y Cloudflare Tunnel.
+# SES Compras con Docker Compose (documento 10, secciones 18.9 a 18.11): PostgreSQL 17, instancias comerciales A y B, SES Central, mantenimiento y Cloudflare Tunnel.
 # Copiar a /srv/ses/compose.yaml. Las variables se leen de /srv/ses/.env (plantilla: compose.ejemplo.env). Guía: INSTALACION-DOCKER.md.
 name: ses
 
@@ -20,12 +20,17 @@ services:
     # Sin puertos publicados: sólo los contenedores de la red «datos» llegan a PostgreSQL.
     networks: [datos]
 
-  ses-estable:
-    image: ses-compras:${SES_ESTABLE_VERSION:?definir SES_ESTABLE_VERSION en .env (la de VERSION.json)}
+  # Instancias comerciales (documento 10, sección 20.8). Los identificadores A y B son permanentes: ESTABLE y PILOTO son sólo el rol que cada una
+  # cumple (ses_instancias) y se intercambian sin renombrar servicios. Comparten PostgreSQL, bases, documentos y configuración.
+  ses-a:
+    image: ses-compras:${SES_A_VERSION:-${SES_ESTABLE_VERSION:?definir SES_A_VERSION en .env (la de VERSION.json)}}
     restart: unless-stopped
     init: true
     env_file:
       - ${SES_CONFIG_DIR:?definir SES_CONFIG_DIR en .env}/ses-estable.env
+    environment:
+      # Con esta variable el backend sólo atiende a las empresas de su instancia y a su propio frontend.
+      SES_INSTANCIA_ID: A
     depends_on:
       postgres:
         condition: service_healthy
@@ -37,10 +42,32 @@ services:
       # Sólo en el propio servidor (validación por túnel SSH). Docker publica saltándose el cortafuegos: no abrir a 0.0.0.0.
       - "127.0.0.1:${SES_PUERTO_LOCAL:-3001}:3001"
 
-  # SES Central (documento 10, secciones 20.6 y 20.7): ingreso único, administración del Supervisor y enrutamiento de /compras/ hacia ses-estable.
+  # Segunda instancia comercial: sólo arranca con el perfil «instancia-b» (otra versión de SES, para convivir con A). Es opcional.
+  ses-b:
+    # Un valor obligatorio (:?) aquí impediría usar sólo A: Compose evalúa las variables de todos los servicios, también de los de un perfil inactivo.
+    # Con el perfil activo y SES_B_VERSION vacía, el arranque falla porque la imagen no existe.
+    image: ses-compras:${SES_B_VERSION:-definir-SES_B_VERSION}
+    profiles: ["instancia-b"]
+    restart: unless-stopped
+    init: true
+    env_file:
+      - ${SES_CONFIG_DIR:?definir SES_CONFIG_DIR en .env}/ses-estable.env
+    environment:
+      SES_INSTANCIA_ID: B
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ${SES_DATOS_DIR}/documentos:/datos/documentos
+      - ${SES_DATOS_DIR}/logs:/datos/logs
+    networks: [datos, borde]
+    ports:
+      - "127.0.0.1:${SES_B_PUERTO_LOCAL:-3003}:3001"
+
+  # SES Central (documento 10, secciones 20.6 y 20.7): ingreso único, administración del Supervisor y enrutamiento de /compras/ hacia la instancia de cada empresa.
   # Sólo arranca con el perfil «central». Usa la configuración de SES (de ella, ses_global). Su versión se elige aparte.
   ses-central:
-    image: ses-compras:${SES_CENTRAL_VERSION:-${SES_ESTABLE_VERSION}}
+    image: ses-compras:${SES_CENTRAL_VERSION:-${SES_A_VERSION:-${SES_ESTABLE_VERSION}}}
     profiles: ["central"]
     restart: unless-stopped
     init: true
@@ -52,7 +79,9 @@ services:
       PORT: "3002"
       SES_CENTRAL_PORT: "3002"
       SES_CENTRAL_ORIGINS: ${SES_CENTRAL_ORIGINS:-http://localhost:3002}
-      SES_COMPRAS_URL: http://ses-estable:3001
+      SES_INSTANCIA_A_URL: http://ses-a:3001
+      # Sin la instancia B en ejecución sus empresas (si las hay) figuran como no disponibles; Central y A no se afectan.
+      SES_INSTANCIA_B_URL: http://ses-b:3001
     depends_on:
       postgres:
         condition: service_healthy
@@ -63,9 +92,9 @@ services:
       - "127.0.0.1:${SES_CENTRAL_PUERTO_LOCAL:-3002}:3002"
 
   # Mantenimiento (actualizar, respaldar, restaurar) con la misma imagen. No arranca con "up": se usa con "docker compose run --rm mantenimiento ...",
-  # con ses-estable detenido. Sólo este servicio monta los respaldos: el SES en ejecución no puede leerlos ni borrarlos.
+  # con las instancias detenidas. Usa la imagen de A: para una base de la instancia B, elegir antes la versión de B (SES_A_VERSION=<B> sólo para ese comando). Sólo este servicio monta los respaldos: el SES en ejecución no puede leerlos ni borrarlos.
   mantenimiento:
-    image: ses-compras:${SES_ESTABLE_VERSION:?definir SES_ESTABLE_VERSION en .env (la de VERSION.json)}
+    image: ses-compras:${SES_A_VERSION:-${SES_ESTABLE_VERSION:?definir SES_A_VERSION en .env (la de VERSION.json)}}
     profiles: ["mantenimiento"]
     init: true
     env_file:
@@ -82,7 +111,7 @@ services:
       - ${SES_DATOS_DIR}/respaldos:/datos/respaldos
 
   # Publicación por HTTPS. Sólo arranca con el perfil «publicacion» (COMPOSE_PROFILES en .env). La salida hacia Cloudflare es saliente:
-  # no publica puertos. Está en la red «borde», sin acceso a PostgreSQL. El destino (http://ses-estable:3001) se define en el panel de Cloudflare.
+  # no publica puertos. Está en la red «borde», sin acceso a PostgreSQL. El destino (http://ses-central:3002) se define en el panel de Cloudflare.
   cloudflared:
     image: cloudflare/cloudflared:2026.12.0
     profiles: ["publicacion"]

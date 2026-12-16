@@ -1,16 +1,8 @@
-import { existsSync, readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
-
-import { backendRuntime } from '../config/backendRuntime.js'
 import prismaGlobal from '../config/prismaGlobal.js'
+import { VERSION_BACKEND as VERSION } from '../config/versionBackend.js'
 import { ESTADOS_MANTENIMIENTO, crearServicioMantenimiento, estadoMantenimiento } from '../services/mantenimientoEmpresaService.js'
 
-// Versión en ejecución: la del paquete (VERSION.json) o, en desarrollo, la huella del código. El frontend recarga si cambia.
-// Se resuelve como en iniciarProduccion: VERSION.json lo escribe el empaquetador al final, así que no es un archivo que el paquete deba copiar.
-const rutaVersion = resolve(fileURLToPath(import.meta.url), '..', '..', '..', '..', 'VERSION.json')
-const VERSION = existsSync(rutaVersion) ? JSON.parse(readFileSync(rutaVersion, 'utf8')).version : backendRuntime.codigo
-
+// VERSION: la del backend en ejecución; el frontend recarga si cambia.
 // Estado para los operadores: sólo el de su empresa. No abre la base empresarial.
 export const crearConsultarEstadoPropio = ({ db = prismaGlobal, ahora = () => new Date(), version = VERSION } = {}) => async (req, res, next) => {
   try {
