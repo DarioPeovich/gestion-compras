@@ -8,17 +8,17 @@ import { consultarEstadoInstancia } from '../services/trasladoEmpresaService.js'
 // Consulta de versiones e infraestructura para el Supervisor (documento 10, sección 21.3, 6A). Sólo lee.
 // Los datos de ses_global y de cada instancia no dependen del ejecutor: sin él sólo falta el estado de los contenedores.
 
-// Una sola operación, fija: desde SES Central no se le puede pedir otra cosa al ejecutor.
-export const consultarEjecutor = (socketPath, tiempoMaximoMs = 8_000) => new Promise((resolve, reject) => {
-  const peticion = request({ socketPath, method: 'GET', path: '/v1/estado' }, (respuesta) => {
-    let cuerpo = ''
+// Operaciones fijas: cada ruta de SES Central pide la suya al ejecutor y no puede pedirle otra cosa.
+export const pedirEjecutor = (socketPath, { method = 'GET', path, cuerpo = null, tiempoMaximoMs = 8_000 }) => new Promise((resolve, reject) => {
+  const texto = cuerpo === null ? null : JSON.stringify(cuerpo)
+  const headers = texto === null ? {} : { 'content-type': 'application/json', 'content-length': Buffer.byteLength(texto) }
+  const peticion = request({ socketPath, method, path, headers }, (respuesta) => {
+    let recibido = ''
     respuesta.setEncoding('utf8')
-    respuesta.on('data', (parte) => { cuerpo += parte })
+    respuesta.on('data', (parte) => { recibido += parte })
     respuesta.on('end', () => {
       try {
-        const datos = JSON.parse(cuerpo)
-        if (respuesta.statusCode !== 200 || datos.ok !== true || !Array.isArray(datos.servicios)) throw new Error(datos.error || `HTTP ${respuesta.statusCode}`)
-        resolve(datos)
+        resolve({ status: respuesta.statusCode, datos: JSON.parse(recibido) })
       } catch (error) {
         reject(error)
       }
@@ -26,8 +26,38 @@ export const consultarEjecutor = (socketPath, tiempoMaximoMs = 8_000) => new Pro
   })
   peticion.setTimeout(tiempoMaximoMs, () => peticion.destroy(new Error('El ejecutor no respondió a tiempo')))
   peticion.on('error', reject)
-  peticion.end()
+  peticion.end(texto ?? undefined)
 })
+
+export const consultarEjecutor = async (socketPath, tiempoMaximoMs) => {
+  const { status, datos } = await pedirEjecutor(socketPath, { path: '/v1/estado', tiempoMaximoMs })
+  if (status !== 200 || datos.ok !== true || !Array.isArray(datos.servicios)) throw new Error(datos.error || `HTTP ${status}`)
+  return datos
+}
+
+// Buscar e instalar versiones (documento 10, sección 21.4). Todas las comprobaciones las hace el ejecutor; de lo que envía el navegador
+// sólo pasan «version» y «digest».
+export const crearRutasVersiones = ({
+  socketEjecutor, pedir = pedirEjecutor, registrar = (detalle) => console.error('[central] Ejecutor no disponible:', detalle),
+}) => {
+  const reenviar = (operacion) => async (req, res) => {
+    const sinEjecutor = () => res.status(503).json({ ok: false, error: 'El ejecutor del servidor no responde.' })
+    if (!socketEjecutor) return sinEjecutor()
+    try {
+      const { status, datos } = await pedir(socketEjecutor, operacion(req))
+      const { protocolo, ...publico } = datos
+      res.status(status).json(publico)
+    } catch (error) {
+      registrar(error.code ?? error.message)
+      sinEjecutor()
+    }
+  }
+  return {
+    versiones: reenviar(() => ({ path: '/v1/versiones', tiempoMaximoMs: 60_000 })),
+    consultarInstalacion: reenviar(() => ({ path: '/v1/operacion' })),
+    instalar: reenviar((req) => ({ method: 'POST', path: '/v1/instalar', cuerpo: { version: req.body?.version, digest: req.body?.digest } })),
+  }
+}
 
 const estadoInstancia = async (id, direccion, consultar) => {
   if (!direccion) return { responde: false, version: null }

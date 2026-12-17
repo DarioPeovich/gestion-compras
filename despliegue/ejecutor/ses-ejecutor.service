@@ -1,4 +1,4 @@
-# Ejecutor restringido de infraestructura de SES (documento 10, sección 21.3). Instalación: INSTALACION-DOCKER.md, sección 17.
+# Ejecutor restringido de infraestructura de SES (documento 10, secciones 21.3 y 21.4). Instalación: INSTALACION-DOCKER.md, secciones 17 y 18.
 [Unit]
 Description=Ejecutor restringido de SES
 After=docker.service
@@ -9,19 +9,23 @@ ExecStart=/usr/bin/node /opt/ses-ejecutor/ejecutor.mjs
 Environment=SES_EJECUTOR_SOCKET=/var/lib/ses-ejecutor/ejecutor.sock
 User=ses-ejecutor
 Group=ses-ejecutor
-# Para consultar Docker. Este grupo equivale a administrador del servidor: por eso el programa sólo hace consultas fijas.
+# Para usar Docker. Este grupo equivale a administrador del servidor: por eso el programa sólo admite operaciones fijas.
 SupplementaryGroups=docker
 # Directorio persistente del socket: no se borra al detener el servicio, así el montaje de ses-central sigue válido.
-StateDirectory=ses-ejecutor
+# El segundo es privado (operación en curso, copia de .env): ses-central no lo monta.
+StateDirectory=ses-ejecutor ses-ejecutor-estado
 StateDirectoryMode=0750
 UMask=0007
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=yes
 ProtectSystem=strict
+# Lo único del anfitrión que modifica: la versión de la instancia PILOTO en .env.
+ReadWritePaths=/srv/ses/.env
 ProtectHome=yes
 PrivateTmp=yes
-RestrictAddressFamilies=AF_UNIX
+# AF_UNIX para Docker y para el socket; AF_INET/AF_INET6 para consultar ghcr.io y AF_NETLINK para resolver su nombre.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 
 [Install]
 WantedBy=multi-user.target

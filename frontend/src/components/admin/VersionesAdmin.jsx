@@ -6,6 +6,7 @@ import SESButton from '../ui/actions/SESButton.jsx'
 import SESTable from '../ui/data/SESTable.jsx'
 import SESBadge from '../ui/feedback/SESBadge.jsx'
 import SESSection from '../ui/layout/SESSection.jsx'
+import InstalacionVersion from './InstalacionVersion.jsx'
 
 const CONTENEDOR = { running: ['success', 'En ejecución'], restarting: ['warning', 'Reiniciando'], exited: ['danger', 'Detenido'], ausente: ['warning', 'Sin contenedor'] }
 
@@ -61,7 +62,7 @@ export default function VersionesAdmin() {
   return (
     <SESSection
       title="Versiones e infraestructura"
-      subtitle="Qué versión ejecuta cada instancia y cómo están los servicios. Sólo consulta: no cambia nada."
+      subtitle="Qué versión ejecuta cada instancia, cómo están los servicios e instalación de versiones nuevas en PILOTO."
       icon={Server}
       actions={<SESButton size="sm" variant="secondary" icon={RefreshCw} onClick={cargar} disabled={cargando} title="Vuelve a consultar el estado; no modifica nada">Actualizar consulta</SESButton>}
       contentClassName="p-0"
@@ -73,7 +74,7 @@ export default function VersionesAdmin() {
           <li><strong>En ejecución</strong> es la versión que informa la instancia ahora; <strong>registrada</strong>, la anotada para la distribución. Si difieren, hay que registrar las versiones antes de distribuir.</li>
           <li><strong>Aprobada</strong> indica que la versión PILOTO puede distribuirse al resto de las empresas.</li>
           <li><strong>Servicio</strong> es el estado del contenedor, informado por el ejecutor del servidor.</li>
-          <li>Instalar, actualizar, aprobar, distribuir y promover todavía se hacen con los procedimientos de consola.</li>
+          <li>Desde acá sólo se instala en PILOTO. Actualizar empresas, aprobar, distribuir y promover todavía se hacen con los procedimientos de consola.</li>
         </ul>
       </details>
 
@@ -131,6 +132,7 @@ export default function VersionesAdmin() {
           </tbody>
         </SESTable>
       )}
+      <InstalacionVersion disponible={Boolean(datos)} piloto={datos?.instancias.find((i) => i.rol === 'PILOTO') ?? null} alTerminar={cargar} />
     </SESSection>
   )
 }

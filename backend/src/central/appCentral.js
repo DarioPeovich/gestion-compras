@@ -12,7 +12,7 @@ import requerirAdminSes from '../middleware/requerirAdminSes.js'
 import adminCatalogoRouter from '../routes/adminCatalogo.routes.js'
 import { crearDelegacionInstancias } from './delegacionInstancias.js'
 import { crearEnrutamientoCompras } from './enrutamientoCompras.js'
-import { crearConsultaInfraestructura } from './infraestructura.js'
+import { crearConsultaInfraestructura, crearRutasVersiones } from './infraestructura.js'
 import { leerDireccionesInstancias } from './instancias.js'
 
 // SES Central (documento 10, sección 20.6): proceso propio con la autenticación y la administración existentes sobre ses_global.
@@ -37,6 +37,7 @@ export const crearAppCentral = ({
   directorioFrontend = DIRECTORIO_FRONTEND_CENTRAL,
   autenticarToken,
   infraestructura = crearConsultaInfraestructura({ db, direcciones, socketEjecutor: env.SES_EJECUTOR_SOCKET?.trim() || null }),
+  versiones = crearRutasVersiones({ socketEjecutor: env.SES_EJECUTOR_SOCKET?.trim() || null }),
 } = {}) => {
   const app = express()
   const corsOptions = crearCorsOptions({ SES_FRONTEND_ORIGINS: env.SES_CENTRAL_ORIGINS?.trim() || env.SES_FRONTEND_ORIGINS, SES_FRONTEND_ORIGIN: env.SES_FRONTEND_ORIGIN })
@@ -73,6 +74,9 @@ export const crearAppCentral = ({
   admin.patch('/empresas/:empresaId/estado', (req, res, next) => (req.body?.activa === true ? delegar(req, res, next) : next()))
   // Sólo consulta: estado y versiones de las instancias y la infraestructura (documento 10, sección 21.3).
   admin.get('/infraestructura', infraestructura)
+  admin.get('/versiones', versiones.versiones)
+  admin.get('/instalacion', versiones.consultarInstalacion)
+  admin.post('/instalacion', versiones.instalar)
   admin.use(adminCatalogoRouter)
   app.use('/api/admin', admin)
 

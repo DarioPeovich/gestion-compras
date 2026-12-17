@@ -320,7 +320,7 @@ Se informan sin resolverlas unilateralmente.
 | 3 | Primer servidor Linux real | **Con Docker Compose (sección 18.9): pasos 1 (12/12/2026, con pendientes) y 2 (13/12/2026) validados en VirtualBox; paso 3 (14/12/2026, con pendientes) validado en VirtualBox (sección 18.11); traslado a Hostinger pendiente;** el VPS de Hostinger sigue con la instalación tradicional |
 | 4 | Mantenimiento seguro por empresa | **Finalizada** (14/12/2026) con el alcance funcional validado en VirtualBox (sección 19.12) |
 | 5 | Instancias ESTABLE y PILOTO | **Cerrada definitivamente** (17/12/2026), con la validación integral (sección 20.11) |
-| 6 | Administración Central | **En curso:** 6A validado y cerrado (17/12/2026); 6B a 6E sin autorizar (sección 21) |
+| 6 | Administración Central | **En curso:** 6A y 6B validados y cerrados (17/12/2026); 6C a 6E sin autorizar (sección 21) |
 
 **El primer VPS se usa exclusivamente para validación hasta que exista un mecanismo de actualización segura.** Quedan fuera de la etapa 1A (preparación del paquete): mecanismos de actualización, mantenimiento, enrutamiento y Administración Central, Docker, CI/CD, etiquetas oficiales y máquinas virtuales. La exclusión de máquinas virtuales se refiere a la preparación del paquete productivo; no alcanza a la validación de la etapa 1B, que se realizó en una máquina virtual con Ubuntu.
 
@@ -1417,12 +1417,19 @@ La segunda publicación cubre lo que 20.10 dejaba sin ensayar sobre publicar con
 | Microobjetivo | Contenido | Estado |
 | --- | --- | --- |
 | 6A | Ejecutor restringido y consulta de estado | **Validado en VirtualBox y cerrado** (17/12/2026; 21.3) |
-| 6B | Buscar, descargar e instalar versiones PILOTO desde GHCR | Sin diseño detallado ni autorización |
+| 6B | Buscar, descargar e instalar versiones PILOTO desde GHCR | **Validado en VirtualBox y cerrado** (17/12/2026; 21.4) |
 | 6C | Administración visual de la selección de la piloto, actualización individual, aprobación, suspensión, distribución y promoción de versiones | Sin diseño detallado ni autorización |
 | 6D | Administración de respaldos, restauraciones y actualización independiente de SES Central | Sin diseño detallado ni autorización |
 | 6E | Validación integral del circuito de actualización desde el navegador | Sin diseño detallado ni autorización |
 
 **Requisito transversal de toda la etapa 6:** ayuda contextual, con botones descriptivos y explicación de cada acción, su oportunidad y sus consecuencias (Roadmap 23).
+
+**Criterio visual para las operaciones importantes** (decisión consensuada, 17/12/2026; se aplica en 6B y queda **registrado para 6C y 6D, sin implementar**).
+
+- Ventana modal de progreso apenas se confirma la operación, con qué se opera, sobre qué destino y el paso actual.
+- Resultado destacado y distinto para: en curso, completada, error con recuperación satisfactoria y requiere intervención.
+- Se puede ocultar sin cancelar y volver a consultar. El resultado final no se cierra solo.
+- Sólo muestra lo que informa el servidor: sin porcentajes ni pasos completados inventados.
 
 ### 21.3 Microobjetivo 6A: ejecutor de infraestructura (alcance aprobado, 17/12/2026)
 
@@ -1482,3 +1489,91 @@ Validación funcional ejecutada e informada por el propietario, que la aprueba.
 **Sólo probado en forma automatizada en desarrollo:** permisos de acceso y rechazo de operaciones no autorizadas; no se repitieron en la VM.
 
 **Estado al cierre.** 6A está **cerrado**. Se conservan las limitaciones de arriba. La imagen de SES Central es `-sin-commit`: antes de producción hay que construir desde un commit. 6B a 6E requieren su propio diseño y autorización.
+
+### 21.4 Microobjetivo 6B: buscar, descargar e instalar versiones PILOTO (alcance aprobado, 17/12/2026)
+
+Decisión consensuada. Parte del commit `5f58f9e`.
+
+**Objetivo.** Que el Supervisor busque, elija, descargue e instale desde SES Central una versión publicada en GHCR, sin usar la terminal y sin afectar a las empresas de ESTABLE.
+
+**Alcance.**
+
+- Se amplía el ejecutor existente; sigue independiente y se comunica por socket Unix.
+- «Buscar nueva versión» en Mantenimiento y versiones: consulta **bajo demanda** del GHCR privado.
+- La credencial `read:packages` queda protegida **sólo en Ubuntu**.
+- Descarga **por digest** y verificación de la identidad de la imagen.
+- La instancia **PILOTO se identifica dinámicamente**; se instala sólo si no tiene empresas activas y no hay distribución en curso, verificando además que ninguna empresa inactiva pueda reactivarse sin querer durante la instalación.
+- Se reutilizan la instalación con Docker Compose y el registro de versiones existentes.
+- Progreso, resultado y ayuda contextual. La operación **continúa aunque se corte el navegador** y conserva estado y resultado, sin tablas nuevas ni colas externas.
+- Sin instalaciones simultáneas. Ante un fallo se detiene, recupera la configuración anterior cuando es seguro e informa; **sin reintentos automáticos**.
+
+**Seguridad.** El ejecutor admite sólo operaciones predefinidas, con parámetros controlados, y **verifica él mismo el destino**: no confía en la pantalla. No admite comandos arbitrarios ni imágenes de otros repositorios, y no expone credenciales. Los permisos de systemd se amplían sólo en lo necesario.
+
+**Criterios de aceptación.**
+
+1. Consulta autenticada del GHCR privado.
+2. Selección e instalación de una versión desde SES Central.
+3. Consulta del progreso y del resultado.
+4. Versión PILOTO operativa, verificada y registrada.
+5. ESTABLE y SES Central conservan versión y funcionamiento.
+6. Recuperación segura ante un fallo representativo de instalación.
+7. Rechazo de operaciones no autorizadas.
+
+**Fuera de alcance.** Selección de empresa piloto, traslados, migraciones, distribución y todo lo de 6C en adelante; el procedimiento de publicación con GitHub Actions no cambia.
+
+#### 6B: implementación (17/12/2026; validada el mismo día)
+
+**Decisiones técnicas** (tomadas al implementar; **aprobadas por el responsable del diseño el 17/12/2026**).
+
+1. El ejecutor suma tres operaciones: consultar versiones (`GET /v1/versiones`), consultar la última instalación (`GET /v1/operacion`) e instalar (`POST /v1/instalar`). Esta última sólo acepta `version` y `digest`, y ambos deben coincidir con lo publicado. El repositorio (`ghcr.io/dariopeovich/ses-compras`) está fijo en el código.
+2. El **destino lo decide el ejecutor** con `distribucionVersiones.mjs estado`, ejecutado con la imagen de SES Central. Exige un solo PILOTO sin empresas activas, sin empresa piloto elegida, sin versión aprobada ni traslado iniciado, y vuelve a comprobarlo después de descargar. Las empresas inactivas de PILOTO no pueden reactivarse: SES sólo reactiva en ESTABLE.
+3. La credencial se lee de `/etc/ses-ejecutor/ghcr.token` y sólo se usa contra `ghcr.io`; no se guarda en la configuración de Docker.
+4. Identidad: digest, plataforma `linux/amd64`, etiquetas de la imagen y `VERSION.json` (versión, commit y sin `-sin-commit`). No se reapunta un nombre local que ya corresponda a otra imagen.
+5. Sólo cambia la línea `SES_<A|B>_VERSION` de `.env` y recrea sólo ese servicio. Antes guarda una copia íntegra; escribe en el lugar sin vaciar el archivo y relee lo escrito. Ante una falla posterior al cambio repone la copia entera (sin leer el archivo actual) y vuelve a la versión anterior. Sólo informa la recuperación si esa versión quedó **en ejecución y registrada**; si no, «requiere intervención».
+6. El estado queda en `/var/lib/ses-ejecutor-estado/operacion.json`. Si el ejecutor se reinicia a mitad de una instalación, informa «requiere intervención»: no reintenta ni revierte solo.
+
+**Permisos nuevos:** salida de red a `ghcr.io`; escritura de `/srv/ses/.env`; lectura, por el grupo `ses-ejecutor`, de `.env` y de `/srv/ses/config` (Compose necesita esos archivos).
+
+**Correcciones de la auditoría focalizada de Codex (17/12/2026).** Dos hallazgos bloqueantes, incorporados en la decisión 5: la recuperación podía dejar registrada la versión nueva, y dependía de un `.env` que podía estar dañado. Cada uno tiene su prueba. **Correcciones y limitaciones aprobadas; la auditoría focalizada de 6B se da por satisfecha** y no se repiten auditorías ni pruebas automatizadas. Queda pendiente la validación en VirtualBox.
+
+**Verificación en desarrollo.** Pruebas focalizadas nuevas (`backend/tests/instalacionVersiones.test.mjs`) con Docker y GHCR simulados, y revisión de la pantalla en el navegador.
+
+**Limitaciones.**
+
+- El ejecutor puede leer las claves de `/srv/ses` (ya equivalía a administrador por el grupo `docker`).
+- No hay bloqueo común con los procedimientos de consola: no correr traslados, aprobaciones ni cambios de `.env` mientras se instala.
+- `.env` debe fijar `SES_CENTRAL_VERSION` y `SES_A_VERSION`/`SES_B_VERSION`, una sola vez cada una. Editarlo con `nano`: reemplazar el archivo le quita el grupo.
+- La escritura de `.env` no es atómica: si el ejecutor o el servidor se cortan mientras escribe, no lo repone solo; informa «requiere intervención» con la ruta de la copia.
+- Se informan el paso en curso, no el porcentaje de descarga. Se ofrecen hasta 30 versiones.
+- No se borran imágenes anteriores ni se actualiza SES Central o el propio ejecutor desde la pantalla.
+
+#### 6B: mejora de la pantalla (17/12/2026)
+
+**Hallazgo y mejora aprobada.** El progreso y el resultado pasaban casi inadvertidos entre el resto de la pantalla. Se aplica el criterio visual de 21.2, **sólo en el frontend**: ventana de progreso y resultado, recuadro destacado con «Ver detalle» y los pasos registrados por el ejecutor. Al volver a entrar, la ventana no se abre sola: se abre desde «Ver detalle».
+
+**Verificación en desarrollo:** prueba de los cuatro resultados (`frontend/tests/estadoInstalacion.test.mjs`) y revisión en el navegador con el servidor simulado. Después se instaló y validó visualmente en VirtualBox.
+
+#### 6B: validación en VirtualBox y cierre (17/12/2026)
+
+Validación ejecutada e informada por el propietario, que **aprueba funcionalmente 6B**.
+
+| Comprobado en VirtualBox | Resultado |
+| --- | --- |
+| Ejecutor y permisos de Ubuntu | Actualización y configuración satisfactorias |
+| GHCR privado | Credencial `read:packages` configurada; consulta autenticada exitosa |
+| Instalación de `v1.1.0-prueba.1` en B desde SES Central | Ejecutada y registrada correctamente |
+| Ventana modal de progreso | Instalada y validada visualmente |
+| Segunda instalación, `v1.1.0-prueba.2` en B | Exitosa, en unos 13 segundos |
+| Pedido inválido al ejecutor | Rechazado: protocolo 2, `ok: false`, «Pedido no válido» |
+| Empresa de Prueba B | Sigue accediendo a sus 3 documentos |
+| ESTABLE | Conserva su versión y las dos empresas asignadas |
+
+**Estado final de la VM:** A ESTABLE y B PILOTO, ambas con `v1.1.0-prueba.2`; B sin empresas; SES Central en `5f58f9e-sin-commit`.
+
+**No ejecutado en VirtualBox.**
+
+- **Recuperación ante un fallo (criterio 6):** comprobada **sólo con pruebas automatizadas**. No se logró provocar el fallo en la VM porque la instalación terminó muy rápido.
+- Cierre del navegador durante una instalación.
+- Rechazo al usuario comercial: probado sólo en forma automatizada.
+
+**Estado al cierre.** 6B está **cerrado**. Se conservan las limitaciones aceptadas de arriba. SES Central sigue en una imagen `-sin-commit`: antes de producción hay que construir desde un commit. Queda pendiente adaptar SES Central a pantallas de teléfono (Roadmap, pendiente 24). El criterio visual de 21.2 se mantiene para 6C y 6D, que requieren su propio diseño y autorización.

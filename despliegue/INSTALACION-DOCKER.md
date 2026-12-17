@@ -650,3 +650,99 @@ sudo docker compose ps
 La diferencia entre versión registrada y en ejecución no se provoca en esta validación: está cubierta por las pruebas de desarrollo.
 
 **Volver atrás:** restaurar `compose.yaml.antes-6a` y `.env.antes-6a`, `sudo docker compose up -d --no-deps ses-central` y `sudo systemctl disable --now ses-ejecutor`.
+
+## 18. Buscar e instalar una versión en PILOTO (documento 10, sección 21.4, 6B; validado en VirtualBox el 17/12/2026, salvo la recuperación del criterio 6)
+
+Requiere la sección 17 ya aplicada. No hace falta cambiar `compose.yaml` ni publicar una versión nueva: se usa una ya publicada.
+
+### Preparar
+
+En Windows, desde la raíz del repositorio (reemplazar `usuario`):
+
+```powershell
+node scripts/prepararPaquete.mjs C:\Users\Dario\paquetes-ses\6b --sin-commit
+```
+
+```powershell
+scp -r -P 2222 C:\Users\Dario\paquetes-ses\6b usuario@127.0.0.1:paquete-6b
+```
+
+```powershell
+ssh -p 2222 -L 3002:127.0.0.1:3002 usuario@127.0.0.1
+```
+
+En la VM, antes de empezar: `SES_A_VERSION`, `SES_B_VERSION` y `SES_CENTRAL_VERSION` deben aparecer una sola vez cada una.
+
+```bash
+sudo grep -n "^SES_.*_VERSION" /srv/ses/.env
+```
+
+1. **Ejecutor.**
+
+```bash
+sudo install -m 644 ~/paquete-6b/ejecutor/*.mjs /opt/ses-ejecutor/
+sudo install -m 644 ~/paquete-6b/ejecutor/ses-ejecutor.service /etc/systemd/system/ses-ejecutor.service
+```
+
+2. **Permisos.**
+
+```bash
+sudo chgrp ses-ejecutor /srv/ses/.env /srv/ses/config
+sudo sh -c 'chgrp ses-ejecutor /srv/ses/config/*.env && chmod 640 /srv/ses/config/*.env'
+sudo chmod 660 /srv/ses/.env
+sudo chmod 750 /srv/ses/config
+cd /srv/ses && sudo -u ses-ejecutor env HOME=/tmp docker compose --project-directory /srv/ses -f /srv/ses/compose.yaml config --quiet
+```
+
+El último comando no debe mostrar errores.
+
+3. **Credencial** (token clásico de GitHub sólo con `read:packages`; se escribe en la VM, no se copia en comandos ni mensajes).
+
+```bash
+sudo install -d -m 750 -o root -g ses-ejecutor /etc/ses-ejecutor
+sudo install -m 640 -o root -g ses-ejecutor /dev/null /etc/ses-ejecutor/ghcr.token
+sudo nano /etc/ses-ejecutor/ghcr.token
+```
+
+Una sola línea: `<usuario de GitHub>:<token>`.
+
+4. **Reiniciar el ejecutor.**
+
+```bash
+sudo systemctl daemon-reload && sudo systemctl restart ses-ejecutor
+systemctl status ses-ejecutor --no-pager
+```
+
+5. **SES Central** (sólo este servicio).
+
+```bash
+sudo docker build -t ses-compras:5f58f9e-sin-commit ~/paquete-6b
+cd /srv/ses && sudo cp -p .env .env.antes-6b
+sudo nano .env      # SES_CENTRAL_VERSION=5f58f9e-sin-commit (modificar la línea existente)
+sudo docker compose up -d --no-deps ses-central
+```
+
+### Validar
+
+En `http://localhost:3002`, como Supervisor, **Mantenimiento y versiones**:
+
+| Criterio | Acción | Esperado |
+| --- | --- | --- |
+| 1 | **Buscar nueva versión** | `v1.1.0-prueba.2` y `v1.1.0-prueba.1` |
+| 2 y 3 | Instalar `v1.1.0-prueba.1` en PILOTO y cerrar el navegador; volver a entrar | Se ve el paso en curso y luego **Completada** |
+| 4 | Revisar la tabla | B: PILOTO, `v1.1.0-prueba.1` en ejecución y registrada |
+| 5 | Revisar la tabla y operar con una empresa | A y SES Central sin cambios; la empresa opera |
+| 6 | Instalar `v1.1.0-prueba.2` y, cuando diga «Esperando que la instancia responda», ejecutar `cd /srv/ses && sudo docker compose stop ses-b` | **No se instaló**, «Se recuperó la versión anterior»; B vuelve a `v1.1.0-prueba.1` |
+| 7 | Con un usuario de empresa, `/api/admin/versiones`; en la VM, el comando de abajo | 403; «Pedido no válido» |
+
+```bash
+sudo curl -s --unix-socket /var/lib/ses-ejecutor/ejecutor.sock -X POST -d '{"version":"x","digest":"y","imagen":"otra"}' http://localhost/v1/instalar
+```
+
+En la validación del 17/12/2026 la instalación terminó en unos 13 segundos y **no se logró provocar la falla del criterio 6**: la recuperación quedó probada sólo en forma automatizada.
+
+Si algo falla: `sudo journalctl -u ses-ejecutor -n 50 --no-pager`.
+
+### Volver atrás
+
+Restaurar la línea `SES_CENTRAL_VERSION` de `.env.antes-6b` y `sudo docker compose up -d --no-deps ses-central`. Si B quedó con otra versión, restaurar `SES_B_VERSION`, `sudo docker compose up -d --no-deps ses-b` y, cuando responda, registrarla: `sudo docker compose run --rm mantenimiento node scripts/distribucionVersiones.mjs registrar --instancia B --execute`. Para el ejecutor anterior, reinstalar los archivos de la sección 17 y `sudo systemctl daemon-reload && sudo systemctl restart ses-ejecutor`.

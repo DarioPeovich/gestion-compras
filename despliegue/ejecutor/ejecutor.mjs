@@ -1,11 +1,14 @@
-// Ejecutor restringido de infraestructura de SES (documento 10, sección 21.3, 6A). Corre en el anfitrión como servicio de systemd, sin dependencias.
-// Escucha sólo en un socket Unix y admite únicamente las operaciones de OPERACIONES: no recibe parámetros, cuerpos ni comandos.
-// En 6A todo es consulta: a Docker sólo se le hace un GET fijo.
+// Ejecutor restringido de infraestructura de SES (documento 10, secciones 21.3 y 21.4). Corre en el anfitrión como servicio de systemd, sin dependencias.
+// Escucha sólo en un socket Unix y admite únicamente las operaciones de OPERACIONES: no recibe comandos. La única que modifica algo instala una
+// versión publicada en la instancia PILOTO y sólo acepta {version, digest}; el resto son consultas sin parámetros.
 import { chmodSync, rmSync } from 'node:fs'
 import { createServer, request } from 'node:http'
 import { pathToFileURL } from 'node:url'
 
-export const PROTOCOLO = 1
+import { crearRegistro, ErrorRegistro } from './ghcr.mjs'
+import { crearCli, crearDescarga, crearInstalador, ErrorOperacion } from './instalacion.mjs'
+
+export const PROTOCOLO = 2
 // Los servicios de SES que se informan; cualquier otro contenedor del servidor queda fuera.
 export const SERVICIOS = ['ses-a', 'ses-b', 'ses-central', 'postgres']
 const FILTRO = encodeURIComponent(JSON.stringify({ label: ['com.docker.compose.project=ses'] }))
@@ -38,23 +41,46 @@ export const resumirServicios = (contenedores) => SERVICIOS.map((servicio) => {
 })
 
 const OPERACIONES = {
-  '/v1/estado': async ({ docker }) => ({ servicios: resumirServicios(await docker()) }),
+  '/v1/estado': { metodo: 'GET', ejecutar: async ({ docker }) => ({ servicios: resumirServicios(await docker()) }) },
+  '/v1/versiones': { metodo: 'GET', ejecutar: async ({ registro }) => ({ versiones: await registro.listar() }) },
+  '/v1/operacion': { metodo: 'GET', ejecutar: async ({ instalador }) => ({ operacion: instalador.consultar() }) },
+  '/v1/instalar': { metodo: 'POST', status: 202, ejecutar: async ({ instalador, cuerpo }) => ({ operacion: instalador.iniciar(cuerpo) }) },
 }
 
-export const crearEjecutor = ({ socketDocker = '/var/run/docker.sock', docker = () => consultarDocker(socketDocker), registrar = console.error } = {}) => createServer(async (req, res) => {
+// El único cuerpo admitido: un JSON pequeño con exactamente «version» y «digest».
+const leerPedido = async (req) => {
+  let texto = ''
+  for await (const parte of req) {
+    texto += parte
+    if (texto.length > 1024) throw new ErrorOperacion('Pedido no válido.', 400)
+  }
+  try {
+    const cuerpo = JSON.parse(texto)
+    if (Object.keys(cuerpo).sort().join() !== 'digest,version') throw new Error()
+    return cuerpo
+  } catch {
+    throw new ErrorOperacion('Pedido no válido.', 400)
+  }
+}
+
+export const crearEjecutor = ({ socketDocker = '/var/run/docker.sock', docker = () => consultarDocker(socketDocker), registro, instalador, registrar = console.error } = {}) => createServer(async (req, res) => {
   const responder = (status, cuerpo) => {
     res.writeHead(status, { 'content-type': 'application/json' })
     res.end(JSON.stringify({ protocolo: PROTOCOLO, ...cuerpo }))
   }
-  req.resume()
   const operacion = Object.hasOwn(OPERACIONES, req.url) ? OPERACIONES[req.url] : null
-  if (!operacion) return responder(404, { ok: false, error: 'Operación no autorizada' })
-  if (req.method !== 'GET') return responder(405, { ok: false, error: 'Operación no autorizada' })
+  if (!operacion || req.method !== operacion.metodo) {
+    req.resume()
+    return responder(operacion ? 405 : 404, { ok: false, error: 'Operación no autorizada' })
+  }
   try {
-    responder(200, { ok: true, ...(await operacion({ docker })) })
+    const cuerpo = operacion.metodo === 'POST' ? await leerPedido(req) : (req.resume(), null)
+    responder(operacion.status ?? 200, { ok: true, ...(await operacion.ejecutar({ docker, registro, instalador, cuerpo })) })
   } catch (error) {
     registrar(`[ejecutor] ${req.url}: ${error.message}`)
-    responder(503, { ok: false, error: 'No se pudo consultar Docker' })
+    if (error instanceof ErrorOperacion) return responder(error.status, { ok: false, error: error.message })
+    if (error instanceof ErrorRegistro) return responder(502, { ok: false, error: error.message })
+    responder(503, { ok: false, error: req.url === '/v1/estado' ? 'No se pudo consultar Docker' : 'El ejecutor no pudo completar la operación' })
   }
 })
 
@@ -71,7 +97,14 @@ export const escuchar = (servidor, socketPath) => new Promise((resolve, reject) 
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const socketPath = process.env.SES_EJECUTOR_SOCKET || '/var/lib/ses-ejecutor/ejecutor.sock'
-  const servidor = crearEjecutor()
+  // Directorio privado: no es el del socket, que ses-central monta.
+  const directorioEstado = process.env.SES_EJECUTOR_ESTADO || '/var/lib/ses-ejecutor-estado'
+  const registro = crearRegistro({ archivoCredencial: process.env.SES_EJECUTOR_CREDENCIAL || '/etc/ses-ejecutor/ghcr.token' })
+  const instalador = crearInstalador({
+    registro, directorioEstado, archivoEnv: process.env.SES_EJECUTOR_ENV || '/srv/ses/.env',
+    cli: crearCli({ directorio: directorioEstado }), descargar: crearDescarga(),
+  })
+  const servidor = crearEjecutor({ registro, instalador })
   await escuchar(servidor, socketPath)
   console.log(`Ejecutor de SES escuchando en ${socketPath}`)
   for (const senal of ['SIGINT', 'SIGTERM']) process.once(senal, () => servidor.close(() => process.exit(0)))

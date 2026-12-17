@@ -2,6 +2,15 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Buscar e instalar versiones PILOTO desde SES Central, microobjetivo 6B — cerrado el 17/12/2026
+
+Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 21.4.
+
+- Consulta del GHCR privado, descarga por digest e instalación en la instancia PILOTO, con recuperación ante fallos y ventana de progreso y resultado.
+- **Validado en VirtualBox:** instalación de `v1.1.0-prueba.1` y `v1.1.0-prueba.2` en B, ventana modal y rechazo de un pedido inválido.
+- **No ejecutado en VirtualBox:** la recuperación ante fallos (sólo pruebas automatizadas), el cierre del navegador durante la instalación y el rechazo al usuario comercial.
+- **Limitaciones:** el ejecutor puede leer las claves de `/srv/ses`; sin bloqueo común con la consola; la escritura de `.env` no es atómica.
+
 ## Ejecutor de infraestructura y consulta de versiones, microobjetivo 6A — cerrado el 17/12/2026
 
 Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 21.
