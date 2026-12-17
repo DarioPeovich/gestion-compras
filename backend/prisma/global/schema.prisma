@@ -25,6 +25,7 @@ model SesEmpresa {
   // Instancia comercial (A o B) que atiende a la empresa (documento 10, sección 20.8).
   instanciaId      String       @default("A") @map("instancia_id") @db.VarChar(1)
   instancia        SesInstancia @relation(fields: [instanciaId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_ses_empresas_instancia")
+  pilotoDe         SesInstancia[] @relation("PilotoDeInstancia")
   usuarios         SesUsuario[]
   sesiones         SesSesion[]  @relation("SesionEmpresa")
 
@@ -41,6 +42,10 @@ model SesInstancia {
   createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime     @default(now()) @map("updated_at") @db.Timestamptz(6)
   empresas        SesEmpresa[]
+  // Empresa piloto de la distribución en curso (sólo en la instancia PILOTO) y momento en que empezó su actualización (sección 20.9).
+  empresaPilotoId  String?     @map("empresa_piloto_id") @db.Uuid
+  pilotoIniciadoEn DateTime?   @map("piloto_iniciado_en") @db.Timestamptz(6)
+  empresaPiloto    SesEmpresa? @relation("PilotoDeInstancia", fields: [empresaPilotoId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_ses_instancias_empresa_piloto")
 
   @@map("ses_instancias")
 }

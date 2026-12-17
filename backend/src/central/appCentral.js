@@ -67,6 +67,8 @@ export const crearAppCentral = ({
   admin.use(autenticar, requerirAdminSes)
   admin.use('/mantenimiento', delegar)
   admin.use('/empresas/:empresaId/parametros', delegar)
+  // Reactivar exige verificar la base de la empresa: lo resuelve su instancia (documento 10, sección 20.9). Desactivar no la necesita.
+  admin.patch('/empresas/:empresaId/estado', (req, res, next) => (req.body?.activa === true ? delegar(req, res, next) : next()))
   admin.use(adminCatalogoRouter)
   app.use('/api/admin', admin)
 

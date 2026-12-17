@@ -39,6 +39,7 @@ const crearDbEmpresa = ({ existente = null, errorCreate = null } = {}) => {
   const llamadas = { create: [], findFirst: [] }
   return {
     llamadas,
+    sesInstancia: { findFirst: async () => ({ id: 'A' }) },
     sesEmpresa: {
       findFirst: async (args) => {
         llamadas.findFirst.push(args)
@@ -104,6 +105,7 @@ test('crea empresa normalizada sin health-check', async () => {
       postgresDatabase: 'compras_prueba',
       windevApiUrl: 'https://windev.empresa.test',
       activa: true,
+      instanciaId: 'A',
     })
     assert.equal(fetchEjecutado, false)
     assert.equal(db.llamadas.create.length, 1)

@@ -482,3 +482,55 @@ Validación del propietario en VirtualBox, con las imágenes `9b33a4a-sin-commit
 - **Rechazo:** con una sesión válida de B y `x-ses-version` de A, `FRONTEND_INCOMPATIBLE`.
 
 **No ejercitado:** ciclo completo de mantenimiento, recarga automática de una pestaña antigua, traslado operativo de empresas activas y el rechazo `INSTANCIA_INCORRECTA` (paso 6, primera parte; cubierto sólo por pruebas automatizadas).
+
+### Distribuir una versión (documento 10, sección 20.9, 4B; ciclo validado en VirtualBox el 17/12/2026)
+
+**Requisitos.** SES Central y las dos instancias con imágenes que incluyan 4B, `ses_global` migrada con esa imagen (`actualizarGlobal.mjs --execute --confirm-database ses_global`, con respaldo previo) y `COMPOSE_PROFILES` con `central` e `instancia-b`. Fijar `SES_CENTRAL_VERSION` en `.env`: vacía, SES Central sigue a `SES_A_VERSION`, y después de una promoción A recibe la versión PILOTO.
+
+Los comandos se ejecutan con la imagen de la versión PILOTO. Sin `--execute` sólo informan:
+
+```
+sudo SES_A_VERSION=<versión PILOTO> docker compose run --rm mantenimiento node scripts/distribucionVersiones.mjs <acción> [opciones] [--execute]
+```
+
+1. Instalar la versión nueva en la instancia PILOTO (`SES_B_VERSION` o `SES_A_VERSION` según cuál sea; `estado` lo informa) y `sudo docker compose up -d`.
+2. `registrar --execute`. Con `estado` se ven los identificadores de las empresas.
+3. `piloto --empresa <id> --execute`.
+4. En SES Central, anunciar y confirmar la piloto. `distribuir --empresa <id> --execute`. **Habilitar** y validar.
+5. `aprobar --version <versión PILOTO> --execute`.
+6. En SES Central, anunciar y confirmar las empresas a actualizar. `distribuir --empresa <id> --empresa <id> --execute` o `distribuir --todas --execute`. **Habilitar** las trasladadas.
+7. Con todas las activas en PILOTO y habilitadas: `promover --execute`.
+
+**Ante un fallo** la distribución se interrumpe y queda suspendida; lo ya actualizado sigue así. La empresa fallida queda como en «Si falla», más arriba. Las pendientes quedan confirmadas: cancelarlas o habilitarlas. Para seguir: corregir, `aprobar` de nuevo, confirmar y repetir. Ante un error funcional detectado después: `suspender --execute`.
+
+**Empresa inactiva** (antes de reactivarla): con la imagen de la versión ESTABLE, `trasladarEmpresa.mjs --database <base> --instancia <ESTABLE> --execute --confirm-database <base>` (no requiere mantenimiento); después, reactivarla desde SES Central.
+
+#### Validación de 4B en la VM (ejecutada el 17/12/2026)
+
+El propietario completó el ciclo con este procedimiento; lo comprobado y lo que no está en el documento 10, sección 20.9. Después de la promoción, el `mantenimiento` por defecto (imagen de A) es el de la versión PILOTO.
+
+Paquetes `4b-a` (`ses-4b-a-sin-commit`, para A) y `4b-b` (`ses-4b-b-sin-commit`, para B), con el mismo código. Parte del estado que dejó la validación de 4A: ambas empresas en A. `compose.yaml` no cambia; hay una migración de `ses_global` y ninguna de empresas.
+
+**Instalar.**
+
+1. Copiar las carpetas a la VM y construir `ses-compras:ses-4b-a-sin-commit` y `ses-compras:ses-4b-b-sin-commit`.
+2. Con las empresas operativas: `cd /srv/ses && sudo cp -p .env .env.antes-4b` y `sudo docker compose stop ses-a ses-b ses-central`.
+3. En `.env`: `SES_A_VERSION=ses-4b-a-sin-commit`, `SES_B_VERSION=ses-4b-b-sin-commit`, `SES_CENTRAL_VERSION=ses-4b-a-sin-commit` (explícita: SES Central no sigue a A) y `COMPOSE_PROFILES=publicacion,central,instancia-b`.
+4. `sudo docker compose run --rm mantenimiento node scripts/actualizarGlobal.mjs --execute --confirm-database ses_global`. **Respalda `ses_global` antes de migrarla**: anotar la ruta. Debe aplicar sólo `20261217000000_distribucion_versiones` y terminar en `ACTUALIZADA`.
+5. `sudo docker compose up -d`.
+
+**Validar el ciclo.** Definir en la sesión, dentro de `/srv/ses`:
+
+```
+dist4b() { sudo SES_A_VERSION=ses-4b-b-sin-commit docker compose run --rm mantenimiento node scripts/distribucionVersiones.mjs "$@"; }
+```
+
+1. `dist4b estado` (A ESTABLE, B PILOTO; anotar los identificadores) y `dist4b registrar --execute`.
+2. `dist4b piloto --empresa <id de la piloto> --execute`.
+3. SES Central: anunciar y confirmar la piloto. `dist4b distribuir --empresa <id> --execute`. Habilitar e ingresar.
+4. SES Central: anunciar y confirmar la otra. `dist4b distribuir --empresa <id> --execute` debe rechazarse por falta de aprobación.
+5. `dist4b aprobar --version ses-4b-b-sin-commit --execute`.
+6. `dist4b distribuir --todas --execute`. Habilitar e ingresar.
+7. `dist4b promover`, luego `dist4b promover --execute` y `dist4b estado`: B ESTABLE, A PILOTO.
+
+**Volver a las imágenes anteriores** (sin empresas en mantenimiento): `sudo docker compose down --remove-orphans`, restaurar `.env.antes-4b` y `sudo docker compose up -d`. La migración es compatible con el código anterior: no hace falta restaurar `ses_global`.

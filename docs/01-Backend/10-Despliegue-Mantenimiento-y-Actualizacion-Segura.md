@@ -301,7 +301,7 @@ Se informan sin resolverlas unilateralmente.
 | --- | --- |
 | Diseño conceptual (este documento) | **Consensuado**, 04/12/2026 |
 | Verificaciones técnicas (sección 15) | **Revisión del repositorio realizada** antes de aprobar la secuencia. En 1B se verificaron la instalación y el funcionamiento del paquete en Ubuntu, con validación HTTPS parcial. Las pruebas de OCR con IA, registración definitiva, ejecución como servicio y respaldo con restauración siguen pendientes (sección 18.3 a 18.7). Las verificaciones de las etapas 2 a 6 corresponden a sus respectivas etapas. |
-| Planificación e implementación | Secuencia de seis etapas aprobada (sección 18); **las etapas 1A y 1B (validación en Ubuntu) están ejecutadas**; la etapa 2 está finalizada dentro del alcance validado (sección 18.8); la 3, validada en VirtualBox con el traslado a Hostinger pendiente; la 4, finalizada (sección 19); la 5, en curso: tres objetivos aprobados en VirtualBox (secciones 20.6 a 20.8), el microobjetivo 4A validado y cerrado (20.9) y el resto en diseño (sección 20); la 6, sin autorización |
+| Planificación e implementación | Secuencia de seis etapas aprobada (sección 18); **las etapas 1A y 1B (validación en Ubuntu) están ejecutadas**; la etapa 2 está finalizada dentro del alcance validado (sección 18.8); la 3, validada en VirtualBox con el traslado a Hostinger pendiente; la 4, finalizada (sección 19); la 5, en curso: tres objetivos aprobados en VirtualBox (secciones 20.6 a 20.8), los microobjetivos 4A y 4B validados y cerrados (20.9) y el resto en diseño (sección 20); la 6, sin autorización |
 | Etapa 1A: paquete de producción | **Terminada (09/12/2026)** |
 | Etapa 1B: validación en Linux | **Ejecutada (10/12/2026): instalación y validación funcional satisfactorias en Ubuntu; HTTPS parcial; OCR con IA, registración definitiva, servicio y respaldo sin probar** (sección 18.3 a 18.7). **Etapa 2 finalizada dentro del alcance validado.** La etapa 3 se desarrolló después con Docker Compose: pasos 1 a 3 validados en VirtualBox, con pendientes; el traslado a Hostinger sigue pendiente (documento 10, secciones 18.9 a 18.11). |
 | Módulo de parametrización por empresa | **Cerrado** (documento 09) |
@@ -655,7 +655,7 @@ Ejecutada por el propietario en VirtualBox, con acceso por Cloudflare (`https://
 
 ## 20. Etapa 5: diseño arquitectónico (en curso)
 
-**Estado al 17/12/2026: en diseño, con tres objetivos aprobados** (SES Central independiente, 20.6; acceso único y enrutamiento, 20.7; coexistencia de instancias A/B, 20.8) **y el microobjetivo 4A validado en VirtualBox y cerrado** (20.9). El resto sigue **sin autorización de implementación**. Aquí «etapa 5» es la **de despliegue** (sección 18), distinta de la etapa 5 de la consolidación de la persistencia (documento 11).
+**Estado al 17/12/2026: en diseño, con tres objetivos aprobados** (SES Central independiente, 20.6; acceso único y enrutamiento, 20.7; coexistencia de instancias A/B, 20.8) **los microobjetivos 4A y 4B validados en VirtualBox y cerrados** (20.9). El resto sigue **sin autorización de implementación**. Aquí «etapa 5» es la **de despliegue** (sección 18), distinta de la etapa 5 de la consolidación de la persistencia (documento 11).
 
 ### 20.1 ACORDADO (consensuado al 15/12/2026)
 
@@ -726,11 +726,11 @@ Los puntos siguientes **no están decididos**; la lista no propone soluciones.
 | Parametrización | Cómo delega SES Central en la versión comercial y cómo se autentican entre sí |
 | `ses_global` | Cómo se determina y verifica que un cambio es compatible con los tres componentes (puntos 26 y 27) |
 | Esquema | Columnas y tipos de `ses_instancias`; asignación inicial de las empresas existentes |
-| Operaciones sin comando existente | La etapa 5 usa comandos y scripts existentes (punto 21), pero hoy no hay ninguno para asignar `instancia_id`, registrar la versión aprobada ni promover PILOTO a ESTABLE |
+| Operaciones sin comando existente | **Resuelto en 4B** (20.9): `trasladarEmpresa.mjs` y `distribucionVersiones.mjs` |
 | Publicación | Qué dispara GitHub Actions, relación con las etiquetas Git (sección 6), permisos sobre el registro, identidad de la imagen (digest) y origen de «Buscar nueva versión» |
 | Actualización de SES Central | Detalle del procedimiento con los mecanismos existentes (puntos 24 a 27), incluida la recuperación del propio SES Central |
 | Corrección durante una distribución | Qué se hace si exige cambiar SES Central o `ses_global`, que se actualizan sin distribución en curso (punto 24) |
-| Distribución | Qué ocurre con las restantes si una falla en la secuencia (la sección 10 ya exige suspender nuevas incorporaciones); si una corrección es una versión nueva que requiere nueva aprobación y validación |
+| Distribución | **Resuelto en 4B** (20.9): un fallo interrumpe y suspende; una versión distinta requiere nueva aprobación |
 | Entorno Docker | **Resuelto en 20.8:** servicios `ses-a` y `ses-b`; `cloudflared` apunta a SES Central (20.7). Queda el nombre `ses-estable.env` del archivo de configuración compartida |
 | WebDev | Verificación de compatibilidad (sección 11) |
 
@@ -966,7 +966,7 @@ Siguen como estaban, sin confirmarse ni reemplazarse: la **actualización genera
 | Microobjetivo | Contenido | Estado |
 | --- | --- | --- |
 | **4A – Actualización individual de una empresa** | Actualizar una empresa activa y trasladarla a la instancia comercial de destino sin interrumpir a las demás | **Validado en VirtualBox y cerrado (17/12/2026)** |
-| **4B – Distribución** | Selección y aprobación de PILOTO, distribución progresiva y promoción a ESTABLE (20.1, puntos 8 a 13) | **Sin autorización de implementación** |
+| **4B – Distribución** | Selección y aprobación de PILOTO, distribución progresiva y promoción a ESTABLE (20.1, puntos 8 a 13) | **Validado en VirtualBox y cerrado (17/12/2026)**; ver «4B», al final de la sección |
 
 **4A: objetivo.** Actualizar una empresa activa y trasladarla a la instancia comercial de destino sin interrumpir las operaciones de las demás empresas. Parte del commit `dcd7a06`.
 
@@ -1078,4 +1078,105 @@ Validación funcional ejecutada por el propietario en la VM existente, que el pr
 
 **Comprobado sólo por pruebas automatizadas en desarrollo** (no ejercitado en la VM): traslado con migraciones o parámetros pendientes; migración fallida y restauración; Cancelar recibido después de un traslado fallido; habilitación, confirmación y cancelación tardías desde la instancia anterior (`INSTANCIA_INCORRECTA`); rechazo de una base incompatible (`BASE_NO_ACTUALIZADA`) y de instancias sin las protecciones.
 
-**Estado al cierre.** 4A está **cerrado**. La VM quedó con `ses-a` en `dcd7a06-sin-commit`, `ses-b` en `ses-4a-b-sin-commit` y Empresa de Prueba B atendida por A. Las imágenes validadas son `-sin-commit`: antes de producción hay que construir desde un paquete con commit. 4B sigue sin autorización.
+**Estado al cierre.** 4A está **cerrado**. La VM quedó con `ses-a` en `dcd7a06-sin-commit`, `ses-b` en `ses-4a-b-sin-commit` y Empresa de Prueba B atendida por A. Las imágenes validadas son `-sin-commit`: antes de producción hay que construir desde un paquete con commit. 4B seguía entonces sin autorización.
+
+#### 4B: ciclo de distribución de versiones — alcance aprobado (17/12/2026)
+
+**Estado: decisión consensuada del propietario**, registrada antes de implementar. Parte del commit `98c78a4`.
+
+**Objetivo.** Completar el ciclo de instalación, validación piloto, aprobación, distribución progresiva y promoción de una versión comercial de SES.
+
+**Alcance.**
+
+- Registrar las versiones instaladas en las instancias A/B, verificando la versión realmente ejecutada.
+- Gestionar los roles intercambiables ESTABLE y PILOTO.
+- Seleccionar y persistir la empresa piloto, sin permitir sustituirla una vez iniciada su actualización.
+- Impedir la incorporación de otras empresas a PILOTO antes de la aprobación expresa de la versión exacta.
+- Permitir aprobar y suspender la distribución. Una versión corregida requiere nueva aprobación.
+- Distribuir individualmente, por selección de empresas o en su totalidad, siempre secuencialmente.
+- Interrumpir la distribución ante un fallo, preservando las actualizaciones exitosas.
+- Promover PILOTO a ESTABLE cuando todas las empresas activas estén correctamente actualizadas, dejando disponible la instancia anterior.
+- Asignar las empresas nuevas a la instancia ESTABLE vigente.
+- Exigir la actualización y verificación de las empresas inactivas antes de reactivarlas.
+
+**Criterios técnicos.** Reutilizar `ses_instancias` (`version`, `version_aprobada`), la asignación empresarial y `trasladarEmpresa.mjs` (4A). Sólo la persistencia adicional imprescindible para identificar la empresa piloto. Servicios y comandos reutilizables en la etapa 6. Sin otro mecanismo de actualización, mantenimiento, respaldo, migración o recuperación.
+
+**Criterios de aceptación** (ciclo completo con dos instancias y empresas de prueba): registro de versiones y selección de piloto; actualización de la piloto; rechazo de la distribución sin aprobación; aprobación y distribución progresiva; suspensión de nuevas incorporaciones ante un fallo; promoción de PILOTO a ESTABLE; asignación de las empresas nuevas y reactivación controlada de las inactivas.
+
+**Restricciones.** Regla rectora de robustez, recuperación y finalización (`AGENTS.md`, sección 8); sin repetir las pruebas de infraestructura y traslado ya validadas; sin interfaces administrativas nuevas, programación automática, GitHub Actions ni GHCR; sin tablas de historial, colas ni motores de distribución; sin intervenir sobre VirtualBox, Hostinger ni Cloudflare.
+
+**4B: implementación (17/12/2026; validada y cerrada el mismo día).**
+
+| Paso | Cómo se hace |
+| --- | --- |
+| Instalar la versión en la instancia PILOTO | Como hasta ahora (imagen y `SES_A_VERSION` / `SES_B_VERSION`) |
+| Registrar versiones | `distribucionVersiones.mjs registrar`: consulta `/api/status` y guarda la versión que cada instancia ejecuta |
+| Elegir la piloto | `… piloto --empresa <id>` (activa y en ESTABLE) |
+| Actualizar la piloto | Mantenimiento desde SES Central; `… distribuir --empresa <id>` o `trasladarEmpresa.mjs`; habilitar |
+| Aprobar o suspender | `… aprobar --version <versión>` / `… suspender` |
+| Distribuir | Anunciar y confirmar cada empresa desde SES Central; `… distribuir --empresa <id>… \| --todas`; habilitar |
+| Promover | `… promover`: intercambia los roles de A y B |
+| Reactivar una inactiva | `trasladarEmpresa.mjs` hacia ESTABLE (sin mantenimiento) y reactivar desde SES Central |
+
+Sin `--execute` cada acción comprueba e informa sin modificar. Los comandos están en `despliegue/INSTALACION-DOCKER.md`.
+
+**Decisiones técnicas** (tomadas al implementar; **aprobadas por el propietario el 17/12/2026**):
+
+1. **Persistencia:** migración de `ses_global` con dos columnas en `ses_instancias`: `empresa_piloto_id` y `piloto_iniciado_en`. La segunda evita sustituir la piloto después de un intento fallido y habilitado en el origen. Compatible con el código anterior.
+2. **Aprobación:** `version_aprobada` se guarda en la instancia PILOTO y se compara con la registrada, la ejecutada y la del comando. Registrar una versión distinta la borra.
+3. **La regla de incorporación está en el traslado**, no sólo en la distribución: `trasladarEmpresa.mjs` tampoco la saltea. A PILOTO entra la empresa piloto o, con la versión aprobada, cualquiera.
+4. **Suspensión automática:** si falla un traslado ya iniciado de una empresa que no es la piloto, se retira la aprobación. Reanudar exige aprobar de nuevo.
+5. **Distribución:** no anuncia, confirma ni habilita. Antes de tocar ninguna exige que todas las elegidas estén confirmadas; traslada de a una (con un cerrojo que impide dos a la vez) y se detiene en el primer fallo. Las pendientes quedan confirmadas: se pueden cancelar.
+6. **Promoción:** exige la versión aprobada y ejecutándose, y todas las activas en PILOTO, habilitadas y con la base verificada. Borra piloto y aprobación.
+7. **Inactivas:** se actualizan con el mismo traslado, sin mantenimiento y sólo hacia ESTABLE (también si ya están asignadas a ella). Con instancias A/B, SES Central delega la reactivación en la instancia de la empresa, que exige ser ESTABLE y que la base tenga sus migraciones y parámetros.
+8. **Empresas nuevas:** se asignan a la instancia ESTABLE vigente.
+
+**Pruebas (17/12/2026), en desarrollo con PostgreSQL 17 y bases descartables:**
+
+- `distribucionVersionesPostgresReal.test.mjs` (1/1): Central y dos instancias como procesos separados; B trae una migración adicional. Recorre los criterios de aceptación con el comando real: registro, piloto, rechazo sin aprobación, aprobación y su pérdida al cambiar la versión, distribución con un fallo (queda una actualizada, una fallida y una pendiente, y se suspende), reanudación, promoción, empresa nueva y reactivación de dos inactivas.
+- `sesCentralPostgresReal.test.mjs` (2/2): se ajustó su preparación, porque el traslado a PILOTO exige ahora piloto o aprobación, y una expresión esperada.
+- `adminService`, `adminController`, `adminMiddleware`, `sesCentral` y `contextoEmpresa`: 77/77.
+
+**Limitaciones.**
+
+- En Docker y VirtualBox sólo se validó el ciclo funcional; lo comprobado y lo que no, al final de la sección.
+- SES Central y las dos instancias tienen que ejecutar imágenes con 4B: la verificación al reactivar está en el backend de la instancia.
+- No hay comando para abandonar una distribución ni para cambiar una piloto ya iniciada: el ciclo termina al promover.
+- Corregir la versión PILOTO con empresas ya asignadas usa los procedimientos existentes (mantenimiento, `actualizarEmpresa.mjs`, habilitar); no se ejercitó.
+- La promoción verifica migraciones y parámetros, no el funcionamiento comercial.
+- La base de una empresa nueva se sigue preparando a mano, con la versión ESTABLE.
+
+**Descartar definitivamente una versión PILOTO** (con los mecanismos existentes; no ejercitado). Primero `suspender --execute`. Para cada empresa que ya está en PILOTO, con mantenimiento anunciado y confirmado:
+
+| Situación | Cómo vuelve a ESTABLE |
+| --- | --- |
+| La versión no agregó migraciones de empresa | `trasladarEmpresa.mjs` hacia ESTABLE, con la imagen ESTABLE, y habilitar. No se pierden datos |
+| Agregó migraciones y la empresa no operó después | `restaurarBase.mjs` con el respaldo previo al traslado, luego `trasladarEmpresa.mjs` hacia ESTABLE y habilitar |
+| Agregó migraciones y la empresa ya operó | No hay vuelta sin perder lo registrado: se corrige hacia adelante (sección 10) |
+
+La piloto ya iniciada **queda fijada** en `ses_instancias`: ningún comando la libera, así que la versión siguiente se valida con la misma empresa. Cambiarla exigiría una modificación manual de `ses_global`, que no es un mecanismo previsto.
+
+**Paquetes para VirtualBox (17/12/2026):** `ses-4b-a-sin-commit` (A y SES Central) y `ses-4b-b-sin-commit` (B), con el mismo código. `SES_CENTRAL_VERSION` se fija explícitamente. La validación se limita al ciclo funcional (registrar, piloto, actualizarla, rechazo sin aprobación, aprobar, distribuir y promover), sin repetir las pruebas de fallos, respaldos, migraciones de empresa ni concurrencia. Procedimiento en `despliegue/INSTALACION-DOCKER.md`.
+
+#### Validación en VirtualBox y cierre de 4B (17/12/2026)
+
+Validación funcional ejecutada por el propietario en la VM existente, que el propietario da por satisfactoria.
+
+| Comprobado en VirtualBox | Resultado |
+| --- | --- |
+| Instalación de `ses-4b-a-sin-commit` (A) y `ses-4b-b-sin-commit` (B) | Correcta, con `SES_CENTRAL_VERSION` fijada explícitamente en la versión A |
+| Respaldo de `ses_global` | `/datos/respaldos/ses_global_20261217T033412Z.dump` |
+| Migración `20261217000000_distribucion_versiones` | Exitosa |
+| Registro de versiones | Las dos registradas |
+| Empresa de Prueba B como piloto | Elegida, trasladada, habilitada y con reingreso, con sus 3 documentos |
+| Distribución a SES Empresa de Prueba antes de aprobar | Rechazada |
+| Aprobación de `ses-4b-b-sin-commit` | Expresa |
+| Distribución restante | `COMPLETA` |
+| Promoción | Exitosa, con 2 empresas activas verificadas |
+| Estado final | B ESTABLE y A PILOTO; las dos empresas activas en B y sin mantenimiento; selección de piloto y aprobación del ciclo reiniciadas |
+
+**Sin comprobar:** no se aportó la captura del último reingreso de AdminPrueba ni de sus 6 documentos después de la distribución.
+
+**Comprobado sólo por pruebas automatizadas en desarrollo** (no ejercitado en la VM): interrupción de la distribución ante un fallo y suspensión automática; rechazo por el traslado individual; pérdida de la aprobación al cambiar la versión; imposibilidad de sustituir una piloto iniciada; rechazo de la promoción con una empresa en mantenimiento; alta de una empresa nueva en ESTABLE y reactivación controlada de empresas inactivas.
+
+**Estado al cierre.** 4B está **cerrado**. En la VM, A (PILOTO) ejecuta `ses-4b-a-sin-commit`, B (ESTABLE) `ses-4b-b-sin-commit` y SES Central `ses-4b-a-sin-commit`. El servicio `mantenimiento` usa por defecto la imagen de A, que ahora es PILOTO: para operar bases de empresas, indicar la versión ESTABLE con `SES_A_VERSION` en el comando. Se conservan las limitaciones de arriba. Las imágenes validadas son `-sin-commit`: antes de producción hay que construir desde un paquete con commit. El resto de la etapa 5 sigue sin autorización.

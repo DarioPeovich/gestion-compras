@@ -15,6 +15,9 @@ import { crearServicioParametros } from './parametrosEmpresaService.js'
 // mantenimiento y sólo la devuelve si el traslado termina bien: después de cualquier fallo, incluso si el proceso muere, hace falta una nueva
 // confirmación del Supervisor, y ninguna habilitación pedida antes o durante el traslado llega a aplicarse. Además, ese mantenimiento ya no se
 // puede cancelar (marca persistente BLOQUEO_POR_TRASLADO): la empresa sólo vuelve a operar confirmando y habilitando.
+//
+// Distribución (4B): una empresa activa sólo entra a la instancia PILOTO si es la piloto elegida o si la versión exacta está aprobada. Una empresa
+// inactiva no opera: se actualiza sin mantenimiento, sólo hacia ESTABLE, y se reactiva después desde SES Central.
 export class ErrorTraslado extends Error {
   constructor(mensaje, detalle = {}) {
     super(mensaje)
@@ -24,7 +27,19 @@ export class ErrorTraslado extends Error {
 }
 
 // Las migraciones y los parámetros son los del paquete en ejecución: el destino tiene que estar corriendo exactamente esa versión.
-const consultarEstadoInstancia = async (direccion) => (await fetch(`${direccion}/api/status`, { signal: AbortSignal.timeout(10_000), redirect: 'error' })).json()
+export const consultarEstadoInstancia = async (direccion) => (await fetch(`${direccion}/api/status`, { signal: AbortSignal.timeout(10_000), redirect: 'error' })).json()
+
+// Por qué una empresa activa no puede entrar a la instancia PILOTO con esta versión; null si puede.
+export const motivoNoIncorporable = (instancia, empresaId, version) => {
+  if (instancia.version !== version) return `La instancia PILOTO ${instancia.id} tiene registrada «${instancia.version ?? '-'}» y este comando es de «${version}»: ejecutarlo con la imagen de la versión destino o registrar las versiones con distribucionVersiones.mjs.`
+  if (instancia.empresaPilotoId === empresaId) return null
+  if (instancia.empresaPilotoId == null) return 'Todavía no hay empresa piloto: elegirla con distribucionVersiones.mjs.'
+  if (instancia.versionAprobada !== version) return `La versión «${version}» no está aprobada para distribución: por ahora sólo se actualiza la empresa piloto.`
+  return null
+}
+
+// Las incorporaciones a PILOTO son de a una: el cerrojo dura lo que la transacción del traslado.
+export const tomarDistribucion = async (tx) => (await tx.$queryRaw`SELECT pg_try_advisory_xact_lock(hashtextextended('ses:distribucion', 0)) AS libre`)[0].libre
 
 export const verificarBaseActualizada = async (database, { rutaBackend }) => {
   const db = conectarBase(construirDatabaseUrl(database))
@@ -64,16 +79,27 @@ export const trasladarEmpresa = async (
       if (!(await tomarEmpresaSinTraslado(tx, empresa.id))) throw new ErrorTraslado('Hay otro traslado u otra operación de mantenimiento en curso sobre la empresa.')
       empresa = await buscarFila()
     }
-    if (empresa.activa !== true) throw new ErrorTraslado('La empresa está inactiva: este procedimiento es para empresas activas.')
-    if (empresa.instanciaId === destino) throw new ErrorTraslado(`La empresa ya está asignada a la instancia ${destino}.`)
-    const { estado } = estadoMantenimiento(empresa)
-    if (estado !== ESTADOS_MANTENIMIENTO.LISTO) {
-      throw new ErrorTraslado(`La empresa no está confirmada para mantenimiento (estado ${estado}): anunciarlo, esperar las peticiones en curso y confirmarlo desde SES Central.`)
+    const inactiva = empresa.activa !== true
+    const filaDestino = await tx.sesInstancia.findUnique({ where: { id: destino } })
+    if (inactiva && filaDestino.rol !== 'ESTABLE') throw new ErrorTraslado('La empresa está inactiva: sólo se actualiza hacia la instancia ESTABLE.')
+    if (!inactiva) {
+      if (empresa.instanciaId === destino) throw new ErrorTraslado(`La empresa ya está asignada a la instancia ${destino}.`)
+      const { estado } = estadoMantenimiento(empresa)
+      if (estado !== ESTADOS_MANTENIMIENTO.LISTO) {
+        throw new ErrorTraslado(`La empresa no está confirmada para mantenimiento (estado ${estado}): anunciarlo, esperar las peticiones en curso y confirmarlo desde SES Central.`)
+      }
+    }
+    const incorpora = !inactiva && filaDestino.rol === 'PILOTO'
+    const esPiloto = filaDestino.empresaPilotoId === empresa.id
+    if (incorpora) {
+      const motivo = motivoNoIncorporable(filaDestino, empresa.id, version)
+      if (motivo) throw new ErrorTraslado(motivo)
+      if (ejecutar && !(await tomarDistribucion(tx))) throw new ErrorTraslado('Hay otra actualización hacia PILOTO en curso: la distribución es secuencial.')
     }
 
     // Antes de comprobar nada más: retirar la confirmación deja sin efecto cualquier habilitación pedida hasta ahora. Se confirma en ses_global
     // de inmediato (fuera de la transacción), de modo que subsiste aunque todo lo demás falle.
-    if (ejecutar) {
+    if (ejecutar && !inactiva) {
       const { count } = await db.sesEmpresa.updateMany({
         where: { id: empresa.id, instanciaId: empresa.instanciaId, mantenimientoBloqueoDesde: empresa.mantenimientoBloqueoDesde, mantenimientoListoEn: empresa.mantenimientoListoEn },
         data: { mantenimientoBloqueoDesde: BLOQUEO_POR_TRASLADO, mantenimientoListoEn: null },
@@ -81,6 +107,16 @@ export const trasladarEmpresa = async (
       if (count !== 1) throw new ErrorTraslado('La empresa o su mantenimiento cambiaron: volvé a consultar su estado.')
       avance.confirmacionRetirada = true
       empresa = { ...empresa, mantenimientoBloqueoDesde: BLOQUEO_POR_TRASLADO }
+      if (incorpora && esPiloto) {
+        // Desde que empieza su actualización la piloto no se sustituye, termine como termine.
+        const marca = await db.sesInstancia.updateMany({
+          where: { id: destino, empresaPilotoId: empresa.id },
+          data: { pilotoIniciadoEn: filaDestino.pilotoIniciadoEn ?? new Date(), updatedAt: new Date() },
+        })
+        if (marca.count !== 1) throw new ErrorTraslado('La empresa piloto cambió: volvé a consultar la distribución.')
+      } else if (incorpora) {
+        avance.incorporacion = destino
+      }
     }
 
     const direcciones = leerDireccionesInstancias(env)
@@ -139,6 +175,12 @@ export const trasladarEmpresa = async (
       throw new ErrorTraslado(`La verificación de la actualización falló: ${error.message}`)
     }
 
+    if (inactiva) {
+      const movida = await tx.sesEmpresa.updateMany({ where: { id: empresa.id, activa: false, instanciaId: empresa.instanciaId, postgresDatabase: database }, data: { instanciaId: destino } })
+      if (movida.count !== 1) throw new ErrorTraslado('La empresa cambió durante el procedimiento: no se trasladó.')
+      return { ...informe, estado: 'TRASLADADA', siguientePaso: 'Reactivar la empresa desde SES Central.' }
+    }
+
     const { count } = await tx.sesEmpresa.updateMany({
       where: {
         id: empresa.id, activa: true, instanciaId: empresa.instanciaId, postgresDatabase: database,
@@ -157,6 +199,15 @@ export const trasladarEmpresa = async (
   } catch (error) {
     error.respaldo ??= avance.respaldo
     error.confirmacionRetirada = avance.confirmacionRetirada === true
+    if (avance.incorporacion) {
+      // Un fallo durante la distribución suspende las incorporaciones hasta una nueva aprobación. Las ya actualizadas no se tocan.
+      try {
+        await db.sesInstancia.updateMany({ where: { id: avance.incorporacion }, data: { versionAprobada: null, updatedAt: new Date() } })
+        error.distribucionSuspendida = true
+      } catch (fallo) {
+        console.error('No se pudo suspender la distribución: hacerlo con distribucionVersiones.mjs suspender.', fallo)
+      }
+    }
     throw error
   }
 }

@@ -1,8 +1,13 @@
+import { fileURLToPath } from 'node:url'
+import { resolve } from 'node:path'
+
 import prismaGlobal from '../config/prismaGlobal.js'
 import { AuthError } from './authService.js'
 import { esCuitArgentinoValido } from '../utils/cuitArgentino.js'
 import { generarPasswordHash } from '../utils/password.js'
 import { validarPostgresDatabase } from '../utils/postgresDatabase.js'
+import { tomarEmpresaSinTraslado } from './mantenimientoEmpresaService.js'
+import { verificarBaseActualizada } from './trasladoEmpresaService.js'
 
 const CAMPOS_EMPRESA = new Set([
   'razonSocial',
@@ -187,9 +192,13 @@ export const crearEmpresa = async (datos, { db = prismaGlobal } = {}) => {
     throw new AuthError('La base PostgreSQL ya está registrada', 409)
   }
 
+  // Las empresas nuevas entran a la versión oficial (documento 10, sección 20.9).
+  const estable = await db.sesInstancia.findFirst({ where: { rol: 'ESTABLE' }, select: { id: true } })
+  if (!estable) throw new AuthError('No hay una instancia ESTABLE definida', 409)
+
   try {
     return await db.sesEmpresa.create({
-      data: { razonSocial, cuit, postgresDatabase, windevApiUrl, activa: true },
+      data: { razonSocial, cuit, postgresDatabase, windevApiUrl, activa: true, instanciaId: estable.id },
       select: SELECT_EMPRESA,
     })
   } catch (error) {
@@ -282,9 +291,35 @@ export const actualizarEmpresa = async (id, datos, { db = prismaGlobal } = {}) =
   }
 }
 
-export const cambiarEstadoEmpresa = async (id, datos, { db = prismaGlobal } = {}) => {
+const RAIZ_BACKEND = resolve(fileURLToPath(import.meta.url), '..', '..', '..')
+
+// Con instancias A/B, una empresa inactiva quedó fuera de las distribuciones: sólo la reactiva la instancia ESTABLE que la tiene asignada y
+// después de verificar su base con las migraciones y parámetros de esa versión (documento 10, sección 20.9). El cerrojo evita reactivarla
+// mientras trasladarEmpresa.mjs la actualiza.
+const reactivarEnInstancia = (id, { db, env, verificarBase }) => db.$transaction(async (tx) => {
+  if (!(await tomarEmpresaSinTraslado(tx, id))) throw new AuthError('La empresa se está actualizando: esperar a que termine', 409)
+  const empresa = await tx.sesEmpresa.findUnique({ where: { id }, select: { ...SELECT_EMPRESA, instanciaId: true, instancia: { select: { rol: true } } } })
+  if (!empresa) throw new AuthError('Empresa no encontrada', 404)
+  const { instanciaId, instancia, ...publica } = empresa
+  if (publica.activa) return publica
+  if (instanciaId !== env.SES_INSTANCIA_ID) throw new AuthError(`La empresa está asignada a la instancia ${instanciaId} de SES`, 403)
+  if (instancia.rol !== 'ESTABLE') {
+    throw new AuthError('Antes de reactivarla, actualizarla hacia la instancia ESTABLE con scripts/trasladarEmpresa.mjs', 409)
+  }
+  try {
+    await verificarBase(publica.postgresDatabase)
+  } catch (error) {
+    throw new AuthError(`La base de la empresa no está actualizada: actualizarla con scripts/trasladarEmpresa.mjs antes de reactivarla. ${error.message}`, 409)
+  }
+  return tx.sesEmpresa.update({ where: { id }, data: { activa: true }, select: SELECT_EMPRESA })
+}, { maxWait: 10_000, timeout: 60_000 })
+
+export const cambiarEstadoEmpresa = async (id, datos, {
+  db = prismaGlobal, env = process.env, verificarBase = (database) => verificarBaseActualizada(database, { rutaBackend: RAIZ_BACKEND }),
+} = {}) => {
   validarUuid(id)
   validarEstado(datos, CAMPO_ESTADO_EMPRESA, 'activa', 'estado de empresa')
+  if (datos.activa && env.SES_INSTANCIA_ID) return reactivarEnInstancia(id, { db, env, verificarBase })
   try {
     return await db.sesEmpresa.update({
       where: { id },

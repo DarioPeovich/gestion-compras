@@ -5,7 +5,7 @@ import prismaGlobal from '../src/config/prismaGlobal.js'
 import { ErrorTraslado, trasladarEmpresa } from '../src/services/trasladoEmpresaService.js'
 
 // Actualiza UNA empresa activa y la traslada a otra instancia comercial (documento 10, sección 20.9). Ejecutar con la imagen de la versión
-// DESTINO, con la empresa ya confirmada en mantenimiento y la instancia destino en ejecución:
+// DESTINO, con la empresa ya confirmada en mantenimiento (una inactiva no la necesita) y la instancia destino en ejecución:
 //
 //   node --env-file=<configuración> scripts/trasladarEmpresa.mjs --database <base> --instancia <A|B> [--execute --confirm-database <base>]
 //
@@ -28,6 +28,7 @@ try {
   codigoSalida = 1
   console.error(error instanceof ErrorTraslado ? error.message : error)
   if (error.respaldo) console.error(`Respaldo: ${error.respaldo}`)
+  if (error.distribucionSuspendida) console.error('La distribución quedó suspendida: requiere una nueva aprobación de la versión.')
   console.error(error.confirmacionRetirada
     ? 'La empresa sigue bloqueada y sin confirmar, y ese mantenimiento ya no se puede cancelar: confirmarla de nuevo en SES Central antes de repetir, restaurar o habilitar.'
     : 'No se cambió el estado de mantenimiento.')

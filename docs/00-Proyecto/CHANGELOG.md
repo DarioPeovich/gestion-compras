@@ -2,6 +2,17 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Distribución de versiones, microobjetivo 4B de la etapa 5 — cerrado el 17/12/2026
+
+Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 20.9.
+
+- Comando `distribucionVersiones.mjs`: registrar versiones, elegir la piloto, aprobar o suspender, distribuir de a una y promover PILOTO a ESTABLE.
+- A PILOTO sólo entra la empresa piloto o, con la versión aprobada, el resto; un fallo suspende la distribución.
+- Las empresas nuevas entran a ESTABLE; una inactiva se actualiza con `trasladarEmpresa.mjs` y sólo entonces se reactiva.
+- Migración de `ses_global`: `empresa_piloto_id` y `piloto_iniciado_en` en `ses_instancias`.
+- **Validado en VirtualBox (17/12/2026):** respaldo y migración de `ses_global`, registro, piloto, rechazo sin aprobación, aprobación, distribución completa y promoción (B ESTABLE, A PILOTO).
+- **Limitaciones:** el fallo con suspensión, las empresas nuevas y la reactivación de inactivas sólo se probaron en desarrollo; sin captura del último reingreso de AdminPrueba ni de sus 6 documentos; sin interfaz, GitHub Actions ni GHCR.
+
 ## Actualización individual de una empresa, microobjetivo 4A de la etapa 5 — cerrado el 17/12/2026
 
 Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 20.9.

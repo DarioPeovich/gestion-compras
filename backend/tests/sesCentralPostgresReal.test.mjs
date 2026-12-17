@@ -291,6 +291,8 @@ describe('SES Central con instancias comerciales A y B', { skip: !ACTIVA }, () =
     migracion('29990101000000_prueba_traslado', 'CREATE TABLE prueba_traslado (id INTEGER);')
     const rota = migracion('29990101000001_prueba_falla', 'SELECT 1/0;')
     await arrancar('B')
+    // Desde 4B sólo entran a PILOTO la empresa piloto o las de una versión aprobada (el ciclo se prueba en distribucionVersionesPostgresReal).
+    await db.sesInstancia.update({ where: { id: 'B' }, data: { version: VERSIONES.B, empresaPilotoId: empresaA } })
 
     const sqlA = async (consulta, ...valores) => {
       const c = new PrismaClient({ datasources: { db: { url: urlDe(base) } } })
@@ -332,7 +334,7 @@ describe('SES Central con instancias comerciales A y B', { skip: !ACTIVA }, () =
     await bloquear(empresaA)
     assert.match((await trasladar(backendB, ...EJECUTAR)).stderr, /estado BLOQUEADO/)
     assert.equal((await mantenimiento('/confirmar', empresaA)).status, 200)
-    assert.match((await trasladar(backendA)).stderr, /la instancia B ejecuta «version-b»/, 'sólo con la versión destino')
+    assert.match((await trasladar(backendA)).stderr, /tiene registrada «version-b» y este comando es de «version-a»/, 'sólo con la versión destino')
     const plan = await trasladar(backendB)
     assert.equal(plan.status, 0, plan.stderr)
     assert.equal(JSON.parse(plan.stdout).migracionesPendientes.length, 2)
@@ -521,6 +523,7 @@ describe('SES Central con instancias comerciales A y B', { skip: !ACTIVA }, () =
       pedido.write('{')
       return () => { pedido.end('}'); return respuesta }
     }
+    await db.sesInstancia.update({ where: { id: 'B' }, data: { versionAprobada: VERSIONES.B } })
     await assert.rejects(trasladarEmpresa({ database: BASES_EMPRESA.B, instanciaId: 'B', ejecutar: true, confirmaBase: BASES_EMPRESA.B }, {
       rutaBackend: backendB, env: { ...entornoMantenimiento(), SES_BACKUP_DIR: sinRespaldo }, db, version: VERSIONES.B,
       cli: (...argumentos) => { recibir ??= enviarCancelacion(); return ejecutarCLI(...argumentos) },
