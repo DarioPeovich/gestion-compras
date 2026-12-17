@@ -2,9 +2,11 @@
 
 Versión vigente: **Compras v1.1.0**
 
-Última actualización: **16/12/2026**
+Última actualización: **17/12/2026**
 
 ## Punto de corte y etapa vigente
+
+**Publicación de imágenes (17/12/2026):** objetivo 5 de la etapa 5 de despliegue, **validado en GitHub y VirtualBox y cerrado**. Un workflow manual publica en GHCR privado la imagen de una etiqueta Git y los servidores la descargan por digest; `v1.1.0-prueba.1` está instalada en la instancia A de la VM, con las empresas en B sin cambios. No se ensayaron operaciones comerciales completas con esa imagen. Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 20.10.
 
 **Distribución de versiones (17/12/2026):** microobjetivo 4B de la etapa 5 de despliegue, **validado en VirtualBox y cerrado**. El comando `distribucionVersiones.mjs` completa el ciclo piloto, aprobación, distribución y promoción; en la VM se promovió B a ESTABLE con las dos empresas. El manejo de fallos, las empresas nuevas y las inactivas sólo se probaron en desarrollo. Detalle y lo no comprobado en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 20.9.
 

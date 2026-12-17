@@ -2,6 +2,15 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Publicación de imágenes con GitHub Actions y GHCR, objetivo 5 de la etapa 5 — cerrado el 17/12/2026
+
+Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 20.10.
+
+- Workflow manual `publicar-imagen.yml` (`6774f27`): publica en GHCR la imagen de una etiqueta Git, sin `latest` y sin sobrescribir versiones.
+- Los servidores la descargan por digest y la etiquetan `ses-compras:<versión>`; el traslado con `docker save` queda como contingencia.
+- **Validado (17/12/2026):** publicación de `v1.1.0-prueba.1`, descarga por digest e instalación sólo en A, sin reiniciar B ni SES Central.
+- **Limitaciones:** el paquete nació público y se cambió a mano a privado; sin ensayar la repetición de una versión ni operaciones comerciales completas; sólo `linux/amd64`, sin firma.
+
 ## Distribución de versiones, microobjetivo 4B de la etapa 5 — cerrado el 17/12/2026
 
 Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 20.9.

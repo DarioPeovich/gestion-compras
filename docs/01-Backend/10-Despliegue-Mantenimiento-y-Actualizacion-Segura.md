@@ -301,7 +301,7 @@ Se informan sin resolverlas unilateralmente.
 | --- | --- |
 | Diseño conceptual (este documento) | **Consensuado**, 04/12/2026 |
 | Verificaciones técnicas (sección 15) | **Revisión del repositorio realizada** antes de aprobar la secuencia. En 1B se verificaron la instalación y el funcionamiento del paquete en Ubuntu, con validación HTTPS parcial. Las pruebas de OCR con IA, registración definitiva, ejecución como servicio y respaldo con restauración siguen pendientes (sección 18.3 a 18.7). Las verificaciones de las etapas 2 a 6 corresponden a sus respectivas etapas. |
-| Planificación e implementación | Secuencia de seis etapas aprobada (sección 18); **las etapas 1A y 1B (validación en Ubuntu) están ejecutadas**; la etapa 2 está finalizada dentro del alcance validado (sección 18.8); la 3, validada en VirtualBox con el traslado a Hostinger pendiente; la 4, finalizada (sección 19); la 5, en curso: tres objetivos aprobados en VirtualBox (secciones 20.6 a 20.8), los microobjetivos 4A y 4B validados y cerrados (20.9), el quinto objetivo aprobado (20.10) y el resto en diseño (sección 20); la 6, sin autorización |
+| Planificación e implementación | Secuencia de seis etapas aprobada (sección 18); **las etapas 1A y 1B (validación en Ubuntu) están ejecutadas**; la etapa 2 está finalizada dentro del alcance validado (sección 18.8); la 3, validada en VirtualBox con el traslado a Hostinger pendiente; la 4, finalizada (sección 19); la 5, en curso: tres objetivos aprobados en VirtualBox (secciones 20.6 a 20.8), los microobjetivos 4A y 4B validados y cerrados (20.9), el quinto objetivo validado y cerrado (20.10) y el resto en diseño (sección 20); la 6, sin autorización |
 | Etapa 1A: paquete de producción | **Terminada (09/12/2026)** |
 | Etapa 1B: validación en Linux | **Ejecutada (10/12/2026): instalación y validación funcional satisfactorias en Ubuntu; HTTPS parcial; OCR con IA, registración definitiva, servicio y respaldo sin probar** (sección 18.3 a 18.7). **Etapa 2 finalizada dentro del alcance validado.** La etapa 3 se desarrolló después con Docker Compose: pasos 1 a 3 validados en VirtualBox, con pendientes; el traslado a Hostinger sigue pendiente (documento 10, secciones 18.9 a 18.11). |
 | Módulo de parametrización por empresa | **Cerrado** (documento 09) |
@@ -655,7 +655,7 @@ Ejecutada por el propietario en VirtualBox, con acceso por Cloudflare (`https://
 
 ## 20. Etapa 5: diseño arquitectónico (en curso)
 
-**Estado al 17/12/2026: en diseño, con tres objetivos aprobados** (SES Central independiente, 20.6; acceso único y enrutamiento, 20.7; coexistencia de instancias A/B, 20.8) **los microobjetivos 4A y 4B validados en VirtualBox y cerrados** (20.9). El quinto objetivo, publicación con GitHub Actions y GHCR, tiene diseño y alcance aprobados (20.10). El resto sigue **sin autorización de implementación**. Aquí «etapa 5» es la **de despliegue** (sección 18), distinta de la etapa 5 de la consolidación de la persistencia (documento 11).
+**Estado al 17/12/2026: en diseño, con tres objetivos aprobados** (SES Central independiente, 20.6; acceso único y enrutamiento, 20.7; coexistencia de instancias A/B, 20.8) **los microobjetivos 4A y 4B validados en VirtualBox y cerrados** (20.9). El quinto objetivo, publicación con GitHub Actions y GHCR, está **validado en GitHub y VirtualBox y cerrado** (20.10). El resto sigue **sin autorización de implementación**. Aquí «etapa 5» es la **de despliegue** (sección 18), distinta de la etapa 5 de la consolidación de la persistencia (documento 11).
 
 ### 20.1 ACORDADO (consensuado al 15/12/2026)
 
@@ -1209,9 +1209,9 @@ Validación funcional ejecutada por el propietario en la VM existente, que el pr
 
 **Restricciones.** Regla rectora de robustez, recuperación y finalización (`AGENTS.md`, sección 8); sin rediseñar Docker Compose, mantenimiento, migraciones, enrutamiento ni distribución de versiones; sin automatizar despliegues, sin interfaces administrativas, tablas ni dependencias innecesarias; sin repetir pruebas anteriores; las credenciales y las publicaciones reales requieren autorización expresa.
 
-**Implementación (17/12/2026; sin commit y sin ninguna publicación real).** `.github/workflows/publicar-imagen.yml`. Procedimiento de publicación, descarga y validación en `despliegue/INSTALACION-DOCKER.md`, sección 16. No cambian el código de SES, `prepararPaquete.mjs`, el Dockerfile ni `compose.yaml`.
+**Implementación (17/12/2026; versionada en `6774f27`).** `.github/workflows/publicar-imagen.yml`. Procedimiento de publicación, descarga y validación en `despliegue/INSTALACION-DOCKER.md`, sección 16. No cambian el código de SES, `prepararPaquete.mjs`, el Dockerfile ni `compose.yaml`.
 
-**Decisiones técnicas de la implementación** (pendientes de aprobación del propietario):
+**Decisiones técnicas de la implementación** (**aprobadas por el propietario el 17/12/2026**):
 
 1. Imagen `ghcr.io/<propietario>/ses-compras`; la etiqueta de la imagen es la etiqueta Git, que se escribe al iniciar el workflow. `VERSION.json` debe informar esa versión y ese commit.
 2. Se rechazan `latest`, las terminadas en `-sin-commit` y las que Docker no admite.
@@ -1222,8 +1222,6 @@ Validación funcional ejecutada por el propietario en la VM existente, que el pr
 
 **Verificado en desarrollo:** empaquetado sin `--sin-commit` desde un clon limpio etiquetado; ejecución local de la validación de etiquetas y de la comprobación de `VERSION.json`; sintaxis de los cuatro bloques y lectura del YAML; respuestas 200 y 404 del registro con una imagen pública; mayúsculas de los imports relativos y con alias (en Linux se distinguen).
 
-**Sin comprobar:** la ejecución en GitHub, la construcción en el ejecutor (incluido el frontend compilado en Linux), la publicación, la visibilidad del paquete, la respuesta del registro cuando el paquete todavía no existe, la descarga por digest y la validación en A.
-
 **Limitaciones.**
 
 - Que no se sobrescriba lo garantiza el workflow, no GHCR: con permisos sobre el paquete se puede reemplazar o borrar una versión a mano. Lo instalado queda identificado por su digest.
@@ -1231,3 +1229,33 @@ Validación funcional ejecutada por el propietario en la VM existente, que el pr
 - Sólo `linux/amd64`; la imagen no va firmada y el workflow no corre pruebas.
 - Reconstruir el mismo commit puede dar otro digest (paquetes de Debian): cada versión se publica una sola vez.
 - El token de lectura alcanza a todos los paquetes de la cuenta.
+- El paquete **nació público**, contra lo previsto: que sea privado depende de un ajuste manual en GitHub, ya hecho. La imagen no lleva configuración, claves ni datos, pero sí el código, y estuvo accesible hasta el cambio.
+
+#### Validación en GitHub y VirtualBox y cierre del objetivo 5 (17/12/2026)
+
+Validación ejecutada e informada por el propietario, que la da por satisfactoria.
+
+| Comprobado | Resultado |
+| --- | --- |
+| Workflow | Versionado en `6774f27` |
+| Etiqueta Git | `v1.1.0-prueba.1`, anotada |
+| Disparo | Los push del código y de la etiqueta **no** publicaron |
+| Primera ejecución manual | Exitosa, en 1 minuto y 3 segundos |
+| Imagen | `ghcr.io/dariopeovich/ses-compras` |
+| Digest | `sha256:b264fc95c2453e63dc1fbb27a8be3c3694b9fd191bcc8a27361836e9501b08ff` |
+| Visibilidad | Apareció **pública**; se desactivó la herencia de acceso del repositorio y se cambió a **Private**, conservando el acceso de GitHub Actions y la imagen publicada |
+| Credencial de descarga | Token clásico con `read:packages`, vencimiento de 30 días |
+| Descarga | Autenticación, descarga por digest, etiquetado local y cierre de sesión |
+| Identidad | `linux/amd64`, `VERSION.json` y digest verificados |
+| Instalación | Sólo en A, con Docker Compose, sin reiniciar B ni SES Central |
+| Servicio | Las dos API responden `ACTIVO`, PostgreSQL `ACTIVA` y `proteccionesTraslado: 2` |
+| Empresas | Las dos figuran operativas en SES Central |
+| Sin intervención | No hubo migraciones, traslados ni cambios en Hostinger |
+
+La publicación exitosa despeja dos dudas de la implementación: el frontend compila en Linux y, con el paquete todavía inexistente, el registro respondió que la versión no existía.
+
+**No ensayado:** repetir la publicación de una versión existente; operaciones comerciales completas con la imagen nueva; y una segunda publicación con los permisos del paquete ya cambiados.
+
+**Versión registrada pendiente de sincronizar.** La versión instalada en A cambió a `v1.1.0-prueba.1`, pero `ses_instancias` conserva la anterior. **Antes de iniciar una distribución** hay que sincronizarla con el procedimiento existente (`distribucionVersiones.mjs registrar`, 20.9).
+
+**Estado al cierre.** El objetivo 5 está **cerrado**. En la VM, A (PILOTO, sin empresas) ejecuta `v1.1.0-prueba.1`; B (ESTABLE, con las dos empresas) y SES Central no cambiaron. El servicio `mantenimiento` usa la imagen de A: para operar las bases de las empresas de B, indicar su versión con `SES_A_VERSION` en el comando. Se conservan las limitaciones de arriba. El resto de la etapa 5 sigue sin autorización.
