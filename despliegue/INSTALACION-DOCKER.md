@@ -535,7 +535,7 @@ dist4b() { sudo SES_A_VERSION=ses-4b-b-sin-commit docker compose run --rm manten
 
 **Volver a las imágenes anteriores** (sin empresas en mantenimiento): `sudo docker compose down --remove-orphans`, restaurar `.env.antes-4b` y `sudo docker compose up -d`. La migración es compatible con el código anterior: no hace falta restaurar `ses_global`.
 
-## 16. Publicar y descargar imágenes desde GHCR (documento 10, sección 20.10; validado en GitHub y VirtualBox el 17/12/2026)
+## 16. Publicar y descargar imágenes desde GHCR (documento 10, sección 20.10; validado en GitHub y VirtualBox el 17/12/2026, con dos publicaciones)
 
 Es el circuito habitual. El manual (secciones 2, 3 y 9: paquete, `docker build`, `docker save` y `docker load`) queda como **contingencia**.
 
@@ -550,7 +550,7 @@ Requisito: el workflow `.github/workflows/publicar-imagen.yml` en `main`.
    ```
 2. GitHub → repositorio → **Actions** → **Publicar imagen** → **Run workflow**: rama `main`, etiqueta `<versión>`.
 3. Del resumen de la ejecución, anotar **versión, commit y la imagen por digest** (`ghcr.io/dariopeovich/ses-compras@sha256:…`).
-4. Comprobar que el paquete `ses-compras` sea **Private**. En la primera publicación **apareció público**: en la configuración del paquete se desactivó la herencia de acceso del repositorio y se cambió la visibilidad, conservando el acceso de GitHub Actions. Volver a comprobarlo tras la siguiente publicación, que todavía no se ensayó con esos permisos.
+4. Comprobar que el paquete `ses-compras` sea **Private**. En la primera publicación **apareció público**: en la configuración del paquete se desactivó la herencia de acceso del repositorio y se cambió la visibilidad, conservando el acceso de GitHub Actions. La segunda publicación, ya con el paquete privado, fue exitosa.
 
 Un push no publica ni instala nada. Repetir una versión ya publicada se rechaza.
 
@@ -574,7 +574,9 @@ sudo docker image inspect ses-compras:$VERSION --format '{{join .RepoDigests " "
 
 `VERSION.json` debe informar la versión y el commit anotados, y `RepoDigests`, el mismo digest. En producción se descarga **ese mismo digest**: no se reconstruye.
 
-### Instalar en A (PILOTO y sin empresas; validado en la VM el 17/12/2026)
+### Instalar en la PILOTO sin empresas (validado en A el 17/12/2026)
+
+**Desde la promoción del 17/12/2026, A es ESTABLE y la PILOTO es B:** en los pasos siguientes usar `SES_B_VERSION`, `ses-b`, el puerto 3003 y `--instancia B`. El servicio `mantenimiento` sigue usando la imagen de `SES_A_VERSION`: para trasladar o distribuir hacia B, anteponer `SES_A_VERSION=<versión destino>` al comando.
 
 No toca a B ni a SES Central (`SES_B_VERSION` y `SES_CENTRAL_VERSION` no cambian), ni migra bases.
 

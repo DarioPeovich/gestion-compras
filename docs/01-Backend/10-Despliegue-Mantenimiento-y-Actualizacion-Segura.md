@@ -12,6 +12,8 @@ Documento rector del diseño conceptual **consensuado entre el propietario del p
 
 **Actualización del 15/12/2026.** La **etapa 5 de despliegue** (instancias ESTABLE y PILOTO) está **en diseño arquitectónico**; sólo se autorizaron, y ya se aprobaron, sus dos primeros objetivos (20.6 y 20.7). Lo consensuado, lo pendiente y lo reemplazado están en la sección 20.
 
+**Actualización del 17/12/2026.** La **etapa 5 de despliegue quedó cerrada definitivamente** con la validación integral (20.11).
+
 Cada afirmación está clasificada con una de estas etiquetas:
 
 | Etiqueta | Significado |
@@ -301,7 +303,7 @@ Se informan sin resolverlas unilateralmente.
 | --- | --- |
 | Diseño conceptual (este documento) | **Consensuado**, 04/12/2026 |
 | Verificaciones técnicas (sección 15) | **Revisión del repositorio realizada** antes de aprobar la secuencia. En 1B se verificaron la instalación y el funcionamiento del paquete en Ubuntu, con validación HTTPS parcial. Las pruebas de OCR con IA, registración definitiva, ejecución como servicio y respaldo con restauración siguen pendientes (sección 18.3 a 18.7). Las verificaciones de las etapas 2 a 6 corresponden a sus respectivas etapas. |
-| Planificación e implementación | Secuencia de seis etapas aprobada (sección 18); **las etapas 1A y 1B (validación en Ubuntu) están ejecutadas**; la etapa 2 está finalizada dentro del alcance validado (sección 18.8); la 3, validada en VirtualBox con el traslado a Hostinger pendiente; la 4, finalizada (sección 19); la 5, en curso: tres objetivos aprobados en VirtualBox (secciones 20.6 a 20.8), los microobjetivos 4A y 4B validados y cerrados (20.9), el quinto objetivo validado y cerrado (20.10) y el resto en diseño (sección 20); la 6, sin autorización |
+| Planificación e implementación | Secuencia de seis etapas aprobada (sección 18); **las etapas 1A y 1B (validación en Ubuntu) están ejecutadas**; la etapa 2 está finalizada dentro del alcance validado (sección 18.8); la 3, validada en VirtualBox con el traslado a Hostinger pendiente; la 4, finalizada (sección 19); la 5, **cerrada** (17/12/2026; sección 20); la 6, sin autorización |
 | Etapa 1A: paquete de producción | **Terminada (09/12/2026)** |
 | Etapa 1B: validación en Linux | **Ejecutada (10/12/2026): instalación y validación funcional satisfactorias en Ubuntu; HTTPS parcial; OCR con IA, registración definitiva, servicio y respaldo sin probar** (sección 18.3 a 18.7). **Etapa 2 finalizada dentro del alcance validado.** La etapa 3 se desarrolló después con Docker Compose: pasos 1 a 3 validados en VirtualBox, con pendientes; el traslado a Hostinger sigue pendiente (documento 10, secciones 18.9 a 18.11). |
 | Módulo de parametrización por empresa | **Cerrado** (documento 09) |
@@ -317,7 +319,7 @@ Se informan sin resolverlas unilateralmente.
 | 2 | Actualización por empresa | **Finalizada dentro del alcance validado (sección 18.8), paquete `b6ce444`** |
 | 3 | Primer servidor Linux real | **Con Docker Compose (sección 18.9): pasos 1 (12/12/2026, con pendientes) y 2 (13/12/2026) validados en VirtualBox; paso 3 (14/12/2026, con pendientes) validado en VirtualBox (sección 18.11); traslado a Hostinger pendiente;** el VPS de Hostinger sigue con la instalación tradicional |
 | 4 | Mantenimiento seguro por empresa | **Finalizada** (14/12/2026) con el alcance funcional validado en VirtualBox (sección 19.12) |
-| 5 | Instancias ESTABLE y PILOTO | **En curso:** aprobados SES Central independiente (20.6) y acceso único con enrutamiento (20.7); el resto en diseño, sin autorizar |
+| 5 | Instancias ESTABLE y PILOTO | **Cerrada definitivamente** (17/12/2026), con la validación integral (sección 20.11) |
 | 6 | Administración Central | Sin autorizar |
 
 **El primer VPS se usa exclusivamente para validación hasta que exista un mecanismo de actualización segura.** Quedan fuera de la etapa 1A (preparación del paquete): mecanismos de actualización, mantenimiento, enrutamiento y Administración Central, Docker, CI/CD, etiquetas oficiales y máquinas virtuales. La exclusión de máquinas virtuales se refiere a la preparación del paquete productivo; no alcanza a la validación de la etapa 1B, que se realizó en una máquina virtual con Ubuntu.
@@ -653,9 +655,9 @@ Ejecutada por el propietario en VirtualBox, con acceso por Cloudflare (`https://
 
 **Cierre.** La etapa 4 queda **finalizada con el alcance funcional validado**. Siguen pendientes, fuera de la etapa: el arrastre de `IDExternal` en el GroupWare de WinDev, **prioritario antes de producción** (Roadmap 12; documento 12, sección 14), y la mejora del título del botón **Confirmar** (Roadmap 22). La etapa 5 no se comenzó.
 
-## 20. Etapa 5: diseño arquitectónico (en curso)
+## 20. Etapa 5: diseño y ejecución (cerrada el 17/12/2026)
 
-**Estado al 17/12/2026: en diseño, con tres objetivos aprobados** (SES Central independiente, 20.6; acceso único y enrutamiento, 20.7; coexistencia de instancias A/B, 20.8) **los microobjetivos 4A y 4B validados en VirtualBox y cerrados** (20.9). El quinto objetivo, publicación con GitHub Actions y GHCR, está **validado en GitHub y VirtualBox y cerrado** (20.10). El resto sigue **sin autorización de implementación**. Aquí «etapa 5» es la **de despliegue** (sección 18), distinta de la etapa 5 de la consolidación de la persistencia (documento 11).
+**Estado: cerrada definitivamente el 17/12/2026.** Se completaron SES Central independiente (20.6), acceso único y enrutamiento (20.7), coexistencia de instancias A/B (20.8), actualización individual y distribución de versiones (20.9), publicación con GitHub Actions y GHCR (20.10) y validación integral (20.11). Lo que sigue pendiente (20.3 y limitaciones de cada objetivo) se conserva sin autorización de implementación. Aquí «etapa 5» es la **de despliegue** (sección 18), distinta de la etapa 5 de la consolidación de la persistencia (documento 11).
 
 ### 20.1 ACORDADO (consensuado al 15/12/2026)
 
@@ -716,7 +718,7 @@ Ejecutada por el propietario en VirtualBox, con acceso por Cloudflare (`https://
 
 ### 20.3 Pendiente de diseño o aprobación
 
-Los puntos siguientes **no están decididos**; la lista no propone soluciones.
+Los puntos siguientes **no están decididos**; la lista no propone soluciones. La tabla no se revisó punto por punto al cerrar la etapa 5: lo que no figura como resuelto se conserva como pendiente.
 
 | Tema | Qué falta |
 | --- | --- |
@@ -1259,3 +1261,140 @@ La publicación exitosa despeja dos dudas de la implementación: el frontend com
 **Versión registrada pendiente de sincronizar.** La versión instalada en A cambió a `v1.1.0-prueba.1`, pero `ses_instancias` conserva la anterior. **Antes de iniciar una distribución** hay que sincronizarla con el procedimiento existente (`distribucionVersiones.mjs registrar`, 20.9).
 
 **Estado al cierre.** El objetivo 5 está **cerrado**. En la VM, A (PILOTO, sin empresas) ejecuta `v1.1.0-prueba.1`; B (ESTABLE, con las dos empresas) y SES Central no cambiaron. El servicio `mantenimiento` usa la imagen de A: para operar las bases de las empresas de B, indicar su versión con `SES_A_VERSION` en el comando. Se conservan las limitaciones de arriba. El resto de la etapa 5 sigue sin autorización.
+
+### 20.11 Sexto objetivo: validación integral
+
+**Alcance aprobado por el propietario (17/12/2026)** — decisión consensuada. **Ejecutado y cerrado el 17/12/2026**; resultados al final de la sección.
+
+**Objetivo.** Recorrer el circuito completo con una imagen publicada: publicar, descargar, instalar, actualizar la piloto, comprobar su funcionamiento, distribuir y promover.
+
+**Límites.** No se repiten auditorías ni pruebas de mecanismos ya validados. **No se registran comprobantes ni se consumen créditos de IA.**
+
+**Versión.** `v1.1.0-prueba.2`, sobre `1d6e851968d9eacd43a61c47f77a34d5c6898eaf`. Su código es el de 4B: no agrega migraciones de `ses_global` ni de empresas.
+
+**Punto de partida** (20.10): A es PILOTO, sin empresas, con `v1.1.0-prueba.1`; B es ESTABLE, con las dos empresas, en `ses-4b-b-sin-commit`; SES Central, en `ses-4b-a-sin-commit`, que **no se actualiza** en esta validación. Los comandos se ejecutan en la VM, en `/srv/ses`.
+
+#### 1. Segunda publicación, con el paquete ya privado
+
+GitHub → **Actions** → **Publicar imagen** → rama `main`, etiqueta `v1.1.0-prueba.2`.
+
+Anotar commit y digest. Comprobar que el paquete sigue **Private** y que `v1.1.0-prueba.1` sigue publicada.
+
+#### 2. Descargar por digest e instalar en A
+
+Con el token de lectura vigente (procedimiento en `despliegue/INSTALACION-DOCKER.md`, sección 16). Si la VM no resuelve nombres: `sudo resolvectl dns enp0s3 8.8.8.8 1.1.1.1`.
+
+```bash
+sudo docker login ghcr.io -u DarioPeovich
+```
+
+```bash
+REF=ghcr.io/dariopeovich/ses-compras@sha256:<digest>
+sudo docker pull $REF && sudo docker tag $REF ses-compras:v1.1.0-prueba.2 && sudo docker logout ghcr.io
+sudo docker run --rm ses-compras:v1.1.0-prueba.2 cat /app/VERSION.json
+cd /srv/ses && sudo cp -p .env .env.antes-prueba2
+```
+
+En `.env`, `SES_A_VERSION=v1.1.0-prueba.2`. Después:
+
+```bash
+sudo docker compose up -d --no-deps ses-a
+sudo docker compose ps
+curl -s http://127.0.0.1:3001/api/status
+```
+
+A informa la versión nueva; B y SES Central no cambian.
+
+#### 3. Registrar la versión y elegir la piloto
+
+```bash
+dist() { sudo docker compose run --rm mantenimiento node scripts/distribucionVersiones.mjs "$@"; }
+dist registrar --instancia A --execute
+dist estado
+```
+
+A debe figurar PILOTO con `v1.1.0-prueba.2`. Anotar los identificadores de las empresas y elegir **Empresa de Prueba B**:
+
+```bash
+PILOTO=<id de Empresa de Prueba B>
+dist piloto --empresa $PILOTO --execute
+```
+
+#### 4. Referencia previa
+
+Antes de anunciar el mantenimiento, ingresar con cada empresa y anotar **cantidad de documentos** (3 en la piloto y 6 en la otra, según lo informado antes), **proveedores** y cuál es la **factura pendiente** que se va a abrir.
+
+#### 5. Actualizar la piloto
+
+En SES Central, anunciar y confirmar el mantenimiento de Empresa de Prueba B. Después, con los mecanismos de 4A:
+
+```bash
+sudo docker compose run --rm mantenimiento node scripts/trasladarEmpresa.mjs --database compras_prueba_b --instancia A
+sudo docker compose run --rm mantenimiento node scripts/trasladarEmpresa.mjs --database compras_prueba_b --instancia A --execute --confirm-database compras_prueba_b
+```
+
+Debe terminar en `TRASLADADA`. Anotar la ruta del respaldo y **habilitar** la empresa en SES Central.
+
+#### 6. Verificación funcional
+
+| Comprobar en la piloto, ya en A | Resultado esperado |
+| --- | --- |
+| Ingreso con AdminPruebaB | Entra |
+| Documentos de Compras | Los mismos de la referencia; el PDF se abre con **Ver** |
+| Proveedores | Los mismos de la referencia |
+| Factura pendiente | Se abre con **Continuar** (o con **Ver**, si no lo ofrece) |
+
+**No pulsar «Procesar», «Reintentar» ni «Procesar factura»** (consultan a la IA) **ni registrar el comprobante.** «Continuar» no consulta a la IA; la pantalla de Preparación puede guardar asociaciones de artículos en forma automática.
+
+#### 7. Aprobar, distribuir y promover
+
+```bash
+dist aprobar --version v1.1.0-prueba.2 --execute
+```
+
+En SES Central, anunciar y confirmar Empresa de Prueba. Después:
+
+```bash
+dist distribuir --todas --execute
+```
+
+Debe terminar en `COMPLETA`. Habilitarla e ingresar con AdminPrueba: repetir las comprobaciones de documentos y proveedores contra la referencia. Luego:
+
+```bash
+dist promover
+dist promover --execute
+dist estado
+```
+
+**Estado final esperado:** A ESTABLE, con las dos empresas activas y sin mantenimiento, en `v1.1.0-prueba.2`; B PILOTO, sin empresas.
+
+**Si algo falla**, detenerse y conservar la salida. La versión no agrega migraciones, así que la vuelta usa lo ya previsto (20.9, «Descartar definitivamente una versión PILOTO»): `dist suspender --execute` y traslado a ESTABLE con su imagen. Antes del paso 5 alcanza con restaurar `.env.antes-prueba2` y recrear `ses-a`.
+
+#### Resultados y cierre del objetivo 6 y de la etapa 5 (17/12/2026)
+
+Validación ejecutada e informada por el propietario, que la da por satisfactoria.
+
+| Comprobado | Resultado |
+| --- | --- |
+| Segunda publicación manual, en GHCR privado | Exitosa: ejecución `49978058210`, 1 minuto y 3 segundos |
+| Versión y commit | `v1.1.0-prueba.2`, `1d6e851968d9eacd43a61c47f77a34d5c6898eaf` |
+| Digest | `sha256:fc8a6d4631b5e8bc73dcfb90e50e6b096eb52610741fdb04287af2b15e3bacb1` |
+| Descarga | Autenticada; etiquetado local, cierre de sesión y `VERSION.json` verificados |
+| Instalación | Sólo en A, sin reiniciar B ni SES Central |
+| Registro de versiones | Sincronizado en `ses_instancias` |
+| Piloto | Empresa de Prueba B |
+| Traslado individual de B a A | Exitoso, sin migraciones ni parámetros pendientes. Respaldo: `/datos/respaldos/compras_prueba_b_20261217T050057Z.dump` |
+| Funcionamiento de la piloto | Ingreso de AdminPruebaB; 3 documentos pendientes y 337 proveedores conservados; PDF original de Nanni bien visualizado |
+| Aprobación | De la versión exacta `v1.1.0-prueba.2` |
+| Distribución de la empresa restante | `COMPLETA`, sin pendientes. Respaldo: `/datos/respaldos/compras_prueba_20261217T050953Z.dump` |
+| Promoción | Exitosa, con 2 empresas activas verificadas |
+| Estado final | A ESTABLE con las dos empresas; B PILOTO sin empresas; ninguna en mantenimiento |
+| SES Central | Conserva su versión independiente, `ses-4b-a-sin-commit` |
+
+La segunda publicación cubre lo que 20.10 dejaba sin ensayar sobre publicar con los permisos del paquete ya cambiados.
+
+**Sin comprobar:** no se aportó evidencia visual del último reingreso de AdminPrueba ni de sus 6 documentos.
+
+**No ensayado:** migraciones nuevas, registración comercial, procesamiento mediante IA ni republicación de una etiqueta existente. No se intervino en Hostinger.
+
+**Estado al cierre.** El objetivo 6 y la **etapa 5 de despliegue quedan cerrados definitivamente**. El servicio `mantenimiento` usa `SES_A_VERSION`, que vuelve a ser la imagen ESTABLE. Se conservan las limitaciones y pendientes registrados, entre ellos: el procedimiento de actualización de SES Central (puntos 24 a 27) no se ejercitó; SES Central sigue en una imagen `-sin-commit`, que antes de producción debe reemplazarse por una construida desde un commit; y la **ayuda contextual de mantenimiento y versiones**, aprobada para la etapa 6 (Roadmap, pendiente 23). La etapa 6 no está autorizada.

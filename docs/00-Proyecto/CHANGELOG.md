@@ -2,6 +2,14 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Validación integral y cierre de la etapa 5 de despliegue — 17/12/2026
+
+Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 20.11.
+
+- Recorrido completo con `v1.1.0-prueba.2`: segunda publicación en GHCR privado, descarga por digest, piloto, traslado, aprobación, distribución y promoción. A quedó ESTABLE con las dos empresas y B PILOTO.
+- **La etapa 5 de despliegue queda cerrada definitivamente.**
+- **Sin comprobar o no ensayado:** último reingreso de AdminPrueba y sus 6 documentos; migraciones nuevas, registración comercial, IA y republicación de una etiqueta.
+
 ## Publicación de imágenes con GitHub Actions y GHCR, objetivo 5 de la etapa 5 — cerrado el 17/12/2026
 
 Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 20.10.

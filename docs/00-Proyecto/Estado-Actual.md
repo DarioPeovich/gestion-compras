@@ -6,6 +6,8 @@ Versión vigente: **Compras v1.1.0**
 
 ## Punto de corte y etapa vigente
 
+**Etapa 5 de despliegue cerrada (17/12/2026):** la validación integral recorrió publicación, descarga, piloto, traslado, distribución y promoción con `v1.1.0-prueba.2`. En la VM, A es ESTABLE con las dos empresas y B es PILOTO. No se ensayaron migraciones nuevas, registración ni IA con esa imagen; la etapa 6 no está autorizada. Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 20.11.
+
 **Publicación de imágenes (17/12/2026):** objetivo 5 de la etapa 5 de despliegue, **validado en GitHub y VirtualBox y cerrado**. Un workflow manual publica en GHCR privado la imagen de una etiqueta Git y los servidores la descargan por digest; `v1.1.0-prueba.1` está instalada en la instancia A de la VM, con las empresas en B sin cambios. No se ensayaron operaciones comerciales completas con esa imagen. Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 20.10.
 
 **Distribución de versiones (17/12/2026):** microobjetivo 4B de la etapa 5 de despliegue, **validado en VirtualBox y cerrado**. El comando `distribucionVersiones.mjs` completa el ciclo piloto, aprobación, distribución y promoción; en la VM se promovió B a ESTABLE con las dos empresas. El manejo de fallos, las empresas nuevas y las inactivas sólo se probaron en desarrollo. Detalle y lo no comprobado en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 20.9.
