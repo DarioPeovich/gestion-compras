@@ -301,7 +301,7 @@ Se informan sin resolverlas unilateralmente.
 | --- | --- |
 | Diseño conceptual (este documento) | **Consensuado**, 04/12/2026 |
 | Verificaciones técnicas (sección 15) | **Revisión del repositorio realizada** antes de aprobar la secuencia. En 1B se verificaron la instalación y el funcionamiento del paquete en Ubuntu, con validación HTTPS parcial. Las pruebas de OCR con IA, registración definitiva, ejecución como servicio y respaldo con restauración siguen pendientes (sección 18.3 a 18.7). Las verificaciones de las etapas 2 a 6 corresponden a sus respectivas etapas. |
-| Planificación e implementación | Secuencia de seis etapas aprobada (sección 18); **las etapas 1A y 1B (validación en Ubuntu) están ejecutadas**; la etapa 2 está finalizada dentro del alcance validado (sección 18.8); la 3, validada en VirtualBox con el traslado a Hostinger pendiente; la 4, finalizada (sección 19); la 5, en curso: tres objetivos aprobados en VirtualBox (secciones 20.6 a 20.8) y el resto en diseño (sección 20); la 6, sin autorización |
+| Planificación e implementación | Secuencia de seis etapas aprobada (sección 18); **las etapas 1A y 1B (validación en Ubuntu) están ejecutadas**; la etapa 2 está finalizada dentro del alcance validado (sección 18.8); la 3, validada en VirtualBox con el traslado a Hostinger pendiente; la 4, finalizada (sección 19); la 5, en curso: tres objetivos aprobados en VirtualBox (secciones 20.6 a 20.8), el microobjetivo 4A validado y cerrado (20.9) y el resto en diseño (sección 20); la 6, sin autorización |
 | Etapa 1A: paquete de producción | **Terminada (09/12/2026)** |
 | Etapa 1B: validación en Linux | **Ejecutada (10/12/2026): instalación y validación funcional satisfactorias en Ubuntu; HTTPS parcial; OCR con IA, registración definitiva, servicio y respaldo sin probar** (sección 18.3 a 18.7). **Etapa 2 finalizada dentro del alcance validado.** La etapa 3 se desarrolló después con Docker Compose: pasos 1 a 3 validados en VirtualBox, con pendientes; el traslado a Hostinger sigue pendiente (documento 10, secciones 18.9 a 18.11). |
 | Módulo de parametrización por empresa | **Cerrado** (documento 09) |
@@ -655,7 +655,7 @@ Ejecutada por el propietario en VirtualBox, con acceso por Cloudflare (`https://
 
 ## 20. Etapa 5: diseño arquitectónico (en curso)
 
-**Estado al 16/12/2026: en diseño, con dos objetivos aprobados** (SES Central independiente, 20.6, y acceso único y enrutamiento, 20.7). El resto sigue **sin autorización de implementación**. Aquí «etapa 5» es la **de despliegue** (sección 18), distinta de la etapa 5 de la consolidación de la persistencia (documento 11).
+**Estado al 17/12/2026: en diseño, con tres objetivos aprobados** (SES Central independiente, 20.6; acceso único y enrutamiento, 20.7; coexistencia de instancias A/B, 20.8) **y el microobjetivo 4A validado en VirtualBox y cerrado** (20.9). El resto sigue **sin autorización de implementación**. Aquí «etapa 5» es la **de despliegue** (sección 18), distinta de la etapa 5 de la consolidación de la persistencia (documento 11).
 
 ### 20.1 ACORDADO (consensuado al 15/12/2026)
 
@@ -960,3 +960,122 @@ Siguen como estaban, sin confirmarse ni reemplazarse: la **actualización genera
 **Cubierto por pruebas automatizadas en desarrollo y no ejercitado en la VM:** el rechazo `INSTANCIA_INCORRECTA`, incluidas las operaciones de Supervisor sobre una instancia ajena; el mantenimiento completo en B con A en uso; y el tratamiento de una instancia que responde 5xx (detalle en los párrafos de pruebas anteriores).
 
 **Estado al cierre de esta sección.** El tercer objetivo está **implementado, auditado dos veces y aprobado funcionalmente en VirtualBox** (16/12/2026). Las imágenes validadas son `-sin-commit`: antes de producción hay que construir desde un paquete con commit. Sigue sin habilitar el traslado operativo de empresas, la distribución de versiones, la aprobación y promoción de PILOTO y la automatización.
+
+### 20.9 Cuarto objetivo: distribución de versiones (microobjetivos 4A y 4B)
+
+| Microobjetivo | Contenido | Estado |
+| --- | --- | --- |
+| **4A – Actualización individual de una empresa** | Actualizar una empresa activa y trasladarla a la instancia comercial de destino sin interrumpir a las demás | **Validado en VirtualBox y cerrado (17/12/2026)** |
+| **4B – Distribución** | Selección y aprobación de PILOTO, distribución progresiva y promoción a ESTABLE (20.1, puntos 8 a 13) | **Sin autorización de implementación** |
+
+**4A: objetivo.** Actualizar una empresa activa y trasladarla a la instancia comercial de destino sin interrumpir las operaciones de las demás empresas. Parte del commit `dcd7a06`.
+
+**Procedimiento aprobado.**
+
+1. Anunciar el mantenimiento de la empresa.
+2. Bloquear nuevas operaciones y esperar la finalización de las admitidas.
+3. Confirmar su disponibilidad para mantenimiento.
+4. Respaldar su base y documentos.
+5. Ejecutar las migraciones e inicializar los parámetros con la versión de destino.
+6. Verificar el resultado de la actualización.
+7. Cambiar la instancia asignada, con la empresa todavía bloqueada.
+8. Habilitarla desde la instancia destino, reutilizando la revocación de sesiones y la liberación de reservas existentes.
+
+**Criterios de aceptación.**
+
+- Se reutilizan los mecanismos de mantenimiento, respaldo, migración, parametrización y enrutamiento existentes.
+- No se puede trasladar una empresa activa sin mantenimiento confirmado y actualización verificada.
+- Ninguna petición de la instancia anterior puede operar después del traslado.
+- La empresa permanece bloqueada ante cualquier fallo del procedimiento.
+- Se conservan sus datos, documentos y parámetros existentes.
+- Las demás empresas siguen operando con normalidad.
+- El procedimiento se verifica con dos instancias y bases descartables.
+
+**Restricciones.** Comandos y scripts reutilizables después en la etapa 6; sin automatizaciones provisionales ni interfaces nuevas; sin 4B; sin recuperación automática; se preservan los procedimientos anteriores de mantenimiento y actualización; sin refactorizaciones ni pruebas generales innecesarias. Sin intervención sobre VirtualBox, Hostinger ni Cloudflare.
+
+**4A: implementación (16/12/2026; validada y cerrada el 17/12/2026).** Sin cambios de esquema; el único cambio de interfaz es que Mantenimiento deja de ofrecer Cancelar después de iniciado un traslado.
+
+| Paso | Quién lo hace |
+| --- | --- |
+| 1 a 3 (anunciar, bloquear y esperar, confirmar) | SES Central, como hasta ahora; los resuelve la instancia de origen |
+| 4 a 7 (respaldar, migrar y parametrizar, verificar, cambiar la instancia) | `scripts/trasladarEmpresa.mjs --database <base> --instancia <A\|B> [--execute --confirm-database <base>]`, ejecutado **con la imagen de la versión destino** |
+| 8 (habilitar) | SES Central; lo resuelve la instancia destino |
+
+*La descripción que sigue incorpora las correcciones de la auditoría (al final de la sección).*
+
+El comando usa los procedimientos existentes de actualización y respaldo (`actualizacionBasesService.js`) y de parámetros. Sin `--execute` sólo informa el plan. Exige empresa activa, asignada a otra instancia y **confirmada** para mantenimiento. Al ejecutar **retira primero la confirmación** y, antes de respaldar o migrar, comprueba que origen y destino estén en ejecución con las protecciones de traslado y que el destino tenga **la misma versión** que el comando. Después verifica que no queden migraciones pendientes y que los parámetros sean consistentes, y recién entonces cambia `instancia_id` y devuelve la confirmación. La empresa permanece bloqueada en todos los casos.
+
+**Cancelar después de iniciado un traslado** (decisión consensuada del propietario, 16/12/2026): una vez iniciado efectivamente el traslado, el mantenimiento **no se puede cancelar**, aunque el traslado falle. La empresa sigue bloqueada y hace falta una nueva confirmación del Supervisor para habilitarla o reintentar. Antes de habilitar se sigue verificando que la base sea compatible. Donde no se inició un traslado, Cancelar funciona como siempre.
+
+**Decisiones técnicas** (tomadas al implementar; aprobadas con el cierre de 4A, 17/12/2026):
+
+1. **Un solo comando para los pasos 4 a 7**, para que el traslado no pueda separarse de la actualización verificada y sirva después a la etapa 6.
+2. **Confirmación retirada al empezar** (se graba en `ses_global` de inmediato) y **cerrojo por empresa** (de transacción, se libera aunque el proceso muera) mientras corre el comando. Habilitar se rechaza porque la empresa no está confirmada; confirmar, cancelar y otro traslado se rechazan por el cerrojo (`TRASLADO_EN_CURSO`), sin quedar en espera.
+3. **Siempre hay un respaldo previo**, también cuando no hay migraciones ni parámetros que aplicar.
+4. **Compuerta por instancia:** además de la autenticación, las dos compuertas que abren la base de una empresa (operador y Supervisor) rechazan con `INSTANCIA_INCORRECTA`. Cubre una petición autenticada en el origen antes del traslado y demorada hasta después de habilitar.
+5. **Desbloqueo protegido** (sólo con `SES_INSTANCIA_ID`): habilitar, confirmar y cancelar los resuelve únicamente la instancia asignada (`INSTANCIA_INCORRECTA`), sobre la fila que usa la operación y con la escritura condicionada a esa instancia. Habilitar, y cancelar cuando la empresa ya está bloqueada, rechazan además una base cuyas migraciones no coinciden con las de la versión (`BASE_NO_ACTUALIZADA`) y cierran sus conexiones, para permitir restaurarla. No comprueban los parámetros: un valor inválido dejaría la empresa bloqueada sin forma de corregirlo.
+6. `GET /api/status` de cada instancia informa `instancia`, `version` y `proteccionesTraslado`. Este último identifica las garantías del código, no la versión comercial (`PROTECCIONES_TRASLADO`).
+7. En Compose, el servicio `mantenimiento` recibe `SES_INSTANCIA_A_URL` y `SES_INSTANCIA_B_URL`; la versión destino se elige con `SES_A_VERSION=<versión>` al ejecutar el comando (ver `despliegue/INSTALACION-DOCKER.md`).
+8. **Marca persistente sin cambios de esquema:** al retirar la confirmación, el traslado reemplaza en `ses_global` la hora de bloqueo (`mantenimiento_bloqueo_desde`) por una marca fija (`BLOQUEO_POR_TRASLADO`, 1970-01-01). La empresa figura bloqueada como antes; cancelar la rechaza (`TRASLADO_INICIADO`) y escribe condicionada a la hora que leyó. La marca se borra al habilitar. Se pierde la hora de bloqueo anunciada, que no se usa en ninguna pantalla ni regla. La lista de mantenimiento informa `trasladoIniciado`. `PROTECCIONES_TRASLADO` pasa a **2**: una imagen sin esta regla, que permitiría cancelar, no traslada.
+
+**Ante un fallo** la empresa queda bloqueada, asignada al origen y, si el comando llegó a ejecutarse, **sin confirmar** y sin posibilidad de cancelar; el informe indica el respaldo. Nada la desbloquea sin una nueva decisión del Supervisor. La recuperación es manual: **confirmar de nuevo** y luego repetir, o restaurar con `restaurarBase.mjs`, o habilitar en el origen (que verifica la base).
+
+**Pruebas (16/12/2026), en desarrollo con PostgreSQL 17 y bases descartables:**
+
+- `sesCentralPostgresReal.test.mjs` (2/2): dos instancias como procesos separados, con versiones distintas; B trae una migración adicional. Conserva el traslado y la migración reales (conservación de documento, PDF y parámetros, reposición del faltante, la otra empresa operando, restauración tras una migración fallida y habilitación desde B) e incorpora los escenarios de la auditoría.
+- `sesCentral.test.mjs` y `contextoEmpresa.test.mjs` (26/26); mantenimiento (con PostgreSQL real), parametrización y estado (47/47).
+- Antes de la auditoría, otras pruebas relacionadas: 286, con 275 correctas, 8 omitidas y **3 fallas anteriores a 4A** (aislamiento en PostgreSQL real de Comprobantes, Proveedores y Remitos: «The column `existe` does not exist»), reproducidas en una copia limpia de `dcd7a06`. Informadas, no corregidas. No se repitieron.
+
+**Limitaciones.**
+
+- La reserva de documentos liberada al habilitar no se ejercitó en la prueba de dos instancias ni en la VM (usa el mecanismo ya probado de la etapa 4). Lo validado en Docker y VirtualBox, y lo que no, se detalla al final de la sección.
+- **Origen y destino** tienen que ejecutar imágenes construidas con estas correcciones; si no, el comando no traslada.
+- Las protecciones se comprueban al empezar. Reemplazar después una instancia por una imagen anterior las pierde.
+- La verificación es de migraciones y parámetros; no comprueba el funcionamiento comercial de la versión destino.
+- Un rechazo al ejecutar, posterior a las comprobaciones de la empresa (por ejemplo, destino detenido), también cuenta como traslado iniciado: retira la confirmación e impide cancelar. El plan, sin `--execute`, detecta esos casos sin cambiar nada.
+- Si el comando falla después de migrar, repetirlo genera otro respaldo, ya migrado; el anterior a la actualización es el del primer intento.
+- Una vez habilitada en el destino, restaurar el respaldo previo pierde lo registrado después.
+- `asignarInstancia.mjs` (empresas inactivas, pruebas) sigue sin migrar ni verificar.
+- Los cambios de `ses_global` que traiga una versión se aplican aparte, como antes.
+
+#### Auditoría de 4A (16/12/2026)
+
+**Dictamen de Codex:** NO APTA PARA VALIDACIÓN FUNCIONAL EN VIRTUALBOX, con tres bloqueantes. El propietario autorizó corregir exclusivamente esos tres.
+
+| Bloqueante | Corrección | Regresión |
+| --- | --- | --- |
+| 1. Una habilitación pedida antes o durante un traslado podía desbloquear la empresa si éste fallaba | El traslado retira la confirmación al empezar y sólo la devuelve al terminar bien; confirmar y cancelar se rechazan mientras corre | Traslado fallido sin cambio de esquema, con habilitación demorada desde antes y peticiones de habilitar, confirmar, cancelar y trasladar durante el proceso |
+| 2. La habilitación podía ejecutarse desde una instancia que ya no era la asignada | La instancia se comprueba en la operación misma (también en confirmar y cancelar) | Peticiones tardías de la instancia anterior tras el traslado, con el mismo esquema |
+| 3. No se exigía que origen y destino tuvieran las protecciones de 4A | El comando consulta a ambas instancias y exige `proteccionesTraslado`, sin exigir la misma versión comercial | Origen sin informar instancia, origen y destino sin protecciones: sin respaldo, migración ni cambio de instancia |
+
+**Decisión reemplazada:** la primera implementación dejaba tomada la fila de la empresa y hacía esperar a la habilitación, lo que permitía que se aplicara después de un fallo.
+
+**Resultado:** las pruebas anteriores pasan. Además, en una copia descartable se quitó cada protección por separado y la prueba integrada falló en los tres casos (en el primero, ya en la comprobación de que la confirmación queda retirada). También se corrigió en el comando un aborto de Node en Windows al salir después de consultar una instancia (`process.exit`).
+
+**Segunda revisión de Codex (16/12/2026):** confirmó las tres correcciones anteriores y dejó **un único bloqueante**: una cancelación enviada durante el traslado y recibida después de un fallo se trataba como nueva y podía desbloquear la empresa. El propietario aprobó la regla de no permitir cancelar una vez iniciado el traslado (arriba, y decisión 8).
+
+- **Regresión:** se envía Cancelar a SES Central a medio transmitir durante un traslado que falla en el respaldo, con la base todavía compatible con el origen, y se completa después del fallo: `409 TRASLADO_INICIADO` y la empresa sigue bloqueada. Con la restricción quitada a propósito, la misma petición responde `200` y la desbloquea.
+- **Resultados (16/12/2026):** `sesCentralPostgresReal.test.mjs` 2/2 (dos corridas seguidas); `sesCentral.test.mjs` y `contextoEmpresa.test.mjs` 26/26; mantenimiento, con PostgreSQL real, 21/21; estado de mantenimiento del frontend 4/4. La pantalla se comprobó en el navegador con datos simulados: sin Cancelar tras un traslado, con Cancelar en los demás.
+
+**Decisión del propietario (16/12/2026):** acepta las correcciones y las pruebas de 4A; **no se requiere otra auditoría de Codex**. Pendiente: la validación funcional en VirtualBox, con los paquetes `dcd7a06-sin-commit` (A) y `ses-4a-b-sin-commit` (B), ambos con `PROTECCIONES_TRASLADO = 2`.
+
+#### Validación en VirtualBox y cierre de 4A (17/12/2026)
+
+Validación funcional ejecutada por el propietario en la VM existente, que el propietario da por satisfactoria.
+
+| Comprobado en VirtualBox | Resultado |
+| --- | --- |
+| Instalación de `dcd7a06-sin-commit` (A) y `ses-4a-b-sin-commit` (B) | Ambas informan `proteccionesTraslado: 2` |
+| Respaldo de las tres bases | Satisfactorio, con los 6 documentos de A y los 3 de B |
+| Actualización de la infraestructura | Sin migraciones pendientes |
+| Mantenimiento individual de Empresa de Prueba B | Realizado |
+| Traslado de B a A con la instancia destino A detenida | El fallo se informó correctamente |
+| Estado tras el fallo | La empresa siguió bloqueada y desapareció la acción **Cancelar** |
+| Recuperación de A, nueva confirmación y traslado | Respaldo previo y resultado `TRASLADADA`, sin migraciones ni parámetros nuevos necesarios |
+| Habilitación desde SES Central | Satisfactoria; ambas empresas quedaron operativas |
+
+**Sin comprobar:** no se aportaron evidencias del último reingreso de los operadores ni de la versión que recibió AdminPruebaB después del traslado.
+
+**Comprobado sólo por pruebas automatizadas en desarrollo** (no ejercitado en la VM): traslado con migraciones o parámetros pendientes; migración fallida y restauración; Cancelar recibido después de un traslado fallido; habilitación, confirmación y cancelación tardías desde la instancia anterior (`INSTANCIA_INCORRECTA`); rechazo de una base incompatible (`BASE_NO_ACTUALIZADA`) y de instancias sin las protecciones.
+
+**Estado al cierre.** 4A está **cerrado**. La VM quedó con `ses-a` en `dcd7a06-sin-commit`, `ses-b` en `ses-4a-b-sin-commit` y Empresa de Prueba B atendida por A. Las imágenes validadas son `-sin-commit`: antes de producción hay que construir desde un paquete con commit. 4B sigue sin autorización.

@@ -2,6 +2,19 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Actualización individual de una empresa, microobjetivo 4A de la etapa 5 — cerrado el 17/12/2026
+
+Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 20.9.
+
+- Comando `trasladarEmpresa.mjs`: con la empresa confirmada en mantenimiento, respalda, migra e inicializa parámetros con la versión de destino, verifica y cambia la instancia asignada.
+- Una instancia no habilita una base que no corresponde a sus migraciones (`BASE_NO_ACTUALIZADA`) ni abre la de una empresa de otra instancia.
+- Corrección de la auditoría: un traslado retira la confirmación al empezar; habilitar, confirmar y cancelar sólo los resuelve la instancia asignada; origen y destino deben tener las protecciones de traslado.
+- Iniciado un traslado, el mantenimiento ya no se puede cancelar, aunque falle: la empresa se confirma de nuevo y se habilita. La pantalla deja de ofrecer Cancelar.
+- `GET /api/status` de una instancia informa `instancia`, `version` y `proteccionesTraslado`; `compose.yaml` agrega sus direcciones al servicio `mantenimiento`.
+- **Validado en VirtualBox (17/12/2026):** fallo con el destino detenido, nueva confirmación, traslado de B a A y habilitación; respaldos correctos y sin migraciones pendientes.
+- Regla rectora nueva en `AGENTS.md` (sección 8) y en la Guía (sección 12): robustez, recuperación y criterio de finalización.
+- **Limitaciones:** la actualización con migraciones y las peticiones tardías sólo se probaron en desarrollo; sin evidencia del último reingreso de los operadores ni de la versión recibida por AdminPruebaB; sin distribución ni promoción de versiones (4B).
+
 ## Coexistencia de instancias comerciales A/B, tercer objetivo de la etapa 5 — 16/12/2026
 
 Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 20.8.

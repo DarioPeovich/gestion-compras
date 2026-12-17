@@ -1,6 +1,6 @@
 import { AsignacionInstanciaError, asignarInstanciaEmpresa } from '../src/services/instanciaEmpresaService.js'
 
-// Asigna una empresa INACTIVA a la instancia A o B (documento 10, sección 20.8). Sólo para pruebas: no es el traslado operativo de empresas.
+// Asigna una empresa INACTIVA a la instancia A o B (documento 10, sección 20.8). Sólo para pruebas: el traslado de una activa es trasladarEmpresa.mjs.
 //
 //   node --env-file=<configuración> scripts/asignarInstancia.mjs --empresa <id> --instancia <A|B> [--execute]
 //

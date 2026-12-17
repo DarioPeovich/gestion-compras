@@ -76,6 +76,7 @@ test('usuario empresarial activo obtiene la estructura exacta de contextoEmpresa
       postgresDatabase: true,
       windevApiUrl: true,
       activa: true,
+      instanciaId: true,
       mantenimientoBloqueoDesde: true,
       mantenimientoListoEn: true,
     },

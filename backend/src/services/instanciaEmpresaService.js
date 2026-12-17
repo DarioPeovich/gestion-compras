@@ -1,6 +1,7 @@
 import prismaGlobal from '../config/prismaGlobal.js'
 
-// Asignación controlada de una empresa a una instancia comercial (documento 10, sección 20.8). Sólo para pruebas: NO es el traslado operativo.
+// Asignación controlada de una empresa a una instancia comercial (documento 10, sección 20.8). Sólo para pruebas: NO es el traslado operativo
+// (el de una empresa activa es trasladoEmpresaService.js, sección 20.9).
 // No migra la base de la empresa, no revisa su compatibilidad con la versión de la instancia ni cierra sesiones. Por eso exige la empresa inactiva:
 // sin operar, nada queda a medias, y quien la reactive (administración de SES Central) asume que su base corresponde a esa versión.
 export class AsignacionInstanciaError extends Error {}
@@ -13,7 +14,7 @@ export const asignarInstanciaEmpresa = async ({ empresaId, instanciaId, ejecutar
   if (!instancia) throw new AsignacionInstanciaError('La instancia debe ser A o B (--instancia)')
   const empresa = await db.sesEmpresa.findUnique({ where: { id: empresaId }, select: { id: true, razonSocial: true, activa: true, instanciaId: true } })
   if (!empresa) throw new AsignacionInstanciaError('Empresa no encontrada')
-  if (empresa.activa) throw new AsignacionInstanciaError('La empresa está activa: sólo se asigna una empresa inactiva (el traslado operativo no está habilitado)')
+  if (empresa.activa) throw new AsignacionInstanciaError('La empresa está activa: sólo se asigna una empresa inactiva (una empresa activa se traslada con scripts/trasladarEmpresa.mjs)')
 
   const plan = { empresaId: empresa.id, razonSocial: empresa.razonSocial, desde: empresa.instanciaId, hacia: instancia.id, ejecutado: false }
   if (!ejecutar || empresa.instanciaId === instancia.id) return plan

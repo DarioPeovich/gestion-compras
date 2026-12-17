@@ -382,3 +382,24 @@ Aprobado por el propietario el 08/12/2026. Orienta el trabajo de ChatGPT, Claude
 - Priorizar la confiabilidad, la mantenibilidad y la velocidad de desarrollo por encima de la perfección técnica.
 
 El cumplimiento de estos principios es obligatorio para cualquier asistente de IA que participe en SES Compras.
+
+### Robustez, recuperación y criterio de finalización
+
+Regla rectora obligatoria. **Decisión consensuada** del propietario (16/12/2026; [AGENTS.md](../../AGENTS.md), sección 8). Obligatoria para ChatGPT, Claude Code y Codex. Complementa el principio anterior: aquél orienta el esfuerzo; éste fija cómo responder ante los fallos y cuándo dar una tarea por terminada.
+
+- No perseguir la cobertura exhaustiva de todas las excepciones posibles: es imposible anticipar todos los escenarios de fallo.
+- Priorizar mecanismos generales de prevención, contención, reversión segura, recuperación e información clara al operador.
+- Ante un error inesperado, detener el procedimiento, evitar inconsistencias y revertir los cambios cuando sea seguro. **Preservar siempre las operaciones comerciales ya realizadas.**
+- Reutilizar las transacciones, respaldos y mecanismos de recuperación existentes antes de desarrollar protecciones adicionales.
+- No construir sucesivas capas de seguridad para cubrir escenarios excepcionales de probabilidad insignificante.
+- Evaluar los riesgos según su probabilidad, impacto comercial y frecuencia real de uso.
+- Las auditorías verifican los objetivos aprobados y los riesgos concretos; no buscan indefinidamente nuevas excepciones.
+- Evitar ciclos reiterados de auditoría, corrección y reauditoría.
+- Una vez satisfechos los criterios de aceptación y corregidos los riesgos relevantes, **finalizar la tarea y avanzar**.
+- La confiabilidad, la simplicidad, la mantenibilidad y el avance funcional tienen prioridad sobre la perfección técnica.
+
+**Integración con las demás reglas.**
+
+- La reversión y la recuperación describen cómo deben comportarse los procedimientos del sistema. No autorizan al asistente a revertir cambios o datos por iniciativa propia, ni a ampliar el alcance (secciones 6 y 12; AGENTS.md, secciones 2 y 4).
+- Las reglas de integración distribuida e idempotencia (secciones 5 y 6) siguen vigentes: son parte de esos mecanismos generales.
+- Finalizar no exime de informar con honestidad lo probado, lo pendiente y las limitaciones (principio 8). Un riesgo que no justifica corregirse se informa como limitación.

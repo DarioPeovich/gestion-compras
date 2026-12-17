@@ -79,7 +79,7 @@ export default function MantenimientoAdmin() {
     return (
       <>
         {estado === 'BLOQUEADO' && boton('Confirmar', () => ejecutar(() => accionMantenimiento(empresaId, 'confirmar')), { disabled: ocupado || peticiones.length > 0 })}
-        {boton('Cancelar', () => ejecutar(() => accionMantenimiento(empresaId, 'cancelar')))}
+        {!empresa.trasladoIniciado && boton('Cancelar', () => ejecutar(() => accionMantenimiento(empresaId, 'cancelar')))}
       </>
     )
   }

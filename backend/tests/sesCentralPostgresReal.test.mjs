@@ -1,20 +1,24 @@
-// SES Central con dos instancias comerciales (A y B) como procesos separados, sobre PostgreSQL real (documento 10, secciones 20.6 a 20.8).
+// SES Central con dos instancias comerciales (A y B) como procesos separados, sobre PostgreSQL real (documento 10, secciones 20.6 a 20.9).
 // Se activa con SES_CENTRAL_PG_REAL=1 y requiere el frontend compilado (cd frontend && npm run build).
 // Crea tres bases propias con nombre aleatorio y las elimina al terminar; WinDev es simulado. No usa ninguna base existente.
 // Cada instancia corre desde una copia del backend con su propio VERSION.json y su propio frontend, como dos paquetes de versiones distintas.
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:http'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync, readdirSync } from 'node:fs'
+import { createServer, request } from 'node:http'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import test, { after, before, describe } from 'node:test'
 
 import { PrismaClient } from '@prisma/client'
 
 import { PrismaClient as PrismaGlobalClient } from '../generated/prisma-global/index.js'
+import { CLAVE_IVA_ALICUOTA_PREDETERMINADA, CLAVE_OCR_HABILITADO } from '../src/domain/parametros/catalogoParametros.js'
+import { ejecutarCLI } from '../src/services/actualizacionBasesService.js'
+import { crearServicioMantenimiento, estadoMantenimiento } from '../src/services/mantenimientoEmpresaService.js'
 import { crearServicioParametros } from '../src/services/parametrosEmpresaService.js'
+import { trasladarEmpresa, verificarBaseActualizada } from '../src/services/trasladoEmpresaService.js'
 import { esCuitArgentinoValido } from '../src/utils/cuitArgentino.js'
 import { generarPasswordHash } from '../src/utils/password.js'
 
@@ -37,6 +41,19 @@ describe('SES Central con instancias comerciales A y B', { skip: !ACTIVA }, () =
   let winDev
   let urlWinDev
   let puertos
+  let empresaA
+  let empresaB
+  let almacen
+  let respaldos
+  const BIN_WINDOWS = 'C:\\Program Files\\PostgreSQL\\17\\bin'
+  const paquete = (id) => join(carpetas.find((c) => c.includes(`-${id}-`)), 'backend')
+  const entornoMantenimiento = () => ({
+    ...process.env,
+    ...(process.env.SES_PG_BIN_DIR || !existsSync(BIN_WINDOWS) ? {} : { SES_PG_BIN_DIR: BIN_WINDOWS }),
+    SES_GLOBAL_DATABASE_URL: urlDe(BASE_GLOBAL), DATABASE_URL: urlDe(BASES_EMPRESA.A), SES_PG_ADMIN_URL: urlDe('postgres'),
+    SES_BACKUP_DIR: respaldos, SES_DOCUMENT_STORAGE_ROOT: almacen,
+    SES_INSTANCIA_A_URL: `http://127.0.0.1:${puertos.A}`, SES_INSTANCIA_B_URL: `http://127.0.0.1:${puertos.B}`,
+  })
 
   const urlDe = (base) => {
     process.loadEnvFile(join(RAIZ, '.env'))
@@ -64,7 +81,7 @@ describe('SES Central con instancias comerciales A y B', { skip: !ACTIVA }, () =
   }
 
   const arrancar = async (nombre) => {
-    const comunes = { ...process.env, SES_GLOBAL_DATABASE_URL: urlDe(BASE_GLOBAL), SES_FRONTEND_ORIGINS: ORIGEN, OPENAI_API_KEY: '', NODE_ENV: 'production', SES_AUTH_COOKIE_SECURE: 'false' }
+    const comunes = { ...process.env, SES_GLOBAL_DATABASE_URL: urlDe(BASE_GLOBAL), SES_FRONTEND_ORIGINS: ORIGEN, OPENAI_API_KEY: '', NODE_ENV: 'production', SES_AUTH_COOKIE_SECURE: 'false', SES_DOCUMENT_STORAGE_ROOT: almacen }
     const esCentral = nombre === 'central'
     const [directorio, archivo, env] = esCentral
       ? [RAIZ, 'central.js', { ...comunes, DATABASE_URL: '', SES_CENTRAL_PORT: String(puertos.central), SES_CENTRAL_ORIGINS: ORIGEN, SES_INSTANCIA_A_URL: `http://127.0.0.1:${puertos.A}`, SES_INSTANCIA_B_URL: `http://127.0.0.1:${puertos.B}` }]
@@ -146,6 +163,9 @@ describe('SES Central con instancias comerciales A y B', { skip: !ACTIVA }, () =
     puertos = { A: await puertoLibre(), B: await puertoLibre(), central: await puertoLibre() }
     prepararPaquete('A')
     prepararPaquete('B')
+    almacen = mkdtempSync(join(tmpdir(), 'ses-almacen-'))
+    respaldos = mkdtempSync(join(tmpdir(), 'ses-respaldos-'))
+    carpetas.push(almacen, respaldos)
   })
 
   after(async () => {
@@ -169,8 +189,8 @@ describe('SES Central con instancias comerciales A y B', { skip: !ACTIVA }, () =
       assert.ok(r.status < 300, r.texto)
       return r.cuerpo.empresa.id
     }
-    const empresaA = await alta('Alfa', '3071111111', BASES_EMPRESA.A)
-    const empresaB = await alta('Beta', '3072222222', BASES_EMPRESA.B)
+    empresaA = await alta('Alfa', '3071111111', BASES_EMPRESA.A)
+    empresaB = await alta('Beta', '3072222222', BASES_EMPRESA.B)
     assert.equal(await db.sesEmpresa.count({ where: { instanciaId: 'A' } }), 2, 'las empresas nuevas y las existentes quedan en A')
 
     // Asignación controlada: sólo inactiva y sólo con --execute.
@@ -255,5 +275,271 @@ describe('SES Central con instancias comerciales A y B', { skip: !ACTIVA }, () =
     await detener('B')
     assert.equal((await compras('A', 'ana', '/comprobantes/tipos')).status, 200, 'A vuelve sin reiniciar Central ni perder la sesión')
     assert.equal((await compras('B', 'beto', '/comprobantes/tipos')).status, 503)
+  })
+
+  test('actualización individual: Alfa pasa a B con su base actualizada y en mantenimiento; Beta no se ve afectada', async (t) => {
+    const backendA = paquete('A')
+    const backendB = paquete('B')
+    const base = BASES_EMPRESA.A
+    // La versión B trae una migración nueva; y una segunda que falla, para probar el procedimiento ante una actualización incompleta.
+    const migracion = (nombre, sql) => {
+      const carpeta = join(backendB, 'prisma', 'migrations', nombre)
+      mkdirSync(carpeta)
+      writeFileSync(join(carpeta, 'migration.sql'), sql)
+      return carpeta
+    }
+    migracion('29990101000000_prueba_traslado', 'CREATE TABLE prueba_traslado (id INTEGER);')
+    const rota = migracion('29990101000001_prueba_falla', 'SELECT 1/0;')
+    await arrancar('B')
+
+    const sqlA = async (consulta, ...valores) => {
+      const c = new PrismaClient({ datasources: { db: { url: urlDe(base) } } })
+      try { return await c.$queryRawUnsafe(consulta, ...valores) } finally { await c.$disconnect() }
+    }
+    // Datos que deben conservarse (un parámetro modificado y un documento con su PDF) y un parámetro faltante que la actualización repone.
+    await sqlA(`UPDATE compras_parametros SET valor = '"10.5"' WHERE clave = $1 RETURNING clave`, CLAVE_IVA_ALICUOTA_PREDETERMINADA)
+    await sqlA('DELETE FROM compras_parametros WHERE clave = $1 RETURNING clave', CLAVE_OCR_HABILITADO)
+    const documentoId = randomUUID()
+    const storageKey = `documentos/2026/12/${documentoId}.pdf`
+    const pdf = Buffer.from('%PDF documento de Alfa')
+    const rutaPdf = join(almacen, empresaA, ...storageKey.split('/'))
+    mkdirSync(join(rutaPdf, '..'), { recursive: true })
+    writeFileSync(rutaPdf, pdf)
+    await sqlA(`INSERT INTO compras_documentos (id, clase, origen, pdf_nombre_original, pdf_storage_key, pdf_size_bytes, pdf_sha256, pdf_page_count, creado_por_usuario_id)
+      VALUES ($1::uuid, 'COMPROBANTE_COMPRAS', 'PDF_SUBIDO', 'prueba.pdf', $2, $3, $4, 1, $5::uuid) RETURNING id::text`, documentoId, storageKey, pdf.length, createHash('sha256').update(pdf).digest('hex'), randomUUID())
+
+    const fila = () => db.sesEmpresa.findUnique({ where: { id: empresaA } })
+    const scriptCon = (entorno, carpeta, nombre, ...argumentos) => new Promise((resolve) => {
+      const proceso = spawn(process.execPath, [`scripts/${nombre}`, ...argumentos], { cwd: carpeta, env: { ...entornoMantenimiento(), ...entorno } })
+      let stdout = ''
+      let stderr = ''
+      proceso.stdout.on('data', (d) => { stdout += d })
+      proceso.stderr.on('data', (d) => { stderr += d })
+      proceso.on('close', (status) => resolve({ status, stdout, stderr }))
+    })
+    const script = (...argumentos) => scriptCon({}, ...argumentos)
+    const trasladar = (carpeta, ...extra) => script(carpeta, 'trasladarEmpresa.mjs', '--database', base, '--instancia', 'B', ...extra)
+    const EJECUTAR = ['--execute', '--confirm-database', base]
+    const mantenimiento = (accion, empresa, body = {}) => central(`/admin/mantenimiento/${empresa}${accion}`, { quien: 'supervisor', method: 'POST', body })
+    const bloquear = async (empresa) => {
+      assert.equal((await mantenimiento('', empresa, { avisoMinutos: 5 })).status, 200)
+      await db.sesEmpresa.update({ where: { id: empresa }, data: { mantenimientoBloqueoDesde: new Date(Date.now() - 1000) } })
+    }
+
+    // Sin mantenimiento confirmado no hay actualización ni traslado.
+    assert.equal((await compras('A', 'ana', '/comprobantes/tipos')).status, 200)
+    assert.match((await trasladar(backendB, ...EJECUTAR)).stderr, /no está confirmada para mantenimiento \(estado NINGUNO\)/)
+    await bloquear(empresaA)
+    assert.match((await trasladar(backendB, ...EJECUTAR)).stderr, /estado BLOQUEADO/)
+    assert.equal((await mantenimiento('/confirmar', empresaA)).status, 200)
+    assert.match((await trasladar(backendA)).stderr, /la instancia B ejecuta «version-b»/, 'sólo con la versión destino')
+    const plan = await trasladar(backendB)
+    assert.equal(plan.status, 0, plan.stderr)
+    assert.equal(JSON.parse(plan.stdout).migracionesPendientes.length, 2)
+
+    // Auditoría, escenario 3: origen y destino tienen que informar las protecciones de traslado; la versión comercial puede diferir (A y B).
+    const sinProtecciones = async (estado) => {
+      const servidor = createServer((req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(estado)) })
+      await new Promise((resolve) => servidor.listen(0, '127.0.0.1', resolve))
+      t.after(() => servidor.close())
+      return `http://127.0.0.1:${servidor.address().port}`
+    }
+    const respaldosPrevios = readdirSync(respaldos).length
+    for (const [variable, id, estado, extra] of [
+      ['SES_INSTANCIA_A_URL', 'A', { ok: true }, []], // imagen anterior a 4A: no informa instancia
+      ['SES_INSTANCIA_A_URL', 'A', { ok: true, instancia: 'A', version: 'version-a' }, EJECUTAR], // 4A sin estas correcciones
+      ['SES_INSTANCIA_B_URL', 'B', { ok: true, instancia: 'B', version: 'version-b' }, EJECUTAR], // destino, con la versión esperada
+      ['SES_INSTANCIA_A_URL', 'A', { ok: true, instancia: 'A', version: 'version-a', proteccionesTraslado: 1 }, EJECUTAR], // permite cancelar tras un traslado
+    ]) {
+      const salida = await scriptCon({ [variable]: await sinProtecciones(estado) }, backendB, 'trasladarEmpresa.mjs', '--database', base, '--instancia', 'B', ...extra)
+      assert.equal(salida.status, 1)
+      assert.match(salida.stderr, new RegExp(`La instancia ${id} no tiene las protecciones de traslado`))
+      assert.equal(readdirSync(respaldos).length, respaldosPrevios, 'ni respaldo ni migración')
+      assert.equal((await fila()).instanciaId, 'A')
+      assert.equal((await fila()).mantenimientoListoEn === null, extra.length > 0, 'sin --execute no cambia nada; al ejecutar retira la confirmación')
+      if (extra.length > 0) assert.equal((await mantenimiento('/confirmar', empresaA)).status, 200)
+    }
+
+    // Actualización que falla a mitad: la empresa sigue en A y bloqueada, no se puede habilitar; Beta trabaja.
+    const fallida = await trasladar(backendB, ...EJECUTAR)
+    assert.equal(fallida.status, 1)
+    assert.match(fallida.stderr, /La migración falló/)
+    const respaldoPrevio = /Respaldo: (.+\.dump)/.exec(fallida.stderr)?.[1]
+    assert.ok(respaldoPrevio && existsSync(respaldoPrevio), fallida.stderr)
+    assert.equal((await fila()).instanciaId, 'A')
+    assert.equal((await fila()).mantenimientoListoEn, null, 'sin confirmación tras el fallo')
+    assert.equal((await compras('A', 'ana', '/comprobantes/tipos')).status, 503)
+    assert.equal((await compras('B', 'beto', '/comprobantes/tipos')).status, 200)
+    const cancelacion = (empresa) => central(`/admin/mantenimiento/${empresa}`, { quien: 'supervisor', method: 'DELETE' })
+    assert.equal((await mantenimiento('/habilitar', empresaA)).status, 409, 'sin nueva confirmación no se habilita')
+    const sinCancelar = await cancelacion(empresaA)
+    assert.deepEqual([sinCancelar.status, sinCancelar.cuerpo.code], [409, 'TRASLADO_INICIADO'], 'iniciado el traslado ya no se cancela')
+    assert.equal((await mantenimiento('/confirmar', empresaA)).status, 200)
+    const rechazada = await mantenimiento('/habilitar', empresaA)
+    assert.deepEqual([rechazada.status, rechazada.cuerpo.code], [409, 'BASE_NO_ACTUALIZADA'])
+    assert.match((await trasladar(backendB, ...EJECUTAR)).stderr, /migraciones fallidas/)
+    assert.equal((await mantenimiento('/confirmar', empresaA)).status, 200)
+
+    // Recuperación manual con los comandos existentes: restaurar el respaldo previo y corregir la versión destino.
+    const restauracion = await script(backendB, 'restaurarBase.mjs', '--database', base, '--respaldo', respaldoPrevio, '--execute', '--confirm-database', base, '--confirm-respaldo', basename(respaldoPrevio))
+    assert.equal(restauracion.status, 0, restauracion.stderr)
+    creadas.push(JSON.parse(restauracion.stdout).basePrevia)
+    rmSync(rota, { recursive: true })
+
+    // Traslado correcto. Beta sigue operando mientras se ejecuta.
+    let terminado = false
+    const enCurso = trasladar(backendB, ...EJECUTAR).finally(() => { terminado = true })
+    let atendidas = 0
+    while (!terminado) {
+      assert.equal((await compras('B', 'beto', '/comprobantes/tipos')).status, 200)
+      atendidas += 1
+    }
+    assert.ok(atendidas > 0)
+    const traslado = await enCurso
+    assert.equal(traslado.status, 0, traslado.stderr)
+    const informe = JSON.parse(traslado.stdout)
+    assert.deepEqual([informe.estado, informe.instanciaOrigen, informe.instanciaDestino, informe.migracionesAplicadas, informe.parametrosCreados],
+      ['TRASLADADA', 'A', 'B', ['29990101000000_prueba_traslado'], [CLAVE_OCR_HABILITADO]])
+    assert.ok(existsSync(join(`${informe.respaldo}.documentos`, empresaA, ...storageKey.split('/'))), 'el respaldo incluye el PDF')
+    assert.equal((await fila()).instanciaId, 'B')
+    assert.ok((await fila()).mantenimientoListoEn, 'trasladada y todavía bloqueada')
+    const parametros = Object.fromEntries((await sqlA('SELECT clave, valor FROM compras_parametros')).map((p) => [p.clave, p.valor]))
+    assert.equal(parametros[CLAVE_IVA_ALICUOTA_PREDETERMINADA], '10.5')
+    assert.equal((await sqlA('SELECT count(*)::int AS n FROM compras_documentos'))[0].n, 1)
+    assert.deepEqual(readFileSync(rutaPdf), pdf)
+
+    // Antes de habilitar: la anterior ya no la atiende; la destino la tiene bloqueada.
+    assert.equal((await directo('A', 'ana', '/comprobantes/tipos')).cuerpo.code, 'INSTANCIA_INCORRECTA')
+    assert.equal((await compras('B', 'ana', '/comprobantes/tipos')).status, 503)
+    assert.equal((await compras('A', 'ana', '/comprobantes/tipos')).status, 409, 'pestaña de la versión anterior')
+
+    // Habilitar desde Central lo resuelve la instancia destino: revoca las sesiones y la empresa opera sólo en B.
+    assert.equal((await mantenimiento('/habilitar', empresaA)).status, 200)
+    assert.equal((await compras('B', 'ana', '/auth/me')).status, 401)
+    assert.equal((await ingresar('ana', 'ana')).status, 200)
+    assert.equal((await compras('B', 'ana', '/comprobantes/tipos')).status, 200)
+    assert.equal((await compras('B', 'ana', '/auth/contexto-empresa')).cuerpo.empresa.razonSocial, 'Alfa')
+    assert.match((await pantalla('ana', '/compras/proveedores')).texto, /instancia B/)
+    assert.equal((await directo('A', 'ana', '/comprobantes/tipos')).status, 403)
+    assert.equal((await compras('B', 'beto', '/comprobantes/tipos')).status, 200)
+
+    // Sin traslado iniciado, Cancelar funciona como siempre: durante el aviso y con la empresa bloqueada, siempre que su base sea atendible.
+    // La marca del traslado de Alfa terminó al habilitarla: su mantenimiento siguiente se puede cancelar.
+    assert.equal((await mantenimiento('', empresaA, { avisoMinutos: 5 })).status, 200)
+    assert.equal((await cancelacion(empresaA)).status, 200)
+    await bloquear(empresaA)
+    const baseNoAtendible = crearServicioMantenimiento({ db, env: { SES_INSTANCIA_ID: 'B' }, obtenerPrisma: () => null, desconectar: async () => {}, verificarEsquema: async () => { throw new Error('esquema de prueba') } })
+    await assert.rejects(baseNoAtendible.cancelar(empresaA), (e) => e.code === 'BASE_NO_ACTUALIZADA')
+    assert.equal((await cancelacion(empresaA)).status, 200)
+    assert.equal((await compras('B', 'ana', '/comprobantes/tipos')).status, 200)
+
+    // Beta, de B a A: la base no cambia, así que sólo el estado y la instancia impiden habilitarla indebidamente.
+    await bloquear(empresaB)
+    assert.equal((await mantenimiento('/confirmar', empresaB)).status, 200)
+    const prismaBeta = new PrismaClient({ datasources: { db: { url: urlDe(BASES_EMPRESA.B) } } })
+    t.after(() => prismaBeta.$disconnect())
+    const servicio = (instancia, cliente = db) => crearServicioMantenimiento({ db: cliente, env: { SES_INSTANCIA_ID: instancia }, obtenerPrisma: () => prismaBeta, desconectar: async () => {}, registro: { contar: () => 0, listar: () => [] } })
+    // Una habilitación que ya leyó la empresa confirmada y queda demorada hasta que se la suelta.
+    const habilitacionDemorada = async (instancia) => {
+      let leida
+      let soltar
+      const lectura = new Promise((resolve) => { leida = resolve })
+      const compuerta = new Promise((resolve) => { soltar = resolve })
+      const lento = {
+        sesEmpresa: { findUnique: async (consulta) => { const empresa = await db.sesEmpresa.findUnique(consulta); leida(); await compuerta; return empresa } },
+        $transaction: (...argumentos) => db.$transaction(...argumentos),
+      }
+      const resultado = servicio(instancia, lento).habilitar(empresaB).then(() => 'habilitó', (e) => e.message)
+      await lectura
+      return () => { soltar(); return resultado }
+    }
+    const beta = () => db.sesEmpresa.findUnique({ where: { id: empresaB } })
+    const trasladarBeta = (verificar) => trasladarEmpresa({ database: BASES_EMPRESA.B, instanciaId: 'A', ejecutar: true, confirmaBase: BASES_EMPRESA.B }, {
+      rutaBackend: backendA, env: entornoMantenimiento(), db, version: VERSIONES.A, verificar,
+    })
+
+    // Auditoría, escenario 1: habilitaciones pedidas antes y durante un traslado que falla. La empresa queda bloqueada.
+    const anterior = await habilitacionDemorada('B')
+    await assert.rejects(trasladarBeta(async () => {
+      assert.equal((await beta()).mantenimientoListoEn, null, 'confirmación ya retirada en ses_global: subsiste aunque este proceso muera')
+      const durante = await mantenimiento('/habilitar', empresaB)
+      assert.equal(durante.status, 409)
+      assert.match(durante.cuerpo.error, /Sólo se habilita una empresa confirmada/)
+      for (const respuesta of [await mantenimiento('/confirmar', empresaB), await central(`/admin/mantenimiento/${empresaB}`, { quien: 'supervisor', method: 'DELETE' })]) {
+        assert.deepEqual([respuesta.status, respuesta.cuerpo.code], [409, 'TRASLADO_EN_CURSO'])
+      }
+      await assert.rejects(trasladarBeta(verificarBaseActualizada), /en curso/)
+      throw new Error('falla provocada')
+    }), (e) => /falla provocada/.test(e.message) && e.confirmacionRetirada === true && existsSync(e.respaldo))
+    assert.match(await anterior(), /volvé a consultar/)
+    assert.deepEqual([(await beta()).instanciaId, (await beta()).mantenimientoListoEn], ['B', null])
+    assert.ok((await beta()).mantenimientoBloqueoDesde)
+    assert.equal((await compras('B', 'beto', '/comprobantes/tipos')).status, 503)
+    assert.equal((await mantenimiento('/habilitar', empresaB)).status, 409)
+
+    // Nueva decisión del Supervisor y traslado correcto, sin cambios que aplicar: igual se respalda.
+    assert.equal((await mantenimiento('/confirmar', empresaB)).status, 200)
+    // El nombre del respaldo lleva la hora al segundo: que no coincida con el del intento fallido.
+    await new Promise((resolve) => setTimeout(resolve, 1100))
+    const demorada = await habilitacionDemorada('B')
+    const vuelta = await trasladarBeta(verificarBaseActualizada)
+    assert.deepEqual([vuelta.estado, vuelta.actualizacion, existsSync(vuelta.respaldo)], ['TRASLADADA', 'SIN_CAMBIOS', true])
+    assert.match(await demorada(), /volvé a consultar/)
+
+    // Auditoría, escenario 2: peticiones tardías resueltas por la instancia anterior, con el mismo esquema.
+    for (const metodo of ['habilitar', 'confirmar', 'cancelar']) {
+      await assert.rejects(servicio('B')[metodo](empresaB), (e) => e.status === 403 && e.code === 'INSTANCIA_INCORRECTA', metodo)
+    }
+    assert.equal((await beta()).instanciaId, 'A')
+    assert.ok((await beta()).mantenimientoListoEn, 'sigue confirmada y bloqueada, a la espera de la instancia destino')
+    assert.equal((await mantenimiento('/habilitar', empresaB)).status, 200)
+    assert.equal((await ingresar('beto', 'beto')).status, 200)
+    assert.equal((await compras('A', 'beto', '/comprobantes/tipos')).status, 200)
+
+    // Auditoría, cancelación tardía: enviada a Central durante el traslado y recibida por el backend después de que falla el respaldo. La base de
+    // Beta sigue siendo atendible por su instancia (A): sólo el traslado iniciado impide que la cancelación la desbloquee.
+    await bloquear(empresaB)
+    assert.equal((await mantenimiento('/confirmar', empresaB)).status, 200)
+    const sinRespaldo = join(respaldos, 'no-es-una-carpeta')
+    writeFileSync(sinRespaldo, '')
+    let recibir
+    let respondida = false
+    const enviarCancelacion = () => {
+      const pedido = request(`http://127.0.0.1:${puertos.central}/api/admin/mantenimiento/${empresaB}`, {
+        method: 'DELETE', headers: { origin: ORIGEN, cookie: cookies.supervisor, 'content-type': 'application/json', 'content-length': '2' },
+      })
+      const respuesta = new Promise((resolve, reject) => {
+        pedido.on('error', reject)
+        pedido.on('response', (res) => {
+          respondida = true
+          let texto = ''
+          res.on('data', (parte) => { texto += parte })
+          res.on('end', () => resolve({ status: res.statusCode, cuerpo: JSON.parse(texto) }))
+        })
+      })
+      // El pedido queda a medio enviar: el backend no lo procesa hasta que llega el resto.
+      pedido.write('{')
+      return () => { pedido.end('}'); return respuesta }
+    }
+    await assert.rejects(trasladarEmpresa({ database: BASES_EMPRESA.B, instanciaId: 'B', ejecutar: true, confirmaBase: BASES_EMPRESA.B }, {
+      rutaBackend: backendB, env: { ...entornoMantenimiento(), SES_BACKUP_DIR: sinRespaldo }, db, version: VERSIONES.B,
+      cli: (...argumentos) => { recibir ??= enviarCancelacion(); return ejecutarCLI(...argumentos) },
+    }), (e) => /El respaldo falló/.test(e.message) && e.confirmacionRetirada === true)
+    assert.equal(respondida, false, 'la cancelación todavía no se procesó')
+    const tardia = await recibir()
+    assert.deepEqual([tardia.status, tardia.cuerpo.code], [409, 'TRASLADO_INICIADO'])
+    assert.deepEqual([(await beta()).instanciaId, estadoMantenimiento(await beta()).estado], ['A', 'BLOQUEADO'])
+    assert.equal((await compras('A', 'beto', '/comprobantes/tipos')).status, 503)
+    const enPantalla = (await central('/admin/mantenimiento', { quien: 'supervisor' })).cuerpo.empresas.find((e) => e.empresaId === empresaB)
+    assert.deepEqual([enPantalla.estado, enPantalla.trasladoIniciado], ['BLOQUEADO', true], 'la pantalla no ofrece Cancelar')
+    assert.equal((await mantenimiento('/habilitar', empresaB)).status, 409, 'sin nueva confirmación no se habilita')
+
+    // Nueva confirmación: tampoco se cancela, y habilitar (con la base verificada) es la forma de volver a operar.
+    assert.equal((await mantenimiento('/confirmar', empresaB)).status, 200)
+    assert.equal((await cancelacion(empresaB)).cuerpo.code, 'TRASLADO_INICIADO')
+    assert.equal((await mantenimiento('/habilitar', empresaB)).status, 200)
+    // La marca no alcanza al mantenimiento siguiente.
+    assert.equal((await mantenimiento('', empresaB, { avisoMinutos: 5 })).status, 200)
+    assert.equal((await cancelacion(empresaB)).status, 200)
   })
 })

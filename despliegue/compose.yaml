@@ -101,6 +101,9 @@ services:
       - ${SES_CONFIG_DIR:?definir SES_CONFIG_DIR en .env}/ses-estable.env
     environment:
       SES_BACKUP_DIR: /datos/respaldos
+      # Para trasladarEmpresa.mjs, que comprueba qué versión ejecuta la instancia destino (documento 10, sección 20.9).
+      SES_INSTANCIA_A_URL: http://ses-a:3001
+      SES_INSTANCIA_B_URL: http://ses-b:3001
     networks: [datos]
     depends_on:
       postgres:

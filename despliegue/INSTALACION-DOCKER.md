@@ -452,6 +452,26 @@ sudo docker compose run --rm mantenimiento node scripts/asignarInstancia.mjs --e
 
 Sin `--execute` sólo informa. Después, reactivar la empresa desde SES Central. La base de esa empresa debe corresponder a la versión de B: el script no migra ni revisa. Si B está detenida, sus empresas figuran como no disponibles; A y Central no se afectan. Cada backend atiende sólo a las empresas de su instancia, también en sus operaciones de Supervisor sobre parámetros y mantenimiento.
 
+#### Actualizar una empresa activa y trasladarla (documento 10, sección 20.9; validado en VirtualBox el 17/12/2026)
+
+Requisitos: las dos instancias en ejecución (`COMPOSE_PROFILES` con `instancia-b`), **ambas** construidas con un paquete que incluya este procedimiento (sus versiones pueden ser distintas), y el `compose.yaml` del paquete nuevo. Las imágenes anteriores, incluidas `9b33a4a-sin-commit` y `ses-prueba-b-sin-commit`, no sirven. Ejemplo de A a B:
+
+1. En SES Central, Mantenimiento: **anunciar** para la empresa, esperar el bloqueo y **confirmar**.
+2. Plan (no modifica nada; comprueba también que las dos instancias sirvan). `SES_A_VERSION=<versión destino>` hace que `mantenimiento` use la imagen de destino, sin tocar `.env`:
+   ```
+   sudo SES_A_VERSION=<versión de B> docker compose run --rm mantenimiento node scripts/trasladarEmpresa.mjs --database <base> --instancia B
+   ```
+3. Ejecutar:
+   ```
+   sudo SES_A_VERSION=<versión de B> docker compose run --rm mantenimiento node scripts/trasladarEmpresa.mjs --database <base> --instancia B --execute --confirm-database <base>
+   ```
+   Debe terminar con `"estado": "TRASLADADA"`. Anotar la ruta del respaldo. No pulsar «Habilitar» mientras corre.
+4. En SES Central, **habilitar** la empresa. Sus usuarios vuelven a ingresar.
+
+Validado por el propietario con `dcd7a06-sin-commit` (A) y `ses-4a-b-sin-commit` (B), trasladando de B a A sin migraciones ni parámetros que aplicar, incluido un fallo con el destino detenido; el alcance de lo comprobado está en el documento 10, sección 20.9.
+
+**Si falla**, la empresa sigue bloqueada, en el origen y, si se usó `--execute`, **sin confirmar**: en SES Central figura como bloqueada y **ya no se puede cancelar** ese mantenimiento. Para seguir, **confirmarla de nuevo** y entonces corregir y repetir, o restaurar el respaldo informado con `restaurarBase.mjs` (más arriba) y habilitar. Habilitar se rechaza si la base no corresponde a la versión del origen. Para volver atrás **antes de habilitar** un traslado ya hecho: restaurar ese respaldo, trasladar de nuevo a la instancia anterior con su versión y habilitar.
+
 #### Resultado (16/12/2026)
 
 Validación del propietario en VirtualBox, con las imágenes `9b33a4a-sin-commit` (A) y `ses-prueba-b-sin-commit` (B): mismo código y distinto identificador, verificado también en los frontends compilados. Como los cambios no tenían commit, ambos paquetes se prepararon con `--sin-commit` y B con la etiqueta temporal `ses-prueba-b`, lo que da identificadores distintos.

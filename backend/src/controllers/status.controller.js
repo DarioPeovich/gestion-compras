@@ -1,5 +1,6 @@
 import prismaGlobal from '../config/prismaGlobal.js'
 import { informacionRuntimePublica } from '../config/backendRuntime.js'
+import { PROTECCIONES_TRASLADO, VERSION_BACKEND } from '../config/versionBackend.js'
 import { consultarStatusWinDev } from '../services/windevClient.js'
 
 const STATUS_WINDEV_NO_VERIFICADO = {
@@ -11,6 +12,8 @@ const STATUS_WINDEV_NO_VERIFICADO = {
 
 export const getStatus = async (req, res) => {
   const runtime = informacionRuntimePublica()
+  // Con instancias comerciales (documento 10, sección 20.9) informa cuál es, qué versión ejecuta y qué protecciones de traslado tiene.
+  const instancia = process.env.SES_INSTANCIA_ID ? { instancia: process.env.SES_INSTANCIA_ID, version: VERSION_BACKEND, proteccionesTraslado: PROTECCIONES_TRASLADO } : {}
   try {
     // Sobre ses_global: este control es periódico y no debe tomar conexiones de ninguna empresa (mantenimiento, documento 10, sección 19).
     await prismaGlobal.$queryRaw`SELECT 1`
@@ -22,6 +25,7 @@ export const getStatus = async (req, res) => {
       database: {
         estado: 'ACTIVA',
       },
+      ...instancia,
       ...(runtime == null ? {} : { runtime }),
     })
   } catch (error) {

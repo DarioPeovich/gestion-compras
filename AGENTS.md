@@ -49,3 +49,20 @@ Establecida por el propietario el 15/12/2026.
 - **Antes de reconsiderar o proponer una solución**, consultar la documentación vigente.
 
 El detalle está en la [Guía](docs/00-Proyecto/Guia-Desarrollo-IA.md), sección 7.
+
+## 8. Robustez, recuperación y criterio de finalización (regla rectora obligatoria)
+
+Decisión consensuada: establecida por el propietario el 16/12/2026. **Obligatoria para ChatGPT, Claude Code y Codex.** Complementa el principio de simplicidad y proporcionalidad del esfuerzo ([Guía](docs/00-Proyecto/Guia-Desarrollo-IA.md), sección 12).
+
+- No perseguir la cobertura exhaustiva de todas las excepciones posibles: es imposible anticipar todos los escenarios de fallo.
+- Priorizar mecanismos generales de prevención, contención, reversión segura, recuperación e información clara al operador.
+- Ante un error inesperado, detener el procedimiento, evitar inconsistencias y revertir los cambios cuando sea seguro. **Preservar siempre las operaciones comerciales ya realizadas.**
+- Reutilizar las transacciones, respaldos y mecanismos de recuperación existentes antes de desarrollar protecciones adicionales.
+- No construir sucesivas capas de seguridad para cubrir escenarios excepcionales de probabilidad insignificante.
+- Evaluar los riesgos según su probabilidad, impacto comercial y frecuencia real de uso.
+- Las auditorías verifican los objetivos aprobados y los riesgos concretos; no buscan indefinidamente nuevas excepciones.
+- Evitar ciclos reiterados de auditoría, corrección y reauditoría.
+- Una vez satisfechos los criterios de aceptación y corregidos los riesgos relevantes, **finalizar la tarea y avanzar**.
+- La confiabilidad, la simplicidad, la mantenibilidad y el avance funcional tienen prioridad sobre la perfección técnica.
+
+Cómo se integra con las demás reglas: [Guía](docs/00-Proyecto/Guia-Desarrollo-IA.md), sección 12.

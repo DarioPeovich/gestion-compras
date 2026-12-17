@@ -10,6 +10,9 @@ import { crearDelegacionInstancias } from '../src/central/delegacionInstancias.j
 import { crearExigirEmpresaDeInstancia } from '../src/middleware/exigirEmpresaDeInstancia.js'
 import { crearMiddlewareAutenticacion } from '../src/middleware/autenticarRequest.js'
 import { crearExigirVersionFrontend } from '../src/middleware/exigirVersionFrontend.js'
+import { crearResolverContextoEmpresa } from '../src/middleware/resolverContextoEmpresa.js'
+import { crearResolverEmpresaSeleccionada } from '../src/middleware/resolverEmpresaSeleccionada.js'
+import { crearServicioMantenimiento } from '../src/services/mantenimientoEmpresaService.js'
 import { asignarInstanciaEmpresa } from '../src/services/instanciaEmpresaService.js'
 
 const escuchar = (servidor) => new Promise((resolve) => servidor.listen(0, () => resolve(`http://127.0.0.1:${servidor.address().port}`)))
@@ -356,4 +359,54 @@ test('hallazgo 3: Compose permite usar sólo A, sin SES_B_VERSION', () => {
   const ejemplo = readFileSync(new URL('../../despliegue/compose.ejemplo.env', import.meta.url), 'utf8')
   assert.match(ejemplo, /^SES_B_VERSION=$/m)
   assert.match(ejemplo, /sólo A, dejar SES_B_VERSION vacía/)
+})
+
+// Actualización individual y traslado (sección 20.9).
+test('tras un traslado la instancia anterior no llega a la base de la empresa, aunque la petición ya estuviera autenticada', async () => {
+  const id = '11111111-1111-4111-8111-111111111111'
+  // La empresa ya está en B y habilitada; la petición llegó a A con la autenticación hecha antes del traslado.
+  const db = { sesEmpresa: { findUnique: async () => ({ id, postgresDatabase: 'compras_x', activa: true, instanciaId: 'B', mantenimientoBloqueoDesde: null, mantenimientoListoEn: null }) } }
+  const registro = { registrar: () => () => {} }
+  const abiertas = []
+  const pedir = (middleware, req) => new Promise((resolve) => {
+    const res = { status(codigo) { this.codigo = codigo; return this }, json(cuerpo) { resolve({ codigo: this.codigo, cuerpo }) } }
+    middleware(req, res, (error) => resolve({ siguiente: !error }))
+  })
+  const operador = () => ({ auth: { empresaId: id, instanciaId: 'A' }, params: {} })
+  const supervisor = () => ({ auth: { rol: 'ADMIN_SES', empresaId: null }, params: { empresaId: id } })
+  for (const [middleware, req] of [
+    [crearResolverContextoEmpresa({ db, registro, env: { SES_INSTANCIA_ID: 'A' } }), operador()],
+    [crearResolverContextoEmpresa({ db, registro, env: { SES_INSTANCIA_ID: 'A' }, permitirBloqueada: true }), operador()],
+    [crearResolverEmpresaSeleccionada({ db, registro, env: { SES_INSTANCIA_ID: 'A' }, obtenerPrisma: (base) => abiertas.push(base) }), supervisor()],
+  ]) {
+    const r = await pedir(middleware, req)
+    assert.deepEqual([r.codigo, r.cuerpo?.code], [403, 'INSTANCIA_INCORRECTA'])
+  }
+  assert.equal(abiertas.length, 0)
+  assert.ok((await pedir(crearResolverContextoEmpresa({ db, registro, env: { SES_INSTANCIA_ID: 'B' } }), operador())).siguiente)
+  assert.ok((await pedir(crearResolverContextoEmpresa({ db, registro, env: {} }), operador())).siguiente, 'sin instancia configurada no cambia nada')
+})
+
+test('una instancia no habilita una base que su versión no puede atender, y la deja sin conexiones', async () => {
+  const empresa = { id: '11111111-1111-4111-8111-111111111111', postgresDatabase: 'compras_x', instanciaId: 'A', activa: true, mantenimientoBloqueoDesde: new Date(0), mantenimientoListoEn: new Date(1) }
+  const pasos = []
+  const desconectadas = []
+  const tx = {
+    sesEmpresa: { updateMany: async () => { pasos.push('tomar'); return { count: 1 } } },
+    sesSesion: { updateMany: async () => ({ count: 0 }) },
+  }
+  const db = {
+    sesEmpresa: { findUnique: async () => ({ ...empresa }) },
+    $transaction: async (procedimiento) => { const resultado = await procedimiento(tx); pasos.push('confirmar'); return resultado },
+  }
+  const base = { $queryRaw: async () => [{ corte: new Date() }], compras_reservas_documento: { deleteMany: async () => ({ count: 0 }) } }
+  const servicio = (env) => crearServicioMantenimiento({
+    db, env, obtenerPrisma: () => base, desconectar: async (nombre) => desconectadas.push(nombre), registro: { listar: () => [], contar: () => 0 },
+    verificarEsquema: async () => { pasos.push('verificar'); throw new Error('La base es más nueva que el paquete.') },
+  })
+  await assert.rejects(servicio({ SES_INSTANCIA_ID: 'A' }).habilitar(empresa.id), (e) => e.status === 409 && e.code === 'BASE_NO_ACTUALIZADA' && /más nueva/.test(e.message))
+  assert.deepEqual([pasos, desconectadas], [['tomar', 'verificar'], ['compras_x']], 'comprueba con la fila tomada y no confirma')
+  pasos.length = 0
+  await servicio({}).habilitar(empresa.id)
+  assert.deepEqual(pasos, ['tomar', 'confirmar'], 'sin instancia configurada se conserva el procedimiento anterior')
 })
