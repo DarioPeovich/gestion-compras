@@ -1,0 +1,108 @@
+# Publica en GHCR la imagen de SES Compras de una etiqueta Git (documento 10, sección 20.10).
+# Sólo manual: un push no publica nada, y publicar no instala nada en ningún servidor.
+# La versión de la imagen es la etiqueta; los servidores la descargan por digest (despliegue/INSTALACION-DOCKER.md, sección 16).
+name: Publicar imagen
+
+on:
+  workflow_dispatch:
+    inputs:
+      etiqueta:
+        description: Etiqueta Git ya subida que identifica la versión
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+# Dos publicaciones de la misma etiqueta no corren a la vez: la segunda encuentra la versión ya publicada.
+concurrency:
+  group: publicar-imagen-${{ inputs.etiqueta }}
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # Lo que escribe el operador llega a los comandos sólo como variable, nunca interpolado en ellos.
+      ETIQUETA: ${{ inputs.etiqueta }}
+    steps:
+      - name: Validar la etiqueta
+        run: |
+          if ! [[ "$ETIQUETA" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || [[ "${ETIQUETA,,}" == latest || "$ETIQUETA" == *-sin-commit ]]; then
+            echo "::error::Etiqueta no válida como versión de imagen: $ETIQUETA"
+            exit 1
+          fi
+          echo "IMAGEN=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ses-compras" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.etiqueta }}
+          persist-credentials: false
+
+      # La misma versión de Node que el Dockerfile.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+
+      - name: Comprobar que la versión no esté publicada
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          repositorio="${IMAGEN#ghcr.io/}"
+          acceso=$(curl -sS --fail -u "$GITHUB_ACTOR:$TOKEN" "https://ghcr.io/token?service=ghcr.io&scope=repository:$repositorio:pull" | jq -r .token)
+          estado=$(curl -sS -o "$RUNNER_TEMP/respuesta.json" -w '%{http_code}' \
+            -H "Authorization: Bearer $acceso" \
+            -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json' \
+            "https://ghcr.io/v2/$repositorio/manifests/$ETIQUETA")
+          # Sólo «no existe» permite seguir: ante cualquier otra respuesta no se publica.
+          case "$estado" in
+            404) ;;
+            200) echo "::error::La versión $ETIQUETA ya está publicada y no se sobrescribe"; exit 1 ;;
+            *) echo "::error::No se pudo comprobar si la versión ya está publicada (HTTP $estado)"; cat "$RUNNER_TEMP/respuesta.json"; exit 1 ;;
+          esac
+
+      # Sin --sin-commit: prepararPaquete.mjs rechaza cambios pendientes en lo que empaqueta.
+      - name: Preparar el paquete
+        run: |
+          node scripts/prepararPaquete.mjs "$RUNNER_TEMP/paquete"
+          node -e '
+            const [ruta, etiqueta, commit] = process.argv.slice(1)
+            const v = require(ruta)
+            console.log(v)
+            if (v.version !== etiqueta || v.commit !== commit || v.sinCommit) {
+              console.error("VERSION.json no corresponde a la etiqueta pedida (¿el commit tiene otra etiqueta?)")
+              process.exit(1)
+            }
+          ' "$RUNNER_TEMP/paquete/VERSION.json" "$ETIQUETA" "$(git rev-parse "refs/tags/$ETIQUETA^{commit}")"
+
+      - name: Construir y publicar
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          commit=$(git rev-parse HEAD)
+          # «source» vincula el paquete de GHCR con este repositorio.
+          docker build \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.version=$ETIQUETA" \
+            --label "org.opencontainers.image.revision=$commit" \
+            -t "$IMAGEN:$ETIQUETA" "$RUNNER_TEMP/paquete"
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGEN:$ETIQUETA"
+          referencia=$(docker image inspect "$IMAGEN:$ETIQUETA" --format '{{index .RepoDigests 0}}')
+          docker logout ghcr.io
+          {
+            echo "## Imagen publicada"
+            echo
+            echo "| Dato | Valor |"
+            echo "| --- | --- |"
+            echo "| Versión (etiqueta Git) | \`$ETIQUETA\` |"
+            echo "| Commit | \`$commit\` |"
+            echo "| Imagen por digest | \`$referencia\` |"
+            echo
+            echo '```bash'
+            echo "sudo docker pull $referencia"
+            echo "sudo docker tag $referencia ses-compras:$ETIQUETA"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

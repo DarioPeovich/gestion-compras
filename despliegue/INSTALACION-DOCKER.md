@@ -534,3 +534,56 @@ dist4b() { sudo SES_A_VERSION=ses-4b-b-sin-commit docker compose run --rm manten
 7. `dist4b promover`, luego `dist4b promover --execute` y `dist4b estado`: B ESTABLE, A PILOTO.
 
 **Volver a las imágenes anteriores** (sin empresas en mantenimiento): `sudo docker compose down --remove-orphans`, restaurar `.env.antes-4b` y `sudo docker compose up -d`. La migración es compatible con el código anterior: no hace falta restaurar `ses_global`.
+
+## 16. Publicar y descargar imágenes desde GHCR (documento 10, sección 20.10; sin ejecutar todavía)
+
+Es el circuito habitual previsto. El manual (secciones 2, 3 y 9: paquete, `docker build`, `docker save` y `docker load`) queda como **contingencia**.
+
+### Publicar (sólo con autorización expresa)
+
+Requisito: el workflow `.github/workflows/publicar-imagen.yml` en `main`.
+
+1. Etiquetar el commit ya probado y subir la etiqueta (una sola etiqueta por commit; no se mueve ni se reutiliza):
+   ```
+   git tag -a <versión> -m "<descripción>"
+   git push origin <versión>
+   ```
+2. GitHub → repositorio → **Actions** → **Publicar imagen** → **Run workflow**: rama `main`, etiqueta `<versión>`.
+3. Del resumen de la ejecución, anotar **versión, commit y la imagen por digest** (`ghcr.io/dariopeovich/ses-compras@sha256:…`).
+4. En la primera publicación, comprobar en el paquete `ses-compras` que la visibilidad sea **Private**.
+
+Un push no publica ni instala nada. Repetir una versión ya publicada se rechaza.
+
+### Credencial de los servidores
+
+Un token **clásico** de GitHub (Settings → Developer settings → Personal access tokens → Tokens (classic)) con **sólo** `read:packages` y con vencimiento. Se escribe cuando Docker pide la contraseña: no va en comandos, archivos del repositorio ni conversaciones.
+
+### Descargar e identificar
+
+```bash
+sudo docker login ghcr.io -u DarioPeovich
+```
+
+```bash
+REF=ghcr.io/dariopeovich/ses-compras@sha256:<digest>
+VERSION=<versión>
+sudo docker pull $REF && sudo docker tag $REF ses-compras:$VERSION && sudo docker logout ghcr.io
+sudo docker run --rm ses-compras:$VERSION cat /app/VERSION.json
+sudo docker image inspect ses-compras:$VERSION --format '{{join .RepoDigests " "}}'
+```
+
+`VERSION.json` debe informar la versión y el commit anotados, y `RepoDigests`, el mismo digest. En producción se descarga **ese mismo digest**: no se reconstruye.
+
+### Validar en la VM, instalando en A (PILOTO y sin empresas)
+
+No toca a B ni a SES Central (`SES_B_VERSION` y `SES_CENTRAL_VERSION` no cambian), ni migra bases.
+
+1. `cd /srv/ses && sudo cp -p .env .env.antes-ghcr`
+2. En `.env`: `SES_A_VERSION=<versión>`.
+3. `sudo docker compose up -d --no-deps ses-a`
+4. `sudo docker compose ps`: `ses-a` con la imagen nueva; `ses-b` y `ses-central` con las anteriores.
+5. `curl -s http://127.0.0.1:3001/api/status`: la versión descargada. Las empresas de B siguen operando.
+
+**Volver atrás:** restaurar `.env.antes-ghcr` y repetir el paso 3.
+
+El servicio `mantenimiento` usa la imagen de `SES_A_VERSION`: para operar las bases de las empresas de B, indicar su versión en el comando.
