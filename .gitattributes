@@ -3,3 +3,4 @@ despliegue/Dockerfile text eol=lf
 despliegue/.dockerignore text eol=lf
 despliegue/compose.yaml text eol=lf
 despliegue/*.env text eol=lf
+despliegue/ejecutor/* text eol=lf

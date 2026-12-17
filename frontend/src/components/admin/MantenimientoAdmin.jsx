@@ -18,6 +18,19 @@ const ESTADOS = {
   NO_DISPONIBLE: ['warning', 'Instancia no disponible'],
 }
 
+const AyudaMantenimiento = () => (
+  <details className="border-b border-slate-100 px-5 py-3 text-sm text-slate-600">
+    <summary className="cursor-pointer font-medium text-blue-700">¿Qué hace cada acción y cuándo usarla?</summary>
+    <dl className="mt-3 space-y-2">
+      <div><dt className="font-semibold text-slate-800">Anunciar</dt><dd>Antes de actualizar o intervenir la base de una empresa. Sus usuarios ven la cuenta regresiva y, al vencer, no pueden operar.</dd></div>
+      <div><dt className="font-semibold text-slate-800">Confirmar</dt><dd>Cuando la empresa está bloqueada y no quedan operaciones en curso. La deja lista para el mantenimiento y libera sus conexiones a la base.</dd></div>
+      <div><dt className="font-semibold text-slate-800">Habilitar</dt><dd>Al terminar el trabajo. Cierra las sesiones, libera las facturas tomadas y permite ingresar otra vez.</dd></div>
+      <div><dt className="font-semibold text-slate-800">Cancelar</dt><dd>Anula un anuncio si no se va a intervenir. No está disponible una vez iniciado un traslado.</dd></div>
+      <div><dt className="font-semibold text-slate-800">Anunciar a todas</dt><dd>El mismo anuncio para todas las empresas activas, antes de un cambio de versión general.</dd></div>
+    </dl>
+  </details>
+)
+
 export default function MantenimientoAdmin() {
   const { showToast } = useSESToast()
   const [empresas, setEmpresas] = useState([])
@@ -67,19 +80,19 @@ export default function MantenimientoAdmin() {
     // La instancia de la empresa no responde: no hay estado ni acciones hasta que vuelva.
     if (estado === 'NO_DISPONIBLE') return null
     if (estado === 'NINGUNO') {
-      return empresa.activa && boton('Anunciar', () => ejecutar(() => accionMantenimiento(empresaId, 'anunciar', { avisoMinutos: aviso })))
+      return empresa.activa && boton('Anunciar', () => ejecutar(() => accionMantenimiento(empresaId, 'anunciar', { avisoMinutos: aviso })), { title: 'Avisa a sus usuarios; al vencer el plazo se bloquea el ingreso' })
     }
     if (estado === 'LISTO') {
       return boton('Habilitar', () => setConfirmacion({
         titulo: 'Habilitar empresa',
         mensaje: `¿Habilitar ${razonSocial}? Se cerrarán las sesiones de sus usuarios y se liberarán las facturas que hayan quedado tomadas.`,
         accion: () => accionMantenimiento(empresaId, 'habilitar'),
-      }))
+      }), { title: 'Termina el mantenimiento y vuelve a permitir el ingreso' })
     }
     return (
       <>
-        {estado === 'BLOQUEADO' && boton('Confirmar', () => ejecutar(() => accionMantenimiento(empresaId, 'confirmar')), { disabled: ocupado || peticiones.length > 0 })}
-        {!empresa.trasladoIniciado && boton('Cancelar', () => ejecutar(() => accionMantenimiento(empresaId, 'cancelar')))}
+        {estado === 'BLOQUEADO' && boton('Confirmar', () => ejecutar(() => accionMantenimiento(empresaId, 'confirmar')), { disabled: ocupado || peticiones.length > 0, title: 'Confirma que la empresa está disponible para el mantenimiento' })}
+        {!empresa.trasladoIniciado && boton('Cancelar', () => ejecutar(() => accionMantenimiento(empresaId, 'cancelar')), { title: 'Anula el mantenimiento anunciado' })}
       </>
     )
   }
@@ -105,6 +118,7 @@ export default function MantenimientoAdmin() {
       )}
       contentClassName="p-0"
     >
+      <AyudaMantenimiento />
       {errorCarga && <p className="p-6 text-center text-sm text-red-700" role="alert">{errorCarga}</p>}
       <SESTable className="rounded-none border-0">
         <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">

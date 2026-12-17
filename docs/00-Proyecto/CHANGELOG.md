@@ -2,6 +2,14 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Ejecutor de infraestructura y consulta de versiones, microobjetivo 6A — cerrado el 17/12/2026
+
+Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 21.
+
+- Servicio `ses-ejecutor` en el anfitrión (systemd, socket Unix, sólo consulta) y pantalla **Mantenimiento y versiones** en SES Central, con ayuda contextual.
+- **Validado en VirtualBox:** consulta real, ejecutor detenido y restablecido, sin afectar la operación.
+- **Limitaciones:** el grupo `docker` equivale a administrar el servidor; requiere Node.js 24 en el anfitrión; se instala a mano; permisos y rechazos sólo probados en desarrollo.
+
 ## Validación integral y cierre de la etapa 5 de despliegue — 17/12/2026
 
 Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 20.11.

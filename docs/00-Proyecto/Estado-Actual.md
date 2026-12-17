@@ -6,7 +6,9 @@ Versión vigente: **Compras v1.1.0**
 
 ## Punto de corte y etapa vigente
 
-**Etapa 5 de despliegue cerrada (17/12/2026):** la validación integral recorrió publicación, descarga, piloto, traslado, distribución y promoción con `v1.1.0-prueba.2`. En la VM, A es ESTABLE con las dos empresas y B es PILOTO. No se ensayaron migraciones nuevas, registración ni IA con esa imagen; la etapa 6 no está autorizada. Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 20.11.
+**Consulta de versiones e infraestructura (17/12/2026):** microobjetivo 6A de la etapa 6, **validado en VirtualBox y cerrado**. SES Central muestra versiones, roles, empresas y servicios mediante un ejecutor restringido que sólo consulta. 6B a 6E no están autorizados. Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 21.
+
+**Etapa 5 de despliegue cerrada (17/12/2026):** la validación integral recorrió publicación, descarga, piloto, traslado, distribución y promoción con `v1.1.0-prueba.2`. En la VM, A es ESTABLE con las dos empresas y B es PILOTO. No se ensayaron migraciones nuevas, registración ni IA con esa imagen. Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 20.11.
 
 **Publicación de imágenes (17/12/2026):** objetivo 5 de la etapa 5 de despliegue, **validado en GitHub y VirtualBox y cerrado**. Un workflow manual publica en GHCR privado la imagen de una etiqueta Git y los servidores la descargan por digest; `v1.1.0-prueba.1` está instalada en la instancia A de la VM, con las empresas en B sin cambios. No se ensayaron operaciones comerciales completas con esa imagen. Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 20.10.
 

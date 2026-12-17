@@ -34,6 +34,8 @@ const enviarJson = (path, method, body) => apiClient(path, {
   body: JSON.stringify(body),
 })
 
+export const consultarInfraestructura = async () => leerRespuesta(await apiClient('/admin/infraestructura'))
+
 export const listarEmpresas = async () => {
   const data = await leerRespuesta(await apiClient('/admin/empresas'))
   return data.empresas

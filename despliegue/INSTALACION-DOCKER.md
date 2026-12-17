@@ -590,3 +590,63 @@ No toca a B ni a SES Central (`SES_B_VERSION` y `SES_CENTRAL_VERSION` no cambian
 **Volver atrás:** restaurar `.env.antes-ghcr` y repetir el paso 3.
 
 El servicio `mantenimiento` usa la imagen de `SES_A_VERSION`: para operar las bases de las empresas de B, indicar su versión en el comando.
+
+## 17. Ejecutor de infraestructura y consulta de versiones (documento 10, sección 21.3, 6A; validado en VirtualBox el 17/12/2026)
+
+SES Central muestra versiones, roles y empresas; el estado de los contenedores lo consulta a un servicio del anfitrión por un socket Unix. **No modifica nada.** Sólo cambia SES Central: A y B no se reinician.
+
+### Preparar e instalar
+
+En Windows (sin commit, sólo para validar; la versión queda `<commit>-sin-commit`):
+
+```powershell
+node scripts/prepararPaquete.mjs C:\Users\Dario\paquetes-ses\6a --sin-commit
+```
+
+```powershell
+scp -r -P 2222 C:\Users\Dario\paquetes-ses\6a usuario@127.0.0.1:paquete-6a
+```
+
+En la VM. El ejecutor necesita **Node.js 24** en el anfitrión (`/usr/bin/node -v`); si falta, instalarlo como en `INSTALACION.md`, sección 1, punto 2.
+
+```bash
+sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin ses-ejecutor
+sudo install -D -m 644 ~/paquete-6a/ejecutor/ejecutor.mjs /opt/ses-ejecutor/ejecutor.mjs
+sudo install -m 644 ~/paquete-6a/ejecutor/ses-ejecutor.service /etc/systemd/system/ses-ejecutor.service
+sudo systemctl daemon-reload && sudo systemctl enable --now ses-ejecutor
+systemctl status ses-ejecutor --no-pager
+sudo curl -s --unix-socket /var/lib/ses-ejecutor/ejecutor.sock http://localhost/v1/estado
+```
+
+La respuesta lista los cuatro servicios. Luego la imagen y SES Central (`<versión>` es la de `VERSION.json`):
+
+```bash
+sudo docker build -t ses-compras:<versión> ~/paquete-6a
+cd /srv/ses && sudo cp -p compose.yaml compose.yaml.antes-6a && sudo cp -p .env .env.antes-6a
+sudo cp ~/paquete-6a/compose.yaml compose.yaml
+getent group ses-ejecutor | cut -d: -f3
+```
+
+En `.env` (si la variable ya existe, **modificar su línea**; no agregar otra), `SES_CENTRAL_VERSION=<versión>` y `SES_EJECUTOR_GID=<número del comando anterior>`. Después:
+
+```bash
+sudo docker compose config --quiet && sudo docker compose up -d --no-deps ses-central
+sudo docker compose ps
+```
+
+### Validar
+
+| Criterio | Cómo | Esperado |
+| --- | --- | --- |
+| Comunicación y estados | Supervisor → **Mantenimiento y versiones** | A ESTABLE y B PILOTO con sus versiones y empresas; servicios «En ejecución»; SES Central con la versión nueva |
+| Diferencia de versiones | `sudo docker compose stop ses-b` y luego `start ses-b` | B «No responde» y «Detenido»; vuelve sola |
+| Sólo el Supervisor | Abrir `/api/admin/infraestructura` sin sesión y con un usuario de empresa | 401 o 403 |
+| Operaciones rechazadas | `sudo curl -s -X POST --unix-socket /var/lib/ses-ejecutor/ejecutor.sock http://localhost/v1/estado` y con `/v1/otra` | «Operación no autorizada» |
+| Socket privado | `sudo -u nobody curl --unix-socket /var/lib/ses-ejecutor/ejecutor.sock http://localhost/v1/estado` | Permiso denegado |
+| Central sin Docker | `sudo docker compose exec ses-central ls /var/run/docker.sock` | No existe |
+| Ejecutor caído | `sudo systemctl stop ses-ejecutor`; anunciar y cancelar un mantenimiento; ingresar con un usuario de empresa | Aviso en la pantalla; lo demás funciona |
+| Recuperación | `sudo systemctl start ses-ejecutor` | Los servicios reaparecen en unos 15 segundos, sin reiniciar nada más |
+
+La diferencia entre versión registrada y en ejecución no se provoca en esta validación: está cubierta por las pruebas de desarrollo.
+
+**Volver atrás:** restaurar `compose.yaml.antes-6a` y `.env.antes-6a`, `sudo docker compose up -d --no-deps ses-central` y `sudo systemctl disable --now ses-ejecutor`.

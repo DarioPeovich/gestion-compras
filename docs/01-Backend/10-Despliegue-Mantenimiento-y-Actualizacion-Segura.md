@@ -320,7 +320,7 @@ Se informan sin resolverlas unilateralmente.
 | 3 | Primer servidor Linux real | **Con Docker Compose (sección 18.9): pasos 1 (12/12/2026, con pendientes) y 2 (13/12/2026) validados en VirtualBox; paso 3 (14/12/2026, con pendientes) validado en VirtualBox (sección 18.11); traslado a Hostinger pendiente;** el VPS de Hostinger sigue con la instalación tradicional |
 | 4 | Mantenimiento seguro por empresa | **Finalizada** (14/12/2026) con el alcance funcional validado en VirtualBox (sección 19.12) |
 | 5 | Instancias ESTABLE y PILOTO | **Cerrada definitivamente** (17/12/2026), con la validación integral (sección 20.11) |
-| 6 | Administración Central | Sin autorizar |
+| 6 | Administración Central | **En curso:** 6A validado y cerrado (17/12/2026); 6B a 6E sin autorizar (sección 21) |
 
 **El primer VPS se usa exclusivamente para validación hasta que exista un mecanismo de actualización segura.** Quedan fuera de la etapa 1A (preparación del paquete): mecanismos de actualización, mantenimiento, enrutamiento y Administración Central, Docker, CI/CD, etiquetas oficiales y máquinas virtuales. La exclusión de máquinas virtuales se refiere a la preparación del paquete productivo; no alcanza a la validación de la etapa 1B, que se realizó en una máquina virtual con Ubuntu.
 
@@ -1398,3 +1398,87 @@ La segunda publicación cubre lo que 20.10 dejaba sin ensayar sobre publicar con
 **No ensayado:** migraciones nuevas, registración comercial, procesamiento mediante IA ni republicación de una etiqueta existente. No se intervino en Hostinger.
 
 **Estado al cierre.** El objetivo 6 y la **etapa 5 de despliegue quedan cerrados definitivamente**. El servicio `mantenimiento` usa `SES_A_VERSION`, que vuelve a ser la imagen ESTABLE. Se conservan las limitaciones y pendientes registrados, entre ellos: el procedimiento de actualización de SES Central (puntos 24 a 27) no se ejercitó; SES Central sigue en una imagen `-sin-commit`, que antes de producción debe reemplazarse por una construida desde un commit; y la **ayuda contextual de mantenimiento y versiones**, aprobada para la etapa 6 (Roadmap, pendiente 23). La etapa 6 no está autorizada.
+
+## 21. Etapa 6: Administración Central desde SES Central
+
+**Diseño general aprobado por el propietario (17/12/2026)** — decisión consensuada. Parte del commit `15bd98d`.
+
+### 21.1 Diseño general
+
+- SES Central es la interfaz del Supervisor y la Administración Central (20.1, puntos 22, 29 y 30).
+- La etapa 6 **automatiza desde SES Central los procedimientos ya validados** con comandos en la etapa 5; no los reemplaza ni crea mecanismos provisionales.
+- Las operaciones de infraestructura pasan por un **ejecutor restringido** (20.2): sólo operaciones predefinidas. El backend web **no** tiene acceso a Docker (20.1, punto 20).
+- El botón **Buscar nueva versión** (punto 19) y la ayuda contextual de mantenimiento y versiones (Roadmap 23) pertenecen a esta etapa.
+
+### 21.2 Secuencia de microobjetivos
+
+**Secuencia consensuada (17/12/2026).** Está aprobada conceptualmente: **cada microobjetivo requiere su propio diseño detallado y autorización de implementación.**
+
+| Microobjetivo | Contenido | Estado |
+| --- | --- | --- |
+| 6A | Ejecutor restringido y consulta de estado | **Validado en VirtualBox y cerrado** (17/12/2026; 21.3) |
+| 6B | Buscar, descargar e instalar versiones PILOTO desde GHCR | Sin diseño detallado ni autorización |
+| 6C | Administración visual de la selección de la piloto, actualización individual, aprobación, suspensión, distribución y promoción de versiones | Sin diseño detallado ni autorización |
+| 6D | Administración de respaldos, restauraciones y actualización independiente de SES Central | Sin diseño detallado ni autorización |
+| 6E | Validación integral del circuito de actualización desde el navegador | Sin diseño detallado ni autorización |
+
+**Requisito transversal de toda la etapa 6:** ayuda contextual, con botones descriptivos y explicación de cada acción, su oportunidad y sus consecuencias (Roadmap 23).
+
+### 21.3 Microobjetivo 6A: ejecutor de infraestructura (alcance aprobado, 17/12/2026)
+
+**Objetivo.** Que el Supervisor consulte desde SES Central el estado real de las instancias comerciales y de la infraestructura necesaria para administrar las actualizaciones.
+
+**Alcance.** Ejecutor en Node.js, servicio de Ubuntu administrado por systemd, independiente; comunicación por socket Unix privado con permisos restringidos; SES Central sin acceso al socket de Docker; sólo operaciones predefinidas y, en 6A, **sólo de consulta**; reutiliza `ses_instancias`, `distribucionVersionesService` y las consultas de estado existentes; menú «Mantenimiento y versiones» que conserva el mantenimiento actual; estado, rol y versión de A y B, empresas asignadas y estado de SES Central; textos y ayuda contextual de lo disponible.
+
+**Criterios de aceptación.**
+
+1. SES Central se comunica con el ejecutor.
+2. Se ven los estados y versiones reales, distinguiendo la versión registrada de la ejecutada si difieren.
+3. Acceso restringido al Supervisor.
+4. Las operaciones no autorizadas se rechazan.
+5. La indisponibilidad del ejecutor no afecta al funcionamiento comercial ni al mantenimiento.
+6. La consulta se recupera al restablecer el ejecutor.
+
+**Restricciones.** `AGENTS.md`, sección 8; sin modificar mantenimiento, traslado, respaldo, migraciones ni distribución; sin descargar imágenes ni modificar Docker; sin tablas, colas, dependencias ni automatizaciones innecesarias; nada de 6B en adelante.
+
+#### 6A: implementación (17/12/2026; validada el mismo día)
+
+- **Ejecutor:** `despliegue/ejecutor/ejecutor.mjs` y `ses-ejecutor.service`, sin dependencias. Escucha en `/var/lib/ses-ejecutor/ejecutor.sock`.
+- **SES Central:** `GET /api/admin/infraestructura`, sólo para el Supervisor.
+- **Pantalla:** «Mantenimiento y versiones» en SES Central, con la consulta arriba del mantenimiento y la ayuda de cada acción.
+- **Compose:** sólo cambia `ses-central` (montaje del socket y grupo).
+- **Validación:** `despliegue/INSTALACION-DOCKER.md`, sección 17.
+
+**Decisiones técnicas de la implementación** (**aprobadas por el propietario el 17/12/2026**):
+
+1. Una sola operación, `GET /v1/estado`, sin parámetros; todo lo demás se rechaza. El ejecutor hace un único `GET` fijo a la API de Docker y devuelve de `ses-a`, `ses-b`, `ses-central` y `postgres` sólo imagen y estado.
+2. El ejecutor corre con un usuario propio, agregado al grupo `docker`; `ses-central` accede por el grupo de ese usuario.
+3. Versiones registradas, roles y empresas salen de `ses_global` (`consultarDistribucion`) y la versión en ejecución, de `/api/status` de cada instancia: **no dependen del ejecutor**.
+4. El socket está en un directorio persistente, para que reiniciar el ejecutor o el servidor no rompa el montaje.
+5. La pantalla se actualiza cada 15 segundos. La consulta de versiones existe sólo en SES Central; la pantalla del Supervisor de una instancia sigue diciendo «Mantenimiento».
+
+**Verificado en desarrollo:** pruebas del ejecutor real con Docker simulado, sobre una tubería local (operaciones rechazadas, datos no expuestos, acceso del Supervisor, ejecutor caído y restablecido); pruebas existentes de SES Central; build y lint; pantalla en el navegador con datos simulados.
+
+**Limitaciones.** Pertenecer al grupo `docker` equivale a administrar el servidor: la restricción la da el programa, no el sistema. El anfitrión necesita Node.js 24. El ejecutor no se distribuye con la imagen: se instala y actualiza a mano desde el paquete.
+
+#### 6A: validación en VirtualBox y cierre (17/12/2026)
+
+Validación funcional ejecutada e informada por el propietario, que la aprueba.
+
+| Comprobado en VirtualBox | Resultado |
+| --- | --- |
+| Node.js en Ubuntu | 24.24.0 |
+| `ses-ejecutor` | Instalado con systemd, con inicio automático |
+| Grupo `ses-ejecutor` | GID 987 en esta VM |
+| Comunicación por socket Unix | Satisfactoria |
+| Actualización | Sólo SES Central, a `15bd98d-sin-commit` |
+| Otros servicios | A, B, PostgreSQL y Cloudflare siguieron en ejecución |
+| Pantalla, desde el dominio público | Versiones, roles, empresas y estado de los contenedores correctos; ayuda contextual comprobada visualmente |
+| Ejecutor detenido a propósito | SES Central siguió disponible, con las consultas y la pantalla de mantenimiento; Empresa de Prueba B siguió operando y mostró sus 3 documentos |
+| Ejecutor restablecido | La consulta se recuperó sin reiniciar contenedores |
+
+**Incidencia resuelta:** `.env` tenía dos definiciones de `SES_CENTRAL_VERSION`; se eliminó la anterior.
+
+**Sólo probado en forma automatizada en desarrollo:** permisos de acceso y rechazo de operaciones no autorizadas; no se repitieron en la VM.
+
+**Estado al cierre.** 6A está **cerrado**. Se conservan las limitaciones de arriba. La imagen de SES Central es `-sin-commit`: antes de producción hay que construir desde un commit. 6B a 6E requieren su propio diseño y autorización.

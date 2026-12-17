@@ -82,11 +82,17 @@ services:
       SES_INSTANCIA_A_URL: http://ses-a:3001
       # Sin la instancia B en ejecución sus empresas (si las hay) figuran como no disponibles; Central y A no se afectan.
       SES_INSTANCIA_B_URL: http://ses-b:3001
+      # Ejecutor restringido del anfitrión (documento 10, sección 21.3): Central no tiene acceso a Docker. Sin él, sólo falta el estado de los contenedores.
+      SES_EJECUTOR_SOCKET: /run/ses-ejecutor/ejecutor.sock
+    # Grupo del usuario ses-ejecutor del anfitrión, para poder abrir su socket.
+    group_add:
+      - "${SES_EJECUTOR_GID:-1000}"
     depends_on:
       postgres:
         condition: service_healthy
     volumes:
       - ${SES_DATOS_DIR}/logs:/datos/logs
+      - ${SES_EJECUTOR_DIR:-/var/lib/ses-ejecutor}:/run/ses-ejecutor
     networks: [datos, borde]
     ports:
       - "127.0.0.1:${SES_CENTRAL_PUERTO_LOCAL:-3002}:3002"

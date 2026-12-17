@@ -19,13 +19,15 @@ import EmpresaForm from './EmpresaForm.jsx'
 import MantenimientoAdmin from './MantenimientoAdmin.jsx'
 import ParametrosAdmin from './ParametrosAdmin.jsx'
 import UsuariosAdmin from './UsuariosAdmin.jsx'
+import VersionesAdmin from './VersionesAdmin.jsx'
 
 const mensajeOperacion = (error, fallback) => {
   if (error?.status === 400 || error?.status === 409) return error.message
   return fallback
 }
 
-export default function AdminPage({ usuario, onCerrarSesion }) {
+// «conVersiones»: sólo SES Central consulta versiones e infraestructura; la pantalla de una instancia comercial no tiene esa consulta.
+export default function AdminPage({ usuario, onCerrarSesion, conVersiones = false }) {
   const { showToast } = useSESToast()
   const [seccion, setSeccion] = useState('empresas')
   const [empresas, setEmpresas] = useState([])
@@ -183,7 +185,7 @@ export default function AdminPage({ usuario, onCerrarSesion }) {
           onClick={() => cambiarSeccion('mantenimiento')}
           aria-current={seccion === 'mantenimiento' ? 'page' : undefined}
         >
-          Mantenimiento
+          {conVersiones ? 'Mantenimiento y versiones' : 'Mantenimiento'}
         </SESButton>
       </nav>
 
@@ -295,7 +297,12 @@ export default function AdminPage({ usuario, onCerrarSesion }) {
 
       {seccion === 'parametros' && <ParametrosAdmin />}
 
-      {seccion === 'mantenimiento' && <MantenimientoAdmin />}
+      {seccion === 'mantenimiento' && (
+        <div className="space-y-6">
+          {conVersiones && <VersionesAdmin />}
+          <MantenimientoAdmin />
+        </div>
+      )}
     </SESPage>
   )
 }

@@ -16,7 +16,7 @@ export default function AppCentral() {
 
   if (estado === ESTADOS_AUTH.NO_AUTENTICADO) return <LoginPage />
   if (estado === ESTADOS_AUTH.AUTENTICADO && usuario?.rol === 'ADMIN_SES') {
-    return <AdminPage usuario={usuario} onCerrarSesion={cerrarSesion} />
+    return <AdminPage usuario={usuario} onCerrarSesion={cerrarSesion} conVersiones />
   }
 
   return (
