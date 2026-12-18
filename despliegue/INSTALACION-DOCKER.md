@@ -746,3 +746,85 @@ Si algo falla: `sudo journalctl -u ses-ejecutor -n 50 --no-pager`.
 ### Volver atrás
 
 Restaurar la línea `SES_CENTRAL_VERSION` de `.env.antes-6b` y `sudo docker compose up -d --no-deps ses-central`. Si B quedó con otra versión, restaurar `SES_B_VERSION`, `sudo docker compose up -d --no-deps ses-b` y, cuando responda, registrarla: `sudo docker compose run --rm mantenimiento node scripts/distribucionVersiones.mjs registrar --instancia B --execute`. Para el ejecutor anterior, reinstalar los archivos de la sección 17 y `sudo systemctl daemon-reload && sudo systemctl restart ses-ejecutor`.
+
+## 19. Distribuir una versión desde SES Central (documento 10, sección 21.5, 6C; **validado en VirtualBox el 17 y 18/12/2026**)
+
+Resultado y lo no ejecutado en la VM: documento 10, sección 21.5.
+
+Requiere la sección 18 ya aplicada. No cambia `compose.yaml`, ni las bases, ni el archivo del servicio del ejecutor. Se usan las versiones ya publicadas: `v1.1.0-prueba.1` y `v1.1.0-prueba.2` tienen el mismo código y las mismas migraciones, así que el ciclo cambia la etiqueta de versión sin cambiar el comportamiento.
+
+**Antes de empezar:** tomar una instantánea de la VM. El ciclo mueve las dos empresas de prueba a la instancia B e intercambia los roles. Partida esperada: A ESTABLE y B PILOTO con `v1.1.0-prueba.2`, dos empresas en A y ninguna en B.
+
+### Preparar
+
+En Windows, desde la raíz del repositorio (reemplazar `usuario`):
+
+```powershell
+node scripts/prepararPaquete.mjs C:\Users\Dario\paquetes-ses\6c --sin-commit
+```
+
+```powershell
+scp -r -P 2222 C:\Users\Dario\paquetes-ses\6c usuario@127.0.0.1:paquete-6c
+```
+
+```powershell
+ssh -p 2222 -L 3002:127.0.0.1:3002 usuario@127.0.0.1
+```
+
+En la VM. La versión es la de `VERSION.json` (`cat ~/paquete-6c/VERSION.json`):
+
+1. **Ejecutor** (suma dos archivos).
+
+```bash
+sudo install -m 644 ~/paquete-6c/ejecutor/*.mjs /opt/ses-ejecutor/
+sudo systemctl restart ses-ejecutor
+systemctl status ses-ejecutor --no-pager
+```
+
+2. **SES Central** (sólo este servicio).
+
+```bash
+sudo docker build -t ses-compras:<versión> ~/paquete-6c
+cd /srv/ses && sudo cp -p .env .env.antes-6c
+sudo nano .env      # SES_CENTRAL_VERSION=<versión> (modificar la línea existente)
+sudo docker compose up -d --no-deps ses-central
+sudo docker compose ps
+```
+
+### Validar
+
+En `http://localhost:3002`, como Supervisor, **Mantenimiento y versiones**. «Siguiente paso» tiene que acompañar cada fila. En «Aviso», elegir 5 minutos.
+
+| Paso | Acción | Esperado |
+| --- | --- | --- |
+| 0 | Instalar `v1.1.0-prueba.1` en PILOTO (sección 18) | B con `prueba.1`; en «Distribución»: PILOTO B, «Sin aprobar», «Elegir la empresa piloto» |
+| 1 | Elegir «Empresa de Prueba» como piloto | **Operación completada**; marca «Piloto»; «Instalar en PILOTO» queda deshabilitado |
+| 2 | **Anunciar**, esperar el aviso y **Confirmar** | «Lista para mantenimiento»; antes de confirmar, «Actualizar piloto» está deshabilitado |
+| 3 | **Actualizar piloto**; cerrar el navegador y volver a entrar; después **Habilitar** | Paso en curso y luego **Completada**; la empresa en «B · PILOTO» y «Actualizada» en el detalle |
+| 4 | Ingresar con un usuario de la piloto y comprobar la operación. **Aprobar versión** | Antes de aprobar, la otra empresa no ofrece «Actualizar»; después, «Aprobada» |
+| 5 | **Suspender distribución** y volver a **Aprobar versión** | «Sin aprobar» y luego «Aprobada» |
+| 6 | Anunciar y confirmar «Empresa de Prueba B»; **Distribuir todas las restantes**; **Habilitar** | La empresa en «B · PILOTO»; opera con su usuario |
+| 7 | **Promover a ESTABLE** | B ESTABLE con `prueba.1`, A PILOTO con `prueba.2`; las empresas operan |
+| 8 | En la VM, el comando de abajo | «Pedido no válido» |
+
+```bash
+sudo curl -s --unix-socket /var/lib/ses-ejecutor/ejecutor.sock -X POST -d '{"accion":"registrar"}' http://localhost/v1/distribucion
+```
+
+Las rutas de los respaldos previos quedan en el volumen de respaldos, como en el procedimiento de consola. **La ventana de resultado no muestra la ruta de las empresas actualizadas** (sólo la de la que falla). Para comprobar el respaldo antes de habilitar, en la VM:
+
+```bash
+sudo grep -o '"respaldo":"[^"]*"' /var/lib/ses-ejecutor-estado/operacion.json
+```
+
+```bash
+cd /srv/ses && sudo ls -lh "$(sudo sed -n 's/^SES_DATOS_DIR=//p' .env)/respaldos"
+```
+
+Tienen que verse el `.dump` con tamaño mayor que cero, su manifiesto `.dump.json` y la carpeta `.dump.documentos`. Si falta, no habilitar la empresa: restaurar el respaldo después de habilitarla pierde lo registrado. **La interrupción de una distribución por un fallo no se provoca en esta validación** (con las imágenes publicadas no hay una migración que pueda fallar): está cubierta por las pruebas de desarrollo.
+
+Si algo falla: `sudo journalctl -u ses-ejecutor -n 50 --no-pager`. Antes de repetir una operación interrumpida, comprobar con `sudo docker ps` que no quede un contenedor `mantenimiento` trabajando.
+
+### Volver atrás
+
+Restaurar la instantánea de la VM. Sólo para el código: restaurar la línea `SES_CENTRAL_VERSION` de `.env.antes-6c`, `sudo docker compose up -d --no-deps ses-central`, reinstalar el ejecutor de la sección 18 y reiniciarlo.

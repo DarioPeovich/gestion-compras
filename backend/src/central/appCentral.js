@@ -12,7 +12,7 @@ import requerirAdminSes from '../middleware/requerirAdminSes.js'
 import adminCatalogoRouter from '../routes/adminCatalogo.routes.js'
 import { crearDelegacionInstancias } from './delegacionInstancias.js'
 import { crearEnrutamientoCompras } from './enrutamientoCompras.js'
-import { crearConsultaInfraestructura, crearRutasVersiones } from './infraestructura.js'
+import { crearConsultaDistribucion, crearConsultaInfraestructura, crearRutasVersiones } from './infraestructura.js'
 import { leerDireccionesInstancias } from './instancias.js'
 
 // SES Central (documento 10, sección 20.6): proceso propio con la autenticación y la administración existentes sobre ses_global.
@@ -77,6 +77,9 @@ export const crearAppCentral = ({
   admin.get('/versiones', versiones.versiones)
   admin.get('/instalacion', versiones.consultarInstalacion)
   admin.post('/instalacion', versiones.instalar)
+  // Circuito de distribución (documento 10, sección 21.5). El mantenimiento sigue por sus rutas de siempre.
+  admin.get('/distribucion', crearConsultaDistribucion({ db }))
+  admin.post('/distribucion', versiones.operarDistribucion)
   admin.use(adminCatalogoRouter)
   app.use('/api/admin', admin)
 

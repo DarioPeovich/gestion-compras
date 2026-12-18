@@ -74,7 +74,7 @@ export default function VersionesAdmin() {
           <li><strong>En ejecución</strong> es la versión que informa la instancia ahora; <strong>registrada</strong>, la anotada para la distribución. Si difieren, hay que registrar las versiones antes de distribuir.</li>
           <li><strong>Aprobada</strong> indica que la versión PILOTO puede distribuirse al resto de las empresas.</li>
           <li><strong>Servicio</strong> es el estado del contenedor, informado por el ejecutor del servidor.</li>
-          <li>Desde acá sólo se instala en PILOTO. Actualizar empresas, aprobar, distribuir y promover todavía se hacen con los procedimientos de consola.</li>
+          <li>Acá se instala en PILOTO; las empresas se actualizan, y la versión se aprueba, distribuye y promueve, en «Distribución de la versión PILOTO».</li>
         </ul>
       </details>
 

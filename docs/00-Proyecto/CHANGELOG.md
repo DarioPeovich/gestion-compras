@@ -2,6 +2,15 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Circuito de distribución desde SES Central, microobjetivo 6C — cerrado el 18/12/2026
+
+Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 21.5.
+
+- Sección «Distribución de la versión PILOTO» en SES Central: elegir la piloto, anunciar y confirmar, actualizar, aprobar, suspender, distribuir (seleccionadas o todas las restantes, de a una) y promover, con siguiente paso, ayuda y ventanas de progreso y resultado. El ejecutor suma `POST /v1/distribucion` (protocolo 3) y comparte con la instalación un único control de operación.
+- **Validado en VirtualBox (17 y 18/12/2026):** ciclo completo con las dos empresas de prueba, con respaldo previo de cada una, suspensión y nueva aprobación, y promoción de B a ESTABLE; rechazo de la acción `registrar`.
+- **No ejecutado en VirtualBox:** la interrupción por un fallo (sólo pruebas automatizadas); el cierre del navegador durante una actualización no tiene evidencia.
+- **Observaciones:** la ventana no muestra la ruta del respaldo de las empresas actualizadas; no se determinó la causa de la discrepancia de interfaz vista en Edge.
+
 ## Buscar e instalar versiones PILOTO desde SES Central, microobjetivo 6B — cerrado el 17/12/2026
 
 Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 21.4.

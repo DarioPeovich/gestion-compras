@@ -2,26 +2,22 @@
 // descarga por digest, versión en .env, «docker compose up» de esa instancia y distribucionVersiones.mjs para consultar y registrar.
 // El destino se decide acá, con lo que dice ses_global: lo que llegue de SES Central sólo elige una versión ya publicada.
 import { execFile } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
-import { closeSync, fsyncSync, ftruncateSync, openSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { closeSync, fsyncSync, ftruncateSync, openSync, readFileSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 
 import { DIGEST_VALIDO, IMAGEN, VERSION_VALIDA } from './ghcr.mjs'
+import { argumentosDistribucion, crearCompose, crearControl, ErrorOperacion, leerVariable, lineaDe } from './operaciones.mjs'
 
-export class ErrorOperacion extends Error {
-  constructor(mensaje, status = 409) {
-    super(mensaje)
-    this.status = status
-  }
-}
+export { ErrorOperacion, leerVariable }
 
 // Docker sin intérprete de comandos, con un entorno mínimo: ninguna variable del servicio se cuela en Compose.
-export const crearCli = ({ directorio }) => (argumentos, variables = {}) => new Promise((resolve, reject) => {
+export const crearCli = ({ directorio }) => (argumentos, variables = {}, { timeout = 10 * 60_000 } = {}) => new Promise((resolve, reject) => {
   execFile('docker', argumentos, {
-    env: { PATH: process.env.PATH, HOME: directorio, DOCKER_CONFIG: directorio, ...variables }, timeout: 10 * 60_000, maxBuffer: 8 * 1024 * 1024,
+    env: { PATH: process.env.PATH, HOME: directorio, DOCKER_CONFIG: directorio, ...variables }, timeout, maxBuffer: 8 * 1024 * 1024,
   }, (error, salida, errores) => {
-    if (error) reject(new Error(`docker ${argumentos[0]} falló: ${String(errores || error.message).trim().slice(-400)}`))
+    // La salida se conserva: un script puede terminar con error y dejar un informe.
+    if (error) reject(Object.assign(new Error(`docker ${argumentos[0]} falló: ${String(errores || error.message).trim().slice(-400)}`), { salida, errores }))
     else resolve(salida)
   })
 })
@@ -46,15 +42,6 @@ export const crearDescarga = ({ socketDocker = '/var/run/docker.sock' } = {}) =>
   peticion.end()
 })
 
-const lineaDe = (nombre) => new RegExp(`^[ \\t]*${nombre}[ \\t]*=(.*)$`, 'gm')
-
-export const leerVariable = (archivoEnv, nombre) => {
-  const lineas = [...readFileSync(archivoEnv, 'utf8').matchAll(lineaDe(nombre))]
-  // Con dos definiciones no se sabe cuál corrige Compose: se rechaza antes de tocar nada.
-  if (lineas.length > 1) throw new ErrorOperacion(`.env define ${nombre} más de una vez: dejar una sola línea.`)
-  return lineas[0]?.[1].trim().replace(/^(['"])(.*)\1$/, '$2') ?? ''
-}
-
 // Se escribe sobre el mismo archivo para conservar dueño y permisos, sin vaciarlo antes: no libera espacio que después podría faltar.
 const escribirEnElLugar = (archivo, contenido) => {
   const descriptor = openSync(archivo, 'r+')
@@ -70,45 +57,14 @@ const escribirEnElLugar = (archivo, contenido) => {
 export const crearInstalador = ({
   registro, cli, descargar, archivoEnv, directorioEstado,
   esperar = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), plazoInstanciaMs = 180_000, registrar = console.log, escribir = escribirEnElLugar,
+  control = crearControl({ directorioEstado, registrar }),
 }) => {
-  const archivoOperacion = join(directorioEstado, 'operacion.json')
   const copiaEnv = join(directorioEstado, 'env.anterior')
-  const directorioProyecto = dirname(archivoEnv)
-  let enCurso = false
-  let operacion = null
 
-  const guardar = () => {
-    writeFileSync(`${archivoOperacion}.tmp`, JSON.stringify(operacion), { mode: 0o600 })
-    renameSync(`${archivoOperacion}.tmp`, archivoOperacion)
-  }
-  try {
-    operacion = JSON.parse(readFileSync(archivoOperacion, 'utf8'))
-  } catch {
-    operacion = null
-  }
-  // El ejecutor se detuvo a mitad de una operación: se informa; no se reintenta ni se actúa solo.
-  if (operacion?.estado === 'EN_CURSO') {
-    Object.assign(operacion, {
-      estado: 'REQUIERE_INTERVENCION', fin: new Date().toISOString(),
-      mensaje: `La instalación se interrumpió en «${operacion.paso}». Revisar la instancia ${operacion.instancia ?? 'PILOTO'}; versión anterior: ${operacion.anterior ?? 'sin cambios'}.${operacion.respaldo ? ` Copia previa de .env: ${operacion.respaldo}.` : ''}`,
-    })
-    guardar()
-  }
-
-  const paso = (texto) => {
-    operacion.paso = texto
-    operacion.pasos.push({ texto, en: new Date().toISOString() })
-    registrar(`[instalación ${operacion.id}] ${texto}`)
-    guardar()
-  }
-
-  const compose = (argumentos, variables) => cli(['compose', '--project-directory', directorioProyecto, '-f', join(directorioProyecto, 'compose.yaml'), ...argumentos], variables)
+  const compose = crearCompose({ cli, archivoEnv })
 
   // El script de distribución corre con la imagen de SES Central, que acompaña a ses_global.
-  const distribucion = async (imagenCentral, argumentos) => JSON.parse(await compose(
-    ['run', '--rm', '--no-deps', '-T', 'mantenimiento', 'node', 'scripts/distribucionVersiones.mjs', ...argumentos],
-    { SES_A_VERSION: imagenCentral },
-  ))
+  const distribucion = async (imagenCentral, argumentos) => JSON.parse(await compose(argumentosDistribucion(argumentos), { SES_A_VERSION: imagenCentral }))
 
   const imagenLocal = async (referencia) => {
     try {
@@ -169,8 +125,9 @@ export const crearInstalador = ({
     if (actual?.version !== version || actual.anterior !== version) throw new Error(`No quedó registrada la versión ${version}.`)
   }
 
-  const ejecutar = async () => {
+  const ejecutar = async (operacion) => {
     const { version, digest } = operacion
+    const { paso, guardar } = control
     let destino = null
     let imagenCentral = null
     let respaldo = null
@@ -248,30 +205,17 @@ export const crearInstalador = ({
           })
         }
       }
-    } finally {
-      operacion.fin = new Date().toISOString()
-      registrar(`[instalación ${operacion.id}] ${operacion.estado}: ${operacion.mensaje}`)
-      guardar()
     }
   }
 
   return {
-    consultar: () => operacion,
-    // Responde enseguida: la instalación sigue en el servidor aunque se corte el navegador.
+    consultar: () => control.consultar(),
     iniciar({ version, digest } = {}) {
       if (typeof version !== 'string' || !VERSION_VALIDA.test(version) || typeof digest !== 'string' || !DIGEST_VALIDO.test(digest)) {
         throw new ErrorOperacion('Versión o digest no válidos.', 400)
       }
-      if (enCurso) throw new ErrorOperacion('Ya hay una instalación en curso.')
-      operacion = { id: randomUUID(), estado: 'EN_CURSO', version, digest, instancia: null, anterior: null, paso: null, pasos: [], mensaje: null, inicio: new Date().toISOString(), fin: null }
-      guardar()
-      enCurso = true
-      const iniciada = structuredClone(operacion)
-      this.terminada = ejecutar()
-        .catch((error) => registrar(`[instalación ${operacion.id}] no se pudo guardar el resultado: ${error.message}`))
-        .finally(() => { enCurso = false })
-      return iniciada
+      return control.iniciar({ tipo: 'instalacion', version, digest, instancia: null, anterior: null }, ejecutar)
     },
-    terminada: Promise.resolve(),
+    get terminada() { return control.terminada },
   }
 }

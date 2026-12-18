@@ -2,9 +2,11 @@
 
 Versión vigente: **Compras v1.1.0**
 
-Última actualización: **17/12/2026**
+Última actualización: **18/12/2026**
 
 ## Punto de corte y etapa vigente
+
+**Circuito de distribución desde SES Central (18/12/2026):** microobjetivo 6C de la etapa 6, **validado en VirtualBox y cerrado**. El Supervisor elige la piloto, actualiza, aprueba, suspende, distribuye y promueve desde la pantalla, con ventanas de progreso y resultado. En la VM se recorrió el ciclo completo: B quedó ESTABLE en `v1.1.0-prueba.1` con las dos empresas y A PILOTO en `v1.1.0-prueba.2`. La interrupción por un fallo sólo se probó en forma automatizada; no hay evidencia del cierre del navegador durante una actualización. La ventana no muestra la ruta del respaldo de las empresas actualizadas, y quedó sin determinar la causa de una discrepancia de interfaz observada en Edge. Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 21.5.
 
 **Instalación de versiones en PILOTO (17/12/2026):** microobjetivo 6B de la etapa 6, **validado en VirtualBox y cerrado**. El Supervisor busca en GHCR e instala en PILOTO desde SES Central, con ventana de progreso. La recuperación ante fallos se probó sólo en forma automatizada. Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 21.4.
 

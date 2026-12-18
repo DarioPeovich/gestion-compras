@@ -320,7 +320,7 @@ Se informan sin resolverlas unilateralmente.
 | 3 | Primer servidor Linux real | **Con Docker Compose (sección 18.9): pasos 1 (12/12/2026, con pendientes) y 2 (13/12/2026) validados en VirtualBox; paso 3 (14/12/2026, con pendientes) validado en VirtualBox (sección 18.11); traslado a Hostinger pendiente;** el VPS de Hostinger sigue con la instalación tradicional |
 | 4 | Mantenimiento seguro por empresa | **Finalizada** (14/12/2026) con el alcance funcional validado en VirtualBox (sección 19.12) |
 | 5 | Instancias ESTABLE y PILOTO | **Cerrada definitivamente** (17/12/2026), con la validación integral (sección 20.11) |
-| 6 | Administración Central | **En curso:** 6A y 6B validados y cerrados (17/12/2026); 6C a 6E sin autorizar (sección 21) |
+| 6 | Administración Central | **En curso:** 6A, 6B y 6C validados y cerrados (17 y 18/12/2026; 21.5); 6D y 6E sin autorizar (sección 21) |
 
 **El primer VPS se usa exclusivamente para validación hasta que exista un mecanismo de actualización segura.** Quedan fuera de la etapa 1A (preparación del paquete): mecanismos de actualización, mantenimiento, enrutamiento y Administración Central, Docker, CI/CD, etiquetas oficiales y máquinas virtuales. La exclusión de máquinas virtuales se refiere a la preparación del paquete productivo; no alcanza a la validación de la etapa 1B, que se realizó en una máquina virtual con Ubuntu.
 
@@ -1418,7 +1418,7 @@ La segunda publicación cubre lo que 20.10 dejaba sin ensayar sobre publicar con
 | --- | --- | --- |
 | 6A | Ejecutor restringido y consulta de estado | **Validado en VirtualBox y cerrado** (17/12/2026; 21.3) |
 | 6B | Buscar, descargar e instalar versiones PILOTO desde GHCR | **Validado en VirtualBox y cerrado** (17/12/2026; 21.4) |
-| 6C | Administración visual de la selección de la piloto, actualización individual, aprobación, suspensión, distribución y promoción de versiones | Sin diseño detallado ni autorización |
+| 6C | Administración visual de la selección de la piloto, actualización individual, aprobación, suspensión, distribución y promoción de versiones | **Validado en VirtualBox y cerrado** (17 y 18/12/2026; 21.5) |
 | 6D | Administración de respaldos, restauraciones y actualización independiente de SES Central | Sin diseño detallado ni autorización |
 | 6E | Validación integral del circuito de actualización desde el navegador | Sin diseño detallado ni autorización |
 
@@ -1577,3 +1577,93 @@ Validación ejecutada e informada por el propietario, que **aprueba funcionalmen
 - Rechazo al usuario comercial: probado sólo en forma automatizada.
 
 **Estado al cierre.** 6B está **cerrado**. Se conservan las limitaciones aceptadas de arriba. SES Central sigue en una imagen `-sin-commit`: antes de producción hay que construir desde un commit. Queda pendiente adaptar SES Central a pantallas de teléfono (Roadmap, pendiente 24). El criterio visual de 21.2 se mantiene para 6C y 6D, que requieren su propio diseño y autorización.
+
+### 21.5 Microobjetivo 6C: circuito de distribución desde SES Central (alcance aprobado, 17/12/2026)
+
+Decisión consensuada. Parte del commit `a896462`.
+
+**Objetivo.** Completar desde SES Central el circuito habitual de distribución de una versión comercial (20.9), sin la terminal de Ubuntu.
+
+**Alcance.**
+
+- Elegir la empresa piloto, actualizarla, aprobar expresamente la versión exacta, suspender y reanudar, distribuir (una, varias o todas las restantes, siempre de a una) y promover PILOTO a ESTABLE.
+- Integrar en el circuito los controles existentes de anunciar, confirmar y habilitar.
+- Mostrar el estado del ciclo y el siguiente paso, con ayuda contextual y las ventanas de progreso y resultado de 6B.
+
+**Criterios técnicos.** Reutilizar `distribucionVersiones.mjs`, `trasladarEmpresa.mjs` y los servicios existentes, sin duplicar reglas ni protecciones. Se amplía el ejecutor restringido; cada comando corre con la imagen que corresponde (la de PILOTO para actualizar, aprobar, distribuir y promover). El control de ejecución de 6B impide superponer instalaciones y operaciones de distribución desde SES Central. Se conservan mantenimiento, respaldos previos, migraciones, verificación y recuperación. Ante un fallo se detiene, se conserva lo ya actualizado y se informan las empresas trasladadas, fallidas y pendientes. **Anunciar, confirmar, habilitar, aprobar y promover siguen siendo decisiones de una persona.**
+
+**Criterios de aceptación.**
+
+1. Elegir la empresa piloto.
+2. Anunciar y confirmar su mantenimiento.
+3. Actualizarla y habilitarla.
+4. Aprobar la versión después de la validación funcional.
+5. Distribuir a las restantes y habilitarlas.
+6. Promover la versión a ESTABLE.
+7. Respetar las restricciones existentes y mostrar impedimentos, progreso y resultados.
+
+**Fuera de alcance.** Instalar versiones correctivas sobre PILOTO con empresas operativas (sigue el procedimiento manual), 6D, 6E y pendientes ajenos. Sin tablas, colas ni motores de distribución nuevos.
+
+#### Implementación (17/12/2026; decisiones técnicas y limitaciones aprobadas por el propietario; validada en VirtualBox el 17 y 18/12/2026)
+
+- **Ejecutor (protocolo 3):** una operación nueva, `POST /v1/distribucion`, con acciones fijas (`piloto`, `distribuir`, `aprobar`, `suspender`, `promover`) y parámetros validados. `registrar` no se expone.
+- **Imagen:** `distribuir`, `aprobar` y `promover` corren con la de la versión PILOTO; `piloto`, `suspender` y la consulta, con la de SES Central. Se indica sólo para ese comando; `.env` no cambia.
+- **Control único** con la instalación de 6B (`despliegue/ejecutor/operaciones.mjs`): una operación por vez y el mismo estado en disco.
+- **Sin plazo** para las acciones que modifican: cortar un traslado a la mitad es peor que esperarlo.
+- **Resultado:** una distribución interrumpida requiere intervención y muestra el informe del script; ante otro error se compara el estado anterior y posterior: «no se modificó nada» sólo si no cambió.
+- **SES Central:** `GET /admin/distribucion` lee `ses_global` con el servicio existente (no depende del ejecutor); el mantenimiento sigue por sus rutas. La pantalla orienta y habilita botones; las condiciones las sigue comprobando el script.
+
+**Limitaciones.**
+
+- Corregir una versión PILOTO con empresas asignadas, cambiar una piloto ya iniciada o abandonar la distribución: como hasta ahora, sin botón.
+- Las empresas inactivas se actualizan por consola antes de reactivarlas.
+- Si la versión registrada de PILOTO difiere de la que ejecuta, se corrige por consola (`registrar`).
+- Si el ejecutor se reinicia a mitad de una operación, se informa «requiere intervención» y no se reintenta; hay que comprobar que no quede un contenedor de `mantenimiento` trabajando. Una operación colgada ocupa el control hasta reiniciar el ejecutor.
+- El control de superposición cubre SES Central; los comandos de consola conservan sólo sus propios bloqueos en la base.
+- Tras promover, PILOTO conserva la versión anterior: la pantalla muestra ambas y no decide cuál es la nueva.
+
+**Verificación en desarrollo:** pruebas del ejecutor, el ciclo sobre PostgreSQL real con bases temporales (rechazo sin cambios, interrupción, reanudación y promoción a través del ejecutor), estado de la pantalla y recorrido en navegador con SES Central simulado. Procedimiento para la VM: `despliegue/INSTALACION-DOCKER.md`, sección 19.
+
+#### 6C: validación en VirtualBox y cierre (17 y 18/12/2026)
+
+Validación guiada paso a paso e informada por el propietario, que **aprueba funcionalmente 6C**. Se tomó una instantánea de la VM (`antes-6c`) y no se provocaron fallos.
+
+**Partida:** A ESTABLE con Empresa de Prueba y Empresa de Prueba B, B PILOTO sin empresas, ambas en `v1.1.0-prueba.2`; SES Central en `5f58f9e-sin-commit`.
+
+| Comprobado en VirtualBox | Resultado |
+| --- | --- |
+| Ejecutor 6C (paquete `a896462-sin-commit`) | Instalado y reiniciado; el socket responde con protocolo 3 y `ok: true` |
+| SES Central en `a896462-sin-commit` | Sección «Distribución de la versión PILOTO» visible; A, B y PostgreSQL sin reinicio ni cambio de versión |
+| Instalación de `v1.1.0-prueba.1` en PILOTO (B) desde la pantalla de 6B | Completada en unos 18 segundos; «Siguiente paso» pasó a «Elegir la empresa piloto» |
+| Elegir a Empresa de Prueba como piloto | Operación completada; marca «Piloto»; instalar otra versión, actualizar, aprobar y promover quedaron deshabilitados |
+| Anunciar (5 minutos) y confirmar su mantenimiento | «Lista para mantenimiento»; «Actualizar piloto» habilitado |
+| Actualizar la piloto | Operación completada; la empresa quedó en B · PILOTO y todavía en mantenimiento |
+| Respaldo previo de la piloto | `compras_prueba_20261217T231212Z.dump` (483 KB), con su manifiesto y la carpeta de documentos; la ruta coincide con la registrada en `/var/lib/ses-ejecutor-estado/operacion.json` |
+| Habilitar la piloto y operar con su usuario | AdminPrueba ingresó por `pruebas.ses-erp.com`: seis documentos y PDF de Lincoln Refrescos visible. AdminPruebaB (en A) conservó sus tres |
+| Antes de aprobar | Empresa de Prueba B no ofrecía casilla ni «Actualizar» (comprobado a simple vista) |
+| Aprobar la versión | «Aprobada»; aparecen la casilla y «Actualizar» (deshabilitado) en la otra empresa |
+| Suspender distribución y aprobar de nuevo | «Sin aprobar», sin casilla ni «Actualizar»; después, «Aprobada» otra vez |
+| Anunciar y confirmar Empresa de Prueba B; «Distribuir todas las restantes» | Operación completada; la empresa quedó en B · PILOTO, todavía en mantenimiento; promover seguía deshabilitado |
+| Respaldo previo de la segunda empresa | `compras_prueba_b_20261218T025713Z.dump` (154 KB), con manifiesto y carpeta de documentos |
+| Habilitar y operar | AdminPruebaB ingresó desde B con sus tres documentos |
+| Promover a ESTABLE | B ESTABLE en `v1.1.0-prueba.1` con las dos empresas; A PILOTO en `v1.1.0-prueba.2`, sin empresas y sin aprobación; instalar en PILOTO volvió a estar disponible. Ambas empresas siguieron operando por el dominio público (6 y 3 documentos) |
+| Acción `registrar` enviada al ejecutor | Rechazada: protocolo 3, `ok: false`, «Pedido no válido.» |
+
+No se procesaron facturas, no se registraron comprobantes ni se consultó la IA. Las pruebas de operación de las empresas fueron de lectura.
+
+**Estado final de la VM:** B ESTABLE (`v1.1.0-prueba.1`) con las dos empresas; A PILOTO (`v1.1.0-prueba.2`) sin empresas ni aprobación; SES Central en `a896462-sin-commit`; ejecutor con protocolo 3.
+
+**No ejecutado en VirtualBox.**
+
+- **Interrupción de una distribución por un fallo y su recuperación:** sólo pruebas automatizadas y sobre PostgreSQL real, como estaba previsto (con las imágenes publicadas no hay una migración que pueda fallar).
+- **Cierre del navegador durante una actualización en curso:** el procedimiento lo preveía, pero **no hay evidencia** de que se haya ejecutado; no se da por comprobado.
+- Reinicio del ejecutor a mitad de una operación, empresas inactivas, suspensión con una operación en curso y la pantalla en teléfonos (Roadmap, pendiente 24).
+- Los estados intermedios de cada botón se comprobaron en los momentos clave de la tabla, no uno por uno.
+
+**Observaciones (sin implementar ni decidir).**
+
+1. **La ventana de resultado no muestra la ruta del respaldo previo de las empresas actualizadas;** sólo la de la que falla (`avanceEmpresas`, `frontend/src/components/admin/estadoDistribucion.js`). El informe de la operación sí la registra (`trasladadas[].respaldo`, en `operacion.json`) y los archivos están en `<SES_DATOS_DIR>/respaldos`. **Propuesta pendiente de decisión del propietario:** mostrarla en la ventana. Mientras tanto se consulta como en la validación (INSTALACION-DOCKER, sección 19).
+2. **Discrepancia de interfaz en Edge.** Al principio, desde Edge por `https://pruebas.ses-erp.com` apareció la interfaz anterior, sin la sección de distribución, mientras `http://localhost:3002` mostraba la nueva. Más tarde Edge mostró la interfaz de 6C por el dominio público, **sin modificar Cloudflare**. **La causa no está determinada:** una pestaña abierta con el código anterior o la caché del navegador son hipótesis, no demostradas. Dato verificado en el código: Central entrega `index.html` con `Cache-Control: no-cache` (`backend/src/config/frontendEstatico.js`).
+3. **`.env` de la VM con `COMPOSE_PROFILES` repetido** (líneas 17 y 29); la última definición es la que Compose toma. Se eliminó la de la línea 17. Se ignora cómo se originó.
+
+**Estado al cierre.** 6C está **cerrado**. Se conservan las limitaciones aprobadas de arriba. SES Central sigue en una imagen `-sin-commit`: antes de producción hay que construir desde un commit. Queda pendiente adaptar SES Central a pantallas de teléfono (Roadmap, pendiente 24). 6D y 6E requieren diseño detallado y autorización; el criterio visual de 21.2 se mantiene para 6D.

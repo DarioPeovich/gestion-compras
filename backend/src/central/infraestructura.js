@@ -56,6 +56,21 @@ export const crearRutasVersiones = ({
     versiones: reenviar(() => ({ path: '/v1/versiones', tiempoMaximoMs: 60_000 })),
     consultarInstalacion: reenviar(() => ({ path: '/v1/operacion' })),
     instalar: reenviar((req) => ({ method: 'POST', path: '/v1/instalar', cuerpo: { version: req.body?.version, digest: req.body?.digest } })),
+    // Acciones del circuito de distribución (21.5): pasan sólo estos campos, y sólo los que vienen.
+    operarDistribucion: reenviar((req) => ({
+      method: 'POST', path: '/v1/distribucion',
+      cuerpo: Object.fromEntries(['accion', 'empresas', 'todas', 'version'].filter((campo) => req.body?.[campo] !== undefined).map((campo) => [campo, req.body[campo]])),
+    })),
+  }
+}
+
+// El estado del ciclo se lee de ses_global con el servicio existente: no depende del ejecutor.
+export const crearConsultaDistribucion = ({ db = prismaGlobal, consultar = consultarDistribucion } = {}) => async (req, res, next) => {
+  try {
+    res.json({ ok: true, ...(await consultar({ db })) })
+  } catch (error) {
+    if (error instanceof ErrorDistribucion) return res.status(409).json({ ok: false, error: error.message })
+    next(error)
   }
 }
 
@@ -96,6 +111,8 @@ export const crearConsultaInfraestructura = ({
         rol: instancia.rol,
         versionRegistrada: instancia.version,
         versionAprobada: instancia.versionAprobada,
+        // Con una piloto elegida o una aprobación vigente no se instala otra versión (20.9 y 21.4).
+        distribucionEnCurso: Boolean(instancia.empresaPilotoId || instancia.pilotoIniciadoEn || instancia.versionAprobada),
         versionEnEjecucion: enEjecucion.version,
         responde: enEjecucion.responde,
         empresas: asignadas.length,

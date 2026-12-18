@@ -1,44 +1,25 @@
 import { Download, Search } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
-import { buscarVersiones, consultarInstalacion, instalarVersion } from '../../services/adminService.js'
+import { buscarVersiones, instalarVersion } from '../../services/adminService.js'
 import SESButton from '../ui/actions/SESButton.jsx'
 import SESBadge from '../ui/feedback/SESBadge.jsx'
-import { presentarInstalacion, TONOS } from './estadoInstalacion.js'
-import VentanaInstalacion from './VentanaInstalacion.jsx'
+import { presentarInstalacion } from './estadoInstalacion.js'
+import ResumenOperacion from './ResumenOperacion.jsx'
+import useOperacion from './useOperacion.js'
+import VentanaOperacion from './VentanaOperacion.jsx'
 
 // Buscar e instalar una versión en PILOTO (documento 10, sección 21.4). Las condiciones las comprueba el servidor; acá sólo se muestran.
 const motivo = (causa, alternativa) => (causa?.status ? causa.message : alternativa)
 
 export default function InstalacionVersion({ disponible, piloto, alTerminar }) {
+  const { operacion: actual, ventana, enCurso, lanzar, verDetalle, cerrar } = useOperacion()
   const [versiones, setVersiones] = useState(null)
-  const [operacion, setOperacion] = useState(null)
   const [buscando, setBuscando] = useState(false)
-  // La ventana de progreso: qué versión muestra y, al pedirla, si se está enviando o fue rechazada.
-  const [ventana, setVentana] = useState(null)
-  const cerrarVentana = useCallback(() => setVentana(null), [])
-  // Descarta una consulta que salió antes del último pedido y vuelve después.
-  const pedidos = useRef(0)
   const [error, setError] = useState('')
   const estadoPrevio = useRef(null)
-
-  const consultar = useCallback(async () => {
-    const pedido = pedidos.current
-    try {
-      const recibida = await consultarInstalacion()
-      if (pedido === pedidos.current) setOperacion(recibida)
-    } catch {
-      // Sin respuesta se conserva lo último visto: la instalación sigue en el servidor.
-    }
-  }, [])
-
-  const enCurso = operacion?.estado === 'EN_CURSO'
-
-  useEffect(() => {
-    const inicial = window.setTimeout(consultar, 0)
-    const intervalo = window.setInterval(consultar, enCurso ? 3000 : 15000)
-    return () => { window.clearTimeout(inicial); window.clearInterval(intervalo) }
-  }, [consultar, enCurso])
+  // La última operación del servidor puede ser de distribución: acá sólo se muestran las instalaciones.
+  const operacion = actual && actual.tipo !== 'distribucion' ? actual : null
 
   useEffect(() => {
     if (estadoPrevio.current === 'EN_CURSO' && !enCurso) alTerminar()
@@ -60,24 +41,12 @@ export default function InstalacionVersion({ disponible, piloto, alTerminar }) {
 
   const instalar = async (elegida) => {
     if (!window.confirm(`Instalar la versión ${elegida.version} en la instancia PILOTO (${piloto.id}).\n\nESTABLE, SES Central y las empresas no se modifican. ¿Continuar?`)) return
-    const pedida = { version: elegida.version, instancia: piloto.id }
-    setVentana((actual) => ({ ...actual, ...pedida, enviando: true, error: null }))
     setError('')
-    pedidos.current += 1
-    try {
-      const iniciada = await instalarVersion(elegida)
-      pedidos.current += 1
-      setOperacion(iniciada)
-      // Si la ventana se ocultó mientras se enviaba, no se vuelve a abrir.
-      setVentana((actual) => actual && { ...pedida })
-    } catch (causa) {
-      const mensaje = motivo(causa, 'No se recibió respuesta del servidor.')
-      // Un rechazo (4xx) no inició nada; en los demás casos no se sabe, y se consulta.
-      const titulo = causa?.status >= 400 && causa.status < 500 ? 'La instalación no se inició' : 'No se pudo confirmar el inicio'
-      setVentana((actual) => actual && { ...pedida, error: { titulo, mensaje } })
-      setError(mensaje)
-      consultar()
-    }
+    const fallo = await lanzar(
+      { version: elegida.version, instancia: piloto.id, coincide: (o) => o.tipo !== 'distribucion' && o.version === elegida.version },
+      () => instalarVersion(elegida),
+    )
+    setError(fallo)
   }
 
   const resultado = operacion && presentarInstalacion(operacion)
@@ -87,12 +56,19 @@ export default function InstalacionVersion({ disponible, piloto, alTerminar }) {
     ? 'No hay una instancia PILOTO definida.'
     : piloto.empresasActivas > 0
       ? `La instancia PILOTO (${piloto.id}) tiene empresas activas: no se puede instalar.`
-      : piloto.versionAprobada ? 'Hay una versión aprobada para distribuir: terminar la distribución antes de instalar otra.' : ''
+      : piloto.distribucionEnCurso ? 'Hay una distribución en curso: promover la versión antes de instalar otra.' : ''
 
   // La ventana queda montada aunque falle la consulta de la tabla: no puede cerrarse sola.
   return (
     <>
-    <VentanaInstalacion ventana={ventana} operacion={operacion} onCerrar={cerrarVentana} />
+    <VentanaOperacion
+      ventana={ventana}
+      operacion={operacion}
+      onCerrar={cerrar}
+      titulo="Instalación de versión"
+      presentar={presentarInstalacion}
+      datos={(vista) => [['Versión', ventana?.version], ['Instancia destino', `${vista?.instancia ?? ventana?.instancia ?? ''} (PILOTO)`.trim()]]}
+    />
     {disponible && (
     <div className="space-y-3 border-t border-slate-200 px-5 py-4 text-sm text-slate-700">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -117,18 +93,12 @@ export default function InstalacionVersion({ disponible, piloto, alTerminar }) {
       {error && <p className="text-red-700" role="alert">{error}</p>}
 
       {operacion && (
-        <div className={`flex flex-wrap items-center justify-between gap-3 rounded border-2 px-3 py-2 ${TONOS[resultado.tono]}`} role="status">
-          <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-            <p className="font-semibold">{resultado.titulo}</p>
-            <p>
-              <span className="font-mono text-xs">{operacion.version}</span>{operacion.instancia && ` en la instancia ${operacion.instancia}`}
-              <span className="ml-2 text-xs opacity-75">{new Date(operacion.inicio).toLocaleString('es-AR')}</span>
-            </p>
-            {enCurso && <p>{operacion.paso}…</p>}
-            {operacion.mensaje && <p>{operacion.mensaje}</p>}
-          </div>
-          <SESButton size="sm" variant="secondary" onClick={() => setVentana({ version: operacion.version })} title="Abre la ventana con el paso actual o el resultado">Ver detalle</SESButton>
-        </div>
+        <ResumenOperacion
+          operacion={operacion}
+          resultado={resultado}
+          asunto={`${operacion.version}${operacion.instancia ? ` en la instancia ${operacion.instancia}` : ''}`}
+          alVerDetalle={() => verDetalle({ id: operacion.id, version: operacion.version, instancia: operacion.instancia })}
+        />
       )}
 
       {versiones && versiones.length === 0 && <p>No hay versiones publicadas.</p>}

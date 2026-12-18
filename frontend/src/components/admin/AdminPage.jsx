@@ -16,6 +16,7 @@ import useSESToast from '../ui/feedback/useSESToast.js'
 import SESPage from '../ui/layout/SESPage.jsx'
 import SESSection from '../ui/layout/SESSection.jsx'
 import EmpresaForm from './EmpresaForm.jsx'
+import DistribucionAdmin from './DistribucionAdmin.jsx'
 import MantenimientoAdmin from './MantenimientoAdmin.jsx'
 import ParametrosAdmin from './ParametrosAdmin.jsx'
 import UsuariosAdmin from './UsuariosAdmin.jsx'
@@ -300,6 +301,7 @@ export default function AdminPage({ usuario, onCerrarSesion, conVersiones = fals
       {seccion === 'mantenimiento' && (
         <div className="space-y-6">
           {conVersiones && <VersionesAdmin />}
+          {conVersiones && <DistribucionAdmin />}
           <MantenimientoAdmin />
         </div>
       )}

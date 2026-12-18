@@ -1,14 +1,17 @@
 // Ejecutor restringido de infraestructura de SES (documento 10, secciones 21.3 y 21.4). Corre en el anfitrión como servicio de systemd, sin dependencias.
-// Escucha sólo en un socket Unix y admite únicamente las operaciones de OPERACIONES: no recibe comandos. La única que modifica algo instala una
-// versión publicada en la instancia PILOTO y sólo acepta {version, digest}; el resto son consultas sin parámetros.
+// Escucha sólo en un socket Unix y admite únicamente las operaciones de OPERACIONES: no recibe comandos. Dos modifican algo: instalar una versión
+// publicada en la instancia PILOTO ({version, digest}) y ejecutar una acción fija del circuito de distribución (sección 21.5); el resto son
+// consultas sin parámetros.
 import { chmodSync, rmSync } from 'node:fs'
 import { createServer, request } from 'node:http'
 import { pathToFileURL } from 'node:url'
 
+import { crearDistribuidor } from './distribucion.mjs'
 import { crearRegistro, ErrorRegistro } from './ghcr.mjs'
-import { crearCli, crearDescarga, crearInstalador, ErrorOperacion } from './instalacion.mjs'
+import { crearCli, crearDescarga, crearInstalador } from './instalacion.mjs'
+import { crearControl, ErrorOperacion } from './operaciones.mjs'
 
-export const PROTOCOLO = 2
+export const PROTOCOLO = 3
 // Los servicios de SES que se informan; cualquier otro contenedor del servidor queda fuera.
 export const SERVICIOS = ['ses-a', 'ses-b', 'ses-central', 'postgres']
 const FILTRO = encodeURIComponent(JSON.stringify({ label: ['com.docker.compose.project=ses'] }))
@@ -44,26 +47,34 @@ const OPERACIONES = {
   '/v1/estado': { metodo: 'GET', ejecutar: async ({ docker }) => ({ servicios: resumirServicios(await docker()) }) },
   '/v1/versiones': { metodo: 'GET', ejecutar: async ({ registro }) => ({ versiones: await registro.listar() }) },
   '/v1/operacion': { metodo: 'GET', ejecutar: async ({ instalador }) => ({ operacion: instalador.consultar() }) },
-  '/v1/instalar': { metodo: 'POST', status: 202, ejecutar: async ({ instalador, cuerpo }) => ({ operacion: instalador.iniciar(cuerpo) }) },
+  '/v1/instalar': {
+    metodo: 'POST', status: 202, maximo: 1024,
+    ejecutar: async ({ instalador, cuerpo }) => {
+      if (Object.keys(cuerpo).sort().join() !== 'digest,version') throw new ErrorOperacion('Pedido no válido.', 400)
+      return { operacion: instalador.iniciar(cuerpo) }
+    },
+  },
+  // El distribuidor valida la acción y sus parámetros.
+  '/v1/distribucion': { metodo: 'POST', status: 202, maximo: 32_768, ejecutar: async ({ distribuidor, cuerpo }) => ({ operacion: distribuidor.iniciar(cuerpo) }) },
 }
 
-// El único cuerpo admitido: un JSON pequeño con exactamente «version» y «digest».
-const leerPedido = async (req) => {
+// Sólo un objeto JSON pequeño; cada operación comprueba sus campos.
+const leerPedido = async (req, maximo) => {
   let texto = ''
   for await (const parte of req) {
     texto += parte
-    if (texto.length > 1024) throw new ErrorOperacion('Pedido no válido.', 400)
+    if (texto.length > maximo) throw new ErrorOperacion('Pedido no válido.', 400)
   }
   try {
     const cuerpo = JSON.parse(texto)
-    if (Object.keys(cuerpo).sort().join() !== 'digest,version') throw new Error()
+    if (!cuerpo || typeof cuerpo !== 'object' || Array.isArray(cuerpo)) throw new Error()
     return cuerpo
   } catch {
     throw new ErrorOperacion('Pedido no válido.', 400)
   }
 }
 
-export const crearEjecutor = ({ socketDocker = '/var/run/docker.sock', docker = () => consultarDocker(socketDocker), registro, instalador, registrar = console.error } = {}) => createServer(async (req, res) => {
+export const crearEjecutor = ({ socketDocker = '/var/run/docker.sock', docker = () => consultarDocker(socketDocker), registro, instalador, distribuidor, registrar = console.error } = {}) => createServer(async (req, res) => {
   const responder = (status, cuerpo) => {
     res.writeHead(status, { 'content-type': 'application/json' })
     res.end(JSON.stringify({ protocolo: PROTOCOLO, ...cuerpo }))
@@ -74,8 +85,8 @@ export const crearEjecutor = ({ socketDocker = '/var/run/docker.sock', docker = 
     return responder(operacion ? 405 : 404, { ok: false, error: 'Operación no autorizada' })
   }
   try {
-    const cuerpo = operacion.metodo === 'POST' ? await leerPedido(req) : (req.resume(), null)
-    responder(operacion.status ?? 200, { ok: true, ...(await operacion.ejecutar({ docker, registro, instalador, cuerpo })) })
+    const cuerpo = operacion.metodo === 'POST' ? await leerPedido(req, operacion.maximo) : (req.resume(), null)
+    responder(operacion.status ?? 200, { ok: true, ...(await operacion.ejecutar({ docker, registro, instalador, distribuidor, cuerpo })) })
   } catch (error) {
     registrar(`[ejecutor] ${req.url}: ${error.message}`)
     if (error instanceof ErrorOperacion) return responder(error.status, { ok: false, error: error.message })
@@ -100,11 +111,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // Directorio privado: no es el del socket, que ses-central monta.
   const directorioEstado = process.env.SES_EJECUTOR_ESTADO || '/var/lib/ses-ejecutor-estado'
   const registro = crearRegistro({ archivoCredencial: process.env.SES_EJECUTOR_CREDENCIAL || '/etc/ses-ejecutor/ghcr.token' })
-  const instalador = crearInstalador({
-    registro, directorioEstado, archivoEnv: process.env.SES_EJECUTOR_ENV || '/srv/ses/.env',
-    cli: crearCli({ directorio: directorioEstado }), descargar: crearDescarga(),
-  })
-  const servidor = crearEjecutor({ registro, instalador })
+  const archivoEnv = process.env.SES_EJECUTOR_ENV || '/srv/ses/.env'
+  const cli = crearCli({ directorio: directorioEstado })
+  // Un único control: instalar y distribuir no se superponen.
+  const control = crearControl({ directorioEstado })
+  const instalador = crearInstalador({ registro, directorioEstado, archivoEnv, cli, descargar: crearDescarga(), control })
+  const distribuidor = crearDistribuidor({ control, cli, archivoEnv })
+  const servidor = crearEjecutor({ registro, instalador, distribuidor })
   await escuchar(servidor, socketPath)
   console.log(`Ejecutor de SES escuchando en ${socketPath}`)
   for (const senal of ['SIGINT', 'SIGTERM']) process.once(senal, () => servidor.close(() => process.exit(0)))

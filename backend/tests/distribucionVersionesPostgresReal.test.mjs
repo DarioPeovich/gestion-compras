@@ -12,6 +12,8 @@ import test, { after, before, describe } from 'node:test'
 
 import { PrismaClient } from '@prisma/client'
 
+import { crearDistribuidor } from '../../despliegue/ejecutor/distribucion.mjs'
+import { crearControl } from '../../despliegue/ejecutor/operaciones.mjs'
 import { PrismaClient as PrismaGlobalClient } from '../generated/prisma-global/index.js'
 import { crearServicioParametros } from '../src/services/parametrosEmpresaService.js'
 import { esCuitArgentinoValido } from '../src/utils/cuitArgentino.js'
@@ -118,6 +120,23 @@ describe('Distribución de versiones entre las instancias A y B', { skip: !ACTIV
   const rechazado = (resultado, motivo) => { assert.equal(resultado.status, 1, resultado.stdout); assert.match(resultado.stderr, motivo) }
   const trasladar = (nombre, instancia) => script(instancia === 'B' ? 'B' : 'A', 'trasladarEmpresa.mjs', '--database', bases[nombre], '--instancia', instancia, '--execute', '--confirm-database', bases[nombre])
 
+  // El circuito de SES Central (21.5): el ejecutor, con Compose sustituido por el script real de la copia que corresponde a la imagen pedida.
+  const porEjecutor = async (pedido) => {
+    const directorioEstado = mkdtempSync(join(tmpdir(), 'ses-ejecutor-'))
+    carpetas.push(directorioEstado)
+    const archivoEnv = join(directorioEstado, '.env')
+    writeFileSync(archivoEnv, 'SES_CENTRAL_VERSION=B\nSES_A_VERSION=A\nSES_B_VERSION=B\n')
+    const control = crearControl({ directorioEstado, registrar: () => {} })
+    const cli = async (argumentos, variables) => {
+      const resultado = await script(variables.SES_A_VERSION, 'distribucionVersiones.mjs', ...argumentos.slice(argumentos.indexOf('scripts/distribucionVersiones.mjs') + 1))
+      if (resultado.status !== 0) throw Object.assign(new Error(resultado.stderr), { salida: resultado.stdout, errores: resultado.stderr })
+      return resultado.stdout
+    }
+    crearDistribuidor({ control, cli, archivoEnv }).iniciar(pedido)
+    await control.terminada
+    return control.consultar()
+  }
+
   const mantenimiento = async (nombre, accion) => {
     const r = await central(`/admin/mantenimiento/${ids[nombre]}${accion}`, { method: 'POST', body: accion === '' ? { avisoMinutos: 5 } : {} })
     assert.equal(r.status, 200, r.texto)
@@ -216,11 +235,13 @@ describe('Distribución de versiones entre las instancias A y B', { skip: !ACTIV
 
     // 5. Distribución total con un fallo en la segunda: se interrumpe, se suspende y lo ya actualizado queda.
     await sql(bases.Gama, 'CREATE TABLE prueba_distribucion (id INTEGER)')
-    rechazado(await distribucion('distribuir', '--todas', '--execute'), /No se actualizó ninguna empresa[\s\S]*Gama: no está confirmada[\s\S]*Zeta/)
+    const sinConfirmar = await porEjecutor({ accion: 'distribuir', todas: true })
+    assert.equal(sinConfirmar.estado, 'FALLIDA', sinConfirmar.mensaje)
+    assert.match(sinConfirmar.mensaje, /No se actualizó ninguna empresa[\s\S]*Gama: no está confirmada[\s\S]*Zeta/)
     await confirmar('Gama')
     await confirmar('Zeta')
-    const interrumpida = await distribucion('distribuir', '--todas', '--execute')
-    assert.equal(interrumpida.status, 1, interrumpida.stderr)
+    const interrumpida = await porEjecutor({ accion: 'distribuir', todas: true })
+    assert.equal(interrumpida.estado, 'REQUIERE_INTERVENCION', interrumpida.mensaje)
     const informe = interrumpida.informe
     assert.deepEqual([informe.estado, informe.trasladadas.map((t) => t.empresa), informe.fallida.empresa, informe.pendientes, informe.distribucionSuspendida],
       ['INTERRUMPIDA', ['Beta'], 'Gama', ['Zeta'], true])
@@ -233,9 +254,10 @@ describe('Distribución de versiones entre las instancias A y B', { skip: !ACTIV
     // Corrección de la base que falló, nueva aprobación y nueva confirmación: la distribución se completa.
     await sql(bases.Gama, 'DROP TABLE prueba_distribucion')
     await sql(bases.Gama, `DELETE FROM _prisma_migrations WHERE migration_name = '29990101000000_prueba_distribucion'`)
-    bien(await distribucion('aprobar', '--version', 'version-b', '--execute'))
+    assert.equal((await porEjecutor({ accion: 'aprobar', version: 'version-b' })).estado, 'COMPLETADA')
     await confirmar('Gama')
-    assert.equal(bien(await distribucion('distribuir', '--todas', '--execute')).estado, 'COMPLETA')
+    const completa = await porEjecutor({ accion: 'distribuir', todas: true })
+    assert.deepEqual([completa.estado, completa.informe.estado], ['COMPLETADA', 'COMPLETA'], completa.mensaje)
 
     // 6. Promoción: sólo con todas las activas habilitadas.
     await habilitar('Beta', 'Gama')
@@ -243,7 +265,7 @@ describe('Distribución de versiones entre las instancias A y B', { skip: !ACTIV
     await habilitar('Zeta')
     assert.equal(bien(await distribucion('promover')).modo, 'PLAN')
     assert.equal((await instancia('B')).rol, 'PILOTO', 'sin --execute no promueve')
-    const promocion = bien(await distribucion('promover', '--execute'))
+    const promocion = (await porEjecutor({ accion: 'promover' })).informe
     assert.deepEqual([promocion.estable, promocion.piloto, promocion.empresasActivasVerificadas], ['B', 'A', 4])
     const [a, b] = [await instancia('A'), await instancia('B')]
     assert.deepEqual([a.rol, a.empresaPilotoId, a.versionAprobada, b.rol, b.empresaPilotoId, b.versionAprobada, b.version], ['PILOTO', null, null, 'ESTABLE', null, null, 'version-b'])

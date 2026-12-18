@@ -1,7 +1,7 @@
 import { Wrench } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 
-import { accionMantenimiento, anunciarMantenimientoATodas, listarMantenimientos } from '../../services/adminService.js'
+import { anunciarMantenimientoATodas, listarMantenimientos } from '../../services/adminService.js'
 import { formatearCuenta } from '../mantenimiento/mantenimientoEstado.js'
 import SESButton from '../ui/actions/SESButton.jsx'
 import SESTable from '../ui/data/SESTable.jsx'
@@ -9,6 +9,7 @@ import SESBadge from '../ui/feedback/SESBadge.jsx'
 import SESConfirmDialog from '../ui/feedback/SESConfirmDialog.jsx'
 import useSESToast from '../ui/feedback/useSESToast.js'
 import SESSection from '../ui/layout/SESSection.jsx'
+import AccionesMantenimiento from './AccionesMantenimiento.jsx'
 
 const ESTADOS = {
   NINGUNO: ['success', 'Operativa'],
@@ -75,32 +76,10 @@ export default function MantenimientoAdmin() {
     <SESButton size="sm" variant="secondary" disabled={ocupado} onClick={accion} {...props}>{texto}</SESButton>
   )
 
-  const acciones = (empresa) => {
-    const { empresaId, razonSocial, estado, peticiones } = empresa
-    // La instancia de la empresa no responde: no hay estado ni acciones hasta que vuelva.
-    if (estado === 'NO_DISPONIBLE') return null
-    if (estado === 'NINGUNO') {
-      return empresa.activa && boton('Anunciar', () => ejecutar(() => accionMantenimiento(empresaId, 'anunciar', { avisoMinutos: aviso })), { title: 'Avisa a sus usuarios; al vencer el plazo se bloquea el ingreso' })
-    }
-    if (estado === 'LISTO') {
-      return boton('Habilitar', () => setConfirmacion({
-        titulo: 'Habilitar empresa',
-        mensaje: `¿Habilitar ${razonSocial}? Se cerrarán las sesiones de sus usuarios y se liberarán las facturas que hayan quedado tomadas.`,
-        accion: () => accionMantenimiento(empresaId, 'habilitar'),
-      }), { title: 'Termina el mantenimiento y vuelve a permitir el ingreso' })
-    }
-    return (
-      <>
-        {estado === 'BLOQUEADO' && boton('Confirmar', () => ejecutar(() => accionMantenimiento(empresaId, 'confirmar')), { disabled: ocupado || peticiones.length > 0, title: 'Confirma que la empresa está disponible para el mantenimiento' })}
-        {!empresa.trasladoIniciado && boton('Cancelar', () => ejecutar(() => accionMantenimiento(empresaId, 'cancelar')), { title: 'Anula el mantenimiento anunciado' })}
-      </>
-    )
-  }
-
   return (
     <SESSection
       title="Mantenimiento por empresa"
-      subtitle="Anunciá, esperá las operaciones en curso, confirmá, actualizá con los scripts y habilitá."
+      subtitle="Anunciá, esperá las operaciones en curso, confirmá, actualizá y habilitá."
       icon={Wrench}
       actions={(
         <div className="flex flex-wrap items-center gap-2">
@@ -146,7 +125,7 @@ export default function MantenimientoAdmin() {
                   </div>
                 ))}
               </td>
-              <td className="px-5 py-4"><div className="flex justify-end gap-2">{acciones(empresa)}</div></td>
+              <td className="px-5 py-4"><div className="flex justify-end gap-2"><AccionesMantenimiento empresa={empresa} aviso={aviso} ocupado={ocupado} ejecutar={ejecutar} pedirConfirmacion={setConfirmacion} /></div></td>
             </tr>
           ))}
         </tbody>
