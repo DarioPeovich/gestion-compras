@@ -6,6 +6,8 @@ import { consultarInstalacion } from '../../services/adminService.js'
 export default function useOperacion() {
   const [operacion, setOperacion] = useState(null)
   const [ventana, setVentana] = useState(null)
+  // Hasta la primera consulta no se sabe cuál fue la última operación: no se decide nada con ella.
+  const [consultada, setConsultada] = useState(false)
   // Descarta una consulta que salió antes del último pedido y vuelve después.
   const pedidos = useRef(0)
 
@@ -16,6 +18,8 @@ export default function useOperacion() {
       if (pedido === pedidos.current) setOperacion(recibida)
     } catch {
       // Sin respuesta se conserva lo último visto: la operación sigue en el servidor.
+    } finally {
+      setConsultada(true)
     }
   }, [])
 
@@ -52,5 +56,5 @@ export default function useOperacion() {
 
   const verDetalle = useCallback((datos) => setVentana(datos), [])
 
-  return { operacion, ventana, enCurso, lanzar, verDetalle, cerrar }
+  return { operacion, ventana, enCurso, consultada, lanzar, verDetalle, cerrar }
 }

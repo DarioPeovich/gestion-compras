@@ -1,4 +1,4 @@
-import { Building2, LogOut, Pencil, Plus, Power, SlidersHorizontal, Users, Wrench } from 'lucide-react'
+import { Building2, LogOut, Pencil, Plus, Power, Rocket, SlidersHorizontal, Users, Wrench } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 
 import {
@@ -15,12 +15,11 @@ import SESConfirmDialog from '../ui/feedback/SESConfirmDialog.jsx'
 import useSESToast from '../ui/feedback/useSESToast.js'
 import SESPage from '../ui/layout/SESPage.jsx'
 import SESSection from '../ui/layout/SESSection.jsx'
+import ActualizacionAdmin from './ActualizacionAdmin.jsx'
 import EmpresaForm from './EmpresaForm.jsx'
-import DistribucionAdmin from './DistribucionAdmin.jsx'
 import MantenimientoAdmin from './MantenimientoAdmin.jsx'
 import ParametrosAdmin from './ParametrosAdmin.jsx'
 import UsuariosAdmin from './UsuariosAdmin.jsx'
-import VersionesAdmin from './VersionesAdmin.jsx'
 
 const mensajeOperacion = (error, fallback) => {
   if (error?.status === 400 || error?.status === 409) return error.message
@@ -180,13 +179,23 @@ export default function AdminPage({ usuario, onCerrarSesion, conVersiones = fals
         >
           Parámetros
         </SESButton>
+        {conVersiones && (
+          <SESButton
+            variant={seccion === 'actualizacion' ? 'primary' : 'ghost'}
+            icon={Rocket}
+            onClick={() => cambiarSeccion('actualizacion')}
+            aria-current={seccion === 'actualizacion' ? 'page' : undefined}
+          >
+            Actualización de versiones
+          </SESButton>
+        )}
         <SESButton
           variant={seccion === 'mantenimiento' ? 'primary' : 'ghost'}
           icon={Wrench}
           onClick={() => cambiarSeccion('mantenimiento')}
           aria-current={seccion === 'mantenimiento' ? 'page' : undefined}
         >
-          {conVersiones ? 'Mantenimiento y versiones' : 'Mantenimiento'}
+          {conVersiones ? 'Mantenimiento por empresa' : 'Mantenimiento'}
         </SESButton>
       </nav>
 
@@ -298,13 +307,9 @@ export default function AdminPage({ usuario, onCerrarSesion, conVersiones = fals
 
       {seccion === 'parametros' && <ParametrosAdmin />}
 
-      {seccion === 'mantenimiento' && (
-        <div className="space-y-6">
-          {conVersiones && <VersionesAdmin />}
-          {conVersiones && <DistribucionAdmin />}
-          <MantenimientoAdmin />
-        </div>
-      )}
+      {conVersiones && seccion === 'actualizacion' && <ActualizacionAdmin />}
+
+      {seccion === 'mantenimiento' && <MantenimientoAdmin conVersiones={conVersiones} />}
     </SESPage>
   )
 }

@@ -1,12 +1,8 @@
-import { RefreshCw, Server } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { RefreshCw } from 'lucide-react'
 
-import { consultarInfraestructura } from '../../services/adminService.js'
 import SESButton from '../ui/actions/SESButton.jsx'
 import SESTable from '../ui/data/SESTable.jsx'
 import SESBadge from '../ui/feedback/SESBadge.jsx'
-import SESSection from '../ui/layout/SESSection.jsx'
-import InstalacionVersion from './InstalacionVersion.jsx'
 
 const CONTENEDOR = { running: ['success', 'En ejecución'], restarting: ['warning', 'Reiniciando'], exited: ['danger', 'Detenido'], ausente: ['warning', 'Sin contenedor'] }
 
@@ -33,48 +29,25 @@ const Version = ({ instancia }) => {
   )
 }
 
-export default function VersionesAdmin() {
-  const [datos, setDatos] = useState(null)
-  const [error, setError] = useState('')
-  const [cargando, setCargando] = useState(true)
-
-  const cargar = useCallback(async () => {
-    setCargando(true)
-    try {
-      setDatos(await consultarInfraestructura())
-      setError('')
-    } catch (causa) {
-      // Sin respuesta no se dejan datos anteriores a la vista.
-      setDatos(null)
-      setError(causa?.status === 409 ? causa.message : 'No fue posible consultar las versiones.')
-    } finally {
-      setCargando(false)
-    }
-  }, [])
-
-  // Se actualiza mientras la sección está abierta: así vuelve sola cuando el ejecutor o una instancia se restablecen.
-  useEffect(() => {
-    const inicial = window.setTimeout(cargar, 0)
-    const intervalo = window.setInterval(cargar, 15000)
-    return () => { window.clearTimeout(inicial); window.clearInterval(intervalo) }
-  }, [cargar])
-
+// Detalles de infraestructura (documento 10, secciones 21.3 y 21.6): la información técnica de siempre, plegada en la pantalla general.
+// Los datos los consulta ActualizacionAdmin, que también los usa para decidir la etapa.
+export default function VersionesAdmin({ infra }) {
+  const { datos, error, cargando, recargar } = infra
   return (
-    <SESSection
-      title="Versiones e infraestructura"
-      subtitle="Qué versión ejecuta cada instancia, cómo están los servicios e instalación de versiones nuevas en PILOTO."
-      icon={Server}
-      actions={<SESButton size="sm" variant="secondary" icon={RefreshCw} onClick={cargar} disabled={cargando} title="Vuelve a consultar el estado; no modifica nada">Actualizar consulta</SESButton>}
-      contentClassName="p-0"
-    >
-      <details className="border-b border-slate-100 px-5 py-3 text-sm text-slate-600">
+    <details className="border-t border-slate-100">
+      <summary className="cursor-pointer px-5 py-3 text-sm font-medium text-blue-700">Detalles de infraestructura: versiones, instancias y servicios</summary>
+      <div className="flex flex-wrap items-center justify-between gap-3 px-5 pb-3 text-sm text-slate-600">
+        <p>Qué versión ejecuta cada instancia y cómo están los servicios.</p>
+        <SESButton size="sm" variant="secondary" icon={RefreshCw} onClick={recargar} disabled={cargando} title="Vuelve a consultar el estado; no modifica nada">Actualizar consulta</SESButton>
+      </div>
+      <details className="border-y border-slate-100 px-5 py-3 text-sm text-slate-600">
         <summary className="cursor-pointer font-medium text-blue-700">¿Cómo se lee esta información?</summary>
         <ul className="mt-3 list-disc space-y-1 pl-5">
-          <li><strong>A y B</strong> son las dos instancias de SES Compras. <strong>ESTABLE</strong> atiende la operación habitual; <strong>PILOTO</strong> recibe primero una versión nueva.</li>
+          <li><strong>A y B</strong> son las dos instancias de SES Compras. <strong>ESTABLE</strong> atiende la operación habitual (la versión oficial); <strong>PILOTO</strong> es la instancia disponible: recibe primero una versión nueva.</li>
           <li><strong>En ejecución</strong> es la versión que informa la instancia ahora; <strong>registrada</strong>, la anotada para la distribución. Si difieren, hay que registrar las versiones antes de distribuir.</li>
           <li><strong>Aprobada</strong> indica que la versión PILOTO puede distribuirse al resto de las empresas.</li>
           <li><strong>Servicio</strong> es el estado del contenedor, informado por el ejecutor del servidor.</li>
-          <li>Acá se instala en PILOTO; las empresas se actualizan, y la versión se aprueba, distribuye y promueve, en «Distribución de la versión PILOTO».</li>
+          <li>La versión nueva se instala, se evalúa con la empresa piloto, se distribuye y se promueve con el asistente de actualización.</li>
         </ul>
       </details>
 
@@ -132,7 +105,6 @@ export default function VersionesAdmin() {
           </tbody>
         </SESTable>
       )}
-      <InstalacionVersion disponible={Boolean(datos)} piloto={datos?.instancias.find((i) => i.rol === 'PILOTO') ?? null} alTerminar={cargar} />
-    </SESSection>
+    </details>
   )
 }

@@ -12,6 +12,7 @@ import requerirAdminSes from '../middleware/requerirAdminSes.js'
 import adminCatalogoRouter from '../routes/adminCatalogo.routes.js'
 import { crearDelegacionInstancias } from './delegacionInstancias.js'
 import { crearEnrutamientoCompras } from './enrutamientoCompras.js'
+import { crearPromocionAutomatica } from './promocionAutomatica.js'
 import { crearConsultaDistribucion, crearConsultaInfraestructura, crearRutasVersiones } from './infraestructura.js'
 import { leerDireccionesInstancias } from './instancias.js'
 
@@ -37,7 +38,14 @@ export const crearAppCentral = ({
   directorioFrontend = DIRECTORIO_FRONTEND_CENTRAL,
   autenticarToken,
   infraestructura = crearConsultaInfraestructura({ db, direcciones, socketEjecutor: env.SES_EJECUTOR_SOCKET?.trim() || null }),
-  versiones = crearRutasVersiones({ socketEjecutor: env.SES_EJECUTOR_SOCKET?.trim() || null }),
+  // Finalización automática (documento 10, sección 21.6): al terminar el ciclo se pide la promoción de siempre; la comprueba el script.
+  promocion = crearPromocionAutomatica({ db, socketEjecutor: env.SES_EJECUTOR_SOCKET?.trim() || null }),
+  versiones = crearRutasVersiones({
+    socketEjecutor: env.SES_EJECUTOR_SOCKET?.trim() || null,
+    despuesDeResponder: (pedido, status, datos, req) => {
+      if (status < 300 && pedido.path === '/v1/distribucion' && req.body?.accion === 'aprobar') promocion.alAprobar(datos?.operacion?.id)
+    },
+  }),
 } = {}) => {
   const app = express()
   const corsOptions = crearCorsOptions({ SES_FRONTEND_ORIGINS: env.SES_CENTRAL_ORIGINS?.trim() || env.SES_FRONTEND_ORIGINS, SES_FRONTEND_ORIGIN: env.SES_FRONTEND_ORIGIN })
@@ -68,7 +76,11 @@ export const crearAppCentral = ({
 
   const admin = Router()
   admin.use(autenticar, requerirAdminSes)
-  admin.use('/mantenimiento', delegar)
+  // Habilitar la última empresa actualizada puede completar el ciclo: después de responder se evalúa la finalización automática.
+  admin.use('/mantenimiento', (req, res, next) => {
+    if (req.method === 'POST' && /^\/[0-9a-f-]{36}\/habilitar\/?$/i.test(req.path)) res.on('finish', () => { if (res.statusCode < 300) promocion.alHabilitar() })
+    next()
+  }, delegar)
   admin.use('/empresas/:empresaId/parametros', delegar)
   // Reactivar exige verificar la base de la empresa: lo resuelve su instancia (documento 10, sección 20.9). Desactivar no la necesita.
   admin.patch('/empresas/:empresaId/estado', (req, res, next) => (req.body?.activa === true ? delegar(req, res, next) : next()))

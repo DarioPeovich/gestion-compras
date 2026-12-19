@@ -19,20 +19,21 @@ const ESTADOS = {
   NO_DISPONIBLE: ['warning', 'Instancia no disponible'],
 }
 
-const AyudaMantenimiento = () => (
+const AyudaMantenimiento = ({ conVersiones }) => (
   <details className="border-b border-slate-100 px-5 py-3 text-sm text-slate-600">
     <summary className="cursor-pointer font-medium text-blue-700">¿Qué hace cada acción y cuándo usarla?</summary>
     <dl className="mt-3 space-y-2">
-      <div><dt className="font-semibold text-slate-800">Anunciar</dt><dd>Antes de actualizar o intervenir la base de una empresa. Sus usuarios ven la cuenta regresiva y, al vencer, no pueden operar.</dd></div>
+      <div><dt className="font-semibold text-slate-800">Anunciar mantenimiento</dt><dd>Antes de detener temporalmente a una empresa, por ejemplo para una tarea de soporte o una intervención en su base. Sus usuarios ven la cuenta regresiva y, al vencer, no pueden operar.</dd></div>
       <div><dt className="font-semibold text-slate-800">Confirmar</dt><dd>Cuando la empresa está bloqueada y no quedan operaciones en curso. La deja lista para el mantenimiento y libera sus conexiones a la base.</dd></div>
       <div><dt className="font-semibold text-slate-800">Habilitar</dt><dd>Al terminar el trabajo. Cierra las sesiones, libera las facturas tomadas y permite ingresar otra vez.</dd></div>
       <div><dt className="font-semibold text-slate-800">Cancelar</dt><dd>Anula un anuncio si no se va a intervenir. No está disponible una vez iniciado un traslado.</dd></div>
-      <div><dt className="font-semibold text-slate-800">Anunciar a todas</dt><dd>El mismo anuncio para todas las empresas activas, antes de un cambio de versión general.</dd></div>
+      <div><dt className="font-semibold text-slate-800">Anunciar mantenimiento a todas</dt><dd>El mismo anuncio para todas las empresas activas, antes de detener a todas a la vez.</dd></div>
     </dl>
+    {conVersiones && <p className="mt-3">Para <strong>actualizar una versión</strong> no se usa esta pantalla: está en «Actualización de versiones», que guía el procedimiento completo y lleva sus propias acciones de mantenimiento.</p>}
   </details>
 )
 
-export default function MantenimientoAdmin() {
+export default function MantenimientoAdmin({ conVersiones = false }) {
   const { showToast } = useSESToast()
   const [empresas, setEmpresas] = useState([])
   const [aviso, setAviso] = useState(5)
@@ -79,7 +80,7 @@ export default function MantenimientoAdmin() {
   return (
     <SESSection
       title="Mantenimiento por empresa"
-      subtitle="Anunciá, esperá las operaciones en curso, confirmá, actualizá y habilitá."
+      subtitle="Detené y rehabilitá temporalmente a cada empresa, por ejemplo para una tarea de soporte o una intervención en su base."
       icon={Wrench}
       actions={(
         <div className="flex flex-wrap items-center gap-2">
@@ -88,16 +89,16 @@ export default function MantenimientoAdmin() {
             <option value={5}>5 minutos</option>
             <option value={10}>10 minutos</option>
           </select>
-          {boton('Anunciar a todas', () => setConfirmacion({
+          {boton('Anunciar mantenimiento a todas', () => setConfirmacion({
             titulo: 'Anunciar a todas las empresas',
-            mensaje: `¿Anunciar mantenimiento a todas las empresas activas con ${aviso} minutos de aviso? Es el paso previo a un cambio de versión.`,
+            mensaje: `¿Anunciar mantenimiento a todas las empresas activas con ${aviso} minutos de aviso? Al vencer, ninguna podrá operar hasta que la habilites.`,
             accion: () => anunciarMantenimientoATodas(aviso),
           }))}
         </div>
       )}
       contentClassName="p-0"
     >
-      <AyudaMantenimiento />
+      <AyudaMantenimiento conVersiones={conVersiones} />
       {errorCarga && <p className="p-6 text-center text-sm text-red-700" role="alert">{errorCarga}</p>}
       <SESTable className="rounded-none border-0">
         <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">

@@ -39,6 +39,8 @@ export const consultarEjecutor = async (socketPath, tiempoMaximoMs) => {
 // sólo pasan «version» y «digest».
 export const crearRutasVersiones = ({
   socketEjecutor, pedir = pedirEjecutor, registrar = (detalle) => console.error('[central] Ejecutor no disponible:', detalle),
+  // Se llama después de responder, con lo que respondió el ejecutor; un error acá no afecta la respuesta (la finalización automática, 21.6).
+  despuesDeResponder = () => {},
 }) => {
   const reenviar = (operacion) => async (req, res) => {
     const sinEjecutor = () => res.status(503).json({ ok: false, error: 'El ejecutor del servidor no responde.' })
@@ -47,6 +49,7 @@ export const crearRutasVersiones = ({
       const { status, datos } = await pedir(socketEjecutor, operacion(req))
       const { protocolo, ...publico } = datos
       res.status(status).json(publico)
+      try { despuesDeResponder(operacion(req), status, publico, req) } catch (fallo) { registrar(fallo.message) }
     } catch (error) {
       registrar(error.code ?? error.message)
       sinEjecutor()

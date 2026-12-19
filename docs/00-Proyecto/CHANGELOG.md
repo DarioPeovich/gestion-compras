@@ -2,6 +2,16 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Wizard de actualización de versiones y finalización automática — 19/12/2026 (consolidación pendiente de commit)
+
+Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 21.6.
+
+- Pantalla **Actualización de versiones** (información general y asistente de cuatro etapas) y pestaña independiente **Mantenimiento por empresa**, en lugar de «Mantenimiento y versiones». La etapa se reconstruye del estado real del servidor.
+- **Validado en VirtualBox (19/12/2026)** con `c63f83f-ux2-sin-commit`: recorrido del asistente, continuidad, evaluación de la empresa piloto, aprobación, distribución, ruta del respaldo y promoción manual. Estado final: A ESTABLE `v1.1.0-prueba.2` con las dos empresas; B PILOTO `v1.1.0-prueba.1` sin empresas.
+- **Validación final en VirtualBox (19/12/2026, `c63f83f-ux3-sin-commit`):** la promoción automática funcionó sin accionar el botón de promoción; B ESTABLE `v1.1.0-prueba.1` con las dos empresas, A PILOTO `v1.1.0-prueba.2` sin empresas. **Ajustes de esa segunda ronda (ya validados):** «Instalar en la instancia disponible» y «Utilizar esta versión»; acciones por empresa según su estado («Anunciar actualización», «Cancelar actualización», «Habilitar empresa»; «Anunciar mantenimiento» en Mantenimiento por empresa); texto de la aprobación; «Suspender distribución» sólo con empresas pendientes; línea «Estado actual» junto al registro de la última operación.
+- **Últimos ajustes visuales (sólo presentación, verificados en desarrollo):** «Lista para actualizar», «Actualización OK» + «Pendiente de habilitar», «Operativa» + «Actualizada», «Confirmar para actualizar» en verde y «Cancelar actualización» en rojo.
+- **Finalización automática:** SES Central pide sola la promoción (misma acción y validaciones del ejecutor) al habilitar la última empresa o al terminar la aprobación; sin reintentos automáticos, con alternativa manual si falla. Sin cambios de ejecutor, tablas ni contratos. Pruebas: `backend/tests/promocionAutomatica.test.mjs`.
+
 ## Circuito de distribución desde SES Central, microobjetivo 6C — cerrado el 18/12/2026
 
 Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 21.5.

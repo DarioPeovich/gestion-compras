@@ -593,6 +593,8 @@ El servicio `mantenimiento` usa la imagen de `SES_A_VERSION`: para operar las ba
 
 ## 17. Ejecutor de infraestructura y consulta de versiones (documento 10, sección 21.3, 6A; validado en VirtualBox el 17/12/2026)
 
+> **Nota (19/12/2026).** Este procedimiento es el registro de la validación de la etapa y usa los nombres de pantalla de ese momento («Mantenimiento y versiones», «Instalar en PILOTO», «Distribución de la versión PILOTO»). La interfaz vigente es **Actualización de versiones** y **Mantenimiento por empresa**: ver la sección 20.
+
 SES Central muestra versiones, roles y empresas; el estado de los contenedores lo consulta a un servicio del anfitrión por un socket Unix. **No modifica nada.** Sólo cambia SES Central: A y B no se reinician.
 
 ### Preparar e instalar
@@ -652,6 +654,8 @@ La diferencia entre versión registrada y en ejecución no se provoca en esta va
 **Volver atrás:** restaurar `compose.yaml.antes-6a` y `.env.antes-6a`, `sudo docker compose up -d --no-deps ses-central` y `sudo systemctl disable --now ses-ejecutor`.
 
 ## 18. Buscar e instalar una versión en PILOTO (documento 10, sección 21.4, 6B; validado en VirtualBox el 17/12/2026, salvo la recuperación del criterio 6)
+
+> **Nota (19/12/2026).** Este procedimiento es el registro de la validación de la etapa y usa los nombres de pantalla de ese momento («Mantenimiento y versiones», «Instalar en PILOTO», «Distribución de la versión PILOTO»). La interfaz vigente es **Actualización de versiones** y **Mantenimiento por empresa**: ver la sección 20.
 
 Requiere la sección 17 ya aplicada. No hace falta cambiar `compose.yaml` ni publicar una versión nueva: se usa una ya publicada.
 
@@ -751,6 +755,8 @@ Restaurar la línea `SES_CENTRAL_VERSION` de `.env.antes-6b` y `sudo docker comp
 
 Resultado y lo no ejecutado en la VM: documento 10, sección 21.5.
 
+> **Nota (19/12/2026).** Este procedimiento es el registro de la validación de la etapa y usa los nombres de pantalla de ese momento («Mantenimiento y versiones», «Instalar en PILOTO», «Distribución de la versión PILOTO»). La interfaz vigente es **Actualización de versiones** y **Mantenimiento por empresa**: ver la sección 20.
+
 Requiere la sección 18 ya aplicada. No cambia `compose.yaml`, ni las bases, ni el archivo del servicio del ejecutor. Se usan las versiones ya publicadas: `v1.1.0-prueba.1` y `v1.1.0-prueba.2` tienen el mismo código y las mismas migraciones, así que el ciclo cambia la etiqueta de versión sin cambiar el comportamiento.
 
 **Antes de empezar:** tomar una instantánea de la VM. El ciclo mueve las dos empresas de prueba a la instancia B e intercambia los roles. Partida esperada: A ESTABLE y B PILOTO con `v1.1.0-prueba.2`, dos empresas en A y ninguna en B.
@@ -828,3 +834,34 @@ Si algo falla: `sudo journalctl -u ses-ejecutor -n 50 --no-pager`. Antes de repe
 ### Volver atrás
 
 Restaurar la instantánea de la VM. Sólo para el código: restaurar la línea `SES_CENTRAL_VERSION` de `.env.antes-6c`, `sudo docker compose up -d --no-deps ses-central`, reinstalar el ejecutor de la sección 18 y reiniciarlo.
+
+## 20. Actualización de versiones desde SES Central: operación vigente (documento 10, sección 21.6; recorrido validado en VirtualBox el 19/12/2026)
+
+Reemplaza, como guía de uso, los nombres de pantalla de las secciones 17 a 19. **Los mecanismos son los mismos** (ejecutor, instancias A y B, respaldos, migraciones, verificación y promoción); sólo cambió la interfaz. En SES Central, como Supervisor, hay dos opciones independientes:
+
+- **Actualización de versiones:** la pantalla general (cómo funciona, instancias, versión oficial, empresas, «Detalles de infraestructura») y el **asistente de cuatro etapas**. Se puede cerrar y volver: la etapa se reconstruye del estado real del servidor.
+- **Mantenimiento por empresa:** detener y rehabilitar temporalmente a una empresa por otros motivos (soporte, intervención en su base). **No actualiza versiones.** Sus acciones son «Anunciar mantenimiento», «Anunciar mantenimiento a todas», «Confirmar», «Habilitar» y «Cancelar».
+
+### Las cuatro etapas
+
+| Etapa | Qué se hace | Notas |
+| --- | --- | --- |
+| 1. Instalar la nueva versión | **Buscar nueva versión** y **Instalar en la instancia disponible** (la que no tiene empresas), o **Utilizar esta versión** / **Utilizar versión ya instalada** si la instancia ya conserva la versión a evaluar | Instalar no actualiza ninguna empresa. La versión oficial se identifica pero no se ofrece instalarla. Una versión distinta de la oficial **no se presume nueva**: se pide confirmación expresa |
+| 2. Evaluar la nueva versión | Elegir la empresa piloto (una empresa real, no de pruebas); **Anunciar actualización**, esperar el aviso, **Confirmar para actualizar**, **Actualizar**, **Habilitar empresa**; operar con ella el tiempo que haga falta y **Aprobar versión** | Pueden pasar minutos, horas o días. **Cancelar actualización** (en aviso, bloqueada o lista) anula el aviso o rehabilita la empresa en su versión actual: no restaura respaldos ni cancela el ciclo |
+| 3. Distribuir la nueva versión | Para las demás empresas, las mismas acciones; **Distribuir seleccionadas** o **Distribuir todas las restantes**; **Habilitar empresa** | **Suspender distribución** sólo aparece mientras queden empresas pendientes. Las actualizadas y operativas no tienen botones. La ventana de resultado muestra la ruta del respaldo previo de cada empresa actualizada |
+| 4. Finalizar la actualización | **Automática**: cuando todas las empresas activas están actualizadas y habilitadas, SES Central pide sola la promoción | Se informa «Finalizando la actualización», luego «Actualización finalizada». Si falla, «La finalización no se completó» con el motivo y **Reintentar la finalización**; si no se inició, **Finalizar ahora** |
+
+La finalización automática no depende de que el navegador esté abierto, pero **no se reintenta sola**: si el ejecutor estaba ocupado o la promoción fue rechazada, se usa el botón manual. Tras finalizar, la otra instancia queda disponible para la próxima actualización; **Empezar una nueva actualización** (o **Buscar nueva versión**) vuelve a la etapa 1.
+
+El registro «Registro de la última operación» describe cómo terminó esa operación (por ejemplo, «Falta habilitarlas desde SES Central»); la línea **Estado actual** que lo acompaña indica la situación de hoy.
+
+### Instalar en la VM una versión de SES Central
+
+Sin cambios respecto de la sección 19 (paquete con `scripts/prepararPaquete.mjs`, imagen con una etiqueta local distinta, sólo `SES_CENTRAL_VERSION` en `.env` y `docker compose up -d --no-deps ses-central`). El backend de Central incluye la finalización automática, así que **actualizar la imagen de Central es suficiente**: no cambia el ejecutor ni `compose.yaml`.
+
+### Estado de la validación
+
+- **Validado en la VM (19/12/2026)** con `c63f83f-ux2-sin-commit`: recorrido del asistente, continuidad, evaluación de la piloto, aprobación, distribución, ruta del respaldo y promoción manual.
+- **Validado en la VM (19/12/2026)** con `c63f83f-ux3-sin-commit`: nombres de acciones, instalación/«Utilizar esta versión» sobre las versiones ya disponibles, «Estado actual» y la **finalización automática** (sin accionar el botón de promoción). Estado final: B ESTABLE `v1.1.0-prueba.1` con las dos empresas, A PILOTO `v1.1.0-prueba.2` sin empresas.
+- **Ajustes visuales posteriores** (rótulos «Lista para actualizar», «Actualización OK» + «Pendiente de habilitar», botones verde y rojo): verificados en desarrollo; se verán al instalar la siguiente versión de Central.
+- **No comprobado:** un fallo real de la promoción automática y la instalación de una versión publicada distinta. Detalle en el documento 10, sección 21.6.

@@ -1,5 +1,5 @@
-// Lectura del ciclo de distribución para la pantalla (documento 10, sección 21.5). Sólo orienta y habilita botones: las condiciones las comprueba
-// el servidor al ejecutar cada acción.
+// Lectura del ciclo de distribución para la pantalla (documento 10, sección 21.5). Sólo habilita botones: las condiciones las comprueba
+// el servidor al ejecutar cada acción. Qué etapa y qué paso corresponden lo decide estadoActualizacion.js (sección 21.6).
 export const ACCIONES = {
   piloto: 'Elegir la empresa piloto',
   distribuir: 'Actualizar empresas',
@@ -9,44 +9,6 @@ export const ACCIONES = {
 }
 
 const sinDato = (empresa) => ({ empresaId: empresa.id, razonSocial: empresa.razonSocial, activa: true, estado: 'NO_DISPONIBLE', peticiones: [] })
-
-const lista = (empresas) => empresas.map((e) => e.razonSocial).join(', ')
-
-const orientar = ({ piloto, estable, empresaPiloto, restantes, incorporadas, porHabilitar, aprobada }) => {
-  if (!piloto.empresaPilotoId) {
-    if (!piloto.version || piloto.version === estable.version) return ['Instalar una versión nueva', 'PILOTO no tiene una versión distinta de la ESTABLE: instalá una con «Buscar nueva versión».']
-    // Tras promover, PILOTO conserva la versión anterior: por eso se muestran las dos y decide el Supervisor.
-    return ['Elegir la empresa piloto', `PILOTO (instancia ${piloto.id}) tiene la versión ${piloto.version} y ESTABLE, la ${estable.version}. Elegí la piloto sólo si la de PILOTO es la versión nueva; si no, instalá antes la nueva con «Buscar nueva versión».`]
-  }
-  if (!empresaPiloto) return ['Revisar la empresa piloto', 'La empresa piloto está inactiva: no se puede continuar hasta que vuelva a operar.']
-  const { razonSocial: nombre, mantenimiento } = empresaPiloto
-  if (!empresaPiloto.enPiloto) {
-    const textos = {
-      NINGUNO: ['Anunciar el mantenimiento', `Anunciá el mantenimiento de ${nombre}.`],
-      AVISO: ['Esperar el aviso', `Los usuarios de ${nombre} están avisados; al vencer el plazo quedan bloqueados.`],
-      BLOQUEADO: ['Confirmar el mantenimiento', mantenimiento.trasladoIniciado
-        ? `La actualización de ${nombre} no terminó. Revisá el resultado y confirmá de nuevo para repetirla.`
-        : `Confirmá ${nombre} cuando no queden operaciones en curso.`],
-      LISTO: ['Actualizar la piloto', `${nombre} está lista: actualizala a la versión ${piloto.version}.`],
-    }
-    return textos[mantenimiento.estado] ?? ['Revisar la empresa piloto', `No se conoce el estado de ${nombre}: su instancia no responde.`]
-  }
-  if (mantenimiento.estado !== 'NINGUNO') return ['Habilitar la piloto', `Habilitá ${nombre} para comprobar la versión nueva.`]
-  if (!aprobada) {
-    return incorporadas.length > 0
-      ? ['Reanudar la distribución', `La distribución está suspendida. Revisá lo ocurrido y aprobá de nuevo la versión ${piloto.version} para continuar.`]
-      : ['Validar y aprobar', `Comprobá con ${nombre} que la versión ${piloto.version} funciona y después aprobala.`]
-  }
-  if (restantes.length > 0) {
-    const listas = restantes.filter((e) => e.mantenimiento.estado === 'LISTO')
-    const habilitar = porHabilitar.length > 0 ? ` Habilitá las ya actualizadas: ${lista(porHabilitar)}.` : ''
-    return listas.length > 0
-      ? ['Distribuir', `Listas para actualizar: ${lista(listas)}.${habilitar}`]
-      : ['Preparar las restantes', `Anunciá y confirmá el mantenimiento de: ${lista(restantes)}.${habilitar}`]
-  }
-  if (porHabilitar.length > 0) return ['Habilitar las actualizadas', `Habilitá: ${lista(porHabilitar)}.`]
-  return ['Promover la versión', `Todas las empresas activas están en ${piloto.id} y operando: ya se puede promover.`]
-}
 
 export const resumirCiclo = ({ instancias, empresas }, mantenimientos = []) => {
   const piloto = instancias.find((i) => i.rol === 'PILOTO')
@@ -61,9 +23,8 @@ export const resumirCiclo = ({ instancias, empresas }, mantenimientos = []) => {
   const restantes = activas.filter((e) => !e.enPiloto)
   const incorporadas = activas.filter((e) => e.enPiloto && !e.esPiloto)
   const porHabilitar = activas.filter((e) => e.enPiloto && e.mantenimiento.estado !== 'NINGUNO')
-  const [titulo, texto] = orientar({ piloto, estable, empresaPiloto, restantes, incorporadas, porHabilitar, aprobada })
   return {
-    piloto, estable, activas, inactivas: empresas.length - activas.length, empresaPiloto, restantes, aprobada, titulo, texto,
+    piloto, estable, activas, inactivas: empresas.length - activas.length, empresaPiloto, restantes, incorporadas, porHabilitar, aprobada,
     permitido: {
       elegirPiloto: !piloto.pilotoIniciadoEn,
       aprobar: Boolean(empresaPiloto?.enPiloto) && empresaPiloto.mantenimiento.estado === 'NINGUNO' && !aprobada,
@@ -87,11 +48,12 @@ export const presentarDistribucion = (operacion) => {
 }
 
 // Qué pasó con cada empresa del pedido: según el informe del script y, mientras no está, según lo que ya cambió en el servidor.
+// El respaldo previo de cada empresa actualizada sale del mismo informe (documento 10, sección 21.6).
 export const avanceEmpresas = (operacion, ciclo) => (operacion.empresas ?? []).map(({ id, razonSocial }) => {
   const informe = operacion.informe
   if (informe?.trasladadas) {
     const trasladada = informe.trasladadas.find((t) => t.empresa === razonSocial)
-    if (trasladada) return { id, razonSocial, situacion: 'Actualizada' }
+    if (trasladada) return { id, razonSocial, situacion: 'Actualizada', respaldo: trasladada.respaldo ?? null }
     if (informe.fallida?.empresa === razonSocial) return { id, razonSocial, situacion: 'Falló', respaldo: informe.fallida.respaldo }
     return { id, razonSocial, situacion: 'Pendiente' }
   }
