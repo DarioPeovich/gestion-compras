@@ -276,6 +276,8 @@ Establecida por el propietario el 19/12/2026. **Vigente desde esa fecha, sin esp
 - **Codex, como orquestador, no implementa cambios de código sin autorización expresa** del propietario.
 - **Se mantienen íntegramente** las reglas de simplicidad y proporcionalidad, reutilización, control de alcance, documentación y criterio de finalización de esta Guía y de [AGENTS.md](../../AGENTS.md).
 
+**ACORDADO — automatización técnica y validación funcional conjunta en el entorno de pruebas (20/12/2026).** El propietario aprobó evitar la repetición manual de los procedimientos técnicos de VirtualBox. Codex prepara el alcance, las autorizaciones y los criterios de aceptación; Claude Code ejecuta las tareas repetibles por SSH, Docker y las pruebas técnicas autorizadas, recopila evidencia y comunica el resultado. **Dario prefiere recorrer personalmente la interfaz y validar la UX/UI en forma conjunta con Codex**, para familiarizarse con la aplicación, descubrir necesidades y consensuar ajustes. La automatización de navegador (por ejemplo, Playwright) puede complementar las pruebas técnicas y de regresión. El propietario interviene también para las decisiones, el ingreso interactivo de credenciales y las autorizaciones de operaciones que modifican datos. La automatización del entorno de pruebas no implica autorización para despliegues en producción, commits ni push. Se evaluará reutilizar un procedimiento parametrizado para desplegar exclusivamente la versión de SES Central, según corresponda.
+
 ### Ciclo preferido a nivel de bloque de trabajo
 
 ```text
