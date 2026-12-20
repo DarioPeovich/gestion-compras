@@ -551,4 +551,118 @@ describe('actualización y restauración sobre bases descartables', { skip: !hay
     const global = await cli(['--database', BASE_GLOBAL])
     assert.deepEqual([global.codigoSalida, global.informe.documentos], [0, 0])
   })
+
+  // ── respaldo en caliente de una empresa (documento 10, sección 21.7): instantánea PostgreSQL + PDF, con usuarios operando ──
+  describe('respaldo en caliente', () => {
+    const esperar = () => new Promise((r) => setTimeout(r, 1100)) // nombre de respaldo distinto
+    const nuevoDoc = (texto) => {
+      const id = randomUUID()
+      const d = { id, storageKey: `documentos/2026/12/${id}.pdf`, contenido: Buffer.from(`%PDF ${texto}`) }
+      d.sha256 = createHash('sha256').update(d.contenido).digest('hex')
+      return d
+    }
+    const esPgDump = (binario) => String(binario).toLowerCase().includes('pg_dump')
+    // Un ejecutor que deja correr el comando real y, antes de pg_dump (ya tomada la instantánea), hace `durante`.
+    const conEvento = (durante) => async (binario, argumentos, opciones) => {
+      if (esPgDump(binario)) await durante(argumentos)
+      return ejecutarProceso(binario, argumentos, opciones)
+    }
+    const clavesEnDump = (archivo) => {
+      const r = spawnSync(join(ENV_PG.SES_PG_BIN_DIR ?? '', 'pg_restore'), ['--data-only', '--table=compras_documentos', '-f', '-', archivo], { encoding: 'utf8' })
+      assert.equal(r.status, 0, r.stderr)
+      return [...r.stdout.matchAll(/documentos\/2026\/12\/[0-9a-f-]{36}\.pdf/g)].map((m) => m[0]).sort()
+    }
+    const listaDe = (r) => JSON.parse(readFileSync(`${r.respaldo}.json`, 'utf8')).documentos.archivos.map((a) => a.storageKey).sort()
+    const carpetaDeCopia = (r) => join(`${r.respaldo}.documentos`, EMPRESA_DOCS.id, 'documentos', '2026', '12')
+    const sesionesEnTransaccion = async () => (await admin.$queryRawUnsafe("SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = $1 AND state LIKE 'idle in transaction%'", BASE_EMP))[0].n
+
+    test('con conexiones activas: el respaldo común se rechaza y el de a pedido en caliente procede', async () => {
+      assert.equal(await cantidad(), 2)
+      const usuario = cliente(BASE_EMP)
+      await usuario.$queryRawUnsafe('SELECT 1') // otra conexión abierta, como un usuario operando
+      await esperar()
+      await assert.rejects(respaldar(comunesDocs()), /conexión\(es\) activa\(s\)/)
+      const antes = archivosDeRespaldo()
+      await esperar()
+      const r = await respaldar(comunesDocs({ enCaliente: true }))
+      assert.equal(r.estado, 'RESPALDADA')
+      assert.equal(r.documentos, 2)
+      assert.equal(archivosDeRespaldo().length, antes.length + 1)
+      for (const previo of antes) assert.ok(existsSync(join(respaldos, previo)), 'los respaldos anteriores se conservan')
+      assert.equal(await sesionesEnTransaccion(), 0, 'la transacción exportadora se cerró')
+    })
+
+    test('un documento dado de alta después de la instantánea no entra, y el dump, el manifiesto y los PDF coinciden', async () => {
+      const posterior = nuevoDoc('alta concurrente')
+      mkdirSync(join(raizDocs, EMPRESA_DOCS.id, 'documentos', '2026', '12'), { recursive: true })
+      await esperar()
+      const r = await respaldar(comunesDocs({
+        enCaliente: true,
+        ejecutarComando: conEvento(async () => { writeFileSync(rutaDoc(posterior), posterior.contenido); await insertar(posterior) }),
+      }))
+      assert.equal(await cantidad(), 3, 'el alta se hizo mientras corría el respaldo')
+      const enDump = clavesEnDump(r.respaldo)
+      const enManifiesto = listaDe(r)
+      const copiados = readdirSync(carpetaDeCopia(r)).map((n) => `documentos/2026/12/${n}`).sort()
+      assert.deepEqual(enDump, enManifiesto)
+      assert.deepEqual(copiados, enManifiesto)
+      assert.equal(enDump.length, 2)
+      assert.ok(!enDump.includes(posterior.storageKey), 'el documento posterior no está en el respaldo')
+      assert.deepEqual(enManifiesto, documentos.map((d) => d.storageKey).sort())
+      // Se conserva en la base: no se tocó el flujo comercial.
+      await sql('DELETE FROM compras_documentos WHERE id = $1::uuid RETURNING 1 AS ok', posterior.id)
+      rmSync(rutaDoc(posterior), { force: true })
+    })
+
+    test('un documento requerido que desaparece durante el respaldo lo aborta, sin dejar archivos, y se puede reintentar', async () => {
+      const [, dos] = documentos
+      const antes = readdirSync(respaldos).sort()
+      await esperar()
+      await assert.rejects(respaldar(comunesDocs({
+        enCaliente: true,
+        ejecutarComando: conEvento(async () => { await sql('DELETE FROM compras_documentos WHERE id = $1::uuid RETURNING 1 AS ok', dos.id); rmSync(rutaDoc(dos)) }),
+      })), /falta documentos/)
+      assert.deepEqual(readdirSync(respaldos).sort(), antes, 'ni el dump, ni el manifiesto, ni la carpeta de PDF de ese intento')
+      assert.equal(await sesionesEnTransaccion(), 0)
+      // Reintento: la base ya no tiene ese documento y el respaldo es coherente.
+      await esperar()
+      const r = await respaldar(comunesDocs({ enCaliente: true }))
+      assert.deepEqual(listaDe(r), [documentos[0].storageKey])
+      assert.deepEqual(clavesEnDump(r.respaldo), listaDe(r))
+      // Se repone el documento para no alterar lo que sigue.
+      await insertar(dos); writeFileSync(rutaDoc(dos), dos.contenido)
+    })
+
+    test('un PDF faltante desde antes o con otro contenido es un fallo controlado, sin respaldo inválido', async () => {
+      const [uno] = documentos
+      const antes = readdirSync(respaldos).sort()
+      rmSync(rutaDoc(uno))
+      await esperar()
+      await assert.rejects(respaldar(comunesDocs({ enCaliente: true })), /falta documentos/)
+      writeFileSync(rutaDoc(uno), 'otro contenido')
+      await esperar()
+      await assert.rejects(respaldar(comunesDocs({ enCaliente: true })), /no coincide con el SHA-256/)
+      writeFileSync(rutaDoc(uno), uno.contenido)
+      assert.deepEqual(readdirSync(respaldos).sort(), antes)
+    })
+
+    test('si pg_dump falla, la transacción exportadora se cierra y no queda ningún archivo', async () => {
+      const antes = readdirSync(respaldos).sort()
+      await esperar()
+      await assert.rejects(respaldar(comunesDocs({ enCaliente: true, ejecutarComando: async (b, a, o) => (esPgDump(b) ? { codigo: 1, salida: 'falla simulada' } : ejecutarProceso(b, a, o)) })), /falla simulada/)
+      assert.deepEqual(readdirSync(respaldos).sort(), antes)
+      assert.equal(await sesionesEnTransaccion(), 0)
+    })
+
+    test('ses_global sigue respaldándose con SES funcionando, y la actualización conserva el control de conexiones', async () => {
+      const usuario = cliente(BASE_GLOBAL)
+      await usuario.$queryRawUnsafe('SELECT 1')
+      await esperar()
+      const r = await respaldar({ ...comunesEmp(v2, { env: envDocs }), objetivo: objetivoGlobal(g2.esquema), enCaliente: true })
+      assert.deepEqual([r.estado, r.documentos], ['RESPALDADA', 0])
+      const empresaConexion = cliente(BASE_EMP)
+      await empresaConexion.$queryRawUnsafe('SELECT 1')
+      await assert.rejects(actualizar(comunesDocs({ ejecutar: true })), /conexión\(es\) activa\(s\)/)
+    })
+  })
 })

@@ -320,7 +320,7 @@ Se informan sin resolverlas unilateralmente.
 | 3 | Primer servidor Linux real | **Con Docker Compose (sección 18.9): pasos 1 (12/12/2026, con pendientes) y 2 (13/12/2026) validados en VirtualBox; paso 3 (14/12/2026, con pendientes) validado en VirtualBox (sección 18.11); traslado a Hostinger pendiente;** el VPS de Hostinger sigue con la instalación tradicional |
 | 4 | Mantenimiento seguro por empresa | **Finalizada** (14/12/2026) con el alcance funcional validado en VirtualBox (sección 19.12) |
 | 5 | Instancias ESTABLE y PILOTO | **Cerrada definitivamente** (17/12/2026), con la validación integral (sección 20.11) |
-| 6 | Administración Central | **En curso:** 6A, 6B y 6C validados y cerrados (17 y 18/12/2026; 21.5); 6D y 6E sin autorizar (sección 21) |
+| 6 | Administración Central | **En curso:** 6A, 6B y 6C validados y cerrados (17 y 18/12/2026; 21.5); **6D.1 cerrada funcionalmente (20/12/2026; 21.7)**; 6D.2, 6D.3 y 6E pendientes y sin autorizar (sección 21) |
 
 **El primer VPS se usa exclusivamente para validación hasta que exista un mecanismo de actualización segura.** Quedan fuera de la etapa 1A (preparación del paquete): mecanismos de actualización, mantenimiento, enrutamiento y Administración Central, Docker, CI/CD, etiquetas oficiales y máquinas virtuales. La exclusión de máquinas virtuales se refiere a la preparación del paquete productivo; no alcanza a la validación de la etapa 1B, que se realizó en una máquina virtual con Ubuntu.
 
@@ -1419,7 +1419,7 @@ La segunda publicación cubre lo que 20.10 dejaba sin ensayar sobre publicar con
 | 6A | Ejecutor restringido y consulta de estado | **Validado en VirtualBox y cerrado** (17/12/2026; 21.3) |
 | 6B | Buscar, descargar e instalar versiones PILOTO desde GHCR | **Validado en VirtualBox y cerrado** (17/12/2026; 21.4) |
 | 6C | Administración visual de la selección de la piloto, actualización individual, aprobación, suspensión, distribución y promoción de versiones | **Validado en VirtualBox y cerrado** (17 y 18/12/2026; 21.5) |
-| 6D | Administración de respaldos, restauraciones y actualización independiente de SES Central | Sin diseño detallado ni autorización |
+| 6D | Administración de respaldos, restauraciones y actualización independiente de SES Central | **Dividido (20/12/2026; 21.7):** 6D.1 respaldos, **validado en VirtualBox y cerrada funcionalmente** (20/12/2026); 6D.2 restauración controlada y 6D.3 actualización de Central, consensuadas y **sin implementar** |
 | 6E | Validación integral del circuito de actualización desde el navegador | Sin diseño detallado ni autorización |
 
 **Requisito transversal de toda la etapa 6:** ayuda contextual, con botones descriptivos y explicación de cada acción, su oportunidad y sus consecuencias (Roadmap 23).
@@ -1711,7 +1711,7 @@ No se procesaron facturas, no se registraron comprobantes ni se consultó la IA.
 
 **Relación con el Roadmap.** Contribuye al pendiente 23 (ayuda contextual). La adaptación a teléfonos sigue en el pendiente 24, fuera de este alcance.
 
-**Implementación (18/12/2026, sólo frontend, sin commit).**
+**Implementación (18/12/2026, sólo frontend; versionada en el commit `6848aec`).**
 
 - **Archivos nuevos** (`frontend/src/components/admin/`): `ActualizacionAdmin.jsx` (contenedor: una sola operación del ejecutor, consultas de distribución, mantenimiento e infraestructura, ventana única de progreso, resultado, error e intervención), `InformacionActualizacion.jsx` (pantalla general), `EtapasActualizacion.jsx` (secuencia de etapas, local, sin ampliar el Design System), `PasosActualizacion.jsx` (un panel por etapa), `TablaEmpresas.jsx` y `estadoActualizacion.js` (reglas puras: etapa, paso, «lo realizado» y rótulos de instancias). Pruebas: `frontend/tests/estadoActualizacion.test.mjs`.
 - **Modificados:** `AdminPage.jsx` (monta `ActualizacionAdmin` en lugar de `VersionesAdmin` y `DistribucionAdmin`; `MantenimientoAdmin` no cambia), `VersionesAdmin.jsx` (ahora es la sección plegable «Detalles de infraestructura», con la misma información), `InstalacionVersion.jsx` (usa la operación compartida, el botón principal y el pedido de búsqueda del asistente), `useOperacion.js` (expone `consultada`, para no decidir la etapa antes de conocer la última operación), `estadoDistribucion.js` (`resumirCiclo` ya no redacta textos: sólo datos y permisos; `avanceEmpresas` agrega la ruta del respaldo de las empresas actualizadas). **Eliminado:** `DistribucionAdmin.jsx`, cuyo contenido pasó a `ActualizacionAdmin`, `PasosActualizacion` y `TablaEmpresas`.
@@ -1787,3 +1787,125 @@ Comprobación mínima: lint sin errores; pruebas de `estadoActualizacion`, `esta
 4. **«Confirmar para actualizar» en verde y «Cancelar actualización» en rojo**, con el `SESButton` existente: el rojo es su variante `danger`; no hay variante verde en el Design System, por lo que el verde se resuelve con clases en el propio botón, sin ampliar el Design System. Se mantiene el nombre «Confirmar para actualizar», aprobado por el propietario.
 
 *Verificación focalizada:* lint sin errores; pruebas de administración (27 de 27); `build` y `build:central` correctos; en el navegador con Central simulada se vieron los rótulos, «Actualización OK» + «Pendiente de habilitar», «Operativa» + «Actualizada», y los colores calculados (verde de «Confirmar para actualizar», rojo de «Cancelar actualización»). No se repitió el recorrido en VirtualBox: el cambio se verá en la próxima instalación de Central.
+
+### 21.7 Microobjetivo 6D.1: administración de respaldos desde SES Central (alcance aprobado, 20/12/2026)
+
+**Estado: 6D.1 cerrada funcionalmente el 20/12/2026**, validada en VirtualBox por el propietario en dos pasos (ver «Validación real en VirtualBox» y «Validación real del respaldo en caliente»); versionada en el commit «feat: respaldos en caliente desde SES Central (etapa 6D.1)». El ajuste de mantenimiento desde la pantalla quedó **reemplazado** por el respaldo en caliente (nunca se desplegó); el formato de 24 horas sí se validó. 6D se divide en tres, cada uno con su autorización: **6D.1** respaldos (esta sección), **6D.2** restauración controlada y **6D.3** actualización independiente de SES Central. Las decisiones de 6D.2 y 6D.3 de abajo están **consensuadas y sin implementar**.
+
+#### 6D.1: lo implementado
+
+- **Pestaña «Respaldos y restauración»** en SES Central (sólo Central; no se toca el asistente de actualización ni «Mantenimiento por empresa»). Por ahora tiene **sólo respaldos**: la ayuda de la pantalla aclara que restaurar todavía no está disponible.
+- **Lista de respaldos existentes**, incluidos los que SES genera solo al actualizar o trasladar una empresa: empresa, base respaldada, fecha, tamaño, cantidad de documentos y versión del paquete, con **filtro por empresa** (o por `ses_global`). Se arma con el manifiesto de cada respaldo; uno anterior sin manifiesto, o con manifiesto ilegible, se lista igual («Sin manifiesto») y no se oculta. Los respaldos no se modifican, no se mueven y no se borran.
+- **Respaldo manual de una empresa**, con el mismo `respaldar.mjs` (a través de `respaldarDesdeCentral.mjs`) y la **imagen de SES Central**. *Decisión reemplazada (20/12/2026):* el criterio inicial era usar la imagen de la instancia comercial de la empresa; se descartó porque las versiones comerciales publicadas no contienen el script nuevo y el respaldo no podría validarse con ellas. La instancia de la empresa sólo se informa en el resultado. Se exige que la empresa esté **confirmada para mantenimiento** (estado «Lista para mantenimiento»: sin operaciones ni conexiones activas). La pantalla ofrece el botón sólo en ese estado y explica qué falta; **el servidor lo vuelve a exigir** (empresa activa y en LISTO) y el procedimiento sigue rechazando las conexiones. *Reemplazado el 20/12/2026: ya no exige mantenimiento (ver «Revisión: respaldo en caliente»).*
+- **Respaldo de `ses_global` con SES funcionando.** La excepción al control de conexiones está **limitada al respaldo a pedido de `ses_global`** (en `respaldar` de `actualizacionBasesService.js`); **la actualización y la restauración conservan el control de conexiones**, igual que las migraciones. `ses_global` es compartida por Central y las dos instancias y siempre tiene conexiones.
+- **Habilitación expresa:** el respaldo no cambia el mantenimiento. Al terminar, la empresa **sigue en «Lista para mantenimiento»** y se habilita desde «Mantenimiento por empresa», como siempre. *Reemplazado el 20/12/2026: el respaldo en caliente no cambia el mantenimiento ni requiere habilitar.*
+- **Compatibilidad con las bases comerciales (revisada el 20/12/2026).** El respaldo **no migra**: sólo ejecuta `pg_dump`, lee `_prisma_migrations` y, si existe `compras_documentos`, las columnas `pdf_storage_key` y `pdf_sha256` (presentes desde la migración `20260822000000_documentos_compras`). Conserva íntegras las validaciones de mantenimiento, conexiones, identidad de la base, integridad (SHA-256) y copia de los PDF. `versionPaquete` del manifiesto es la versión del **paquete que generó el respaldo** (aquí, el de Central), no necesariamente la versión comercial de la empresa: por eso no sirve para decidir compatibilidad (6D.2).
+- **Ejecutor restringido (protocolo 4).** Rutas nuevas, sólo con la acción fija: `GET /v1/respaldos` (lista), `GET /v1/respaldos/operacion` (última operación de respaldo) y `POST /v1/respaldos/pedido` con `{accion:'respaldar', empresa}` o `{accion:'respaldar', global:true}`; cualquier otro campo se rechaza («Pedido no válido»). Central reenvía **sólo** esos campos. **SES Central no accede al almacenamiento de respaldos ni a Docker:** el ejecutor corre los scripts `listarRespaldos.mjs` y `respaldarDesdeCentral.mjs` en el servicio `mantenimiento`, el único que monta `/datos/respaldos`.
+- **Operación única compartida, registro aparte.** Respaldar, instalar y distribuir **no se superponen** (mismo bloqueo en el ejecutor). La **última operación de respaldo se guarda en otro archivo** (`respaldo.json`) para no pisar la de instalación o distribución, que el asistente usa como evidencia de que una versión nueva fue instalada. Si el ejecutor se reinicia a mitad de un respaldo, queda «requiere intervención» y no se repite solo.
+- **Ventanas de progreso y resultado** reutilizadas (`VentanaOperacion`, `ResumenOperacion`), con el archivo generado, los documentos incluidos y el SHA-256.
+
+**Imagen usada:** la de SES Central (`SES_CENTRAL_VERSION`) para listar, para respaldar `ses_global` y para respaldar empresas.
+
+**Mecanismos reutilizados:** `respaldar`/`crearRespaldo` y su manifiesto, `estadoMantenimiento`, el ejecutor y su control de operación única, el servicio `mantenimiento` y el volumen de respaldos, el reenvío de Central y las ventanas de operación.
+
+**Fuera de 6D.1 (pendientes futuros):** respaldos programados desde SES Central **reutilizando este mismo mecanismo** (propuesta futura, sin diseño), rotación y eliminación de respaldos, almacenamiento externo y recuperación completa en otro VPS.
+
+#### Decisiones consensuadas para 6D.2 y 6D.3 (no implementadas)
+
+**6D.2, restauración controlada:**
+- La restauración de `ses_global` **sigue siendo un procedimiento manual**.
+- Se acepta guardar la credencial administrativa de PostgreSQL (`SES_PG_ADMIN_URL`) en un archivo legible **sólo por el ejecutor**, sin exponerla a Central.
+- **No se permitirá restaurar desde la interfaz si no puede garantizarse que el esquema restaurado es compatible con la instancia comercial** donde quedará la empresa. La compatibilidad **no se asume** por `versionPaquete` ni por la cantidad de migraciones.
+- Se conserva el mecanismo existente: base nueva con renombrado y preservación de la anterior como `_previa_<fecha>`.
+
+**6D.3, actualización independiente de SES Central:**
+- Actualizar Central independientemente de A y B, **sólo sin migraciones globales pendientes ni distribución en curso**.
+- Reutilizar la descarga, la verificación, la instalación y la recuperación existentes. Las versiones `-sin-commit` no existen en GHCR: siguen instalándose a mano.
+
+#### Verificación en desarrollo (20/12/2026)
+
+- **Backend:** `respaldosCentral.test.mjs` (9): `ses_global` con conexiones activas se respalda; una empresa con conexiones se rechaza sin dejar archivos; la lista (orden, sin manifiesto, manifiesto ilegible o de otro archivo, carpeta inexistente); el servicio exige empresa activa y LISTO y rechaza combinaciones inválidas. `respaldosEjecutor.test.mjs` (9): imagen de Central también para las empresas, validación estricta del pedido, operación única compartida con instalar y distribuir, última operación aparte, reinicio a mitad de un respaldo, rutas del ejecutor real y reenvío de Central. Sin cambios en `sesCentral`, `ejecutorInfraestructura`, `instalacionVersiones`, `promocionAutomatica` y `distribucionEjecutor`, que siguen pasando.
+- **Frontend:** `estadoRespaldos.test.mjs` (5); lint sin errores; `build` y `build:central` correctos.
+- **No ejecutado:** nada en VirtualBox; tampoco el respaldo real contra PostgreSQL desde la pantalla ni el montaje real de `/datos/respaldos`. La pantalla no se recorrió en el navegador.
+
+#### Procedimiento propuesto de validación en VirtualBox
+
+Hay que **reinstalar el ejecutor del host** (cambió su código; sección 18 de INSTALACION-DOCKER) y actualizar sólo SES Central con una etiqueta local nueva (sección 21 de INSTALACION-DOCKER). Después:
+1. La lista muestra los respaldos existentes, incluidos los automáticos de 6C, con empresa, base, fecha y tamaño; el filtro funciona.
+2. Con una empresa operativa, «Respaldar» está deshabilitado y explica qué falta.
+3. Anunciar y confirmar el mantenimiento de una empresa, respaldarla y comprobar en la VM el `.dump`, su `.dump.json` y su `.dump.documentos`; la empresa **sigue en mantenimiento** hasta habilitarla expresamente.
+4. Respaldar `ses_global` con SES funcionando.
+5. Con una operación en curso, no se permite otro respaldo; el asistente de actualización no cambia su estado tras un respaldo.
+6. Los respaldos existentes quedan intactos.
+
+#### Observaciones de la validación real en curso (19/12/2026)
+
+- **ACORDADO — simplificar el recorrido de respaldo empresarial (implementación autorizada, pendiente).** El propietario observó que, para respaldar una empresa, la interfaz obliga a alternar entre «Respaldos y restauración» y «Mantenimiento por empresa» y aprobó ofrecer en la propia pantalla de respaldos las acciones contextuales de mantenimiento (anunciar, confirmar, cancelar cuando corresponda y habilitar expresamente), reutilizando `AccionesMantenimiento` y los servicios existentes. El respaldo exige la confirmación previa del mantenimiento y la habilitación sigue siendo una acción expresa.
+- **ACORDADO — formato de hora de 24 horas (implementación autorizada, pendiente).** La lista de respaldos presenta horas de 12 horas sin indicador AM/PM con la configuración regional `es-AR`. Se reprodujo en el entorno local: el respaldo de las 21:36:36 UTC (18:36:36 en Buenos Aires) se muestra como 06:36:36. El propietario aprobó corregir la presentación en la pantalla de respaldos, incluidos los tiempos de la ventana y el resumen de operación, conservando el huso horario local.
+
+#### Validación real en VirtualBox (20/12/2026, versión de Central `6848aec-resp1-sin-commit`)
+
+Realizada por el propietario, bajo la coordinación de Codex. Comprobado:
+
+- **Ejecutor con protocolo 4 operativo.**
+- **Listado y filtros correctos.**
+- **Respaldo de una empresa:** dump de **494.085 bytes** y **seis PDF**, todos con SHA-256 coincidente con el manifiesto.
+- **Respaldo de `ses_global` con SES funcionando:** dump de **20.544 bytes** con SHA-256 coincidente.
+- **Solicitudes concurrentes:** una respondió **HTTP 202** y la otra **HTTP 409** (operación única).
+- **El Wizard de actualización se conservó** (no perdió su evidencia por el respaldo).
+- **Inventario:** 33 respaldos al inicio y 36 al final; se conservaron las **88 entradas originales** (nada se modificó ni se borró).
+- **A, B, PostgreSQL y Cloudflare continuaron funcionando.**
+
+No se comprobó en esa validación el recorrido de mantenimiento desde la pantalla de respaldos ni el formato horario de abajo, que se implementaron después.
+
+#### Ajustes de interfaz posteriores a la validación (20/12/2026; sólo frontend) — *el punto 1 quedó reemplazado por el respaldo en caliente y el paquete `respaldos2` no se desplegó; el punto 2 (24 horas) se validó con `respaldos3`*
+
+1. **Mantenimiento desde «Respaldos y restauración».** La pantalla reutiliza `AccionesMantenimiento` y los servicios existentes de mantenimiento, para completar el recorrido en una sola pantalla: **anunciar** (aviso de 5 o 10 minutos), ver el **estado y la cuenta regresiva**, **confirmar**, **cancelar** cuando las reglas existentes lo permiten, **respaldar** con la empresa «Lista para mantenimiento» y **habilitarla** con la acción expresa y la confirmación de siempre. La ayuda y los mensajes reflejan ese recorrido. **Mientras hay un respaldo en curso se bloquean las acciones de mantenimiento y los nuevos pedidos de respaldo** de esta pantalla. No cambian las validaciones del servidor, los estados ni las restricciones.
+2. **Formato de 24 horas**, con el huso horario local, en la lista de respaldos, el resumen de la última operación y los pasos de la ventana de resultado (también en esos componentes compartidos con «Actualización de versiones», sólo presentación). No se tocó el recuadro «Finalizó el…» del asistente de actualización.
+
+Sin cambios de backend, ejecutor, PostgreSQL, contratos ni Docker Compose.
+
+#### ACORDADO — respaldos completos en caliente (implementado y validado; ver «Revisión» y «Validación real del respaldo en caliente»)
+
+El propietario aprobó reemplazar el mantenimiento obligatorio para los respaldos a pedido desde SES Central antes del cierre de 6D.1. El objetivo es respaldar la base y sus PDF mientras la empresa sigue operando. Queda **REEMPLAZADO** el requisito de anunciar, confirmar y habilitar la empresa para respaldarla desde Central, incluidos los controles de mantenimiento recientemente incorporados a «Respaldos y restauración». Se conserva la corrección de formato horario. Restauraciones, traslados y actualizaciones mantienen sus requisitos de mantenimiento y respaldos previos protegidos.
+
+- PostgreSQL 17 ofrece respaldos lógicos concurrentes mediante `pg_dump`, y permite sincronizar su instantánea con otra sesión mediante `pg_export_snapshot()` y `pg_dump --snapshot` ([pg_dump](https://www.postgresql.org/docs/17/app-pgdump.html), [sincronización de instantáneas](https://www.postgresql.org/docs/17/functions-admin.html#FUNCTIONS-SNAPSHOT-SYNCHRONIZATION)). En el código local, `crearRespaldo` hace el dump y luego consulta los PDF desde otra instantánea. `documentosComprasService` almacena el PDF antes del alta de su fila, y para eliminar un pendiente mueve el archivo a cuarentena antes del borrado de la fila y lo purga después. `documentStorage.put` impide sobrescribir una clave existente.
+- **Criterio aprobado:** para un respaldo a pedido, obtener una instantánea estable exportada, leer desde ella las referencias documentales y usarla en `pg_dump`. Copiar y verificar exactamente esos PDF reutilizando la comprobación SHA-256 y el manifiesto actuales. Si un PDF exigido por la instantánea desaparece durante el respaldo o su huella es incorrecta, abortar el intento, conservar los respaldos anteriores, informar el motivo y permitir reintentar desde otra instantánea. El propietario acepta que un intento pueda fallar ante una eliminación concurrente. Las versiones comerciales A/B permanecen independientes de este mecanismo. Requiere validación con PostgreSQL real y documentos creados/eliminados concurrentemente.
+- Si se necesita garantizar además que una eliminación concurrente no interrumpa el respaldo, evaluar la coordinación del borrado físico o una retención temporal del PDF. Eso implica cooperación de las versiones comerciales y un cambio separado de su flujo de eliminación; no se presupone implementado.
+- Los respaldos de varias o todas las empresas podrían reutilizar el respaldo individual de forma secuencial, respetando el bloqueo único del ejecutor. Alcance y comportamiento de esa opción pendientes de decisión.
+
+El respaldo en caliente y la adecuación de su interfaz quedan autorizados como revisión de 6D.1. El paquete `respaldos2` queda como evidencia de la implementación anterior y no se despliega, dado el cambio de criterio. La prueba real anterior sigue siendo evidencia del respaldo con mantenimiento; debe hacerse una prueba focalizada del nuevo comportamiento en caliente antes del cierre.
+
+#### Revisión: respaldo en caliente de empresas (decisión consensuada, 20/12/2026; implementada, probada con PostgreSQL real y **validada en VirtualBox**)
+
+**Reemplaza** el criterio anterior de exigir que la empresa estuviera en mantenimiento confirmado y sin conexiones (y el ajuste de interfaz que traía el mantenimiento a la pantalla de respaldos, que se **eliminó**). El respaldo a pedido desde SES Central de una empresa se hace **mientras sus usuarios operan**.
+
+- **Instantánea consistente.** `crearRespaldo` (opción `enCaliente`) abre una transacción `REPEATABLE READ` con `pg_export_snapshot()` y, **dentro de ella**, lee las referencias documentales (`compras_documentos`) y las migraciones aplicadas y ejecuta `pg_dump --snapshot`. La transacción permanece abierta hasta que `pg_dump` termina y **se cierra siempre**, tanto en éxito como en error (commit o rollback).
+- **PDF.** Se copian y verifican con los mecanismos existentes (SHA-256 contra el registrado, manifiesto). Los documentos son los de la instantánea: **lo registrado después de iniciado el respaldo no forma parte de él** (ni en el dump ni en el manifiesto ni en la copia).
+- **Fallos.** Si desaparece un PDF necesario o falla su integridad, el respaldo **se aborta**, se eliminan el dump, el manifiesto y la carpeta de PDF **de ese intento**, se informa el motivo y se puede pedir de nuevo. Un respaldo anterior nunca se toca.
+- **Alcance de la excepción.** `enCaliente` lo pasa **sólo** `respaldarDesdeCentral` (el respaldo a pedido de Central). **Conservan el control de conexiones y de mantenimiento** las actualizaciones, los traslados y las restauraciones, incluidos sus respaldos previos, y `respaldar.mjs` por línea de comandos. `ses_global` se respalda como antes (con SES funcionando; no tiene documentos).
+- **Servidor.** `respaldarDesdeCentral` sigue exigiendo que la empresa exista y esté **activa**; ya no consulta el estado de mantenimiento.
+- **Interfaz.** «Respaldos y restauración» ofrece **«Respaldar» directamente** para cada empresa activa del catálogo existente (`/admin/empresas`), más «Respaldar ses_global». Se conservan la lista, el filtro, el progreso, el resultado, las horas de 24 horas y el bloqueo mientras hay un respaldo en curso. Se **eliminaron** de esa pantalla las acciones de mantenimiento y sus estados auxiliares; «Mantenimiento por empresa» no cambia.
+- **Ejecutor.** Protocolo 4 y bloqueo único compartido sin cambios; se ajustaron los mensajes (ya no hablan de mantenimiento) y el de interrupción.
+
+*Pruebas con PostgreSQL real, en bases descartables (`actualizacionBases.test.mjs`, 33 de 33, 6 nuevas):* con una conexión activa el respaldo común se rechaza y el en caliente procede; un documento dado de alta **después** de la instantánea no entra y dump, manifiesto y PDF copiados coinciden; un documento requerido eliminado **durante** el respaldo lo aborta sin dejar archivos y el reintento es coherente; un PDF faltante o alterado es un fallo controlado; si `pg_dump` falla no queda ninguna sesión «idle in transaction» ni archivos; los respaldos anteriores se conservan; `ses_global` sigue funcionando y la actualización conserva su control de conexiones. También: `respaldosCentral` (9), `respaldosEjecutor` (9) y las pruebas de administración del frontend (33); lint, `build` y `build:central`.
+
+**Limitaciones.** El respaldo en caliente garantiza coherencia con la instantánea; un documento eliminado por el flujo comercial durante el respaldo lo cancela (hay que repetirlo). La transacción exportadora tiene un tope de una hora. Una operación sin PDF registrados no copia documentos. **El rendimiento con carga comercial real permanece sin evaluar.**
+
+#### Validación real del respaldo en caliente en VirtualBox (20/12/2026) y cierre de 6D.1
+
+Validación funcional **satisfactoria, aprobada por el propietario**, con SES Central **`6848aec-resp3-sin-commit`** (paquete `respaldos3`; `respaldos2` **no se desplegó**). Comprobado **en la VM**:
+
+- **Ejecutor con protocolo 4 operativo.**
+- **Respaldo en caliente de SES Empresa de Prueba, con una sesión comercial activa**, y **acceso posterior a sus PDF**.
+- **Archivo:** `compras_prueba_20261220T153450Z.dump`, de **494.085 bytes**, con **seis PDF** de SHA-256 coincidentes.
+- **Las seis referencias documentales extraídas con `pg_restore` coinciden exactamente con el manifiesto.**
+- **Interfaz simplificada** («Respaldar» directo) y **formato de 24 horas** validados.
+- **Inventario:** 36 respaldos antes y 37 después; se conservaron las **95 entradas anteriores**.
+- **A, B, PostgreSQL y Cloudflare permanecieron operativos.**
+
+**Distinción de evidencia.** Las pruebas de **concurrencia documental** (alta después de la instantánea, eliminación durante el respaldo, PDF faltante o alterado, `pg_dump` fallido, cierre de la transacción) se hicieron **sólo en desarrollo**, con PostgreSQL real en bases descartables. **En VirtualBox no se provocó** una alta o baja concurrente de documentos: allí se validó el respaldo con una sesión activa, la coherencia del resultado y la interfaz. **El rendimiento con carga comercial real permanece sin evaluar.**
+
+**Retorno de esta validación:** `SES_CENTRAL_VERSION=6848aec-resp1-sin-commit` (la versión anterior efectivamente desplegada).
+
+**6D.1 queda cerrada funcionalmente.** **6D.2** (restauración controlada), **6D.3** (actualización independiente de SES Central) y **6E** permanecen **pendientes y sin autorización**.

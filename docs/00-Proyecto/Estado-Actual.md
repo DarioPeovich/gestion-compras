@@ -2,9 +2,11 @@
 
 Versión vigente: **Compras v1.1.0**
 
-Última actualización: **18/12/2026**
+Última actualización: **20/12/2026**
 
 ## Punto de corte y etapa vigente
+
+**Respaldos desde SES Central, 6D.1 (20/12/2026): cerrada funcionalmente** (documento 10, sección 21.7). Validada en VirtualBox con SES Central `6848aec-resp3-sin-commit`: ejecutor protocolo 4, **respaldo en caliente** de una empresa con sesión comercial activa (494.085 bytes, seis PDF con SHA-256 coincidente), 36 respaldos antes y 37 después con las 95 entradas anteriores intactas. Las pruebas de concurrencia documental son de desarrollo (PostgreSQL real); el rendimiento con carga real no se evaluó. Versionada en el commit «feat: respaldos en caliente desde SES Central (etapa 6D.1)». 6D.2 (restauración controlada), 6D.3 (actualización de Central) y 6E permanecen pendientes.
 
 **Actualización de versiones desde SES Central — Wizard (19/12/2026):** SES Central tiene dos opciones de administración: **Actualización de versiones** (pantalla general y asistente de cuatro etapas: instalar, evaluar con la empresa piloto, distribuir, finalizar) y **Mantenimiento por empresa** (independiente de las actualizaciones). El recorrido y la **finalización automática** (Central pide sola la promoción cuando todas las empresas están actualizadas y habilitadas, sin reintentos automáticos y con alternativa manual) se **validaron en VirtualBox el 19/12/2026**; un fallo real de la promoción automática sólo se probó con ejecutor simulado, y los últimos ajustes visuales (rótulos y colores) se verificaron en desarrollo. Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 21.6.
 

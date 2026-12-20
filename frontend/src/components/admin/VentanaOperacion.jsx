@@ -3,11 +3,12 @@ import { useEffect, useId, useRef } from 'react'
 
 import SESButton from '../ui/actions/SESButton.jsx'
 import { TONOS } from './estadoInstalacion.js'
+import { hora24 } from './formatoFecha.js'
 
 // Ventana de progreso y resultado de una operación del servidor. Ocultarla no cancela nada y nunca se cierra sola.
 const ICONOS = { curso: LoaderCircle, exito: CircleCheck, recuperada: Undo2, intervencion: TriangleAlert }
 
-const hora = (fecha) => (fecha ? new Date(fecha).toLocaleTimeString('es-AR') : '')
+const hora = (fecha) => (fecha ? hora24(fecha) : '')
 
 export default function VentanaOperacion({ ventana, operacion, onCerrar, titulo, presentar, datos, detalle }) {
   const tituloId = useId()

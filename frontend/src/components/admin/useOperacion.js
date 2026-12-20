@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { consultarInstalacion } from '../../services/adminService.js'
 
 // La operación que ejecuta el servidor (instalar o distribuir, una a la vez) y la ventana que la muestra (documento 10, secciones 21.4 y 21.5).
-export default function useOperacion() {
+// `consultarOperacion` elige cuál: la de instalación y distribución, o la última de respaldo (sección 21.7).
+export default function useOperacion(consultarOperacion = consultarInstalacion) {
   const [operacion, setOperacion] = useState(null)
   const [ventana, setVentana] = useState(null)
   // Hasta la primera consulta no se sabe cuál fue la última operación: no se decide nada con ella.
@@ -14,14 +15,14 @@ export default function useOperacion() {
   const consultar = useCallback(async () => {
     const pedido = pedidos.current
     try {
-      const recibida = await consultarInstalacion()
+      const recibida = await consultarOperacion()
       if (pedido === pedidos.current) setOperacion(recibida)
     } catch {
       // Sin respuesta se conserva lo último visto: la operación sigue en el servidor.
     } finally {
       setConsultada(true)
     }
-  }, [])
+  }, [consultarOperacion])
 
   const enCurso = operacion?.estado === 'EN_CURSO'
 

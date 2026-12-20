@@ -2,7 +2,20 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
-## Wizard de actualización de versiones y finalización automática — 19/12/2026 (consolidación pendiente de commit)
+## Administración de respaldos desde SES Central, microobjetivo 6D.1 — 20/12/2026 (cerrada funcionalmente; versionada en el commit «feat: respaldos en caliente desde SES Central (etapa 6D.1)»)
+
+Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 21.7.
+
+- Pestaña «Respaldos y restauración» (sólo respaldos): lista con empresa, base, fecha y tamaño, filtro por empresa, respaldo manual de una empresa en mantenimiento confirmado y respaldo de `ses_global` con SES funcionando. La habilitación de la empresa sigue siendo expresa.
+- Ejecutor con protocolo 4 (rutas fijas de respaldo, operación única compartida y última operación de respaldo aparte). Central no accede al almacenamiento de respaldos ni a Docker.
+- Decisiones registradas sin implementar: 6D.2 (restauración controlada, `ses_global` manual, credencial sólo para el ejecutor, sin asumir compatibilidad de esquema) y 6D.3 (actualización independiente de Central). Pendiente futuro: respaldos programados con el mismo mecanismo.
+- **Validado en VirtualBox (20/12/2026, `6848aec-resp1-sin-commit`):** ejecutor protocolo 4, lista y filtros, respaldo de empresa (494.085 bytes, seis PDF con SHA-256 coincidente), respaldo de `ses_global` con SES funcionando (20.544 bytes), concurrencia HTTP 202/409, Wizard conservado, inventario de 33 a 36 respaldos con las 88 entradas originales intactas; A, B, PostgreSQL y Cloudflare siguieron funcionando.
+- **Ajustes de interfaz:** el mantenimiento dentro de la pantalla de respaldos (paquete `respaldos2`, **no desplegado**) quedó reemplazado por el respaldo en caliente; las horas en formato de 24 horas se validaron.
+- **Revisión (20/12/2026): respaldo en caliente.** La empresa se respalda con sus usuarios operando (instantánea `pg_export_snapshot` + `pg_dump --snapshot`, referencias y PDF de la misma instantánea; aborta y limpia ante un PDF faltante). La pantalla ofrece «Respaldar» directo y ya no incluye acciones de mantenimiento. Probado con PostgreSQL real en bases descartables.
+- **Validado en VirtualBox (20/12/2026, `6848aec-resp3-sin-commit`):** respaldo en caliente de SES Empresa de Prueba con sesión comercial activa (`compras_prueba_20261220T153450Z.dump`, 494.085 bytes, seis PDF con SHA-256 coincidente; las seis referencias de `pg_restore` coinciden con el manifiesto); interfaz simplificada y 24 horas; 36 respaldos antes y 37 después con las 95 entradas anteriores; A, B, PostgreSQL y Cloudflare operativos. La concurrencia documental se probó sólo en desarrollo; el rendimiento con carga real no se evaluó.
+- **6D.1 cerrada funcionalmente.** 6D.2, 6D.3 y 6E pendientes.
+
+## Wizard de actualización de versiones y finalización automática — 19/12/2026 (commit `6848aec`)
 
 Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 21.6.
 

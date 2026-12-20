@@ -1,7 +1,7 @@
 // Ejecutor restringido de infraestructura de SES (documento 10, secciones 21.3 y 21.4). Corre en el anfitrión como servicio de systemd, sin dependencias.
 // Escucha sólo en un socket Unix y admite únicamente las operaciones de OPERACIONES: no recibe comandos. Dos modifican algo: instalar una versión
-// publicada en la instancia PILOTO ({version, digest}) y ejecutar una acción fija del circuito de distribución (sección 21.5); el resto son
-// consultas sin parámetros.
+// publicada en la instancia PILOTO ({version, digest}), ejecutar una acción fija del circuito de distribución (sección 21.5) y pedir un respaldo
+// ({empresa} o {global}, sección 21.7); el resto son consultas sin parámetros.
 import { chmodSync, rmSync } from 'node:fs'
 import { createServer, request } from 'node:http'
 import { pathToFileURL } from 'node:url'
@@ -10,8 +10,9 @@ import { crearDistribuidor } from './distribucion.mjs'
 import { crearRegistro, ErrorRegistro } from './ghcr.mjs'
 import { crearCli, crearDescarga, crearInstalador } from './instalacion.mjs'
 import { crearControl, ErrorOperacion } from './operaciones.mjs'
+import { crearRespaldos } from './respaldos.mjs'
 
-export const PROTOCOLO = 3
+export const PROTOCOLO = 4
 // Los servicios de SES que se informan; cualquier otro contenedor del servidor queda fuera.
 export const SERVICIOS = ['ses-a', 'ses-b', 'ses-central', 'postgres']
 const FILTRO = encodeURIComponent(JSON.stringify({ label: ['com.docker.compose.project=ses'] }))
@@ -54,6 +55,10 @@ const OPERACIONES = {
       return { operacion: instalador.iniciar(cuerpo) }
     },
   },
+  // Respaldos (6D.1): la lista y la última operación son consultas; el pedido admite sólo {accion: 'respaldar', empresa | global}.
+  '/v1/respaldos': { metodo: 'GET', ejecutar: async ({ respaldos }) => await respaldos.listar() },
+  '/v1/respaldos/operacion': { metodo: 'GET', ejecutar: async ({ respaldos }) => ({ operacion: respaldos.consultar() }) },
+  '/v1/respaldos/pedido': { metodo: 'POST', status: 202, maximo: 1024, ejecutar: async ({ respaldos, cuerpo }) => ({ operacion: respaldos.iniciar(cuerpo) }) },
   // El distribuidor valida la acción y sus parámetros.
   '/v1/distribucion': { metodo: 'POST', status: 202, maximo: 32_768, ejecutar: async ({ distribuidor, cuerpo }) => ({ operacion: distribuidor.iniciar(cuerpo) }) },
 }
@@ -74,7 +79,7 @@ const leerPedido = async (req, maximo) => {
   }
 }
 
-export const crearEjecutor = ({ socketDocker = '/var/run/docker.sock', docker = () => consultarDocker(socketDocker), registro, instalador, distribuidor, registrar = console.error } = {}) => createServer(async (req, res) => {
+export const crearEjecutor = ({ socketDocker = '/var/run/docker.sock', docker = () => consultarDocker(socketDocker), registro, instalador, distribuidor, respaldos, registrar = console.error } = {}) => createServer(async (req, res) => {
   const responder = (status, cuerpo) => {
     res.writeHead(status, { 'content-type': 'application/json' })
     res.end(JSON.stringify({ protocolo: PROTOCOLO, ...cuerpo }))
@@ -86,7 +91,7 @@ export const crearEjecutor = ({ socketDocker = '/var/run/docker.sock', docker = 
   }
   try {
     const cuerpo = operacion.metodo === 'POST' ? await leerPedido(req, operacion.maximo) : (req.resume(), null)
-    responder(operacion.status ?? 200, { ok: true, ...(await operacion.ejecutar({ docker, registro, instalador, distribuidor, cuerpo })) })
+    responder(operacion.status ?? 200, { ok: true, ...(await operacion.ejecutar({ docker, registro, instalador, distribuidor, respaldos, cuerpo })) })
   } catch (error) {
     registrar(`[ejecutor] ${req.url}: ${error.message}`)
     if (error instanceof ErrorOperacion) return responder(error.status, { ok: false, error: error.message })
@@ -113,11 +118,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const registro = crearRegistro({ archivoCredencial: process.env.SES_EJECUTOR_CREDENCIAL || '/etc/ses-ejecutor/ghcr.token' })
   const archivoEnv = process.env.SES_EJECUTOR_ENV || '/srv/ses/.env'
   const cli = crearCli({ directorio: directorioEstado })
-  // Un único control: instalar y distribuir no se superponen.
-  const control = crearControl({ directorioEstado })
+  // Un único bloqueo: instalar, distribuir y respaldar no se superponen. Los respaldos guardan su última operación aparte (respaldo.json).
+  const bloqueo = { enCurso: false }
+  const control = crearControl({ directorioEstado, bloqueo })
+  const controlRespaldos = crearControl({ directorioEstado, nombreArchivo: 'respaldo.json', bloqueo })
   const instalador = crearInstalador({ registro, directorioEstado, archivoEnv, cli, descargar: crearDescarga(), control })
   const distribuidor = crearDistribuidor({ control, cli, archivoEnv })
-  const servidor = crearEjecutor({ registro, instalador, distribuidor })
+  const respaldos = crearRespaldos({ control: controlRespaldos, cli, archivoEnv })
+  const servidor = crearEjecutor({ registro, instalador, distribuidor, respaldos })
   await escuchar(servidor, socketPath)
   console.log(`Ejecutor de SES escuchando en ${socketPath}`)
   for (const senal of ['SIGINT', 'SIGTERM']) process.once(senal, () => servidor.close(() => process.exit(0)))

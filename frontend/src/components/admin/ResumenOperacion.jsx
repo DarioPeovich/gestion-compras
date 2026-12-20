@@ -1,5 +1,6 @@
 import SESButton from '../ui/actions/SESButton.jsx'
 import { TONOS } from './estadoInstalacion.js'
+import { fechaHora24 } from './formatoFecha.js'
 
 // El recuadro destacado de la última operación, con acceso a la ventana.
 export default function ResumenOperacion({ operacion, resultado, asunto, alVerDetalle, nota = '' }) {
@@ -9,7 +10,7 @@ export default function ResumenOperacion({ operacion, resultado, asunto, alVerDe
         <p className="font-semibold">{resultado.titulo}</p>
         <p>
           {asunto}
-          <span className="ml-2 text-xs opacity-75">{new Date(operacion.inicio).toLocaleString('es-AR')}</span>
+          <span className="ml-2 text-xs opacity-75">{fechaHora24(operacion.inicio)}</span>
         </p>
         {operacion.estado === 'EN_CURSO' && <p>{operacion.paso}…</p>}
         {operacion.mensaje && <p className="whitespace-pre-line">{operacion.mensaje}</p>}

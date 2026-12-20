@@ -214,8 +214,9 @@ const leerDocumentos = async (db) => {
 const resumen = (lista) => `${lista.slice(0, 10).join('; ')}${lista.length > 10 ? ` (y ${lista.length - 10} más)` : ''}`
 
 // Copia al respaldo los PDF que la base referencia y comprueba cada uno. Si alguno falta o no coincide, el respaldo completo falla.
-const respaldarDocumentos = async ({ db, objetivo, carpeta, env }) => {
-  const archivos = await leerDocumentos(db)
+// `referencias`: las leídas de la instantánea del respaldo en caliente; sin ellas se leen de la base.
+const respaldarDocumentos = async ({ db, objetivo, carpeta, env, referencias = null }) => {
+  const archivos = referencias ?? await leerDocumentos(db)
   const empresaId = objetivo.empresa?.id ?? null
   if (archivos.length === 0) return { empresaId, archivos }
   if (!empresaId) throw new ErrorActualizacion('No se pudo identificar la empresa para respaldar sus documentos.')
@@ -261,10 +262,13 @@ const sha256DeArchivo = (ruta) => new Promise((resolver, rechazar) => {
   createReadStream(ruta).on('data', (d) => hash.update(d)).on('error', rechazar).on('end', () => resolver(hash.digest('hex')))
 })
 
+// Tiempo máximo que la transacción exportadora puede mantener abierta la instantánea (el volcado de una base grande).
+const TIEMPO_MAXIMO_INSTANTANEA = 60 * 60_000
+
 const sello = (fecha) => fecha.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '')
 
 export const crearRespaldo = async ({
-  objetivo, carpeta, version, aplicadas = null, instalacion = null, ahora = () => new Date(), ejecutar = ejecutarProceso, env = process.env, db = null,
+  objetivo, carpeta, version, aplicadas = null, instalacion = null, ahora = () => new Date(), ejecutar = ejecutarProceso, env = process.env, db = null, enCaliente = false,
 }) => {
   try { accessSync(carpeta, constants.W_OK) } catch { throw new ErrorActualizacion(`La carpeta de respaldos no existe o no se puede escribir: ${carpeta}`) }
   const fecha = ahora()
@@ -275,7 +279,31 @@ export const crearRespaldo = async ({
   const entorno = { PGPASSWORD: destino.clave }
   const quitar = () => { try { unlinkSync(archivo) } catch { /* no se creó */ } }
 
-  const dump = await ejecutar(binario('pg_dump', env), ['--format=custom', '--no-owner', '--file', archivo, ...argumentosPg(destino)], { env: entorno })
+  const comandoDump = (snapshot) => [binario('pg_dump', env), ['--format=custom', '--no-owner', '--file', archivo, ...(snapshot ? ['--snapshot', snapshot] : []), ...argumentosPg(destino)], { env: entorno }]
+  // Respaldo en caliente de una empresa (documento 10, sección 21.7): los usuarios siguen operando. Una transacción exporta una instantánea, de la que salen
+  // las referencias documentales, las migraciones y el volcado de pg_dump (--snapshot). Esa transacción sigue abierta hasta que pg_dump termina; si algo
+  // falla se revierte y se cierra. Sin esto (actualizaciones, traslados, restauraciones y ses_global) el volcado es el de siempre.
+  let referencias = null
+  let dump
+  try {
+    if (enCaliente && objetivo.tipo === 'empresa') {
+      if (!db) throw new ErrorActualizacion('El respaldo en caliente requiere la conexión a la base.')
+      dump = await db.$transaction(async (tx) => {
+        const [{ snapshot }] = await tx.$queryRawUnsafe('SELECT pg_export_snapshot() AS snapshot')
+        referencias = await leerDocumentos(tx)
+        // Dentro de la transacción no se prueba y falla: un error de SQL la dejaría abortada.
+        const [{ existe }] = await tx.$queryRawUnsafe("SELECT to_regclass('public._prisma_migrations') IS NOT NULL AS existe")
+        aplicadas = existe ? await leerAplicadasOpcional(tx) : null
+        return ejecutar(...comandoDump(snapshot))
+      }, { isolationLevel: 'RepeatableRead', maxWait: 10_000, timeout: TIEMPO_MAXIMO_INSTANTANEA })
+    } else {
+      dump = await ejecutar(...comandoDump(null))
+    }
+  } catch (error) {
+    quitar()
+    if (error instanceof ErrorActualizacion) throw error
+    throw new ErrorActualizacion(`El respaldo falló (instantánea de la base): ${error.message}`)
+  }
   if (dump.codigo !== 0) { quitar(); throw new ErrorActualizacion(`El respaldo falló (pg_dump): ${dump.salida.trim()}`) }
   const lista = await ejecutar(binario('pg_restore', env), ['--list', archivo], { env: entorno })
   if (lista.codigo !== 0 || lista.salida.trim() === '') { quitar(); throw new ErrorActualizacion(`El respaldo no pasó la verificación (pg_restore --list): ${lista.salida.trim()}`) }
@@ -284,7 +312,7 @@ export const crearRespaldo = async ({
   let documentos = null
   if (objetivo.tipo === 'empresa') {
     try {
-      documentos = await respaldarDocumentos({ db, objetivo, carpeta: carpetaDocumentos, env })
+      documentos = await respaldarDocumentos({ db, objetivo, carpeta: carpetaDocumentos, env, referencias })
     } catch (error) {
       quitar()
       rmSync(carpetaDocumentos, { recursive: true, force: true })
@@ -380,15 +408,18 @@ export const actualizar = async ({
 
 // ───────────────────────── respaldo a pedido ─────────────────────────
 export const respaldar = async ({
-  objetivo: objetivoPedido, carpetaRespaldos, rutaBackend, version, conectar = conectarBase, ejecutarComando = ejecutarProceso, ahora, env,
+  objetivo: objetivoPedido, carpetaRespaldos, rutaBackend, version, conectar = conectarBase, ejecutarComando = ejecutarProceso, ahora, env, enCaliente = false,
 }) => {
   const objetivo = normalizarObjetivo(objetivoPedido)
   const db = conectar(objetivo.url)
   try {
     const { instalacion } = await verificarDestino({ db, objetivo, ejecutar: ejecutarComando, env, cwd: rutaBackend })
-    await exigirSinConexiones(db, objetivo.database)
+    // Única excepción al control de conexiones (documento 10, sección 21.7): el respaldo a pedido de ses_global, que SES siempre tiene en uso. pg_dump toma una
+    // instantánea consistente y la base no tiene documentos. La actualización y la restauración (de cualquier base) conservan el control.
+    // Con `enCaliente` (el respaldo a pedido desde SES Central) tampoco se exige para una empresa: el volcado sale de una instantánea consistente.
+    if (objetivo.tipo !== 'global' && !enCaliente) await exigirSinConexiones(db, objetivo.database)
     const aplicadas = await leerAplicadasOpcional(db)
-    const { archivo, manifiesto } = await crearRespaldo({ objetivo, carpeta: carpetaRespaldos, version, aplicadas, instalacion, ahora, ejecutar: ejecutarComando, env, db })
+    const { archivo, manifiesto } = await crearRespaldo({ objetivo, carpeta: carpetaRespaldos, version, aplicadas, instalacion, ahora, ejecutar: ejecutarComando, env, db, enCaliente })
     return {
       tipo: objetivo.tipo, base: objetivo.database, empresa: objetivo.empresa, destino: mostrarDestino(objetivo.destino), estado: 'RESPALDADA',
       respaldo: archivo, sha256: manifiesto.sha256, documentos: manifiesto.documentos?.archivos.length ?? 0,

@@ -47,6 +47,14 @@ export const consultarDistribucion = async () => leerRespuesta(await apiClient('
 
 export const operarDistribucion = async (pedido) => (await leerRespuesta(await enviarJson('/admin/distribucion', 'POST', pedido))).operacion
 
+// Respaldos (documento 10, sección 21.7, 6D.1). La última operación de respaldo es independiente de la de instalación y distribución.
+export const listarRespaldos = async () => leerRespuesta(await apiClient('/admin/respaldos'))
+
+export const consultarRespaldo = async () => (await leerRespuesta(await apiClient('/admin/respaldos/operacion'))).operacion
+
+// `pedido`: { empresa: <id> } o { global: true }.
+export const pedirRespaldo = async (pedido) => (await leerRespuesta(await enviarJson('/admin/respaldos', 'POST', pedido))).operacion
+
 export const listarEmpresas = async () => {
   const data = await leerRespuesta(await apiClient('/admin/empresas'))
   return data.empresas

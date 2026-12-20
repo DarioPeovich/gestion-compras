@@ -865,3 +865,74 @@ Sin cambios respecto de la sección 19 (paquete con `scripts/prepararPaquete.mjs
 - **Validado en la VM (19/12/2026)** con `c63f83f-ux3-sin-commit`: nombres de acciones, instalación/«Utilizar esta versión» sobre las versiones ya disponibles, «Estado actual» y la **finalización automática** (sin accionar el botón de promoción). Estado final: B ESTABLE `v1.1.0-prueba.1` con las dos empresas, A PILOTO `v1.1.0-prueba.2` sin empresas.
 - **Ajustes visuales posteriores** (rótulos «Lista para actualizar», «Actualización OK» + «Pendiente de habilitar», botones verde y rojo): verificados en desarrollo; se verán al instalar la siguiente versión de Central.
 - **No comprobado:** un fallo real de la promoción automática y la instalación de una versión publicada distinta. Detalle en el documento 10, sección 21.6.
+
+---
+
+## 21. Respaldos desde SES Central (documento 10, sección 21.7, 6D.1; **validado en VirtualBox el 20/12/2026 con `6848aec-resp3-sin-commit`; 6D.1 cerrada funcionalmente**)
+
+La pestaña **Respaldos y restauración** lista los respaldos y genera respaldos de una empresa o de `ses_global`. Cambió el **ejecutor del host** (protocolo 4), así que hay que reinstalarlo además de actualizar Central. No se reinician A, B ni PostgreSQL.
+
+Antes de empezar, el `.env` debe tener una sola línea por variable (`sudo grep -nE "^(SES_.*_VERSION|COMPOSE_PROFILES)=" /srv/ses/.env`). No hace falta cambiar `compose.yaml` ni publicar una versión. Etiqueta local de ejemplo: `6848aec-resp1-sin-commit` (paquete `respaldos1`).
+
+1. **Preparar y copiar** (Windows, raíz del repositorio; reemplazar `usuario`):
+
+```powershell
+node scripts/prepararPaquete.mjs C:\Users\Dario\paquetes-ses\respaldos1 --sin-commit
+```
+
+```powershell
+scp -r -P 2222 C:\Users\Dario\paquetes-ses\respaldos1 usuario@127.0.0.1:paquete-respaldos1
+```
+
+```powershell
+ssh -p 2222 -L 3002:127.0.0.1:3002 usuario@127.0.0.1
+```
+
+2. **Ejecutor** (VM; suma `respaldos.mjs` y cambia `ejecutor.mjs` y `operaciones.mjs`):
+
+```bash
+sudo install -m 644 ~/paquete-respaldos1/ejecutor/*.mjs /opt/ses-ejecutor/
+sudo systemctl restart ses-ejecutor
+systemctl status ses-ejecutor --no-pager
+sudo curl -s --unix-socket /var/lib/ses-ejecutor/ejecutor.sock http://localhost/v1/respaldos/operacion
+```
+
+La última tiene que responder `"protocolo":4` y `"operacion":null`.
+
+3. **Imagen de Central** (no pisa la actual):
+
+```bash
+sudo docker build -t ses-compras:6848aec-resp1-sin-commit ~/paquete-respaldos1
+```
+
+Si falla por nombres, `sudo resolvectl dns enp0s3 8.8.8.8 1.1.1.1` y repetir.
+
+4. **`.env`:** copia y cambio de la única variable de Central.
+
+```bash
+cd /srv/ses && sudo cp -p .env .env.antes-resp1
+sudo nano .env
+```
+
+En la línea existente: `SES_CENTRAL_VERSION=6848aec-resp1-sin-commit`. Nada más. Revisar:
+
+```bash
+sudo grep -nE "^(SES_.*_VERSION|COMPOSE_PROFILES)=" .env && sudo docker compose config --quiet
+```
+
+5. **Aplicar sólo Central** (A, B y PostgreSQL no se reinician):
+
+```bash
+sudo docker compose up -d --no-deps ses-central
+sudo docker compose ps
+```
+
+6. **Navegador:** `Ctrl+F5` en `http://localhost:3002`; aparece la pestaña **Respaldos y restauración**.
+
+**Volver atrás:** `SES_CENTRAL_VERSION=c63f83f-ux3-sin-commit` y repetir el paso 5. El ejecutor nuevo es compatible con la Central anterior (sólo agrega rutas).
+
+- **Paquete `respaldos2` (`6848aec-resp2-sin-commit`): no se desplegó.** Traía el mantenimiento dentro de la pantalla de respaldos y quedó reemplazado por el respaldo en caliente.
+- **Respaldo en caliente (20/12/2026, validado en VirtualBox):** respaldar una empresa **ya no exige mantenimiento**: se hace con sus usuarios operando (instantánea de PostgreSQL), y la pantalla ofrece «Respaldar» directamente. Cambian el backend (en el paquete) y el ejecutor (mensajes): **reinstalar el ejecutor** (paso 2) y actualizar Central con el paquete `respaldos3`, etiqueta local `6848aec-resp3-sin-commit`. Volver atrás: `SES_CENTRAL_VERSION=6848aec-resp1-sin-commit` (la versión anterior efectivamente desplegada). Esta versión reemplaza lo dicho arriba sobre mantenimiento y habilitación.
+- **Imagen usada:** todo se ejecuta con la imagen de Central (`SES_CENTRAL_VERSION`), sin depender de las versiones de A y B.
+- **Qué hace:** respaldar una empresa exige que esté «Lista para mantenimiento» (anunciada y confirmada en «Mantenimiento por empresa»); al terminar sigue en mantenimiento y se habilita allí. `ses_global` se respalda con SES funcionando. Los archivos quedan en `<SES_DATOS_DIR>/respaldos` (`.dump`, `.dump.json` y, en empresas, `.dump.documentos`).
+- **Restaurar** sigue siendo manual (secciones anteriores): todavía no hay restauración desde la pantalla (6D.2).

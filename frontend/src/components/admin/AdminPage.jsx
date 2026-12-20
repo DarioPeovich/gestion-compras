@@ -1,4 +1,4 @@
-import { Building2, LogOut, Pencil, Plus, Power, Rocket, SlidersHorizontal, Users, Wrench } from 'lucide-react'
+import { Archive, Building2, LogOut, Pencil, Plus, Power, Rocket, SlidersHorizontal, Users, Wrench } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 
 import {
@@ -19,6 +19,7 @@ import ActualizacionAdmin from './ActualizacionAdmin.jsx'
 import EmpresaForm from './EmpresaForm.jsx'
 import MantenimientoAdmin from './MantenimientoAdmin.jsx'
 import ParametrosAdmin from './ParametrosAdmin.jsx'
+import RespaldosAdmin from './RespaldosAdmin.jsx'
 import UsuariosAdmin from './UsuariosAdmin.jsx'
 
 const mensajeOperacion = (error, fallback) => {
@@ -197,6 +198,16 @@ export default function AdminPage({ usuario, onCerrarSesion, conVersiones = fals
         >
           {conVersiones ? 'Mantenimiento por empresa' : 'Mantenimiento'}
         </SESButton>
+        {conVersiones && (
+          <SESButton
+            variant={seccion === 'respaldos' ? 'primary' : 'ghost'}
+            icon={Archive}
+            onClick={() => cambiarSeccion('respaldos')}
+            aria-current={seccion === 'respaldos' ? 'page' : undefined}
+          >
+            Respaldos y restauración
+          </SESButton>
+        )}
       </nav>
 
       {seccion === 'empresas' && <>
@@ -310,6 +321,8 @@ export default function AdminPage({ usuario, onCerrarSesion, conVersiones = fals
       {conVersiones && seccion === 'actualizacion' && <ActualizacionAdmin />}
 
       {seccion === 'mantenimiento' && <MantenimientoAdmin conVersiones={conVersiones} />}
+
+      {conVersiones && seccion === 'respaldos' && <RespaldosAdmin />}
     </SESPage>
   )
 }

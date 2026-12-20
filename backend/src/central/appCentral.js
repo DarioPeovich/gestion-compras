@@ -92,6 +92,9 @@ export const crearAppCentral = ({
   // Circuito de distribución (documento 10, sección 21.5). El mantenimiento sigue por sus rutas de siempre.
   admin.get('/distribucion', crearConsultaDistribucion({ db }))
   admin.post('/distribucion', versiones.operarDistribucion)
+  admin.get('/respaldos', versiones.listarRespaldos)
+  admin.get('/respaldos/operacion', versiones.consultarRespaldo)
+  admin.post('/respaldos', versiones.respaldar)
   admin.use(adminCatalogoRouter)
   app.use('/api/admin', admin)
 

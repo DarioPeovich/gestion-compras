@@ -28,13 +28,16 @@ export const crearCompose = ({ cli, archivoEnv }) => {
 // El script de distribución corre en el servicio «mantenimiento», con la imagen que se le indique.
 export const argumentosDistribucion = (argumentos) => ['run', '--rm', '--no-deps', '-T', 'mantenimiento', 'node', 'scripts/distribucionVersiones.mjs', ...argumentos]
 
-const interrumpida = (operacion) => (operacion.tipo === 'distribucion'
+const interrumpida = (operacion) => (operacion.tipo === 'respaldo'
+  ? `El respaldo se interrumpió en «${operacion.paso}». Revisar la carpeta de respaldos (puede haber un archivo incompleto sin manifiesto): los usuarios no se ven afectados.`
+  : operacion.tipo === 'distribucion'
   ? `La operación se interrumpió en «${operacion.paso}». Revisar el estado de las empresas y del mantenimiento antes de repetir.`
   : `La instalación se interrumpió en «${operacion.paso}». Revisar la instancia ${operacion.instancia ?? 'PILOTO'}; versión anterior: ${operacion.anterior ?? 'sin cambios'}.${operacion.respaldo ? ` Copia previa de .env: ${operacion.respaldo}.` : ''}`)
 
-export const crearControl = ({ directorioEstado, registrar = console.log }) => {
-  const archivo = join(directorioEstado, 'operacion.json')
-  let enCurso = false
+// Con `bloqueo` compartido, dos controles (cada uno con su archivo de última operación) no se superponen: los respaldos (6D.1) guardan la suya aparte
+// para no ocultar la instalación o la distribución que el asistente de actualización usa para reconocer la versión nueva.
+export const crearControl = ({ directorioEstado, registrar = console.log, nombreArchivo = 'operacion.json', bloqueo = { enCurso: false } }) => {
+  const archivo = join(directorioEstado, nombreArchivo)
   let operacion = null
 
   const guardar = () => {
@@ -52,7 +55,8 @@ export const crearControl = ({ directorioEstado, registrar = console.log }) => {
     guardar()
   }
 
-  const nombre = () => (operacion.tipo === 'distribucion' ? 'distribución' : 'instalación')
+  const NOMBRES = { distribucion: 'distribución', respaldo: 'respaldo' }
+  const nombre = () => NOMBRES[operacion.tipo] ?? 'instalación'
 
   const control = {
     consultar: () => operacion,
@@ -65,10 +69,10 @@ export const crearControl = ({ directorioEstado, registrar = console.log }) => {
     },
     // Responde enseguida: la tarea sigue en el servidor aunque se corte el navegador.
     iniciar(datos, tarea) {
-      if (enCurso) throw new ErrorOperacion('Ya hay una operación en curso: esperar a que termine.')
+      if (bloqueo.enCurso) throw new ErrorOperacion('Ya hay una operación en curso: esperar a que termine.')
       operacion = { id: randomUUID(), estado: 'EN_CURSO', ...datos, paso: null, pasos: [], mensaje: null, inicio: new Date().toISOString(), fin: null }
       guardar()
-      enCurso = true
+      bloqueo.enCurso = true
       const iniciada = structuredClone(operacion)
       const actual = operacion
       control.terminada = tarea(actual)
@@ -79,7 +83,7 @@ export const crearControl = ({ directorioEstado, registrar = console.log }) => {
           guardar()
         })
         .catch((error) => registrar(`[${nombre()} ${actual.id}] no se pudo guardar el resultado: ${error.message}`))
-        .finally(() => { enCurso = false })
+        .finally(() => { bloqueo.enCurso = false })
       return iniciada
     },
     terminada: Promise.resolve(),

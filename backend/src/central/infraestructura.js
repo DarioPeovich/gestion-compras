@@ -64,6 +64,13 @@ export const crearRutasVersiones = ({
       method: 'POST', path: '/v1/distribucion',
       cuerpo: Object.fromEntries(['accion', 'empresas', 'todas', 'version'].filter((campo) => req.body?.[campo] !== undefined).map((campo) => [campo, req.body[campo]])),
     })),
+    // Respaldos (documento 10, sección 21.7, 6D.1). Central no ve la carpeta de respaldos ni Docker: todo pasa por el ejecutor, con la acción fija «respaldar».
+    listarRespaldos: reenviar(() => ({ path: '/v1/respaldos', tiempoMaximoMs: 90_000 })),
+    consultarRespaldo: reenviar(() => ({ path: '/v1/respaldos/operacion' })),
+    respaldar: reenviar((req) => ({
+      method: 'POST', path: '/v1/respaldos/pedido',
+      cuerpo: { accion: 'respaldar', ...Object.fromEntries(['empresa', 'global'].filter((campo) => req.body?.[campo] !== undefined).map((campo) => [campo, req.body[campo]])) },
+    })),
   }
 }
 
