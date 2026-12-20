@@ -934,5 +934,73 @@ sudo docker compose ps
 - **Paquete `respaldos2` (`6848aec-resp2-sin-commit`): no se desplegó.** Traía el mantenimiento dentro de la pantalla de respaldos y quedó reemplazado por el respaldo en caliente.
 - **Respaldo en caliente (20/12/2026, validado en VirtualBox):** respaldar una empresa **ya no exige mantenimiento**: se hace con sus usuarios operando (instantánea de PostgreSQL), y la pantalla ofrece «Respaldar» directamente. Cambian el backend (en el paquete) y el ejecutor (mensajes): **reinstalar el ejecutor** (paso 2) y actualizar Central con el paquete `respaldos3`, etiqueta local `6848aec-resp3-sin-commit`. Volver atrás: `SES_CENTRAL_VERSION=6848aec-resp1-sin-commit` (la versión anterior efectivamente desplegada). Esta versión reemplaza lo dicho arriba sobre mantenimiento y habilitación.
 - **Imagen usada:** todo se ejecuta con la imagen de Central (`SES_CENTRAL_VERSION`), sin depender de las versiones de A y B.
-- **Qué hace:** respaldar una empresa exige que esté «Lista para mantenimiento» (anunciada y confirmada en «Mantenimiento por empresa»); al terminar sigue en mantenimiento y se habilita allí. `ses_global` se respalda con SES funcionando. Los archivos quedan en `<SES_DATOS_DIR>/respaldos` (`.dump`, `.dump.json` y, en empresas, `.dump.documentos`).
-- **Restaurar** sigue siendo manual (secciones anteriores): todavía no hay restauración desde la pantalla (6D.2).
+- **Qué hace:** respaldar una empresa **no exige mantenimiento**: se respalda en caliente, con sus usuarios operando o con la empresa en mantenimiento, sin anunciar ni habilitar nada y sin cambiar su estado. `ses_global` también se respalda con SES funcionando. (Restaurar sí exige la empresa detenida: ver la restauración más abajo.) Los archivos quedan en `<SES_DATOS_DIR>/respaldos` (`.dump`, `.dump.json` y, en empresas, `.dump.documentos`).
+- **Restaurar** una empresa desde la pantalla es 6D.2 (**validada en VirtualBox el 20/12/2026**; ajustes posteriores con `restauracion2`, también validados; **cerrada funcionalmente**; ver «Restauración de una empresa desde SES Central» al final de esta sección). `ses_global` y la recuperación en otro servidor siguen siendo manuales (secciones anteriores).
+
+### Restauración de una empresa desde SES Central (documento 10, sección 21.8, 6D.2) — validada en VirtualBox (20/12/2026)
+
+Desde «Respaldos y restauración» se restaura una empresa activa a **su misma base y su misma instancia**: «Restaurar» en un respaldo empresarial con manifiesto, anunciar y confirmar el mantenimiento, restaurar y **habilitar expresamente**. Las demás empresas siguen operando. Antes de reemplazar la base se comprueba que su historial de migraciones coincide **exactamente** (nombre y checksum) con el de la instancia asignada, en ejecución; si no coincide no se reemplaza nada ni se aplican migraciones. La base anterior queda como `<base>_previa_<fecha>` y no se elimina; HFSQL no se restaura. `ses_global` se restaura con el procedimiento manual.
+
+**Credencial administrativa de PostgreSQL (una sola vez, en la VM).** El ejecutor la lee de un archivo privado y sólo la entrega al contenedor temporal que restaura. No va en `.env`, ni en Central, ni en el navegador. Crear el archivo con la clave de `ses_admin` (la `SES_POSTGRES_ADMIN_PASSWORD` del `.env`), con el mismo codificado de la sección anterior, sin dejarla en el historial del intérprete:
+
+```bash
+read -rsp "Clave de ses_admin: " CLAVE; echo
+sudo install -d -m 750 -o root -g ses-ejecutor /etc/ses-ejecutor
+printf 'postgresql://ses_admin:%s@postgres:5432/postgres\n' "$(printf %s "$CLAVE" | python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.stdin.read(), safe=""))')" | sudo install -m 640 -o root -g ses-ejecutor /dev/stdin /etc/ses-ejecutor/postgres-admin.url
+unset CLAVE
+sudo ls -l /etc/ses-ejecutor/postgres-admin.url
+```
+
+El `ls` tiene que mostrar `-rw-r----- 1 root ses-ejecutor`. No imprimir ni copiar el contenido del archivo. Para usar otra ruta se define `SES_EJECUTOR_PG_ADMIN` en el entorno del servicio. Sin el archivo, la restauración se rechaza con un mensaje claro y no se modifica nada.
+
+**Si la ventana informa «No se sabe si la restauración se hizo…»** (la restauración terminó sin un informe válido: corte, plazo vencido o salida ilegible), **no reintentes ni habilites la empresa**. Primero verificá en la VM las bases de la empresa (la actual y las `_nueva_` o `_previa_`) y que no quede un contenedor de mantenimiento en ejecución:
+
+```bash
+sudo docker compose -f /srv/ses/compose.yaml exec -T postgres psql -U ses_admin -d postgres -c "SELECT datname FROM pg_database WHERE datname LIKE 'compras%' ORDER BY 1;"
+sudo docker ps --filter name=mantenimiento
+```
+
+Recién con eso claro se confirma de nuevo el mantenimiento y se decide reintentar o habilitar. `ses_global` no se restaura desde esta pantalla en ningún caso.
+
+**Instalación** (mismo flujo que 6D.1; A, B y PostgreSQL no se reinician; cambian el ejecutor y Central):
+
+1. **Preparar y copiar** (Windows, raíz del repositorio; reemplazar `usuario`):
+
+```powershell
+node scripts/prepararPaquete.mjs C:\Users\Dario\paquetes-ses\restauracion1 --sin-commit
+scp -r -P 2222 C:\Users\Dario\paquetes-ses\restauracion1 usuario@127.0.0.1:paquete-restauracion1
+```
+
+2. **Credencial** (arriba) y **ejecutor** (VM):
+
+```bash
+sudo install -m 644 ~/paquete-restauracion1/ejecutor/*.mjs /opt/ses-ejecutor/
+sudo systemctl restart ses-ejecutor
+sudo curl -s --unix-socket /var/lib/ses-ejecutor/ejecutor.sock http://localhost/v1/respaldos/operacion
+```
+
+La última tiene que responder `"protocolo":4` y `"operacion":null`.
+
+3. **Imagen de Central** (no pisa la actual) y **`.env`** (sólo `SES_CENTRAL_VERSION=9494b57-rest1-sin-commit`):
+
+```bash
+sudo docker build -t ses-compras:9494b57-rest1-sin-commit ~/paquete-restauracion1
+cd /srv/ses && sudo cp -p .env .env.antes-rest1
+sudo nano .env
+sudo grep -nE "^(SES_.*_VERSION|COMPOSE_PROFILES)=" .env && sudo docker compose config --quiet
+```
+
+4. **Aplicar sólo Central** y recargar con `Ctrl+F5`:
+
+```bash
+sudo docker compose up -d --no-deps ses-central
+sudo docker compose ps
+```
+
+**Si PostgreSQL rechaza la credencial administrativa** (en la ventana: «PostgreSQL rechazó la credencial administrativa del ejecutor…»), la base no se tocó pero la empresa quedó bloqueada. Verificá que la clave del archivo coincida con la de `ses_admin` en PostgreSQL (la `SES_POSTGRES_ADMIN_PASSWORD` del `.env`) y, si no, regenerá el archivo con el procedimiento de más arriba, sin mostrar su contenido; después confirmá de nuevo el mantenimiento de la empresa y repetí la restauración.
+
+**Ajustes posteriores a la validación (`restauracion2`, etiqueta `9494b57-rest2-sin-commit`; validados en VirtualBox el 20/12/2026, salvo el mensaje de autenticación, probado sólo en desarrollo).** Cambian sólo Central (frontend y el mensaje de autenticación del backend): **no hace falta reinstalar el ejecutor ni tocar la credencial**. Se instala como los pasos 3 y 4 con la carpeta `paquete-restauracion2` y la etiqueta nueva (`.env.antes-rest2` como copia), y se vuelve atrás con `SES_CENTRAL_VERSION=9494b57-rest1-sin-commit`. Esperado: al habilitar una empresa restaurada el panel se cierra y el resumen muestra «Estado actual: … habilitada y operativa»; «Generar un respaldo» dice «Respaldo en caliente».
+
+**Volver atrás (de `restauracion1`):** `SES_CENTRAL_VERSION=6848aec-resp3-sin-commit` y repetir el paso 4. El ejecutor nuevo es compatible con la Central anterior (sólo agrega una acción).
+
+**Qué se espera ver:** sólo los respaldos empresariales identificables ofrecen «Restaurar» y el resto explica por qué; el panel muestra empresa, fecha del respaldo e instancia asignada; el mantenimiento se completa desde el mismo panel; «Restaurar este respaldo» se habilita sólo con la empresa en «Lista para mantenimiento»; la ventana final muestra la base `_previa_`; la empresa queda detenida hasta habilitarla. Procedimiento completo y alcance: documento 10, sección 21.8. **Todavía no se validó en VirtualBox.**

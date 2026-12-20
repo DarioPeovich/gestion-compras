@@ -55,6 +55,9 @@ export const consultarRespaldo = async () => (await leerRespuesta(await apiClien
 // `pedido`: { empresa: <id> } o { global: true }.
 export const pedirRespaldo = async (pedido) => (await leerRespuesta(await enviarJson('/admin/respaldos', 'POST', pedido))).operacion
 
+// Restauración de una empresa (documento 10, sección 21.8, 6D.2). `pedido`: { empresa: <id>, archivo: <nombre del respaldo> }. Misma operación única de respaldos.
+export const pedirRestauracion = async (pedido) => (await leerRespuesta(await enviarJson('/admin/respaldos/restauracion', 'POST', pedido))).operacion
+
 export const listarEmpresas = async () => {
   const data = await leerRespuesta(await apiClient('/admin/empresas'))
   return data.empresas

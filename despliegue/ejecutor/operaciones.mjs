@@ -30,6 +30,8 @@ export const argumentosDistribucion = (argumentos) => ['run', '--rm', '--no-deps
 
 const interrumpida = (operacion) => (operacion.tipo === 'respaldo'
   ? `El respaldo se interrumpió en «${operacion.paso}». Revisar la carpeta de respaldos (puede haber un archivo incompleto sin manifiesto): los usuarios no se ven afectados.`
+  : operacion.tipo === 'restauracion'
+  ? `La restauración se interrumpió en «${operacion.paso}». Revisar el estado de la empresa y de sus bases en el servidor antes de repetir: puede haber una base temporal «_nueva_» sin eliminar o, si el intercambio ya se hizo, la anterior conservada como «_previa_». La empresa no se habilita sola: confirmar el mantenimiento y habilitarla desde SES Central.`
   : operacion.tipo === 'distribucion'
   ? `La operación se interrumpió en «${operacion.paso}». Revisar el estado de las empresas y del mantenimiento antes de repetir.`
   : `La instalación se interrumpió en «${operacion.paso}». Revisar la instancia ${operacion.instancia ?? 'PILOTO'}; versión anterior: ${operacion.anterior ?? 'sin cambios'}.${operacion.respaldo ? ` Copia previa de .env: ${operacion.respaldo}.` : ''}`)
@@ -55,7 +57,7 @@ export const crearControl = ({ directorioEstado, registrar = console.log, nombre
     guardar()
   }
 
-  const NOMBRES = { distribucion: 'distribución', respaldo: 'respaldo' }
+  const NOMBRES = { distribucion: 'distribución', respaldo: 'respaldo', restauracion: 'restauración' }
   const nombre = () => NOMBRES[operacion.tipo] ?? 'instalación'
 
   const control = {

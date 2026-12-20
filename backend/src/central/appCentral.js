@@ -95,6 +95,7 @@ export const crearAppCentral = ({
   admin.get('/respaldos', versiones.listarRespaldos)
   admin.get('/respaldos/operacion', versiones.consultarRespaldo)
   admin.post('/respaldos', versiones.respaldar)
+  admin.post('/respaldos/restauracion', versiones.restaurar)
   admin.use(adminCatalogoRouter)
   app.use('/api/admin', admin)
 

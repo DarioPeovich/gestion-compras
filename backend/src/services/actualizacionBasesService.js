@@ -204,7 +204,7 @@ const compararArchivo = async (ruta, sha256) => {
   return info.isFile() && await sha256DeArchivo(ruta) === sha256 ? 'igual' : 'distinto'
 }
 
-const leerDocumentos = async (db) => {
+export const leerDocumentos = async (db) => {
   const [{ existe }] = await db.$queryRawUnsafe("SELECT to_regclass('public.compras_documentos') IS NOT NULL AS existe")
   if (!existe) return []
   const filas = await db.$queryRawUnsafe('SELECT pdf_storage_key, pdf_sha256 FROM compras_documentos ORDER BY pdf_storage_key')
@@ -435,7 +435,7 @@ const hayBase = async (adm, nombre) => (await adm.$queryRawUnsafe('SELECT 1 AS x
 
 export const restaurar = async ({
   objetivo: objetivoPedido, archivo, ejecutar = false, confirmaBase, confirmaRespaldo, urlAdmin, rutaBackend, conectar = conectarBase,
-  ejecutarComando = ejecutarProceso, ahora = () => new Date(), env,
+  ejecutarComando = ejecutarProceso, ahora = () => new Date(), env, verificarTemporal = null,
 }) => {
   const objetivo = normalizarObjetivo(objetivoPedido)
   const manifiesto = await verificarRespaldo(archivo, objetivo)
@@ -498,6 +498,8 @@ export const restaurar = async ({
       if (manifiesto.migracionesAplicadas != null && aplicadas?.length !== manifiesto.migracionesAplicadas) {
         throw new ErrorActualizacion('La base restaurada no coincide con el respaldo (migraciones aplicadas distintas); la base original no se modificó.')
       }
+      // Verificaciones adicionales de quien llama (la restauración desde SES Central, 6D.2) sobre la base temporal, antes de sustituir nada.
+      if (verificarTemporal) await verificarTemporal({ db: nuevaDb, manifiesto, documentos })
     } finally {
       await nuevaDb.$disconnect()
     }

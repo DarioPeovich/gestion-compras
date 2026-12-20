@@ -1,7 +1,7 @@
 // Ejecutor restringido de infraestructura de SES (documento 10, secciones 21.3 y 21.4). Corre en el anfitrión como servicio de systemd, sin dependencias.
 // Escucha sólo en un socket Unix y admite únicamente las operaciones de OPERACIONES: no recibe comandos. Dos modifican algo: instalar una versión
 // publicada en la instancia PILOTO ({version, digest}), ejecutar una acción fija del circuito de distribución (sección 21.5) y pedir un respaldo
-// ({empresa} o {global}, sección 21.7); el resto son consultas sin parámetros.
+// ({empresa} o {global}, sección 21.7) o restaurar una empresa ({empresa, archivo}, sección 21.8); el resto son consultas sin parámetros.
 import { chmodSync, rmSync } from 'node:fs'
 import { createServer, request } from 'node:http'
 import { pathToFileURL } from 'node:url'
@@ -55,7 +55,8 @@ const OPERACIONES = {
       return { operacion: instalador.iniciar(cuerpo) }
     },
   },
-  // Respaldos (6D.1): la lista y la última operación son consultas; el pedido admite sólo {accion: 'respaldar', empresa | global}.
+  // Respaldos (6D.1) y restauración (6D.2): la lista y la última operación son consultas; el pedido admite sólo {accion: 'respaldar', empresa | global} o
+  // {accion: 'restaurar', empresa, archivo}.
   '/v1/respaldos': { metodo: 'GET', ejecutar: async ({ respaldos }) => await respaldos.listar() },
   '/v1/respaldos/operacion': { metodo: 'GET', ejecutar: async ({ respaldos }) => ({ operacion: respaldos.consultar() }) },
   '/v1/respaldos/pedido': { metodo: 'POST', status: 202, maximo: 1024, ejecutar: async ({ respaldos, cuerpo }) => ({ operacion: respaldos.iniciar(cuerpo) }) },
@@ -124,7 +125,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const controlRespaldos = crearControl({ directorioEstado, nombreArchivo: 'respaldo.json', bloqueo })
   const instalador = crearInstalador({ registro, directorioEstado, archivoEnv, cli, descargar: crearDescarga(), control })
   const distribuidor = crearDistribuidor({ control, cli, archivoEnv })
-  const respaldos = crearRespaldos({ control: controlRespaldos, cli, archivoEnv })
+  // Credencial administrativa de PostgreSQL para restaurar (6D.2): archivo del anfitrión, propietario root y grupo del ejecutor, modo 0640. Nunca se expone.
+  const respaldos = crearRespaldos({ control: controlRespaldos, cli, archivoEnv, archivoAdmin: process.env.SES_EJECUTOR_PG_ADMIN || '/etc/ses-ejecutor/postgres-admin.url' })
   const servidor = crearEjecutor({ registro, instalador, distribuidor, respaldos })
   await escuchar(servidor, socketPath)
   console.log(`Ejecutor de SES escuchando en ${socketPath}`)

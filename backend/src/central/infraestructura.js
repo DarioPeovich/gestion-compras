@@ -71,6 +71,11 @@ export const crearRutasVersiones = ({
       method: 'POST', path: '/v1/respaldos/pedido',
       cuerpo: { accion: 'respaldar', ...Object.fromEntries(['empresa', 'global'].filter((campo) => req.body?.[campo] !== undefined).map((campo) => [campo, req.body[campo]])) },
     })),
+    // Restauración de una empresa (6D.2, sección 21.8): la acción fija «restaurar» con sólo la empresa y el nombre del respaldo; el ejecutor valida ambos.
+    restaurar: reenviar((req) => ({
+      method: 'POST', path: '/v1/respaldos/pedido',
+      cuerpo: { accion: 'restaurar', empresa: req.body?.empresa, archivo: req.body?.archivo },
+    })),
   }
 }
 

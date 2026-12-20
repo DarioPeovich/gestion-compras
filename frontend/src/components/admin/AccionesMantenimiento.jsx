@@ -15,6 +15,7 @@ export default function AccionesMantenimiento({ empresa, aviso, ocupado, ejecuta
   }
   if (estado === 'LISTO') {
     return boton('Habilitar', () => pedirConfirmacion({
+      tipo: 'habilitar', // lo usa el panel de restauración para cerrarse al habilitar; el resto lo ignora
       titulo: 'Habilitar empresa',
       mensaje: `¿Habilitar ${razonSocial}? Termina el mantenimiento: se cerrarán las sesiones de sus usuarios, se liberarán las facturas que hayan quedado tomadas y la empresa vuelve a operar.`,
       accion: () => accionMantenimiento(empresaId, 'habilitar'),
