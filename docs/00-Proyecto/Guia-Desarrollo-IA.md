@@ -261,6 +261,21 @@ La secuencia anterior se ejecuta dentro de una división de roles estable:
 
 La IA ejecutora no decide cómo debe funcionar una versión nueva (por ejemplo V2) sólo porque la anterior (V1) funcione de una manera determinada: puede inspeccionar V1 para entenderla, pero el diseño de V2 pertenece a Dario + ChatGPT.
 
+### Modalidad habitual de trabajo (decisión consensuada, 19/12/2026)
+
+Establecida por el propietario el 19/12/2026. **Vigente desde esa fecha, sin esperar la finalización de las etapas 6D y 6E.** Para la modalidad habitual, **prevalece sobre la división de roles anterior** en lo que se refiere al diseño técnico y a la orquestación; el resto del ciclo no cambia.
+
+| Rol | Responsable | Función |
+| --- | --- | --- |
+| Propietario | **Dario** | Responsable de las decisiones funcionales y de las autorizaciones. |
+| Orquestador | **Codex** | Análisis, diseño arquitectónico, planificación y orquestación del desarrollo. Consulta directamente el repositorio, prepara los prompts para Claude Code y evalúa sus resultados. |
+| Implementador | **Claude Code** | Implementación, pruebas y documentación **autorizadas**. |
+| Apoyo | **ChatGPT** | Análisis funcional, estratégico y arquitectónico. |
+
+- **Auditorías:** Codex también las realiza cuando estén justificadas (sección 12, robustez y criterio de finalización), **preferentemente en una sesión independiente**.
+- **Codex, como orquestador, no implementa cambios de código sin autorización expresa** del propietario.
+- **Se mantienen íntegramente** las reglas de simplicidad y proporcionalidad, reutilización, control de alcance, documentación y criterio de finalización de esta Guía y de [AGENTS.md](../../AGENTS.md).
+
 ### Ciclo preferido a nivel de bloque de trabajo
 
 ```text
@@ -284,6 +299,8 @@ Siguiente microobjetivo
 Es la misma metodología de las secciones anteriores, aplicada de forma iterativa: cada "implementación → validación → documentación" de un microobjetivo se cierra con un punto seguro antes de abrir el siguiente, en vez de acumular varios microobjetivos sin cerrar.
 
 ## 10. Reglas para redactar prompts de Codex
+
+**Aclaración (19/12/2026):** estos criterios se mantienen y se aplican también a los prompts de implementación que Codex, como orquestador, prepare para Claude Code (ver «Modalidad habitual de trabajo», sección 9).
 
 Un prompt de implementación debe incluir, como mínimo:
 
