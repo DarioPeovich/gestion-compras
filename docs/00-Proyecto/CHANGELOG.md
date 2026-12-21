@@ -2,6 +2,17 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Actualización independiente de SES Central, microobjetivo 6D.3 — 21/12/2026 (implementada y probada en desarrollo; **sin commit; pendiente de validación en VirtualBox; no cerrada**)
+
+Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 21.9, y procedimiento en `despliegue/INSTALACION-DOCKER.md`, sección 22.
+
+- Pestaña «Actualización de SES Central» (sólo Supervisor): versión en ejecución, búsqueda de versiones publicadas, confirmación que advierte la interrupción del acceso de todas las empresas, progreso y resultado con reconexión (sin reenviar el pedido) y los cuatro desenlaces.
+- Ejecutor con **protocolo 5** (aditivo): operación fija con registro propio y bloqueo único compartido, prevalidación con la imagen candidata (`scripts/verificarCentral.mjs`: historial de `ses_global` por nombre y SHA-256, sin aplicar migraciones), respaldo en caliente de `ses_global`, copia de `.env`, reinicio ordenado por admisión con vigencia, cambio de una sola variable, verificación estricta y recuperación de la versión anterior (`REQUIERE_INTERVENCION` si no se pudo verificar).
+- Central: admisión como primer middleware, `/api/status` con `version` y rutas de la operación; la imagen y la descarga de 6B se extrajeron a `imagen.mjs` sin cambiar sus contratos.
+- Pruebas en desarrollo: ejecutor (37), admisión (10), servicio (5), PostgreSQL descartable (3), suites relacionadas (129 y 17 con PostgreSQL) y frontend (44, lint, `build`, `build:central`), más un recorrido en el navegador con una Central simulada. **No comprobado:** Docker/GHCR/Compose reales, reinicio real, Cloudflare, recuperación con imagen que no arranca.
+- **Correcciones de la auditoría (21/12/2026):** confirmación vigente del cierre y de cero peticiones en curso inmediatamente antes de reemplazar Central (si se pierde, se aborta sin modificar nada) e Id exacto de la imagen que se ejecutaba, conservado y exigido en la recuperación (si no vuelve esa misma imagen, «requiere intervención»). Una prueba de regresión por escenario (44 en el ejecutor de actualización; suites relacionadas 131 de 131).
+- Requiere reinstalar el ejecutor, instalar a mano la primera Central con 6D.3 y publicar una segunda versión (con autorización) para validarla. 6E sigue pendiente y sin autorizar.
+
 ## Administración de respaldos desde SES Central, microobjetivo 6D.1 — 20/12/2026 (cerrada funcionalmente; versionada en el commit «feat: respaldos en caliente desde SES Central (etapa 6D.1)»)
 
 Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 21.7.

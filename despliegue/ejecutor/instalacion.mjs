@@ -7,7 +7,8 @@ import { request } from 'node:http'
 import { join } from 'node:path'
 
 import { DIGEST_VALIDO, IMAGEN, VERSION_VALIDA } from './ghcr.mjs'
-import { argumentosDistribucion, crearCompose, crearControl, ErrorOperacion, leerVariable, lineaDe } from './operaciones.mjs'
+import { imagenLocal as imagenLocalDe, prepararImagenPublicada } from './imagen.mjs'
+import { argumentosDistribucion, crearCompose, crearControl, ErrorOperacion, leerVariable, lineaDe, verificarPilotoLibre } from './operaciones.mjs'
 
 export { ErrorOperacion, leerVariable }
 
@@ -43,7 +44,7 @@ export const crearDescarga = ({ socketDocker = '/var/run/docker.sock' } = {}) =>
 })
 
 // Se escribe sobre el mismo archivo para conservar dueño y permisos, sin vaciarlo antes: no libera espacio que después podría faltar.
-const escribirEnElLugar = (archivo, contenido) => {
+export const escribirEnElLugar = (archivo, contenido) => {
   const descriptor = openSync(archivo, 'r+')
   try {
     writeFileSync(descriptor, contenido)
@@ -66,23 +67,10 @@ export const crearInstalador = ({
   // El script de distribución corre con la imagen de SES Central, que acompaña a ses_global.
   const distribucion = async (imagenCentral, argumentos) => JSON.parse(await compose(argumentosDistribucion(argumentos), { SES_A_VERSION: imagenCentral }))
 
-  const imagenLocal = async (referencia) => {
-    try {
-      return JSON.parse(await cli(['image', 'inspect', referencia]))[0]
-    } catch {
-      return null
-    }
-  }
+  const imagenLocal = (referencia) => imagenLocalDe(cli, referencia)
 
   const verificarDestino = async (imagenCentral, version) => {
-    const { instancias, empresas } = await distribucion(imagenCentral, ['estado'])
-    const pilotos = instancias.filter((i) => i.rol === 'PILOTO')
-    if (pilotos.length !== 1 || !['A', 'B'].includes(pilotos[0].id)) throw new ErrorOperacion('No se pudo identificar la instancia PILOTO.')
-    const [piloto] = pilotos
-    if (piloto.empresaPilotoId || piloto.versionAprobada || piloto.pilotoIniciadoEn) throw new ErrorOperacion('Hay una distribución en curso: no se puede instalar hasta terminarla.')
-    // Una inactiva de PILOTO no puede reactivarse: SES sólo reactiva en la instancia ESTABLE.
-    const activas = empresas.filter((e) => e.instanciaId === piloto.id && e.activa)
-    if (activas.length > 0) throw new ErrorOperacion(`La instancia PILOTO ${piloto.id} tiene empresas activas: ${activas.map((e) => e.razonSocial).join(', ')}.`)
+    const piloto = verificarPilotoLibre(await distribucion(imagenCentral, ['estado']), 'instalar')
     const variable = `SES_${piloto.id}_VERSION`
     const anterior = leerVariable(archivoEnv, variable)
     if (!anterior) throw new ErrorOperacion(`.env no define ${variable}: sin versión anterior no se puede recuperar.`)
@@ -143,24 +131,8 @@ export const crearInstalador = ({
       destino = await verificarDestino(imagenCentral, version)
       Object.assign(operacion, { instancia: destino.instancia, anterior: destino.anterior })
 
-      paso('Descargando la imagen')
-      await descargar(digest, registro.autorizacionDocker())
-
-      paso('Comprobando la identidad de la imagen')
-      const referencia = `${IMAGEN}@${digest}`
-      const imagen = await imagenLocal(referencia)
-      const etiquetas = imagen?.Config?.Labels ?? {}
-      if (!imagen?.RepoDigests?.includes(referencia) || imagen.Os !== 'linux' || imagen.Architecture !== 'amd64' || etiquetas['org.opencontainers.image.version'] !== version) {
-        throw new ErrorOperacion('La imagen descargada no corresponde a la versión pedida.')
-      }
-      // Cambiar adónde apunta un nombre ya usado alteraría la próxima recreación de quien lo usa.
-      const previa = await imagenLocal(`ses-compras:${version}`)
-      if (previa && previa.Id !== imagen.Id) throw new ErrorOperacion(`Ya existe otra imagen local llamada ses-compras:${version}.`)
-      await cli(['tag', referencia, `ses-compras:${version}`])
-      const interna = JSON.parse(await cli(['run', '--rm', '--network', 'none', '--entrypoint', 'cat', `ses-compras:${version}`, '/app/VERSION.json']))
-      if (interna.version !== version || interna.sinCommit !== false || interna.commit !== etiquetas['org.opencontainers.image.revision']) {
-        throw new ErrorOperacion('VERSION.json no corresponde a la versión pedida.')
-      }
+      // Descarga, identidad, etiqueta local y VERSION.json: lo mismo que usa la actualización de SES Central (imagen.mjs).
+      await prepararImagenPublicada({ cli, descargar, registro, version, digest, paso })
 
       // La descarga puede demorar: se vuelve a comprobar justo antes de cambiar.
       paso('Instalando en PILOTO')

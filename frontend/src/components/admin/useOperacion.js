@@ -9,6 +9,8 @@ export default function useOperacion(consultarOperacion = consultarInstalacion) 
   const [ventana, setVentana] = useState(null)
   // Hasta la primera consulta no se sabe cuál fue la última operación: no se decide nada con ella.
   const [consultada, setConsultada] = useState(false)
+  // Aditivo (6D.3): la última consulta no obtuvo respuesta. Con SES Central reiniciándose es lo esperado y no es un fallo de la operación.
+  const [sinConexion, setSinConexion] = useState(false)
   // Descarta una consulta que salió antes del último pedido y vuelve después.
   const pedidos = useRef(0)
 
@@ -17,7 +19,9 @@ export default function useOperacion(consultarOperacion = consultarInstalacion) 
     try {
       const recibida = await consultarOperacion()
       if (pedido === pedidos.current) setOperacion(recibida)
+      setSinConexion(false)
     } catch {
+      setSinConexion(true)
       // Sin respuesta se conserva lo último visto: la operación sigue en el servidor.
     } finally {
       setConsultada(true)
@@ -57,5 +61,5 @@ export default function useOperacion(consultarOperacion = consultarInstalacion) 
 
   const verDetalle = useCallback((datos) => setVentana(datos), [])
 
-  return { operacion, ventana, enCurso, consultada, lanzar, verDetalle, cerrar }
+  return { operacion, ventana, enCurso, consultada, sinConexion, lanzar, verDetalle, cerrar }
 }

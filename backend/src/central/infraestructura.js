@@ -64,6 +64,9 @@ export const crearRutasVersiones = ({
       method: 'POST', path: '/v1/distribucion',
       cuerpo: Object.fromEntries(['accion', 'empresas', 'todas', 'version'].filter((campo) => req.body?.[campo] !== undefined).map((campo) => [campo, req.body[campo]])),
     })),
+    // Actualización de SES Central (21.9, 6D.3): la acción fija y sólo {version, digest}; el ejecutor valida todo y la controla aunque Central se reinicie.
+    consultarCentral: reenviar(() => ({ path: '/v1/central/operacion' })),
+    actualizarCentral: reenviar((req) => ({ method: 'POST', path: '/v1/central/actualizar', cuerpo: { version: req.body?.version, digest: req.body?.digest } })),
     // Respaldos (documento 10, sección 21.7, 6D.1). Central no ve la carpeta de respaldos ni Docker: todo pasa por el ejecutor, con la acción fija «respaldar».
     listarRespaldos: reenviar(() => ({ path: '/v1/respaldos', tiempoMaximoMs: 90_000 })),
     consultarRespaldo: reenviar(() => ({ path: '/v1/respaldos/operacion' })),
@@ -140,7 +143,8 @@ export const crearConsultaInfraestructura = ({
       instancias,
       central: { version, contenedor: servicio('ses-central') },
       postgres: { contenedor: servicio('postgres') },
-      ejecutor: { configurado: Boolean(socketEjecutor), disponible: contenedores !== null },
+      // `protocolo`: el contrato del ejecutor instalado en el servidor (la actualización de Central exige el 5, 21.9).
+      ejecutor: { configurado: Boolean(socketEjecutor), disponible: contenedores !== null, protocolo: Number.isInteger(contenedores?.protocolo) ? contenedores.protocolo : null },
     })
   } catch (error) {
     if (error instanceof ErrorDistribucion) return res.status(409).json({ ok: false, error: error.message })

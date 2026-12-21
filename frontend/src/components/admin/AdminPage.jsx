@@ -1,4 +1,4 @@
-import { Archive, Building2, LogOut, Pencil, Plus, Power, Rocket, SlidersHorizontal, Users, Wrench } from 'lucide-react'
+import { Archive, Building2, LogOut, Pencil, Plus, Power, Rocket, Server, SlidersHorizontal, Users, Wrench } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 
 import {
@@ -16,6 +16,7 @@ import useSESToast from '../ui/feedback/useSESToast.js'
 import SESPage from '../ui/layout/SESPage.jsx'
 import SESSection from '../ui/layout/SESSection.jsx'
 import ActualizacionAdmin from './ActualizacionAdmin.jsx'
+import ActualizacionCentral from './ActualizacionCentral.jsx'
 import EmpresaForm from './EmpresaForm.jsx'
 import MantenimientoAdmin from './MantenimientoAdmin.jsx'
 import ParametrosAdmin from './ParametrosAdmin.jsx'
@@ -200,6 +201,16 @@ export default function AdminPage({ usuario, onCerrarSesion, conVersiones = fals
         </SESButton>
         {conVersiones && (
           <SESButton
+            variant={seccion === 'central' ? 'primary' : 'ghost'}
+            icon={Server}
+            onClick={() => cambiarSeccion('central')}
+            aria-current={seccion === 'central' ? 'page' : undefined}
+          >
+            Actualización de SES Central
+          </SESButton>
+        )}
+        {conVersiones && (
+          <SESButton
             variant={seccion === 'respaldos' ? 'primary' : 'ghost'}
             icon={Archive}
             onClick={() => cambiarSeccion('respaldos')}
@@ -322,6 +333,7 @@ export default function AdminPage({ usuario, onCerrarSesion, conVersiones = fals
 
       {seccion === 'mantenimiento' && <MantenimientoAdmin conVersiones={conVersiones} />}
 
+      {conVersiones && seccion === 'central' && <ActualizacionCentral />}
       {conVersiones && seccion === 'respaldos' && <RespaldosAdmin />}
     </SESPage>
   )

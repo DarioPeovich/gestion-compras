@@ -2,12 +2,14 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
+  actualizarCentral,
   actualizarEmpresa,
   actualizarUsuario,
   AdminServiceError,
   cambiarEstadoEmpresa,
   cambiarEstadoUsuario,
   crearEmpresa,
+  consultarActualizacionCentral,
   crearUsuario,
   listarEmpresas,
   listarUsuarios,
@@ -221,4 +223,26 @@ test('un error de usuario conserva status y mensaje funcional', async () => {
       )
     },
   )
+})
+
+test('la actualización de SES Central consulta su operación y envía sólo versión y digest', async () => {
+  const digest = `sha256:${'a'.repeat(64)}`
+  const llamadas = []
+  await conFetch(async (url, options) => {
+    llamadas.push([url, options.method ?? 'GET', options.body ? JSON.parse(options.body) : null])
+    return respuestaJson({ ok: true, operacion: { id: 'op-1', tipo: 'central', estado: 'EN_CURSO' } })
+  }, async () => {
+    assert.deepEqual(await consultarActualizacionCentral(), { id: 'op-1', tipo: 'central', estado: 'EN_CURSO' })
+    assert.deepEqual(await actualizarCentral({ version: 'v2', digest, otra: 'cosa' }), { id: 'op-1', tipo: 'central', estado: 'EN_CURSO' })
+  })
+  assert.deepEqual(llamadas, [
+    ['http://localhost:3001/api/admin/central/operacion', 'GET', null],
+    ['http://localhost:3001/api/admin/central/actualizacion', 'POST', { version: 'v2', digest }],
+  ])
+})
+
+test('un rechazo del servidor al actualizar SES Central conserva el mensaje y el estado', async () => {
+  await conFetch(async () => respuestaJson({ ok: false, error: 'SES Central se está actualizando.' }, 503), async () => {
+    await assert.rejects(actualizarCentral({ version: 'v2', digest: 'sha256:x' }), (error) => error instanceof AdminServiceError && error.status === 503 && /actualizando/.test(error.message))
+  })
 })

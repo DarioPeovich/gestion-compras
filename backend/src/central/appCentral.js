@@ -3,6 +3,7 @@ import express, { Router } from 'express'
 import { resolve } from 'node:path'
 
 import { crearCorsOptions } from '../config/corsConfig.js'
+import { VERSION_BACKEND } from '../config/versionBackend.js'
 import { BASE_COMPRAS, DIRECTORIO_FRONTEND, montarFrontend } from '../config/frontendEstatico.js'
 import prismaGlobal from '../config/prismaGlobal.js'
 import { identificarAcceso, activarSupervisorInicial, login, logout, me } from '../controllers/auth.controller.js'
@@ -10,6 +11,7 @@ import autenticarRequest from '../middleware/autenticarRequest.js'
 import { errorHandler } from '../middleware/errorHandler.js'
 import requerirAdminSes from '../middleware/requerirAdminSes.js'
 import adminCatalogoRouter from '../routes/adminCatalogo.routes.js'
+import { crearAdmision } from './admision.js'
 import { crearDelegacionInstancias } from './delegacionInstancias.js'
 import { crearEnrutamientoCompras } from './enrutamientoCompras.js'
 import { crearPromocionAutomatica } from './promocionAutomatica.js'
@@ -40,6 +42,8 @@ export const crearAppCentral = ({
   infraestructura = crearConsultaInfraestructura({ db, direcciones, socketEjecutor: env.SES_EJECUTOR_SOCKET?.trim() || null }),
   // Finalización automática (documento 10, sección 21.6): al terminar el ciclo se pide la promoción de siempre; la comprueba el script.
   promocion = crearPromocionAutomatica({ db, socketEjecutor: env.SES_EJECUTOR_SOCKET?.trim() || null }),
+  // Cierre ordenado de la admisión durante la actualización de Central (21.9, 6D.3). Aquí no consulta nada: el arranque (central.js) es quien la inicia.
+  admision = crearAdmision({ socketEjecutor: env.SES_EJECUTOR_SOCKET?.trim() || null }),
   versiones = crearRutasVersiones({
     socketEjecutor: env.SES_EJECUTOR_SOCKET?.trim() || null,
     despuesDeResponder: (pedido, status, datos, req) => {
@@ -49,6 +53,8 @@ export const crearAppCentral = ({
 } = {}) => {
   const app = express()
   const corsOptions = crearCorsOptions({ SES_FRONTEND_ORIGINS: env.SES_CENTRAL_ORIGINS?.trim() || env.SES_FRONTEND_ORIGINS, SES_FRONTEND_ORIGIN: env.SES_FRONTEND_ORIGIN })
+  // Primero de todo: con la admisión cerrada (sólo mientras el ejecutor actualiza Central) nada operativo entra, y cada petición admitida se cuenta hasta que termina.
+  app.use(admision.middleware)
   // Antes de leer cuerpos: lo que va a SES Compras pasa en flujo.
   crearEnrutamientoCompras({ direcciones, corsOptions, autenticarToken })(app)
   app.use(redirigirEntradasAnteriores)
@@ -59,7 +65,7 @@ export const crearAppCentral = ({
   app.get('/api/status', async (req, res) => {
     try {
       await db.$queryRaw`SELECT 1`
-      res.json({ ok: true, servicio: 'SES Central API', estado: 'ACTIVO', database: { estado: 'ACTIVA' } })
+      res.json({ ok: true, servicio: 'SES Central API', estado: 'ACTIVO', version: VERSION_BACKEND, database: { estado: 'ACTIVA' } })
     } catch (error) {
       console.error('[central] ses_global no disponible:', error)
       res.status(503).json({ ok: false, servicio: 'SES Central API', estado: 'NO_DISPONIBLE', database: { estado: 'NO_DISPONIBLE' } })
@@ -92,6 +98,9 @@ export const crearAppCentral = ({
   // Circuito de distribución (documento 10, sección 21.5). El mantenimiento sigue por sus rutas de siempre.
   admin.get('/distribucion', crearConsultaDistribucion({ db }))
   admin.post('/distribucion', versiones.operarDistribucion)
+  // Actualización de SES Central (documento 10, sección 21.9, 6D.3): la consulta sigue disponible mientras Central se reinicia; el pedido sólo lo inicia el Supervisor.
+  admin.get('/central/operacion', versiones.consultarCentral)
+  admin.post('/central/actualizacion', versiones.actualizarCentral)
   admin.get('/respaldos', versiones.listarRespaldos)
   admin.get('/respaldos/operacion', versiones.consultarRespaldo)
   admin.post('/respaldos', versiones.respaldar)

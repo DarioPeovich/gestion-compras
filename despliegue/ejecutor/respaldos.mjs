@@ -6,7 +6,7 @@
 // que sólo este ejecutor lee del anfitrión y sólo existe en el entorno de ese contenedor temporal.
 import { readFileSync } from 'node:fs'
 
-import { argumentosDistribucion, crearCompose, ErrorOperacion, leerVariable } from './operaciones.mjs'
+import { argumentosDistribucion, argumentosScript, crearCompose, ErrorOperacion, leerVariable } from './operaciones.mjs'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const MEDIA_HORA = 30 * 60_000
@@ -21,8 +21,7 @@ const CODIGO_CATALOGO = "const f=require('node:fs'),c=require('node:crypto'),p=r
   + "console.log(JSON.stringify(f.readdirSync(d,{withFileTypes:true}).filter((e)=>e.isDirectory()&&f.existsSync(p.join(d,e.name,'migration.sql')))"
   + ".map((e)=>({nombre:e.name,checksum:c.createHash('sha256').update(f.readFileSync(p.join(d,e.name,'migration.sql'))).digest('hex')})).sort((a,b)=>(a.nombre<b.nombre?-1:1))))"
 
-// Los scripts corren en el servicio «mantenimiento», el único que monta los respaldos.
-const argumentosScript = (script, argumentos) => ['run', '--rm', '--no-deps', '-T', 'mantenimiento', 'node', `scripts/${script}`, ...argumentos]
+// Los scripts corren en el servicio «mantenimiento» (operaciones.mjs), el único que monta los respaldos.
 // «-e NOMBRE» sin valor: Docker Compose toma SES_PG_ADMIN_URL del entorno del propio proceso, así que no figura en ningún argumento.
 const argumentosRestauracion = (argumentos) => ['run', '--rm', '--no-deps', '-T', '-e', 'SES_PG_ADMIN_URL', 'mantenimiento', 'node', 'scripts/restaurarDesdeCentral.mjs', ...argumentos]
 
@@ -197,6 +196,9 @@ export const crearRespaldos = ({ control, cli, archivoEnv, archivoAdmin = null }
     // La última operación de respaldo, aparte de la de instalación y distribución.
     consultar: () => control.consultar(),
     listar: async () => correr(imagenCentral(), 'listarRespaldos.mjs', [], { timeout: 60_000 }),
+    // El mismo respaldo en caliente de ses_global, pero como paso de otra operación (la actualización de SES Central, 6D.3), que ya tiene el bloqueo único del
+    // ejecutor: no se registra como operación de respaldo ni toma el bloqueo por segunda vez. `imagen` es la de Central en ese momento.
+    respaldarGlobal: async (imagen = imagenCentral()) => correr(imagen, 'respaldarDesdeCentral.mjs', ['--global'], { timeout: MEDIA_HORA }),
     iniciar(pedido) {
       const valido = validar(pedido)
       if (valido.accion === 'restaurar') {

@@ -42,6 +42,11 @@ export const consultarInstalacion = async () => (await leerRespuesta(await apiCl
 
 export const instalarVersion = async ({ version, digest }) => (await leerRespuesta(await enviarJson('/admin/instalacion', 'POST', { version, digest }))).operacion
 
+// Actualización de SES Central (documento 10, sección 21.9, 6D.3). Su operación tiene registro propio en el ejecutor. `{ version, digest }`: una versión publicada.
+export const consultarActualizacionCentral = async () => (await leerRespuesta(await apiClient('/admin/central/operacion'))).operacion
+
+export const actualizarCentral = async ({ version, digest }) => (await leerRespuesta(await enviarJson('/admin/central/actualizacion', 'POST', { version, digest }))).operacion
+
 // Circuito de distribución (documento 10, sección 21.5). El estado de la operación es el mismo de la instalación.
 export const consultarDistribucion = async () => leerRespuesta(await apiClient('/admin/distribucion'))
 

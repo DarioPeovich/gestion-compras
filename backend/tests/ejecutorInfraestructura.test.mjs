@@ -99,7 +99,7 @@ test('SES Central informa las versiones, restringe la consulta al Supervisor y s
   assert.equal((await fetch(url, { method: 'POST', headers: { cookie: 'supervisor' } })).status, 404)
 
   const sinEjecutor = await consultar()
-  assert.deepEqual(sinEjecutor.ejecutor, { configurado: true, disponible: false })
+  assert.deepEqual(sinEjecutor.ejecutor, { configurado: true, disponible: false, protocolo: null })
   assert.deepEqual(sinEjecutor.instancias.map((i) => [i.id, i.rol, i.versionRegistrada, i.versionEnEjecucion, i.responde, i.empresas, i.empresasActivas, i.contenedor]), [
     ['A', 'ESTABLE', 'v1', 'v2', true, 2, 1, null],
     ['B', 'PILOTO', 'v1', null, false, 0, 0, null],

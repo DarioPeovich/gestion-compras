@@ -1,18 +1,21 @@
 // Ejecutor restringido de infraestructura de SES (documento 10, secciones 21.3 y 21.4). Corre en el anfitrión como servicio de systemd, sin dependencias.
-// Escucha sólo en un socket Unix y admite únicamente las operaciones de OPERACIONES: no recibe comandos. Dos modifican algo: instalar una versión
+// Escucha sólo en un socket Unix y admite únicamente las operaciones de OPERACIONES: no recibe comandos. Algunas modifican algo: instalar una versión
 // publicada en la instancia PILOTO ({version, digest}), ejecutar una acción fija del circuito de distribución (sección 21.5) y pedir un respaldo
-// ({empresa} o {global}, sección 21.7) o restaurar una empresa ({empresa, archivo}, sección 21.8); el resto son consultas sin parámetros.
+// ({empresa} o {global}, sección 21.7), restaurar una empresa ({empresa, archivo}, sección 21.8) o actualizar SES Central ({version, digest}, sección 21.9);
+// el resto son consultas sin parámetros. SES Central consulta además, por este mismo socket, si debe cerrar su admisión (sólo informa; no puede cerrarla ella).
 import { chmodSync, rmSync } from 'node:fs'
 import { createServer, request } from 'node:http'
 import { pathToFileURL } from 'node:url'
 
+import { crearActualizadorCentral } from './actualizacionCentral.mjs'
+import { crearAdmision } from './admision.mjs'
 import { crearDistribuidor } from './distribucion.mjs'
 import { crearRegistro, ErrorRegistro } from './ghcr.mjs'
 import { crearCli, crearDescarga, crearInstalador } from './instalacion.mjs'
-import { crearControl, ErrorOperacion } from './operaciones.mjs'
+import { crearControl, ErrorOperacion, leerVariable, PROTOCOLO } from './operaciones.mjs'
 import { crearRespaldos } from './respaldos.mjs'
 
-export const PROTOCOLO = 4
+export { PROTOCOLO }
 // Los servicios de SES que se informan; cualquier otro contenedor del servidor queda fuera.
 export const SERVICIOS = ['ses-a', 'ses-b', 'ses-central', 'postgres']
 const FILTRO = encodeURIComponent(JSON.stringify({ label: ['com.docker.compose.project=ses'] }))
@@ -44,6 +47,20 @@ export const resumirServicios = (contenedores) => SERVICIOS.map((servicio) => {
     : { servicio, imagen: null, estado: 'ausente', detalle: null }
 })
 
+// Lo que responde SES Central en su puerto local del anfitrión (SES_CENTRAL_PUERTO_LOCAL): estado, pantalla y archivos. Sólo lectura.
+const consultarPuerto = (puerto) => (ruta) => new Promise((resolve, reject) => {
+  const peticion = request({ host: '127.0.0.1', port: puerto, path: ruta, method: 'GET', headers: { accept: 'text/html,application/json,*/*' } }, (respuesta) => {
+    let cuerpo = ''
+    respuesta.setEncoding('utf8')
+    respuesta.on('data', (parte) => { if (cuerpo.length < 200_000) cuerpo += parte })
+    respuesta.on('end', () => resolve({ status: respuesta.statusCode, tipo: respuesta.headers['content-type'] ?? '', cuerpo }))
+  })
+  peticion.setTimeout(5_000, () => peticion.destroy(new Error('SES Central no respondió a tiempo')))
+  peticion.on('error', reject)
+  peticion.end()
+})
+const leerPuerto = (archivoEnv) => { try { return leerVariable(archivoEnv, 'SES_CENTRAL_PUERTO_LOCAL') } catch { return '' } }
+
 const OPERACIONES = {
   '/v1/estado': { metodo: 'GET', ejecutar: async ({ docker }) => ({ servicios: resumirServicios(await docker()) }) },
   '/v1/versiones': { metodo: 'GET', ejecutar: async ({ registro }) => ({ versiones: await registro.listar() }) },
@@ -60,6 +77,16 @@ const OPERACIONES = {
   '/v1/respaldos': { metodo: 'GET', ejecutar: async ({ respaldos }) => await respaldos.listar() },
   '/v1/respaldos/operacion': { metodo: 'GET', ejecutar: async ({ respaldos }) => ({ operacion: respaldos.consultar() }) },
   '/v1/respaldos/pedido': { metodo: 'POST', status: 202, maximo: 1024, ejecutar: async ({ respaldos, cuerpo }) => ({ operacion: respaldos.iniciar(cuerpo) }) },
+  // Actualización de SES Central (6D.3): la operación (consulta y pedido {version, digest}) y la consulta de admisión que hace Central (sólo informa).
+  '/v1/central/operacion': { metodo: 'GET', ejecutar: async ({ actualizadorCentral }) => ({ operacion: actualizadorCentral.consultar() }) },
+  '/v1/central/actualizar': {
+    metodo: 'POST', status: 202, maximo: 1024,
+    ejecutar: async ({ actualizadorCentral, cuerpo }) => {
+      if (Object.keys(cuerpo).sort().join() !== 'digest,version') throw new ErrorOperacion('Pedido no válido.', 400)
+      return { operacion: actualizadorCentral.iniciar(cuerpo) }
+    },
+  },
+  '/v1/central/admision': { metodo: 'POST', maximo: 1024, ejecutar: async ({ admision, cuerpo }) => admision.consultar(cuerpo) },
   // El distribuidor valida la acción y sus parámetros.
   '/v1/distribucion': { metodo: 'POST', status: 202, maximo: 32_768, ejecutar: async ({ distribuidor, cuerpo }) => ({ operacion: distribuidor.iniciar(cuerpo) }) },
 }
@@ -80,7 +107,7 @@ const leerPedido = async (req, maximo) => {
   }
 }
 
-export const crearEjecutor = ({ socketDocker = '/var/run/docker.sock', docker = () => consultarDocker(socketDocker), registro, instalador, distribuidor, respaldos, registrar = console.error } = {}) => createServer(async (req, res) => {
+export const crearEjecutor = ({ socketDocker = '/var/run/docker.sock', docker = () => consultarDocker(socketDocker), registro, instalador, distribuidor, respaldos, actualizadorCentral, admision, registrar = console.error } = {}) => createServer(async (req, res) => {
   const responder = (status, cuerpo) => {
     res.writeHead(status, { 'content-type': 'application/json' })
     res.end(JSON.stringify({ protocolo: PROTOCOLO, ...cuerpo }))
@@ -92,7 +119,7 @@ export const crearEjecutor = ({ socketDocker = '/var/run/docker.sock', docker = 
   }
   try {
     const cuerpo = operacion.metodo === 'POST' ? await leerPedido(req, operacion.maximo) : (req.resume(), null)
-    responder(operacion.status ?? 200, { ok: true, ...(await operacion.ejecutar({ docker, registro, instalador, distribuidor, respaldos, cuerpo })) })
+    responder(operacion.status ?? 200, { ok: true, ...(await operacion.ejecutar({ docker, registro, instalador, distribuidor, respaldos, actualizadorCentral, admision, cuerpo })) })
   } catch (error) {
     registrar(`[ejecutor] ${req.url}: ${error.message}`)
     if (error instanceof ErrorOperacion) return responder(error.status, { ok: false, error: error.message })
@@ -127,7 +154,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const distribuidor = crearDistribuidor({ control, cli, archivoEnv })
   // Credencial administrativa de PostgreSQL para restaurar (6D.2): archivo del anfitrión, propietario root y grupo del ejecutor, modo 0640. Nunca se expone.
   const respaldos = crearRespaldos({ control: controlRespaldos, cli, archivoEnv, archivoAdmin: process.env.SES_EJECUTOR_PG_ADMIN || '/etc/ses-ejecutor/postgres-admin.url' })
-  const servidor = crearEjecutor({ registro, instalador, distribuidor, respaldos })
+  // Actualización de SES Central (6D.3): última operación aparte (central.json) y el mismo bloqueo. Central se consulta por su puerto local.
+  const controlCentral = crearControl({ directorioEstado, nombreArchivo: 'central.json', bloqueo })
+  const admision = crearAdmision()
+  const puertoCentral = Number.parseInt(leerPuerto(archivoEnv), 10) || 3002
+  const actualizadorCentral = crearActualizadorCentral({
+    registro, cli, descargar: crearDescarga(), archivoEnv, directorioEstado, control: controlCentral, admision,
+    respaldarGlobal: (imagen) => respaldos.respaldarGlobal(imagen), consultarCentral: consultarPuerto(puertoCentral),
+  })
+  const servidor = crearEjecutor({ registro, instalador, distribuidor, respaldos, actualizadorCentral, admision })
   await escuchar(servidor, socketPath)
   console.log(`Ejecutor de SES escuchando en ${socketPath}`)
   for (const senal of ['SIGINT', 'SIGTERM']) process.once(senal, () => servidor.close(() => process.exit(0)))

@@ -1004,3 +1004,54 @@ sudo docker compose ps
 **Volver atrás (de `restauracion1`):** `SES_CENTRAL_VERSION=6848aec-resp3-sin-commit` y repetir el paso 4. El ejecutor nuevo es compatible con la Central anterior (sólo agrega una acción).
 
 **Qué se espera ver:** sólo los respaldos empresariales identificables ofrecen «Restaurar» y el resto explica por qué; el panel muestra empresa, fecha del respaldo e instancia asignada; el mantenimiento se completa desde el mismo panel; «Restaurar este respaldo» se habilita sólo con la empresa en «Lista para mantenimiento»; la ventana final muestra la base `_previa_`; la empresa queda detenida hasta habilitarla. Procedimiento completo y alcance: documento 10, sección 21.8. **Todavía no se validó en VirtualBox.**
+
+## 22. Actualizar SES Central desde su administración (documento 10, sección 21.9, 6D.3; **implementada y probada en desarrollo; pendiente de validar en VirtualBox**)
+
+La pestaña **Actualización de SES Central** (sólo Supervisor) cambia la versión de SES Central a una **versión publicada en GHCR**, sin tocar las instancias A y B ni las bases de las empresas. La controla el **ejecutor del host**, que sigue aunque Central se reinicie. **Interrumpe unos minutos el acceso de todas las empresas**, porque Central también atiende `/compras/`: hacerlo sin actividad comercial.
+
+**Requisitos (una sola vez, a mano).** Ninguna versión publicada hasta hoy incluye esta función, así que:
+1. **Reinstalar el ejecutor del host** (protocolo 5; suma `actualizacionCentral.mjs`, `admision.mjs` e `imagen.mjs`, y cambia `ejecutor.mjs`, `operaciones.mjs`, `instalacion.mjs` y `respaldos.mjs`). Con un paquete preparado con `node scripts/prepararPaquete.mjs <carpeta> --sin-commit` y copiado a la VM:
+
+```bash
+sudo install -m 644 ~/paquete-central6d3/ejecutor/*.mjs /opt/ses-ejecutor/
+sudo systemctl restart ses-ejecutor
+sudo curl -s --unix-socket /var/lib/ses-ejecutor/ejecutor.sock http://localhost/v1/central/operacion
+```
+
+La última tiene que responder `"protocolo":5` y `"operacion":null`.
+
+2. **Instalar a mano la primera Central con 6D.3** (como en las secciones 20 y 21: construir la imagen con una etiqueta local, cambiar sólo `SES_CENTRAL_VERSION` en `.env` y `sudo docker compose up -d --no-deps ses-central`). Su pantalla muestra la pestaña nueva y `GET /api/status` informa `version`.
+3. **Para probar la actualización hace falta una segunda versión publicada** con el código de 6D.3 y una diferencia visible (la publicación requiere autorización del propietario: etiqueta Git y `publicar-imagen.yml`, como en la sección 16). Una versión publicada **anterior** a 6D.3 se rechaza a propósito: no trae `scripts/verificarCentral.mjs`. Una etiqueta local `-sin-commit` no se acepta como candidata; sí puede ser el destino de la recuperación.
+
+**Qué hace al confirmar** (resumen; el detalle está en la sección 21.9): verifica el digest y la identidad de la imagen; rechaza si hay una distribución en curso (piloto elegida o iniciada, versión aprobada o empresas activas en PILOTO); **prevalida con la imagen candidata** que el historial de `ses_global` coincide exactamente (nombre y SHA-256) con sus migraciones, sin aplicar ninguna; respalda `ses_global` en caliente y guarda una copia de `.env`; cierra la admisión de Central y espera a que terminen las peticiones ya aceptadas (hasta 60 s) y, justo antes del cambio, **exige una confirmación vigente del cierre** (si se perdió, aborta sin modificar nada); cambia **sólo** `SES_CENTRAL_VERSION`; recrea sólo `ses-central` y verifica imagen, estado, `ses_global`, pantalla y reconexión con el ejecutor. Si falla después del cambio, repone `.env` y recrea la versión anterior, y la verifica: **sólo se da por recuperada si vuelve a ejecutarse exactamente la misma imagen** (Id) que corría antes; si no, queda «requiere intervención» y el mensaje indica ese Id.
+
+**En la pantalla** mientras Central se reinicia no habrá respuesta unos segundos o minutos: es lo esperado. No hace falta repetir el pedido; al volver muestra el resultado (también tras recargar o cerrar el navegador). Al completarse, **recargar** para usar la pantalla nueva. Los desenlaces son cuatro: *no se modificó SES Central*, *actualizada*, *se recuperó la versión anterior* y *requiere intervención*.
+
+**Dónde queda cada cosa** (sólo lectura):
+
+```bash
+sudo cat /var/lib/ses-ejecutor-estado/central.json
+sudo ls -l /var/lib/ses-ejecutor-estado/env.central-anterior
+sudo ls -lh "$(sudo sed -n 's/^SES_DATOS_DIR=//p' /srv/ses/.env)/respaldos" | grep ses_global | tail -3
+```
+
+**Si requiere intervención** (el mensaje de la ventana indica la versión y el servicio a revisar):
+1. Ver qué ejecuta Central y qué dice `.env`:
+
+```bash
+cd /srv/ses && sudo docker compose ps ses-central
+sudo grep -n "^SES_CENTRAL_VERSION=" .env
+```
+
+2. Para volver a la versión anterior, poner en `.env` el valor de `SES_CENTRAL_VERSION` que figura en el mensaje (o reponer la copia: `sudo cp -p /var/lib/ses-ejecutor-estado/env.central-anterior /srv/ses/.env`) y recrear sólo Central:
+
+```bash
+sudo docker compose up -d --no-deps ses-central
+```
+
+3. **`ses_global` no se restaura sola.** El respaldo previo queda en la carpeta de respaldos; restaurarlo es el procedimiento manual de la sección 21 sólo si se comprobó que la base se dañó (esta operación nunca aplica migraciones, así que no debería hacer falta).
+4. Si Central no responde y la admisión quedó cerrada, se reabre sola a los 15 s de que el ejecutor deje de informar; si el ejecutor mismo no responde: `sudo systemctl restart ses-ejecutor`.
+
+**Volver atrás de esta sección** es lo mismo que cualquier cambio de Central: poner la versión anterior en `SES_CENTRAL_VERSION` y recrear `ses-central`. El ejecutor de protocolo 5 es compatible con las Centrales anteriores (sólo agrega rutas).
+
+**Pendiente de VirtualBox:** Docker, GHCR y `docker compose` reales, el reinicio real y el regreso del acceso por el dominio público, el drenaje con peticiones reales, una recuperación con una imagen que no arranca y la interrupción real del ejecutor. Hasta entonces los pasos de arriba son el procedimiento previsto, no uno comprobado en la VM.
