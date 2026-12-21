@@ -7,6 +7,7 @@ Wants=docker.service
 [Service]
 ExecStart=/usr/bin/node /opt/ses-ejecutor/ejecutor.mjs
 Environment=SES_EJECUTOR_SOCKET=/var/lib/ses-ejecutor/ejecutor.sock
+# Canal de versiones: «produccion» (sin definir) o «pruebas». No editar este archivo: usar «systemctl edit ses-ejecutor» (INSTALACION-DOCKER, sección 22).
 User=ses-ejecutor
 Group=ses-ejecutor
 # Para usar Docker. Este grupo equivale a administrador del servidor: por eso el programa sólo admite operaciones fijas.

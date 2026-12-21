@@ -14,6 +14,7 @@ import { crearRegistro, ErrorRegistro } from './ghcr.mjs'
 import { crearCli, crearDescarga, crearInstalador } from './instalacion.mjs'
 import { crearControl, ErrorOperacion, leerVariable, PROTOCOLO } from './operaciones.mjs'
 import { crearRespaldos } from './respaldos.mjs'
+import { leerCanal, seleccionarPublicadas, tipoDeVersion } from './versiones.mjs'
 
 export { PROTOCOLO }
 // Los servicios de SES que se informan; cualquier otro contenedor del servidor queda fuera.
@@ -61,9 +62,19 @@ const consultarPuerto = (puerto) => (ruta) => new Promise((resolve, reject) => {
 })
 const leerPuerto = (archivoEnv) => { try { return leerVariable(archivoEnv, 'SES_CENTRAL_PUERTO_LOCAL') } catch { return '' } }
 
+// Las versiones publicadas de esos componentes que admite el canal de este servidor (21.9).
+const versionesDe = (componentes) => async ({ registro, canal }) => {
+  const vigente = leerCanal(canal)
+  const publicadas = await registro.listar((etiquetas) => seleccionarPublicadas(etiquetas, componentes, vigente))
+  return { canal: vigente, versiones: publicadas.map((p) => ({ ...p, tipo: tipoDeVersion(p.version) })) }
+}
+
 const OPERACIONES = {
   '/v1/estado': { metodo: 'GET', ejecutar: async ({ docker }) => ({ servicios: resumirServicios(await docker()) }) },
-  '/v1/versiones': { metodo: 'GET', ejecutar: async ({ registro }) => ({ versiones: await registro.listar() }) },
+  // La consulta compartida del protocolo 5 se conserva para que una Central anterior pueda actualizarse; las nuevas usan la de cada componente.
+  '/v1/versiones': { metodo: 'GET', ejecutar: versionesDe(['central', 'compras']) },
+  '/v1/compras/versiones': { metodo: 'GET', ejecutar: versionesDe(['compras']) },
+  '/v1/central/versiones': { metodo: 'GET', ejecutar: versionesDe(['central']) },
   '/v1/operacion': { metodo: 'GET', ejecutar: async ({ instalador }) => ({ operacion: instalador.consultar() }) },
   '/v1/instalar': {
     metodo: 'POST', status: 202, maximo: 1024,
@@ -107,7 +118,7 @@ const leerPedido = async (req, maximo) => {
   }
 }
 
-export const crearEjecutor = ({ socketDocker = '/var/run/docker.sock', docker = () => consultarDocker(socketDocker), registro, instalador, distribuidor, respaldos, actualizadorCentral, admision, registrar = console.error } = {}) => createServer(async (req, res) => {
+export const crearEjecutor = ({ socketDocker = '/var/run/docker.sock', docker = () => consultarDocker(socketDocker), registro, instalador, distribuidor, respaldos, actualizadorCentral, admision, canal, registrar = console.error } = {}) => createServer(async (req, res) => {
   const responder = (status, cuerpo) => {
     res.writeHead(status, { 'content-type': 'application/json' })
     res.end(JSON.stringify({ protocolo: PROTOCOLO, ...cuerpo }))
@@ -119,7 +130,7 @@ export const crearEjecutor = ({ socketDocker = '/var/run/docker.sock', docker = 
   }
   try {
     const cuerpo = operacion.metodo === 'POST' ? await leerPedido(req, operacion.maximo) : (req.resume(), null)
-    responder(operacion.status ?? 200, { ok: true, ...(await operacion.ejecutar({ docker, registro, instalador, distribuidor, respaldos, actualizadorCentral, admision, cuerpo })) })
+    responder(operacion.status ?? 200, { ok: true, ...(await operacion.ejecutar({ docker, registro, instalador, distribuidor, respaldos, actualizadorCentral, admision, canal, cuerpo })) })
   } catch (error) {
     registrar(`[ejecutor] ${req.url}: ${error.message}`)
     if (error instanceof ErrorOperacion) return responder(error.status, { ok: false, error: error.message })
@@ -150,7 +161,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const bloqueo = { enCurso: false }
   const control = crearControl({ directorioEstado, bloqueo })
   const controlRespaldos = crearControl({ directorioEstado, nombreArchivo: 'respaldo.json', bloqueo })
-  const instalador = crearInstalador({ registro, directorioEstado, archivoEnv, cli, descargar: crearDescarga(), control })
+  // Canal de versiones de este servidor (21.9): «produccion» (predeterminado) o «pruebas».
+  const canal = process.env.SES_CANAL_VERSIONES
+  const instalador = crearInstalador({ registro, directorioEstado, archivoEnv, cli, descargar: crearDescarga(), control, canal })
   const distribuidor = crearDistribuidor({ control, cli, archivoEnv })
   // Credencial administrativa de PostgreSQL para restaurar (6D.2): archivo del anfitrión, propietario root y grupo del ejecutor, modo 0640. Nunca se expone.
   const respaldos = crearRespaldos({ control: controlRespaldos, cli, archivoEnv, archivoAdmin: process.env.SES_EJECUTOR_PG_ADMIN || '/etc/ses-ejecutor/postgres-admin.url' })
@@ -159,11 +172,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const admision = crearAdmision()
   const puertoCentral = Number.parseInt(leerPuerto(archivoEnv), 10) || 3002
   const actualizadorCentral = crearActualizadorCentral({
-    registro, cli, descargar: crearDescarga(), archivoEnv, directorioEstado, control: controlCentral, admision,
+    registro, cli, descargar: crearDescarga(), archivoEnv, directorioEstado, control: controlCentral, admision, canal,
     respaldarGlobal: (imagen) => respaldos.respaldarGlobal(imagen), consultarCentral: consultarPuerto(puertoCentral),
   })
-  const servidor = crearEjecutor({ registro, instalador, distribuidor, respaldos, actualizadorCentral, admision })
+  const servidor = crearEjecutor({ registro, instalador, distribuidor, respaldos, actualizadorCentral, admision, canal })
   await escuchar(servidor, socketPath)
   console.log(`Ejecutor de SES escuchando en ${socketPath}`)
+  try { console.log(`Canal de versiones: ${leerCanal(canal)}`) } catch (error) { console.error(error.message) }
   for (const senal of ['SIGINT', 'SIGTERM']) process.once(senal, () => servidor.close(() => process.exit(0)))
 }

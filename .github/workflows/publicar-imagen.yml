@@ -30,8 +30,10 @@ jobs:
     steps:
       - name: Validar la etiqueta
         run: |
-          if ! [[ "$ETIQUETA" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || [[ "${ETIQUETA,,}" == latest || "$ETIQUETA" == *-sin-commit ]]; then
-            echo "::error::Etiqueta no válida como versión de imagen: $ETIQUETA"
+          # Convención por componente (documento 10, sección 21.9): v<M>.<m>.<p> (Compras) y central-v<M>.<m>.<p> (Central); de prueba, con -prueba.<n>.
+          numero='(0|[1-9][0-9]*)'
+          if ! [[ "$ETIQUETA" =~ ^(central-)?v$numero\.$numero\.$numero(-prueba\.$numero)?$ ]] || (( ${#ETIQUETA} > 128 )); then
+            echo "::error::Etiqueta no válida como versión: $ETIQUETA (Compras v1.2.3 o v1.2.3-prueba.1; Central central-v1.2.3 o central-v1.2.3-prueba.1)"
             exit 1
           fi
           echo "IMAGEN=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ses-compras" >> "$GITHUB_ENV"
@@ -66,13 +68,13 @@ jobs:
       # Sin --sin-commit: prepararPaquete.mjs rechaza cambios pendientes en lo que empaqueta.
       - name: Preparar el paquete
         run: |
-          node scripts/prepararPaquete.mjs "$RUNNER_TEMP/paquete"
+          node scripts/prepararPaquete.mjs "$RUNNER_TEMP/paquete" --etiqueta "$ETIQUETA"
           node -e '
             const [ruta, etiqueta, commit] = process.argv.slice(1)
             const v = require(ruta)
             console.log(v)
             if (v.version !== etiqueta || v.commit !== commit || v.sinCommit) {
-              console.error("VERSION.json no corresponde a la etiqueta pedida (¿el commit tiene otra etiqueta?)")
+              console.error("VERSION.json no corresponde a la etiqueta pedida")
               process.exit(1)
             }
           ' "$RUNNER_TEMP/paquete/VERSION.json" "$ETIQUETA" "$(git rev-parse "refs/tags/$ETIQUETA^{commit}")"

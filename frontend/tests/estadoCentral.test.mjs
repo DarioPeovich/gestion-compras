@@ -1,11 +1,11 @@
-// Lectura de la actualización de SES Central (documento 10, sección 21.9, 6D.3): resultado, impedimentos, candidatas y aviso de reconexión.
+// Lectura de la actualización de SES Central (documento 10, sección 21.9, 6D.3): resultado, impedimentos y aviso de reconexión.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { avisoReconexion, candidatasCentral, impedimentoCentral, presentarActualizacionCentral } from '../src/components/admin/estadoCentral.js'
+import { avisoReconexion, impedimentoCentral, presentarActualizacionCentral } from '../src/components/admin/estadoCentral.js'
 
 const infra = (cambios = {}) => ({
-  ejecutor: { configurado: true, disponible: true, protocolo: 5 },
+  ejecutor: { configurado: true, disponible: true, protocolo: 6 },
   central: { version: 'v1' },
   instancias: [{ id: 'A', rol: 'ESTABLE', empresasActivas: 2, distribucionEnCurso: false }, { id: 'B', rol: 'PILOTO', empresasActivas: 0, distribucionEnCurso: false }],
   ...cambios,
@@ -20,13 +20,13 @@ test('distingue los cuatro desenlaces a partir del estado que guarda el ejecutor
   assert.equal(presentarActualizacionCentral(null).tono, 'intervencion', 'sin estado reconocible no se afirma que salió bien')
 })
 
-test('impedimentos: sin datos, ejecutor ausente o anterior a protocolo 5, operación en curso, distribución y empresas en PILOTO', () => {
+test('impedimentos: sin datos, ejecutor ausente o anterior a protocolo 6, operación en curso, distribución y empresas en PILOTO', () => {
   assert.equal(impedimentoCentral(infra(), null), '')
   assert.equal(impedimentoCentral(infra(), { estado: 'COMPLETADA' }), '')
   assert.match(impedimentoCentral(null, null), /Consultando/)
   assert.match(impedimentoCentral(infra({ ejecutor: { configurado: true, disponible: false, protocolo: null } }), null), /ejecutor del servidor no está disponible/)
   assert.match(impedimentoCentral(infra({ ejecutor: { configurado: false, disponible: false, protocolo: null } }), null), /ejecutor del servidor no está disponible/)
-  for (const protocolo of [4, null, undefined]) {
+  for (const protocolo of [5, null, undefined]) {
     assert.match(impedimentoCentral(infra({ ejecutor: { configurado: true, disponible: true, protocolo } }), null), /anterior a esta función/, String(protocolo))
   }
   assert.match(impedimentoCentral(infra(), { estado: 'EN_CURSO' }), /en curso/)
@@ -34,13 +34,6 @@ test('impedimentos: sin datos, ejecutor ausente o anterior a protocolo 5, operac
   assert.match(impedimentoCentral(conDistribucion, null), /evaluación o distribución de versión en curso/)
   const conEmpresas = infra({ instancias: [{ id: 'A', rol: 'ESTABLE' }, { id: 'B', rol: 'PILOTO', empresasActivas: 1, distribucionEnCurso: false }] })
   assert.match(impedimentoCentral(conEmpresas, null), /instancia B \(PILOTO\) tiene empresas activas/)
-})
-
-test('no se ofrece la versión que ya ejecuta SES Central', () => {
-  const publicadas = [{ version: 'v1' }, { version: 'v2' }, { version: 'v3' }]
-  assert.deepEqual(candidatasCentral(publicadas, 'v1').map((v) => v.version), ['v2', 'v3'])
-  assert.deepEqual(candidatasCentral(null, 'v1'), [])
-  assert.equal(candidatasCentral(publicadas, null).length, 3)
 })
 
 test('la falta de respuesta durante la actualización se explica como esperada sólo con la operación en curso', () => {

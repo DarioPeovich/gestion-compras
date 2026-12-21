@@ -32,7 +32,7 @@ const armar = async (t, { admisionEjecutor = crearAdmisionEjecutor({ esperar: ()
     db: { $queryRaw: async () => [] }, directorioFrontend: 'no-existe', admision,
     versiones: {
       consultarCentral: (req, res) => res.json({ ok: true, operacion: null }), actualizarCentral: (req, res) => res.status(202).json({ ok: true }),
-      consultarInstalacion: (req, res) => res.json({ ok: true }),
+      consultarInstalacion: (req, res) => res.json({ ok: true }), versionesCentral: (req, res) => res.json({ ok: true }),
       // Una petición operativa lenta: queda abierta hasta que la prueba la termina.
       versiones: (req, res) => { lentas.push(res) }, instalar: (req, res) => res.json({ ok: true }),
       operarDistribucion: (req, res) => res.json({ ok: true }), listarRespaldos: (req, res) => res.json({ ok: true }), consultarRespaldo: (req, res) => res.json({ ok: true }),
@@ -201,7 +201,7 @@ test('el ejecutor valida la consulta de admisión y sólo informa: no se puede c
   })
   const valido = { id: null, cerrada: false, enCurso: 0, version: 'v1' }
   const aceptada = await pedir('/v1/central/admision', 'POST', valido)
-  assert.deepEqual([aceptada.status, aceptada.cuerpo.cerrada, aceptada.cuerpo.protocolo], [200, false, 5])
+  assert.deepEqual([aceptada.status, aceptada.cuerpo.cerrada, aceptada.cuerpo.protocolo], [200, false, 6])
   // Nada de lo que informe Central cierra la admisión.
   const intento = await pedir('/v1/central/admision', 'POST', { ...valido, cerrada: true, id: 'quiero-cerrar' })
   assert.equal(intento.cuerpo.cerrada, false)
@@ -214,5 +214,5 @@ test('el ejecutor valida la consulta de admisión y sólo informa: no se puede c
   assert.equal((await pedir('/v1/central/actualizar', 'POST', { version: 'v2', digest: `sha256:${'a'.repeat(64)}`, comando: 'x' })).status, 400)
   // Sólo el ejecutor, en su propia operación, la cierra.
   admisionEjecutor.cerrar('op-5')
-  assert.deepEqual((await pedir('/v1/central/admision', 'POST', valido)).cuerpo, { protocolo: 5, ok: true, cerrada: true, id: 'op-5', vigenciaMs: 15000 })
+  assert.deepEqual((await pedir('/v1/central/admision', 'POST', valido)).cuerpo, { protocolo: 6, ok: true, cerrada: true, id: 'op-5', vigenciaMs: 15000 })
 })

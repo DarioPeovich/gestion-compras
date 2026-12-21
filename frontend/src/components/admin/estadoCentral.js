@@ -1,6 +1,6 @@
 // Lectura de la actualización de SES Central para la pantalla (documento 10, sección 21.9, 6D.3). Sólo presenta y habilita botones: todas las condiciones las
 // vuelve a comprobar el ejecutor en el servidor. El resultado sale de la operación que guarda el ejecutor, nunca de si se perdió la conexión.
-export const PROTOCOLO_MINIMO_EJECUTOR = 5
+export const PROTOCOLO_MINIMO_EJECUTOR = 6
 
 export const presentarActualizacionCentral = (operacion) => {
   switch (operacion?.estado) {
@@ -26,9 +26,6 @@ export const impedimentoCentral = (infra, operacion) => {
   if (piloto?.empresasActivas > 0) return `La instancia ${piloto.id} (PILOTO) tiene empresas activas: finalizar la distribución antes de actualizar SES Central.`
   return ''
 }
-
-// Las versiones publicadas que se pueden elegir: no la que ya ejecuta Central.
-export const candidatasCentral = (versiones, versionEnEjecucion) => (versiones ?? []).filter((v) => v.version !== versionEnEjecucion)
 
 // «Esperando reconexión»: durante el reinicio la consulta no responde y eso es esperado. Nunca se reenvía el pedido.
 export const avisoReconexion = (operacion, sinConexion) => (operacion?.estado === 'EN_CURSO' && sinConexion

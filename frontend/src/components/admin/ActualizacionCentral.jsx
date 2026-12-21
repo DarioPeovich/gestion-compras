@@ -1,12 +1,13 @@
 import { Download, RefreshCw, Search, Server } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 
-import { actualizarCentral, buscarVersiones, consultarActualizacionCentral, consultarInfraestructura } from '../../services/adminService.js'
+import { actualizarCentral, buscarVersionesCentral, consultarActualizacionCentral, consultarInfraestructura } from '../../services/adminService.js'
 import SESButton from '../ui/actions/SESButton.jsx'
 import SESBadge from '../ui/feedback/SESBadge.jsx'
 import SESConfirmDialog from '../ui/feedback/SESConfirmDialog.jsx'
 import SESSection from '../ui/layout/SESSection.jsx'
-import { avisoReconexion, candidatasCentral, impedimentoCentral, presentarActualizacionCentral } from './estadoCentral.js'
+import { avisoReconexion, impedimentoCentral, presentarActualizacionCentral } from './estadoCentral.js'
+import { NOMBRE_CANAL, NOMBRE_CLASE, ofertaDeVersiones } from './estadoVersiones.js'
 import ResumenOperacion from './ResumenOperacion.jsx'
 import useOperacion from './useOperacion.js'
 import VentanaOperacion from './VentanaOperacion.jsx'
@@ -21,7 +22,8 @@ const Ayuda = () => (
     <ul className="mt-3 list-disc space-y-1 pl-5">
       <li>SES Central es la pantalla de administración y también <strong>atiende el acceso de todas las empresas</strong>. Al reiniciarla, el acceso queda interrumpido unos minutos. Conviene hacerlo sin actividad comercial.</li>
       <li>Es independiente de la actualización de versiones de las empresas: no cambia las instancias A y B, sus empresas ni sus datos.</li>
-      <li>Sólo se ofrecen versiones publicadas. Se comprueba que sean las publicadas y que la base global sea compatible: nunca se aplican migraciones desde acá.</li>
+      <li>Sólo se ofrecen versiones publicadas de SES Central. En un servidor de producción, únicamente las oficiales; en uno de pruebas, también las de prueba.</li>
+      <li>Se comprueba que la versión sea la publicada y que la base global sea compatible: nunca se aplican migraciones desde acá.</li>
       <li>Antes de cambiar nada se hace un respaldo de <code>ses_global</code> y se guarda una copia de la configuración. SES Central deja de admitir pedidos nuevos y espera a que terminen los que ya había aceptado.</li>
       <li>Si la versión nueva no arranca bien, se vuelve a la anterior y se verifica. <code>ses_global</code> no se restaura sola ni se reintenta.</li>
       <li>La operación sigue en el servidor aunque se cierre o recargue el navegador. Si esta pantalla deja de responder durante el reinicio es lo esperado: se reconecta sola. Al terminar, recargá para usar la pantalla nueva.</li>
@@ -34,7 +36,7 @@ export default function ActualizacionCentral() {
   const { operacion, ventana, enCurso, sinConexion, lanzar, verDetalle, cerrar } = hook
   const [infra, setInfra] = useState(null)
   const [errorInfra, setErrorInfra] = useState('')
-  const [versiones, setVersiones] = useState(null)
+  const [publicacion, setPublicacion] = useState(null)
   const [buscando, setBuscando] = useState(false)
   const [error, setError] = useState('')
   const [elegida, setElegida] = useState(null)
@@ -61,9 +63,9 @@ export default function ActualizacionCentral() {
     setBuscando(true)
     setError('')
     try {
-      setVersiones(await buscarVersiones())
+      setPublicacion(await buscarVersionesCentral())
     } catch (causa) {
-      setVersiones(null)
+      setPublicacion(null)
       setError(motivo(causa, 'No fue posible buscar versiones.'))
     } finally {
       setBuscando(false)
@@ -72,7 +74,21 @@ export default function ActualizacionCentral() {
 
   const enEjecucion = infra?.central?.version ?? null
   const impedimento = impedimentoCentral(infra, operacion)
-  const candidatas = candidatasCentral(versiones, enEjecucion)
+  const { destacadas, anteriores } = ofertaDeVersiones(publicacion, enEjecucion)
+
+  // Se llama como función (no es un componente propio) porque usa el estado de la pantalla.
+  const fila = (publicada) => (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <span className="font-mono text-xs">{publicada.version}</span>
+        <span className="ml-2 font-mono text-xs text-slate-400" title={publicada.digest}>{publicada.digest.slice(7, 19)}</span>
+        {publicada.tipo === 'prueba' && <SESBadge className="ml-2" variant="warning">De prueba</SESBadge>}
+      </div>
+      <SESButton size="sm" icon={Download} onClick={() => setElegida(publicada)} disabled={Boolean(impedimento) || enCurso || enviando} title={impedimento || 'Actualiza SES Central a esta versión; interrumpe el acceso por unos minutos'}>
+        Actualizar SES Central
+      </SESButton>
+    </div>
+  )
 
   const confirmar = async () => {
     const version = elegida
@@ -138,29 +154,38 @@ export default function ActualizacionCentral() {
         {impedimento && <p className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">{impedimento}</p>}
         {error && <p className="text-red-700" role="alert">{error}</p>}
 
-        {versiones && candidatas.length === 0 && <p>No hay otras versiones publicadas.</p>}
-        {candidatas.length > 0 && (
-          <ul className="divide-y divide-slate-100 rounded border border-slate-200">
-            {candidatas.map((publicada) => (
-              <li key={publicada.version} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                <div>
-                  <span className="font-mono text-xs">{publicada.version}</span>
-                  <span className="ml-2 font-mono text-xs text-slate-400" title={publicada.digest}>{publicada.digest.slice(7, 19)}</span>
-                </div>
-                <SESButton size="sm" icon={Download} onClick={() => setElegida(publicada)} disabled={Boolean(impedimento) || enCurso || enviando} title={impedimento || 'Actualiza SES Central a esta versión; interrumpe el acceso por unos minutos'}>
-                  Actualizar SES Central
-                </SESButton>
-              </li>
+        {publicacion && (
+          <div className="space-y-3">
+            <p className="text-xs text-slate-500">Canal de este servidor: <span className="font-semibold text-slate-700">{NOMBRE_CANAL[publicacion.canal] ?? publicacion.canal}</span></p>
+            {destacadas.map(({ tipo, publicada, instalada }) => (
+              <div key={tipo} className="rounded border border-slate-200 px-3 py-2">
+                <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Última versión {NOMBRE_CLASE[tipo]} disponible</p>
+                {!publicada && <p>Todavía no hay versiones {tipo === 'oficial' ? 'oficiales' : 'de prueba'} publicadas de SES Central.</p>}
+                {instalada && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-xs">{publicada.version}</span>
+                    <SESBadge variant="success">Ya está instalada: es la última {NOMBRE_CLASE[tipo]} disponible</SESBadge>
+                  </div>
+                )}
+                {publicada && !instalada && fila(publicada)}
+              </div>
             ))}
-          </ul>
+            {anteriores.length > 0 && (
+              <details className="rounded border border-slate-200">
+                <summary className="cursor-pointer px-3 py-2 font-medium text-blue-700">Versiones anteriores ({anteriores.length})</summary>
+                <ul className="divide-y divide-slate-100 border-t border-slate-100">
+                  {anteriores.map((publicada) => <li key={publicada.version} className="px-3 py-2">{fila(publicada)}</li>)}
+                </ul>
+              </details>
+            )}
+          </div>
         )}
-        {versiones && enEjecucion && <SESBadge variant="info">La versión en ejecución no se ofrece: ya está instalada.</SESBadge>}
       </div>
 
       <SESConfirmDialog
         open={elegida !== null}
         title="Actualizar SES Central"
-        message={`SES Central pasará de ${enEjecucion ?? 'la versión actual'} a ${elegida?.version ?? ''}.\n\nSES Central también atiende el acceso de todas las empresas: su reinicio interrumpirá temporalmente el ingreso y el trabajo de todas ellas. Hacelo en un momento sin actividad comercial.\n\nAntes se respalda ses_global y se guarda la configuración. Si la versión nueva no arranca bien, se vuelve a la anterior. No se modifican las instancias A y B ni las bases de las empresas. ¿Continuar?`}
+        message={`SES Central pasará de ${enEjecucion ?? 'la versión actual'} a ${elegida?.version ?? ''}${elegida?.tipo === 'prueba' ? ' (versión de prueba)' : ''}.\n\nSES Central también atiende el acceso de todas las empresas: su reinicio interrumpirá temporalmente el ingreso y el trabajo de todas ellas. Hacelo en un momento sin actividad comercial.\n\nAntes se respalda ses_global y se guarda la configuración. Si la versión nueva no arranca bien, se vuelve a la anterior. No se modifican las instancias A y B ni las bases de las empresas. ¿Continuar?`}
         confirmLabel="Actualizar SES Central"
         loading={enviando}
         onConfirm={confirmar}

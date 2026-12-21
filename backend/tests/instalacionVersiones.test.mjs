@@ -13,9 +13,9 @@ import { crearAppCentral } from '../src/central/appCentral.js'
 import { pedirEjecutor } from '../src/central/infraestructura.js'
 
 const DIGEST = `sha256:${'a'.repeat(64)}`
-const PEDIDO = { version: 'v2', digest: DIGEST }
+const PEDIDO = { version: 'v2.0.0', digest: DIGEST }
 
-const entorno = (t, { activas = false, distribucion = false, falla = null, versionInterna = 'v2', danarAlLevantar = false, escribir } = {}) => {
+const entorno = (t, { activas = false, distribucion = false, falla = null, versionInterna = 'v2.0.0', danarAlLevantar = false, escribir } = {}) => {
   const directorio = mkdtempSync(join(tmpdir(), 'ses-6b-'))
   t.after(() => rmSync(directorio, { recursive: true, force: true }))
   const archivoEnv = join(directorio, '.env')
@@ -30,7 +30,7 @@ const entorno = (t, { activas = false, distribucion = false, falla = null, versi
     if (args[0] === 'image') {
       const referencia = args[2]
       if (referencia === `${IMAGEN}@${DIGEST}`) {
-        return JSON.stringify([{ Id: 'sha256:nueva', Os: 'linux', Architecture: 'amd64', RepoDigests: [referencia], Config: { Labels: { 'org.opencontainers.image.version': 'v2', 'org.opencontainers.image.revision': 'abc' } } }])
+        return JSON.stringify([{ Id: 'sha256:nueva', Os: 'linux', Architecture: 'amd64', RepoDigests: [referencia], Config: { Labels: { 'org.opencontainers.image.version': 'v2.0.0', 'org.opencontainers.image.revision': 'abc' } } }])
       }
       if (locales.has(referencia)) return JSON.stringify([{ Id: referencia }])
       throw new Error('No such image')
@@ -38,13 +38,13 @@ const entorno = (t, { activas = false, distribucion = false, falla = null, versi
     if (args[0] === 'tag') { locales.add(args[2]); return '' }
     if (args[0] === 'run') return JSON.stringify({ version: versionInterna, commit: 'abc', sinCommit: false })
     if (args[0] === 'inspect') {
-      const sana = !(falla === 'arranque' && levantada === 'v2')
+      const sana = !(falla === 'arranque' && levantada === 'v2.0.0')
       return JSON.stringify([{ State: { Status: sana ? 'running' : 'exited', Health: { Status: 'healthy' } }, Config: { Image: `ses-compras:${levantada}` } }])
     }
     if (args.includes('up')) {
       assert.equal(args.at(-1), 'ses-b')
       levantada = enB()
-      if (danarAlLevantar && levantada === 'v2') {
+      if (danarAlLevantar && levantada === 'v2.0.0') {
         writeFileSync(archivoEnv, 'SES_POSTGRES_ADM')
         throw new Error('docker compose falló')
       }
@@ -61,7 +61,7 @@ const entorno = (t, { activas = false, distribucion = false, falla = null, versi
     const informe = JSON.stringify({ instancias: [{ instanciaId: 'B', anterior: registrada, version: levantada }] })
     if (args.includes('--execute')) {
       // «registro»: graba y después falla. «registro-caido»: además, ya no se puede volver a grabar.
-      if (falla === 'registro-caido' && registrada === 'v2') throw new Error('ses_global no responde')
+      if (falla === 'registro-caido' && registrada === 'v2.0.0') throw new Error('ses_global no responde')
       const primera = registrada === 'v0'
       registrada = levantada
       if (primera && (falla === 'registro' || falla === 'registro-caido')) throw new Error('docker compose falló tras registrar')
@@ -92,7 +92,7 @@ test('instala sólo en PILOTO, registra la versión y conserva el resto de .env'
   const original = caso.env()
   const resultado = await instalar(caso)
   assert.equal(resultado.estado, 'COMPLETADA', resultado.mensaje)
-  assert.equal(caso.env(), original.replace('SES_B_VERSION=v0', 'SES_B_VERSION=v2'))
+  assert.equal(caso.env(), original.replace('SES_B_VERSION=v0', 'SES_B_VERSION=v2.0.0'))
   assert.ok(caso.comandos.some((c) => c.endsWith('registrar --instancia B --execute')))
   assert.ok(!caso.comandos.some((c) => c.includes(' up ') && !c.endsWith('ses-b')))
   // El resultado sobrevive a un reinicio del ejecutor.
@@ -166,7 +166,7 @@ test('un .env dañado se repone entero desde la copia; si no se puede, no se eje
 
 test('rechaza instalaciones simultáneas y pedidos no admitidos', async (t) => {
   const caso = entorno(t, { falla: 'lenta' })
-  for (const pedido of [{ version: 'latest', digest: DIGEST }, { version: 'v2;rm', digest: DIGEST }, { version: 'x-sin-commit', digest: DIGEST }, { version: 'v2', digest: 'otra/imagen' }, {}]) {
+  for (const pedido of [{ version: 'latest', digest: DIGEST }, { version: 'v2;rm', digest: DIGEST }, { version: 'x-sin-commit', digest: DIGEST }, { version: 'v2.0.0', digest: 'otra/imagen' }, {}]) {
     assert.throws(() => caso.instalador.iniciar(pedido), /no válidos/)
   }
   caso.instalador.iniciar(PEDIDO)
@@ -243,5 +243,5 @@ test('desde SES Central sólo el Supervisor busca e instala, y sólo pasan versi
   const respuesta = await enviar('supervisor', { ...PEDIDO, comando: 'ls' })
   assert.equal(respuesta.status, 202)
   assert.deepEqual(pedidos, [PEDIDO])
-  assert.deepEqual((await (await fetch(`${base}/versiones`, { headers: { cookie: 'supervisor' } })).json()).versiones, [PEDIDO])
+  assert.deepEqual((await (await fetch(`${base}/versiones`, { headers: { cookie: 'supervisor' } })).json()).versiones, [{ ...PEDIDO, tipo: 'oficial' }])
 })

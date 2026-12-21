@@ -1,10 +1,11 @@
 // Prepara el paquete de producción de SES Compras (documento 10, etapa 1A).
 //
-//   node scripts/prepararPaquete.mjs <carpeta destino> [--sin-commit]
+//   node scripts/prepararPaquete.mjs <carpeta destino> [--sin-commit] [--etiqueta <etiqueta de HEAD>]
 //
 // Del backend lleva el servidor, Prisma y, de scripts/, sólo lo que éstos necesitan para funcionar (ver seleccionarBackend).
 // Toma sólo archivos versionados, compila el frontend en una copia temporal (no toca node_modules ni .env del desarrollo) y escribe
 // VERSION.json. --sin-commit incluye cambios y archivos nuevos todavía sin commit y lo marca en la versión: sirve sólo para validar.
+// --etiqueta elige la versión y es obligatorio si el commit tiene más de una (SES Compras y SES Central se etiquetan por separado, documento 10, sección 21.9).
 // El paquete no lleva configuración, node_modules ni clientes Prisma: se instalan en el destino (despliegue/INSTALACION.md).
 import { execFileSync, execSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -20,8 +21,10 @@ const fallar = (mensaje) => { console.error(mensaje); process.exit(1) }
 
 const argumentos = process.argv.slice(2)
 const sinCommit = argumentos.includes('--sin-commit')
-const [destinoPedido, ...sobrantes] = argumentos.filter((argumento) => argumento !== '--sin-commit')
-if (!destinoPedido || sobrantes.length) fallar('Uso: node scripts/prepararPaquete.mjs <carpeta destino> [--sin-commit]')
+const posicion = argumentos.indexOf('--etiqueta')
+const etiquetaPedida = posicion >= 0 ? argumentos[posicion + 1] : null
+const [destinoPedido, ...sobrantes] = argumentos.filter((argumento, i) => argumento !== '--sin-commit' && (posicion < 0 || (i !== posicion && i !== posicion + 1)))
+if (!destinoPedido || sobrantes.length || (posicion >= 0 && !etiquetaPedida)) fallar('Uso: node scripts/prepararPaquete.mjs <carpeta destino> [--sin-commit] [--etiqueta <etiqueta de HEAD>]')
 
 const destino = resolve(destinoPedido)
 const desdeRepositorio = relative(REPOSITORIO, destino)
@@ -33,7 +36,11 @@ const cambios = git('status', '--porcelain', '--', ...INCLUIDOS, 'scripts/prepar
 if (cambios && !sinCommit) fallar(`Hay cambios sin commit; la versión no sería identificable:\n${cambios}`)
 
 const commit = git('rev-parse', 'HEAD')
-const etiqueta = git('tag', '--points-at', 'HEAD').split('\n')[0] || null
+const etiquetas = git('tag', '--points-at', 'HEAD').split('\n').filter(Boolean)
+if (etiquetaPedida && !etiquetas.includes(etiquetaPedida)) fallar(`La etiqueta ${etiquetaPedida} no apunta al commit actual`)
+// Con varias no se adivina: la versión queda grabada en la imagen.
+if (!etiquetaPedida && etiquetas.length > 1) fallar(`El commit actual tiene varias etiquetas: ${etiquetas.join(', ')}.\nIndicar cuál preparar con --etiqueta <etiqueta>.`)
+const etiqueta = etiquetaPedida ?? etiquetas[0] ?? null
 const version = `${etiqueta ?? commit.slice(0, 7)}${cambios ? '-sin-commit' : ''}`
 
 const archivos = git('ls-files', '-z', '--cached', ...(sinCommit ? ['--others', '--exclude-standard'] : []), '--', ...INCLUIDOS)

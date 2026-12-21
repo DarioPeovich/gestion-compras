@@ -12,25 +12,25 @@ import { IMAGEN } from '../../despliegue/ejecutor/ghcr.mjs'
 import { crearControl, PROTOCOLO } from '../../despliegue/ejecutor/operaciones.mjs'
 
 const DIGEST = `sha256:${'b'.repeat(64)}`
-const PEDIDO = { version: 'v2', digest: DIGEST }
+const PEDIDO = { version: 'central-v2.0.0', digest: DIGEST }
 const ENV_ORIGINAL = 'SES_POSTGRES_ADMIN_PASSWORD=secreto\nSES_A_VERSION=v1\nSES_B_VERSION=v0\nSES_CENTRAL_VERSION=c1\nCOMPOSE_PROFILES=publicacion,central,instancia-b\n'
 // La versión que informa cada imagen en /api/status (VERSION.json): la de una etiqueta local no coincide con su nombre.
-const INTERNA = { c1: 'interna-c1', v2: 'v2', v3: 'v3' }
+const INTERNA = { c1: 'interna-c1', 'central-v2.0.0': 'central-v2.0.0', v3: 'v3' }
 const CONTRATO_OK = { ok: true, contrato: 1, protocolosEjecutor: [PROTOCOLO], consultaOperacion: true, migraciones: { compatible: true, aplicadas: 3, catalogo: 3, pendientes: [], desconocidas: [], fallidas: [], distintas: [] } }
 const esperar = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 // opciones.distribucion: instancias/empresas que informa `distribucionVersiones.mjs estado`. opciones.falla: dónde falla.
 const entorno = (t, opciones = {}) => {
-  const { falla = null, distribucion = {}, contrato = {}, versionInterna = 'v2', enCursoCentral = 0, plazoDrenajeMs = 300, conflictoLocal = false, bloqueo, etiquetaMovida = false, etiquetaDesalineada = false } = opciones
+  const { falla = null, distribucion = {}, contrato = {}, versionInterna = 'central-v2.0.0', enCursoCentral = 0, plazoDrenajeMs = 300, conflictoLocal = false, bloqueo, etiquetaMovida = false, etiquetaDesalineada = false } = opciones
   const directorio = mkdtempSync(join(tmpdir(), 'ses-6d3-'))
   t.after(() => { rmSync(directorio, { recursive: true, force: true }) })
   const archivoEnv = join(directorio, '.env')
   writeFileSync(archivoEnv, ENV_ORIGINAL)
   const comandos = []
   const locales = new Map([['ses-compras:c1', 'id-c1'], ['ses-compras:v1', 'id-v1'], ['ses-compras:v0', 'id-v0']])
-  if (conflictoLocal) locales.set('ses-compras:v2', 'id-otra')
+  if (conflictoLocal) locales.set('ses-compras:central-v2.0.0', 'id-otra')
   const enEnv = () => /^SES_CENTRAL_VERSION=(.*)$/m.exec(readFileSync(archivoEnv, 'utf8'))[1]
-  const mundo = { levantada: 'c1', ups: 0, respaldos: [], eventos: [], imagenes: { c1: etiquetaDesalineada ? 'id-distinta' : 'id-c1', v2: 'id-v2' } }
+  const mundo = { levantada: 'c1', ups: 0, respaldos: [], eventos: [], imagenes: { c1: etiquetaDesalineada ? 'id-distinta' : 'id-c1', 'central-v2.0.0': 'id-v2' } }
   const admision = crearAdmision({ esperar: () => esperar(2) })
   // Central simulada: consulta su admisión cada pocos ms, como la real, y aplica lo que le responde el ejecutor.
   const central = { id: null, cerrada: false, enCurso: enCursoCentral, version: INTERNA.c1, conectada: true }
@@ -47,7 +47,7 @@ const entorno = (t, opciones = {}) => {
     if (args[0] === 'image') {
       const referencia = args[2]
       if (referencia === `${IMAGEN}@${DIGEST}`) {
-        return JSON.stringify([{ Id: 'id-v2', Os: 'linux', Architecture: 'amd64', RepoDigests: [referencia], Config: { Labels: { 'org.opencontainers.image.version': 'v2', 'org.opencontainers.image.revision': 'abc' } } }])
+        return JSON.stringify([{ Id: 'id-v2', Os: 'linux', Architecture: 'amd64', RepoDigests: [referencia], Config: { Labels: { 'org.opencontainers.image.version': 'central-v2.0.0', 'org.opencontainers.image.revision': 'abc' } } }])
       }
       if (locales.has(referencia)) return JSON.stringify([{ Id: locales.get(referencia) }])
       throw new Error('No such image')
@@ -55,7 +55,7 @@ const entorno = (t, opciones = {}) => {
     if (args[0] === 'tag') { locales.set(args[2], 'id-v2'); return '' }
     if (args[0] === 'run') return JSON.stringify({ version: versionInterna, commit: 'abc', sinCommit: false })
     if (args[0] === 'inspect') {
-      const sana = !((falla === 'arranque' || falla === 'recuperacion') && mundo.levantada === 'v2')
+      const sana = !((falla === 'arranque' || falla === 'recuperacion') && mundo.levantada === 'central-v2.0.0')
       return JSON.stringify([{ Image: mundo.imagenes[mundo.levantada], State: { Status: sana ? 'running' : 'exited', Health: { Status: 'healthy' } }, Config: { Image: `ses-compras:${mundo.levantada}` } }])
     }
     if (args.includes('ps')) return falla === 'sin-contenedor' ? '' : 'cid\n'
@@ -70,7 +70,7 @@ const entorno = (t, opciones = {}) => {
       central.version = INTERNA[mundo.levantada] ?? mundo.levantada
       central.id = null
       central.cerrada = false
-      central.conectada = !(falla === 'sin-conexion' && mundo.levantada === 'v2')
+      central.conectada = !(falla === 'sin-conexion' && mundo.levantada === 'central-v2.0.0')
       return ''
     }
     if (args.includes('estado')) {
@@ -86,23 +86,23 @@ const entorno = (t, opciones = {}) => {
       })
     }
     if (args.includes('scripts/verificarCentral.mjs')) {
-      assert.equal(variables.SES_A_VERSION, 'v2', 'la prevalidación corre con la imagen candidata')
+      assert.equal(variables.SES_A_VERSION, 'central-v2.0.0', 'la prevalidación corre con la imagen candidata')
       if (falla === 'sin-script') throw Object.assign(new Error('docker run falló: Cannot find module scripts/verificarCentral.mjs'), { salida: '', errores: 'Cannot find module' })
       if (falla === 'global-ilegible') throw Object.assign(new Error('falló'), { salida: JSON.stringify({ ok: false, error: 'ses_global no tiene el historial de migraciones de Prisma.' }) })
-      return JSON.stringify({ ...CONTRATO_OK, version: 'v2', ...contrato, migraciones: { ...CONTRATO_OK.migraciones, ...(contrato.migraciones ?? {}) } })
+      return JSON.stringify({ ...CONTRATO_OK, version: 'central-v2.0.0', ...contrato, migraciones: { ...CONTRATO_OK.migraciones, ...(contrato.migraciones ?? {}) } })
     }
     throw new Error(`comando no previsto: ${args.join(' ')}`)
   }
 
   const consultarCentral = async (ruta) => {
     mundo.eventos.push(`consulta ${ruta}`)
-    if (falla === 'no-responde' && mundo.levantada === 'v2') throw new Error('ECONNREFUSED')
+    if (falla === 'no-responde' && mundo.levantada === 'central-v2.0.0') throw new Error('ECONNREFUSED')
     if (ruta === '/api/status') {
-      const version = falla === 'version-distinta' && mundo.levantada === 'v2' ? 'otra' : INTERNA[mundo.levantada]
-      return { status: 200, tipo: 'application/json', cuerpo: JSON.stringify({ ok: true, estado: 'ACTIVO', version, database: { estado: falla === 'sin-base' && mundo.levantada === 'v2' ? 'NO_DISPONIBLE' : 'ACTIVA' } }) }
+      const version = falla === 'version-distinta' && mundo.levantada === 'central-v2.0.0' ? 'otra' : INTERNA[mundo.levantada]
+      return { status: 200, tipo: 'application/json', cuerpo: JSON.stringify({ ok: true, estado: 'ACTIVO', version, database: { estado: falla === 'sin-base' && mundo.levantada === 'central-v2.0.0' ? 'NO_DISPONIBLE' : 'ACTIVA' } }) }
     }
     if (ruta === '/') return { status: 200, tipo: 'text/html; charset=utf-8', cuerpo: '<!doctype html><script type="module" src="/assets/central-abc.js"></script>' }
-    if (ruta === '/assets/central-abc.js') return { status: falla === 'sin-archivos' && mundo.levantada === 'v2' ? 404 : 200, tipo: 'text/javascript', cuerpo: '' }
+    if (ruta === '/assets/central-abc.js') return { status: falla === 'sin-archivos' && mundo.levantada === 'central-v2.0.0' ? 404 : 200, tipo: 'text/javascript', cuerpo: '' }
     return { status: 404, tipo: '', cuerpo: '' }
   }
 
@@ -130,15 +130,15 @@ const actualizar = async (caso, pedido = PEDIDO) => {
 const huboUp = (caso) => caso.comandos.some((c) => c.includes(' up '))
 
 test('reemplazarVersion cambia una sola línea y rechaza un .env sin ella', () => {
-  assert.equal(reemplazarVersion(ENV_ORIGINAL, 'v2').toString(), ENV_ORIGINAL.replace('SES_CENTRAL_VERSION=c1', 'SES_CENTRAL_VERSION=v2'))
-  assert.throws(() => reemplazarVersion('SES_A_VERSION=v1\n', 'v2'), /exactamente una línea/)
+  assert.equal(reemplazarVersion(ENV_ORIGINAL, 'central-v2.0.0').toString(), ENV_ORIGINAL.replace('SES_CENTRAL_VERSION=c1', 'SES_CENTRAL_VERSION=central-v2.0.0'))
+  assert.throws(() => reemplazarVersion('SES_A_VERSION=v1\n', 'central-v2.0.0'), /exactamente una línea/)
 })
 
 test('actualiza sólo SES Central: una variable de .env, un servicio, respaldo global previo y verificación completa', async (t) => {
   const caso = entorno(t)
   const resultado = await actualizar(caso)
   assert.equal(resultado.estado, 'COMPLETADA', resultado.mensaje)
-  assert.equal(caso.env(), ENV_ORIGINAL.replace('SES_CENTRAL_VERSION=c1', 'SES_CENTRAL_VERSION=v2'))
+  assert.equal(caso.env(), ENV_ORIGINAL.replace('SES_CENTRAL_VERSION=c1', 'SES_CENTRAL_VERSION=central-v2.0.0'))
   const ups = caso.comandos.filter((c) => c.includes(' up '))
   assert.equal(ups.length, 1)
   assert.match(ups[0], /up -d --no-deps ses-central$/)
@@ -203,12 +203,12 @@ for (const [nombre, opciones, mensaje] of [
   ['si el digest pedido no coincide con lo publicado', { falla: 'digest' }, /no coinciden con lo publicado/],
   ['si falla la descarga', { falla: 'descarga' }, /denegado/],
   ['si VERSION.json no coincide', { versionInterna: 'otra' }, /VERSION.json/],
-  ['si ya existe otra imagen local con ese nombre', { conflictoLocal: true }, /Ya existe otra imagen local llamada ses-compras:v2/],
+  ['si ya existe otra imagen local con ese nombre', { conflictoLocal: true }, /Ya existe otra imagen local llamada ses-compras:central-v2.0.0/],
   ['si la imagen no trae el script de verificación (anterior a 6D.3)', { falla: 'sin-script' }, /anterior a 6D\.3/],
   ['si la base global no se puede verificar', { falla: 'global-ilegible' }, /no pudo verificar ses_global/],
   ['si declara un contrato distinto', { contrato: { contrato: 2 } }, /contrato de actualización compatible/],
   ['si no sabe consultar su propia operación', { contrato: { consultaOperacion: false } }, /contrato de actualización compatible/],
-  ['si declara otro protocolo del ejecutor', { contrato: { protocolosEjecutor: [4] } }, /no admite el protocolo 5/],
+  ['si declara otro protocolo del ejecutor', { contrato: { protocolosEjecutor: [4] } }, /no admite el protocolo 6/],
   ['si informa otra versión que la pedida', { contrato: { version: 'otra' } }, /informa la versión «otra»/],
   ['si ses_global tiene migraciones pendientes', { contrato: { migraciones: { compatible: false, pendientes: ['20261201_nueva'] } } }, /le faltan migraciones a ses_global \(20261201_nueva\)/],
   ['si ses_global tiene migraciones desconocidas', { contrato: { migraciones: { compatible: false, desconocidas: ['20270101_futura'] } } }, /tiene migraciones que la versión no incluye \(20270101_futura\)/],
@@ -231,7 +231,8 @@ for (const [nombre, opciones, mensaje] of [
 
 test('rechaza la versión que ya ejecuta SES Central y un .env sin SES_CENTRAL_VERSION', async (t) => {
   const igual = entorno(t)
-  assert.match((await actualizar(igual, { version: 'c1', digest: DIGEST })).mensaje, /ya está instalada en SES Central/)
+  writeFileSync(igual.archivoEnv, ENV_ORIGINAL.replace('SES_CENTRAL_VERSION=c1', 'SES_CENTRAL_VERSION=central-v2.0.0'))
+  assert.match((await actualizar(igual)).mensaje, /ya está instalada en SES Central/)
   const sin = entorno(t)
   writeFileSync(sin.archivoEnv, 'SES_A_VERSION=v1\n')
   assert.match((await actualizar(sin)).mensaje, /debe fijar SES_CENTRAL_VERSION/)
@@ -410,7 +411,7 @@ test('comparte el bloqueo único con las demás operaciones y valida el pedido',
   assert.throws(() => caso.actualizador.iniciar(PEDIDO), /Ya hay una operación en curso/)
   liberar()
   await otro.terminada
-  for (const malo of [undefined, {}, { version: 'latest', digest: DIGEST }, { version: 'v2-sin-commit', digest: DIGEST }, { version: 'v2', digest: 'sha256:corto' }, { version: 2, digest: DIGEST }]) {
+  for (const malo of [undefined, {}, { version: 'latest', digest: DIGEST }, { version: 'v2-sin-commit', digest: DIGEST }, { version: 'central-v2.0.0', digest: 'sha256:corto' }, { version: 2, digest: DIGEST }]) {
     assert.throws(() => caso.actualizador.iniciar(malo), (error) => error.status === 400, JSON.stringify(malo))
   }
   assert.equal((await actualizar(caso)).estado, 'COMPLETADA')

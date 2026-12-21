@@ -93,6 +93,8 @@ export const crearAppCentral = ({
   // Sólo consulta: estado y versiones de las instancias y la infraestructura (documento 10, sección 21.3).
   admin.get('/infraestructura', infraestructura)
   admin.get('/versiones', versiones.versiones)
+  // Fuera de /central/ a propósito: no es parte de lo que sigue disponible con la admisión cerrada.
+  admin.get('/versiones/central', versiones.versionesCentral)
   admin.get('/instalacion', versiones.consultarInstalacion)
   admin.post('/instalacion', versiones.instalar)
   // Circuito de distribución (documento 10, sección 21.5). El mantenimiento sigue por sus rutas de siempre.

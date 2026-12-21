@@ -5,7 +5,8 @@ import { readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
 // Versión del contrato del ejecutor: sólo cambia con rutas nuevas o cambios incompatibles. 5: actualización de SES Central (documento 10, sección 21.9, 6D.3).
-export const PROTOCOLO = 5
+// 6: versiones separadas por componente y canal (ajustes de cierre de 6D.3); conserva la consulta compartida del 5 para la Central anterior.
+export const PROTOCOLO = 6
 
 export class ErrorOperacion extends Error {
   constructor(mensaje, status = 409) {

@@ -8,7 +8,7 @@ import { join } from 'node:path'
 // El contrato que esta versión de Central declara al ejecutor (despliegue/ejecutor/actualizacionCentral.mjs). Una imagen que no lo declara —anterior a 6D.3—
 // no puede elegirse como destino desde la interfaz. `protocolosEjecutor`: los protocolos del ejecutor con los que sabe trabajar (su consulta de admisión
 // y de la operación); `consultaOperacion`: expone la consulta de la propia actualización para ver el resultado al volver. Subir `contrato` sólo si cambia el sentido.
-export const CONTRATO_ACTUALIZACION_CENTRAL = Object.freeze({ contrato: 1, protocolosEjecutor: Object.freeze([5]), consultaOperacion: true })
+export const CONTRATO_ACTUALIZACION_CENTRAL = Object.freeze({ contrato: 1, protocolosEjecutor: Object.freeze([6]), consultaOperacion: true })
 
 // Las migraciones que incluye este paquete para ses_global: nombre y checksum (SHA-256 del migration.sql, el mismo que guarda Prisma).
 export const leerCatalogoGlobal = (carpeta) => readdirSync(carpeta, { withFileTypes: true })

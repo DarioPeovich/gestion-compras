@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import { DIGEST_VALIDO, IMAGEN, VERSION_VALIDA } from './ghcr.mjs'
 import { imagenLocal as imagenLocalDe, prepararImagenPublicada } from './imagen.mjs'
 import { argumentosDistribucion, crearCompose, crearControl, ErrorOperacion, leerVariable, lineaDe, verificarPilotoLibre } from './operaciones.mjs'
+import { exigirVersionAdmitida, leerCanal } from './versiones.mjs'
 
 export { ErrorOperacion, leerVariable }
 
@@ -58,7 +59,7 @@ export const escribirEnElLugar = (archivo, contenido) => {
 export const crearInstalador = ({
   registro, cli, descargar, archivoEnv, directorioEstado,
   esperar = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), plazoInstanciaMs = 180_000, registrar = console.log, escribir = escribirEnElLugar,
-  control = crearControl({ directorioEstado, registrar }),
+  control = crearControl({ directorioEstado, registrar }), canal,
 }) => {
   const copiaEnv = join(directorioEstado, 'env.anterior')
 
@@ -186,6 +187,7 @@ export const crearInstalador = ({
       if (typeof version !== 'string' || !VERSION_VALIDA.test(version) || typeof digest !== 'string' || !DIGEST_VALIDO.test(digest)) {
         throw new ErrorOperacion('Versión o digest no válidos.', 400)
       }
+      exigirVersionAdmitida(version, 'compras', leerCanal(canal))
       return control.iniciar({ tipo: 'instalacion', version, digest, instancia: null, anterior: null }, ejecutar)
     },
     get terminada() { return control.terminada },

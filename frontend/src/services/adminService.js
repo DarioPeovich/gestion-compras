@@ -36,7 +36,9 @@ const enviarJson = (path, method, body) => apiClient(path, {
 
 export const consultarInfraestructura = async () => leerRespuesta(await apiClient('/admin/infraestructura'))
 
-export const buscarVersiones = async () => (await leerRespuesta(await apiClient('/admin/versiones'))).versiones
+// Versiones publicadas de cada componente, con el canal del servidor (21.9): { canal, versiones: [{ version, digest, tipo }] }, de la más nueva a la más vieja.
+export const buscarVersiones = async () => await leerRespuesta(await apiClient('/admin/versiones'))
+export const buscarVersionesCentral = async () => await leerRespuesta(await apiClient('/admin/versiones/central'))
 
 export const consultarInstalacion = async () => (await leerRespuesta(await apiClient('/admin/instalacion'))).operacion
 

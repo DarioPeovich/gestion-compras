@@ -56,7 +56,9 @@ export const crearRutasVersiones = ({
     }
   }
   return {
-    versiones: reenviar(() => ({ path: '/v1/versiones', tiempoMaximoMs: 60_000 })),
+    // Versiones publicadas de cada componente (21.9): el ejecutor las filtra por componente y canal.
+    versiones: reenviar(() => ({ path: '/v1/compras/versiones', tiempoMaximoMs: 60_000 })),
+    versionesCentral: reenviar(() => ({ path: '/v1/central/versiones', tiempoMaximoMs: 60_000 })),
     consultarInstalacion: reenviar(() => ({ path: '/v1/operacion' })),
     instalar: reenviar((req) => ({ method: 'POST', path: '/v1/instalar', cuerpo: { version: req.body?.version, digest: req.body?.digest } })),
     // Acciones del circuito de distribución (21.5): pasan sólo estos campos, y sólo los que vienen.
@@ -143,7 +145,7 @@ export const crearConsultaInfraestructura = ({
       instancias,
       central: { version, contenedor: servicio('ses-central') },
       postgres: { contenedor: servicio('postgres') },
-      // `protocolo`: el contrato del ejecutor instalado en el servidor (la actualización de Central exige el 5, 21.9).
+      // `protocolo`: el contrato del ejecutor instalado en el servidor (las versiones por componente exigen el 6, 21.9).
       ejecutor: { configurado: Boolean(socketEjecutor), disponible: contenedores !== null, protocolo: Number.isInteger(contenedores?.protocolo) ? contenedores.protocolo : null },
     })
   } catch (error) {

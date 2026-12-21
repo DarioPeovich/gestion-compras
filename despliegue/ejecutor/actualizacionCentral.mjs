@@ -11,6 +11,7 @@ import { escribirEnElLugar } from './instalacion.mjs'
 import {
   argumentosDistribucion, argumentosScript, crearCompose, ErrorOperacion, leerVariable, lineaDe, mensajeDe, PROTOCOLO, verificarPilotoLibre,
 } from './operaciones.mjs'
+import { exigirVersionAdmitida, leerCanal } from './versiones.mjs'
 
 const VARIABLE = 'SES_CENTRAL_VERSION'
 const SERVICIO = 'ses-central'
@@ -26,7 +27,7 @@ export const reemplazarVersion = (contenido, version) => {
 
 export const crearActualizadorCentral = ({
   registro, cli, descargar, archivoEnv, directorioEstado, control, admision, respaldarGlobal, consultarCentral,
-  esperar = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), plazoCentralMs = 180_000, plazoDrenajeMs = 60_000, plazoConexionMs = 60_000, plazoConfirmacionMs = 5_000, confirmacionMaximaMs = 3_000, escribir = escribirEnElLugar,
+  esperar = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), plazoCentralMs = 180_000, plazoDrenajeMs = 60_000, plazoConexionMs = 60_000, plazoConfirmacionMs = 5_000, confirmacionMaximaMs = 3_000, escribir = escribirEnElLugar, canal,
 }) => {
   // Propia: no pisa la copia de la instalación en la instancia PILOTO (env.anterior).
   const copiaEnv = join(directorioEstado, 'env.central-anterior')
@@ -246,6 +247,7 @@ export const crearActualizadorCentral = ({
       if (typeof version !== 'string' || !VERSION_VALIDA.test(version) || typeof digest !== 'string' || !DIGEST_VALIDO.test(digest)) {
         throw new ErrorOperacion('Versión o digest no válidos.', 400)
       }
+      exigirVersionAdmitida(version, 'central', leerCanal(canal))
       return control.iniciar({ tipo: 'central', version, digest, anterior: null, versionAnterior: null, imagenAnterior: null, respaldo: null, copiaEnv: null }, ejecutar)
     },
     get terminada() { return control.terminada },

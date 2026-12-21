@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { buscarVersiones, instalarVersion } from '../../services/adminService.js'
 import SESButton from '../ui/actions/SESButton.jsx'
 import SESBadge from '../ui/feedback/SESBadge.jsx'
+import { NOMBRE_CANAL, NOMBRE_CLASE, ultimaDe } from './estadoVersiones.js'
 
 // Buscar e instalar una versión en la instancia disponible (PILOTO), la que no tiene empresas (documento 10, secciones 21.4 y 21.6). Instalar una versión
 // en una instancia Docker no actualiza ninguna empresa. La versión oficial se identifica pero no se ofrece instalarla. Las condiciones las comprueba
@@ -12,7 +13,7 @@ const motivo = (causa, alternativa) => (causa?.status ? causa.message : alternat
 
 export default function InstalacionVersion({ disponible, piloto, alTerminar, hook, principal = false, busqueda = 0, versionOficial = null, puedeUtilizar = false, utilizar = () => {}, bloqueado = false }) {
   const { operacion: actual, ventana, enCurso, lanzar } = hook
-  const [versiones, setVersiones] = useState(null)
+  const [publicacion, setPublicacion] = useState(null)
   const [buscando, setBuscando] = useState(false)
   const [error, setError] = useState('')
   const estadoPrevio = useRef(null)
@@ -28,9 +29,9 @@ export default function InstalacionVersion({ disponible, piloto, alTerminar, hoo
     setBuscando(true)
     setError('')
     try {
-      setVersiones(await buscarVersiones())
+      setPublicacion(await buscarVersiones())
     } catch (causa) {
-      setVersiones(null)
+      setPublicacion(null)
       setError(motivo(causa, 'No fue posible buscar versiones.'))
     } finally {
       setBuscando(false)
@@ -62,6 +63,8 @@ export default function InstalacionVersion({ disponible, piloto, alTerminar, hoo
       ? `La instancia disponible (${piloto.id}, PILOTO) tiene empresas activas: no se puede instalar.`
       : piloto.distribucionEnCurso ? 'Hay una evaluación o distribución en curso: finalizarla antes de instalar otra versión.' : ''
 
+  const versiones = publicacion?.versiones ?? null
+
   if (!disponible) return <p className="text-sm text-slate-500">Consultando el estado de las instancias…</p>
 
   return (
@@ -79,6 +82,7 @@ export default function InstalacionVersion({ disponible, piloto, alTerminar, hoo
           <li>Descarga la versión elegida, comprueba que sea la publicada y la pone a funcionar en la instancia disponible (PILOTO), la que no tiene empresas.</li>
           <li>Es distinto de actualizar una empresa: instalar no cambia la versión que usa ninguna empresa.</li>
           <li>La versión oficial se identifica, pero no se ofrece instalarla: ya la usan las empresas.</li>
+          <li>Sólo se ofrecen publicaciones de SES Compras: en un servidor de producción, las oficiales; en uno de pruebas, también las de prueba.</li>
           <li>Sólo se permite si la instancia disponible no tiene empresas activas ni hay una evaluación o distribución iniciada.</li>
           <li>Sigue en el servidor aunque se cierre el navegador; al volver se ve el resultado.</li>
           <li>Si falla, se vuelve a la versión anterior cuando es seguro. No reintenta sola.</li>
@@ -89,17 +93,22 @@ export default function InstalacionVersion({ disponible, piloto, alTerminar, hoo
       {impedimento && <p className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">{impedimento}</p>}
       {error && <p className="text-red-700" role="alert">{error}</p>}
 
-      {versiones && versiones.length === 0 && <p>No hay versiones publicadas.</p>}
+      {publicacion && <p className="text-xs text-slate-500">Canal de este servidor: <span className="font-semibold text-slate-700">{NOMBRE_CANAL[publicacion.canal] ?? publicacion.canal}</span></p>}
+      {versiones && versiones.length === 0 && <p>No hay versiones publicadas de SES Compras para este canal.</p>}
       {versiones && versiones.length > 0 && (
         <ul className="divide-y divide-slate-100 rounded border border-slate-200">
           {versiones.map((publicada) => {
             const oficial = publicada.version === versionOficial
             const instalada = !oficial && publicada.version === piloto?.versionEnEjecucion
+            // «Última publicada» es del registro; no dice nada de la versión aprobada que usan las empresas.
+            const ultima = ultimaDe(versiones, publicada.tipo)?.version === publicada.version
             return (
               <li key={publicada.version} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
                 <div>
                   <span className="font-mono text-xs">{publicada.version}</span>
                   <span className="ml-2 font-mono text-xs text-slate-400" title={publicada.digest}>{publicada.digest.slice(7, 19)}</span>
+                  {ultima && <SESBadge className="ml-2" variant={publicada.tipo === 'prueba' ? 'warning' : 'success'}>Última publicación {NOMBRE_CLASE[publicada.tipo]}</SESBadge>}
+                  {!ultima && publicada.tipo === 'prueba' && <SESBadge className="ml-2" variant="warning">De prueba</SESBadge>}
                 </div>
                 {oficial && <SESBadge variant="info">Versión oficial: ya la usan las empresas</SESBadge>}
                 {instalada && (

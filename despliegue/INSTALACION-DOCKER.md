@@ -424,11 +424,11 @@ La coexistencia sólo se prueba si el identificador de cada versión (el campo `
 ```
 node scripts/prepararPaquete.mjs C:\Users\Dario\paquetes-ses\a
 git tag ses-prueba-b
-node scripts/prepararPaquete.mjs C:\Users\Dario\paquetes-ses\b
+node scripts/prepararPaquete.mjs C:\Users\Dario\paquetes-ses\b --etiqueta ses-prueba-b
 git tag -d ses-prueba-b
 ```
 
-A se prepara **antes** de crear la etiqueta (su versión es el hash del commit) y B después (su versión es la etiqueta, que se elimina enseguida para no afectar otros paquetes). Si existe un commit posterior, sirve también prepararlo desde él. Comprobar que difieren (debe imprimir dos valores y terminar sin error):
+A se prepara **antes** de crear la etiqueta (su versión es el hash del commit, o su etiqueta si ya tiene una; con varias, agregar `--etiqueta` también en A) y B después, con `--etiqueta` porque el commit puede quedar con más de una (su versión es la etiqueta temporal, que se elimina enseguida para no afectar otros paquetes). Si existe un commit posterior, sirve también prepararlo desde él. Comprobar que difieren (debe imprimir dos valores y terminar sin error):
 
 ```
 node -e "const a=require('C:/Users/Dario/paquetes-ses/a/VERSION.json').version,b=require('C:/Users/Dario/paquetes-ses/b/VERSION.json').version;console.log(a,b);process.exit(a===b?1:0)"
@@ -543,7 +543,9 @@ Es el circuito habitual. El manual (secciones 2, 3 y 9: paquete, `docker build`,
 
 Requisito: el workflow `.github/workflows/publicar-imagen.yml` en `main`.
 
-1. Etiquetar el commit ya probado y subir la etiqueta (una sola etiqueta por commit; no se mueve ni se reutiliza):
+Nombres admitidos (documento 10, sección 21.9): SES Compras `v1.2.3` (oficial) o `v1.2.3-prueba.1`; SES Central `central-v1.2.3` o `central-v1.2.3-prueba.1`. Un mismo commit puede llevar una etiqueta de cada componente; al preparar el paquete a mano hay que indicar entonces `--etiqueta` (el workflow ya lo hace).
+
+1. Etiquetar el commit ya probado y subir la etiqueta (una etiqueta no se mueve ni se reutiliza):
    ```
    git tag -a <versión> -m "<descripción>"
    git push origin <versión>
@@ -1005,11 +1007,42 @@ sudo docker compose ps
 
 **Qué se espera ver:** sólo los respaldos empresariales identificables ofrecen «Restaurar» y el resto explica por qué; el panel muestra empresa, fecha del respaldo e instancia asignada; el mantenimiento se completa desde el mismo panel; «Restaurar este respaldo» se habilita sólo con la empresa en «Lista para mantenimiento»; la ventana final muestra la base `_previa_`; la empresa queda detenida hasta habilitarla. Procedimiento completo y alcance: documento 10, sección 21.8. **Todavía no se validó en VirtualBox.**
 
-## 22. Actualizar SES Central desde su administración (documento 10, sección 21.9, 6D.3; **implementada y probada en desarrollo; pendiente de validar en VirtualBox**)
+## 22. Actualizar SES Central desde su administración (documento 10, sección 21.9, 6D.3; **recorrido principal validado en VirtualBox el 21/12/2026 con protocolo 5; los ajustes de versiones y menú, con protocolo 6, sólo en desarrollo**)
+
+### Pasar a las versiones por componente y canal (protocolo 6)
+
+Orden obligatorio: **primero el ejecutor, después Central** (la Central corregida declara el protocolo 6). No cambia `compose.yaml` ni las bases.
+
+1. Reinstalar el ejecutor con un paquete que incluya los ajustes (suma `versiones.mjs`):
+
+```bash
+sudo install -m 644 ~/<paquete>/ejecutor/*.mjs /opt/ses-ejecutor/
+```
+
+2. **Sólo en un servidor de pruebas** (en producción no se define nada: el canal es `produccion`):
+
+```bash
+sudo mkdir -p /etc/systemd/system/ses-ejecutor.service.d
+printf '[Service]\nEnvironment=SES_CANAL_VERSIONES=pruebas\n' | sudo tee /etc/systemd/system/ses-ejecutor.service.d/canal.conf
+sudo systemctl daemon-reload && sudo systemctl restart ses-ejecutor
+```
+
+3. Comprobar el canal y el protocolo:
+
+```bash
+sudo journalctl -u ses-ejecutor -n 3 --no-pager
+sudo curl -s --unix-socket /var/lib/ses-ejecutor/ejecutor.sock http://localhost/v1/central/versiones
+```
+
+Tiene que decir `Canal de versiones: pruebas` (o `produccion`) y responder `"protocolo":6` con las versiones de Central admitidas.
+
+4. Publicar la versión de Central (con autorización; sección 16), por ejemplo `central-v1.1.0-prueba.2`, y actualizar **desde la pantalla de la Central instalada**. Esa pantalla anterior muestra juntas las versiones de ambos componentes: elegir la que empieza con `central-` (una de Compras se rechaza sin modificar nada).
+
+Volver atrás el canal: borrar `canal.conf`, `daemon-reload` y reiniciar el ejecutor.
 
 La pestaña **Actualización de SES Central** (sólo Supervisor) cambia la versión de SES Central a una **versión publicada en GHCR**, sin tocar las instancias A y B ni las bases de las empresas. La controla el **ejecutor del host**, que sigue aunque Central se reinicie. **Interrumpe unos minutos el acceso de todas las empresas**, porque Central también atiende `/compras/`: hacerlo sin actividad comercial.
 
-**Requisitos (una sola vez, a mano).** Ninguna versión publicada hasta hoy incluye esta función, así que:
+**Primera instalación de la función (hecha en VirtualBox el 21/12/2026 con protocolo 5; en un servidor nuevo, una sola vez y a mano):**
 1. **Reinstalar el ejecutor del host** (protocolo 5; suma `actualizacionCentral.mjs`, `admision.mjs` e `imagen.mjs`, y cambia `ejecutor.mjs`, `operaciones.mjs`, `instalacion.mjs` y `respaldos.mjs`). Con un paquete preparado con `node scripts/prepararPaquete.mjs <carpeta> --sin-commit` y copiado a la VM:
 
 ```bash
@@ -1052,6 +1085,6 @@ sudo docker compose up -d --no-deps ses-central
 3. **`ses_global` no se restaura sola.** El respaldo previo queda en la carpeta de respaldos; restaurarlo es el procedimiento manual de la sección 21 sólo si se comprobó que la base se dañó (esta operación nunca aplica migraciones, así que no debería hacer falta).
 4. Si Central no responde y la admisión quedó cerrada, se reabre sola a los 15 s de que el ejecutor deje de informar; si el ejecutor mismo no responde: `sudo systemctl restart ses-ejecutor`.
 
-**Volver atrás de esta sección** es lo mismo que cualquier cambio de Central: poner la versión anterior en `SES_CENTRAL_VERSION` y recrear `ses-central`. El ejecutor de protocolo 5 es compatible con las Centrales anteriores (sólo agrega rutas).
+**Volver atrás de esta sección** es lo mismo que cualquier cambio de Central: poner la versión anterior en `SES_CENTRAL_VERSION` y recrear `ses-central`. El ejecutor de protocolo 6 sigue atendiendo a la Central anterior (conserva sus rutas).
 
-**Pendiente de VirtualBox:** Docker, GHCR y `docker compose` reales, el reinicio real y el regreso del acceso por el dominio público, el drenaje con peticiones reales, una recuperación con una imagen que no arranca y la interrupción real del ejecutor. Hasta entonces los pasos de arriba son el procedimiento previsto, no uno comprobado en la VM.
+**Estado de la validación (21/12/2026):** el recorrido principal se validó en VirtualBox con protocolo 5 (documento 10, sección 21.9). **Sin comprobar en la VM:** el regreso del acceso por el dominio público, el drenaje con peticiones reales, una recuperación con una imagen que no arranca, la interrupción del ejecutor y todo lo del protocolo 6.

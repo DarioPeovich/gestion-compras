@@ -10,7 +10,7 @@ Requiere Git, Node.js (validado con 24.14.1) y acceso al registro de npm. Desde 
 node scripts/prepararPaquete.mjs <carpeta destino fuera del repositorio>
 ```
 
-El paquete contiene `backend/` (código, esquemas y migraciones Prisma, arranque, inicialización de parámetros y los módulos que éstos requieren), `frontend/dist/`, `VERSION.json`, este archivo y `configuracion.ejemplo.env`. `VERSION.json` identifica la versión por la etiqueta Git del commit o, si no la tiene, por su hash. `--sin-commit` permite validar cambios todavía sin commit y queda marcado en la versión.
+El paquete contiene `backend/` (código, esquemas y migraciones Prisma, arranque, inicialización de parámetros y los módulos que éstos requieren), `frontend/dist/`, `VERSION.json`, este archivo y `configuracion.ejemplo.env`. `VERSION.json` identifica la versión por la etiqueta Git del commit o, si no la tiene, por su hash. Si el commit tiene **más de una etiqueta** (por ejemplo, una de SES Compras y otra de SES Central), hay que indicar cuál con `--etiqueta <etiqueta>`; sin ese dato la preparación se detiene, muestra las disponibles y no crea nada. `--sin-commit` permite validar cambios todavía sin commit y queda marcado en la versión.
 
 ## 2. Preparar el servidor (Ubuntu Server 24.04 LTS)
 

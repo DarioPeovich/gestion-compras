@@ -2,7 +2,17 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
-## Actualización independiente de SES Central, microobjetivo 6D.3 — 21/12/2026 (implementada y probada en desarrollo; **sin commit; pendiente de validación en VirtualBox; no cerrada**)
+## Ajustes de cierre de 6D.3: versiones por componente y canal, y menú — 21/12/2026 (implementados y probados en desarrollo; **sin commit; pendientes de revisión y de VirtualBox**)
+
+Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 21.9.
+
+- Convención `v*` (Compras) y `central-v*` (Central), con `-prueba.<n>`; canal `SES_CANAL_VERSIONES` (`produccion` por defecto, o `pruebas`); el ejecutor filtra al listar y valida también el pedido directo.
+- Ejecutor con **protocolo 6** y consultas separadas; conserva la consulta compartida para la Central anterior.
+- SES Central destaca la última versión de cada clase e informa si ya está instalada; el asistente de Compras sólo lista publicaciones de Compras.
+- El menú de administración permite el salto de fila. El workflow valida la convención y `prepararPaquete.mjs` admite `--etiqueta`, **obligatorio si el commit tiene varias etiquetas** (si falta, se detiene y las lista).
+- Pruebas: backend 156 de 156, frontend 47 de 47, lint y builds; menú verificado entre 375 y 1280 px con Central simulada.
+
+## Actualización independiente de SES Central, microobjetivo 6D.3 — 21/12/2026 (versionada en «feat: actualización independiente de SES Central (etapa 6D.3)»; recorrido principal validado en VirtualBox; **no cerrada**)
 
 Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 21.9, y procedimiento en `despliegue/INSTALACION-DOCKER.md`, sección 22.
 

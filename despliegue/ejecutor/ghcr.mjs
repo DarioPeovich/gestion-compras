@@ -56,7 +56,8 @@ export const crearRegistro = ({ archivoCredencial, fetchImpl = fetch }) => {
   }
 
   return {
-    async listar() {
+    // `seleccionar` decide qué etiquetas se ofrecen y en qué orden (versiones.mjs); sólo de ésas se pide el digest.
+    async listar(seleccionar = (etiquetas) => etiquetas.sort((a, b) => b.localeCompare(a, 'es', { numeric: true })).slice(0, MAXIMO_VERSIONES)) {
       const sesion = await abrirSesion()
       const etiquetas = []
       let ruta = `/v2/${REPOSITORIO}/tags/list?n=100`
@@ -65,8 +66,7 @@ export const crearRegistro = ({ archivoCredencial, fetchImpl = fetch }) => {
         etiquetas.push(...((await respuesta.json()).tags ?? []))
         ruta = /^<(\/v2\/[^>]+)>;\s*rel="next"/.exec(respuesta.headers.get('link') ?? '')?.[1] ?? null
       }
-      // De la más nueva a la más vieja, comparando los números como números.
-      const versiones = etiquetas.filter((e) => VERSION_VALIDA.test(e)).sort((a, b) => b.localeCompare(a, 'es', { numeric: true })).slice(0, MAXIMO_VERSIONES)
+      const versiones = seleccionar(etiquetas.filter((e) => VERSION_VALIDA.test(e)))
       return Promise.all(versiones.map(async (version) => ({ version, digest: await digest(sesion, version) })))
     },
     async digestDe(version) {

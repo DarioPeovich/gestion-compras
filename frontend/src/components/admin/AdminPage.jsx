@@ -156,7 +156,7 @@ export default function AdminPage({ usuario, onCerrarSesion, conVersiones = fals
         </SESButton>
       </header>
 
-      <nav aria-label="Administración" className="mb-6 flex gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">
+      <nav aria-label="Administración" className="mb-6 flex flex-wrap gap-1 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm [&>button]:px-3">
         <SESButton
           variant={seccion === 'empresas' ? 'primary' : 'ghost'}
           icon={Building2}

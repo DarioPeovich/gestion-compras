@@ -144,9 +144,9 @@ test('el ejecutor expone sólo la lista, la última operación y el pedido de re
   await escucharSocket(servidor, ruta)
   t.after(() => servidor.close())
 
-  assert.equal(PROTOCOLO, 5)
+  assert.equal(PROTOCOLO, 6)
   const lista = await pedir(ruta, '/v1/respaldos')
-  assert.deepEqual([lista.status, lista.cuerpo.protocolo, lista.cuerpo.respaldos[0].archivo], [200, 5, 'a.dump'])
+  assert.deepEqual([lista.status, lista.cuerpo.protocolo, lista.cuerpo.respaldos[0].archivo], [200, 6, 'a.dump'])
   assert.equal((await pedir(ruta, '/v1/respaldos/operacion')).cuerpo.operacion, null)
   assert.equal((await pedir(ruta, '/v1/respaldos', 'POST', { accion: 'respaldar', global: true })).status, 405)
   assert.equal((await pedir(ruta, '/v1/respaldos/pedido')).status, 405)
@@ -390,7 +390,7 @@ test('el ejecutor acepta la restauración por su socket sólo con empresa y nomb
     assert.equal((await pedir(ruta, '/v1/respaldos/pedido', 'POST', cuerpo)).status, 400, JSON.stringify(cuerpo))
   }
   const iniciado = await pedir(ruta, '/v1/respaldos/pedido', 'POST', { accion: 'restaurar', empresa: ALFA, archivo: ARCHIVO })
-  assert.deepEqual([iniciado.status, iniciado.cuerpo.operacion.tipo, iniciado.cuerpo.operacion.estado, iniciado.cuerpo.protocolo], [202, 'restauracion', 'EN_CURSO', 5])
+  assert.deepEqual([iniciado.status, iniciado.cuerpo.operacion.tipo, iniciado.cuerpo.operacion.estado, iniciado.cuerpo.protocolo], [202, 'restauracion', 'EN_CURSO', 6])
   await m.control.terminada
   assert.equal((await pedir(ruta, '/v1/respaldos/operacion')).cuerpo.operacion.estado, 'COMPLETADA')
 })
