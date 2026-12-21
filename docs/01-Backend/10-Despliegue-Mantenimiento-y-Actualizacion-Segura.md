@@ -322,7 +322,7 @@ Se informan sin resolverlas unilateralmente.
 | 3 | Primer servidor Linux real | **Con Docker Compose (sección 18.9): pasos 1 (12/12/2026, con pendientes) y 2 (13/12/2026) validados en VirtualBox; paso 3 (14/12/2026, con pendientes) validado en VirtualBox (sección 18.11); traslado a Hostinger pendiente;** el VPS de Hostinger sigue con la instalación tradicional |
 | 4 | Mantenimiento seguro por empresa | **Finalizada** (14/12/2026) con el alcance funcional validado en VirtualBox (sección 19.12) |
 | 5 | Instancias ESTABLE y PILOTO | **Cerrada definitivamente** (17/12/2026), con la validación integral (sección 20.11) |
-| 6 | Administración Central | **En curso:** 6A, 6B y 6C validados y cerrados (17 y 18/12/2026; 21.5); **6D.1 cerrada funcionalmente (20/12/2026; 21.7)**; **6D.2 cerrada funcionalmente (20/12/2026; 21.8)**; 6D.3 implementada en desarrollo y **pendiente de validación en VirtualBox** (21.9); 6E pendiente y sin autorizar (sección 21) |
+| 6 | Administración Central | **En curso:** 6A, 6B y 6C validados y cerrados (17 y 18/12/2026; 21.5); **6D.1 cerrada funcionalmente (20/12/2026; 21.7)**; **6D.2 cerrada funcionalmente (20/12/2026; 21.8)**; **6D.3 cerrada funcionalmente (21/12/2026; 21.9)**; **6E es el próximo objetivo, pendiente de autorización** (sección 21) |
 
 **El primer VPS se usa exclusivamente para validación hasta que exista un mecanismo de actualización segura.** Quedan fuera de la etapa 1A (preparación del paquete): mecanismos de actualización, mantenimiento, enrutamiento y Administración Central, Docker, CI/CD, etiquetas oficiales y máquinas virtuales. La exclusión de máquinas virtuales se refiere a la preparación del paquete productivo; no alcanza a la validación de la etapa 1B, que se realizó en una máquina virtual con Ubuntu.
 
@@ -1421,8 +1421,8 @@ La segunda publicación cubre lo que 20.10 dejaba sin ensayar sobre publicar con
 | 6A | Ejecutor restringido y consulta de estado | **Validado en VirtualBox y cerrado** (17/12/2026; 21.3) |
 | 6B | Buscar, descargar e instalar versiones PILOTO desde GHCR | **Validado en VirtualBox y cerrado** (17/12/2026; 21.4) |
 | 6C | Administración visual de la selección de la piloto, actualización individual, aprobación, suspensión, distribución y promoción de versiones | **Validado en VirtualBox y cerrado** (17 y 18/12/2026; 21.5) |
-| 6D | Administración de respaldos, restauraciones y actualización independiente de SES Central | **Dividido (20/12/2026; 21.7):** 6D.1 respaldos, **validado en VirtualBox y cerrada funcionalmente** (20/12/2026); 6D.2 restauración controlada, **cerrada funcionalmente el 20/12/2026** (validada en VirtualBox con `restauracion1` y `restauracion2`; 21.8); 6D.3 actualización de Central, consensuada, **implementada en desarrollo y pendiente de VirtualBox** (21.9) |
-| 6E | Validación integral del circuito de actualización desde el navegador | Sin diseño detallado ni autorización |
+| 6D | Administración de respaldos, restauraciones y actualización independiente de SES Central | **Dividido (20/12/2026; 21.7):** 6D.1 respaldos, **validado en VirtualBox y cerrada funcionalmente** (20/12/2026); 6D.2 restauración controlada, **cerrada funcionalmente el 20/12/2026** (validada en VirtualBox con `restauracion1` y `restauracion2`; 21.8); 6D.3 actualización de Central, **cerrada funcionalmente el 21/12/2026** (validada en VirtualBox; 21.9) |
+| 6E | Validación integral del circuito de actualización desde el navegador | **Próximo objetivo.** Sin diseño detallado; pendiente de autorización |
 
 **Requisito transversal de toda la etapa 6:** ayuda contextual, con botones descriptivos y explicación de cada acción, su oportunidad y sus consecuencias (Roadmap 23).
 
@@ -1812,7 +1812,7 @@ Comprobación mínima: lint sin errores; pruebas de `estadoActualizacion`, `esta
 
 **Fuera de 6D.1 (pendientes futuros):** respaldos programados desde SES Central **reutilizando este mismo mecanismo** (propuesta futura, sin diseño), rotación y eliminación de respaldos, almacenamiento externo y recuperación completa en otro VPS.
 
-#### Decisiones consensuadas para 6D.2 y 6D.3 (6D.2 implementada y cerrada, ver 21.8; 6D.3 sin implementar)
+#### Decisiones consensuadas para 6D.2 y 6D.3 (6D.2 implementada y cerrada, ver 21.8; 6D.3 implementada y cerrada, ver 21.9)
 
 **6D.2, restauración controlada:**
 - La restauración de `ses_global` **sigue siendo un procedimiento manual**.
@@ -2013,9 +2013,11 @@ Para esa ronda se **aprovechó la restauración anterior: no se sustituyó otra 
 
 **Pendiente (propuesta acordada, sin implementar):** el aviso de mantenimiento de **1 minuto** queda para la próxima versión comercial (ver el acuerdo de la sección 7: lo valida `mantenimientoEmpresaService.js` en las instancias comerciales, hoy sólo 5 y 10).
 
-### 21.9 Microobjetivo 6D.3: actualización independiente de SES Central — PROPUESTA TÉCNICA; IMPLEMENTADO EN DESARROLLO; PENDIENTE DE VALIDACIÓN EN VIRTUALBOX (20/12/2026)
+### 21.9 Microobjetivo 6D.3: actualización independiente de SES Central — CERRADO FUNCIONALMENTE (21/12/2026)
 
-**Estado:** el propietario ratificó continuar con la actualización controlada de una única instancia de SES Central (20/12/2026). Continúan vigentes las decisiones de 20.1 (puntos 24 a 28) y 21.7: actualizar Central independientemente de A y B, sólo sin migraciones globales pendientes y sin distribución en curso. 6D.1 y 6D.2 están cerradas. El diseño técnico que sigue desarrolla este alcance; la implementación aún no se ha realizado.
+**Cierre:** validado en VirtualBox y aprobado por Codex; ver «Validación de los ajustes de cierre y cierre de 6D.3», al final de la sección. Los apartados que siguen conservan el diseño y el recorrido en el orden en que ocurrieron, con el estado que tenían en ese momento.
+
+**Estado:** el propietario ratificó continuar con la actualización controlada de una única instancia de SES Central (20/12/2026). Continúan vigentes las decisiones de 20.1 (puntos 24 a 28) y 21.7: actualizar Central independientemente de A y B, sólo sin migraciones globales pendientes y sin distribución en curso. 6D.1 y 6D.2 están cerradas. El diseño técnico que sigue desarrolla este alcance; al redactarlo, la implementación aún no se había realizado.
 
 **Objetivo funcional:** el Supervisor puede buscar, elegir e instalar una versión publicada de SES Central desde su propia interfaz, conocer el resultado y recuperar el servicio anterior ante un fallo de instalación. La operación conserva las versiones, roles, asignaciones, contenedores y bases de las instancias comerciales. Las sesiones vigentes siguen sujetas a las reglas habituales.
 
@@ -2109,7 +2111,7 @@ Un proxy inverso estable recibiría las solicitudes de Cloudflare y las dirigir�
 
 Esta alternativa podría evitar la interrupción del acceso comercial al sustituir Central. Requiere compatibilidad de las dos versiones de Central con `ses_global`, las instancias comerciales, el ejecutor y las sesiones; además del control de la conmutación, las peticiones en curso y la recuperación. El proxy y el servidor seguirían siendo puntos únicos de fallo. **ACORDADO (20/12/2026):** el propietario aprobó diferir esta alternativa y completar 6D.3 con una sola instancia de Central para mantener la simplicidad y finalizar la etapa 6. Se conserva como posible evolución si la frecuencia de actualizaciones o los horarios de los clientes justifican eliminar esa interrupción. Sin diseño detallado ni autorización de implementación de las dos instancias.
 
-#### Observación durante la validación funcional de 6D.3 (21/12/2026) — PROPUESTA PENDIENTE
+#### Observación durante la validación funcional de 6D.3 (21/12/2026) — RESUELTA con los ajustes de cierre
 
 - En SES Central `28be045`, el Supervisor observa tres versiones publicadas: `v1.1.0-prueba.2`, `v1.1.0-prueba.1` y `v1.1.0-prueba-central.1`. La última de la lista es la única candidata de esta prueba que incluye 6D.3. El listado procede del mismo paquete GHCR usado por Compras y se ordena por texto de etiqueta con comparación numérica, no por fecha de publicación. No distingue el componente de destino; las imágenes anteriores se rechazan durante la prevalidación después de seleccionarlas.
 - **Necesidad planteada por el propietario:** poder identificar inequívocamente qué versión corresponde instalar en producción y permitir que un tercero realice la tarea. **Propuesta pendiente:** establecer una identificación inequívoca de las publicaciones de Central y de Compras, separar las ofertas en sus pantallas, distinguir las versiones de prueba de las oficiales y destacar la última versión oficial disponible de cada componente. Mantener la confirmación expresa y la comprobación de compatibilidad del ejecutor. Evaluar una convención de etiquetas como solución incremental, conservando la decisión de independencia de paquetes e imágenes de 20.1. Definir los nombres y las reglas antes de implementar. La etiqueta de prueba ya publicada se conserva como evidencia histórica.
@@ -2124,7 +2126,7 @@ Esta alternativa podría evitar la interrupción del acceso comercial al sustitu
 - Inicio 03:47:00 UTC, fin 03:50:31 UTC (aproximadamente 3 min 31 s); descarga desde 03:47:02 hasta 03:50:15 (aproximadamente 3 min 13 s); instalación de Central desde 03:50:24 hasta la comprobación final de las 03:50:31. No se midió el intervalo exacto de indisponibilidad HTTP. En la preparación de la VM fue necesario aplicar de nuevo la corrección temporal de DNS ya conocida.
 - **Pendiente de corroboración:** acceso comercial desde el dominio público tras el reinicio (la consulta sin autenticar desde el anfitrión responde redirección HTTP 302); no se provocó un fallo real de arranque, una incompatibilidad global real, una petición comercial prolongada durante el drenaje ni una interrupción del ejecutor en la VM. Tales casos conservan la cobertura de desarrollo y las limitaciones documentadas. Se mantienen pendientes las correcciones de selección y presentación de versiones y de desbordamiento del menú, antes del cierre funcional.
 
-#### Diseño de los ajustes de cierre de 6D.3 — PROPUESTA TÉCNICA (21/12/2026)
+#### Diseño de los ajustes de cierre de 6D.3 — APROBADO, IMPLEMENTADO Y VALIDADO (21/12/2026)
 
 **Selección inequívoca de versiones.** Se propone la convención siguiente, manteniendo por ahora el paquete GHCR privado existente. La selección por componente es independiente, y la separación física de paquetes e imágenes de 20.1 permanece como evolución pendiente.
 
@@ -2142,7 +2144,7 @@ Son nombres de ejemplo, salvo la propuesta de usar `central-v1.1.0-prueba.2` par
 
 La propuesta se somete al propietario. Sus criterios de aceptación son selección inequívoca de destino y canal incluso ante un pedido directo incorrecto, última publicación identificable, flujo de actualización y recuperación preservado, y menú dentro del contenedor. La publicación, las operaciones de instalación en VirtualBox, el commit y el push conservan sus autorizaciones diferenciadas.
 
-#### Implementación de los ajustes de cierre de 6D.3 (21/12/2026) — implementados y probados en desarrollo; sin commit; pendientes de revisión y de VirtualBox
+#### Implementación de los ajustes de cierre de 6D.3 (21/12/2026) — versionada en `13e81be` y validada en VirtualBox
 
 **Decisión consensuada (21/12/2026):** el propietario aprobó el diseño anterior al encargar su implementación. 6D.3 sigue abierta hasta revisar y validar estos ajustes; 6E sigue pendiente y sin autorizar.
 
@@ -2163,3 +2165,29 @@ La propuesta se somete al propietario. Sus criterios de aceptación son selecci�
 **Pruebas en desarrollo (21/12/2026):** nuevas `versionesPublicadas.test.mjs` (11: clasificación, orden numérico, canales, canal no válido, rechazo de pedidos directos sin tocar `.env` ni Docker, consulta compartida y rutas de Central) y `estadoVersiones.test.mjs`; suites relacionadas del backend 156 de 156 (las existentes pasaron a usar nombres de la convención y protocolo 6) y frontend 47 de 47; lint, `build` y `build:central`; validación de etiquetas del workflow ejecutada localmente. En el navegador, con una Central simulada: menú sin desbordamiento a 375, 640, 768, 846, 1024 y 1280 px, oferta por canal y actualización simulada en Central, y listado del asistente de Compras. **No comprobado:** GHCR, Docker y systemd reales, el workflow en GitHub y la transición desde la Central instalada en VirtualBox.
 
 **Dictamen de la reauditoría de los ajustes de cierre (21/12/2026, informado por el propietario): APTO PARA COMMIT Y VALIDACIÓN FUNCIONAL EN VIRTUALBOX.** Codex concluyó favorablemente. El propietario autorizó el commit, la publicación de `central-v1.1.0-prueba.2` y la preparación de VirtualBox. El dictamen no cierra la etapa: **6D.3 permanece abierta hasta la validación funcional conjunta**; la actualización desde la interfaz la realizarán el propietario y Codex.
+
+#### Validación de los ajustes de cierre y cierre de 6D.3 (21/12/2026) — DECISIÓN CONSENSUADA
+
+**6D.3 queda cerrada funcionalmente.** El propietario informó la validación funcional satisfactoria en VirtualBox y la aprobación de Codex: Central actualizada, ejecutor protocolo 6 operativo, menú corregido y versiones separadas por componente y canal. Con 6D.1, 6D.2 y 6D.3 cerradas, **6D queda completa**. **6E es el próximo objetivo, sin diseño detallado y pendiente de autorización.**
+
+**Publicación.** Commit `13e81beb1fb63d40da3e386213ba12fcfec377a7`, etiqueta `central-v1.1.0-prueba.2`, [workflow 4 de publicación](https://github.com/DarioPeovich/gestion-compras/actions/runs/50727020937) satisfactorio, digest `sha256:1f10b78a9b6a2361a22a9688a46237bfe7c6276853af7c6207910434d86090ec`.
+
+**Preparación del ejecutor (registro `/home/dario/preparacion-protocolo6.log`).** Protocolo 6 con canal `pruebas`, con respaldo del anterior en `/opt/ses-ejecutor.antes-protocolo6-20261221-041920`; todas las verificaciones correctas: la consulta de Central sólo entregó `central-v1.1.0-prueba.2` y la de Compras `v1.1.0-prueba.2` y `.1`; contenedores, `.env` y `compose.yaml` sin cambios.
+
+**Actualización desde la pantalla (registro del servicio `ses-ejecutor`, horas UTC).**
+- 04:21:58: un pedido de `v1.1.0-prueba.2` desde la Central anterior, que muestra juntos ambos componentes, **fue rechazado** por el ejecutor («es de SES Compras, no de SES Central»).
+- 04:22:09 a 04:24:52: operación `3bf58614-9ee5-4775-b135-307e723b8a10` **COMPLETADA**, de `v1.1.0-prueba-central.1` a `central-v1.1.0-prueba.2` (unos 2 min 43 s, de los que la descarga llevó 2 min 27 s). No se midió la indisponibilidad HTTP.
+- Comprobación posterior de sólo lectura: `/api/status` de Central informa `central-v1.1.0-prueba.2` y las instancias comerciales siguen como estaban (A `v1.1.0-prueba.2`, B `v1.1.0-prueba.1`).
+
+**Alcance de esta evidencia.** No se volvió a inspeccionar, tras esta segunda actualización, la imagen desplegada, `.env`, los contenedores ni el archivo de respaldo de `ses_global` (requieren privilegios de administrador); consta que el ejecutor registró el respaldo y la verificación. El menú y la presentación de versiones se validaron a la vista, por el propietario y Codex.
+
+**Pruebas pendientes (no bloquean el cierre; candidatas a 6E o a la puesta en producción):**
+- Acceso comercial por el dominio público tras reiniciar Central.
+- Drenaje con una petición comercial prolongada.
+- Recuperación con una imagen que no arranca.
+- Incompatibilidad real con `ses_global`.
+- Interrupción del ejecutor durante una operación.
+- Canal `produccion` en un servidor real y publicación de una versión oficial (todavía no existe ninguna: un servidor de producción no ofrecería versiones).
+- Asistente de Compras en la VM con el filtro nuevo: se verificó la consulta del ejecutor, pero no consta una revisión de esa pantalla.
+
+Los casos de fallo conservan la cobertura de desarrollo ya documentada.

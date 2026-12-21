@@ -1007,11 +1007,11 @@ sudo docker compose ps
 
 **Qué se espera ver:** sólo los respaldos empresariales identificables ofrecen «Restaurar» y el resto explica por qué; el panel muestra empresa, fecha del respaldo e instancia asignada; el mantenimiento se completa desde el mismo panel; «Restaurar este respaldo» se habilita sólo con la empresa en «Lista para mantenimiento»; la ventana final muestra la base `_previa_`; la empresa queda detenida hasta habilitarla. Procedimiento completo y alcance: documento 10, sección 21.8. **Todavía no se validó en VirtualBox.**
 
-## 22. Actualizar SES Central desde su administración (documento 10, sección 21.9, 6D.3; **recorrido principal validado en VirtualBox el 21/12/2026 con protocolo 5; los ajustes de versiones y menú, con protocolo 6, sólo en desarrollo**)
+## 22. Actualizar SES Central desde su administración (documento 10, sección 21.9, 6D.3; **validada en VirtualBox y cerrada el 21/12/2026, con protocolo 6**)
 
 ### Pasar a las versiones por componente y canal (protocolo 6)
 
-Orden obligatorio: **primero el ejecutor, después Central** (la Central corregida declara el protocolo 6). No cambia `compose.yaml` ni las bases.
+Hecho en VirtualBox el 21/12/2026. En otro servidor que ya tenga 6D.3 con protocolo 5, el orden es obligatorio: **primero el ejecutor, después Central** (la Central corregida declara el protocolo 6). No cambia `compose.yaml` ni las bases.
 
 1. Reinstalar el ejecutor con un paquete que incluya los ajustes (suma `versiones.mjs`):
 
@@ -1043,7 +1043,7 @@ Volver atrás el canal: borrar `canal.conf`, `daemon-reload` y reiniciar el ejec
 La pestaña **Actualización de SES Central** (sólo Supervisor) cambia la versión de SES Central a una **versión publicada en GHCR**, sin tocar las instancias A y B ni las bases de las empresas. La controla el **ejecutor del host**, que sigue aunque Central se reinicie. **Interrumpe unos minutos el acceso de todas las empresas**, porque Central también atiende `/compras/`: hacerlo sin actividad comercial.
 
 **Primera instalación de la función (hecha en VirtualBox el 21/12/2026 con protocolo 5; en un servidor nuevo, una sola vez y a mano):**
-1. **Reinstalar el ejecutor del host** (protocolo 5; suma `actualizacionCentral.mjs`, `admision.mjs` e `imagen.mjs`, y cambia `ejecutor.mjs`, `operaciones.mjs`, `instalacion.mjs` y `respaldos.mjs`). Con un paquete preparado con `node scripts/prepararPaquete.mjs <carpeta> --sin-commit` y copiado a la VM:
+1. **Reinstalar el ejecutor del host** (la primera vez fue con protocolo 5; hoy el paquete instala el 6; suma `actualizacionCentral.mjs`, `admision.mjs`, `imagen.mjs` y `versiones.mjs`, y cambia `ejecutor.mjs`, `operaciones.mjs`, `instalacion.mjs` y `respaldos.mjs`). Con un paquete preparado con `node scripts/prepararPaquete.mjs <carpeta> --sin-commit` y copiado a la VM:
 
 ```bash
 sudo install -m 644 ~/paquete-central6d3/ejecutor/*.mjs /opt/ses-ejecutor/
@@ -1051,7 +1051,7 @@ sudo systemctl restart ses-ejecutor
 sudo curl -s --unix-socket /var/lib/ses-ejecutor/ejecutor.sock http://localhost/v1/central/operacion
 ```
 
-La última tiene que responder `"protocolo":5` y `"operacion":null`.
+La última tiene que responder `"protocolo":6` y `"operacion":null`.
 
 2. **Instalar a mano la primera Central con 6D.3** (como en las secciones 20 y 21: construir la imagen con una etiqueta local, cambiar sólo `SES_CENTRAL_VERSION` en `.env` y `sudo docker compose up -d --no-deps ses-central`). Su pantalla muestra la pestaña nueva y `GET /api/status` informa `version`.
 3. **Para probar la actualización hace falta una segunda versión publicada** con el código de 6D.3 y una diferencia visible (la publicación requiere autorización del propietario: etiqueta Git y `publicar-imagen.yml`, como en la sección 16). Una versión publicada **anterior** a 6D.3 se rechaza a propósito: no trae `scripts/verificarCentral.mjs`. Una etiqueta local `-sin-commit` no se acepta como candidata; sí puede ser el destino de la recuperación.
@@ -1087,4 +1087,4 @@ sudo docker compose up -d --no-deps ses-central
 
 **Volver atrás de esta sección** es lo mismo que cualquier cambio de Central: poner la versión anterior en `SES_CENTRAL_VERSION` y recrear `ses-central`. El ejecutor de protocolo 6 sigue atendiendo a la Central anterior (conserva sus rutas).
 
-**Estado de la validación (21/12/2026):** el recorrido principal se validó en VirtualBox con protocolo 5 (documento 10, sección 21.9). **Sin comprobar en la VM:** el regreso del acceso por el dominio público, el drenaje con peticiones reales, una recuperación con una imagen que no arranca, la interrupción del ejecutor y todo lo del protocolo 6.
+**Estado de la validación (21/12/2026):** actualización desde la pantalla, ejecutor protocolo 6, versiones por componente y canal y menú validados en VirtualBox; 6D.3 cerrada (documento 10, sección 21.9). **Sin comprobar en la VM:** el regreso del acceso por el dominio público, el drenaje con una petición prolongada, una recuperación con una imagen que no arranca, una incompatibilidad real con `ses_global`, la interrupción del ejecutor y el canal `produccion` con una versión oficial.

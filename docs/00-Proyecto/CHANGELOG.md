@@ -2,7 +2,9 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
-## Ajustes de cierre de 6D.3: versiones por componente y canal, y menú — 21/12/2026 (implementados y probados en desarrollo; **sin commit; pendientes de revisión y de VirtualBox**)
+## Ajustes de cierre de 6D.3: versiones por componente y canal, y menú — 21/12/2026 (versionados en «fix: selección de versiones y menú de SES Central (etapa 6D.3)»; **validados en VirtualBox**)
+
+**6D.3 cerrada funcionalmente el 21/12/2026** (validación en VirtualBox y aprobación de Codex), y con ella 6D. Central actualizada desde su pantalla a `central-v1.1.0-prueba.2` con el ejecutor protocolo 6. Quedan pruebas de fallo y de producción sin ejecutar (documento 10, 21.9). **Próximo objetivo: 6E, pendiente de autorización.**
 
 Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 21.9.
 
@@ -12,7 +14,7 @@ Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actuali
 - El menú de administración permite el salto de fila. El workflow valida la convención y `prepararPaquete.mjs` admite `--etiqueta`, **obligatorio si el commit tiene varias etiquetas** (si falta, se detiene y las lista).
 - Pruebas: backend 156 de 156, frontend 47 de 47, lint y builds; menú verificado entre 375 y 1280 px con Central simulada.
 
-## Actualización independiente de SES Central, microobjetivo 6D.3 — 21/12/2026 (versionada en «feat: actualización independiente de SES Central (etapa 6D.3)»; recorrido principal validado en VirtualBox; **no cerrada**)
+## Actualización independiente de SES Central, microobjetivo 6D.3 — 21/12/2026 (versionada en «feat: actualización independiente de SES Central (etapa 6D.3)»; recorrido principal validado en VirtualBox; **cerrada después, ver arriba**)
 
 Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 21.9, y procedimiento en `despliegue/INSTALACION-DOCKER.md`, sección 22.
 
