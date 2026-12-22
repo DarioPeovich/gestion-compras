@@ -112,7 +112,7 @@ y abrir `http://localhost:3001` (con `SES_FRONTEND_ORIGINS=http://localhost:3001
 ### Comprobado (12/12/2026, imagen `5337848-sin-commit`)
 
 1. `sudo docker compose ps`: ambos servicios `healthy`; `sudo docker compose exec ses-estable id` → `uid=1000(node)`.
-2. Activación del Supervisor, alta de la empresa (con la base creada en el paso 5) y del administrador, vinculación con un usuario WinDev y consultas de proveedores, artículos y costos. WinDev debe ser alcanzable **desde el contenedor** (la IP de Windows por la red de la VM; no `localhost`). Conviene que esa IP sea **fija**: si cambia, hay que actualizar la URL de WebDev de cada empresa desde el Supervisor (en la VM de pruebas pasó a `192.168.100.159`, fija, el 14/12/2026).
+2. Activación del Supervisor, alta de la empresa (con la base creada en el paso 5) y del administrador, vinculación con un usuario WinDev y consultas de proveedores, artículos y costos. WinDev debe ser alcanzable **desde el contenedor** (la IP de Windows por la red de la VM; no `localhost`). Conviene que esa IP sea **fija**: si cambia, hay que actualizar la URL de WebDev de cada empresa desde el Supervisor (en la VM de pruebas pasó a `192.168.100.159`, fija, el 14/12/2026). **Actualización (22/12/2026):** tras un corte de energía, Windows informó un conflicto con esa dirección; las dos URL de WebDev de la VM (red NAT) pasaron a `http://10.0.2.2`, la dirección del anfitrión por NAT, y se comprobaron los ingresos. Vale para este entorno de prueba; no es una solución de comunicaciones para producción.
 3. Carga de un JPEG (convertido a PDF) y de un PDF original desde el navegador; ambos quedan en `/srv/ses/datos/documentos` y se visualizan.
 4. `sudo docker compose down` y luego `sudo docker compose up -d`: persisten la sesión, la empresa, los documentos y el parámetro de IVA 21 % (**nunca** usar `down -v` ni borrar `/srv/ses/datos`).
 
@@ -867,6 +867,7 @@ Sin cambios respecto de la sección 19 (paquete con `scripts/prepararPaquete.mjs
 - **Validado en la VM (19/12/2026)** con `c63f83f-ux3-sin-commit`: nombres de acciones, instalación/«Utilizar esta versión» sobre las versiones ya disponibles, «Estado actual» y la **finalización automática** (sin accionar el botón de promoción). Estado final: B ESTABLE `v1.1.0-prueba.1` con las dos empresas, A PILOTO `v1.1.0-prueba.2` sin empresas.
 - **Ajustes visuales posteriores** (rótulos «Lista para actualizar», «Actualización OK» + «Pendiente de habilitar», botones verde y rojo): verificados en desarrollo; se verán al instalar la siguiente versión de Central.
 - **No comprobado:** un fallo real de la promoción automática y la instalación de una versión publicada distinta. Detalle en el documento 10, sección 21.6.
+- **Actualización posterior (22/12/2026, 6E):** se validaron la instalación de una versión publicada distinta (`v1.1.0-prueba.3`) y el ciclo completo hasta la finalización automática (sección 23). Un fallo real de la promoción automática sigue sin comprobarse.
 
 ---
 
@@ -1088,3 +1089,17 @@ sudo docker compose up -d --no-deps ses-central
 **Volver atrás de esta sección** es lo mismo que cualquier cambio de Central: poner la versión anterior en `SES_CENTRAL_VERSION` y recrear `ses-central`. El ejecutor de protocolo 6 sigue atendiendo a la Central anterior (conserva sus rutas).
 
 **Estado de la validación (21/12/2026):** actualización desde la pantalla, ejecutor protocolo 6, versiones por componente y canal y menú validados en VirtualBox; 6D.3 cerrada (documento 10, sección 21.9). **Sin comprobar en la VM:** el regreso del acceso por el dominio público, el drenaje con una petición prolongada, una recuperación con una imagen que no arranca, una incompatibilidad real con `ses_global`, la interrupción del ejecutor y el canal `produccion` con una versión oficial.
+
+**Actualización posterior (22/12/2026, 6E):** al actualizar a `central-v1.1.0-prueba.3` se comprobó el regreso del acceso por el dominio público. Desde esa versión, el aviso y el botón de recarga desaparecen una vez cargada la pantalla nueva (se determina por la identidad de la compilación) y «Ver detalle» conserva el resultado histórico. Los demás puntos de la lista anterior siguen sin comprobar.
+
+---
+
+## 23. Validación integral y cierre de 6E y de la etapa 6 (documento 10, sección 21.10; **validada en VirtualBox y cerrada el 22/12/2026**)
+
+No agrega procedimientos: recorre los de las secciones 20 a 22 desde el dominio público, con las versiones de prueba publicadas desde el commit `b83b868` (`central-v1.1.0-prueba.3` y `v1.1.0-prueba.3`). Publicaciones, digest, cronología y evidencias: documento 10, sección 21.10.
+
+**Comprobado:** actualización de Central, respaldo en caliente, instalación en la instancia vacía, piloto con aviso, bloqueo, traslado y habilitación, aprobación, suspensión y nueva aprobación, distribución a la segunda empresa, promoción automática, restauración de una empresa con habilitación expresa, conservación de datos y documentos, y rechazo del acceso administrativo a un usuario comercial.
+
+**Estado final de la VM:** Central `central-v1.1.0-prueba.3`; A ESTABLE `v1.1.0-prueba.3` con las dos empresas; B PILOTO `v1.1.0-prueba.1` sin empresas; ejecutor protocolo 6, canal `pruebas`, sin operaciones pendientes; 4,1 GiB libres (86 % de uso).
+
+**Sin comprobar:** migraciones estructurales nuevas o una incompatibilidad real, fallos inducidos de imagen o Docker, interrupción del ejecutor durante una operación, drenaje de una petición prolongada, base grande o carga real, duración exacta de la indisponibilidad pública, cierre del navegador con una operación en curso (sí la recuperación del resultado al recargar), restauración global, OCR o IA, registración definitiva con estas imágenes, publicación oficial y producción. Antes de publicar más versiones en esta VM hay que evaluar capacidad y retención de imágenes, caché y respaldos (no se limpió nada).

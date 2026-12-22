@@ -2,9 +2,18 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Aviso de recarga de SES Central, validación integral 6E y cierre de la etapa 6 — 22/12/2026
+
+**6E y la etapa 6 (6A a 6E) quedan cerradas funcionalmente en VirtualBox**, con aprobación del propietario. No es una puesta en producción ni una nueva versión comercial oficial. Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 21.10.
+
+- **Ajuste** (`b83b868`, «fix: corregir aviso de recarga de SES Central (etapa 6E)»): el aviso y el botón «Recargar SES Central» dependen de la identidad de la compilación cargada, ya no sólo del resultado COMPLETADA; el detalle histórico se conserva. Probado en desarrollo y en VirtualBox.
+- **Publicaciones de prueba privadas** desde ese commit: `central-v1.1.0-prueba.3` y `v1.1.0-prueba.3`.
+- **Validación integral** desde el dominio público: actualización de Central, respaldo en caliente, instalación, piloto, aprobación y suspensión, distribución, promoción automática y restauración de una empresa; datos y documentos conservados.
+- **Sin ejercitar:** migraciones estructurales, fallos inducidos, carga real, restauración global, OCR/IA, publicación oficial y producción (lista completa en 21.10).
+
 ## Ajustes de cierre de 6D.3: versiones por componente y canal, y menú — 21/12/2026 (versionados en «fix: selección de versiones y menú de SES Central (etapa 6D.3)»; **validados en VirtualBox**)
 
-**6D.3 cerrada funcionalmente el 21/12/2026** (validación en VirtualBox y aprobación de Codex), y con ella 6D. Central actualizada desde su pantalla a `central-v1.1.0-prueba.2` con el ejecutor protocolo 6. Quedan pruebas de fallo y de producción sin ejecutar (documento 10, 21.9). **Próximo objetivo: 6E, pendiente de autorización.**
+**6D.3 cerrada funcionalmente el 21/12/2026** (validación en VirtualBox y aprobación de Codex), y con ella 6D. Central actualizada desde su pantalla a `central-v1.1.0-prueba.2` con el ejecutor protocolo 6. Quedan pruebas de fallo y de producción sin ejecutar (documento 10, 21.9). 6E, entonces pendiente, se cerró el 22/12/2026 (entrada anterior).
 
 Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 21.9.
 
@@ -23,7 +32,7 @@ Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actuali
 - Central: admisión como primer middleware, `/api/status` con `version` y rutas de la operación; la imagen y la descarga de 6B se extrajeron a `imagen.mjs` sin cambiar sus contratos.
 - Pruebas en desarrollo: ejecutor (37), admisión (10), servicio (5), PostgreSQL descartable (3), suites relacionadas (129 y 17 con PostgreSQL) y frontend (44, lint, `build`, `build:central`), más un recorrido en el navegador con una Central simulada. **No comprobado:** Docker/GHCR/Compose reales, reinicio real, Cloudflare, recuperación con imagen que no arranca.
 - **Correcciones de la auditoría (21/12/2026):** confirmación vigente del cierre y de cero peticiones en curso inmediatamente antes de reemplazar Central (si se pierde, se aborta sin modificar nada) e Id exacto de la imagen que se ejecutaba, conservado y exigido en la recuperación (si no vuelve esa misma imagen, «requiere intervención»). Una prueba de regresión por escenario (44 en el ejecutor de actualización; suites relacionadas 131 de 131).
-- Requiere reinstalar el ejecutor, instalar a mano la primera Central con 6D.3 y publicar una segunda versión (con autorización) para validarla. 6E sigue pendiente y sin autorizar.
+- Requiere reinstalar el ejecutor, instalar a mano la primera Central con 6D.3 y publicar una segunda versión (con autorización) para validarla. 6E sigue pendiente y sin autorizar. *(Estado a esa fecha; 6E se cerró el 22/12/2026.)*
 
 ## Administración de respaldos desde SES Central, microobjetivo 6D.1 — 20/12/2026 (cerrada funcionalmente; versionada en el commit «feat: respaldos en caliente desde SES Central (etapa 6D.1)»)
 
@@ -36,13 +45,13 @@ Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actuali
 - **Ajustes de interfaz:** el mantenimiento dentro de la pantalla de respaldos (paquete `respaldos2`, **no desplegado**) quedó reemplazado por el respaldo en caliente; las horas en formato de 24 horas se validaron.
 - **Revisión (20/12/2026): respaldo en caliente.** La empresa se respalda con sus usuarios operando (instantánea `pg_export_snapshot` + `pg_dump --snapshot`, referencias y PDF de la misma instantánea; aborta y limpia ante un PDF faltante). La pantalla ofrece «Respaldar» directo y ya no incluye acciones de mantenimiento. Probado con PostgreSQL real en bases descartables.
 - **Validado en VirtualBox (20/12/2026, `6848aec-resp3-sin-commit`):** respaldo en caliente de SES Empresa de Prueba con sesión comercial activa (`compras_prueba_20261220T153450Z.dump`, 494.085 bytes, seis PDF con SHA-256 coincidente; las seis referencias de `pg_restore` coinciden con el manifiesto); interfaz simplificada y 24 horas; 36 respaldos antes y 37 después con las 95 entradas anteriores; A, B, PostgreSQL y Cloudflare operativos. La concurrencia documental se probó sólo en desarrollo; el rendimiento con carga real no se evaluó.
-- **6D.1 cerrada funcionalmente.** (En ese momento 6D.2, 6D.3 y 6E estaban pendientes; 6D.2 se cerró después, ver más abajo; 6D.3 y 6E siguen pendientes.)
+- **6D.1 cerrada funcionalmente.** (En ese momento 6D.2, 6D.3 y 6E estaban pendientes; 6D.2 se cerró después, ver más abajo; 6D.3 y 6E estaban pendientes entonces; se cerraron el 21 y el 22/12/2026.)
 
 ## Restauración controlada de empresas desde SES Central, 6D.2 — 20/12/2026 (cerrada funcionalmente; validada en VirtualBox; versionada en el commit «feat: restauración controlada de empresas desde SES Central (etapa 6D.2)»)
 
 - **Validación real (20/12/2026):** el propietario informó la validación funcional y técnica como satisfactoria con `restauracion1` (base `compras_prueba_previa_20261220215726` conservada, ambas empresas operativas; verificaciones finales por SSH informadas satisfactorias, sin su salida detallada en el registro). Primer intento: rechazo de la autenticación administrativa, resuelto regenerando el archivo de la credencial.
 - **Ajustes posteriores (paquete `restauracion2`, `9494b57-rest2-sin-commit`):** el panel de restauración se cierra al habilitar y el resumen de la última operación agrega «Estado actual» de la empresa; la etiqueta «Operando» de «Generar un respaldo» pasa a «Respaldo en caliente»; mensaje específico, sin credenciales, cuando PostgreSQL rechaza la autenticación administrativa. **Correcciones de la revisión:** «Estado actual» se refresca con «Actualizar consulta» y cada 10 s; el usuario del error de autenticación se compara de forma exacta con el administrativo (`ses_admin_app` ya no se confunde con `ses_admin`). Pendiente de la próxima versión comercial: aviso de mantenimiento de 1 minuto.
-- **Cierre (20/12/2026): 6D.2 cerrada funcionalmente.** Validado en VirtualBox con Central `9494b57-rest2-sin-commit`: etiqueta «Respaldo en caliente», actualización del «Estado actual» durante el mantenimiento y cierre automático del panel al habilitar. Se aprovechó la restauración anterior, sin sustituir otra vez la base. El **mensaje de autenticación administrativa y la comparación exacta del usuario** quedaron probados **sólo en desarrollo**. 6D.3 y 6E siguen pendientes y sin autorización.
+- **Cierre (20/12/2026): 6D.2 cerrada funcionalmente.** Validado en VirtualBox con Central `9494b57-rest2-sin-commit`: etiqueta «Respaldo en caliente», actualización del «Estado actual» durante el mantenimiento y cierre automático del panel al habilitar. Se aprovechó la restauración anterior, sin sustituir otra vez la base. El **mensaje de autenticación administrativa y la comparación exacta del usuario** quedaron probados **sólo en desarrollo**. 6D.3 y 6E siguen pendientes y sin autorización. *(Estado a esa fecha; ambos se cerraron después, el 21 y el 22/12/2026.)*
 
 ### Implementación original de 6D.2 (implementada y probada en desarrollo antes de la validación)
 

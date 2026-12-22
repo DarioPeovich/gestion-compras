@@ -305,7 +305,7 @@ Se informan sin resolverlas unilateralmente.
 | --- | --- |
 | Diseño conceptual (este documento) | **Consensuado**, 04/12/2026 |
 | Verificaciones técnicas (sección 15) | **Revisión del repositorio realizada** antes de aprobar la secuencia. En 1B se verificaron la instalación y el funcionamiento del paquete en Ubuntu, con validación HTTPS parcial. Las pruebas de OCR con IA, registración definitiva, ejecución como servicio y respaldo con restauración siguen pendientes (sección 18.3 a 18.7). Las verificaciones de las etapas 2 a 6 corresponden a sus respectivas etapas. |
-| Planificación e implementación | Secuencia de seis etapas aprobada (sección 18); **las etapas 1A y 1B (validación en Ubuntu) están ejecutadas**; la etapa 2 está finalizada dentro del alcance validado (sección 18.8); la 3, validada en VirtualBox con el traslado a Hostinger pendiente; la 4, finalizada (sección 19); la 5, **cerrada** (17/12/2026; sección 20); la 6, sin autorización |
+| Planificación e implementación | Secuencia de seis etapas aprobada (sección 18); **las etapas 1A y 1B (validación en Ubuntu) están ejecutadas**; la etapa 2 está finalizada dentro del alcance validado (sección 18.8); la 3, validada en VirtualBox con el traslado a Hostinger pendiente; la 4, finalizada (sección 19); la 5, **cerrada** (17/12/2026; sección 20); la 6, **cerrada funcionalmente en VirtualBox** (22/12/2026; sección 21.10), sin puesta en producción |
 | Etapa 1A: paquete de producción | **Terminada (09/12/2026)** |
 | Etapa 1B: validación en Linux | **Ejecutada (10/12/2026): instalación y validación funcional satisfactorias en Ubuntu; HTTPS parcial; OCR con IA, registración definitiva, servicio y respaldo sin probar** (sección 18.3 a 18.7). **Etapa 2 finalizada dentro del alcance validado.** La etapa 3 se desarrolló después con Docker Compose: pasos 1 a 3 validados en VirtualBox, con pendientes; el traslado a Hostinger sigue pendiente (documento 10, secciones 18.9 a 18.11). |
 | Módulo de parametrización por empresa | **Cerrado** (documento 09) |
@@ -322,7 +322,7 @@ Se informan sin resolverlas unilateralmente.
 | 3 | Primer servidor Linux real | **Con Docker Compose (sección 18.9): pasos 1 (12/12/2026, con pendientes) y 2 (13/12/2026) validados en VirtualBox; paso 3 (14/12/2026, con pendientes) validado en VirtualBox (sección 18.11); traslado a Hostinger pendiente;** el VPS de Hostinger sigue con la instalación tradicional |
 | 4 | Mantenimiento seguro por empresa | **Finalizada** (14/12/2026) con el alcance funcional validado en VirtualBox (sección 19.12) |
 | 5 | Instancias ESTABLE y PILOTO | **Cerrada definitivamente** (17/12/2026), con la validación integral (sección 20.11) |
-| 6 | Administración Central | **En curso:** 6A, 6B y 6C validados y cerrados (17 y 18/12/2026; 21.5); **6D.1 cerrada funcionalmente (20/12/2026; 21.7)**; **6D.2 cerrada funcionalmente (20/12/2026; 21.8)**; **6D.3 cerrada funcionalmente (21/12/2026; 21.9)**; **6E es el próximo objetivo, pendiente de autorización** (sección 21) |
+| 6 | Administración Central | **Cerrada funcionalmente en VirtualBox (22/12/2026)**, con aprobación del propietario: 6A, 6B y 6C validados (17 y 18/12/2026; 21.3 a 21.5), 6D.1 y 6D.2 (20/12/2026; 21.7 y 21.8), 6D.3 (21/12/2026; 21.9) y la validación integral 6E (22/12/2026; 21.10). No implica puesta en producción |
 
 **El primer VPS se usa exclusivamente para validación hasta que exista un mecanismo de actualización segura.** Quedan fuera de la etapa 1A (preparación del paquete): mecanismos de actualización, mantenimiento, enrutamiento y Administración Central, Docker, CI/CD, etiquetas oficiales y máquinas virtuales. La exclusión de máquinas virtuales se refiere a la preparación del paquete productivo; no alcanza a la validación de la etapa 1B, que se realizó en una máquina virtual con Ubuntu.
 
@@ -1422,7 +1422,7 @@ La segunda publicación cubre lo que 20.10 dejaba sin ensayar sobre publicar con
 | 6B | Buscar, descargar e instalar versiones PILOTO desde GHCR | **Validado en VirtualBox y cerrado** (17/12/2026; 21.4) |
 | 6C | Administración visual de la selección de la piloto, actualización individual, aprobación, suspensión, distribución y promoción de versiones | **Validado en VirtualBox y cerrado** (17 y 18/12/2026; 21.5) |
 | 6D | Administración de respaldos, restauraciones y actualización independiente de SES Central | **Dividido (20/12/2026; 21.7):** 6D.1 respaldos, **validado en VirtualBox y cerrada funcionalmente** (20/12/2026); 6D.2 restauración controlada, **cerrada funcionalmente el 20/12/2026** (validada en VirtualBox con `restauracion1` y `restauracion2`; 21.8); 6D.3 actualización de Central, **cerrada funcionalmente el 21/12/2026** (validada en VirtualBox; 21.9) |
-| 6E | Validación integral del circuito de actualización desde el navegador | **Próximo objetivo.** Alcance aprobado (21.10); validación pendiente |
+| 6E | Validación integral del circuito de actualización desde el navegador | **Validada en VirtualBox y cerrada funcionalmente** con aprobación del propietario (22/12/2026, 21.10) |
 
 **Requisito transversal de toda la etapa 6:** ayuda contextual, con botones descriptivos y explicación de cada acción, su oportunidad y sus consecuencias (Roadmap 23).
 
@@ -1910,7 +1910,7 @@ Validación funcional **satisfactoria, aprobada por el propietario**, con SES Ce
 
 **Retorno de esta validación:** `SES_CENTRAL_VERSION=6848aec-resp1-sin-commit` (la versión anterior efectivamente desplegada).
 
-**6D.1 queda cerrada funcionalmente.** **6D.2** (restauración controlada) se implementó y cerró después (sección 21.8); **6D.3** (actualización independiente de SES Central) y **6E** permanecen **pendientes y sin autorización**.
+**6D.1 queda cerrada funcionalmente.** **6D.2** (restauración controlada) se implementó y cerró después (sección 21.8); **6D.3** (actualización independiente de SES Central) y **6E** permanecen **pendientes y sin autorización**. *(Actualización posterior: 6E se validó y cerró el 22/12/2026; ver 21.10.)*
 
 ### 21.8 Microobjetivo 6D.2: restauración controlada de empresas — ACORDADO; IMPLEMENTADO; VALIDADO EN VIRTUALBOX; CERRADO FUNCIONALMENTE (20/12/2026)
 
@@ -2009,7 +2009,7 @@ Para esa ronda se **aprovechó la restauración anterior: no se sustituyó otra 
 
 **Sin comprobar en la VM (se mantiene):** el rechazo por una incompatibilidad real de migraciones, un corte real del ejecutor o del contenedor a mitad de una restauración, un resultado desconocido real, una base grande y el rendimiento con carga real.
 
-**Fuera de 6D.2:** 6D.3 (actualización independiente de SES Central) y 6E siguen **pendientes y sin autorización**. El aviso de 1 minuto queda para la próxima versión comercial, y el límite conocido de la credencial (comprobarla antes de retirar la confirmación) no se implementó por no haberse pedido.
+**Fuera de 6D.2:** 6D.3 (actualización independiente de SES Central) y 6E siguen **pendientes y sin autorización**. El aviso de 1 minuto queda para la próxima versión comercial, y el límite conocido de la credencial (comprobarla antes de retirar la confirmación) no se implementó por no haberse pedido. *(Actualización posterior: 6E se validó y cerró el 22/12/2026; ver 21.10.)*
 
 **Pendiente (propuesta acordada, sin implementar):** el aviso de mantenimiento de **1 minuto** queda para la próxima versión comercial (ver el acuerdo de la sección 7: lo valida `mantenimientoEmpresaService.js` en las instancias comerciales, hoy sólo 5 y 10).
 
@@ -2146,7 +2146,7 @@ La propuesta se somete al propietario. Sus criterios de aceptación son selecci�
 
 #### Implementación de los ajustes de cierre de 6D.3 (21/12/2026) — versionada en `13e81be` y validada en VirtualBox
 
-**Decisión consensuada (21/12/2026):** el propietario aprobó el diseño anterior al encargar su implementación. 6D.3 sigue abierta hasta revisar y validar estos ajustes; 6E sigue pendiente y sin autorizar.
+**Decisión consensuada (21/12/2026):** el propietario aprobó el diseño anterior al encargar su implementación. 6D.3 sigue abierta hasta revisar y validar estos ajustes; 6E sigue pendiente y sin autorizar. *(Actualización posterior: 6E se validó y cerró el 22/12/2026; ver 21.10.)*
 
 | Componente | Publicación oficial | Publicación de prueba |
 | --- | --- | --- |
@@ -2168,7 +2168,7 @@ La propuesta se somete al propietario. Sus criterios de aceptación son selecci�
 
 #### Validación de los ajustes de cierre y cierre de 6D.3 (21/12/2026) — DECISIÓN CONSENSUADA
 
-**6D.3 queda cerrada funcionalmente.** El propietario informó la validación funcional satisfactoria en VirtualBox y la aprobación de Codex: Central actualizada, ejecutor protocolo 6 operativo, menú corregido y versiones separadas por componente y canal. Con 6D.1, 6D.2 y 6D.3 cerradas, **6D queda completa**. **6E es el próximo objetivo, sin diseño detallado y pendiente de autorización.**
+**6D.3 queda cerrada funcionalmente.** El propietario informó la validación funcional satisfactoria en VirtualBox y la aprobación de Codex: Central actualizada, ejecutor protocolo 6 operativo, menú corregido y versiones separadas por componente y canal. Con 6D.1, 6D.2 y 6D.3 cerradas, **6D queda completa**. **6E es el próximo objetivo, sin diseño detallado y pendiente de autorización.** *(Actualización posterior: 6E se validó y cerró el 22/12/2026; ver 21.10.)*
 
 **Publicación.** Commit `13e81beb1fb63d40da3e386213ba12fcfec377a7`, etiqueta `central-v1.1.0-prueba.2`, [workflow 4 de publicación](https://github.com/DarioPeovich/gestion-compras/actions/runs/50727020937) satisfactorio, digest `sha256:1f10b78a9b6a2361a22a9688a46237bfe7c6276853af7c6207910434d86090ec`.
 
@@ -2192,7 +2192,11 @@ La propuesta se somete al propietario. Sus criterios de aceptación son selecci�
 
 Los casos de fallo conservan la cobertura de desarrollo ya documentada.
 
-### 21.10 Microobjetivo 6E: validación integral en VirtualBox — ALCANCE ACORDADO; VALIDACIÓN PENDIENTE
+**Actualización posterior (22/12/2026, 6E; 21.10):** en VirtualBox se validaron el regreso del acceso comercial por el dominio público después de actualizar Central, el filtro por componente en el asistente de Compras (con la instalación comercial de `v1.1.0-prueba.3`) y la corrección del aviso de recarga de Central. Los demás puntos de la lista siguen pendientes; no se atribuyen pruebas adicionales a 6D.3.
+
+### 21.10 Microobjetivo 6E: validación integral en VirtualBox — CERRADO FUNCIONALMENTE (22/12/2026)
+
+**Estado (22/12/2026):** 6E y la etapa 6 están **cerradas funcionalmente** (ver «Decisión consensuada de cierre», al final). Los apartados siguientes conservan el orden y el estado que tenía cada punto cuando se registró.
 
 **Objetivo:** comprobar un circuito completo de actualización desde SES Central, con las instancias comerciales y sus empresas operando antes y después, sobre la versión que incorpora 6A a 6D.3. El recorrido debe integrar los mecanismos ya cerrados, confirmar la experiencia del Supervisor y obtener evidencia técnica suficiente para decidir el cierre de la etapa 6. El propietario aprobó el alcance de este plan. Se inicia con el relevamiento de sólo lectura y se mantienen las autorizaciones expresas de las operaciones indicadas más abajo.
 
@@ -2261,3 +2265,135 @@ Claude informó 12/12 pruebas focalizadas, ambos builds, lint focalizado y recor
 **Dictamen de Codex:** APTO PARA COMMIT Y PREPARACIÓN DE PUBLICACIÓN de las dos versiones de prueba, pendiente de autorización expresa. No se hicieron commits, etiquetas, push, publicaciones ni despliegues en esta revisión. El código existente de `central-v1.1.0-prueba.2` continuará mostrando el aviso durante la primera transición; se comprobará que desaparezca al recargar y volver a la pestaña con la nueva versión instalada. Si la consulta de infraestructura al concluir una operación conserva temporalmente un dato anterior, la indicación puede demorarse hasta la siguiente consulta; es una limitación de presentación y no condiciona la ejecución de la operación.
 
 **Autorización del propietario (22/12/2026):** crear el commit focalizado del ajuste de recarga y el registro documental de 6E, hacer push de `main`, crear y subir las etiquetas `central-v1.1.0-prueba.3` y `v1.1.0-prueba.3` sobre ese mismo commit y publicar ambas mediante el workflow documentado de GHCR. La instalación y actualización de la VM se realizarán posteriormente desde SES Central con su autorización operativa correspondiente. Se conservan los tests sin seguimiento ajenos a este objetivo.
+
+#### Publicaciones para el bloque 2 (22/12/2026) — PUBLICADAS Y VERIFICADAS; INSTALACIÓN PENDIENTE
+
+Claude Code realizó el commit autorizado `b83b8681f4e44e5988ff451ab518c130ca22f191` («fix: corregir aviso de recarga de SES Central (etapa 6E)»), lo subió a `main`, creó las dos etiquetas anotadas sobre ese mismo commit y ejecutó el workflow manual. Informó que el paquete GHCR `ses-compras` conserva su visibilidad privada.
+
+| Versión | Workflow | Digest publicado en `ghcr.io/dariopeovich/ses-compras` |
+| --- | --- | --- |
+| `central-v1.1.0-prueba.3` | [#5](https://github.com/DarioPeovich/gestion-compras/actions/runs/50962172549) | `sha256:55a6548928eb588f878e3cc221ab10b7532b47630ec76957ba2f2e13141f25f2` |
+| `v1.1.0-prueba.3` | [#6](https://github.com/DarioPeovich/gestion-compras/actions/runs/50962388299) | `sha256:bf35233bc365af32888d3c10b1df0ac967ed47ed309a3977e5feed39a0f47b09` |
+
+Codex comprobó por separado: HEAD y origin/main en el commit indicado, la referencia real de `main` y las referencias remotas dereferenciadas de ambas etiquetas en ese mismo commit; cinco archivos versionados y los dos tests sin seguimiento conservados; las dos ejecuciones de GitHub Actions completadas satisfactoriamente, incluido el paso de validación del paquete y publicación. Los logs de ambas ejecuciones coinciden con los digest, etiquetas y commit informados. La visibilidad privada fue comprobada por Claude Code. Al aceptar el informe, `/api/status` de la VM todavía informa `central-v1.1.0-prueba.2`. **Siguiente:** comprobar la oferta de la nueva Central en el navegador y realizar su actualización independiente con autorización operativa del propietario.
+
+#### Bloque 2 — actualización de SES Central desde el dominio público (22/12/2026)
+
+La pantalla anterior en `central-v1.1.0-prueba.2` ofreció `central-v1.1.0-prueba.3` con el prefijo del digest publicado (`55a6548928eb`). Dario efectuó la actualización desde la interfaz del Supervisor. Codex observó directamente por SSH el registro del ejecutor (operación `e9a5c242-4541-4676-9745-52ecd67a2f7e`): inició a las 03:27:05 UTC, descarga entre 03:27:07 y 03:29:09, verificación de compatibilidad, respaldo de `ses_global`, copia de configuración, cierre de admisión, sustitución a las 03:29:19 y resultado COMPLETADA a las 03:29:25 UTC (2 min 20 s en total). A continuación las API locales informaron A `v1.1.0-prueba.2`, Central `central-v1.1.0-prueba.3` y B `v1.1.0-prueba.1`, con las tres bases activas.
+
+El monitor de Codex sobre `http://127.0.0.1:3002/api/status` por el túnel SSH registró 143 respuestas satisfactorias en la Central anterior, una muestra no disponible a las 03:29:20.032 UTC y tres respuestas consecutivas de la nueva Central desde las 03:29:21.062 UTC (archivo local `C:/Users/Dario/evidencia-ses/6E-bloque2/central-api-20261222-002649.csv`). El último éxito anterior fue a las 03:29:18.982 UTC; la indisponibilidad de esa API local quedó acotada entre ambas muestras exitosas, unos 2,1 s de intervalo, no una medición exacta del tiempo caído ni del acceso público. Quedan por corroborar desde el navegador la recarga corregida, los accesos comerciales y la recuperación del resultado; por comparación privilegiada, la identidad de la imagen, el respaldo, la configuración y los Id de los contenedores comerciales/PostgreSQL.
+
+**Validación visual posterior a la recarga:** Dario compartió la ventana de progreso real durante «Descargando la imagen» (se mostró origen, destino y pasos registrados) y la pantalla del Supervisor por el dominio público después de volver a la pestaña. Con `central-v1.1.0-prueba.3` el resultado histórico satisfactorio sigue visible con «Ver detalle», y desaparecieron el mensaje y el botón de recarga. El ajuste UX está validado en su recorrido principal en VirtualBox. Falta verificar el detalle sin aviso y el regreso del acceso comercial de ambas empresas. La comparación técnica privilegiada se encargó para completar el bloque 2.
+
+#### Cierre del bloque 2 — APTO PARA CONTINUAR AL BLOQUE 3 (22/12/2026)
+
+Dario comprobó por el dominio público que el detalle conserva los doce pasos de la operación, la identidad de ambas versiones, el respaldo `ses_global_20261222T032914Z.dump` y la copia privada de configuración, sin aviso de recarga. Informó que tras recargar ambas sesiones comerciales (AdminPrueba y AdminPruebaB) permanecen operativas. El ajuste UX queda validado funcionalmente en VirtualBox. No se documentó una segunda apertura de PDF durante este bloque; se comprobará de nuevo en el recorrido comercial.
+
+Claude Code entregó el informe técnico `C:/Users/Dario/evidencia-ses/6E-bloque2/INFORME-6E-bloque2.md` con sus evidencias, y emitió APTO PARA CONTINUAR. Codex revisó el informe, extractos de `salida.utf8.txt` y comparó de forma independiente los inventarios de huellas de los bloques 1 y 2.
+
+- Central recreada con Id `fad528c94ce4`, digest/commit de la publicación y versión verificados. A, B, PostgreSQL y Cloudflare conservaron Id, imágenes y horas de inicio. La huella de `.env` excluyendo `SES_CENTRAL_VERSION` coincide con la inicial, la copia privada coincide con la huella completa inicial y las demás configuraciones permanecen iguales.
+- El respaldo global previo (21.446 bytes, SHA-256 `2b5acbb97811e5a857717e88a3c7f59bebbf745827e34841cdcbc1101db96e60`) coincide con el manifiesto y el registro del ejecutor. Codex cotejó 197 huellas iniciales y 199 posteriores: no faltó ni cambió ninguna de las anteriores y sólo se incorporaron el dump y su manifiesto (40 dumps y 40 manifiestos).
+- Roles, versiones comerciales, asignaciones, URL WinDev `http://10.0.2.2`, usuarios, migraciones y 9 referencias/PDF conservados; las 31 tablas de cada base comercial tienen la misma cantidad de filas. Ambas empresas están habilitadas y no hay operación en curso. Las operaciones históricas comerciales y de respaldos se conservaron. Ejecutor protocolo 6 sin reinicios; consultas iniciales y aceptación de publicación prueban canal de pruebas (la variable del servicio no se volvió a leer).
+- Espacio libre: 4,4 GiB, suficiente para la instalación comercial estimada de hasta 0,7 GB. Cloudflare registró una pérdida de conexión al origen a las 03:29:20 UTC, coincidente con la muestra no disponible de la API local; no se midió la duración pública exacta ni se ensayaron restauración global, fallos inducidos o interrupción durante una petición comercial prolongada.
+
+**Dictamen de Codex: APTO PARA CONTINUAR AL BLOQUE 3.** Próximo recorrido: respaldo en caliente de una empresa de prueba con sesión activa e instalación de `v1.1.0-prueba.3` únicamente en A PILOTO, previa confirmación del propietario desde SES Central.
+
+#### Bloque 3 — respaldo en caliente (22/12/2026)
+
+Antes de iniciar la distribución comercial, Dario abrió «Respaldos y restauración» con ambas empresas habilitadas. La pantalla distinguía el resultado histórico de restauración y el estado actual operativo de SES Empresa de Prueba. Con sesión comercial activa, generó desde Central un respaldo en caliente de esa empresa (asignada a B). La ventana informó COMPLETADA, seis PDF y archivo `compras_prueba_20261222T034052Z.dump`; Codex comprobó directamente el registro del ejecutor (operación `a9a0d68e-fc61-435a-a4b9-52eaba3977f9`, éxito a las 03:40:53 UTC).
+
+Codex verificó por SSH sin privilegios que el dump de 494.085 bytes tiene SHA-256 `1567dfadafac7b24746ec35c4ce469885827fa9e84590785c034717dbe088a25`, coincidente con el manifiesto y la ventana. El manifiesto identifica Central `central-v1.1.0-prueba.3`, 18 migraciones y seis PDF. Se verificaron los SHA-256 de los seis archivos respaldados y, con `pg_restore --list` y la extracción de la tabla documental a salida estándar, las seis referencias `storageKey|sha256` del volcado coinciden exactamente con el manifiesto. Las 199 huellas posteriores al bloque 2 siguen coincidiendo. No se restauró ninguna base. Queda confirmar el acceso comercial después del respaldo y efectuar la instalación de Compras en PILOTO.
+
+#### Bloque 3 — instalación comercial en A PILOTO (22/12/2026)
+
+Dario confirmó que AdminPrueba seguía accediendo a sus documentos después del respaldo en caliente. En el Wizard se ofreció `v1.1.0-prueba.3` como última publicación de prueba (prefijo de digest `bf35233bc365`); la confirmación identificó A PILOTO como destino sin empresas. La operación se realizó desde el navegador y la ventana mostró instalación COMPLETADA y los siete pasos registrados.
+
+Codex observó directamente por SSH el registro del ejecutor de la operación `24e8369f-10f2-4d79-a306-fabe3a160400`: comenzó a las 03:44:49 UTC, descarga desde 03:44:51 a 03:46:18, instalación en PILOTO a las 03:46:22 y registro/éxito a las 03:46:34 UTC (1 min 45 s). Las API por puerto de la VM quedaron A `v1.1.0-prueba.3`, B `v1.1.0-prueba.1` y Central `central-v1.1.0-prueba.3`, todas con base activa. El monitor durante la instalación registró 187 muestras: B y Central respondieron en todas; A respondió 181 veces con la versión anterior, tuvo tres muestras sin respuesta durante su sustitución (03:46:24 a 03:46:26) y respondió tres veces consecutivas con la nueva desde 03:46:27 UTC. Evidencia: `C:/Users/Dario/evidencia-ses/6E-bloque3/instancias-api-20261222-004320.csv`. No equivale a una medición del acceso autenticado por el dominio público.
+
+La captura posterior muestra a A disponible con la versión nueva instalada sin empresas, B ESTABLE con ambas y el Wizard en etapa 2 de 4 (elegir empresa piloto). Queda cotejar la identidad de la imagen y su configuración por lectura privilegiada, y comprobar la reconstrucción del asistente al regresar. No se da por comprobado ocultar el progreso durante la instalación hasta que el propietario lo confirme.
+
+#### Cierre del bloque 3 — APTO PARA CONTINUAR AL BLOQUE 4 (22/12/2026)
+
+La nueva captura después de recargar confirma que el asistente reconstruye la etapa 2, con instalación completada y elección de piloto pendiente. Claude Code entregó `C:/Users/Dario/evidencia-ses/6E-bloque3/INFORME-6E-bloque3.md` y la comparación privilegiada; Codex revisó el informe, extractos de la salida y cotejó las huellas de los inventarios.
+
+- A fue recreada con Id `ba48970208a6`, `v1.1.0-prueba.3`, commit y digest publicados, `VERSION.json` sin marca de cambios locales, y preservó la imagen anterior. B, Central, PostgreSQL y Cloudflare mantuvieron Id, imágenes y horas de inicio.
+- Sólo cambió `SES_A_VERSION`. La huella reconstruida en memoria con su valor previo y la copia `env.anterior` coinciden con la .env del bloque 2; Compose y demás configuración sin diferencias.
+- Ejecutor protocolo 6, canal pruebas, activo, sin reinicios ni operaciones pendientes; instalación y respaldo en caliente COMPLETADOS. A PILOTO sin empresas, ambas empresas siguen activas en B, sin mantenimiento, sin aprobación ni piloto elegida. URL WinDev, migraciones, documentos y filas comerciales conservados.
+- Codex confirmó las 199 huellas anteriores y ocho archivos nuevos (dump, manifiesto y seis PDF del respaldo en caliente), 207 en total. 41 dumps y 41 manifiestos. Disco 4,1 GiB libres; sin cambios de limpieza. No se ensayó aún la operación comercial sobre A.
+
+**Dictamen de Codex: APTO PARA CONTINUAR AL BLOQUE 4.** La candidata propuesta para la evaluación es SES Empresa de Prueba, que conserva seis documentos pendientes y dispone de proveedores y artículos. La evaluación se realizará con los datos existentes y sin efectuar registros comerciales.
+
+#### Bloque 4 — selección, mantenimiento y traslado de SES Empresa de Prueba (22/12/2026)
+
+Dario eligió la empresa piloto desde el Wizard (operación `125aca4c-06dc-425b-8682-e284c97712d8`, COMPLETADA a las 03:51:29 UTC). En el dominio público, AdminPrueba recibió la cuenta regresiva de mantenimiento (captura con 4:15 restantes), mientras AdminPruebaB seguía viendo sus tres documentos. Vencido el aviso, el Supervisor mostró Bloqueada y el usuario de la piloto recibió «Empresa en mantenimiento», sin poder operar. El propietario confirmó «Lista para actualizar» e inició el traslado. Codex observó en el registro del ejecutor la operación `3afd1504-55a8-4140-abdc-b237872be88e`: 03:57:33 a 03:57:36 UTC, COMPLETADA, y la ventana informó A PILOTO, «Actualización OK», «Pendiente de habilitar», la ruta del respaldo previo y las acciones correspondientes.
+
+El respaldo previo `compras_prueba_20261222T035735Z.dump` tiene 494.085 bytes y SHA-256 `8b5ff8975afeff834ceccbd5a841e1f191074bf79f7df3b5cea5e9902f1d2b9c`. Codex comprobó directamente por SSH el manifiesto, las 18 migraciones, seis PDF y coincidencia de las referencias del volcado, sin restaurar ninguna base. Las 207 huellas anteriores siguen coincidiendo. A, B y Central respondieron con sus versiones previstas.
+
+La empresa piloto siguió en mantenimiento tras el traslado. Dario la habilitó y compartió las capturas del navegador con los seis documentos pendientes disponibles en A, incluida la visualización del PDF de WINEROD. La versión aún no está aprobada. Quedan la consulta comercial complementaria, el control de la actualización de Central impedida durante la distribución y la comparación técnica del estado de las empresas antes de aprobar.
+
+#### Evaluación de la piloto — APTO PARA APROBAR Y PREPARAR BLOQUE 5 (22/12/2026)
+
+Dario y Codex comprobaron en el navegador de AdminPrueba los seis documentos pendientes, el PDF, los 337 proveedores y resultados de búsqueda de artículos (captura de «coca» con seis artículos). Mientras A está en evaluación, la pestaña de Central muestra el impedimento «Hay una evaluación o distribución de versión en curso: finalizarla antes de actualizar SES Central» y continúa ofreciendo la consulta de publicaciones del componente. La comprobación visual del botón de una versión anterior deshabilitado está pendiente de confirmación.
+
+Claude entregó `C:/Users/Dario/evidencia-ses/6E-bloque4/INFORME-6E-bloque4.md`, con dictamen APTO PARA APROBAR LA VERSIÓN Y PREPARAR BLOQUE 5. Codex revisó el informe, los extractos de evidencia, y comparó las huellas de ambos inventarios (207 anteriores intactas; ocho nuevas del respaldo previo, 215 en total). Las comprobaciones de Claude acreditan: piloto elegida e iniciada, activa y habilitada en A, segunda empresa activa en B, sin aprobación ni operación en curso; 6 migraciones globales y 18 en cada empresa coincidentes, 9 PDF activos con huellas coincidentes, 31 tablas empresariales con las mismas cantidades de filas, 0 comprobantes/remitos nuevos, contenedores/imagen/configuración iguales a bloque 3. Conservación de URL WinDev, 42 dumps/manifiestos y 4,1 GiB disponibles.
+
+**Observación técnica:** Claude detectó una actualización de `compras_sync_status` en la empresa piloto a las 04:01:16 UTC, sin cambio de cantidades de filas ni otras fechas de las tablas empresariales. Codex verificó que `GET /proveedores` llama por diseño a `asegurarProveedoresActualizados` (`backend/src/controllers/proveedores.controller.js`) y que, si vence la frescura del caché, puede sincronizar incrementalmente con WinDev; la hora coincide con la consulta de proveedores de Dario. El listado y la búsqueda de artículos se presentaron correctamente y no consta error de sincronización en los registros revisados. La atribución a esa consulta es consistente con el código y la evidencia temporal; no se leyó la fila de resultado específica. La línea aislada de autenticación de Central tampoco se atribuye con certeza a un pedido concreto; consta la revocación y el reingreso esperados y el acceso posterior satisfactorio. Ninguno constituye un impedimento observado para esta evaluación.
+
+**Dictamen de Codex: APTO PARA APROBAR LA VERSIÓN Y PREPARAR BLOQUE 5**, sujeto a la aprobación funcional expresa del propietario. No hubo registraciones comerciales ni llamadas de OCR/IA como parte del recorrido.
+
+#### Bloque 5 — aprobación, suspensión, reanudación y aviso a la empresa restante (22/12/2026)
+
+Antes de aprobar, Dario desplegó las versiones anteriores de SES Central durante la evaluación piloto: el botón «Actualizar SES Central» de `central-v1.1.0-prueba.2` se mostró deshabilitado, junto al motivo del impedimento. Se validó la protección en la interfaz, sin realizar una petición directa de actualización.
+
+Dario aprobó expresamente `v1.1.0-prueba.3`. El Wizard pasó a la etapa 3 con SES Empresa de Prueba operativa y actualizada en A, y Empresa de Prueba B pendiente en B. Suspendió la distribución desde la confirmación de Central: resultado satisfactorio, regreso a la etapa 2 y retiro de las acciones de distribución, manteniéndose operativa la empresa piloto. Luego volvió a aprobar. Codex comprobó los registros por SSH: aprobación `45f9cfd4-41ae-4f20-87cc-9270b6980da5` COMPLETADA 04:05:58 UTC; suspensión `4298a0cf-9609-4c31-90f6-e499040ab9e1` COMPLETADA 04:06:43; nueva aprobación `3d4354ea-b509-48a2-bd73-b42f9f6edf5f` COMPLETADA 04:07:12. Dario anunció actualización de Empresa de Prueba B, y su sesión AdminPruebaB mostró el aviso regresivo (captura con 4:50 y los tres documentos pendientes todavía accesibles).
+
+#### Bloque 5 — distribución de la segunda empresa (22/12/2026)
+
+Después del aviso, Dario confirmó Empresa de Prueba B; el asistente mostró «Lista para actualizar» y habilitó «Distribuir todas las restantes». La distribución terminó satisfactoriamente (operación `001baac5-c39e-4259-b139-4a83161da18a`, inicio 04:12:40 UTC y COMPLETADA 04:12:43, verificado por Codex en el registro del ejecutor). El resultado indicó el respaldo previo `compras_prueba_b_20261222T041242Z.dump` y, luego, 2 de 2 empresas activas actualizadas en A PILOTO, SES Empresa de Prueba operativa y Empresa de Prueba B pendiente de habilitar. La promoción aún no se inició.
+
+Codex verificó por SSH el dump de 157.273 bytes y SHA-256 `1fb75aa6002c010c43bde1e8064dfb869064dddc9d535947ee9392fdec540ea1`, manifiesto de 18 migraciones, tres PDF íntegros y correspondencia exacta con las referencias del volcado obtenidas por pg_restore a salida estándar. Las 215 huellas anteriores del bloque 4 siguen coincidiendo. Las tres API informan las versiones previstas y bases activas. No se restauró ninguna base.
+
+#### Finalización automática del circuito comercial (22/12/2026)
+
+Tras habilitar la última empresa actualizada, la pantalla pasó al estado A ESTABLE en `v1.1.0-prueba.3` con las dos empresas y B PILOTO disponible sin empresas. Codex confirmó en el registro del ejecutor la promoción `abe696f7-10cd-4aa3-bde8-90f4ed60a2be` (04:13:45–04:13:47 UTC, COMPLETADA: A ESTABLE y B PILOTO). Las API siguen activas con A `v1.1.0-prueba.3`, B `v1.1.0-prueba.1` y Central `central-v1.1.0-prueba.3`. En la primera captura tras la promoción el estado actual ya había cambiado y el recuadro histórico aún mostraba la operación anterior de distribución; se comprobará la reconstrucción del historial del Wizard al recargar, además de los accesos comerciales y la comparación técnica final.
+
+**Comprobación después de la promoción:** Dario recargó Central y mostró el catálogo de ambas empresas activas con URL WinDev `http://10.0.2.2`. Las capturas de los usuarios comerciales muestran la lista correspondiente de documentos y la apertura satisfactoria de PDF por el dominio público (AdminPruebaB, Factura A 0056-00121648; AdminPrueba, comprobante capturado), ya con ambas empresas en A ESTABLE. El circuito comercial está validado funcionalmente. Falta cotejar la pantalla del Wizard al regresar a ella, revisar el inventario visual de respaldos y completar la comparación técnica final. La restauración complementaria del bloque 6 requiere decisión expresa del propietario.
+
+#### Cierre funcional del bloque 5 y autorización del bloque 6 (22/12/2026)
+
+Tras recargar y regresar al Wizard, Dario y Codex comprobaron las cuatro etapas verdes, «Actualización finalizada», A ESTABLE en `v1.1.0-prueba.3` con ambas empresas, B PILOTO vacía y la última operación «Promover a ESTABLE» completada. La finalización automática queda validada funcionalmente. Las dos empresas conservaron el acceso comercial y sus PDF.
+
+**Decisión consensuada:** el propietario autorizó expresamente la restauración complementaria de Empresa de Prueba B (base `compras_prueba_b`, actualmente A ESTABLE) desde el respaldo previo `compras_prueba_b_20261222T041242Z.dump`. Es el respaldo empresarial verificado tras el traslado de la segunda empresa, con tres PDF y 18 migraciones. Antes de abrir el procedimiento, Codex volvió a verificar su huella SHA-256 `1fb75aa6002c010c43bde1e8064dfb869064dddc9d535947ee9392fdec540ea1`, la existencia de su manifiesto, 4,1 GiB libres y las tres API activas. El propietario ha autorizado exclusivamente esa restauración, incluyendo mantenimiento y posterior habilitación de la empresa de prueba; la base actual deberá conservarse como copia previa y se comprobará la continuidad de la otra empresa.
+
+#### Bloque 6 — restauración complementaria de Empresa de Prueba B (22/12/2026)
+
+El panel de restauración desde SES Central mostró la empresa, el respaldo autorizado, la fecha y la instancia A asignada; tras anunciar y confirmar mantenimiento, Dario restauró desde la interfaz. La ventana informó COMPLETADA, la base anterior conservada como `compras_prueba_b_previa_20261222042403`, tres PDF referenciados y cero faltantes repuestos. La empresa permaneció detenida tras la restauración. Codex verificó directamente el registro del ejecutor: operación `6adc158a-24f3-4362-b936-e0cdd07b048f`, inició 04:24:01 UTC, leyó el catálogo de migraciones de la instancia A a las 04:24:02 y finalizó COMPLETADA 04:24:05. Las tres API seguían activas con las mismas versiones. Pendiente habilitación expresa, comprobación posterior de ambos usuarios y comparación técnica de la base restaurada y de la copia anterior conservada.
+
+**Habilitación posterior:** Dario habilitó Empresa de Prueba B desde el panel de restauración. La captura confirma que el panel se cerró automáticamente; el resumen conserva el resultado histórico y muestra «Estado actual: Empresa de Prueba B está habilitada y operativa». El filtro de respaldos muestra los archivos históricos y el nuevo por empresa, base, fecha, tamaño, cantidad de PDF, versión y acción. AdminPruebaB volvió a consultar sus tres documentos y abrió el PDF de Factura A 0056-00121648. La restauración está comprobada funcionalmente. Se encargó una única comparación privilegiada final de 6E que incluye la copia previa y la base restaurada.
+
+#### Bloques 6 y 7 — comparación técnica final y dictamen (22/12/2026)
+
+Dario confirmó que AdminPrueba continuó operando durante y después de la restauración de la otra empresa. Desde la sesión de AdminPruebaB, la petición de lectura `GET /api/admin/infraestructura` por el dominio público devolvió `{"ok":false,"error":"Acceso denegado"}`; Codex comprobó la captura. El rechazo al usuario comercial queda validado en la VM (consulta de sólo lectura). Se completaron el recorrido funcional, la restauración complementaria y los controles representativos acordados. No consta evidencia de haber cerrado el navegador u ocultado la ventana durante una operación todavía en curso; sí de recuperar su resultado y el Wizard tras recargar.
+
+**Informe técnico final de Claude Code: APTO PARA CIERRE FUNCIONAL DE 6E.** Evidencia: `C:/Users/Dario/evidencia-ses/6E-final/INFORME-6E-FINAL.md`, `salida.utf8.txt`, `huellas-archivos-final.sha256` e `inventario-archivos-final.txt`. Codex revisó el informe y la salida, comparó de forma independiente los conteos y huellas de las 31 tablas de la base restaurada contra la copia anterior (sin diferencias), y cotejó los inventarios de huellas acumuladas.
+
+| Aspecto | Inicio de 6E | Final de 6E |
+| --- | --- | --- |
+| Central | `central-v1.1.0-prueba.2` | `central-v1.1.0-prueba.3` |
+| A | PILOTO sin empresas, `v1.1.0-prueba.2` | ESTABLE con las dos empresas habilitadas, `v1.1.0-prueba.3` |
+| B | ESTABLE con las dos empresas, `v1.1.0-prueba.1` | PILOTO disponible sin empresas, `v1.1.0-prueba.1` |
+| Ejecutor | protocolo 6, canal pruebas | igual, operativo, sin reinicios |
+| Inventario de datos/respaldos | 197 archivos; 39 dumps/manifiestos | 220 archivos; 43 dumps/manifiestos |
+| Disco libre | 4,8 GiB | 4,1 GiB (86 % de uso) |
+
+- **Infraestructura:** el informe acredita que sólo se recrearon Central y A en sus respectivos bloques; B, PostgreSQL y Cloudflare conservaron la identidad de sus contenedores y sus horas de inicio. Central y A ejecutan las imágenes publicadas de `b83b868`, con digest, etiquetas OCI y VERSION.json verificados. La reconstrucción en memoria de .env inicial coincide exactamente con su SHA-256. Sólo cambiaron `SES_CENTRAL_VERSION` y `SES_A_VERSION`. Copias privadas anteriores y demás archivos de configuración intactos.
+- **Flujo de distribución:** elección, traslado y habilitación de la piloto, aprobación, suspensión, nueva aprobación, distribución a la segunda empresa, habilitación y promoción automática COMPLETADAS. El sistema está sin distribución en curso, sin aprobación pendiente y sin empresa piloto seleccionada. Todas las operaciones del recorrido terminaron satisfactoriamente.
+- **Restauración complementaria:** la base `compras_prueba_b` restaurada y `compras_prueba_b_previa_20261222042403` coinciden en filas y huella de contenido de las 31 tablas, en las tres referencias documentales y las 18 migraciones. La copia previa y las cuatro históricas quedan conservadas; no hay temporales ni contenedores de mantenimiento abandonados. Se leyó el catálogo de migraciones de A, la instancia asignada.
+- **Datos y archivos:** las bases activas conservan 18 migraciones empresariales y 6 globales compatibles, 9 documentos pendientes (6/3), los 9 PDF activos íntegros, proveedores y artículos en las cantidades de referencia (337/337, 12.347/0). No se registraron comprobantes/remitos en este recorrido. Las 197, 199, 207 y 215 huellas de las distintas referencias iniciales coinciden con el inventario final de 220. Los 23 archivos nuevos corresponden a los cuatro respaldos esperados, sus manifiestos y los 15 PDF incluidos; se comprobaron las referencias y las huellas. Las URL WinDev de las empresas de prueba conservan la configuración NAT acordada.
+- **Observaciones:** el informe final verificó el estado de sincronización de proveedores `completo` y sin error en la corrida de las 04:15:29 UTC; la de 04:01:16 quedó reemplazada, de modo que no puede afirmarse su resultado exacto. Tres líneas AuthError sin hora (dos «No autenticado» y una «Acceso denegado») son compatibles con los cambios de sesión y el ensayo de rechazo, sin atribución exacta comprobada. Disco al 86 %: registrar la necesidad de valorar espacio, imágenes y caché antes de nuevas publicaciones en la VM; se preservaron todas las bases anteriores, los respaldos y las imágenes.
+
+**Limitaciones del cierre:** las versiones de prueba tienen catálogos de migraciones iguales, por lo que este recorrido acredita su compatibilidad y conservación, pero no ejercita migraciones estructurales nuevas ni incompatibilidad real de catálogos. La indisponibilidad exacta del dominio público, drenaje con una petición prolongada, recuperación ante imagen que no arranca, interrupción del ejecutor durante una operación y carga comercial real quedan sin validar en VirtualBox; se conserva la evidencia de desarrollo correspondiente. No se realizó registración en WinDev, OCR/IA, restauración global, publicación oficial ni despliegue en producción.
+
+**Dictamen independiente de Codex: APTO PARA CIERRE FUNCIONAL DE 6E y, con su aprobación por el propietario, de la etapa 6 de Administración Central.** Los controles y recorridos acordados se cumplieron, incluida la restauración complementaria autorizada. Se conserva el código versionado de las imágenes en `b83b868`; el cierre documental y su commit/push requieren la autorización correspondiente del propietario.
+
+**DECISIÓN CONSENSUADA DE CIERRE (22/12/2026):** el propietario aprobó el cierre formal de 6E y de la etapa 6 de Administración Central, luego del recorrido funcional conjunto y los dictámenes técnicos favorables. Autorizó sincronizar la documentación oficial y realizar el commit y push exclusivamente documental de cierre. Las limitaciones y pendientes de puesta en producción consignados arriba quedan abiertos para una decisión posterior. Se preservan las dos etiquetas de prueba sobre `b83b868` y los tests ajenos sin seguimiento.
