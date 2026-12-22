@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { avisoReconexion, impedimentoCentral, presentarActualizacionCentral } from '../src/components/admin/estadoCentral.js'
+import { avisoReconexion, impedimentoCentral, presentarActualizacionCentral, requiereRecarga } from '../src/components/admin/estadoCentral.js'
 
 const infra = (cambios = {}) => ({
   ejecutor: { configurado: true, disponible: true, protocolo: 6 },
@@ -42,4 +42,22 @@ test('la falta de respuesta durante la actualización se explica como esperada s
   assert.equal(avisoReconexion({ estado: 'EN_CURSO' }, false), '')
   assert.equal(avisoReconexion({ estado: 'COMPLETADA' }, true), '')
   assert.equal(avisoReconexion(null, true), '')
+})
+
+test('pide recargar sólo si la pantalla cargada no es la que corre en el servidor', () => {
+  const completada = { estado: 'COMPLETADA', version: 'v2' }
+  assert.equal(requiereRecarga(completada, 'v1', 'v2'), true, 'frontend anterior a la actualización')
+  assert.equal(requiereRecarga(completada, 'v2', 'v2'), false, 'ya recargada: queda sólo el resultado histórico')
+  assert.equal(requiereRecarga(completada, 'v3', 'v3'), false, 'instalación posterior con la pantalla al día')
+  assert.equal(requiereRecarga(completada, 'v2', 'v3'), true, 'instalación posterior con la pantalla atrasada')
+  // Sin el dato de infraestructura todavía: se usa provisionalmente el destino de la operación.
+  assert.equal(requiereRecarga(completada, 'v1', null), true)
+  assert.equal(requiereRecarga(completada, 'v2', null), false)
+  // Compilación sin identidad: no se puede comparar y se mantiene la indicación.
+  for (const sinIdentidad of [undefined, '']) assert.equal(requiereRecarga(completada, sinIdentidad, 'v2'), true)
+  for (const estado of ['EN_CURSO', 'FALLIDA', 'REQUIERE_INTERVENCION']) {
+    assert.equal(requiereRecarga({ estado, version: 'v2' }, 'v1', 'v2'), false, estado)
+    assert.equal(requiereRecarga({ estado, version: 'v2' }, undefined, null), false, estado)
+  }
+  assert.equal(requiereRecarga(null, 'v1', 'v2'), false)
 })

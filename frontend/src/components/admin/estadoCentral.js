@@ -27,6 +27,14 @@ export const impedimentoCentral = (infra, operacion) => {
   return ''
 }
 
+// Si hay que recargar la pantalla tras una actualización completada. El resultado es histórico: lo que decide es si la compilación cargada
+// (`versionCargada`) difiere de la que corre en el servidor. Hasta conocer esta última se toma provisionalmente el destino de la operación.
+// Sin identidad de compilación (desarrollo local o anterior) no se puede comparar y se mantiene la indicación.
+export const requiereRecarga = (operacion, versionCargada, versionServidor) => {
+  if (operacion?.estado !== 'COMPLETADA') return false
+  return !versionCargada || versionCargada !== (versionServidor || operacion.version)
+}
+
 // «Esperando reconexión»: durante el reinicio la consulta no responde y eso es esperado. Nunca se reenvía el pedido.
 export const avisoReconexion = (operacion, sinConexion) => (operacion?.estado === 'EN_CURSO' && sinConexion
   ? 'SES Central se está reiniciando y esta pantalla no recibe respuesta: es lo esperado. Se reconecta sola y muestra el resultado; no hace falta repetir el pedido.'

@@ -91,7 +91,8 @@ try {
   ejecutar('npm ci --include=dev')
   // VITE_SES_VERSION: el frontend la envía en cada petición y el backend de la misma versión sólo atiende a quien la presenta.
   ejecutar('npm run build', { NODE_ENV: 'production', VITE_API_URL: '/compras/api', VITE_SES_VERSION: version })
-  ejecutar('npm run build:central', { NODE_ENV: 'production', VITE_API_URL: '/api' })
+  // VITE_SES_CENTRAL_VERSION: SES Central la compara con la del servidor para saber si hay que recargar la pantalla. No se envía en las peticiones.
+  ejecutar('npm run build:central', { NODE_ENV: 'production', VITE_API_URL: '/api', VITE_SES_CENTRAL_VERSION: version })
   for (const carpeta of ['dist', 'dist-central']) cpSync(join(compilacion, 'frontend', carpeta), join(destino, 'frontend', carpeta), { recursive: true })
 } finally {
   rmSync(compilacion, { recursive: true, force: true })

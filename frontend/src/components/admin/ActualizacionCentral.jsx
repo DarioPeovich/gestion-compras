@@ -6,7 +6,7 @@ import SESButton from '../ui/actions/SESButton.jsx'
 import SESBadge from '../ui/feedback/SESBadge.jsx'
 import SESConfirmDialog from '../ui/feedback/SESConfirmDialog.jsx'
 import SESSection from '../ui/layout/SESSection.jsx'
-import { avisoReconexion, impedimentoCentral, presentarActualizacionCentral } from './estadoCentral.js'
+import { avisoReconexion, impedimentoCentral, presentarActualizacionCentral, requiereRecarga } from './estadoCentral.js'
 import { NOMBRE_CANAL, NOMBRE_CLASE, ofertaDeVersiones } from './estadoVersiones.js'
 import ResumenOperacion from './ResumenOperacion.jsx'
 import useOperacion from './useOperacion.js'
@@ -14,6 +14,10 @@ import VentanaOperacion from './VentanaOperacion.jsx'
 
 // Actualización de SES Central desde su propia administración (documento 10, sección 21.9, 6D.3). La controla el ejecutor del servidor, que sigue aunque Central
 // se reinicie; esta pantalla sólo consulta y muestra. Es independiente de la actualización de las empresas (instancias A y B).
+
+// Identidad de esta compilación, fijada al empaquetar; no está definida en desarrollo.
+const VERSION_CARGADA = import.meta.env.VITE_SES_CENTRAL_VERSION
+const NOTA_RECARGA = 'Recargá la página para usar la pantalla de la versión nueva.'
 const motivo = (causa, alternativa) => (causa?.status ? causa.message : alternativa)
 
 const Ayuda = () => (
@@ -105,6 +109,7 @@ export default function ActualizacionCentral() {
 
   const resultado = operacion ? presentarActualizacionCentral(operacion) : null
   const aviso = avisoReconexion(operacion, sinConexion)
+  const debeRecargar = (vista) => requiereRecarga(vista, VERSION_CARGADA, enEjecucion)
 
   return (
     <SESSection title="Actualización de SES Central" subtitle="Cambia la versión de SES Central, independiente de las instancias A y B y de sus empresas. Interrumpe el acceso por unos minutos." icon={Server} contentClassName="p-0">
@@ -122,7 +127,7 @@ export default function ActualizacionCentral() {
             ['Respaldo de ses_global', vista?.respaldo?.archivo],
             ['Copia de la configuración', vista?.copiaEnv],
           ]}
-          detalle={(vista) => (vista.estado === 'COMPLETADA' ? <p className="mt-3 text-slate-600">Recargá la página para usar la pantalla de la versión nueva.</p> : null)}
+          detalle={(vista) => (debeRecargar(vista) ? <p className="mt-3 text-slate-600">{NOTA_RECARGA}</p> : null)}
         />
 
         {errorInfra && !aviso && <p className="text-red-700" role="alert">{errorInfra}</p>}
@@ -144,10 +149,10 @@ export default function ActualizacionCentral() {
               resultado={resultado}
               asunto={`SES Central: ${operacion.versionAnterior ?? operacion.anterior ?? '—'} → ${operacion.version}`}
               alVerDetalle={() => verDetalle({ id: operacion.id })}
-              nota={operacion.estado === 'COMPLETADA' ? 'Recargá la página para usar la pantalla de la versión nueva.' : ''}
+              nota={debeRecargar(operacion) ? NOTA_RECARGA : ''}
             />
             {aviso && <p className="rounded border border-blue-200 bg-blue-50 px-3 py-2 text-blue-900" role="status">{aviso}</p>}
-            {operacion.estado === 'COMPLETADA' && <SESButton icon={RefreshCw} onClick={() => window.location.reload()}>Recargar SES Central</SESButton>}
+            {debeRecargar(operacion) && <SESButton icon={RefreshCw} onClick={() => window.location.reload()}>Recargar SES Central</SESButton>}
           </>
         )}
 
