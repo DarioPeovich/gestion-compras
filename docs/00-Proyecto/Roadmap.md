@@ -7,7 +7,13 @@ Versión del producto:
 Compras v1.1.0
 
 Próximo objetivo:
-**Por definir y autorizar con el propietario.** La etapa 6 de despliegue (Administración Central, 6A a 6E) quedó **cerrada funcionalmente en VirtualBox el 22/12/2026** (documento 10, sección 21.10), sin puesta en producción. Se conservan los impedimentos de producción de la agenda (entre ellos los pendientes 12 y 18) y los de la sección de infraestructura.
+**Completar el alcance mínimo de la primera versión comercial (ACORDADO, 22/12/2026)**, empezando por el paso 1: diagnosticar y resolver la duplicación de `IDExternal` (pendiente 12). Ver «Alcance mínimo de la primera versión comercial», más abajo. Es la orientación de trabajo; cada paso requiere consensuar su alcance y su autorización.
+
+**Contexto (22/12/2026, anterior a esa decisión):** La etapa 6 de despliegue (Administración Central, 6A a 6E) quedó **cerrada funcionalmente en VirtualBox el 22/12/2026** (documento 10, sección 21.10), sin puesta en producción. Se conservan los impedimentos de producción de la agenda (entre ellos los pendientes 12 y 18) y los de la sección de infraestructura.
+
+**REEMPLAZADO (22/12/2026)** por la decisión del propietario sobre el alcance mínimo; se conserva como antecedente. Era una propuesta pendiente de consenso: priorizar el pendiente 12: resolver el arrastre o duplicación de `IDExternal` en el GroupWare nativo de WinDev. Primer microobjetivo: diagnosticar y reproducir el origen de la anomalía en condiciones controladas, con evidencia y preservación de los vínculos existentes (documento 12, sección 14). A partir del diagnóstico se acordarán diseño, implementación y validación de la corrección.
+
+Su secuencia antes de producción (ya no vigente como orden de trabajo; los pendientes que cita siguen abiertos): después del pendiente 12, resolver la recuperación completa ante la pérdida del servidor (pendiente 18, considerando los respaldos automáticos del 3); evaluar capacidad y retención (26) antes de publicar o instalar más versiones; preparar el despliegue en Hostinger y la conectividad segura con WinDev, junto con los controles de seguridad, operación y las validaciones funcionales pendientes relevantes para la primera puesta en producción. La publicación de la primera versión oficial y el inicio de operaciones requerirán decisiones específicas del propietario.
 
 Antecedente (17/12/2026):
 **Etapa 4, mantenimiento seguro por empresa, finalizada el 14/12/2026** con el alcance funcional validado en VirtualBox (`bd5586b`; documento 10, sección 19.12). **La etapa 5 de despliegue (ESTABLE y PILOTO) quedó cerrada definitivamente el 17/12/2026**, iniciada el 15/12/2026 (documento 10, sección 20). Su primer objetivo, **independizar SES Central** (20.6), está **aprobado funcionalmente en VirtualBox** (15/12/2026). El segundo, **acceso único y enrutamiento** (20.7), está **aprobado funcionalmente en VirtualBox y con Cloudflare** (16/12/2026), versionado en `9b33a4a`; queda como pendiente de infraestructura el DNS permanente de la VM. El tercero, **coexistencia de instancias A/B** (20.8), está **aprobado funcionalmente en VirtualBox** (16/12/2026), sin traslado operativo de empresas ni distribución de versiones. Del cuarto (20.9), el microobjetivo **4A, actualización individual y traslado de una empresa**, está **validado en VirtualBox y cerrado** (17/12/2026); el **4B, distribución de versiones**, está **validado en VirtualBox y cerrado** (17/12/2026). El quinto, **publicación con GitHub Actions y GHCR** (20.10), está **validado en GitHub y VirtualBox y cerrado** (17/12/2026). El sexto, **validación integral** (20.11), cerró la etapa. Sigue el desarrollo funcional de SES Compras. Antes de producción: pendiente prioritario 12. El despliegue con Docker Compose quedó validado en VirtualBox en sus pasos 1 a 3, con pendientes (pendientes 17 y 20); nada de eso se llevó todavía a Hostinger.
@@ -23,6 +29,40 @@ Este documento describe la evolución prevista del proyecto SES Compras.
 No representa un backlog detallado, sino la hoja de ruta funcional del producto.
 
 Cada etapa puede contener uno o varios sprints de implementación.
+
+---
+
+# Alcance mínimo de la primera versión comercial (ACORDADO, 22/12/2026)
+
+**Decisión consensuada del propietario.** SES Compras **no se pondrá en producción parcialmente** como una herramienta de ingreso inteligente de facturas. Su primera versión comercial debe cubrir el circuito administrativo mínimo completo de Compras:
+
+- ingreso y consulta de comprobantes;
+- Cuenta Corriente de Proveedores;
+- Órdenes de Pago;
+- la funcionalidad de Tesorería necesaria para realizar los pagos;
+- Libro IVA Compras;
+- las consultas, informes y anexos administrativos necesarios.
+
+El alcance detallado de cada módulo se consensuará oportunamente. El ingreso de comprobantes ya está implementado; esta decisión no cambia el estado de lo existente.
+
+**Secuencia aprobada como orientación** (no autoriza por sí sola a diseñar ni implementar):
+
+| Paso | Contenido | Estado |
+| --- | --- | --- |
+| 1 | Diagnosticar y resolver la duplicación de `IDExternal` en el GroupWare nativo de WinDev (pendiente 12; documento 12, sección 14) | No iniciado; causa sin investigar |
+| 2 | Consulta de comprobantes registrados | No iniciado |
+| 3 | Cuenta Corriente de Proveedores (Etapa 4 de este documento) | No iniciado; el alta de comprobantes ya persiste movimientos |
+| 4 | Orden de Pago y Tesorería (Etapa 5) | No iniciado; con decisiones funcionales previas registradas |
+| 5 | Libro IVA Compras (Etapa 7) | No iniciado |
+| 6 | Consultas, informes y anexos necesarios | No iniciado; alcance sin definir |
+| 7 | Validación funcional integral | No iniciado |
+| 8 | Impedimentos restantes de infraestructura y puesta en producción controlada | No iniciado |
+
+**Infraestructura.** La desarrollada y validada hasta la etapa 6 de despliegue queda cerrada dentro de su alcance y **se aprovecha durante el desarrollo funcional** para validar las versiones nuevas y sus migraciones.
+
+**Pendientes de infraestructura previos a producción (siguen registrados):** respaldos externos y automáticos (pendientes 3 y 18), recuperación completa ante la pérdida del servidor (18), capacidad y retención (26), seguridad (4 y 9) y preparación de Hostinger, incluida la conexión con WinDev (17; documento 10). El pendiente 26 pide además evaluar el espacio antes de publicar o instalar más versiones en la VM de pruebas, lo que puede ocurrir durante el desarrollo funcional, antes del paso 8.
+
+**Evoluciones posteriores al alcance mínimo**, salvo decisión expresa del propietario: Órdenes de Compra, Recepciones y Alta Inteligente de Artículos.
 
 ---
 
@@ -210,6 +250,8 @@ La integración de comprobantes quedó completamente implementada y validada. `o
 
 La infraestructura documental de Compras dejó de ser etapa futura. El roadmap vuelve a concentrarse en lo que falta: Cuenta Corriente/Orden de Pago, Órdenes de Compra y Recepciones, Libro IVA Compras, reserva concurrente de documentos y deudas evolutivas de plataforma e integración.
 
+*(Actualización, 22/12/2026: el orden y el alcance vigentes están en «Alcance mínimo de la primera versión comercial»; Órdenes de Compra y Recepciones pasan a evoluciones posteriores.)*
+
 ---
 
 # Etapa 1
@@ -276,6 +318,8 @@ Estado
 
 Recepciones
 
+*Evolución posterior al alcance mínimo (decisión del 22/12/2026), junto con Órdenes de Compra.*
+
 Objetivo
 
 Registrar recepciones parciales y su asociación con órdenes de compra y remitos.
@@ -290,6 +334,8 @@ Estado
 
 Cuenta Corriente
 
+*Alcance mínimo de la primera versión comercial: paso 3 (22/12/2026).*
+
 Estado
 
 ⚪ No iniciado
@@ -301,6 +347,8 @@ El alta de comprobantes ya persiste movimientos y la tabla conserva `saldo_acumu
 # Etapa 5
 
 Orden de Pago
+
+*Alcance mínimo de la primera versión comercial: paso 4, con la Tesorería necesaria para pagar (22/12/2026).*
 
 Estado
 
@@ -498,7 +546,7 @@ Sección distinta de la evolución funcional del negocio: reúne la infraestruct
 - Selector compacto cuando existan tres o más candidatos SES para un renglón en Preparación.
 - Advertencia de impuestos internos inferidos en cero sin indicios documentales.
 - **Parametrización centralizada por empresa.** Existen dos parámetros funcionales por empresa: la alícuota de IVA predeterminada del ingreso de comprobantes (Etapa 3.1; antes fija en 21 %) y la habilitación del OCR (Etapa 3.2). Diseño documentado en [09](../01-Backend/09-Parametrizacion-por-Empresa-y-Despliegue.md) (ver la sección anterior); a él se asocia la habilitación por empresa (y eventualmente por rol) de la consulta a la IA del circuito operativo, hoy sólo la bandera global `SES_CONSULTA_IA_OPERATIVA_HABILITADA`. La habilitación de la IA queda sin implementar.
-- Pantalla operativa de consulta de comprobantes registrados (la pantalla Comprobantes no tiene listado).
+- Pantalla operativa de consulta de comprobantes registrados (la pantalla Comprobantes no tiene listado). **Desde el 22/12/2026 es parte del alcance mínimo (paso 2).**
 - Riesgos de integración de remitos (eliminación aunque HFSQL pudiera haber aplicado el stock; sin log persistente) y de notas internas (reintento tras resultado incierto sin control de duplicados).
 - Mejora futura de utilidad y precio de venta durante el ingreso, incluida la modificación de la utilidad a partir del precio final de venta deseado.
 - Modalidad documental por proveedor (unidades, packs o mixto): evaluar. No repone la selección por factura: el circuito operativo no la pide y Terra interpreta las cantidades de forma autónoma.
@@ -531,6 +579,8 @@ Prioridad vigente:
 
 1. Cierre administrativo de Compras: Cuenta Corriente, Orden de Pago y decisiones asociadas de Tesorería.
 2. Priorizar posteriormente Alta Inteligente de Artículos frente a las demás deudas evolutivas.
+
+*(Actualización, 22/12/2026: el cierre administrativo se amplió al alcance mínimo de la primera versión comercial, «Alcance mínimo de la primera versión comercial». Alta Inteligente es una evolución posterior a ese alcance.)*
 
 Alta Inteligente reutilizará la infraestructura documental ya implementada, pero no se declara como siguiente etapa obligatoria.
 
@@ -617,6 +667,8 @@ Reserva exclusiva de documentos de compras — cerrada (26/11/2026): una fila po
 # Etapa 7
 
 Libro IVA Compras
+
+*Alcance mínimo de la primera versión comercial: paso 5 (22/12/2026).*
 
 Estado
 

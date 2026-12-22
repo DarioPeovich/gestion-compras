@@ -206,6 +206,8 @@ combustibles.
 Persistencia → Sincronización → Stock → Idempotencia → Cuenta Corriente
 → OCR → Órdenes de Compra → Pagos → Libro IVA Compras.
 
+**REEMPLAZADO (22/12/2026)** como orden de trabajo: la secuencia vigente hasta la primera versión comercial está en el [Roadmap](../00-Proyecto/Roadmap.md), «Alcance mínimo de la primera versión comercial»; Órdenes de Compra queda como evolución posterior.
+
 ------------------------------------------------------------------------
 
 Este documento constituye el documento maestro de arquitectura del

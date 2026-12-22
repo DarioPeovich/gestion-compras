@@ -835,6 +835,8 @@ Verificado: pruebas de remitos (13/13, sin la de aislamiento), integral (14/14) 
 
 ## 14. Pendiente prioritario antes de producción: arrastre o duplicación de `IDExternal`
 
+**ACORDADO (22/12/2026):** diagnosticarlo y resolverlo es el **primer paso** de la secuencia hacia la primera versión comercial ([Roadmap](../00-Proyecto/Roadmap.md)). Todavía no hay autorización para investigar ni implementar.
+
 **PENDIENTE PRIORITARIO, a resolver antes de producción** (clasificado por el propietario el 14/12/2026). **Causa raíz sin investigar.** No hay corrección autorizada ni implementada, y no forma parte de la etapa 4 del despliegue (documento 10). El cierre del proyecto de identidad (12.16) no lo incluye.
 
 **La corrección manual de `IDExternal` no es una solución**: repara el dato afectado y no impide que vuelva a ocurrir.
