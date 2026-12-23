@@ -4,6 +4,8 @@ Impide que un usuario nuevo del GroupWare automático quede con el `IDExternal` 
 
 Requiere **HFSQL Client/Server** (no funciona con HFSQL Classic). Se instala **una vez por servidor y base de GroupWare**.
 
+Gestión Ventas lo instala al arrancar si falta (documento 12, 14.11); estos pasos quedan para instalarlo o revisarlo a mano. **Pendiente:** validar el instalador de Gestión Ventas en otra PC y los permisos HFSQL necesarios para que instale el trigger automáticamente.
+
 ## Archivos
 
 | Archivo | Uso |

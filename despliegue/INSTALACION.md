@@ -93,7 +93,7 @@ Informa la versión, fija `NODE_ENV=production` y sirve la aplicación y la API 
 
 ## 7. Vincular usuarios con WinDev
 
-Cada usuario de la empresa se vincula con un usuario del Groupware de WinDev (documento 12). Si todos los usuarios WinDev aparecen como «ocupados», revisar el valor de `idExternal` que devuelve `GET /apicompras/usuarios`: debe ser texto vacío si no hay vínculo (documento 10, sección 18.5, hallazgo 3: un usuario recién creado en el Groupware nativo de WinDev presentó un `IDExternal` duplicado, cuya causa está en investigación).
+Cada usuario de la empresa se vincula con un usuario del Groupware de WinDev (documento 12). Si todos los usuarios WinDev aparecen como «ocupados», revisar el valor de `idExternal` que devuelve `GET /apicompras/usuarios`: debe ser texto vacío si no hay vínculo (documento 10, sección 18.5, hallazgo 3: un usuario recién creado en el Groupware nativo de WinDev presentó un `IDExternal` duplicado, corregido el 23/12/2026 con el trigger `TRG_IDExternal`; documento 12, sección 14, y [guía](hfsql/trigger-idexternal/INSTALACION.md). Los valores repetidos anteriores se sanean aparte).
 
 ## 8. Alcance de la validación (etapa 1B, Ubuntu)
 

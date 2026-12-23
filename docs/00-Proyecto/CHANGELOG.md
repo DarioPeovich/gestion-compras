@@ -2,6 +2,13 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Instalación automática de `TRG_IDExternal` desde Gestión Ventas; cierre funcional en desarrollo — 23/12/2026
+
+- Gestión Ventas (proyecto WinDev, fuera de este repositorio) instala al arrancar el procedimiento y el trigger si faltan, antes del ingreso. GroupWare con integración automática e **inicio manual**.
+- La contraseña HFSQL de la ventana de conexión se muestra oculta, con el botón para verla. La ventana puede abrirse sin ingreso si falla la conexión: riesgo aceptado por el propietario.
+- Validado en desarrollo sobre el proyecto original; objetivo `IDExternal` cerrado funcionalmente en desarrollo. Detalle: [documento 12](../01-Backend/12-Identidad-y-Vinculacion-de-Usuarios.md), 14.11.
+- **Pendiente:** validar el instalador de Gestión Ventas en otra PC y los permisos HFSQL necesarios para que instale el trigger automáticamente.
+
 ## Corrección del arrastre de `IDExternal` en el GroupWare de WinDev — 23/12/2026
 
 - Trigger de servidor HFSQL `TRG_IDExternal` instalado en `CSGroupWare` de desarrollo; probado con un alta nativa tras editar un usuario vinculado.

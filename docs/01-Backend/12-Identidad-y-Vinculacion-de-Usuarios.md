@@ -835,7 +835,7 @@ Verificado: pruebas de remitos (13/13, sin la de aislamiento), integral (14/14) 
 
 ## 14. Arrastre o duplicación de `IDExternal` (resuelto en desarrollo el 23/12/2026)
 
-**RESUELTO EN DESARROLLO (23/12/2026):** trigger de servidor HFSQL instalado en `CSGroupWare` y probado con un alta nativa (14.10). Los apartados 14.1 a 14.8 se conservan como antecedente del diagnóstico. Cada servidor HFSQL nuevo requiere instalarlo.
+**RESUELTO EN DESARROLLO (23/12/2026):** trigger de servidor HFSQL instalado en `CSGroupWare` y probado con un alta nativa (14.10). Los apartados 14.1 a 14.8 se conservan como antecedente del diagnóstico. **Cierre funcional en desarrollo (23/12/2026):** Gestión Ventas lo instala al arrancar (14.11). **Pendiente:** validar el instalador de Gestión Ventas en otra PC y los permisos HFSQL necesarios para que instale el trigger automáticamente.
 
 **ACORDADO (22/12/2026):** diagnosticarlo y resolverlo es el **primer paso** de la secuencia hacia la primera versión comercial ([Roadmap](../00-Proyecto/Roadmap.md)). El propietario autorizó el diagnóstico (22/12/2026); la implementación se autorizó después (14.10).
 
@@ -1001,3 +1001,110 @@ Los duplicados de los usuarios 7 y 8 deben sanearse aparte, con autorización: `
 - No se modificó código de Gestión Ventas, WebDev ni SES Compras.
 
 **Límites:** corrige el efecto, no la causa (sólo vacía un valor que ya esté en otro usuario); un fallo del procedimiento muestra un error fatal y no deshace el alta; no sirve con HFSQL Classic; no se comprobó su permanencia tras restauraciones o actualizaciones del servidor. Los duplicados de otras instalaciones se sanean aparte.
+
+### 14.11 Distribución del trigger con Gestión Ventas (validado en desarrollo; distribución con el instalador pendiente)
+
+Objetivo: que `TRG_IDExternal` llegue a cada cliente con las actualizaciones habituales. El relevamiento siguiente fue de sólo lectura; la implementación en copia se detalla al final.
+
+Comprobado:
+
+- Los dos triggers actuales (`TGR_Articulos_FechaModif`, `TRG_Proveedores_FechaModificacion`) están en el análisis, sobre archivos descriptos allí, con su código en `Set_gestionVentas`.
+- Ningún código de la aplicación los crea (`Trigger` y `HRefreshSet` no aparecen como llamadas). El arranque ejecuta `HModifyStructure("*")` y `HCreationIfNotFound("*")`.
+- En el servidor local están en `gestionVentas` y `gestionVentas_Cornaglia`, y **no** en `gestionVentas_Carni` (causa no investigada).
+- Los archivos `GPU_*` no están en el análisis. `iniciarGroupWare` abre su propia conexión a `CSGroupWare` (`gpwOpenConnection`) y después `gpwOpen()`.
+
+Según la ayuda local de WinDev 25, los triggers del análisis se crean en el servidor al crear los archivos (`HCreation`, `HCreationIfNotFound`), con `HCreateServerTrigger` o, «si es necesario», en la modificación automática de datos. Por eso el mecanismo actual no alcanza a `GPU_WebUser`.
+
+**Propuesta:** agregar el conjunto `COL_TriggerPrueba` (código ya validado) al análisis de Gestión Ventas y, en el arranque, después de un `gpwOpen()` correcto y sobre la conexión ya abierta: si `HListServerTrigger` no informa el trigger, ejecutar `HRefreshSet` y `HDescribeServerTrigger` (después de `HAdd`, `Gpw_gestionVentas\GPU_WebUser.fic`). Un fallo se informa y no impide ingresar.
+
+Sin comprobar, a verificar en una copia antes de distribuir: que `HDescribeServerTrigger` acepte el archivo dentro de la carpeta; que el ejecutable instalado lleve el conjunto; los derechos necesarios del usuario de conexión de cada cliente.
+
+Descartado en la propuesta: incorporar `GPU_WebUser` al análisis, porque la creación y modificación automáticas pasarían a actuar sobre archivos del GroupWare.
+
+#### Implementación en copia de prueba (23/12/2026, APROBADA; validada)
+
+Copia `D:\My Projects\temp\gv_prueba`, base `CSGroupWare_PruebaTrigger`. El proyecto original y `CSGroupWare` no se modificaron.
+
+Cambios en la copia:
+
+- Conjunto `COL_TriggerPrueba` con `TRG_IDExternalHeredado` en el análisis (versión 1202, sin modificar datos).
+- Procedimiento `InstalarTriggerIDExternal(<conexión>)`, llamado desde `iniciarGroupWare` después de `gpwOpenConnection` y **antes** de `gpwOpen()` (reemplaza el orden de la propuesta).
+- GroupWare pasado de inicio automático a inicio **manual** (autorizado por el responsable); la integración sigue siendo automática, con la interfaz nativa.
+
+**Por qué inicio manual:** con inicio automático la ventana de ingreso, con la opción de configurar usuarios, aparece antes de que corra cualquier código, y en las pruebas no se instaló nada.
+
+Probado:
+
+| Prueba | Resultado |
+|---|---|
+| Modo prueba, base sin trigger | Instalado y activo antes del ingreso |
+| Segundo arranque en modo prueba | Lo encontró; no reinstaló |
+| Ejecutable generado, base sin trigger ni conjunto | Instaló ambos: el ejecutable lleva el conjunto |
+| Alta nativa desde el ejecutable, tras editar un usuario vinculado | `PruebaExe` (`UserID` 17) con `IDExternal` vacío; los `IDExternal` de los otros 13 registros, sin cambios |
+
+Revisión de la secuencia de arranque original (sólo lectura, sin ejecutarla): antes de `iniciarGroupWare` no se usa el GroupWare y `UsuarioActual()` corre después. Con inicio manual, el ingreso aparece después de conectar la base comercial, y la ventana de configuración de conexión (si falla el INI o la conexión) queda accesible sin ingreso previo.
+
+Sin probar: la secuencia completa de arranque (la copia inicia el GroupWare y termina); el instalador y otra PC; los derechos del usuario HFSQL de cada cliente; el aviso ante un fallo o un trigger desactivado; comparación de las tablas de permisos (el código nuevo no las toca).
+
+Incidente: en las dos primeras ejecuciones la configuración de GroupWare de la copia apuntaba a `CSGroupWare` original y se ingresó allí como supervisor. No se crearon ni modificaron usuarios.
+
+Para trasladar al proyecto original:
+
+1. Agregar al análisis el conjunto `COL_TriggerPrueba` (mismo nombre que ya usa desarrollo) y generar.
+2. Agregar `InstalarTriggerIDExternal` en `COL_ProcedimientosHFConexion` y su llamada antes de `gpwOpen()`.
+3. Pasar el GroupWare a inicio manual.
+4. Probar el arranque completo antes de distribuir el instalador.
+
+No se trasladan el arranque recortado ni los mensajes `PRUEBA` de la copia, ni el nombre de base `CSGroupWare_PruebaTrigger`.
+
+#### Incorporación al proyecto original (23/12/2026, APROBADA e implementada; sin instalador)
+
+Respaldo previo del proyecto completo: `D:\My Projects\temp\respaldo_gv_2026-12-23` (sólo faltó el archivo de bloqueo `WDANA.SEM`).
+
+Cambios en `D:\My Projects\gestionVentas`:
+
+- Análisis: nuevo conjunto `COL_TriggerPrueba` con `TRG_IDExternalHeredado`, idéntico al fuente validado. Versión 1201 → 1202, sin modificar archivos de datos al generar. Los dos triggers comerciales no se tocaron.
+- `COL_ProcedimientosHFConexion`: procedimiento nuevo `InstalarTriggerIDExternal` y una línea en `iniciarGroupWare`, antes de `gpwOpen()`.
+- GroupWare: inicio manual; la integración sigue automática. No se modificaron ventanas ni el código de inicialización.
+
+Probado en modo prueba contra las bases de desarrollo:
+
+| Prueba | Resultado |
+|---|---|
+| Arranque | Pide usuario y contraseña (ventana `Connect`) |
+| Ingreso correcto | Arranque completo hasta la ventana principal |
+| Cerrar `Connect` | La aplicación termina |
+| «Close the application» tras ingresar | La aplicación termina |
+| Comprobación del trigger | Sin avisos; desarrollo ya lo tenía instalado |
+
+**Ventana de conexión (23/12/2026, cambio APROBADO y aplicado):** `EDT_User_Clave` pasó de tipo Texto a Contraseña. Sin otros cambios en la ventana ni en el almacenamiento de credenciales.
+
+**Diferencia de control de acceso (informada y ACEPTADA, ver abajo):** con inicio automático el ingreso aparecía antes del código del proyecto; con inicio manual, `WIN_BaseDatos_Conexion` se abre **sin ingreso previo** cuando falta el INI o falla la conexión comercial (comprobado con un puerto erróneo temporal en el INI de prueba, luego restaurado). Permite cambiar servidor, puerto, usuario y contraseña HFSQL, que se guardan al Aceptar; el nombre de la base está deshabilitado. No da acceso a datos, usuarios ni permisos: el ingreso se sigue exigiendo y cancelarlo termina la aplicación. Además, el tipo Contraseña incluye un botón de ojo que muestra el valor. No se hizo ninguna otra modificación.
+
+**Decisiones consensuadas del propietario (23/12/2026):**
+
+- GroupWare con integración automática e inicio manual mediante `gpwOpen()`.
+- Se mantiene la instalación automática de `TRG_IDExternal`.
+- La ventana de conexión puede abrirse sin autenticación previa cuando falla la conexión HFSQL o falta la configuración.
+- `EDT_User_Clave` queda como tipo contraseña y **conserva el botón del ojo** nativo, necesario para instalar y configurar.
+- No se agregan controles de autenticación ni de seguridad a esa ventana, y no se la modifica más.
+- **Riesgo residual aceptado expresamente:** el propietario realiza personalmente instalaciones, actualizaciones y configuración de conexión.
+
+**Prueba funcional final (23/12/2026, con el propietario, proyecto original, `CSGroupWare` de desarrollo):**
+
+| Prueba | Resultado | Fuente |
+|---|---|---|
+| Ingreso como SUPERVISOR y edición de un usuario vinculado | Realizado | Informado por el propietario |
+| Alta de `PruebaFinal` desde el GroupWare nativo | 9 → 10 usuarios; el nuevo (`UserID` 10) con `IDExternal` vacío | Leído de `GPU_WebUser` |
+| Vinculaciones existentes (usuarios 1 a 6) | Mismos valores antes y después | Leído de `GPU_WebUser` |
+| Ingreso con un usuario común | Permisos como siempre | Comprobado por el propietario |
+
+`PruebaFinal` queda en el `CSGroupWare` de desarrollo.
+
+**Estado del objetivo: CERRADO funcionalmente en desarrollo** (autorizado por el propietario el 23/12/2026), validado sobre el proyecto original. **La distribución a clientes no está validada.**
+
+Pendiente:
+
+- Generar el instalador habitual de WinDev y probarlo (actualización sobre una instalación existente) en otra PC; comprobar que lleva el conjunto y la configuración de inicio manual.
+- Derechos del usuario HFSQL de cada cliente para instalar el procedimiento y el trigger.
+- El aviso ante un fallo de instalación o un trigger desactivado (no provocado).
