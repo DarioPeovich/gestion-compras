@@ -4,3 +4,6 @@ despliegue/.dockerignore text eol=lf
 despliegue/compose.yaml text eol=lf
 despliegue/*.env text eol=lf
 despliegue/ejecutor/* text eol=lf
+
+# Proyecto WinDev del trigger HFSQL: son binarios y no deben convertirse.
+despliegue/hfsql/trigger-idexternal/trg_prueba/** binary

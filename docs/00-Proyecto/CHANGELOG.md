@@ -2,6 +2,12 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Corrección del arrastre de `IDExternal` en el GroupWare de WinDev — 23/12/2026
+
+- Trigger de servidor HFSQL `TRG_IDExternal` instalado en `CSGroupWare` de desarrollo; probado con un alta nativa tras editar un usuario vinculado.
+- Saneados los duplicados de los usuarios de prueba 7 y 8.
+- Fuente y guía de instalación en `despliegue/hfsql/trigger-idexternal`. Detalle: [documento 12](../01-Backend/12-Identidad-y-Vinculacion-de-Usuarios.md), 14.10.
+
 ## Aviso de recarga de SES Central, validación integral 6E y cierre de la etapa 6 — 22/12/2026
 
 **6E y la etapa 6 (6A a 6E) quedan cerradas funcionalmente en VirtualBox**, con aprobación del propietario. No es una puesta en producción ni una nueva versión comercial oficial. Detalle en el [documento 10](../01-Backend/10-Despliegue-Mantenimiento-y-Actualizacion-Segura.md), sección 21.10.

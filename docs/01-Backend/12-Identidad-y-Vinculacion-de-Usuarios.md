@@ -833,11 +833,13 @@ Verificado: pruebas de remitos (13/13, sin la de aislamiento), integral (14/14) 
 | «No se sobrescribe un vínculo» (API) frente a la modificación explícita aprobada. | Compatible: se agrega `desvincular` (D16). |
 | `ADMIN_SES` administra dentro de la aplicación operativa frente a una Administración Central independiente. | Abierta (P15). |
 
-## 14. Pendiente prioritario antes de producción: arrastre o duplicación de `IDExternal`
+## 14. Arrastre o duplicación de `IDExternal` (resuelto en desarrollo el 23/12/2026)
 
-**ACORDADO (22/12/2026):** diagnosticarlo y resolverlo es el **primer paso** de la secuencia hacia la primera versión comercial ([Roadmap](../00-Proyecto/Roadmap.md)). Todavía no hay autorización para investigar ni implementar.
+**RESUELTO EN DESARROLLO (23/12/2026):** trigger de servidor HFSQL instalado en `CSGroupWare` y probado con un alta nativa (14.10). Los apartados 14.1 a 14.8 se conservan como antecedente del diagnóstico. Cada servidor HFSQL nuevo requiere instalarlo.
 
-**PENDIENTE PRIORITARIO, a resolver antes de producción** (clasificado por el propietario el 14/12/2026). **Causa raíz sin investigar.** No hay corrección autorizada ni implementada, y no forma parte de la etapa 4 del despliegue (documento 10). El cierre del proyecto de identidad (12.16) no lo incluye.
+**ACORDADO (22/12/2026):** diagnosticarlo y resolverlo es el **primer paso** de la secuencia hacia la primera versión comercial ([Roadmap](../00-Proyecto/Roadmap.md)). El propietario autorizó el diagnóstico (22/12/2026); la implementación se autorizó después (14.10).
+
+**Antecedente:** clasificado como prioritario antes de producción el 14/12/2026. El cierre del proyecto de identidad (12.16) no lo incluía.
 
 **La corrección manual de `IDExternal` no es una solución**: repara el dato afectado y no impide que vuelva a ocurrir.
 
@@ -883,13 +885,119 @@ La API de SES en WinDev rechaza repetir un identificador (12.6, D17), pero esa p
 
 **Salida provisoria.** La usada hasta ahora es vaciar a mano el `IDExternal` sobrante, con autorización del propietario. Según el código, desactivar el usuario SES afectado, **Desvincular** y volver a vincularlo quita su UUID de todos los usuarios WinDev; **no se probó para este caso** y cierra sus sesiones. Ninguna de las dos resuelve la causa.
 
-### 14.5 Investigación pendiente de la causa raíz
+### 14.5 Reproducciones (22/12/2026)
 
-Del lado de WinDev, sin modificar SES:
+El propietario reprodujo el defecto **dos veces** usando sólo la interfaz nativa del GroupWare **automático** de WinDev 25, sin intervención de SES: los usuarios nuevos con `UserID` 7 y 8 heredaron exactamente el `IDExternal` del SUPERVISOR (`UserID` 1). No consta que los duplicados se hayan saneado.
 
-- Reproducirlo en un entorno de prueba, consultando antes y después de cada alta, y variando qué usuario está seleccionado o editado antes.
-- Determinar qué escribe `GPU_WebUser` al crear o guardar un usuario desde el GroupWare nativo, y si reutiliza datos del registro anterior. Esto último es una **hipótesis sin verificar**.
-- Comprobar si ocurre también al **editar** usuarios existentes y si depende de la versión de WinDev.
-- Con la causa identificada, proponer la corrección y la forma de sanear y detectar duplicados existentes, para aprobación.
+### 14.6 Evidencia y diagnóstico (22/12/2026, sólo lectura)
 
-**Condición para producción:** causa identificada, corrección aprobada y aplicada, y altas repetidas sin que aparezca el arrastre.
+**Fuente inspeccionada:** el componente interno `WDGPU` de PC SOFT en un proyecto descartable con GroupWare **personalizado** (`D:\My Projects\temp\diag_gpw`). Las fuentes instaladas con WinDev y `wd250gpu.dll` no se pueden leer directamente (cifradas o compiladas). En este código los nombres son franceses: `GPU_UtilisateurWeb.IDExterne` equivale a `GPU_WebUser.IDExternal`.
+
+Alta desde la ventana, `FEN_GPU_Principale`, procedimiento `bSauveUtilisateur`:
+
+```
+HLitRecherchePremier(GPU_UtilisateurWeb,IDUtilisateur,GPU_Utilisateur.IDUtilisateur)
+SI HTrouve(GPU_UtilisateurWeb)=Faux ALORS
+    GPU_UtilisateurWeb.IDUtilisateur=GPU_Utilisateur.IDUtilisateur
+    GPU_UtilisateurWeb.Email=SAI_Email
+    GPU_UtilisateurWeb.ActivationOK=Vrai
+    HAjoute(GPU_UtilisateurWeb)
+SINON
+    ... (mismas asignaciones)
+    HModifie(GPU_UtilisateurWeb)
+FIN
+```
+
+**Comprobado en el código:**
+
+- La rama de alta no ejecuta `HRAZ` (`HReset`) ni asigna `IDExterne`.
+- `COL_GPU`, procedimiento global `GPU_bAjouteOuModifieUtilisateur`, **sí** ejecuta `HRAZ(GPU_UtilisateurWeb)` antes de buscar y asigna `IDExterne`. Su auxiliar `GPU_bAjouteUtilisateurWeb` sólo se llama desde él, después de ese `HRAZ`.
+- El inicio de sesión (`FEN_GPU_Login`, `VerifUtilisateur` y otros) lee `GPU_UtilisateurWeb`.
+- La rama de alta también se ejecuta al **editar** un usuario que todavía no tiene registro web.
+
+**Diagnóstico (inferencia, no probada):** si la búsqueda no encuentra el registro, el buffer conserva el último leído (la documentación de `HReadSeekFirst` indica que el registro actual no cambia) y `HAjoute` graba su `IDExterne`. Es consistente con 14.5. El valor heredado sería el del **último registro leído** en la sesión, no necesariamente el del SUPERVISOR: el del usuario que inició sesión o el del último usuario guardado.
+
+**Sin verificar:** que el código automático sea igual al personalizado. El automático escribe en `GPU_WebUser` y la copia inspeccionada no menciona ese nombre.
+
+**Corrección conceptual:** `HRAZ(GPU_UtilisateurWeb)` al comienzo de la rama de alta, antes de las asignaciones, sin tocar la rama de usuarios existentes. No probada.
+
+### 14.7 Alternativas (se aprobó B el 23/12/2026)
+
+Ninguna sanea los duplicados ya grabados. Ninguna requiere cambiar SES ni la API WebDev.
+
+| Alternativa | Conserva el automático | A favor | Límites y riesgos |
+| --- | --- | --- | --- |
+| **A.** GroupWare personalizado con el `HRAZ` | No | Corrige la causa; una línea; modalidad oficial. | Según PC SOFT, el proyecto deja de recibir las actualizaciones del GroupWare. Hay que convertir Gestión Ventas. La copia usa nombres franceses: **antes debe comprobarse** que trabaje con los mismos archivos, usuarios y derechos que hoy, o las vinculaciones quedarían fuera de su alcance. |
+| **B.** Trigger de **servidor** (`HDescribeServerTrigger`), posterior a `HAdd` sobre `GPU_WebUser`: si el `IDExternal` recién grabado ya existe en otro registro, vaciar el del nuevo | Sí | Función oficial de HFSQL Client/Server; actúa sin importar qué programa escriba; no toca Gestión Ventas. Las vinculaciones existentes no cambian. El `INSERT` de la API también lo dispara, pero la API no graba duplicados. | Corrige el efecto, no la causa. No detecta un valor heredado que ya no esté en otro registro. Exige instalar y verificar un procedimiento almacenado en cada servidor; no se comprobó si sobrevive a restauraciones o actualizaciones. No sirve con HFSQL Classic. |
+| **C.** Trigger de **aplicación** (`HDescribeTrigger`) en Gestión Ventas | Sí | Sin cambios en el servidor. | Sólo actúa dentro de esa aplicación; no se dispara con consultas SQL; no se comprobó que alcance los archivos del componente GroupWare. |
+| **D.** Precaución operativa: crear usuarios apenas abierta la aplicación, ingresando con un administrador **sin** `IDExternal`, sin editar antes a otros | Sí | Sin código; aplicable ya. | Depende de que nadie se equivoque y del diagnóstico no probado. Es provisoria, no una solución. |
+| **E.** Reportar el defecto a PC SOFT | Sí | Único camino que corregiría el automático en su origen. | Sin plazo ni garantía; puede exigir otra versión de WinDev. No se encontró un reporte previo. |
+
+**Descartadas:** clave única en `IDExternal` (cambia la estructura de un archivo del GroupWare, choca con los valores vacíos repetidos y la ventana no revisa el resultado de `HAjoute`); limpieza periódica o manual (repara después y no identifica con certeza al dueño legítimo); trigger previo que **cancele** el alta (dejaría al usuario sin registro web).
+
+### 14.8 Recomendación (B APROBADA; texto previo a la decisión)
+
+1. **B** como solución mínima que conserva el GroupWare automático, previa prueba en una **copia aislada** de `CSGroupWare`: que el alta nativa dispare el trigger, que el usuario nuevo quede con `IDExternal` vacío, que los demás registros no cambien y que `vincular` y `desvincular` sigan respondiendo igual.
+2. **D** mientras tanto, y **E** en paralelo.
+3. **A** sólo si B no supera la prueba.
+
+Los duplicados de los usuarios 7 y 8 deben sanearse aparte, con autorización: `desvincular` por `userID` vacía sólo ese registro (12.7; no probado con duplicados).
+
+**Condición para producción:** corrección aprobada y aplicada, y altas repetidas sin que aparezca el arrastre, probadas también después de editar un usuario vinculado.
+
+### 14.9 Prueba de B en una copia aislada
+
+**DECISIÓN CONSENSUADA (22/12/2026):** probar la alternativa B en una copia. No autoriza instalarla en `CSGroupWare` ni adoptarla. **Estado (23/12/2026): validado en la copia con el alta nativa, con el trigger desactivado y activado (casos 1 y 2). Adoptada después (14.10).**
+
+**Avance (22/12/2026):**
+
+- Verificado en HFSQL Control Center: en `CSGroupWare`, carpeta `Gpw_gestionVentas`, los `UserID` 1, 7 y 8 tienen el mismo `IDExternal` en `GPU_WebUser` (8 registros). Los archivos del GroupWare automático usan los nombres en inglés.
+- Creada `CSGroupWare_PruebaTrigger` con **Duplicate** (no con copia de seguridad y restauración); su `GPU_WebUser` coincide con el original. `CSGroupWare` no se modificó.
+- Creado el proyecto descartable `D:\My Projects\temp\trg_prueba` con `COL_TriggerPrueba` asociado como procedimiento almacenado de su análisis. Cargado en la copia y creado el trigger `TRG_IDExternal` (`HAdd`, posterior, `Gpw_gestionVentas\GPU_WebUser`).
+- **Primera ejecución: falló.** El alta de prueba (duplicar el registro del `UserID` 1 como `UserID` 10, previo alta de un usuario `PruebaTrigger` en `GPU_User`) disparó el trigger, y `HAlias` intentó abrir `CSGroupWare_PruebaTrigger\WU_Rev.fic`, que no existe (error 70003, dentro de un error fatal 75003 en el `HAdd`). **Riesgo comprobado de B:** un procedimiento defectuoso se manifiesta como error fatal en el alta.
+- El registro de esa prueba **quedó grabado con el valor heredado** pese al error: el fallo del trigger no deshace el alta.
+- Procedimiento corregido sin alias, análisis regenerado y conjunto actualizado en la copia.
+
+**Resultados con la versión corregida (22/12/2026), en la copia:**
+
+| Prueba | Resultado |
+| --- | --- |
+| `HAdd` (**Duplicate record**) del registro web del `UserID` 1 como `UserID` 12 | Sin error; `IDExternal` del 12 vacío; los demás sin cambios |
+| `INSERT` por SQL, `UserID` 14, valor no repetido | Valor conservado |
+| `UPDATE` por SQL del `UserID` 12, valor no repetido | Valor conservado |
+
+**Cómo se prepara el alta nativa (23/12/2026):** un proyecto nuevo con GroupWare automático contra la copia falló con el error 70016 (la descripción de `GPU_Configuration` del análisis no coincide con la del servidor). Se usa en su lugar una copia descartable del proyecto Gestión Ventas (`D:\My Projects\temp\gv_prueba`): base cambiada a `CSGroupWare_PruebaTrigger`, sin código de inicialización y con una ventana vacía como primera ventana. En esa copia aparece el ingreso del GroupWare sin errores de estructura. El proyecto original no se modificó.
+
+**Alta nativa con el trigger desactivado (23/12/2026):** Dario creó `PruebaNativa1` en la copia desde la administración de usuarios del GroupWare automático. Su registro (`UserID` 15) quedó con el `IDExternal` del SUPERVISOR: el defecto se reproduce en la copia. Después se reactivó el trigger.
+
+**Alta nativa con el trigger activo (23/12/2026):** en la misma sesión, Dario creó `PruebaNativa2`. Su registro (`UserID` 16) quedó con `IDExternal` vacío y los demás registros no cambiaron. El trigger resuelve el caso reproducido.
+
+**No ejecutado:** el caso 3 (alta tras guardar un usuario vinculado), el caso 4 (editar un usuario vinculado; el trigger sólo actúa en `HAdd`) y un `INSERT` por SQL con valor repetido. En la copia quedan los usuarios de prueba (`UserID` 10, 12, 14, 15 y 16), los repetidos de los `UserID` 10 y 15 y el trigger activo. En SQL, el archivo se nombra con su carpeta: `"Gpw_gestionVentas\GPU_WebUser"`.
+
+**Copia:** base `CSGroupWare_PruebaTrigger` en el servidor local. El trigger se instala sólo en la copia.
+
+**Procedimiento del trigger:** `TRG_IDExternalHeredado`. Recorre `GPU_WebUser` por `UserID` buscando otro registro con el mismo `IDExternal`, vuelve a posicionarse en el recién grabado y, si hubo coincidencia, le vacía el valor.
+
+**Casos:**
+
+| # | Caso | Esperado |
+| --- | --- | --- |
+| 1 | Sin trigger: alta nativa en la copia | Reproduce el arrastre (control) |
+| 2 | Con trigger: alta nativa tras ingresar con un administrador vinculado | `IDExternal` vacío; el del administrador no cambia |
+| 3 | Con trigger: alta nativa tras guardar un usuario vinculado | Igual que 2 |
+| 4 | Edición de un usuario vinculado | Conserva su `IDExternal` |
+| 5 | `INSERT` por SQL con un valor no repetido, y `UPDATE` como los de la API | El valor se conserva |
+
+**Limitación:** la API tiene fijo el nombre `CSGroupWare` (documento 13), así que `vincular` y `desvincular` no pueden probarse contra esta copia en el mismo servidor; el caso 5 sólo los imita.
+
+### 14.10 Instalación en `CSGroupWare` y resultado funcional (23/12/2026)
+
+**DECISIÓN CONSENSUADA (23/12/2026):** resolver el defecto con el trigger de servidor (alternativa B) e instalarlo en `CSGroupWare` de desarrollo.
+
+- **Instalado:** `COL_TriggerPrueba.TRG_IDExternalHeredado`, la versión validada en la copia, como trigger `TRG_IDExternal` (posterior a `HAdd`, `Gpw_gestionVentas\GPU_WebUser`), activo.
+- **Saneamiento:** se vació el `IDExternal` de los `UserID` 7 y 8 (usuarios de prueba) por SQL, sólo donde tenían el valor del SUPERVISOR (2 registros). El SUPERVISOR lo conserva.
+- **Prueba nativa:** desde Gestión Ventas, Dario editó y guardó el usuario vinculado `PruebaDocker` y creó `PruebaTriggerReal`. El nuevo (`UserID` 9) quedó con `IDExternal` vacío; los `UserID` 1 a 6 conservan su valor.
+- **Fuente e instalación en otros servidores:** [`despliegue/hfsql/trigger-idexternal`](../../despliegue/hfsql/trigger-idexternal/INSTALACION.md).
+- No se modificó código de Gestión Ventas, WebDev ni SES Compras.
+
+**Límites:** corrige el efecto, no la causa (sólo vacía un valor que ya esté en otro usuario); un fallo del procedimiento muestra un error fatal y no deshace el alta; no sirve con HFSQL Classic; no se comprobó su permanencia tras restauraciones o actualizaciones del servidor. Los duplicados de otras instalaciones se sanean aparte.
