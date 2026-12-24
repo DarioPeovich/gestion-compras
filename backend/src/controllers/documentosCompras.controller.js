@@ -11,6 +11,7 @@ import { CatalogoTributarioNoDisponibleError } from '../services/catalogoTributa
 import pieV2DocumentoService, { SolicitudPieV2Error } from '../services/pieV2DocumentoService.js'
 import preparacionInterpretacionPieV2Service from '../services/preparacionRevisionPieV2Service.js'
 import { PieV2Error } from '../domain/interpretacionPie/erroresPieV2.js'
+import { enviarPdfDocumental } from '../utils/respuestaPdf.js'
 import {
   CODIGOS_CONFIGURACION_PORTABLE,
   ConfiguracionTributariaPortableError,
@@ -29,13 +30,6 @@ const responderErrorConfiguracionTributaria = (res, error) => res.status(error.s
   error: MENSAJES_CONFIGURACION_TRIBUTARIA[error.code] ?? 'La configuración tributaria de la empresa no es válida.',
   code: error.code,
 })
-
-const nombreInlineSeguro = (nombreOriginal, documentoId) => {
-  const nombre = typeof nombreOriginal === 'string'
-    ? nombreOriginal.replace(/[^A-Za-z0-9._ -]/g, '_').trim()
-    : ''
-  return nombre || `documento-${documentoId}.pdf`
-}
 
 export const crearDocumentosComprasController = ({
   service = documentosComprasService,
@@ -109,18 +103,7 @@ export const crearDocumentosComprasController = ({
         empresaId: req.contextoEmpresa.empresaId,
         id: req.params.id,
       })
-      const filename = nombreInlineSeguro(pdf.nombreOriginal, pdf.id)
-      res.set({
-        'Content-Type': 'application/pdf',
-        'Content-Length': String(pdf.sizeBytes),
-        'Content-Disposition': `inline; filename="${filename}"`,
-        'X-Content-Type-Options': 'nosniff',
-      })
-      pdf.stream.once('error', (error) => {
-        if (res.headersSent) res.destroy(error)
-        else next(error)
-      })
-      pdf.stream.pipe(res)
+      enviarPdfDocumental(res, next, pdf)
     } catch (error) {
       next(error)
     }

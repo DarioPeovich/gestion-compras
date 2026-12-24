@@ -35,8 +35,8 @@ test('Review V2: sólo en desarrollo (sin depender de la bandera del laboratorio
   assert.match(ingreso, /const rutaRevision = conReviewV2 \? rutaRevisionDocumentoCompras\(idValido\) : '\/documentos-compras'/)
   assert.equal(ingreso.match(/rutaRevisionDocumentoCompras\(/g).length, 1)
   // La etiqueta del regreso dice a dónde lleva: a la bandeja sin Review V2 (en el error y en NuevoComprobante); con Review V2, la de siempre.
-  assert.match(ingreso, /conReviewV2 \? estado\.error\?\.accionRevision \|\| 'Volver a revisión' : 'Volver a Documentos de Compras'/)
-  assert.match(ingreso, /cancelarLabel=\{conReviewV2 \? null : 'Volver a Documentos de Compras'\}/)
+  assert.match(ingreso, /conReviewV2 \? estado\.error\?\.accionRevision \|\| 'Volver a revisión' : 'Volver a Importación de comprobantes'/)
+  assert.match(ingreso, /cancelarLabel=\{conReviewV2 \? null : 'Volver a Importación de comprobantes'\}/)
   assert.match(leer('components/comprobantes/NuevoComprobante.jsx'), /cancelarLabel=\{cancelarLabel \?\? \(datosIniciales\?\.metadataDocumental\?\.schemaVersion === "compras_documento_v2"\s*\? "Volver a revisión"\s*: "Cancelar"\)\}/)
 })
 

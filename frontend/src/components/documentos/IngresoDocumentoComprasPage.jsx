@@ -61,7 +61,7 @@ export default function IngresoDocumentoComprasPage() {
           {conReviewV2 && estado.error?.ayuda && <p className="mt-1 text-sm text-red-700">{estado.error.ayuda}</p>}
         </div>
         <div className="flex gap-2">
-          <SESButton variant="secondary" onClick={() => navigate(rutaRevision)}>{conReviewV2 ? estado.error?.accionRevision || 'Volver a revisión' : 'Volver a Documentos de Compras'}</SESButton>
+          <SESButton variant="secondary" onClick={() => navigate(rutaRevision)}>{conReviewV2 ? estado.error?.accionRevision || 'Volver a revisión' : 'Volver a Importación de comprobantes'}</SESButton>
           <SESButton onClick={() => setIntento((actual) => actual + 1)}>Reintentar</SESButton>
         </div>
       </div>
@@ -83,7 +83,7 @@ export default function IngresoDocumentoComprasPage() {
         datosIniciales={estado.dto}
         documentoId={idValido}
         onCancelar={() => navigate(rutaRevision)}
-        cancelarLabel={conReviewV2 ? null : 'Volver a Documentos de Compras'}
+        cancelarLabel={conReviewV2 ? null : 'Volver a Importación de comprobantes'}
         onRegistrado={() => navigate('/documentos-compras')}
       />
     </div>

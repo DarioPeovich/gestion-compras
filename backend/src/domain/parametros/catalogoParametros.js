@@ -147,7 +147,7 @@ export const CATALOGO_PARAMETROS = crearCatalogoParametros([
   {
     clave: CLAVE_OCR_HABILITADO,
     nombre: 'Habilitar OCR',
-    descripcion: 'Habilita el circuito operativo de OCR de Documentos de Compras (carga y captura de documentos, Preparación, Revisión y ejecuciones de IA). Deshabilitado, se bloquea su uso; el ingreso manual y la consulta de comprobantes no se modifican y no se elimina ningún documento ni resultado.',
+    descripcion: 'Habilita el circuito operativo de OCR de Importación de comprobantes (carga y captura de documentos, Preparación, Revisión y ejecuciones de IA). Deshabilitado, se bloquea su uso; el ingreso manual y la consulta de comprobantes no se modifican y no se elimina ningún documento ni resultado.',
     seccion: 'OCR',
     tipo: TIPOS_PARAMETRO.BOOLEANO,
     nivelAcceso: NIVELES_ACCESO.SUPERVISOR,

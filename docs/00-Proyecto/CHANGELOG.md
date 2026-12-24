@@ -2,6 +2,15 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Documento original del comprobante — microobjetivo 3 cerrado en desarrollo — 24/12/2026
+
+- La consulta individual muestra las pestañas **Datos registrados** y **Documento original**, con **Ampliar**, cuando hay un documento asociado. El PDF se lee con `GET /api/comprobantes/:id/pdf`, también con el OCR deshabilitado.
+- Validado por Dario en desarrollo: PDF real del comprobante ID 89, pestañas, zoom, ampliación, OCR deshabilitado y comprobante ID 91 sin documento. La prueba con documentos originados en imágenes queda diferida. [Documento 04](../01-Backend/04-Compras-Especificacion-Funcional.md#consulta-de-comprobantes-registrados).
+
+## «Documentos de Compras» pasa a llamarse «Importación de comprobantes» — 24/12/2026
+
+- Cambia el texto del menú, del título de la pantalla, de los botones de navegación, del aviso de captura móvil y de la descripción del parámetro de OCR. Sin cambios de rutas, permisos ni funcionamiento.
+
 ## Consulta individual de comprobantes — microobjetivo 2 cerrado en desarrollo — 24/12/2026
 
 - **Ver** abre la consulta de los datos registrados del comprobante mediante `GET /api/comprobantes/:id`. **Volver al listado** recupera filtros, orden, tamaño de página y página.

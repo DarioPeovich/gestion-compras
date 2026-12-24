@@ -22,7 +22,7 @@ import { cn } from "@/lib/utils";
 const menuPrincipal = [
   { label: "Nuevo comprobante", to: "/comprobantes/nuevo", icon: FileText, end: true },
   { label: "Comprobantes", to: "/comprobantes", icon: FileText, end: true },
-  { label: "Documentos de Compras", to: "/documentos-compras", icon: FileText, requiereOcr: true },
+  { label: "Importación de comprobantes", to: "/documentos-compras", icon: FileText, requiereOcr: true },
   { label: "Órdenes de compra", to: "/ordenes-compra", icon: ShoppingCart },
   { label: "Recepciones", to: "/recepciones", icon: Package },
   { label: "Proveedores", to: "/proveedores", icon: Truck },

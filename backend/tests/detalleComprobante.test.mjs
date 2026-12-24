@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { after, before } from 'node:test'
 
@@ -12,7 +14,7 @@ import resolverContextoEmpresa from '../src/middleware/resolverContextoEmpresa.j
 import resolverPrismaEmpresa from '../src/middleware/resolverPrismaEmpresa.js'
 import comprobantesRouter from '../src/routes/comprobantes.routes.js'
 import { consultarDetalleComprobante, interpretarId } from '../src/services/detalleComprobanteService.js'
-import { obtenerComprobante } from '../src/controllers/comprobantes.controller.js'
+import { abrirPdfComprobante, obtenerComprobante } from '../src/controllers/comprobantes.controller.js'
 
 // Consulta individual (GET /api/comprobantes/:id). La primera parte corre siempre. La parte sobre PostgreSQL REAL requiere
 // SES_LISTADO_PG_REAL=1 y DATABASE_URL con permiso CREATE DATABASE:
@@ -22,7 +24,7 @@ import { obtenerComprobante } from '../src/controllers/comprobantes.controller.j
 test('GET /:id está detrás de la autenticación y después de las rutas estáticas', () => {
   const pila = comprobantesRouter.stack
   const rutas = pila.filter((capa) => capa.route).map((capa) => capa.route.path)
-  assert.equal(rutas.at(-1), '/:id')
+  assert.deepEqual(rutas.slice(-2), ['/:id', '/:id/pdf'])
   const detalle = pila.findIndex((capa) => capa.route?.path === '/:id')
   for (const middleware of [autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa]) {
     const indice = pila.findIndex((capa) => capa.handle === middleware)
@@ -64,6 +66,8 @@ let admin
 let a
 let b
 const ids = {}
+let almacen
+const raizAnterior = process.env.SES_DOCUMENT_STORAGE_ROOT
 
 // Directorio de usuarios simulado: sólo conoce al operador dentro de su empresa.
 const global = { sesUsuario: { findFirst: async ({ where }) => (
@@ -114,10 +118,30 @@ before(async () => {
   await alta('pendiente', { estado_integracion: 'PENDIENTE' })
   await alta('anulado', { estado: 'ANULADO' })
   await alta('remito', { comprobante_tipo_id: 10 })
+
+  // Archivo documental descartable: nunca el de la instalación.
+  almacen = await mkdtemp(join(tmpdir(), 'ses-pdf-'))
+  process.env.SES_DOCUMENT_STORAGE_ROOT = almacen
+  await mkdir(join(almacen, EMPRESA, 'documentos', '2026', '09'), { recursive: true })
+  const vincular = async (clave, n, conArchivo = true) => {
+    const id = `aaaaaaaa-aaaa-4aaa-8aaa-00000000000${n}`
+    const storageKey = `documentos/2026/09/${id}.pdf`
+    if (conArchivo) await writeFile(join(almacen, EMPRESA, storageKey), `%PDF-1.4 ${clave}`)
+    await a.compras_documentos.create({ data: {
+      id, clase: 'FACTURA', origen: 'PDF', estado: 'PROCESADO', comprobante_id: ids[clave], pdf_storage_key: storageKey,
+      pdf_size_bytes: `%PDF-1.4 ${clave}`.length, pdf_sha256: 'a'.repeat(64), pdf_page_count: 1, creado_por_usuario_id: OPERADOR,
+    } })
+  }
+  await vincular('articulos', 1)
+  await vincular('pendiente', 2)
+  await vincular('minimo', 3, false)
 })
 
 after(async () => {
   if (!HABILITADO) return
+  if (raizAnterior === undefined) delete process.env.SES_DOCUMENT_STORAGE_ROOT
+  else process.env.SES_DOCUMENT_STORAGE_ROOT = raizAnterior
+  if (almacen) await rm(almacen, { recursive: true, force: true })
   await Promise.all([a?.$disconnect(), b?.$disconnect()])
   for (const nombre of BASES) await admin.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${nombre}" WITH (FORCE)`)
   await admin.$disconnect()
@@ -160,4 +184,37 @@ pg('aislamiento: el ID sólo se busca en la base de la empresa autenticada', asy
   const res = { codigo: 200, status(c) { this.codigo = c; return this }, json(c) { this.cuerpo = c; return this } }
   await obtenerComprobante({ params: { id: String(ids.articulos) }, prismaEmpresa: b, contextoEmpresa: { empresaId: EMPRESA } }, res, (error) => { throw error })
   assert.equal(res.codigo, 404)
+})
+
+pg('PDF: sólo el documento del comprobante definitivo de la empresa; sin archivo, los datos siguen consultables', async () => {
+  let contexto = { db: a, empresaId: EMPRESA }
+  const app = express()
+  app.get('/:id/pdf', (req, res, next) => {
+    req.prismaEmpresa = contexto.db
+    req.contextoEmpresa = { empresaId: contexto.empresaId }
+    return abrirPdfComprobante(req, res, next)
+  })
+  app.use(errorHandler)
+  const servidor = app.listen(0, '127.0.0.1')
+  await new Promise((resolve) => servidor.once('listening', resolve))
+  const pedir = (id) => fetch(`http://127.0.0.1:${servidor.address().port}/${id}/pdf?documentoId=aaaaaaaa-aaaa-4aaa-8aaa-000000000002`)
+  try {
+    const ok = await pedir(ids.articulos)
+    assert.equal(ok.status, 200)
+    assert.equal(ok.headers.get('content-type'), 'application/pdf')
+    assert.match(ok.headers.get('content-disposition'), /^inline; filename=/)
+    assert.equal(await ok.text(), '%PDF-1.4 articulos')
+    for (const id of [ids.pendiente, ids.interna, ids.anulado, 999999]) assert.equal((await pedir(id)).status, 404, String(id))
+    assert.equal((await pedir('x')).status, 400)
+    assert.equal((await pedir(ids.minimo)).status >= 400, true)
+    assert.equal((await detalle(ids.minimo)).tiene_documento, true)
+    assert.equal((await detalle(ids.interna)).tiene_documento, false)
+    // Otra empresa: ni su base conoce el ID, ni su espacio documental contiene el archivo.
+    contexto = { db: b, empresaId: EMPRESA }
+    assert.equal((await pedir(ids.articulos)).status, 404)
+    contexto = { db: a, empresaId: '44444444-4444-4444-8444-444444444444' }
+    assert.equal((await pedir(ids.articulos)).status >= 400, true)
+  } finally {
+    servidor.close()
+  }
 })

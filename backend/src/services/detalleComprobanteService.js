@@ -34,6 +34,7 @@ const SELECCION = Object.freeze({
   saldo: true,
   observaciones: true,
   compras_proveedores: { select: { razon_social: true, cuit: true } },
+  compras_documento: { select: { id: true } },
   compras_comprobantes_tipo: { select: { descripcion: true, descrip_abrev: true, cbte_fiscal: true } },
   compras_comprobantes_detalle: {
     select: {
@@ -96,6 +97,16 @@ const nombreRegistrado = async (global, usuarioId, empresaId) => {
   return completo || usuario.login
 }
 
+// Documento archivado vinculado a un comprobante consultable; null si no está disponible o no tiene documento.
+export const buscarDocumentoDeComprobante = async (db, idSolicitado) => {
+  const id = interpretarId(idSolicitado)
+  const comprobante = await db.compras_comprobantes.findFirst({
+    where: { id, ...WHERE_COMPROBANTES_CONSULTABLES },
+    select: { compras_documento: { select: { id: true } } },
+  })
+  return comprobante?.compras_documento?.id ?? null
+}
+
 // Devuelve null cuando el comprobante no existe en la base de la empresa o no es consultable.
 export const consultarDetalleComprobante = async (db, idSolicitado, { empresaId, global = prismaGlobal } = {}) => {
   const id = interpretarId(idSolicitado)
@@ -116,6 +127,7 @@ export const consultarDetalleComprobante = async (db, idSolicitado, { empresaId,
     tipo: tipo.descripcion,
     tipo_codigo: tipo.descrip_abrev,
     fiscal: tipo.cbte_fiscal,
+    tiene_documento: comprobante.compras_documento != null,
     punto_venta: comprobante.punto_venta,
     numero_comprobante: comprobante.numero_comprobante,
     proveedor: { razon_social: proveedor.razon_social, cuit: proveedor.cuit || null },

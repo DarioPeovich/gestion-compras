@@ -41,6 +41,12 @@ export const obtenerComprobante = async (id, { signal } = {}) => {
   return data.data
 }
 
+export const obtenerPdfComprobante = async (id, { signal } = {}) => {
+  const response = await apiClient(`/comprobantes/${encodeURIComponent(id)}/pdf`, { signal })
+  if (!response.ok) throw new ComprobantesServiceError('No se pudo abrir el documento original.', response.status)
+  return response.blob()
+}
+
 export const listarTiposComprobante = async () => {
   const response = await apiClient('/comprobantes/tipos')
   const data = await leerJson(response, 'No se pudieron cargar los tipos de comprobante.')

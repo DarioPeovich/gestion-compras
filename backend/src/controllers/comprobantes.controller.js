@@ -37,10 +37,11 @@ import {
 } from '../services/controlDiferenciaTotalComprasService.js'
 import { compararDecimal, restarDecimal, sumarDecimal } from '../utils/decimalCompras.js'
 import { reservaTrabajoDocumentoService } from '../services/reservaTrabajoDocumentoService.js'
-import {
+import documentosComprasService, {
   DocumentosComprasError,
   validarDocumentoId,
 } from '../services/documentosComprasService.js'
+import { enviarPdfDocumental } from '../utils/respuestaPdf.js'
 import {
   CatalogoTributarioNoDisponibleError,
   cargarCatalogoTributarioEmpresa,
@@ -53,7 +54,7 @@ import {
 } from '../services/destinosTributariosEmpresaService.js'
 
 import { ConsultaComprobantesError, consultarListadoComprobantes } from '../services/listadoComprobantesService.js'
-import { consultarDetalleComprobante } from '../services/detalleComprobanteService.js'
+import { buscarDocumentoDeComprobante, consultarDetalleComprobante } from '../services/detalleComprobanteService.js'
 
 // IDs en tributosSubTabla.fic de HFSQL
 const TRIBUTO_IVA         = 1
@@ -253,6 +254,21 @@ export const obtenerComprobante = async (req, res, next) => {
     next(error)
   }
 }
+
+// GET /api/comprobantes/:id/pdf
+// Lectura del original archivado: no depende de ocr.habilitado. El documento lo decide el comprobante, nunca la petición.
+export const crearAbrirPdfComprobante = ({ service = documentosComprasService } = {}) => async (req, res, next) => {
+  try {
+    const documentoId = await buscarDocumentoDeComprobante(req.prismaEmpresa, req.params.id)
+    if (!documentoId) return res.status(404).json({ ok: false, error: 'El documento original no está disponible.' })
+    const pdf = await service.abrirPdf({ db: req.prismaEmpresa, empresaId: req.contextoEmpresa.empresaId, id: documentoId })
+    enviarPdfDocumental(res, next, pdf)
+  } catch (error) {
+    if (error instanceof ConsultaComprobantesError) return res.status(error.status).json({ ok: false, error: error.message })
+    next(error)
+  }
+}
+export const abrirPdfComprobante = crearAbrirPdfComprobante()
 
 // =============================================================================
 // GET /api/comprobantes/tipos

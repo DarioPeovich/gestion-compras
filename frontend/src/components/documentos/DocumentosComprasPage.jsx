@@ -249,7 +249,7 @@ export default function DocumentosComprasPage() {
 
   return (
     <SESSection
-      title="Documentos de Compras"
+      title="Importación de comprobantes"
       subtitle="Comprobantes pendientes de revisión e ingreso."
       icon={FileText}
       actions={(

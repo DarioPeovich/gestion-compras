@@ -4,6 +4,7 @@ import {
   getTiposComprobante,
   listarComprobantes,
   obtenerComprobante,
+  abrirPdfComprobante,
   reconciliarPendientes,
   verificarDuplicado,
   registrarComprobante,
@@ -28,5 +29,6 @@ router.get('/verificar-duplicado', verificarDuplicado)
 router.post('/registrar', registrarComprobante)
 // Al final: las rutas estáticas tienen prioridad sobre el identificador.
 router.get('/:id', obtenerComprobante)
+router.get('/:id/pdf', abrirPdfComprobante)
 
 export default router

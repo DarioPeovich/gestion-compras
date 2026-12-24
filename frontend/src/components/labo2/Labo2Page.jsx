@@ -526,7 +526,7 @@ export default function Labo2Page() {
         icon={FlaskConical}
         actions={(
           <SESButton variant="secondary" onClick={() => navigate('/documentos-compras')}>
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Documentos de compras
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Importación de comprobantes
           </SESButton>
         )}
       >

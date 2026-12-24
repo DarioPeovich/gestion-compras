@@ -20,16 +20,16 @@ test('el menú quita sólo las entradas del circuito OCR cuando no está habilit
   const menu = [
     { label: 'Nuevo comprobante', to: '/comprobantes/nuevo' },
     { label: 'Comprobantes', to: '/comprobantes' },
-    { label: 'Documentos de Compras', to: '/documentos-compras', requiereOcr: true },
+    { label: 'Importación de comprobantes', to: '/documentos-compras', requiereOcr: true },
     { label: 'Proveedores', to: '/proveedores' },
   ]
   assert.deepEqual(filtrarMenuPorOcr(menu, false).map((i) => i.label), ['Nuevo comprobante', 'Comprobantes', 'Proveedores'])
   assert.deepEqual(filtrarMenuPorOcr(menu, true), menu)
 })
 
-test('el menú real marca «Documentos de Compras» como OCR y es la única entrada afectada', () => {
+test('el menú real marca «Importación de comprobantes» como OCR y es la única entrada afectada', () => {
   const layout = fuente('components/ui/layout/SESLayout.jsx')
-  assert.match(layout, /label: "Documentos de Compras", to: "\/documentos-compras", icon: FileText, requiereOcr: true/)
+  assert.match(layout, /label: "Importación de comprobantes", to: "\/documentos-compras", icon: FileText, requiereOcr: true/)
   assert.equal((layout.match(/requiereOcr/g) ?? []).length, 1)
   assert.match(layout, /filtrarMenuPorOcr\(menuPrincipal, ocrHabilitado\)/)
 })

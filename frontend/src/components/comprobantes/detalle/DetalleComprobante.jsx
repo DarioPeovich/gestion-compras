@@ -5,6 +5,7 @@ import SESButton from '../../ui/actions/SESButton'
 import SESSection from '../../ui/layout/SESSection'
 import { obtenerComprobante } from '../../../services/comprobantesService.js'
 import { formatearNumero } from '../listado/listadoComprobantes.js'
+import DocumentoRegistrado from './DocumentoRegistrado.jsx'
 import { DatosRegistrados, EstadoDetalle, VolverAlListado } from './DetalleComprobanteVista.jsx'
 
 export default function DetalleComprobante() {
@@ -43,7 +44,9 @@ export default function DetalleComprobante() {
     >
       {comprobante ? (
         <>
-          <DatosRegistrados comprobante={comprobante} />
+          {comprobante.tiene_documento
+            ? <DocumentoRegistrado key={comprobante.id} comprobante={comprobante} />
+            : <DatosRegistrados comprobante={comprobante} />}
           <div className="mt-8 border-t border-slate-200 pt-6"><VolverAlListado onVolver={volver} /></div>
         </>
       ) : (

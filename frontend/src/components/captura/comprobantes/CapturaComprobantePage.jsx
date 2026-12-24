@@ -192,7 +192,7 @@ export default function CapturaComprobantePage() {
           Comprobante enviado
         </h2>
         <p className="mt-3 text-sm leading-6 text-slate-600">
-          Ya está disponible en Documentos de Compras para continuar su procesamiento.
+          Ya está disponible en Importación de comprobantes para continuar su procesamiento.
         </p>
         <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-center">
           <button type="button" onClick={capturarOtro} className="min-h-12 rounded-xl bg-blue-700 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-800">

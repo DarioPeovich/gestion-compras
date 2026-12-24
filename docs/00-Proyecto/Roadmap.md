@@ -7,7 +7,7 @@ Versión del producto:
 Compras v1.1.0
 
 Próximo objetivo:
-**Completar el alcance mínimo de la primera versión comercial (ACORDADO, 22/12/2026)**. El paso 1, la duplicación de `IDExternal` (pendiente 12), quedó cerrado funcionalmente en desarrollo el 23/12/2026. Quedan por validar el instalador en otra PC y los permisos HFSQL. En el paso 2 quedaron cerrados en desarrollo el listado operativo y la consulta individual de datos registrados (microobjetivos 1 y 2, 24/12/2026). La consulta del documento asociado es el microobjetivo 3 y requiere autorización de implementación. Ver «Alcance mínimo de la primera versión comercial», más abajo.
+**Completar el alcance mínimo de la primera versión comercial (ACORDADO, 22/12/2026)**. El paso 1, la duplicación de `IDExternal` (pendiente 12), quedó cerrado funcionalmente en desarrollo el 23/12/2026. Quedan por validar el instalador en otra PC y los permisos HFSQL. En el paso 2 quedaron cerrados en desarrollo el listado operativo, la consulta individual de datos registrados y la del documento original (microobjetivos 1, 2 y 3, 24/12/2026). La consulta de Remitos es el microobjetivo 4: requiere consensuar su diseño y autorizar su implementación. Ver «Alcance mínimo de la primera versión comercial», más abajo.
 
 **Contexto (22/12/2026, anterior a esa decisión):** La etapa 6 de despliegue (Administración Central, 6A a 6E) quedó **cerrada funcionalmente en VirtualBox el 22/12/2026** (documento 10, sección 21.10), sin puesta en producción. Se conservan los impedimentos de producción de la agenda (entre ellos los pendientes 12 y 18) y los de la sección de infraestructura.
 
@@ -50,7 +50,7 @@ El alcance detallado de cada módulo se consensuará oportunamente. El ingreso d
 | Paso | Contenido | Estado |
 | --- | --- | --- |
 | 1 | Diagnosticar y resolver la duplicación de `IDExternal` en el GroupWare nativo de WinDev (pendiente 12; documento 12, sección 14) | **Resuelto en desarrollo (23/12/2026)** con trigger de servidor HFSQL (documento 12, 14.10 y 14.11). Cierre funcional en desarrollo; distribución sin validar |
-| 2 | Consulta de comprobantes registrados | Microobjetivos 1 (listado) y 2 (consulta individual) **cerrados funcionalmente en desarrollo (24/12/2026)**. Documento asociado y Remitos sin iniciar. [Especificación y validación](../01-Backend/04-Compras-Especificacion-Funcional.md#consulta-de-comprobantes-registrados) |
+| 2 | Consulta de comprobantes registrados | Microobjetivos 1 (listado), 2 (consulta individual) y 3 (documento original) **cerrados funcionalmente en desarrollo (24/12/2026)**. Remitos sin iniciar. Pendiente para una validación integral: documentos originados en imágenes. [Especificación y validación](../01-Backend/04-Compras-Especificacion-Funcional.md#consulta-de-comprobantes-registrados) |
 | 3 | Cuenta Corriente de Proveedores (Etapa 4 de este documento) | No iniciado; el alta de comprobantes ya persiste movimientos |
 | 4 | Orden de Pago y Tesorería (Etapa 5) | No iniciado; con decisiones funcionales previas registradas |
 | 5 | Libro IVA Compras (Etapa 7) | No iniciado |
@@ -548,7 +548,7 @@ Sección distinta de la evolución funcional del negocio: reúne la infraestruct
 - Selector compacto cuando existan tres o más candidatos SES para un renglón en Preparación.
 - Advertencia de impuestos internos inferidos en cero sin indicios documentales.
 - **Parametrización centralizada por empresa.** Existen dos parámetros funcionales por empresa: la alícuota de IVA predeterminada del ingreso de comprobantes (Etapa 3.1; antes fija en 21 %) y la habilitación del OCR (Etapa 3.2). Diseño documentado en [09](../01-Backend/09-Parametrizacion-por-Empresa-y-Despliegue.md) (ver la sección anterior); a él se asocia la habilitación por empresa (y eventualmente por rol) de la consulta a la IA del circuito operativo, hoy sólo la bandera global `SES_CONSULTA_IA_OPERATIVA_HABILITADA`. La habilitación de la IA queda sin implementar.
-- Consulta de comprobantes registrados, paso 2 del alcance mínimo. **Listado operativo y consulta individual cerrados en desarrollo el 24/12/2026**. Quedan pendientes el documento asociado y la consulta de Remitos.
+- Consulta de comprobantes registrados, paso 2 del alcance mínimo. **Listado operativo, consulta individual y documento original cerrados en desarrollo el 24/12/2026**. Quedan pendientes la consulta de Remitos y la prueba real con documentos originados en imágenes.
 - Riesgos de integración de remitos (eliminación aunque HFSQL pudiera haber aplicado el stock; sin log persistente) y de notas internas (reintento tras resultado incierto sin control de duplicados).
 - Mejora futura de utilidad y precio de venta durante el ingreso, incluida la modificación de la utilidad a partir del precio final de venta deseado.
 - Modalidad documental por proveedor (unidades, packs o mixto): evaluar. No repone la selección por factura: el circuito operativo no la pide y Terra interpreta las cantidades de forma autónoma.

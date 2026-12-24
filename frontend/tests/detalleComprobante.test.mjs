@@ -10,7 +10,7 @@ import {
   formatearDecimal,
   resumenImportes,
 } from '../src/components/comprobantes/detalle/detalleComprobante.js'
-import { obtenerComprobante } from '../src/services/comprobantesService.js'
+import { obtenerComprobante, obtenerPdfComprobante } from '../src/services/comprobantesService.js'
 
 const base = {
   id: 1, tipo: 'Factura Compra A', tipo_codigo: 'FacCmp_A', fiscal: true, punto_venta: 2, numero_comprobante: 5,
@@ -88,6 +88,7 @@ let servidor
 let pintar
 let Vista
 let Listado
+let Panel
 
 before(async () => {
   const { createServer } = await import('vite')
@@ -99,6 +100,7 @@ before(async () => {
   })
   Vista = await servidor.ssrLoadModule('/src/components/comprobantes/detalle/DetalleComprobanteVista.jsx')
   Listado = await servidor.ssrLoadModule('/src/components/comprobantes/listado/ListadoComprobantesVista.jsx')
+  Panel = (await servidor.ssrLoadModule('/src/components/facturasIa/DocumentoFacturaPanel.jsx')).default
   pintar = (componente, props) => renderToStaticMarkup(createElement(componente, props))
 })
 after(async () => { await servidor?.close() })
@@ -148,4 +150,48 @@ test('el listado ofrece Ver y el detalle vuelve a /comprobantes', async () => {
   const leer = (ruta) => readFile(new URL(ruta, import.meta.url), 'utf8')
   assert.match(await leer('../src/router/AppRouter.jsx'), /path="\/comprobantes\/:id"[\s\S]{0,120}<DetalleComprobante \/>/)
   assert.match(await leer('../src/components/comprobantes/detalle/DetalleComprobante.jsx'), /navigate\('\/comprobantes'\)/)
+})
+
+const registrados = { proveedor: 'ACME', comprobante: 'Factura Compra A 00002-00000005', contenido: 'contenido registrado' }
+const panel = (pdf, extra = { registrados }) => pintar(Panel, { pdf, onAmpliar: () => {}, ...extra })
+
+test('con documento: pestañas, datos como vista inicial y el visor montado sin mostrarse', () => {
+  const html = panel({ cargando: false, blobUrl: 'blob:x', error: '' })
+  assert.match(html, /aria-selected="true"[^>]*>Datos registrados</)
+  assert.match(html, /aria-selected="false"[^>]*>Documento original</)
+  assert.match(html, /contenido registrado/)
+  assert.match(html, /invisible[^>]*aria-label="Documento original"><iframe[^>]*src="blob:x"/)
+  assert.doesNotMatch(html, /Datos extraídos/)
+})
+
+test('un error del PDF no quita los datos y deshabilita Ampliar', () => {
+  const html = panel({ cargando: false, blobUrl: null, error: 'No se pudo abrir el documento original.' })
+  assert.match(html, /contenido registrado/)
+  assert.match(html, /No se pudo abrir el documento original\./)
+  assert.match(html, /<button[^>]*disabled=""[\s\S]*?<\/svg> Ampliar/)
+})
+
+test('el panel del circuito de factura conserva sus pestañas', () => {
+  const html = panel({ cargando: true, blobUrl: null, error: '' }, {})
+  assert.match(html, />Datos extraídos</)
+  assert.doesNotMatch(html, /Datos registrados/)
+})
+
+test('PDF por comprobante, sin usar la ruta del circuito OCR; sin documento no hay pestañas', async () => {
+  const anterior = globalThis.fetch
+  const pedidos = []
+  try {
+    globalThis.fetch = async (url) => { pedidos.push(String(url)); return new Response('%PDF', { status: 200 }) }
+    assert.equal(await (await obtenerPdfComprobante(7)).text(), '%PDF')
+    assert.ok(pedidos[0].endsWith('/comprobantes/7/pdf'))
+    globalThis.fetch = async () => new Response('{"error":"detalle interno"}', { status: 500 })
+    await assert.rejects(obtenerPdfComprobante(7), { message: 'No se pudo abrir el documento original.' })
+  } finally {
+    globalThis.fetch = anterior
+  }
+  const leer = (ruta) => readFile(new URL(ruta, import.meta.url), 'utf8')
+  const detalle = await leer('../src/components/comprobantes/detalle/DetalleComprobante.jsx')
+  assert.match(detalle, /tiene_documento\s*\? <DocumentoRegistrado[^\n]*\n\s*: <DatosRegistrados/)
+  const documento = await leer('../src/components/comprobantes/detalle/DocumentoRegistrado.jsx')
+  assert.doesNotMatch(documento, /documentos-compras|documentosComprasService/)
 })

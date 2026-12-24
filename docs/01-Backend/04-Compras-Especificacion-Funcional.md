@@ -456,7 +456,7 @@ La necesidad de identidad y autenticación surgió durante el diseño del portal
 
 ## Consulta de comprobantes registrados
 
-**Diseño funcional y visual ACORDADO el 23/12/2026. Microobjetivos 1 y 2 cerrados funcionalmente en desarrollo el 24/12/2026.** Corresponde al paso 2 del alcance mínimo de la primera versión comercial definido en el Roadmap. La consulta del documento asociado y la consulta de Remitos siguen sin iniciar. Cada microobjetivo requiere su propia autorización de implementación.
+**Diseño funcional y visual ACORDADO el 23/12/2026. Microobjetivos 1, 2 y 3 cerrados funcionalmente en desarrollo el 24/12/2026.** Corresponde al paso 2 del alcance mínimo de la primera versión comercial definido en el Roadmap. La consulta de Remitos sigue sin iniciar. Cada microobjetivo requiere su propia autorización de implementación.
 
 ### Objetivo y alcance
 
@@ -542,7 +542,7 @@ Se reutiliza el criterio visual de dos pestañas del componente existente `Docum
 
 Alternar entre las pestañas permite comparar los datos persistidos con el documento, manteniendo la página y el zoom del visor. Se reutiliza el visor de PDF del navegador y la opción **Ampliar** con `PdfPreviewDialog` cuando sea necesaria. Las imágenes JPG, JPEG o PNG recibidas por SES ya se normalizan al PDF documental final antes de archivarse. Se consulta el archivo empresarial vinculado al comprobante, respetando su contenido original conservado. Se mantiene la consulta individual al cerrar el visor ampliado; desde ambas pestañas se puede volver al listado. Ante un error al abrir el archivo, los datos registrados siguen consultables.
 
-**PROPUESTA PENDIENTE:** mantener el acceso al documento original ya archivado cuando se deshabilita posteriormente el OCR por empresa. La ruta actual `/api/documentos-compras/:id/pdf` está protegida por la barrera de OCR. Antes de implementar este microobjetivo se debe consensuar el alcance de la lectura de archivos archivados con el OCR deshabilitado, conservando el aislamiento empresarial y las restricciones del circuito de procesamiento.
+**ACORDADO (24/12/2026, decisión del propietario):** los documentos originales archivados permanecen consultables aunque la empresa tenga deshabilitado el OCR. La lectura se hace a través del comprobante registrado (`GET /api/comprobantes/:id/pdf`), con autenticación y aislamiento empresarial, y sólo entrega el documento vinculado a un comprobante definitivo. La barrera de OCR del circuito operativo (`/api/documentos-compras`) no cambia.
 
 ### Secuencia de implementación
 
@@ -552,7 +552,7 @@ Alternar entre las pestañas permite comparar los datos persistidos con el docum
 | --- | --- | --- |
 | 1. Listado operativo | **Cerrado funcionalmente en desarrollo.** Consulta empresarial de cabeceras definitivas (`GET /api/comprobantes`), filtros, ordenamiento, paginación, recarga, estados visuales de carga/error/vacío y aviso independiente de registraciones pendientes. Reutiliza el catálogo de tipos, componentes SES y acceso a Nuevo comprobante. | Evidencia y límites en el cierre registrado a continuación. |
 | 2. Consulta individual de datos registrados | **Cerrado funcionalmente en desarrollo.** Lectura empresarial de un comprobante definitivo por ID (`GET /api/comprobantes/:id`), acción Ver y pantalla individual de datos registrados. | Evidencia y límites en el cierre registrado a continuación. |
-| 3. Consulta del documento asociado | Pestañas Datos registrados y Documento original; acceso autenticado al PDF empresarial vinculado, conservación de página/zoom y Ampliar mediante el visor existente. | Visualizar el PDF de un comprobante registrado, incluido un archivo de origen imagen ya normalizado, alternar pestañas y ampliar/cerrar sin perder contexto; comprobar el comportamiento sin documento, ante un error de lectura y con la política de OCR que se acuerde. |
+| 3. Consulta del documento asociado | **Cerrado funcionalmente en desarrollo.** Pestañas Datos registrados y Documento original; acceso autenticado al PDF empresarial vinculado (`GET /api/comprobantes/:id/pdf`), conservación de página/zoom y Ampliar mediante el visor existente. | Evidencia y límites en el cierre registrado a continuación. La prueba real con un documento originado en imagen queda diferida. |
 | 4. Consulta de Remitos | Diseño y alcance funcional a consensuar aprovechando la persistencia propia de Remitos. | Criterios a definir antes de autorizar su implementación. |
 
 En los microobjetivos 1 a 3 se propone reutilizar el modelo y las relaciones existentes sin nuevas tablas ni migraciones, mientras la verificación técnica no revele una necesidad concreta. Las pruebas automatizadas serán focalizadas y proporcionales, con validación funcional sobre datos reales de desarrollo y sin alterar la registración, la reconciliación ni las pruebas ajenas preexistentes. Cualquier decisión adicional de contrato, permisos o diseño se acuerda antes de modificar lo correspondiente.
@@ -592,7 +592,32 @@ En los microobjetivos 1 a 3 se propone reutilizar el modelo y las relaciones exi
 
 **Validación técnica.** Claude Code informó 17 pruebas de backend aprobadas con PostgreSQL descartable para listado y detalle, build correcto y dos fallas preexistentes en la suite completa de frontend. Codex repitió 30 pruebas de frontend y 22 de backend, todas aprobadas, con nueve pruebas de bases descartables omitidas. Tras los ajustes visuales, Claude Code y Codex ejecutaron la suite focalizada de detalle, con 12 de 12 aprobadas en cada ejecución. Claude verificó el lint del detalle y su prueba sin errores. El lint más amplio conserva el error preexistente de `Layout` sin usar. No se volvió a ejecutar el build tras los dos ajustes visuales.
 
-La consulta del documento asociado queda pendiente para el microobjetivo 3.
+La consulta del documento asociado quedó para el microobjetivo 3.
+
+### Microobjetivo 3 — validación y cierre en desarrollo (24/12/2026)
+
+**Cerrado funcionalmente**, con aprobación de Dario.
+
+**Comportamiento implementado.** Cuando el comprobante tiene un documento archivado, la consulta individual presenta las pestañas **Datos registrados** (vista inicial) y **Documento original**, con **Ampliar**, reutilizando `DocumentoFacturaPanel` y `PdfPreviewDialog`. Sin documento asociado se muestran directamente los datos, como antes. `GET /api/comprobantes/:id/pdf` es de sólo lectura: el documento lo determina el comprobante consultable de la empresa autenticada, nunca la petición, y no depende de `ocr.habilitado`. La barrera de OCR de `/api/documentos-compras` se conserva. Si el archivo no puede abrirse, los datos registrados siguen disponibles y **Ampliar** queda deshabilitado. No se agregaron tablas, migraciones ni dependencias.
+
+**Validación funcional de Dario en desarrollo.**
+
+| Prueba | Resultado |
+| --- | --- |
+| Comprobante ID 89 (Factura A `1111-197635`), consulta del PDF real | Aprobada. |
+| Alternancia de pestañas, conservación del zoom y ampliación | Aprobadas. |
+| Consulta con el OCR deshabilitado | Aprobada. |
+| Comprobante ID 91, sin documento asociado | Aprobada. |
+
+**Diferido (aceptado por Dario).** La prueba real con documentos originados en imágenes queda para una futura validación integral.
+
+**Validación técnica.** 18 de 18 pruebas de backend del detalle y del listado con bases PostgreSQL y archivos descartables, que incluyen la exclusión de comprobantes no consultables, el aislamiento entre empresas y el archivo faltante. Tras la unificación de la denominación, la suite completa de frontend dio 1473 de 1475 y la de backend 2994 aprobadas, 20 fallidas y 138 omitidas. Las 2 fallas de frontend son preexistentes y las de backend son la misma cantidad registrada antes de este microobjetivo. ESLint sobre los archivos de la consulta, build y `git diff --check` sin errores. En navegador, con datos y un PDF simulados, se comprobó que la página se conserva al alternar pestañas, el error de un archivo faltante y la vista sin documento.
+
+**Límites.** **Ampliar** abre el visor desde la primera página y con su propio zoom; la página y el zoom se conservan en el visor de las pestañas. Con documento asociado, los datos registrados se desplazan dentro del panel. Al momento de la validación, ID 89 era el único comprobante consultable de `compras_dev` con documento asociado. El archivo faltante sólo se probó con datos simulados.
+
+### Denominación «Importación de comprobantes» (24/12/2026)
+
+**ACORDADO** por Dario. La opción antes visible como «Documentos de Compras» pasa a llamarse **Importación de comprobantes** en el menú, el título de su pantalla, los botones de navegación hacia ella, el aviso de la captura móvil y la descripción del parámetro `ocr.habilitado`. Es un cambio de texto: se conservan la ruta `/documentos-compras`, los nombres internos, los contratos, los permisos y el funcionamiento. Los antecedentes documentales conservan la denominación anterior.
 
 ## Alta Inteligente de Artículos — definición futura
 

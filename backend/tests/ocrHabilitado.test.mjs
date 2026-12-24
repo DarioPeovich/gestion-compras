@@ -196,7 +196,7 @@ test('comprobantes: registrar con documento_id pasa por la barrera OCR antes de 
   assert.equal(await ejecutar(barrera.handle, peticion('POST', '/', dbCon(false), { body: { documento_id: null } })), undefined)
   // Las demás rutas del router (tipos, reconciliar, duplicados) no están detrás de la barrera.
   const rutas = pila.filter((capa) => capa.route).map((capa) => `${Object.keys(capa.route.methods)[0]} ${capa.route.path}`)
-  assert.deepEqual(rutas, ['get /', 'get /tipos', 'get /reconciliar-pendientes', 'get /verificar-duplicado', 'post /registrar', 'get /:id'])
+  assert.deepEqual(rutas, ['get /', 'get /tipos', 'get /reconciliar-pendientes', 'get /verificar-duplicado', 'post /registrar', 'get /:id', 'get /:id/pdf'])
 })
 
 test('no se tocan las banderas de entorno existentes ni se agrega ninguna nueva', () => {
