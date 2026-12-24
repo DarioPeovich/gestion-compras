@@ -1130,3 +1130,20 @@ Ambos `APLICADA`, con detalle, IVA, tributos, cuenta corriente y documento `PROC
 
 - No probado contra WebDev real con registraciones adicionales; si WebDev aplica y el documento ya estaba procesado, el operador ve un 409 (el log lo marca como incidente crítico); la advertencia de pendiente se pierde si se recarga antes de aceptarla.
 - **Remitos:** si no se confirma la actualización de stock, el remito se elimina aunque HFSQL pudiera haberla aplicado. **Notas internas:** numeración automática; un reintento tras un resultado incierto no lo frena el control de duplicados. La pantalla Comprobantes no tiene listado operativo.
+
+---
+
+# 19. Integración con HFSQL mediante ODBC (propuesta a evaluar, 24/12/2026)
+
+**PROPUESTA PENDIENTE.** Sin diseño ni autorización de implementar. No modifica la integración vigente.
+
+**Antecedente informado por el propietario.** Un cliente avanzado utiliza Claude conectado a HFSQL mediante ODBC para consultas, estadísticas y controles periódicos.
+
+Se propone evaluar ODBC en dos usos distintos:
+
+- como herramienta de **relevamiento de sólo lectura** durante el desarrollo;
+- como posible **mecanismo de integración en producción**.
+
+**Criterio ACORDADO:** no reemplazar la integración WebDev existente sin una necesidad justificada.
+
+Temas relacionados, en el Roadmap: [cartera de cheques](../00-Proyecto/Roadmap.md#orden-de-pago-modalidades-e-instrumentos-24122026), [evolución estratégica](../00-Proyecto/Roadmap.md#evolución-estratégica-de-ses-erp-24122026) e [inteligencia empresarial](../00-Proyecto/Roadmap.md#inteligencia-empresarial-24122026).

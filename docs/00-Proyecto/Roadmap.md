@@ -389,6 +389,33 @@ Decisiones funcionales previas
 | Movimiento de fondos | Entrada, salida o traspaso de dinero o valores en una cuenta financiera. |
 | Movimiento de Cuenta Corriente | Variación de la deuda o el saldo con un tercero. |
 
+### Orden de Pago: modalidades e instrumentos (24/12/2026)
+
+**ACORDADO** (conversación de diseño del propietario con ChatGPT). No autoriza a implementar.
+
+- La Orden de Pago admitirá dos modalidades parametrizables por empresa: **pago directo** (predeterminada) y **pago diferido**.
+- En la modalidad diferida, **Administración** determina proveedor, comprobantes e importes, y **Tesorería** determina los medios de pago y el origen de los fondos.
+- Una Orden de Pago **pendiente no afecta** Cuenta Corriente ni Tesorería.
+- El diseño se orienta a pequeñas empresas: evitar circuitos jerárquicos de autorización innecesarios.
+- Se contemplan efectivo, transferencias, cheques propios, cheques de terceros, ECHEQ, billeteras y tarjetas. **Pendiente:** precisar cuáles integran el alcance inicial.
+
+**PENDIENTE DE VERIFICACIÓN.** Gestión Ventas posiblemente también conserve los cheques de terceros en cartera.
+
+**PROPUESTA PENDIENTE.** La ubicación definitiva de la cartera de cheques y su posible migración a PostgreSQL quedan por evaluar. **Criterio ACORDADO:** evitar carteras paralelas con autoridad sobre los mismos valores. La posible vía de integración por ODBC está en el [documento 05, sección 19](../01-Backend/05-Integracion-Node-WinDev.md#19-integración-con-hfsql-mediante-odbc-propuesta-a-evaluar-24122026).
+
+**PENDIENTE DE EVALUAR durante el diseño de Orden de Pago y Tesorería.** Son preguntas abiertas: no hay ninguna solución adoptada.
+
+- **Retenciones** (Ganancias, IIBB, IVA u otras): si alguna empresa es agente de retención y cómo afecta a la Orden de Pago.
+- **Saldos:** si la primera versión controla saldos de caja y banco, considerando que las cobranzas quedan en Gestión Ventas.
+- **Alcance mínimo de Tesorería:** qué incluye (arqueo, conciliación, traspasos, caja chica, cartera de cheques).
+- **Compra de contado:** cómo se registran la factura y su pago.
+- **Anulación** de una Orden de Pago y sus efectos.
+- **Anticipos y notas de crédito:** cómo se tratan en la Orden de Pago.
+- **Pago diferido:** si un usuario sin Tesorería autorizada puede crear la orden pendiente, y en qué momento se determina la Tesorería.
+- **Uso por Ventas:** si las cuentas y los movimientos de fondos deben ser independientes de Compras y de proveedores.
+- **Modelo existente:** `compras_pagos`, `compras_pagos_medios` y `compras_cc_aplicaciones` figuran en el esquema; evaluar si sirven de base y qué les falta.
+- **Cuenta Corriente:** cómo se determina el saldo al incorporar pagos (la Etapa 4 ya descarta `saldo_acumulado` como fuente de verdad).
+
 Para Sucursales se prevé una sucursal por defecto y una relación muchos-a-muchos de sucursales autorizadas por usuario. La sucursal activa será un contexto operativo por defecto, no un filtro global obligatorio de Compras. Cada proceso decidirá si la usa; cuenta corriente empresarial, bandejas generales y Tesorería Central no deben quedar ocultas automáticamente.
 
 Pendiente futuro adicional: ABM de FORM Administrativo para visualizar series, gestionar prefijo, consultar contador, ajustar controladamente la numeración y activar/desactivar formularios con integridad, concurrencia y trazabilidad.
@@ -716,6 +743,31 @@ Estado
 - **Consultas empresariales en lenguaje natural** y automatización mediante WhatsApp.
 - **Modelo comercial con IA opcional**, con límites y control de costos, preservando un abono accesible (la medición por empresa es el pendiente 7 de «Infraestructura transversal de SES»).
 - **Renovación UI/UX de Gestión Ventas mediante Computer Use:** a evaluar.
+
+## Evolución estratégica de SES ERP (24/12/2026)
+
+No altera las prioridades vigentes de SES Compras ni autoriza a diseñar o implementar.
+
+**ACORDADO.** Preservar la capacidad actual de Gestión Ventas de operar sin Internet dentro de la red local.
+
+**PROPUESTA PENDIENTE (a evaluar).**
+
+- Evolución progresiva hacia React y Node, con componentes locales y servicios centrales en la nube. La migración tecnológica no implica necesariamente trasladar toda la operación a un servidor central.
+- Desarrollar funcionalidades web sobre los datos existentes en HFSQL, sin exigir antes su migración completa.
+
+## Inteligencia empresarial (24/12/2026)
+
+**IDEA FUTURA.** Amplía las «consultas empresariales en lenguaje natural» y el «modelo comercial con IA opcional» registrados el 09/12/2026. Sin diseño ni autorización de implementar.
+
+- Consultas en lenguaje natural sobre datos HFSQL y PostgreSQL.
+- Estadísticas, tablas, gráficos e informes.
+- Controles periódicos y alertas proactivas.
+- Acceso autorizado y de **sólo lectura** para las consultas empresariales.
+- Control del consumo y del costo de IA por empresa, como posible servicio comercial adicional al abono habitual.
+
+**Por evaluar:** un laboratorio acotado que mida exactitud, latencia y costo de consultas empresariales reales con modelos económicos.
+
+**Antecedente informado.** Un cliente avanzado ya usa Claude conectado a HFSQL mediante ODBC para consultas, estadísticas y controles periódicos ([documento 05, sección 19](../01-Backend/05-Integracion-Node-WinDev.md#19-integración-con-hfsql-mediante-odbc-propuesta-a-evaluar-24122026)).
 
 ---
 
