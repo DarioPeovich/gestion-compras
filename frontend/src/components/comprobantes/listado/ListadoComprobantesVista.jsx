@@ -59,16 +59,18 @@ export function FiltrosComprobantes({ filtros, tipos, onCambiar, onBuscar, onRes
       <SESField label="Hasta" className="col-span-12 sm:col-span-4">
         <SESDatePicker aria-label="Hasta" value={filtros.hasta} onChange={(event) => onCambiar(editarFecha(filtros, 'hasta', event.target.value))} />
       </SESField>
-      <SESField label="Proveedor" className="col-span-12 sm:col-span-6">
+      <SESField label="Proveedor" className={`col-span-12 ${tipos ? 'sm:col-span-6' : 'sm:col-span-8'}`}>
         <SESInput aria-label="Proveedor" placeholder="Razón social o CUIT" value={filtros.proveedor} onChange={cambiar('proveedor')} />
       </SESField>
-      <SESField label="Tipo" className="col-span-12 sm:col-span-3">
-        <SESSelect aria-label="Tipo" value={filtros.tipoId} onChange={cambiar('tipoId')}>
-          <option value="">Todos</option>
-          {tipos.map((tipo) => <option key={tipo.id} value={String(tipo.id)}>{tipo.descripcion}</option>)}
-        </SESSelect>
-      </SESField>
-      <SESField label="Número" className="col-span-12 sm:col-span-3">
+      {tipos && (
+        <SESField label="Tipo" className="col-span-12 sm:col-span-3">
+          <SESSelect aria-label="Tipo" value={filtros.tipoId} onChange={cambiar('tipoId')}>
+            <option value="">Todos</option>
+            {tipos.map((tipo) => <option key={tipo.id} value={String(tipo.id)}>{tipo.descripcion}</option>)}
+          </SESSelect>
+        </SESField>
+      )}
+      <SESField label="Número" className={`col-span-12 ${tipos ? 'sm:col-span-3' : 'sm:col-span-4'}`}>
         <SESInput aria-label="Número" placeholder="00001-00000123" value={filtros.numero} onChange={cambiar('numero')} />
       </SESField>
       <div className="col-span-12 flex gap-2">
@@ -91,7 +93,7 @@ export function BarraOrden({ criterios, cargando, onOrdenInicial, onActualizar }
   )
 }
 
-function Encabezado({ columna, criterios, onOrdenar }) {
+export function Encabezado({ columna, criterios, onOrdenar }) {
   const activa = criterios.orden === columna.orden
   const Flecha = !activa ? ArrowUpDown : criterios.direccion === 'asc' ? ArrowUp : ArrowDown
   return (
@@ -107,7 +109,7 @@ function Encabezado({ columna, criterios, onOrdenar }) {
   )
 }
 
-export function Paginacion({ paginacion, porPagina, onPagina, onPorPagina }) {
+export function Paginacion({ paginacion, porPagina, onPagina, onPorPagina, nombre = 'comprobantes' }) {
   const { pagina, total, total_paginas: totalPaginas, por_pagina: tamano } = paginacion
   const desde = (pagina - 1) * tamano + 1
   const hasta = Math.min(pagina * tamano, total)
@@ -119,7 +121,7 @@ export function Paginacion({ paginacion, porPagina, onPagina, onPorPagina }) {
   ]
   return (
     <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600">
-      <span>Mostrando {desde}–{hasta} de {total} comprobantes</span>
+      <span>Mostrando {desde}–{hasta} de {total} {nombre}</span>
       <label className="flex items-center gap-2">
         Por página
         <select

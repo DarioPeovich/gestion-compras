@@ -7,7 +7,7 @@ Versión del producto:
 Compras v1.1.0
 
 Próximo objetivo:
-**Completar el alcance mínimo de la primera versión comercial (ACORDADO, 22/12/2026)**. El paso 1, la duplicación de `IDExternal` (pendiente 12), quedó cerrado funcionalmente en desarrollo el 23/12/2026. Quedan por validar el instalador en otra PC y los permisos HFSQL. En el paso 2 quedaron cerrados en desarrollo el listado operativo, la consulta individual de datos registrados y la del documento original (microobjetivos 1, 2 y 3, 24/12/2026). La consulta de Remitos es el microobjetivo 4: requiere consensuar su diseño y autorizar su implementación. Ver «Alcance mínimo de la primera versión comercial», más abajo.
+**Completar el alcance mínimo de la primera versión comercial (ACORDADO, 22/12/2026)**. El paso 1, la duplicación de `IDExternal` (pendiente 12), quedó cerrado funcionalmente en desarrollo el 23/12/2026. Quedan por validar el instalador en otra PC y los permisos HFSQL. El paso 2, la consulta de comprobantes registrados y de Remitos, quedó cerrado funcionalmente en desarrollo el 24/12/2026 (microobjetivos 1 a 4). **El próximo objetivo es consensuar el diseño funcional de Orden de Pago y Tesorería** (decisión del 24/12/2026). Ver «Alcance mínimo de la primera versión comercial», más abajo.
 
 **Contexto (22/12/2026, anterior a esa decisión):** La etapa 6 de despliegue (Administración Central, 6A a 6E) quedó **cerrada funcionalmente en VirtualBox el 22/12/2026** (documento 10, sección 21.10), sin puesta en producción. Se conservan los impedimentos de producción de la agenda (entre ellos los pendientes 12 y 18) y los de la sección de infraestructura.
 
@@ -50,13 +50,15 @@ El alcance detallado de cada módulo se consensuará oportunamente. El ingreso d
 | Paso | Contenido | Estado |
 | --- | --- | --- |
 | 1 | Diagnosticar y resolver la duplicación de `IDExternal` en el GroupWare nativo de WinDev (pendiente 12; documento 12, sección 14) | **Resuelto en desarrollo (23/12/2026)** con trigger de servidor HFSQL (documento 12, 14.10 y 14.11). Cierre funcional en desarrollo; distribución sin validar |
-| 2 | Consulta de comprobantes registrados | Microobjetivos 1 (listado), 2 (consulta individual) y 3 (documento original) **cerrados funcionalmente en desarrollo (24/12/2026)**. Remitos sin iniciar. Pendiente para una validación integral: documentos originados en imágenes. [Especificación y validación](../01-Backend/04-Compras-Especificacion-Funcional.md#consulta-de-comprobantes-registrados) |
+| 2 | Consulta de comprobantes registrados | Microobjetivos 1 (listado), 2 (consulta individual), 3 (documento original) y 4 (Remitos) **cerrados funcionalmente en desarrollo (24/12/2026)**. Pendiente para una validación integral: documentos originados en imágenes. A evaluar: vinculación del documento original durante el ingreso de Remitos. [Especificación y validación](../01-Backend/04-Compras-Especificacion-Funcional.md#consulta-de-comprobantes-registrados) |
 | 3 | Cuenta Corriente de Proveedores (Etapa 4 de este documento) | No iniciado; el alta de comprobantes ya persiste movimientos |
-| 4 | Orden de Pago y Tesorería (Etapa 5) | No iniciado; con decisiones funcionales previas registradas |
+| 4 | Orden de Pago y Tesorería (Etapa 5) | **Próximo objetivo: consensuar su diseño funcional** (24/12/2026), antes de completar la consulta de Cuenta Corriente. Sin implementar |
 | 5 | Libro IVA Compras (Etapa 7) | No iniciado |
 | 6 | Consultas, informes y anexos necesarios | No iniciado; alcance sin definir |
 | 7 | Validación funcional integral | No iniciado |
 | 8 | Impedimentos restantes de infraestructura y puesta en producción controlada | No iniciado |
+
+**Prioridad acordada (24/12/2026):** el diseño de Orden de Pago y de la Tesorería mínima necesaria para pagar precede a completar la consulta de Cuenta Corriente. La numeración de los pasos se conserva.
 
 **Regla transversal acordada (23/12/2026):** los módulos administrativos de los pasos 2 a 6 deben excluir los comprobantes pendientes de confirmación en Gestión Ventas de los procesos definitivos hasta resolver su situación. Aplicada en el listado de comprobantes y pendiente en los módulos siguientes. Alcance, persistencia actual y efectos sobre los saldos en el [documento 05, sección 15](../01-Backend/05-Integracion-Node-WinDev.md#efectos-administrativos-de-los-comprobantes-pendientes-de-confirmación).
 
@@ -366,6 +368,27 @@ Decisiones funcionales previas
 - Podrá operar posteriormente con caja diaria, caja chica, bancos, cheques y otros fondos, pero ese modelo aún no está diseñado.
 - La numeración de Orden de Pago podría reutilizar el paradigma de FORM Administrativo; la decisión se confirmará al diseñar el módulo.
 
+### Orden de Pago y Tesorería — antecedentes de diseño (24/12/2026)
+
+**Decisión consensuada.**
+
+- Se diseña Orden de Pago y la Tesorería mínima necesaria para pagar **antes** de completar la consulta de Cuenta Corriente.
+- Se conservan las decisiones sobre múltiples Tesorerías por empresa, listadas arriba.
+- **Próximo objetivo: consensuar el diseño funcional de Orden de Pago y Tesorería.** No autoriza a implementar.
+
+**Situación actual, según lo informado por el propietario.** Gestión Ventas registra cobranzas y medios de cobro, pero no administra el destino de los fondos ni sus movimientos financieros.
+
+**Propuesta pendiente (a evaluar).** **SES Tesorería** como futuro módulo transversal, compartido por Compras y Ventas. La Tesorería integral y su integración con Gestión Ventas permanecen **pendientes de diseño y autorización**.
+
+**Conceptos a diferenciar en el diseño.** Las descripciones son orientativas y se precisarán al diseñar.
+
+| Concepto | Qué expresa |
+| --- | --- |
+| Medio de pago | Con qué se paga (por ejemplo, efectivo, transferencia o cheque). |
+| Cuenta financiera | Dónde están los fondos (por ejemplo, una caja o una cuenta bancaria). |
+| Movimiento de fondos | Entrada, salida o traspaso de dinero o valores en una cuenta financiera. |
+| Movimiento de Cuenta Corriente | Variación de la deuda o el saldo con un tercero. |
+
 Para Sucursales se prevé una sucursal por defecto y una relación muchos-a-muchos de sucursales autorizadas por usuario. La sucursal activa será un contexto operativo por defecto, no un filtro global obligatorio de Compras. Cada proceso decidirá si la usa; cuenta corriente empresarial, bandejas generales y Tesorería Central no deben quedar ocultas automáticamente.
 
 Pendiente futuro adicional: ABM de FORM Administrativo para visualizar series, gestionar prefijo, consultar contador, ajustar controladamente la numeración y activar/desactivar formularios con integridad, concurrencia y trazabilidad.
@@ -548,7 +571,7 @@ Sección distinta de la evolución funcional del negocio: reúne la infraestruct
 - Selector compacto cuando existan tres o más candidatos SES para un renglón en Preparación.
 - Advertencia de impuestos internos inferidos en cero sin indicios documentales.
 - **Parametrización centralizada por empresa.** Existen dos parámetros funcionales por empresa: la alícuota de IVA predeterminada del ingreso de comprobantes (Etapa 3.1; antes fija en 21 %) y la habilitación del OCR (Etapa 3.2). Diseño documentado en [09](../01-Backend/09-Parametrizacion-por-Empresa-y-Despliegue.md) (ver la sección anterior); a él se asocia la habilitación por empresa (y eventualmente por rol) de la consulta a la IA del circuito operativo, hoy sólo la bandera global `SES_CONSULTA_IA_OPERATIVA_HABILITADA`. La habilitación de la IA queda sin implementar.
-- Consulta de comprobantes registrados, paso 2 del alcance mínimo. **Listado operativo, consulta individual y documento original cerrados en desarrollo el 24/12/2026**. Quedan pendientes la consulta de Remitos y la prueba real con documentos originados en imágenes.
+- Consulta de comprobantes registrados, paso 2 del alcance mínimo. **Listado operativo, consulta individual, documento original y Remitos cerrados en desarrollo el 24/12/2026**. Quedan pendientes la prueba real con documentos originados en imágenes y evaluar la vinculación del documento original durante el ingreso de Remitos.
 - Riesgos de integración de remitos (eliminación aunque HFSQL pudiera haber aplicado el stock; sin log persistente) y de notas internas (reintento tras resultado incierto sin control de duplicados).
 - Mejora futura de utilidad y precio de venta durante el ingreso, incluida la modificación de la utilidad a partir del precio final de venta deseado.
 - Modalidad documental por proveedor (unidades, packs o mixto): evaluar. No repone la selección por factura: el circuito operativo no la pide y Terra interpreta las cantidades de forma autónoma.

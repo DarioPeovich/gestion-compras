@@ -2,6 +2,15 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Consulta de Remitos — microobjetivo 4 cerrado en desarrollo — 24/12/2026
+
+- **Comprobantes** tiene las pestañas **Facturas y notas** y **Remitos**. `GET /api/remitos`, su consulta individual y su PDF son de sólo lectura y por empresa. Se listan los confirmados con stock actualizado.
+- Validado por Dario: los 9 Remitos definitivos, el Remito ID 19, las pestañas y la conservación de filtros. El documento original sólo se probó con datos simulados; queda por evaluar su vinculación durante el ingreso. [Documento 04](../01-Backend/04-Compras-Especificacion-Funcional.md#consulta-de-comprobantes-registrados).
+
+## Orden de Pago y Tesorería: prioridad de diseño — 24/12/2026
+
+- Acordado diseñar Orden de Pago y la Tesorería mínima para pagar antes de completar la consulta de Cuenta Corriente. SES Tesorería transversal queda como propuesta a evaluar. Sin implementación. [Roadmap](Roadmap.md#orden-de-pago-y-tesorería--antecedentes-de-diseño-24122026).
+
 ## Documento original del comprobante — microobjetivo 3 cerrado en desarrollo — 24/12/2026
 
 - La consulta individual muestra las pestañas **Datos registrados** y **Documento original**, con **Ampliar**, cuando hay un documento asociado. El PDF se lee con `GET /api/comprobantes/:id/pdf`, también con el OCR deshabilitado.

@@ -16,6 +16,7 @@ import {
   recordarCriterios,
   sincronizarBorrador,
 } from './listadoComprobantes.js'
+import PestanasComprobantes from '../PestanasComprobantes.jsx'
 import { AvisoPendientes, BarraOrden, FiltrosComprobantes, ResultadoComprobantes } from './ListadoComprobantesVista.jsx'
 
 export default function ListadoComprobantes({ acciones, ref }) {
@@ -76,6 +77,7 @@ export default function ListadoComprobantes({ acciones, ref }) {
 
   return (
     <SESSection title="Comprobantes" subtitle="Comprobantes registrados." icon={FileText} actions={acciones}>
+      <PestanasComprobantes />
       <AvisoPendientes pendientes={pendientes} />
       <FiltrosComprobantes filtros={filtros} tipos={tipos} onCambiar={setFiltros} onBuscar={buscar} onRestablecer={restablecer} />
       <BarraOrden

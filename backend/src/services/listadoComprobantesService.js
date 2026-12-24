@@ -114,7 +114,7 @@ export const interpretarConsulta = (query = {}) => {
 const soloDigitos = (valor) => String(valor ?? '').replace(/\D/g, '')
 
 // Razón social o CUIT sobre los proveedores locales. El CUIT se compara sin guiones, se haya cargado o escrito de cualquiera de las dos formas.
-const condicionProveedor = async (db, termino) => {
+export const condicionProveedor = async (db, termino) => {
   const porRazonSocial = { compras_proveedores: { razon_social: { contains: termino, mode: 'insensitive' } } }
   const digitos = soloDigitos(termino)
   if (digitos.length < 2 || !/^[\d\s.-]+$/.test(termino)) return porRazonSocial

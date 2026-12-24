@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { NavLink } from "react-router-dom";
+import { NavLink, useLocation } from "react-router-dom";
 import SESTopBar from "@/components/ui/layout/SESTopBar.jsx";
 import { useAuth } from "@/context/AuthContext.jsx";
 import { useMantenimiento } from "@/context/MantenimientoContext.jsx";
@@ -21,7 +21,7 @@ import { cn } from "@/lib/utils";
 
 const menuPrincipal = [
   { label: "Nuevo comprobante", to: "/comprobantes/nuevo", icon: FileText, end: true },
-  { label: "Comprobantes", to: "/comprobantes", icon: FileText, end: true },
+  { label: "Comprobantes", to: "/comprobantes", icon: FileText, end: true, activoEn: "/comprobantes/remitos" },
   { label: "Importación de comprobantes", to: "/documentos-compras", icon: FileText, requiereOcr: true },
   { label: "Órdenes de compra", to: "/ordenes-compra", icon: ShoppingCart },
   { label: "Recepciones", to: "/recepciones", icon: Package },
@@ -43,6 +43,7 @@ function ZonaMenu({ children }) {
 function EnlacesMenu({ onNavigate }) {
   // Con el OCR deshabilitado (parámetro ocr.habilitado) o sin poder saberlo no se ofrece Documentos de Compras.
   const ocrHabilitado = useOcrHabilitado();
+  const { pathname } = useLocation();
   return filtrarMenuPorOcr(menuPrincipal, ocrHabilitado).map((item) => {
     const Icon = item.icon;
 
@@ -55,7 +56,7 @@ function EnlacesMenu({ onNavigate }) {
         className={({ isActive }) =>
           cn(
             "flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium transition",
-            isActive
+            isActive || (item.activoEn && pathname.startsWith(item.activoEn))
               ? "bg-blue-600 text-white shadow-[0_8px_18px_rgba(37,99,235,.35)]"
               : "text-slate-300 hover:bg-slate-800 hover:text-white"
           )

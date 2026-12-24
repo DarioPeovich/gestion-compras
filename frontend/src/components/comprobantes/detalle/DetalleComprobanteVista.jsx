@@ -17,7 +17,7 @@ export function VolverAlListado({ onVolver }) {
   )
 }
 
-function Bloque({ titulo, children }) {
+export function Bloque({ titulo, children }) {
   return (
     <section className="mt-8 first:mt-0">
       <h3 className="mb-3 border-b border-slate-200 pb-2 text-base font-semibold text-slate-800">{titulo}</h3>
@@ -26,7 +26,7 @@ function Bloque({ titulo, children }) {
   )
 }
 
-function Datos({ pares }) {
+export function Datos({ pares }) {
   return (
     <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
       {pares.map(([etiqueta, valor]) => (
@@ -39,7 +39,7 @@ function Datos({ pares }) {
   )
 }
 
-function Tabla({ columnas, children }) {
+export function Tabla({ columnas, children }) {
   return (
     <SESTable>
       <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
@@ -54,7 +54,7 @@ function Tabla({ columnas, children }) {
   )
 }
 
-const Numero = ({ children }) => <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{children}</td>
+export const Numero = ({ children }) => <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{children}</td>
 
 function DetalleArticulos({ items }) {
   // Las columnas de impuestos específicos sólo aparecen cuando algún renglón los registró.
@@ -160,16 +160,16 @@ export function DatosRegistrados({ comprobante }) {
 }
 
 // Carga, comprobante no disponible y error de consulta.
-export function EstadoDetalle({ consulta, children }) {
+export function EstadoDetalle({ consulta, children, sujeto = 'comprobante' }) {
   if (consulta.cargando) {
-    return <p className="py-10 text-center text-sm text-slate-600">Cargando comprobante…</p>
+    return <p className="py-10 text-center text-sm text-slate-600">Cargando {sujeto}…</p>
   }
   if (consulta.noDisponible) {
-    return <p className="py-10 text-center text-sm font-medium text-slate-700" role="alert">El comprobante no está disponible.</p>
+    return <p className="py-10 text-center text-sm font-medium text-slate-700" role="alert">El {sujeto} no está disponible.</p>
   }
   return (
     <div className="flex flex-col items-center gap-3 py-10 text-center" role="alert">
-      <p className="text-sm text-red-700">No se pudo consultar el comprobante.</p>
+      <p className="text-sm text-red-700">No se pudo consultar el {sujeto}.</p>
       {children}
     </div>
   )

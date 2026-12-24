@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { FileText } from 'lucide-react'
 import SESButton from '../../ui/actions/SESButton'
 import SESSection from '../../ui/layout/SESSection'
-import { obtenerComprobante } from '../../../services/comprobantesService.js'
+import { obtenerComprobante, obtenerPdfComprobante } from '../../../services/comprobantesService.js'
 import { formatearNumero } from '../listado/listadoComprobantes.js'
 import DocumentoRegistrado from './DocumentoRegistrado.jsx'
 import { DatosRegistrados, EstadoDetalle, VolverAlListado } from './DetalleComprobanteVista.jsx'
@@ -45,7 +45,7 @@ export default function DetalleComprobante() {
       {comprobante ? (
         <>
           {comprobante.tiene_documento
-            ? <DocumentoRegistrado key={comprobante.id} comprobante={comprobante} />
+            ? <DocumentoRegistrado key={comprobante.id} id={comprobante.id} titulo={`${comprobante.tipo} ${formatearNumero(comprobante.punto_venta, comprobante.numero_comprobante, comprobante.tipo_codigo)}`} proveedor={comprobante.proveedor.razon_social} obtenerPdf={obtenerPdfComprobante}><DatosRegistrados comprobante={comprobante} /></DocumentoRegistrado>
             : <DatosRegistrados comprobante={comprobante} />}
           <div className="mt-8 border-t border-slate-200 pt-6"><VolverAlListado onVolver={volver} /></div>
         </>

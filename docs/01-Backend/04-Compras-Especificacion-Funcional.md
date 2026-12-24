@@ -456,7 +456,7 @@ La necesidad de identidad y autenticación surgió durante el diseño del portal
 
 ## Consulta de comprobantes registrados
 
-**Diseño funcional y visual ACORDADO el 23/12/2026. Microobjetivos 1, 2 y 3 cerrados funcionalmente en desarrollo el 24/12/2026.** Corresponde al paso 2 del alcance mínimo de la primera versión comercial definido en el Roadmap. La consulta de Remitos sigue sin iniciar. Cada microobjetivo requiere su propia autorización de implementación.
+**Diseño funcional y visual ACORDADO el 23/12/2026. Microobjetivos 1 a 4 cerrados funcionalmente en desarrollo el 24/12/2026.** Corresponde al paso 2 del alcance mínimo de la primera versión comercial definido en el Roadmap. Cada microobjetivo requiere su propia autorización de implementación.
 
 ### Objetivo y alcance
 
@@ -553,7 +553,7 @@ Alternar entre las pestañas permite comparar los datos persistidos con el docum
 | 1. Listado operativo | **Cerrado funcionalmente en desarrollo.** Consulta empresarial de cabeceras definitivas (`GET /api/comprobantes`), filtros, ordenamiento, paginación, recarga, estados visuales de carga/error/vacío y aviso independiente de registraciones pendientes. Reutiliza el catálogo de tipos, componentes SES y acceso a Nuevo comprobante. | Evidencia y límites en el cierre registrado a continuación. |
 | 2. Consulta individual de datos registrados | **Cerrado funcionalmente en desarrollo.** Lectura empresarial de un comprobante definitivo por ID (`GET /api/comprobantes/:id`), acción Ver y pantalla individual de datos registrados. | Evidencia y límites en el cierre registrado a continuación. |
 | 3. Consulta del documento asociado | **Cerrado funcionalmente en desarrollo.** Pestañas Datos registrados y Documento original; acceso autenticado al PDF empresarial vinculado (`GET /api/comprobantes/:id/pdf`), conservación de página/zoom y Ampliar mediante el visor existente. | Evidencia y límites en el cierre registrado a continuación. La prueba real con un documento originado en imagen queda diferida. |
-| 4. Consulta de Remitos | Diseño y alcance funcional a consensuar aprovechando la persistencia propia de Remitos. | Criterios a definir antes de autorizar su implementación. |
+| 4. Consulta de Remitos | **Cerrado funcionalmente en desarrollo.** Pestaña Remitos, listado (`GET /api/remitos`), consulta individual y documento original cuando existe. | Evidencia y límites en «Consulta de Remitos», más abajo. La visualización del documento sólo se probó con datos simulados. |
 
 En los microobjetivos 1 a 3 se propone reutilizar el modelo y las relaciones existentes sin nuevas tablas ni migraciones, mientras la verificación técnica no revele una necesidad concreta. Las pruebas automatizadas serán focalizadas y proporcionales, con validación funcional sobre datos reales de desarrollo y sin alterar la registración, la reconciliación ni las pruebas ajenas preexistentes. Cualquier decisión adicional de contrato, permisos o diseño se acuerda antes de modificar lo correspondiente.
 
@@ -618,6 +618,38 @@ La consulta del documento asociado quedó para el microobjetivo 3.
 ### Denominación «Importación de comprobantes» (24/12/2026)
 
 **ACORDADO** por Dario. La opción antes visible como «Documentos de Compras» pasa a llamarse **Importación de comprobantes** en el menú, el título de su pantalla, los botones de navegación hacia ella, el aviso de la captura móvil y la descripción del parámetro `ocr.habilitado`. Es un cambio de texto: se conservan la ruta `/documentos-compras`, los nombres internos, los contratos, los permisos y el funcionamiento. Los antecedentes documentales conservan la denominación anterior.
+
+### Consulta de Remitos
+
+**ACORDADO (24/12/2026, decisiones de Dario). Cerrado funcionalmente en desarrollo**, con aprobación de Dario.
+
+- **Comprobantes** tiene dos pestañas: **Facturas y notas**, la inicial, y **Remitos**. El listado y la consulta de comprobantes existentes se conservan.
+- El listado de Remitos reutiliza el diseño, los filtros, el ordenamiento y la paginación del listado existente. Columnas: **Emisión**, **Número**, **Proveedor** y **Ver**. Filtros: período de emisión, proveedor y número de remito. No incluye depósito ni importes.
+- La consulta individual muestra los datos registrados: proveedor, número, fechas, operador, depósito, artículos, cantidades y observaciones. **Volver al listado** regresa a la pestaña Remitos con sus filtros, orden y paginación.
+- El documento original asociado, cuando existe, se consulta con el mismo mecanismo que en comprobantes y sigue disponible con el OCR deshabilitado.
+- **Sólo se consultan los remitos confirmados y con stock actualizado.** El alta crea el remito sin stock y lo conserva únicamente si Gestión Ventas confirma la actualización. Los registros históricos sin stock actualizado quedan excluidos, sin modificarlos ni borrarlos (en `compras_dev`, al 24/12/2026, los ID 7 a 10, cargados el 13/07/2026).
+- Sólo lectura, sobre la persistencia existente y acotada a la empresa autenticada. El depósito se guarda como identificador: se muestra su nombre actual cuando Gestión Ventas lo informa sin ambigüedad y, si no, **Depósito N.º**. La consulta no depende de Gestión Ventas.
+
+#### Validación y cierre en desarrollo (24/12/2026)
+
+**Validación funcional de Dario en `compras_dev`.**
+
+| Prueba | Resultado |
+| --- | --- |
+| Listado real de los 9 Remitos definitivos | Aprobado. |
+| Consulta del Remito ID 19 (`09001-00000056`, Nanni distribuidora s.a.): operador **De anton, Diego**, depósito registrado (ID 1), artículo `7792710000182` **YERBA AMANDA X500GR**, cantidad **1** | Aprobada. |
+| Alternancia entre pestañas y conservación de filtros | Verificadas satisfactoriamente. |
+| Cuatro Remitos históricos sin stock actualizado (ID 7 a 10) | Exclusión consensuada; sus registros no se modificaron. |
+
+**Resultados técnicos.** 24 de 24 pruebas de backend (detalle, listado y Remitos) con bases PostgreSQL y archivos descartables, que incluyen exclusiones, aislamiento entre empresas y documento, y 5 de 5 pruebas nuevas de frontend. Suite completa de frontend: 1478 de 1480. Suite completa de backend: 2996 aprobadas, 20 fallidas y 142 omitidas. Las fallas son la misma cantidad que antes de este microobjetivo. Build y `git diff --check` correctos; en ESLint permanece el error preexistente de `Layout` sin usar en `AppRouter.jsx`. No se agregaron tablas, migraciones ni dependencias, y no se modificaron la registración, la integración con WinDev ni el stock.
+
+**Límites.**
+
+- Ningún Remito de `compras_dev` tiene documento asociado y no se encontró en la aplicación ningún paso que vincule un documento a un Remito. La visualización del PDF **sólo pudo probarse con datos simulados**.
+- De los 9 Remitos listados, sólo uno registra la identidad del operador; en los demás se muestra **Sin dato**.
+- El nombre del depósito es el vigente en Gestión Ventas; las pruebas automatizadas y el recorrido de Claude Code usaron datos simulados.
+
+**PENDIENTE (a evaluar):** la vinculación del documento original durante el ingreso de Remitos. No está diseñada ni autorizada.
 
 ## Alta Inteligente de Artículos — definición futura
 

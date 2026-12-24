@@ -31,6 +31,8 @@ import ArticulosList from '../components/articulos/ArticulosList.jsx'
 import NuevoComprobante from '../components/comprobantes/NuevoComprobante.jsx'
 import ListadoComprobantes from '../components/comprobantes/listado/ListadoComprobantes.jsx'
 import DetalleComprobante from '../components/comprobantes/detalle/DetalleComprobante.jsx'
+import DetalleRemito from '../components/comprobantes/remitos/DetalleRemito.jsx'
+import ListadoRemitos from '../components/comprobantes/remitos/ListadoRemitos.jsx'
 import SESButton from '../components/ui/actions/SESButton.jsx'
 import UIDesign from '../components/ui/UIDesign.jsx'
 import SESConfirmDialog from '../components/ui/feedback/SESConfirmDialog.jsx'
@@ -150,7 +152,7 @@ function Layout({ children }) {
   )
 }
 
-function ComprobantesPage({ iniciarAlta = false }) {
+function ComprobantesPage({ iniciarAlta = false, remitos = false }) {
   const ocrHabilitado = useOcrHabilitado()
 
   const navigate = useNavigate()
@@ -264,16 +266,20 @@ function ComprobantesPage({ iniciarAlta = false }) {
     )
   }
 
+  const botonNuevo = (
+    <SESButton onClick={verificarPendientes} disabled={verificandoPendientes}>
+      {verificandoPendientes ? 'Verificando...' : '+ Nuevo comprobante'}
+    </SESButton>
+  )
+
   return (
     <>
-      <ListadoComprobantes
-        ref={listadoRef}
-        acciones={(
-          <SESButton onClick={verificarPendientes} disabled={verificandoPendientes}>
-            {verificandoPendientes ? 'Verificando...' : '+ Nuevo comprobante'}
-          </SESButton>
-        )}
-      />
+      {remitos ? <ListadoRemitos acciones={botonNuevo} /> : (
+        <ListadoComprobantes
+          ref={listadoRef}
+          acciones={botonNuevo}
+        />
+      )}
 
       <SESConfirmDialog
         open={avisoPendientes !== null}
@@ -424,6 +430,24 @@ export default function AppRouter() {
           element={
             <SESLayout>
               <ComprobantesPage />
+            </SESLayout>
+          }
+        />
+
+        <Route
+          path="/comprobantes/remitos"
+          element={
+            <SESLayout>
+              <ComprobantesPage remitos />
+            </SESLayout>
+          }
+        />
+
+        <Route
+          path="/comprobantes/remitos/:id"
+          element={
+            <SESLayout>
+              <DetalleRemito />
             </SESLayout>
           }
         />

@@ -7,9 +7,9 @@ const MAX_ID = 2147483647
 const ROLES = new Map([[1, 'Impuesto'], [2, 'Percepción'], [3, 'Retención']])
 const DESTINOS = new Map([['ICL', 'ICL'], ['IDC', 'IDC'], ['IMP_INTERNO', 'Impuesto interno']])
 
-export const interpretarId = (valor) => {
+export const interpretarId = (valor, mensaje = 'El comprobante solicitado no es válido.') => {
   const id = /^\d+$/.test(String(valor ?? '')) ? Number(valor) : 0
-  if (id < 1 || id > MAX_ID) throw new ConsultaComprobantesError('El comprobante solicitado no es válido.')
+  if (id < 1 || id > MAX_ID) throw new ConsultaComprobantesError(mensaje)
   return id
 }
 
@@ -86,7 +86,7 @@ const describirTributos = async (db, filas) => {
 }
 
 // El operador sólo se informa si la identidad registrada pertenece a la empresa autenticada. Sin ella, el dato queda ausente.
-const nombreRegistrado = async (global, usuarioId, empresaId) => {
+export const nombreRegistrado = async (global, usuarioId, empresaId) => {
   if (!usuarioId || !empresaId) return null
   const usuario = await global.sesUsuario.findFirst({
     where: { id: usuarioId, empresaId },
