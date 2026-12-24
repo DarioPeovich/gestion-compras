@@ -143,7 +143,7 @@ export function Paginacion({ paginacion, porPagina, onPagina, onPorPagina }) {
   )
 }
 
-export function ResultadoComprobantes({ consulta, criterios, onOrdenar, onPagina, onPorPagina, onReintentar }) {
+export function ResultadoComprobantes({ consulta, criterios, onVer, onOrdenar, onPagina, onPorPagina, onReintentar }) {
   if (consulta.cargando) {
     return <p className="py-10 text-center text-sm text-slate-600">Cargando comprobantes…</p>
   }
@@ -171,6 +171,7 @@ export function ResultadoComprobantes({ consulta, criterios, onOrdenar, onPagina
             {COLUMNAS.map((columna) => (
               <Encabezado key={columna.orden} columna={columna} criterios={criterios} onOrdenar={onOrdenar} />
             ))}
+            <th className="px-4 py-3 font-semibold">Ver</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-200">
@@ -181,6 +182,9 @@ export function ResultadoComprobantes({ consulta, criterios, onOrdenar, onPagina
               <td className="whitespace-nowrap px-4 py-3 tabular-nums">{formatearNumero(fila.punto_venta, fila.numero_comprobante, fila.tipo_codigo)}</td>
               <td className="px-4 py-3">{fila.proveedor}</td>
               <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{formatearImporte(fila.total)}</td>
+              <td className="px-4 py-2">
+                <SESButton variant="ghost" size="sm" onClick={() => onVer(fila.id)} aria-label={`Ver ${fila.tipo} ${formatearNumero(fila.punto_venta, fila.numero_comprobante, fila.tipo_codigo)}`}>Ver</SESButton>
+              </td>
             </tr>
           ))}
         </tbody>

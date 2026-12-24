@@ -32,6 +32,15 @@ export const listarComprobantes = async (parametros, { signal } = {}) => {
   return data
 }
 
+export const obtenerComprobante = async (id, { signal } = {}) => {
+  const response = await apiClient(`/comprobantes/${encodeURIComponent(id)}`, { signal })
+  const data = await leerJson(response, 'No se pudo consultar el comprobante.')
+  if (!data.data?.proveedor || !data.data.importes || !Array.isArray(data.data.items)) {
+    throw new ComprobantesServiceError('No se pudo consultar el comprobante.', response.status)
+  }
+  return data.data
+}
+
 export const listarTiposComprobante = async () => {
   const response = await apiClient('/comprobantes/tipos')
   const data = await leerJson(response, 'No se pudieron cargar los tipos de comprobante.')

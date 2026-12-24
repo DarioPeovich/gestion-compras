@@ -2,6 +2,12 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Consulta individual de comprobantes — microobjetivo 2 cerrado en desarrollo — 24/12/2026
+
+- **Ver** abre la consulta de los datos registrados del comprobante mediante `GET /api/comprobantes/:id`. **Volver al listado** recupera filtros, orden, tamaño de página y página.
+- Se muestran los datos aplicables para comprobantes con artículos, simplificados y notas sin artículos. En el detalle fiscal, ICL e IDC aparecen como desglose del Impuesto interno cuando puede identificarse la fila principal. Las notas internas omiten el período fiscal.
+- Dario y Codex validaron en Chrome los comprobantes ID 90, 6 y 91 de Puma 7 y 50, incluido el regreso a la página 2 y los dos ajustes visuales. [Documento 04](../01-Backend/04-Compras-Especificacion-Funcional.md#consulta-de-comprobantes-registrados).
+
 ## Listado de comprobantes registrados — microobjetivo 1 cerrado en desarrollo — 24/12/2026
 
 - `/comprobantes` lista las registraciones definitivas de la empresa mediante `GET /api/comprobantes`. La consulta resuelve filtros, orden, paginación y recuento en PostgreSQL. Las registraciones pendientes se muestran en un aviso independiente.

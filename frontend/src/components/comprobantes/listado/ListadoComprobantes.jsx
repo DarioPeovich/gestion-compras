@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useImperativeHandle, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { FileText } from 'lucide-react'
 import SESSection from '../../ui/layout/SESSection'
 import { useAuth } from '../../../context/AuthContext.jsx'
@@ -19,6 +20,7 @@ import { AvisoPendientes, BarraOrden, FiltrosComprobantes, ResultadoComprobantes
 
 export default function ListadoComprobantes({ acciones, ref }) {
   const { usuario } = useAuth()
+  const navigate = useNavigate()
   const clave = `${usuario?.empresaId}:${usuario?.id}`
   // Cada cambio de `criterios` (un objeto nuevo) vuelve a consultar. Sus fechas son el rango aplicado:
   // un período relativo se recalcula al entrar, buscar o recargar, nunca al ordenar o paginar.
@@ -85,6 +87,7 @@ export default function ListadoComprobantes({ acciones, ref }) {
       <ResultadoComprobantes
         consulta={consulta}
         criterios={criterios}
+        onVer={(id) => navigate(`/comprobantes/${id}`)}
         onOrdenar={(orden) => setCriterios((actual) => ordenarPor(actual, orden))}
         onPagina={(pagina) => setCriterios((actual) => ({ ...actual, pagina }))}
         onPorPagina={(porPagina) => setCriterios((actual) => ({ ...actual, porPagina, pagina: 1 }))}

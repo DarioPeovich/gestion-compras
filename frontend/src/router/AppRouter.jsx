@@ -30,6 +30,7 @@ import ProveedoresList from '../components/proveedores/ProveedoresList.jsx'
 import ArticulosList from '../components/articulos/ArticulosList.jsx'
 import NuevoComprobante from '../components/comprobantes/NuevoComprobante.jsx'
 import ListadoComprobantes from '../components/comprobantes/listado/ListadoComprobantes.jsx'
+import DetalleComprobante from '../components/comprobantes/detalle/DetalleComprobante.jsx'
 import SESButton from '../components/ui/actions/SESButton.jsx'
 import UIDesign from '../components/ui/UIDesign.jsx'
 import SESConfirmDialog from '../components/ui/feedback/SESConfirmDialog.jsx'
@@ -423,6 +424,15 @@ export default function AppRouter() {
           element={
             <SESLayout>
               <ComprobantesPage />
+            </SESLayout>
+          }
+        />
+
+        <Route
+          path="/comprobantes/:id"
+          element={
+            <SESLayout>
+              <DetalleComprobante />
             </SESLayout>
           }
         />

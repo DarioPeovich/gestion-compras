@@ -53,6 +53,7 @@ import {
 } from '../services/destinosTributariosEmpresaService.js'
 
 import { ConsultaComprobantesError, consultarListadoComprobantes } from '../services/listadoComprobantesService.js'
+import { consultarDetalleComprobante } from '../services/detalleComprobanteService.js'
 
 // IDs en tributosSubTabla.fic de HFSQL
 const TRIBUTO_IVA         = 1
@@ -237,6 +238,18 @@ export const listarComprobantes = async (req, res, next) => {
     if (error instanceof ConsultaComprobantesError) {
       return res.status(error.status).json({ ok: false, error: error.message })
     }
+    next(error)
+  }
+}
+
+// GET /api/comprobantes/:id
+export const obtenerComprobante = async (req, res, next) => {
+  try {
+    const data = await consultarDetalleComprobante(req.prismaEmpresa, req.params.id, { empresaId: req.contextoEmpresa.empresaId })
+    if (!data) return res.status(404).json({ ok: false, error: 'El comprobante no está disponible.' })
+    res.json({ ok: true, data })
+  } catch (error) {
+    if (error instanceof ConsultaComprobantesError) return res.status(error.status).json({ ok: false, error: error.message })
     next(error)
   }
 }

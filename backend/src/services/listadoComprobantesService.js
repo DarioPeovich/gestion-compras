@@ -25,6 +25,12 @@ const CONDICION_DEFINITIVOS = Object.freeze({
   estado_integracion: { in: ['APLICADA', 'NO_REQUIERE'] },
 })
 
+// Criterio común al listado y a la consulta individual.
+export const WHERE_COMPROBANTES_CONSULTABLES = Object.freeze({
+  ...CONDICION_DEFINITIVOS,
+  compras_comprobantes_tipo: { is: FILTRO_TIPOS_LISTADO },
+})
+
 const MAX_PUNTO_VENTA = 32767
 const MAX_NUMERO = 2147483647
 const MAX_ID = 2147483647
@@ -146,11 +152,10 @@ export const consultarListadoComprobantes = async (db, query) => {
   const { desde, hasta, tipoId, orden, direccion, pagina, porPagina, proveedor, numero } = interpretarConsulta(query)
 
   const where = {
-    ...CONDICION_DEFINITIVOS,
+    ...WHERE_COMPROBANTES_CONSULTABLES,
     ...numero,
     ...(desde || hasta ? { fecha: { ...(desde ? { gte: desde } : {}), ...(hasta ? { lte: hasta } : {}) } } : {}),
     ...(tipoId ? { comprobante_tipo_id: tipoId } : {}),
-    compras_comprobantes_tipo: { is: FILTRO_TIPOS_LISTADO },
     ...(proveedor ? { AND: [await condicionProveedor(db, proveedor)] } : {}),
   }
 

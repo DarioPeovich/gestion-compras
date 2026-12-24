@@ -3,6 +3,7 @@ import { Router } from 'express'
 import {
   getTiposComprobante,
   listarComprobantes,
+  obtenerComprobante,
   reconciliarPendientes,
   verificarDuplicado,
   registrarComprobante,
@@ -25,5 +26,7 @@ router.get('/tipos',      getTiposComprobante)
 router.get('/reconciliar-pendientes', reconciliarPendientes)
 router.get('/verificar-duplicado', verificarDuplicado) 
 router.post('/registrar', registrarComprobante)
+// Al final: las rutas estáticas tienen prioridad sobre el identificador.
+router.get('/:id', obtenerComprobante)
 
 export default router

@@ -456,7 +456,7 @@ La necesidad de identidad y autenticación surgió durante el diseño del portal
 
 ## Consulta de comprobantes registrados
 
-**Diseño funcional y visual ACORDADO el 23/12/2026. Microobjetivo 1 cerrado funcionalmente en desarrollo el 24/12/2026.** Corresponde al paso 2 del alcance mínimo de la primera versión comercial definido en el Roadmap. La consulta individual y los microobjetivos posteriores siguen sin iniciar. Cada uno requiere su propia autorización de implementación.
+**Diseño funcional y visual ACORDADO el 23/12/2026. Microobjetivos 1 y 2 cerrados funcionalmente en desarrollo el 24/12/2026.** Corresponde al paso 2 del alcance mínimo de la primera versión comercial definido en el Roadmap. La consulta del documento asociado y la consulta de Remitos siguen sin iniciar. Cada microobjetivo requiere su propia autorización de implementación.
 
 ### Objetivo y alcance
 
@@ -517,7 +517,7 @@ Se muestran **10 registros por página** inicialmente, con opciones de 25 y 50. 
 
 ### Consulta individual
 
-La acción **Ver** abre una pantalla de sólo lectura dedicada al comprobante seleccionado. Mantiene el layout empresarial y el estilo de Nuevo comprobante, con encabezado de tipo y número, identificación del proveedor y una acción superior **Volver al listado**. Al volver se recuperan los filtros, el ordenamiento y la página desde la cual se abrió el comprobante. La navegación no exige realizar una búsqueda nueva. Se prevé también el acceso al volver desde el pie de una vista extensa.
+La acción **Ver** abre la pantalla de sólo lectura `/comprobantes/:id`. Mantiene el layout empresarial y el estilo de Nuevo comprobante, con encabezado de tipo y número, identificación del proveedor y **Volver al listado** arriba y al pie. Al volver se recuperan los filtros, el ordenamiento, el tamaño de página y la página desde la cual se abrió el comprobante. La navegación no exige realizar una búsqueda nueva. Los períodos relativos se recalculan según el comportamiento vigente del listado.
 
 En la vista **Datos registrados** se presenta la información aplicable de las siguientes secciones:
 
@@ -533,7 +533,8 @@ La presentación se adapta a lo que se registró:
 
 - Las Facturas y Notas de Crédito con artículos muestran la tabla de detalle y el resumen fiscal.
 - Los comprobantes ingresados en modo simplificado muestran la información fiscal persistida, el resumen y la ausencia de detalle de artículos.
-- Las Notas de Débito y notas internas sin artículos muestran su motivo registrado en la cabecera y su importe, evitando una tabla de artículos vacía, una duplicación del motivo en observaciones o campos fiscales que no correspondan. La numeración interna persistida se muestra como identificación definitiva.
+- Las Notas de Débito y notas internas sin artículos muestran su motivo registrado en la cabecera y su importe, evitando una tabla de artículos vacía o la repetición del motivo en observaciones. Las notas internas omiten el período fiscal aunque el dato exista en la cabecera. Los comprobantes fiscales conservan ese campo cuando está informado. La numeración interna persistida se muestra como identificación definitiva.
+- En el detalle fiscal, ICL e IDC se presentan debajo del Impuesto interno como componentes de su desglose si existe una única fila de Impuesto interno identificable. Se conservan los importes y bases de cada fila. En los demás casos, las filas se muestran individualmente con sus datos registrados.
 
 ### Documento original asociado
 
@@ -550,7 +551,7 @@ Alternar entre las pestañas permite comparar los datos persistidos con el docum
 | Microobjetivo | Alcance funcional propuesto | Criterio de cierre |
 | --- | --- | --- |
 | 1. Listado operativo | **Cerrado funcionalmente en desarrollo.** Consulta empresarial de cabeceras definitivas (`GET /api/comprobantes`), filtros, ordenamiento, paginación, recarga, estados visuales de carga/error/vacío y aviso independiente de registraciones pendientes. Reutiliza el catálogo de tipos, componentes SES y acceso a Nuevo comprobante. | Evidencia y límites en el cierre registrado a continuación. |
-| 2. Consulta individual de datos registrados | Endpoint empresarial de lectura de un comprobante definitivo por su ID (propuesto `GET /api/comprobantes/:id`), incorporación de Ver y vista individual de datos. | Consultar un comprobante con artículos, uno simplificado y una nota sin artículos; cotejar cabecera, detalle, IVA y otros importes con los datos persistidos, tratar campos históricos ausentes, verificar aislamiento y recuperar filtros, orden y página al volver. |
+| 2. Consulta individual de datos registrados | **Cerrado funcionalmente en desarrollo.** Lectura empresarial de un comprobante definitivo por ID (`GET /api/comprobantes/:id`), acción Ver y pantalla individual de datos registrados. | Evidencia y límites en el cierre registrado a continuación. |
 | 3. Consulta del documento asociado | Pestañas Datos registrados y Documento original; acceso autenticado al PDF empresarial vinculado, conservación de página/zoom y Ampliar mediante el visor existente. | Visualizar el PDF de un comprobante registrado, incluido un archivo de origen imagen ya normalizado, alternar pestañas y ampliar/cerrar sin perder contexto; comprobar el comportamiento sin documento, ante un error de lectura y con la política de OCR que se acuerde. |
 | 4. Consulta de Remitos | Diseño y alcance funcional a consensuar aprovechando la persistencia propia de Remitos. | Criterios a definir antes de autorizar su implementación. |
 
@@ -558,7 +559,7 @@ En los microobjetivos 1 a 3 se propone reutilizar el modelo y las relaciones exi
 
 ### Microobjetivo 1 — validación y cierre en desarrollo (24/12/2026)
 
-**Cerrado funcionalmente.** Claude Code implementó el listado y las correcciones de la revisión de Codex. Dario y Codex validaron el flujo real de alta y regreso al listado. El microobjetivo 2 permanece sin iniciar.
+**Cerrado funcionalmente.** Claude Code implementó el listado y las correcciones de la revisión de Codex. Dario y Codex validaron el flujo real de alta y regreso al listado.
 
 **Comportamiento implementado.** `GET /api/comprobantes` consulta la base de la empresa autenticada, aplica filtros y orden antes de paginar, y devuelve el recuento junto con los pendientes de confirmación para el aviso independiente. El listado usa la misma recarga al pulsar **Actualizar** y cuando una reconciliación parcial resuelve al menos un pendiente. El alta sigue bloqueada si quedan otros pendientes. Si falla esa recarga, la tabla informa el error y permite reintentar. El aviso conserva el resultado de la última consulta satisfactoria.
 
@@ -572,6 +573,26 @@ En los microobjetivos 1 a 3 se propone reutilizar el modelo y las relaciones exi
 **Preparación del entorno.** El acceso local se recuperó tras respaldar y aplicar en `ses_global` los cambios ya versionados `20261216000000_instancias_comerciales` y `20261217000000_distribucion_versiones`, con autorización del propietario. Prisma confirmó que el esquema global quedó al día. Este procedimiento no agregó migraciones al listado ni modificó el esquema de `compras_dev`.
 
 **Validación técnica y límites.** Claude Code informó 38 pruebas focalizadas de frontend aprobadas, 10 de 10 pruebas del listado en backend con PostgreSQL descartable, build y diff correctos. La reconciliación parcial y el cambio de día se ejercitaron en navegador con datos simulados. Codex repitió 38 pruebas en frontend y 19 en backend, todas aprobadas, con cinco pruebas de PostgreSQL descartable omitidas en esa ejecución. La revisión de sólo lectura comprobó el formato de nueve notas internas en `compras_dev`. Permanecen la falla preexistente de aislamiento PostgreSQL real de `comprobantesMultiempresa` y el error preexistente de ESLint por `Layout` sin usar. Se verificó que el registro histórico de tipo Remito ID 13 en `compras_comprobantes` queda excluido, según el alcance acordado.
+
+### Microobjetivo 2 — validación y cierre en desarrollo (24/12/2026)
+
+**Cerrado funcionalmente.** `GET /api/comprobantes/:id` es de sólo lectura y comparte el criterio de comprobantes consultables con el listado. La consulta está acotada a la empresa autenticada. Devuelve 400 ante un ID inválido y 404 si el comprobante no está disponible para esa empresa. Opera sobre el modelo existente y queda separado del procesamiento documental y de Gestión Ventas.
+
+**Recorrido real en Chrome con Dario y Codex.** En **Puma 7 y 50** (`compras_dev`) se abrieron tres comprobantes mediante **Ver**:
+
+| Comprobante | Resultado verificado |
+| --- | --- |
+| ID 90, Factura A `09001-00000057` | Mostró el artículo, su costo, el IVA y el resumen, con la precisión de los importes registrados. |
+| ID 6, Factura A `00001-00000845`, simplificada | Mostró el IVA por alícuota y los demás tributos en ausencia de renglones de artículos. Al volver desde el pie del detalle conservó **Todas las fechas**, **Factura Compra A**, **Total ascendente**, **25 por página** y **página 2 de 2**. |
+| ID 91, Nota de Débito Interna `0001-00000005` | Mostró el motivo y el importe de **$ 1,00**. Al volver conservó el filtro **Proveedor de Prueba**, el tipo, el orden y el tamaño de página. |
+
+**Ajustes de la validación.** Claude Code presentó ICL e IDC como desglose del Impuesto interno y ocultó **Período fiscal** para las notas internas de débito y crédito. Codex volvió a abrir el ID 6 en la sesión real y observó **Impuesto interno $ 62.556,21**, con **ICL $ 62.523,00** e **IDC $ 33,21** debajo. En el ID 91 verificó que el período fiscal dejó de aparecer y se conservaron el motivo y el importe.
+
+**Datos disponibles.** La razón social y el CUIT se leen del maestro local vigente. Cada fila tributaria conserva el código y, cuando existe, el rol. La descripción se presenta si hay una coincidencia inequívoca en la configuración tributaria vigente de la empresa. Si no se identifica un nombre, se muestra el código y su importe. Esto conserva los montos históricos aunque el nombre visible sea una referencia actual. Los datos históricos ausentes, como identidad del operador o netos fiscales, se omiten según corresponda. El total y el saldo se muestran con los valores persistidos.
+
+**Validación técnica.** Claude Code informó 17 pruebas de backend aprobadas con PostgreSQL descartable para listado y detalle, build correcto y dos fallas preexistentes en la suite completa de frontend. Codex repitió 30 pruebas de frontend y 22 de backend, todas aprobadas, con nueve pruebas de bases descartables omitidas. Tras los ajustes visuales, Claude Code y Codex ejecutaron la suite focalizada de detalle, con 12 de 12 aprobadas en cada ejecución. Claude verificó el lint del detalle y su prueba sin errores. El lint más amplio conserva el error preexistente de `Layout` sin usar. No se volvió a ejecutar el build tras los dos ajustes visuales.
+
+La consulta del documento asociado queda pendiente para el microobjetivo 3.
 
 ## Alta Inteligente de Artículos — definición futura
 
