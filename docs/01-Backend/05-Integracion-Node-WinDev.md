@@ -869,6 +869,41 @@ Su propósito es explicar el bloqueo y solicitar que el operador se comunique
 con el responsable del sistema cuando la infraestructura no responde de forma
 confiable.
 
+### Efectos administrativos de los comprobantes pendientes de confirmación
+
+**ACORDADO (23/12/2026, decisión del propietario durante el diseño de la consulta
+de comprobantes). Aplicado en el listado de comprobantes, cerrado funcionalmente el
+24/12/2026. Pendiente en los demás módulos administrativos.**
+
+Un comprobante cuya actualización en Gestión Ventas todavía no puede confirmarse
+se conserva provisionalmente según el protocolo de idempotencia vigente. Hasta
+resolver la incertidumbre, debe quedar excluido de los procesos administrativos
+definitivos, incluidos:
+
+- los movimientos y saldos de Cuenta Corriente de Proveedores;
+- la selección de comprobantes para Órdenes de Pago y las operaciones de Tesorería;
+- el Libro IVA Compras y las liquidaciones impositivas de SES;
+- las consultas, informes y anexos administrativos que utilicen comprobantes definitivos.
+
+Actualmente, ante un resultado incierto, el alta confirma en PostgreSQL la
+cabecera, los detalles, el IVA, los tributos y el movimiento de cuenta corriente
+cuando corresponde. Por lo tanto, la mera existencia de esas filas o el valor de
+`estado = 'CONFIRMADO'` en la cabecera resulta insuficiente para determinar su
+validez administrativa definitiva. El diseño de cada módulo deberá considerar
+también `estado_integracion`, incluidas las consecuencias sobre los saldos
+acumulados ya persistidos.
+
+Una vez confirmada la aplicación (`APLICADA`), el comprobante queda disponible
+para los procesos administrativos que correspondan. Los comprobantes registrados
+sin necesidad de actualización en Gestión Ventas (`NO_REQUIERE`) también son
+definitivos. Ante un fallo confirmado se aplica la reversión o eliminación
+transaccional ya definida, según el momento de la confirmación.
+
+Esta regla funcional deberá respetarse desde la consulta de comprobantes y en
+los módulos posteriores del alcance mínimo comercial. Se mantiene el protocolo
+de registración, idempotencia, bloqueo y reconciliación vigente. La decisión no
+autoriza por sí sola modificaciones de código, modelos o datos existentes.
+
 ### Justificación
 
 El bloqueo prioriza la consistencia entre Compras y Gestión Ventas sobre la

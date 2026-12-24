@@ -454,6 +454,125 @@ El E2E OCR v2 de WINEROD SRL, Factura A `0014-00094172`, documento `4579e987-bce
 
 La necesidad de identidad y autenticación surgió durante el diseño del portal y la captura móvil. Ya están operativos `SES_GLOBAL`, empresas, usuarios, sesiones, autenticación backend/frontend, recuperación de sesión, invalidación global ante `401`, `req.auth`, `req.contextoEmpresa` y `req.prismaEmpresa`. También están terminados el CRUD global de empresas y usuarios por `ADMIN_SES` y la administración aislada de usuarios de la propia empresa por `ADMIN_EMPRESA`. Permanecen pendientes permisos granulares, recuperación/reset de contraseñas, auditoría administrativa completa, provisioning y la vinculación de usuarios SES con WinDev GroupWare y la identificación del operador comercial, con diseño aprobado y sin implementar ([documento 12](12-Identidad-y-Vinculacion-de-Usuarios.md)).
 
+## Consulta de comprobantes registrados
+
+**Diseño funcional y visual ACORDADO el 23/12/2026. Microobjetivo 1 cerrado funcionalmente en desarrollo el 24/12/2026.** Corresponde al paso 2 del alcance mínimo de la primera versión comercial definido en el Roadmap. La consulta individual y los microobjetivos posteriores siguen sin iniciar. Cada uno requiere su propia autorización de implementación.
+
+### Objetivo y alcance
+
+Permitir al operador administrativo localizar, verificar y consultar los comprobantes de compras definitivamente registrados de su empresa, tanto los ingresados manualmente como los provenientes del circuito documental. Abarca Facturas, Notas de Crédito, Notas de Débito fiscales y notas internas, con los datos que efectivamente se hayan persistido en cada caso. La incorporación de Remitos requiere un microobjetivo específico porque su persistencia y contenido obedecen a un flujo diferente.
+
+Es una consulta de sólo lectura sobre PostgreSQL y el archivo documental empresarial. Reutiliza la autenticación, el contexto de empresa, Prisma empresarial, el cliente HTTP, el layout y los componentes del SES Design System. La consulta de los datos registrados debe seguir disponible con el OCR deshabilitado o Gestión Ventas fuera de servicio, siempre que la sesión sea válida y los servicios SES requeridos estén disponibles. No requiere sincronizar maestros, recalcular los importes históricos, ejecutar OCR, actualizar stock ni iniciar una reconciliación. Se preservan los contratos y el flujo de ingreso existentes.
+
+### Comprobantes pendientes de confirmación
+
+Se aplica la [regla transversal del documento 05, sección 15](05-Integracion-Node-WinDev.md#efectos-administrativos-de-los-comprobantes-pendientes-de-confirmación). El listado contiene comprobantes definitivos, incluidos los que requirieron una actualización en Gestión Ventas y ésta fue confirmada (`APLICADA`), y aquellos que pudieron completarse sin ella (`NO_REQUIERE`), sujetos al estado documental correspondiente. Un registro con `estado_integracion = 'PENDIENTE'` se excluye de la tabla, del recuento y de la paginación de comprobantes definitivos.
+
+Cuando exista una registración pendiente, se muestra por encima de los filtros un aviso ámbar independiente que identifica el comprobante afectado mediante tipo, número, proveedor y total. El aviso permanece visible con independencia de los filtros de la tabla. Ejemplo de lenguaje dirigido al operador:
+
+> Comprobante pendiente de confirmación. No se pudo confirmar si Gestión Ventas actualizó los datos. SES volverá a verificar el resultado al iniciar un nuevo comprobante.
+
+Si no existen pendientes, el aviso desaparece y se aprovecha ese espacio para el listado. Se conserva la reconciliación y el bloqueo de nuevas altas definidos en el documento 05. Una consulta general de lectura no realiza la reconciliación ni presenta como fallido un resultado aún incierto. La tabla no incluye una columna de integración, códigos técnicos ni etiquetas internas como `APLICADA` o `NO_REQUIERE`.
+
+### Pantalla general Comprobantes
+
+Se utiliza la ruta `/comprobantes` y el menú actual de SES Compras. La pantalla ocupa el ancho disponible, con la misma apariencia de `SESSection`, `SESTable`, los controles de formulario y las acciones del Design System. El botón principal **Nuevo comprobante** se ubica arriba a la derecha y se conserva su acceso desde el menú lateral. Utiliza el flujo de alta y verificaciones existentes.
+
+Distribución visual acordada para escritorio (adaptable al ancho disponible):
+
+```text
+Comprobantes                                         [+ Nuevo comprobante]
+[Aviso de registración pendiente, solamente cuando corresponda]
+
+Período de emisión             Desde                 Hasta
+[Últimos 30 días       ▼]     [fecha             ]   [fecha             ]
+Proveedor                             Tipo                  Número
+[Razón social o CUIT             ]    [Todos        ▼]      [               ]
+[Buscar] [Restablecer]              Orden: Últimos ingresados   [Actualizar]
+
+Emisión ↕     Tipo ↕       Número ↕           Proveedor ↕       Total ↕   Ver
+────────────────────────────────────────────────────────────────────────────
+...           ...          ...                ...               ...       Ver
+
+Mostrando 1–10 de N comprobantes   Por página [10 ▼]  « ‹ Anterior Página 1 de N Siguiente › »
+```
+
+#### Filtros
+
+- El período se refiere a la **fecha de emisión**. Por defecto se incluyen los últimos 30 días calendario, contando el día actual. El operador dispone de los siguientes períodos rápidos: Hoy, Últimos 7 días, Últimos 30 días, Este mes, Mes anterior, Todas las fechas y Personalizado.
+- Seleccionar un período completa las fechas Desde y Hasta. Todas las fechas elimina ambos límites. Los campos admiten edición manual y el período pasa a Personalizado cuando se modifican. Ambos límites, cuando se informan, son inclusivos y corresponden a fechas de negocio, sin desplazamientos horarios artificiales.
+- Se puede buscar por proveedor (razón social o CUIT), tipo de comprobante (Todos inicialmente) y número de comprobante. La búsqueda utiliza la identificación fiscal registrada, incluido el punto de venta y el número formateado. El proveedor se filtra a partir de la información empresarial local, sin exigir una sincronización con Gestión Ventas al consultar.
+- Los filtros se combinan y **Buscar** ejecuta la consulta. **Restablecer** recupera los filtros iniciales, incluidos los últimos 30 días. **Actualizar** permite recargar los resultados con los criterios vigentes.
+- Se distinguen la carga inicial, el error de consulta y la ausencia real de coincidencias mediante mensajes comprensibles para el operador.
+
+#### Columnas y ordenamiento
+
+Las columnas son **Emisión, Tipo, Número, Proveedor y Total**, más la acción **Ver** cuando esté incorporada la consulta individual. Se utiliza numeración completa con ceros de relleno y formato numérico argentino, con importes alineados a la derecha. Los encabezados ordenables muestran una flecha bidireccional en estado inactivo. La flecha ascendente o descendente de la columna seleccionada indica el orden vigente.
+
+El orden inicial es **Últimos ingresados**, por fecha de registración descendente y un criterio estable de desempate. Puede incluir fechas de emisión anteriores dentro del período seleccionado. Pulsar un encabezado ordena por emisión (fecha), tipo (alfabético), número (punto de venta y número), proveedor (alfabético) o total (numérico). Una nueva pulsación invierte la dirección. La primera selección es ascendente para tipo y proveedor, y descendente para emisión, número y total. El indicador de orden informa el criterio actual y permite volver al orden inicial. Se ordena el conjunto completo de coincidencias antes de paginarlo.
+
+#### Paginación
+
+Se muestran **10 registros por página** inicialmente, con opciones de 25 y 50. Al pie de la tabla se informa el rango visible, el total de coincidencias, la cantidad por página y la página actual sobre el total de páginas. Los controles son Primera, Anterior, Siguiente y Última, con sus estados de disponibilidad. Al aplicar o restablecer filtros, cambiar el orden o modificar la cantidad por página, se vuelve a la primera. La paginación opera sobre los registros definitivos correspondientes a la consulta empresarial.
+
+### Consulta individual
+
+La acción **Ver** abre una pantalla de sólo lectura dedicada al comprobante seleccionado. Mantiene el layout empresarial y el estilo de Nuevo comprobante, con encabezado de tipo y número, identificación del proveedor y una acción superior **Volver al listado**. Al volver se recuperan los filtros, el ordenamiento y la página desde la cual se abrió el comprobante. La navegación no exige realizar una búsqueda nueva. Se prevé también el acceso al volver desde el pie de una vista extensa.
+
+En la vista **Datos registrados** se presenta la información aplicable de las siguientes secciones:
+
+- proveedor, razón social y CUIT;
+- datos del comprobante, emisión, vencimiento, período fiscal, fecha de registración y operador que lo registró, cuando la información exista;
+- detalle de artículos o conceptos registrados, con identificación, descripción, cantidad, costo unitario, importe e impuestos aplicables;
+- detalle fiscal de IVA por alícuota y los demás tributos persistidos, con sus bases e importes aplicables;
+- resumen de importes registrados, total, saldo cuando corresponda y observaciones.
+
+Los valores económicos se leen del registro histórico correspondiente. Se conservan la precisión y la distinta semántica del detalle operativo y del pie fiscal confirmado. El saldo se muestra a partir del valor persistido que corresponda al comprobante; la administración de saldos y sus movimientos definitivos se desarrollará en el módulo de Cuenta Corriente. En los registros históricos, los campos inexistentes se omiten o se muestran sin dato, según corresponda, sin inventarlos ni reconstruirlos desde valores actuales del maestro.
+
+La presentación se adapta a lo que se registró:
+
+- Las Facturas y Notas de Crédito con artículos muestran la tabla de detalle y el resumen fiscal.
+- Los comprobantes ingresados en modo simplificado muestran la información fiscal persistida, el resumen y la ausencia de detalle de artículos.
+- Las Notas de Débito y notas internas sin artículos muestran su motivo registrado en la cabecera y su importe, evitando una tabla de artículos vacía, una duplicación del motivo en observaciones o campos fiscales que no correspondan. La numeración interna persistida se muestra como identificación definitiva.
+
+### Documento original asociado
+
+Se reutiliza el criterio visual de dos pestañas del componente existente `DocumentoFacturaPanel`, compartido por Preparación y Revisión del circuito documental. En la consulta individual las pestañas se denominan **Datos registrados** (vista inicial) y **Documento original**. Se muestran cuando hay un documento asociado. Los comprobantes sin documento asociado presentan directamente los datos registrados.
+
+Alternar entre las pestañas permite comparar los datos persistidos con el documento, manteniendo la página y el zoom del visor. Se reutiliza el visor de PDF del navegador y la opción **Ampliar** con `PdfPreviewDialog` cuando sea necesaria. Las imágenes JPG, JPEG o PNG recibidas por SES ya se normalizan al PDF documental final antes de archivarse. Se consulta el archivo empresarial vinculado al comprobante, respetando su contenido original conservado. Se mantiene la consulta individual al cerrar el visor ampliado; desde ambas pestañas se puede volver al listado. Ante un error al abrir el archivo, los datos registrados siguen consultables.
+
+**PROPUESTA PENDIENTE:** mantener el acceso al documento original ya archivado cuando se deshabilita posteriormente el OCR por empresa. La ruta actual `/api/documentos-compras/:id/pdf` está protegida por la barrera de OCR. Antes de implementar este microobjetivo se debe consensuar el alcance de la lectura de archivos archivados con el OCR deshabilitado, conservando el aislamiento empresarial y las restricciones del circuito de procesamiento.
+
+### Secuencia de implementación
+
+**ACORDADA.** La consulta individual, incluido el documento original, precede al diseño específico de Remitos. Se cierra cada microobjetivo con prueba funcional en desarrollo, revisión de Dario y Codex, documentación del resultado y punto seguro cuando se autorice el commit. Claude Code implementa y ejecuta las pruebas dentro del alcance que se apruebe.
+
+| Microobjetivo | Alcance funcional propuesto | Criterio de cierre |
+| --- | --- | --- |
+| 1. Listado operativo | **Cerrado funcionalmente en desarrollo.** Consulta empresarial de cabeceras definitivas (`GET /api/comprobantes`), filtros, ordenamiento, paginación, recarga, estados visuales de carga/error/vacío y aviso independiente de registraciones pendientes. Reutiliza el catálogo de tipos, componentes SES y acceso a Nuevo comprobante. | Evidencia y límites en el cierre registrado a continuación. |
+| 2. Consulta individual de datos registrados | Endpoint empresarial de lectura de un comprobante definitivo por su ID (propuesto `GET /api/comprobantes/:id`), incorporación de Ver y vista individual de datos. | Consultar un comprobante con artículos, uno simplificado y una nota sin artículos; cotejar cabecera, detalle, IVA y otros importes con los datos persistidos, tratar campos históricos ausentes, verificar aislamiento y recuperar filtros, orden y página al volver. |
+| 3. Consulta del documento asociado | Pestañas Datos registrados y Documento original; acceso autenticado al PDF empresarial vinculado, conservación de página/zoom y Ampliar mediante el visor existente. | Visualizar el PDF de un comprobante registrado, incluido un archivo de origen imagen ya normalizado, alternar pestañas y ampliar/cerrar sin perder contexto; comprobar el comportamiento sin documento, ante un error de lectura y con la política de OCR que se acuerde. |
+| 4. Consulta de Remitos | Diseño y alcance funcional a consensuar aprovechando la persistencia propia de Remitos. | Criterios a definir antes de autorizar su implementación. |
+
+En los microobjetivos 1 a 3 se propone reutilizar el modelo y las relaciones existentes sin nuevas tablas ni migraciones, mientras la verificación técnica no revele una necesidad concreta. Las pruebas automatizadas serán focalizadas y proporcionales, con validación funcional sobre datos reales de desarrollo y sin alterar la registración, la reconciliación ni las pruebas ajenas preexistentes. Cualquier decisión adicional de contrato, permisos o diseño se acuerda antes de modificar lo correspondiente.
+
+### Microobjetivo 1 — validación y cierre en desarrollo (24/12/2026)
+
+**Cerrado funcionalmente.** Claude Code implementó el listado y las correcciones de la revisión de Codex. Dario y Codex validaron el flujo real de alta y regreso al listado. El microobjetivo 2 permanece sin iniciar.
+
+**Comportamiento implementado.** `GET /api/comprobantes` consulta la base de la empresa autenticada, aplica filtros y orden antes de paginar, y devuelve el recuento junto con los pendientes de confirmación para el aviso independiente. El listado usa la misma recarga al pulsar **Actualizar** y cuando una reconciliación parcial resuelve al menos un pendiente. El alta sigue bloqueada si quedan otros pendientes. Si falla esa recarga, la tabla informa el error y permite reintentar. El aviso conserva el resultado de la última consulta satisfactoria.
+
+- La búsqueda por número es exacta. `123` busca el número y `3-123` busca punto de venta y número, con o sin ceros de relleno. Para las notas internas, `tipo_codigo` identifica el formato del alta, con un mínimo de cuatro dígitos en el prefijo y ocho en el número. Los demás tipos conservan la presentación de cinco y ocho dígitos, respectivamente.
+- El CUIT se encuentra con o sin guiones. La búsqueda por razón social distingue los acentos. **Este mes** abarca el mes calendario completo.
+- Los períodos relativos se recalculan al entrar, buscar, actualizar o reintentar, sincronizando el rango aplicado y los campos visibles cuando corresponde. Ordenar y paginar usan el rango ya aplicado. Se respetan las fechas personalizadas y las ediciones de filtros aún sin buscar.
+- Los criterios aplicados se recuerdan en memoria para el mismo usuario y empresa al volver al listado, también desde el menú. Se pierden al recargar el navegador. **Restablecer** vuelve a los filtros iniciales y la primera página, conservando el orden y el tamaño de página.
+
+**Recorrido funcional real en Chrome.** En la empresa **Puma 7 y 50** (`compras_dev`), se aplicaron **Todas las fechas** y **ND Interna Compra**, con orden **Número descendente**. El listado tenía seis resultados. Desde **Nuevo comprobante** se registró una Nota de Débito Interna por **$ 1,00** para **Proveedor de Prueba SA**, con fecha de emisión 24/12/2026 y motivo de prueba funcional. SES confirmó el alta del comprobante **0001-00000005** y regresó automáticamente al listado. Se conservaron ambos filtros y el orden. La nota apareció en la primera fila y el recuento pasó de **6 a 7**, sin pulsar **Actualizar**. La comprobación de sólo lectura confirmó la cabecera ID **91** en `compras_dev`, con `CONFIRMADO` y `NO_REQUIERE`.
+
+**Preparación del entorno.** El acceso local se recuperó tras respaldar y aplicar en `ses_global` los cambios ya versionados `20261216000000_instancias_comerciales` y `20261217000000_distribucion_versiones`, con autorización del propietario. Prisma confirmó que el esquema global quedó al día. Este procedimiento no agregó migraciones al listado ni modificó el esquema de `compras_dev`.
+
+**Validación técnica y límites.** Claude Code informó 38 pruebas focalizadas de frontend aprobadas, 10 de 10 pruebas del listado en backend con PostgreSQL descartable, build y diff correctos. La reconciliación parcial y el cambio de día se ejercitaron en navegador con datos simulados. Codex repitió 38 pruebas en frontend y 19 en backend, todas aprobadas, con cinco pruebas de PostgreSQL descartable omitidas en esa ejecución. La revisión de sólo lectura comprobó el formato de nueve notas internas en `compras_dev`. Permanecen la falla preexistente de aislamiento PostgreSQL real de `comprobantesMultiempresa` y el error preexistente de ESLint por `Layout` sin usar. Se verificó que el registro histórico de tipo Remito ID 13 en `compras_comprobantes` queda excluido, según el alcance acordado.
+
 ## Alta Inteligente de Artículos — definición futura
 
 Estado: **PREVISTA / NO INICIADA**. Reutilizará la infraestructura documental ya terminada, pero el foco vigente es el cierre administrativo de Compras; su prioridad posterior deberá decidirse explícitamente.

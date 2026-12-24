@@ -52,6 +52,8 @@ import {
   resolverDestinosTributariosRequeridos,
 } from '../services/destinosTributariosEmpresaService.js'
 
+import { ConsultaComprobantesError, consultarListadoComprobantes } from '../services/listadoComprobantesService.js'
+
 // IDs en tributosSubTabla.fic de HFSQL
 const TRIBUTO_IVA         = 1
 const TIMEOUT_TRANSACCION_COMPROBANTE_MS = 40000
@@ -224,6 +226,20 @@ const validarPertenenciaCatalogoTributario = ({ tributos, catalogo }) => {
 // Percepciones manuales (vienen en body.percepciones[])
 // TRIBUTO_IIBB  = 5  → tributo_id en el array
 // TRIBUTO_MUNIC = 7  → tributo_id en el array
+
+// =============================================================================
+// GET /api/comprobantes — listado operativo, sólo lectura
+// =============================================================================
+export const listarComprobantes = async (req, res, next) => {
+  try {
+    res.json({ ok: true, ...await consultarListadoComprobantes(req.prismaEmpresa, req.query) })
+  } catch (error) {
+    if (error instanceof ConsultaComprobantesError) {
+      return res.status(error.status).json({ ok: false, error: error.message })
+    }
+    next(error)
+  }
+}
 
 // =============================================================================
 // GET /api/comprobantes/tipos

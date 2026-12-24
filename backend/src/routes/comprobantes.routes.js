@@ -2,6 +2,7 @@ import { Router } from 'express'
 
 import {
   getTiposComprobante,
+  listarComprobantes,
   reconciliarPendientes,
   verificarDuplicado,
   registrarComprobante,
@@ -19,6 +20,7 @@ router.use(autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa)
 // Registrar desde un documento OCR exige además el OCR habilitado (parámetro ocr.habilitado); el alta manual no lo exige.
 router.use('/registrar', exigirOcrEnRegistroConDocumento(), exigirReservaDocumentoDeCuerpo)
 
+router.get('/', listarComprobantes)
 router.get('/tipos',      getTiposComprobante)
 router.get('/reconciliar-pendientes', reconciliarPendientes)
 router.get('/verificar-duplicado', verificarDuplicado) 

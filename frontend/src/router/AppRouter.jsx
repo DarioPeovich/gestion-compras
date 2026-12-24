@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, useRef } from 'react'
 import { Routes, Route, NavLink, Navigate, useNavigate, useParams } from 'react-router-dom'
 import SESLayout from "@/components/ui/layout/SESLayout.jsx";
 
@@ -29,6 +29,8 @@ import { laboratorioIaHabilitado, reviewV2Habilitada } from '../components/labor
 import ProveedoresList from '../components/proveedores/ProveedoresList.jsx'
 import ArticulosList from '../components/articulos/ArticulosList.jsx'
 import NuevoComprobante from '../components/comprobantes/NuevoComprobante.jsx'
+import ListadoComprobantes from '../components/comprobantes/listado/ListadoComprobantes.jsx'
+import SESButton from '../components/ui/actions/SESButton.jsx'
 import UIDesign from '../components/ui/UIDesign.jsx'
 import SESConfirmDialog from '../components/ui/feedback/SESConfirmDialog.jsx'
 import { ESTADOS_AUTH, useAuth } from '../context/AuthContext.jsx'
@@ -152,6 +154,7 @@ function ComprobantesPage({ iniciarAlta = false }) {
 
   const navigate = useNavigate()
   const [modo, setModo] = useState('lista')
+  const listadoRef = useRef(null)
   const [verificandoPendientes, setVerificandoPendientes] = useState(false)
   const [avisoPendientes, setAvisoPendientes] = useState(null)
   const [avisoDisponibilidad, setAvisoDisponibilidad] = useState(null)
@@ -198,6 +201,8 @@ function ComprobantesPage({ iniciarAlta = false }) {
       }
 
       setAvisoPendientes(data.pendientes || [])
+      // Reconciliación parcial: lo resuelto cambia la tabla y el aviso del listado, si sigue en pantalla.
+      if (data.resueltos?.length) listadoRef.current?.recargar()
     } catch {
       setAvisoDisponibilidad(MOTIVOS_INDISPONIBILIDAD.BACKEND_NO_DISPONIBLE)
     } finally {
@@ -259,29 +264,15 @@ function ComprobantesPage({ iniciarAlta = false }) {
   }
 
   return (
-    <div className="bg-white rounded-lg shadow">
-
-      <div className="px-6 py-4 border-b border-gray-200 flex justify-between items-center">
-
-        <h2 className="text-lg font-semibold text-gray-700">
-          Comprobantes
-        </h2>
-
-        <button
-          onClick={verificarPendientes}
-          disabled={verificandoPendientes}
-          className="bg-blue-600 text-white px-4 py-2 rounded text-sm font-medium hover:bg-blue-700"
-        >
-          {verificandoPendientes ? 'Verificando...' : '+ Nuevo comprobante'}
-        </button>
-
-      </div>
-
-      <div className="p-6">
-        <p className="text-gray-500 text-sm">
-          No hay comprobantes registrados todavía.
-        </p>
-      </div>
+    <>
+      <ListadoComprobantes
+        ref={listadoRef}
+        acciones={(
+          <SESButton onClick={verificarPendientes} disabled={verificandoPendientes}>
+            {verificandoPendientes ? 'Verificando...' : '+ Nuevo comprobante'}
+          </SESButton>
+        )}
+      />
 
       <SESConfirmDialog
         open={avisoPendientes !== null}
@@ -324,7 +315,7 @@ function ComprobantesPage({ iniciarAlta = false }) {
         onCancel={() => setAvisoGestionVentas(null)}
       />
 
-    </div>
+    </>
   )
 }
 

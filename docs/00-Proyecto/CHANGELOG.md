@@ -2,6 +2,12 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Listado de comprobantes registrados — microobjetivo 1 cerrado en desarrollo — 24/12/2026
+
+- `/comprobantes` lista las registraciones definitivas de la empresa mediante `GET /api/comprobantes`. La consulta resuelve filtros, orden, paginación y recuento en PostgreSQL. Las registraciones pendientes se muestran en un aviso independiente.
+- Se preservan los criterios al volver del alta. La reconciliación parcial actualiza el listado si resolvió algún pendiente. Se unificó con el alta el número visible de las notas internas y se sincronizaron las fechas mostradas y las aplicadas al actualizar un período relativo.
+- Validación funcional real con Dario y Codex en Puma 7 y 50. La Nota de Débito Interna `0001-00000005` apareció en primera fila al volver, con filtros y orden conservados; el recuento pasó de 6 a 7. La reconciliación parcial se verificó con datos simulados. [Documento 04](../01-Backend/04-Compras-Especificacion-Funcional.md#consulta-de-comprobantes-registrados).
+
 ## Instalación automática de `TRG_IDExternal` desde Gestión Ventas; cierre funcional en desarrollo — 23/12/2026
 
 - Gestión Ventas (proyecto WinDev, fuera de este repositorio) instala al arrancar el procedimiento y el trigger si faltan, antes del ingreso. GroupWare con integración automática e **inicio manual**.
