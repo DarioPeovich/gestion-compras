@@ -365,14 +365,14 @@ Decisiones funcionales previas
 - Un usuario podrá estar autorizado a cero, una o varias Tesorerías. Con una podrá resolverse automáticamente; con varias deberá seleccionarse la efectiva.
 - Con cero autorizaciones podrá operar Compras según sus permisos, pero no ejecutar operaciones de Tesorería. Por defecto, una autorización habilitará obligaciones de proveedores de la empresa; restricciones por sucursal, proveedor, monto o tipo serán políticas futuras.
 - La futura Orden de Pago persistirá `tesoreria_id` y no la inferirá exclusivamente desde puesto, sucursal o usuario.
-- Podrá operar posteriormente con caja diaria, caja chica, bancos, cheques y otros fondos, pero ese modelo aún no está diseñado.
+- Podrá operar posteriormente con caja diaria, caja chica, bancos, cheques y otros fondos, pero ese modelo aún no está diseñado. *(25/12/2026: cuentas, saldos y cheques pasan a integrar la [Tesorería operativa](#ses-tesorería-decisiones-funcionales-25122026); su diseño detallado sigue pendiente.)*
 - La numeración de Orden de Pago podría reutilizar el paradigma de FORM Administrativo; la decisión se confirmará al diseñar el módulo.
 
 ### Orden de Pago y Tesorería — antecedentes de diseño (24/12/2026)
 
 **Decisión consensuada.**
 
-- Se diseña Orden de Pago y la Tesorería mínima necesaria para pagar **antes** de completar la consulta de Cuenta Corriente.
+- Se diseña Orden de Pago y la Tesorería **antes** de completar la consulta de Cuenta Corriente. **REEMPLAZADO (25/12/2026)** sólo el alcance «Tesorería mínima necesaria para pagar»: rige la [Tesorería operativa](#ses-tesorería-decisiones-funcionales-25122026).
 - Se conservan las decisiones sobre múltiples Tesorerías por empresa, listadas arriba.
 - **Próximo objetivo: consensuar el diseño funcional de Orden de Pago y Tesorería.** No autoriza a implementar.
 
@@ -399,19 +399,42 @@ Decisiones funcionales previas
 - El diseño se orienta a pequeñas empresas: evitar circuitos jerárquicos de autorización innecesarios.
 - Se contemplan efectivo, transferencias, cheques propios, cheques de terceros, ECHEQ, billeteras y tarjetas. **Pendiente:** precisar cuáles integran el alcance inicial.
 
-**PENDIENTE DE VERIFICACIÓN.** Gestión Ventas posiblemente también conserve los cheques de terceros en cartera.
+**VERIFICADO (26/12/2026; era PENDIENTE DE VERIFICACIÓN).** Gestión Ventas registra los cheques de terceros recibidos en su cartera; no se encontró registro de egresos ni de estados. Detalle y límites en el [relevamiento](../01-Backend/05-Integracion-Node-WinDev.md#20-relevamiento-de-gestión-ventas-para-ses-tesorería-26122026).
+
+**PROPUESTA PENDIENTE DE CONSENSO (26/12/2026).** Inicializar Tesorería con **saldos iniciales** por cuenta financiera y un **inventario inicial de cheques** verificado.
 
 **PROPUESTA PENDIENTE.** La ubicación definitiva de la cartera de cheques y su posible migración a PostgreSQL quedan por evaluar. **Criterio ACORDADO:** evitar carteras paralelas con autoridad sobre los mismos valores. La posible vía de integración por ODBC está en el [documento 05, sección 19](../01-Backend/05-Integracion-Node-WinDev.md#19-integración-con-hfsql-mediante-odbc-propuesta-a-evaluar-24122026).
 
-**PENDIENTE DE EVALUAR durante el diseño de Orden de Pago y Tesorería.** Son preguntas abiertas: no hay ninguna solución adoptada.
+### SES Tesorería: decisiones funcionales (25/12/2026)
 
+**ACORDADO** (conversación de diseño del propietario con ChatGPT). Enfoque en pequeñas empresas. No autoriza a implementar.
+
+**Orden de Pago**
+
+- Ambas modalidades se **diseñan desde el comienzo**; se **implementa primero el pago directo** y después el diferido.
+- En el pago diferido, un operador autorizado de Administración puede confeccionar la orden pendiente **sin autorización de Tesorería**. La Tesorería efectiva se determina **al ejecutar el pago**.
+
+**Tesorería operativa**
+
+- Tesorería operativa real: cuentas financieras, saldos iniciales, ingresos, egresos, transferencias internas, pagos, consultas de movimientos y administración de cheques.
+- Cada cuenta financiera tiene **una única Tesorería responsable**. No es obligatorio que cada Tesorería posea una cuenta bancaria.
+- La sucursal del operador **no determina** obligatoriamente la Tesorería utilizada para pagar.
+- Permitir identificar responsables de Tesorería y operadores autorizados.
+- Priorizar trazabilidad y controles sencillos; **sin un módulo complejo de auditoría**.
+- Las cajas de Tesorería tienen **saldos continuos**, sin apertura ni cierre diario obligatorio. Los arqueos son controles independientes.
+- Contemplar una consulta de **Posición de Tesorería**, individual o consolidada según autorizaciones, que diferencie dinero y valores.
+
+**PENDIENTE DE DISEÑO.** Ninguna de estas cuestiones tiene solución adoptada.
+
+- **Primera versión comercial:** qué parte de la Tesorería operativa la integra y en qué orden se implementa.
+- **Ingresos:** cómo se registran, considerando que las cobranzas quedan en Gestión Ventas.
+- **Cheques:** circuito y alcance de su administración (la ubicación de la cartera se trata arriba).
+- **Arqueos**, conciliación y caja chica.
 - **Retenciones** (Ganancias, IIBB, IVA u otras): si alguna empresa es agente de retención y cómo afecta a la Orden de Pago.
-- **Saldos:** si la primera versión controla saldos de caja y banco, considerando que las cobranzas quedan en Gestión Ventas.
-- **Alcance mínimo de Tesorería:** qué incluye (arqueo, conciliación, traspasos, caja chica, cartera de cheques).
 - **Compra de contado:** cómo se registran la factura y su pago.
 - **Anulación** de una Orden de Pago y sus efectos.
 - **Anticipos y notas de crédito:** cómo se tratan en la Orden de Pago.
-- **Pago diferido:** si un usuario sin Tesorería autorizada puede crear la orden pendiente, y en qué momento se determina la Tesorería.
+- **Autorizaciones:** cómo se modelan responsables, operadores y el permiso de Administración.
 - **Uso por Ventas:** si las cuentas y los movimientos de fondos deben ser independientes de Compras y de proveedores.
 - **Modelo existente:** `compras_pagos`, `compras_pagos_medios` y `compras_cc_aplicaciones` figuran en el esquema; evaluar si sirven de base y qué les falta.
 - **Cuenta Corriente:** cómo se determina el saldo al incorporar pagos (la Etapa 4 ya descarta `saldo_acumulado` como fuente de verdad).
@@ -764,6 +787,8 @@ No altera las prioridades vigentes de SES Compras ni autoriza a diseñar o imple
 - Controles periódicos y alertas proactivas.
 - Acceso autorizado y de **sólo lectura** para las consultas empresariales.
 - Control del consumo y del costo de IA por empresa, como posible servicio comercial adicional al abono habitual.
+
+**Visión futura (25/12/2026, IDEA FUTURA): Tablero de Control Empresarial** integrado con Compras, Ventas, Tesorería, Cuenta Corriente, Stock e inteligencia empresarial.
 
 **Por evaluar:** un laboratorio acotado que mida exactitud, latencia y costo de consultas empresariales reales con modelos económicos.
 

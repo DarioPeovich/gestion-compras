@@ -1147,3 +1147,84 @@ Se propone evaluar ODBC en dos usos distintos:
 **Criterio ACORDADO:** no reemplazar la integración WebDev existente sin una necesidad justificada.
 
 Temas relacionados, en el Roadmap: [cartera de cheques](../00-Proyecto/Roadmap.md#orden-de-pago-modalidades-e-instrumentos-24122026), [evolución estratégica](../00-Proyecto/Roadmap.md#evolución-estratégica-de-ses-erp-24122026) e [inteligencia empresarial](../00-Proyecto/Roadmap.md#inteligencia-empresarial-24122026).
+
+## Acceso de sólo lectura para relevamiento (validado, 26/12/2026)
+
+Validado en la PC de desarrollo desde Claude Code, con `SELECT` simples y agregados. **No** habilita ODBC como mecanismo de integración en producción, que sigue siendo la propuesta pendiente de arriba. No se probó desde Codex.
+
+**Procedimiento**
+
+1. Instalar el controlador ODBC de HFSQL 25 (probado: 25.0.211.0, 64 bits).
+2. En el Centro de Control HFSQL, crear un usuario dedicado con derechos de **conexión y lectura** sobre la base de desarrollo, sin escritura, administración ni ejecución de procedimientos almacenados. Los permisos los configuró y verificó el propietario; no se probaron intentando escribir.
+3. Crear un DSN de usuario de 64 bits, `SES_HFSQL_DEV_RO`, con servidor `127.0.0.1`, puerto `4900` y base `gestionVentas`, sin usuario ni contraseña.
+4. Guardar la credencial cifrada con DPAPI para el usuario de Windows. La ingresa el propietario; no se escribe en el repositorio, en el DSN ni en conversaciones.
+
+Los auxiliares están **fuera del repositorio**, en `%USERPROFILE%\.ses-hfsql\`, y no están versionados: `Crear-Dsn.ps1`, `Guardar-Credencial.ps1`, `Probar-Servidor.ps1` y `Consultar.ps1`.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\.ses-hfsql\Consultar.ps1" -Columnas cajas
+powershell -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\.ses-hfsql\Consultar.ps1" -Sql "SELECT COUNT(*) AS total FROM cajas"
+```
+
+La protección efectiva son los permisos del usuario HFSQL; el filtro de `SELECT` del script es sólo un resguardo. Cualquier proceso del mismo usuario de Windows puede usar la credencial guardada.
+
+**Limitaciones observadas con este controlador**
+
+- `GetSchema('Tables')` falla con un desbordamiento aritmético (opción `-Tablas`). Los nombres de tablas se obtuvieron de los archivos `.fic` de la base, lo que no confirma que todos sean consultables.
+- Leer columnas `BIGINT` o `TINYINT` con `GetValue` o `IsDBNull` desborda; el script las lee como texto.
+- La estructura se obtiene consultando sin filas (`-Columnas`): da nombres y tipos, no claves, índices ni relaciones. Las relaciones se dedujeron del código y de los campos.
+- Algunas expresiones SQL fallaron (por ejemplo, `ABS` sobre una resta de importes).
+
+---
+
+# 20. Relevamiento de Gestión Ventas para SES Tesorería (26/12/2026)
+
+Relevamiento de sólo lectura. No define el diseño de SES Tesorería ni autoriza cambios.
+
+**Aclaración del propietario.** La base `gestionVentas` de desarrollo es una **copia de una base comercial real**. Puede contener inconsistencias históricas, datos de versiones anteriores y registros incongruentes. Por eso, lo observado en los datos describe **sólo esta base**: no se generaliza a otros clientes ni constituye un defecto confirmado mientras no se verifique su causa.
+
+**Alcance y límites.** Se leyó parte del código de Gestión Ventas (WinDev 25) mediante búsquedas y lectura de procedimientos, **sin ejecutar ni compilar**. «No se encontró» significa no hallado en las búsquedas realizadas. No se revisaron la transacción de las ventas, el llamador del cierre de caja ni el contenido de la ventana de arqueo.
+
+## 20.1 Comportamiento comprobado en el código
+
+| Tema | Comportamiento |
+| --- | --- |
+| Cajas | La apertura es por puesto y usuario, con saldo inicial ingresado. El cierre graba fecha y totales de efectivo, buzón, cheques y tarjetas; ese procedimiento no abre una transacción propia. Existe un modo de revisión que no cambia la fecha de cierre. El control de cajas depende del parámetro `CajasCtrl` |
+| Arqueo | No se encontraron referencias a `ArqueoOk` ni a `Saldo_Arqueo` |
+| Ventas | `ventasMov` guarda forma de pago (contado o cuenta corriente), caja y totales en efectivo, cheques y tarjetas. No tiene un campo de transferencia |
+| Cobranzas | Recibo, imputaciones, cheques, tarjetas y retenciones se graban en una transacción. Sólo se graba si se responde «Sí» a «¿Imprime?»; si la impresión falla, se cancela. La moneda queda fija en pesos |
+| Anulación de recibo | Devuelve los saldos imputados y marca el recibo. No actúa sobre sus cheques ni tarjetas. Se impide si su saldo a cuenta ya fue aplicado |
+| Medios de cobro | Los recibos usan una columna por medio. La transferencia es un importe, sin banco ni cuenta |
+| Ingreso de cheques | Tres orígenes (`SubSistemaID`): 1 venta, 2 cobranza y 4 cierre de caja. Todos graban el cheque y un movimiento `tipoMov = 'D'` |
+| Egresos y estados de cheques | No se encontró código que grabe movimientos `'H'` ni modifique el cheque. El borrado de caja consulta si existe un `'H'`, permite borrar sólo cheques del cierre y los elimina físicamente |
+| Entradas y salidas de caja | Vales con tipo y factor: ingreso (`-1`), egreso (`1`), combustible (`1`), buzón (`-1`) y efectivo posterior al cierre (`-1`). Quién retira y el motivo van en texto libre |
+| Puestos y sucursales | La caja referencia al puesto y el puesto a la sucursal; la caja no tiene sucursal propia |
+
+## 20.2 Estructura y relaciones
+
+| Tablas | Relación o contenido |
+| --- | --- |
+| `cajas`, `cajas_Entradas_Salidas_Adic`, `Tabla_CajaMovTipos` | Caja diaria, sus movimientos adicionales y tipos |
+| `recibos`, `recibosMovDetalle`, `recibosChequesDet`, `recibosTarjetaDet`, `recibosTributosRetDet` | Cobranza y su detalle; `recibos.cajasID` vincula la caja |
+| `ChequesEnCartera`, `ChequesEnCartera_Ingresos_Egresos`, `Cajas_ChequesxVtasGrales` | Cheque (banco, fecha de pago, número, importe, librador), movimientos y vínculo con el cierre. Sin estado ni tipo de cheque |
+| `bancosTabla`, `mediosCobros` | Catálogos de bancos y de medios de cobro |
+
+**Atención para una integración:** en `recibosMovDetalle`, cuando `comprobantesTipoID` es de recibo, `ventasMovID` contiene el identificador de **otro recibo**.
+
+No se identificaron cuentas bancarias financieras en las tablas relevadas: `bancosTabla` sólo tiene código y denominación. `PlanCuentas` y `LibroDiario` existen y en esta copia están vacías.
+
+## 20.3 Observaciones sobre los datos de esta copia (causas sin verificar)
+
+- Los movimientos de la cartera de cheques son todos de ingreso; no hay egresos registrados.
+- El arqueo está en cero en todas las cajas y muy pocas tienen saldo inicial.
+- No hay cheques de origen venta; las tarjetas y cheques de contado casi no figuran en las ventas y sí al cierre de caja.
+- Varios tipos de movimiento de caja del catálogo no tienen registros.
+- Hay cheques de recibos anulados que siguen en cartera, algunos sin vínculo de origen y fechas de pago fuera de un rango razonable.
+- El total de efectivo de las ventas de contado incluye valores incongruentes con los importes de venta.
+- El identificador de medio de cobro de las tarjetas de ventas está en cero.
+
+## 20.4 Implicancias a evaluar en el diseño
+
+**PROPUESTA PENDIENTE DE CONSENSO: inicialización de Tesorería** mediante **saldos iniciales** por cuenta financiera y un **inventario inicial de cheques** verificado, sin tomar la cartera ni los totales históricos como existencia real. Falta acordar quién lo realiza, con qué fecha de corte y cómo se evita una cartera paralela.
+
+Candidatos a reutilizar, sin decisión adoptada: catálogos de bancos y de medios de cobro, datos que ya se capturan por cheque, y recibos y cierres de caja como origen de ingresos.
