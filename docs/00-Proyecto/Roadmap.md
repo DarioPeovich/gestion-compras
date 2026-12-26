@@ -427,7 +427,7 @@ Decisiones funcionales previas
 **PENDIENTE DE DISEÑO.** Ninguna de estas cuestiones tiene solución adoptada.
 
 - **Primera versión comercial:** qué parte de la Tesorería operativa la integra y en qué orden se implementa.
-- **Ingresos:** cómo se registran, considerando que las cobranzas quedan en Gestión Ventas.
+- **Ingresos:** cómo se registran, considerando que las cobranzas quedan en Gestión Ventas. *(26/12/2026: hay [criterios de recepción](#ses-tesorería-recepción-de-fondos-desde-ventas-26122026); el diseño sigue pendiente.)*
 - **Cheques:** circuito y alcance de su administración (la ubicación de la cartera se trata arriba).
 - **Arqueos**, conciliación y caja chica.
 - **Retenciones** (Ganancias, IIBB, IVA u otras): si alguna empresa es agente de retención y cómo afecta a la Orden de Pago.
@@ -442,6 +442,33 @@ Decisiones funcionales previas
 Para Sucursales se prevé una sucursal por defecto y una relación muchos-a-muchos de sucursales autorizadas por usuario. La sucursal activa será un contexto operativo por defecto, no un filtro global obligatorio de Compras. Cada proceso decidirá si la usa; cuenta corriente empresarial, bandejas generales y Tesorería Central no deben quedar ocultas automáticamente.
 
 Pendiente futuro adicional: ABM de FORM Administrativo para visualizar series, gestionar prefijo, consultar contador, ajustar controladamente la numeración y activar/desactivar formularios con integridad, concurrencia y trazabilidad.
+
+### SES Tesorería: recepción de fondos desde Ventas (26/12/2026)
+
+Criterios conversados con el propietario. No autorizan a implementar. La operatoria que los motiva está en el [documento 05, sección 20.5](../01-Backend/05-Integracion-Node-WinDev.md#205-relevamiento-funcional-adicional-informado-por-el-propietario-26122026).
+
+**ACORDADO**
+
+- **Cierre de caja y control definitivo del arqueo son momentos distintos.**
+- El **control definitivo** es el punto natural de transferencia de la recaudación **en efectivo** a Tesorería.
+- En esa recepción se registran el **dinero realmente recibido** y las **diferencias**.
+- **Tarjetas:** se preserva el ingreso agrupado por lotes o totales, **sin exigir el registro individual de cupones**.
+- La **recepción de fondos se parametriza por sucursal**, sin parametrización adicional por puesto de ventas. No cambia el criterio del 25/12 sobre la Tesorería que paga.
+- **Gestión Ventas debe seguir funcionando sin Internet.**
+
+**PENDIENTE**
+
+- Tratamiento de **faltantes y sobrantes**.
+- **Cheques:** verificar el circuito para **no ingresarlos dos veces** a Tesorería.
+- Quién realiza el control definitivo y cómo se registra.
+
+**PROPUESTA PENDIENTE DE VALIDACIÓN TÉCNICA:** **sincronización diferida** entre Gestión Ventas y SES Tesorería, para no depender de Internet al operar.
+
+**IDEA FUTURA (26/12/2026): integración de SES Ventas con pasarelas de pago.** Previsión arquitectónica para el diseño de Tesorería; no se diseñan ni implementan APIs de pasarelas en esta etapa.
+
+- Deben poder **coexistir** los cobros registrados manualmente por totales y futuras operaciones electrónicas individualizadas.
+- Prever la identificación de **origen**, **referencia externa**, **pasarela**, **cuenta financiera de destino** y **estado de acreditación**.
+- **Evitar duplicar** un cobro que ingrese por la integración automática y también por el cierre de caja.
 
 ---
 

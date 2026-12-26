@@ -1228,3 +1228,20 @@ No se identificaron cuentas bancarias financieras en las tablas relevadas: `banc
 **PROPUESTA PENDIENTE DE CONSENSO: inicialización de Tesorería** mediante **saldos iniciales** por cuenta financiera y un **inventario inicial de cheques** verificado, sin tomar la cartera ni los totales históricos como existencia real. Falta acordar quién lo realiza, con qué fecha de corte y cómo se evita una cartera paralela.
 
 Candidatos a reutilizar, sin decisión adoptada: catálogos de bancos y de medios de cobro, datos que ya se capturan por cheque, y recibos y cierres de caja como origen de ingresos.
+
+## 20.5 Relevamiento funcional adicional informado por el propietario (26/12/2026)
+
+**Operatoria informada**, no verificada en el código ni en los datos salvo donde se indica. No se generaliza a todos los clientes.
+
+- El **buzón** es una **caja fuerte** donde se deposita efectivo. Cada depósito se identifica con un **ticket con número de caja e importe**. El código registra el depósito en buzón como movimiento de caja (20.1).
+- El **cierre de caja** es distinto del **control definitivo del arqueo**. La ventana de arqueo de Gestión Ventas no se revisó y no se encontraron referencias a `ArqueoOk` ni a `Saldo_Arqueo`.
+- En la operatoria informada, **cada pasarela de cobro tiene una cuenta de acreditación predeterminada**.
+- Las tarjetas se ingresan agrupadas, por lotes o totales.
+
+**A verificar:** los cheques pueden entrar a la cartera desde una venta, una cobranza o el cierre de caja (20.1). Antes de ingresarlos a Tesorería hay que comprobar el circuito para evitar **ingresos duplicados**.
+
+**Restricción acordada:** Gestión Ventas debe seguir funcionando **sin Internet**.
+
+**PROPUESTA PENDIENTE DE VALIDACIÓN TÉCNICA: sincronización diferida.** La operación se registraría localmente y se enviaría a SES al haber conexión. Falta definir, entre otras cosas, cómo se evita recibir dos veces el mismo movimiento y cómo se tratan las anulaciones posteriores al envío.
+
+Criterios acordados y pendientes: [Roadmap](../00-Proyecto/Roadmap.md#ses-tesorería-recepción-de-fondos-desde-ventas-26122026).
