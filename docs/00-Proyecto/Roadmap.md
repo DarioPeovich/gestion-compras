@@ -355,7 +355,7 @@ Orden de Pago
 
 Estado
 
-Modelo base, movimientos de Tesorería, primer microobjetivo de Orden de Pago directa, anticipos y aplicación de notas de crédito cerrados en desarrollo. El frontend general de Tesorería y pagos es la siguiente prioridad acordada.
+Modelo base, movimientos de Tesorería, primer microobjetivo de Orden de Pago directa, anticipos y aplicación de notas de crédito cerrados en desarrollo. El [primer recorte del frontend de Tesorería](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#234-validación-y-cierre) quedó validado en desarrollo para configuración, cuentas, saldo inicial, ingresos y egresos manuales. La interfaz de pagos sigue pendiente.
 
 Diseño funcional
 

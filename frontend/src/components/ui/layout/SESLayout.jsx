@@ -13,6 +13,7 @@ import {
   BarChart3,
   Users,
   SlidersHorizontal,
+  Wallet,
   ChevronLeft,
   X,
 } from "lucide-react";
@@ -26,6 +27,7 @@ const menuPrincipal = [
   { label: "Órdenes de compra", to: "/ordenes-compra", icon: ShoppingCart },
   { label: "Recepciones", to: "/recepciones", icon: Package },
   { label: "Proveedores", to: "/proveedores", icon: Truck },
+  { label: "Tesorería", to: "/tesoreria", icon: Wallet },
   { label: "Artículos", to: "/articulos", icon: Package },
   { label: "Reportes", to: "/reportes", icon: BarChart3 },
 ];
@@ -109,6 +111,26 @@ function EnlaceUsuarios({ onNavigate }) {
   );
 }
 
+function EnlaceTesoreria({ onNavigate }) {
+  return (
+    <NavLink
+      to="/configuracion/tesoreria"
+      onClick={onNavigate}
+      className={({ isActive }) =>
+        cn(
+          "flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium transition",
+          isActive
+            ? "bg-blue-600 text-white shadow-[0_8px_18px_rgba(37,99,235,.35)]"
+            : "text-slate-300 hover:bg-slate-800 hover:text-white"
+        )
+      }
+    >
+      <Wallet size={19} />
+      <span>Tesorería</span>
+    </NavLink>
+  );
+}
+
 export default function SESLayout({ children }) {
   const { usuario } = useAuth();
   const [menuMovilAbierto, setMenuMovilAbierto] = useState(false);
@@ -184,6 +206,7 @@ export default function SESLayout({ children }) {
                 </div>
                 <EnlaceUsuarios />
                 <EnlaceParametros />
+                <EnlaceTesoreria />
               </ZonaMenu>
             </>
           )}
@@ -243,6 +266,7 @@ export default function SESLayout({ children }) {
                 <ZonaMenu>
                   <EnlaceUsuarios onNavigate={cerrarMenuMovil} />
                   <EnlaceParametros onNavigate={cerrarMenuMovil} />
+                  <EnlaceTesoreria onNavigate={cerrarMenuMovil} />
                 </ZonaMenu>
               </div>
             )}

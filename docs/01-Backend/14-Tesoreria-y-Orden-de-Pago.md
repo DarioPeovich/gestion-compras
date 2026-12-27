@@ -1,6 +1,6 @@
 # 14. SES Tesorería y Orden de Pago — Diseño funcional
 
-**Estado (27/12/2026):** modelo base y movimientos de Tesorería, primer microobjetivo de Orden de Pago directa, anticipos a proveedores y aplicación de notas de crédito **cerrados en desarrollo** (secciones 18 a 22). Los alcances siguientes requieren autorización aparte.
+**Estado (27/12/2026):** modelo base y movimientos de Tesorería, primer microobjetivo de Orden de Pago directa, anticipos a proveedores, aplicación de notas de crédito y primer recorte del frontend de Tesorería **cerrados en desarrollo** (secciones 18 a 23). Los alcances siguientes requieren autorización aparte.
 
 Es el documento responsable del diseño de Tesorería y Orden de Pago. El [Roadmap](../00-Proyecto/Roadmap.md#etapa-5) conserva sólo su efecto sobre etapas y prioridades; el relevamiento de Gestión Ventas está en el [documento 05, sección 20](05-Integracion-Node-WinDev.md#20-relevamiento-de-gestión-ventas-para-ses-tesorería-26122026).
 
@@ -617,4 +617,40 @@ La última corrida de anticipos y Orden de Pago directa pasó **16 de 16 pruebas
 
 **Aplicación local autorizada.** Codex respaldó `compras_dev` en `compras_dev_pre_aplicacion_notas_credito_2026-12-27T21-16-49-840Z.dump` y verificó la lectura completa con `pg_restore`. Aplicó únicamente `20261227006000_aplicacion_notas_credito`. Prisma confirmó que no quedaban migraciones pendientes. PostgreSQL confirmó activa y validada la restricción de autoría por UUID para aplicaciones sin pago asociado. Se conservaron las aplicaciones, los saldos documentales y los recuentos de pagos y movimientos de Tesorería.
 
-**Continuidad acordada.** El próximo trabajo prioritario es el diseño y desarrollo del frontend general de Tesorería y pagos, sujeto a autorización.
+**Continuidad acordada.** El frontend general de Tesorería y pagos se priorizó tras este cierre. Su primer recorte se registra en la sección 23.
+
+## 23. Frontend de Tesorería — primer microobjetivo
+
+**Estado:** primer microobjetivo cerrado y validado funcionalmente en desarrollo el 27/12/2026. El alcance comprende configuración básica, cuentas financieras, saldo inicial e ingresos y egresos manuales.
+
+### 23.1 Configuración y acceso
+
+El menú principal incorpora **Tesorería**, que abre **Movimientos**. En el bloque de **Configuración** del menú, **Tesorería** da acceso a la pantalla administrativa para `ADMIN_EMPRESA`. Se reutilizan el menú y los componentes del Design System de SES Compras.
+
+La configuración parte de la Tesorería General y la Caja General ARS que ya crea la inicialización empresarial. El administrador puede designar al responsable, autorizar o revocar operadores, agregar una cuenta de caja o banco en ARS y renombrar cuentas. Si una misma persona es responsable y operadora, se registran ambas asignaciones. Crear una cuenta no registra fondos. La autorización para operar se conserva según la sección 18.
+
+### 23.2 Pantalla de Movimientos
+
+Al ingresar se muestran **todas las cuentas autorizadas** en tarjetas seleccionables con nombre, tipo, moneda y saldo registrado. Se reutiliza `GET /api/movimientos-tesoreria/saldos`. Un saldo `null` se muestra como **Sin saldo inicial**. Una cuenta abierta en cero muestra **$ 0,00**. Con una sola Tesorería se muestra su nombre sin selector. Si hay varias autorizadas, el selector permite acotar la lista. La respuesta de saldos incluye `tesoreriaNombre` y conserva su filtro de autorizaciones. Las tarjetas muestran ARS, la única moneda de las cuentas de este recorte.
+
+Al seleccionar una cuenta se muestra abajo su historial y las acciones que corresponden a esa cuenta. Si falta la apertura, se ofrece **Registrar saldo inicial**. En una cuenta abierta se ofrecen **Registrar ingreso** y **Registrar egreso**. La tabla muestra fecha, concepto, entrada, salida y **Saldo progresivo**. Este último se calcula por cuenta desde el historial, en orden ascendente de fecha efectiva e identificador. Cada fila conserva su saldo después del movimiento aunque el listado se muestre del más reciente al más antiguo. El cálculo usa aritmética decimal exacta. El saldo actual de la cuenta se toma de la API de saldos.
+
+### 23.3 Saldo inicial y primeros movimientos
+
+El diálogo **Registrar saldo inicial** identifica la cuenta y solicita fecha de corte e importe en ARS. El importe empieza vacío. Si la cuenta está vacía, el operador ingresa cero explícitamente. Se respetan las reglas vigentes de la sección 19.2: una caja no admite apertura negativa y un banco puede abrir con saldo negativo tras confirmación explícita. Al confirmar, se actualizan la lista de cuentas y el historial, conservando seleccionada la cuenta.
+
+En ingresos y egresos se solicita fecha, importe y concepto. La caja con fondos insuficientes muestra el rechazo. Si el banco queda con saldo negativo, se muestra el saldo resultante devuelto por el backend y se pide confirmación. Se conserva la identidad de la operación al reintentar el mismo pedido tras una respuesta incierta o al confirmar el saldo negativo. Tras registrar el movimiento se actualizan los saldos y el historial.
+
+Si una apertura queda sin respuesta y el operador cierra el diálogo, **Reintentar registro del saldo inicial** sigue disponible mientras exista el pedido pendiente, incluso si la cuenta ya figura abierta. Se reenvía el pedido original, incluida la confirmación de saldo negativo si correspondía. El pedido se conserva mientras se permanece en Movimientos. Si se recarga o abandona la pantalla, se consulta el historial antes de volver a registrar.
+
+El recorrido de aceptación incluye designar al responsable, autorizar a un operador, agregar una cuenta bancaria, distinguir una cuenta sin apertura de una abierta en cero, registrar ingresos y egresos y comprobar el saldo progresivo. Se prueba además la apertura bancaria negativa con confirmación y el rechazo de una apertura negativa en caja.
+
+Transferencias, reversiones y corrección de aperturas desde la interfaz, Órdenes de Pago y el tablero de Posición de Tesorería quedan para recortes posteriores.
+
+### 23.4 Validación y cierre
+
+**Claude Code en bases descartables.** Recorrió en navegador la designación del responsable, la autorización del operador, el alta de la cuenta bancaria, la apertura bancaria negativa con confirmación, el rechazo de un egreso en caja abierta en cero y el reintento de un ingreso tras perderse la respuesta. Informó **19 de 19 pruebas de backend**. Antes de los ajustes finales, la suite completa de frontend dio **1493 de 1495**. Las dos fallas informadas corresponden a `labo2PieEstructurado` y `mantenimientoEstado`, fuera de los archivos modificados.
+
+**Ajustes finales.** Claude informó **9 de 9 pruebas focalizadas de frontend** y compilación correcta. Codex repitió las nueve, todas aprobadas. La prueba focalizada simula una apertura bancaria negativa confirmada cuya respuesta se pierde después de guardar. Reconsulta la cuenta ya abierta y comprueba que el reintento envíe el mismo pedido, que quede una sola apertura y que la acción desaparezca al recuperarse el resultado.
+
+**Recorrido conjunto en desarrollo.** En Chrome, con la sesión de Dario en Puma 7 y 50, se designó a su usuario como responsable de Tesorería General y se lo autorizó como operador en un paso separado. Se creó **Banco prueba Tesorería**, en ARS, y se registraron una apertura explícita en cero, el ingreso **Ingreso de prueba DEV** de $200 y el egreso **Egreso de prueba DEV** de $50. Las tarjetas distinguieron **Caja General — Sin saldo inicial** de la cuenta abierta en **$ 0,00**. La cuenta de prueba quedó seleccionada y el historial mostró saldos progresivos de $0, $200 y $150, con saldo actual de $150. La configuración y esos registros de prueba quedaron en `compras_dev`. Este recorte reutilizó el esquema y las rutas existentes, con el nombre de Tesorería añadido a la respuesta de saldos.

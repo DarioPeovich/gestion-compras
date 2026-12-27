@@ -458,6 +458,8 @@ Quedan 17 fallas de pruebas preexistentes sin corregir, y al implementar la Orde
 
 **Modelo base y movimientos cerrados en desarrollo (27/12/2026).** El backend permite a `ADMIN_EMPRESA` administrar Tesorerías, cuentas financieras y operadores de su empresa. La inicialización creó Tesorería General y Caja General ARS en `compras_dev`. Los operadores autorizados pueden registrar aperturas, ingresos, egresos, transferencias y reversiones mediante la API. Los flujos se verificaron en bases descartables. La migración quedó aplicada en `compras_dev`. [Validación del cierre](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#196-validación-y-cierre).
 
+**Primer recorte del frontend cerrado en desarrollo (27/12/2026).** Configuración de Tesorería permite designar al responsable, gestionar operadores y administrar cuentas. Movimientos muestra tarjetas de las cuentas autorizadas e historial con saldo progresivo. Desde allí se registran el saldo inicial, los ingresos y egresos manuales. Dario y Codex validaron el recorrido en Chrome. [Validación del cierre](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#234-validación-y-cierre).
+
 ### Orden de Pago directa
 
 **Primer microobjetivo cerrado en desarrollo por backend (27/12/2026).** Permite pagar total o parcialmente una factura definitiva con efectivo o transferencia bancaria y anular el pago con trazabilidad. Se verificaron en bases descartables los efectos en Cuenta Corriente y Tesorería, la numeración y la concurrencia. En `compras_dev` se verificó la migración con respaldo previo. La puesta en uso requiere el FORM Administrativo y los permisos correspondientes. La pantalla sigue pendiente. [Validación del cierre](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#207-validación-y-cierre).

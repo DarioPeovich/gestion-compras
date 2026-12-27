@@ -11,6 +11,8 @@ import SESCapturaSinEmpresaPage from '../components/captura/SESCapturaSinEmpresa
 import CapturaComprobantePage from '../components/captura/comprobantes/CapturaComprobantePage.jsx'
 import UsuariosEmpresaPage from '../components/usuarios/UsuariosEmpresaPage.jsx'
 import ParametrosEmpresaPage from '../components/parametros/ParametrosEmpresaPage.jsx'
+import MovimientosTesoreriaPage from '../components/tesoreria/MovimientosTesoreriaPage.jsx'
+import TesoreriaConfiguracionPage from '../components/tesoreria/TesoreriaConfiguracionPage.jsx'
 import DocumentosComprasPage from '../components/documentos/DocumentosComprasPage.jsx'
 import RevisionDocumentoComprasPage from '../components/documentos/RevisionDocumentoComprasPage.jsx'
 import IngresoDocumentoComprasPage from '../components/documentos/IngresoDocumentoComprasPage.jsx'
@@ -481,6 +483,28 @@ export default function AppRouter() {
               ? (
                   <SESLayout>
                     <ParametrosEmpresaPage />
+                  </SESLayout>
+                )
+              : <Navigate to="/" replace />
+          }
+        />
+
+        <Route
+          path="/tesoreria"
+          element={
+            <SESLayout>
+              <MovimientosTesoreriaPage />
+            </SESLayout>
+          }
+        />
+
+        <Route
+          path="/configuracion/tesoreria"
+          element={
+            usuario?.rol === 'ADMIN_EMPRESA'
+              ? (
+                  <SESLayout>
+                    <TesoreriaConfiguracionPage />
                   </SESLayout>
                 )
               : <Navigate to="/" replace />

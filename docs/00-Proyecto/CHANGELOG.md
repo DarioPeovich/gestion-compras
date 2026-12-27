@@ -2,6 +2,11 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Frontend de Tesorería — primer microobjetivo cerrado en desarrollo — 27/12/2026
+
+- Se incorporaron la configuración de responsable, operadores y cuentas, las tarjetas de cuentas autorizadas y el historial con saldo progresivo. La interfaz permite registrar el saldo inicial, ingresos y egresos manuales.
+- La corrida final pasó 9 de 9 pruebas focalizadas, incluido el reintento de una apertura cuya respuesta se perdió. En Chrome se validó el recorrido hasta los primeros movimientos en una cuenta bancaria de prueba. [Validación del cierre](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#234-validación-y-cierre).
+
 ## Aplicación de notas de crédito — cerrada en desarrollo — 27/12/2026
 
 - El detalle de una nota de crédito fiscal o interna permite aplicarla total o parcialmente a una factura del proveedor, consultar el historial y revertir la aplicación. Se conserva la precisión exacta de los saldos y la identidad al reintentar tras una respuesta perdida.

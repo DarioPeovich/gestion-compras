@@ -25,6 +25,7 @@ class Nodo {
     this.childNodes = []
     if (valor !== '') this.appendChild(this.ownerDocument.createTextNode(String(valor)))
   }
+  get options() { return recorrer(this).filter((n) => n.nodeName === 'OPTION') }
   setAttribute(nombre, valor) { this.atributos[nombre] = String(valor) }
   removeAttribute(nombre) { delete this.atributos[nombre] }
   getAttribute(nombre) { return this.atributos[nombre] ?? null }

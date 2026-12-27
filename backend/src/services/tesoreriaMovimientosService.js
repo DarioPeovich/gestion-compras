@@ -379,6 +379,7 @@ export const crearServicioMovimientosTesoreria = ({ usuarios = prismaGlobal } = 
     return db.$transaction(async (tx) => {
       const cuentas = await tx.compras_cuentas_financieras.findMany({ where: { tesoreria_id: { in: tesorerias } }, orderBy: { id: 'asc' } })
       const ids = cuentas.map((c) => c.id)
+      const nombres = new Map((await tx.compras_tesorerias.findMany({ where: { id: { in: tesorerias } }, select: { id: true, nombre: true } })).map((t) => [t.id, t.nombre]))
       const pendientes = await tx.compras_tesoreria_transferencias.findMany({
         where: { estado: 'PENDIENTE', OR: [{ origen_id: { in: ids } }, { destino_id: { in: ids } }] }, orderBy: { id: 'asc' },
       })
@@ -386,7 +387,7 @@ export const crearServicioMovimientosTesoreria = ({ usuarios = prismaGlobal } = 
       for (const c of cuentas) {
         const apertura = await aperturaVigente(tx, c.id)
         filas.push({
-          cuentaId: c.id, tesoreriaId: c.tesoreria_id, nombre: c.nombre, tipo: c.tipo,
+          cuentaId: c.id, tesoreriaId: c.tesoreria_id, tesoreriaNombre: nombres.get(c.tesoreria_id), nombre: c.nombre, tipo: c.tipo,
           fechaCorte: apertura ? diaDe(apertura.fecha_efectiva) : null, saldo: apertura ? (await saldoCuenta(tx, c.id)).toFixed(2) : null,
         })
       }
