@@ -517,7 +517,7 @@ Se muestran **10 registros por página** inicialmente, con opciones de 25 y 50. 
 
 ### Consulta individual
 
-La acción **Ver** abre la pantalla de sólo lectura `/comprobantes/:id`. Mantiene el layout empresarial y el estilo de Nuevo comprobante, con encabezado de tipo y número, identificación del proveedor y **Volver al listado** arriba y al pie. Al volver se recuperan los filtros, el ordenamiento, el tamaño de página y la página desde la cual se abrió el comprobante. La navegación no exige realizar una búsqueda nueva. Los períodos relativos se recalculan según el comportamiento vigente del listado.
+La acción **Ver** abre la consulta `/comprobantes/:id`. Mantiene el layout empresarial y el estilo de Nuevo comprobante, con encabezado de tipo y número, identificación del proveedor y **Volver al listado** arriba y al pie. Al volver se recuperan los filtros, el ordenamiento, el tamaño de página y la página desde la cual se abrió el comprobante. La navegación no exige realizar una búsqueda nueva. Los períodos relativos se recalculan según el comportamiento vigente del listado.
 
 En la vista **Datos registrados** se presenta la información aplicable de las siguientes secciones:
 
@@ -535,6 +535,8 @@ La presentación se adapta a lo que se registró:
 - Los comprobantes ingresados en modo simplificado muestran la información fiscal persistida, el resumen y la ausencia de detalle de artículos.
 - Las Notas de Débito y notas internas sin artículos muestran su motivo registrado en la cabecera y su importe, evitando una tabla de artículos vacía o la repetición del motivo en observaciones. Las notas internas omiten el período fiscal aunque el dato exista en la cabecera. Los comprobantes fiscales conservan ese campo cuando está informado. La numeración interna persistida se muestra como identificación definitiva.
 - En el detalle fiscal, ICL e IDC se presentan debajo del Impuesto interno como componentes de su desglose si existe una única fila de Impuesto interno identificable. Se conservan los importes y bases de cada fila. En los demás casos, las filas se muestran individualmente con sus datos registrados.
+
+En el detalle de una nota de crédito fiscal o interna, **Crédito disponible** y **Aplicaciones** muestran el saldo y el historial. Con permiso de confeccionar, el operador puede aplicar crédito a una factura del mismo proveedor o revertir una aplicación con motivo. El diálogo conserva la precisión exacta y permite revisar los saldos si cambiaron antes de confirmar. El historial ofrece acceso al detalle de la factura. [Reglas y validación en el documento 14](14-Tesoreria-y-Orden-de-Pago.md#22-aplicación-de-notas-de-crédito-a-facturas).
 
 ### Documento original asociado
 

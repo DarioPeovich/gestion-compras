@@ -466,6 +466,10 @@ Quedan 17 fallas de pruebas preexistentes sin corregir, y al implementar la Orde
 
 **Cerrados en desarrollo por backend (27/12/2026).** Se puede emitir un anticipo, aplicarlo a una factura definitiva del mismo proveedor, revertir la aplicación y anular el anticipo cuando no tiene aplicaciones vigentes. Los flujos se verificaron en bases descartables. En `compras_dev` se aplicó la migración con respaldo previo y se confirmaron activas y validadas las restricciones de estado y trazabilidad de reversión. [Validación del cierre](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#217-validación-y-cierre).
 
+### Aplicación de notas de crédito
+
+**Cerrada en desarrollo (27/12/2026).** El detalle de una nota fiscal o interna permite aplicarla a una factura del mismo proveedor, consultar las aplicaciones y revertirlas. El circuito conserva la precisión exacta y la identidad al reintentar. Fue verificado en bases descartables. En `compras_dev` se confirmó la migración con respaldo previo y la restricción de autoría por UUID validada. [Validación del cierre](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#221-validación-y-cierre).
+
 ### Total SES, Total Final Documental y Diferencia
 
 En detallado y simplificado, el Total SES reconstruido independientemente representa neto e IVA fiscales, Impuesto Interno y los tributos aplicables. El Total Final Documental confirmado es la autoridad documental: se registra como `compras_comprobantes.total`, alimenta el saldo y determina el importe de cuenta corriente. El Total SES no reemplaza ese valor; se conserva como snapshot económico/fiscal de control.

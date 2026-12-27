@@ -2,6 +2,11 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Aplicación de notas de crédito — cerrada en desarrollo — 27/12/2026
+
+- El detalle de una nota de crédito fiscal o interna permite aplicarla total o parcialmente a una factura del proveedor, consultar el historial y revertir la aplicación. Se conserva la precisión exacta de los saldos y la identidad al reintentar tras una respuesta perdida.
+- La corrida final pasó 23 de 23 pruebas de frontend y 6 de 6 de backend. En `compras_dev` se aplicó y verificó la migración con respaldo previo. [Validación del cierre](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#221-validación-y-cierre).
+
 ## Anticipos a proveedores — cerrados en desarrollo — 27/12/2026
 
 - El backend permite emitir un anticipo, aplicarlo total o parcialmente a una factura del proveedor, revertir la aplicación y anular el anticipo cuando queda libre de aplicaciones.

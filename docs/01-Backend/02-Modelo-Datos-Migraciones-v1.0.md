@@ -318,6 +318,8 @@ La migración `20261227004000_orden_pago_directa`, aplicada en `compras_dev`, ag
 
 La migración `20261227005000_anticipos_proveedores`, aplicada en `compras_dev`, distingue los anticipos en `compras_pagos` y registra operador e identidad de aplicación y de reversión en `compras_cc_aplicaciones`. Los anticipos requieren estado. Al revertir una aplicación de anticipo se exige fecha válida, operador, motivo e identidad. [Anticipos y validación](14-Tesoreria-y-Orden-de-Pago.md#21-anticipos-a-proveedores).
 
+La migración `20261227006000_aplicacion_notas_credito`, aplicada en `compras_dev`, admite el UUID del operador como autor de una aplicación sin pago asociado. La aplicación vincula una nota de crédito y una factura en `compras_cc_aplicaciones`, con la precisión exacta de los saldos y los mismos datos de identidad y reversión usados en anticipos. [Aplicación de notas de crédito](14-Tesoreria-y-Orden-de-Pago.md#22-aplicación-de-notas-de-crédito-a-facturas).
+
 ---
 
 # 4. Modelo Relacional

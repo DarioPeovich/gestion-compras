@@ -1,6 +1,6 @@
 # 14. SES Tesorería y Orden de Pago — Diseño funcional
 
-**Estado (27/12/2026):** modelo base y movimientos de Tesorería, primer microobjetivo de Orden de Pago directa y anticipos a proveedores **cerrados en desarrollo** (secciones 18 a 21). Los alcances siguientes requieren autorización aparte.
+**Estado (27/12/2026):** modelo base y movimientos de Tesorería, primer microobjetivo de Orden de Pago directa, anticipos a proveedores y aplicación de notas de crédito **cerrados en desarrollo** (secciones 18 a 22). Los alcances siguientes requieren autorización aparte.
 
 Es el documento responsable del diseño de Tesorería y Orden de Pago. El [Roadmap](../00-Proyecto/Roadmap.md#etapa-5) conserva sólo su efecto sobre etapas y prioridades; el relevamiento de Gestión Ventas está en el [documento 05, sección 20](05-Integracion-Node-WinDev.md#20-relevamiento-de-gestión-ventas-para-ses-tesorería-26122026).
 
@@ -598,3 +598,23 @@ La validación inicial se hace por backend. La pantalla, las aplicaciones autom�
 La última corrida de anticipos y Orden de Pago directa pasó **16 de 16 pruebas**. Incluyó pruebas SQL que rechazaron anticipos sin estado y reversiones de aplicaciones sin fecha válida, operador, motivo o identidad. También comprobó que sigan admitidos los pagos anteriores sin estado y la anulación del pago directo con sólo la fecha en la aplicación. Las suites generales y de Central no se ejecutaron en este microobjetivo.
 
 **Aplicación local autorizada.** Codex respaldó `compras_dev` en `compras_dev_pre_anticipos_proveedores_2026-12-27T20-49-50-090Z.dump` y verificó la lectura completa con `pg_restore`. Aplicó únicamente `20261227005000_anticipos_proveedores`. Prisma confirmó que no quedaban migraciones pendientes. En PostgreSQL quedaron activas y validadas `compras_pagos_orden_check` y `compras_cc_aplicaciones_reversion_check`. No se registraron anticipos en la base de desarrollo.
+
+## 22. Aplicación de notas de crédito a facturas
+
+**Estado:** microobjetivo aprobado y cerrado en desarrollo el 27/12/2026. Se validó el circuito en bases descartables y se aplicó y verificó la migración en `compras_dev`.
+
+- Se aplican notas de crédito fiscales e internas definitivas con crédito disponible a facturas definitivas con saldo pendiente, del mismo proveedor y empresa. Las aplicaciones son parciales o totales y usan la precisión exacta de los saldos (hasta seis decimales). La regla de centavos de pagos y anticipos no cambia.
+- La fecha efectiva es igual o posterior a la de ambos documentos y no puede ser futura. Aplicar reduce los dos saldos; revertir restituye el importe íntegro y conserva la aplicación, con fecha, operador y motivo. El saldo general de Cuenta Corriente no cambia.
+- Aplicar y revertir exigen usuario activo con permiso de confeccionar, sin autorización de Tesorería. No generan órdenes, movimientos, numeración ni cambios fiscales o de stock.
+- La entrada es el detalle de la nota de crédito. Presenta el crédito disponible y el historial, con acceso a la factura y reversión con motivo. Al confirmar se informan los saldos revisados. Si el servidor responde que cambiaron, el diálogo muestra los vigentes y pide revisar antes de confirmar. El diálogo sólo necesita el identificador de la nota, para reutilizarlo desde la futura Cuenta Corriente.
+- Si se pierde la respuesta, el diálogo abierto conserva el pedido completo y su identidad. El reintento puede recuperar el resultado guardado sin duplicar la aplicación. El diálogo, el historial y la reversión usan las etiquetas del detalle.
+
+### 22.1 Validación y cierre
+
+**Claude Code en bases descartables.** Verificó la migración desde una base nueva y desde el esquema anterior. La corrida de backend ampliada pasó **53 de 53 pruebas**, incluidas la aplicación y reversión de `0.000004`, la conciliación de saldos y la concurrencia con conexiones independientes. En el navegador, con datos descartables y Gestión Ventas simulada, recorrió la aplicación desde el detalle, un conflicto de saldos, la reversión y el acceso a la factura.
+
+**Ajustes finales.** Claude informó **6 de 6 pruebas de backend** y **23 de 23 de frontend**. Codex repitió las 23 pruebas de frontend, todas aprobadas. La prueba del diálogo simula una respuesta perdida después de guardar y verifica que el reintento reenvía el mismo pedido y recupera una sola aplicación. También se comprobó que `SALDOS_CAMBIARON` recarga los saldos y exige una nueva confirmación. El recorrido en navegador es anterior a los ajustes finales de reintento y etiquetas.
+
+**Aplicación local autorizada.** Codex respaldó `compras_dev` en `compras_dev_pre_aplicacion_notas_credito_2026-12-27T21-16-49-840Z.dump` y verificó la lectura completa con `pg_restore`. Aplicó únicamente `20261227006000_aplicacion_notas_credito`. Prisma confirmó que no quedaban migraciones pendientes. PostgreSQL confirmó activa y validada la restricción de autoría por UUID para aplicaciones sin pago asociado. Se conservaron las aplicaciones, los saldos documentales y los recuentos de pagos y movimientos de Tesorería.
+
+**Continuidad acordada.** El próximo trabajo prioritario es el diseño y desarrollo del frontend general de Tesorería y pagos, sujeto a autorización.

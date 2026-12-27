@@ -4,7 +4,9 @@ import { FileText } from 'lucide-react'
 import SESButton from '../../ui/actions/SESButton'
 import SESSection from '../../ui/layout/SESSection'
 import { obtenerComprobante, obtenerPdfComprobante } from '../../../services/comprobantesService.js'
-import { formatearNumero } from '../listado/listadoComprobantes.js'
+import { rotuloComprobante } from './detalleComprobante.js'
+import AplicacionesNotaCredito from '../aplicaciones/AplicacionesNotaCredito.jsx'
+import { esNotaCredito } from '../aplicaciones/aplicacionNotaCredito.js'
 import DocumentoRegistrado from './DocumentoRegistrado.jsx'
 import { DatosRegistrados, EstadoDetalle, VolverAlListado } from './DetalleComprobanteVista.jsx'
 
@@ -28,13 +30,17 @@ export default function DetalleComprobante() {
 
   const consulta = respuesta?.clave === clave ? respuesta : { cargando: true }
   const { comprobante } = consulta
+  // Vuelve a leer los saldos sin desmontar la pantalla; si falla, quedan los que ya se mostraban.
+  const actualizarSaldos = () => obtenerComprobante(id)
+    .then((actual) => setRespuesta((previa) => (previa?.clave === clave ? { clave, comprobante: actual } : previa)))
+    .catch(() => {})
   // El listado recupera sus criterios al volver a montarse; sin uno previo arranca con los iniciales.
   const volver = () => navigate('/comprobantes')
 
   return (
     <SESSection
       title={comprobante
-        ? `${comprobante.tipo} ${formatearNumero(comprobante.punto_venta, comprobante.numero_comprobante, comprobante.tipo_codigo)}`
+        ? rotuloComprobante(comprobante)
         : 'Comprobante'}
       subtitle={comprobante
         ? [comprobante.proveedor.razon_social, comprobante.proveedor.cuit && `CUIT ${comprobante.proveedor.cuit}`].filter(Boolean).join(' · ')
@@ -45,8 +51,13 @@ export default function DetalleComprobante() {
       {comprobante ? (
         <>
           {comprobante.tiene_documento
-            ? <DocumentoRegistrado key={comprobante.id} id={comprobante.id} titulo={`${comprobante.tipo} ${formatearNumero(comprobante.punto_venta, comprobante.numero_comprobante, comprobante.tipo_codigo)}`} proveedor={comprobante.proveedor.razon_social} obtenerPdf={obtenerPdfComprobante}><DatosRegistrados comprobante={comprobante} /></DocumentoRegistrado>
+            ? <DocumentoRegistrado key={comprobante.id} id={comprobante.id} titulo={rotuloComprobante(comprobante)} proveedor={comprobante.proveedor.razon_social} obtenerPdf={obtenerPdfComprobante}><DatosRegistrados comprobante={comprobante} /></DocumentoRegistrado>
             : <DatosRegistrados comprobante={comprobante} />}
+          {esNotaCredito(comprobante.tipo_codigo) && (
+            <div className="mt-8">
+              <AplicacionesNotaCredito key={comprobante.id} notaId={comprobante.id} onCambio={actualizarSaldos} onAbrirComprobante={(destino) => navigate(`/comprobantes/${destino}`)} />
+            </div>
+          )}
           <div className="mt-8 border-t border-slate-200 pt-6"><VolverAlListado onVolver={volver} /></div>
         </>
       ) : (

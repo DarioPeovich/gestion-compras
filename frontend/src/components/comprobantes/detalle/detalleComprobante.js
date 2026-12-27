@@ -1,7 +1,9 @@
 // Presentación de los datos registrados de un comprobante (documento 04, «Consulta individual»). Sólo formatea: no calcula importes.
-import { formatearFecha } from '../listado/listadoComprobantes.js'
+import { formatearFecha, formatearNumero } from '../listado/listadoComprobantes.js'
 
 const NOTAS_INTERNAS = ['NDInt_Cmp', 'NCInt_Cmp']
+
+export const rotuloComprobante = (c) => `${c.tipo} ${formatearNumero(c.punto_venta, c.numero_comprobante, c.tipo_codigo)}`
 
 export const esNotaInterna = ({ tipo_codigo: codigo }) => NOTAS_INTERNAS.includes(codigo)
 

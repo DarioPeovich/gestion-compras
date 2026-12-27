@@ -4,7 +4,7 @@
 import { Prisma } from '@prisma/client'
 
 import prismaGlobal from '../config/prismaGlobal.js'
-import { CONDICION_DEFINITIVOS } from './listadoComprobantesService.js'
+import { bloquearFactura, crearExigirPermisos, FACTURA_ELEGIBLE, INCLUIR_FACTURA, limites, numeracion, rotuloDe } from './aplicacionesCuentaCorrienteService.js'
 import { NumeracionInternaError, obtenerSiguienteNumeracionInterna } from './numeracionInternaService.js'
 import { TesoreriaError } from './tesoreriaAdministracionService.js'
 import {
@@ -15,31 +15,15 @@ import {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const TIPO_DE_MEDIO = Object.freeze({ EFECTIVO: 'CAJA', TRANSFERENCIA: 'BANCO' })
 const ANULACIONES = ['DEVOLUCION_RECIBIDA', 'REGISTRO_ERRONEO']
-// Facturas definitivamente registradas que generan deuda.
-const FACTURA_ELEGIBLE = Object.freeze({ ...CONDICION_DEFINITIVOS, compras_comprobantes_tipo: { is: { produce: 'D', descrip_abrev: { startsWith: 'FacCmp_' } } } })
-const INCLUIR_FACTURA = { compras_comprobantes_tipo: { select: { descrip_abrev: true } } }
-
-const numeracion = (puntoVenta, numero) => `${String(puntoVenta).padStart(4, '0')}-${String(numero).padStart(8, '0')}`
-// El pago admite dos decimales: el máximo es el saldo truncado y el resto queda pendiente.
-const limites = (saldo) => {
-  const maximo = saldo.greaterThan(0) ? saldo.toDecimalPlaces(2, Prisma.Decimal.ROUND_DOWN) : new Prisma.Decimal(0)
-  return { saldoExacto: saldo.toFixed(6), maximoPagable: maximo.toFixed(2), residuo: saldo.greaterThan(0) ? saldo.minus(maximo).toFixed(6) : '0.000000' }
-}
 const facturaSalida = (f) => ({
-  id: f.id, proveedorId: f.proveedor_id, comprobante: `${f.compras_comprobantes_tipo.descrip_abrev} ${numeracion(f.punto_venta, f.numero_comprobante)}`,
+  id: f.id, proveedorId: f.proveedor_id, comprobante: rotuloDe(f),
   fecha: diaDe(f.fecha), total: f.total.toFixed(6), ...limites(f.saldo),
 })
 
 export const crearServicioOrdenesPago = ({ usuarios = prismaGlobal } = {}) => {
   const { usuarioActivo, exigirOperador, exigirAcceso, operar } = crearNucleoTesoreria({ usuarios })
 
-  const exigirPermisos = async (db, { usuarioId, empresaId }, permisos) => {
-    await exigirOperador(usuarioId, empresaId)
-    const fila = await db.compras_ordenes_pago_permisos.findUnique({ where: { usuario_id: usuarioId } })
-    for (const permiso of permisos) {
-      if (!fila?.[permiso]) throw rechazo(`El usuario no tiene permiso para ${permiso} órdenes de pago`, 'SIN_PERMISO', 403)
-    }
-  }
+  const exigirPermisos = crearExigirPermisos(exigirOperador)
 
   const listarPermisos = async (db) => (await db.compras_ordenes_pago_permisos.findMany({ orderBy: { usuario_id: 'asc' } }))
     .map((p) => ({ usuarioId: p.usuario_id, confeccionar: p.confeccionar, ejecutar: p.ejecutar }))
@@ -76,11 +60,6 @@ export const crearServicioOrdenesPago = ({ usuarios = prismaGlobal } = {}) => {
     })
     if (!factura) throw rechazo('La factura no existe o no admite pagos', 'FACTURA_NO_ELEGIBLE')
     return facturaSalida(factura)
-  }
-
-  const bloquearFactura = async (tx, id) => {
-    await tx.$queryRaw`SELECT id FROM compras_comprobantes WHERE id = ${id} FOR UPDATE`
-    return tx.compras_comprobantes.findFirst({ where: { ...FACTURA_ELEGIBLE, id }, include: INCLUIR_FACTURA })
   }
 
   const numerar = async (tx) => {
@@ -285,7 +264,7 @@ export const crearServicioOrdenesPago = ({ usuarios = prismaGlobal } = {}) => {
       await exigirPermisos(tx, contexto, ['confeccionar'])
       // El anticipo y la factura de una aplicación no cambian: se leen para bloquearlos y el estado se vuelve a leer después.
       const vinculo = await tx.compras_cc_aplicaciones.findUnique({ where: { id }, select: { pago_id: true, factura_id: true, operacion_id: true } })
-      if (!vinculo?.operacion_id) throw rechazo('Aplicación de anticipo no encontrada', 'NO_ENCONTRADO', 404)
+      if (!vinculo?.operacion_id || !vinculo.pago_id) throw rechazo('Aplicación de anticipo no encontrada', 'NO_ENCONTRADO', 404)
       const anticipo = await bloquearOrden(tx, vinculo.pago_id)
       await tx.$queryRaw`SELECT id FROM compras_comprobantes WHERE id = ${vinculo.factura_id} FOR UPDATE`
       const aplicacion = await tx.compras_cc_aplicaciones.findUnique({ where: { id } })
