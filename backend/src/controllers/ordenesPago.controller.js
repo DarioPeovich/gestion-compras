@@ -1,0 +1,21 @@
+import { crearServicioOrdenesPago } from '../services/ordenesPagoService.js'
+
+// El operador, la empresa y su base salen siempre del contexto autenticado.
+export const crearControladoresOrdenesPago = ({ servicio = crearServicioOrdenesPago() } = {}) => {
+  const responder = (accion, status = 200) => async (req, res, next) => {
+    try {
+      const contexto = { usuarioId: req.auth.usuarioId, empresaId: req.contextoEmpresa.empresaId }
+      res.status(status).json({ ok: true, ...(await accion(req, req.prismaEmpresa, contexto)) })
+    } catch (error) {
+      next(error)
+    }
+  }
+  return {
+    listarPermisos: responder(async (req, db) => ({ permisos: await servicio.listarPermisos(db) })),
+    asignarPermisos: responder(async (req, db, contexto) => ({ permisos: await servicio.asignarPermisos(db, req.params.usuarioId, req.body ?? {}, contexto.empresaId) })),
+    facturasElegibles: responder(async (req, db, contexto) => ({ facturas: await servicio.facturasElegibles(db, req.query.proveedorId, contexto) })),
+    preparar: responder(async (req, db, contexto) => ({ factura: await servicio.preparar(db, req.query.facturaId, contexto) })),
+    confirmar: responder((req, db, contexto) => servicio.confirmar(db, req.body ?? {}, contexto), 201),
+    anular: responder((req, db, contexto) => servicio.anular(db, req.params.id, req.body ?? {}, contexto), 201),
+  }
+}

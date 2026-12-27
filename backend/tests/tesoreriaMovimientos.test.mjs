@@ -156,7 +156,13 @@ pg('desde el esquema anterior: la migración sólo agrega las tres tablas y cons
   await dbPrevia.compras_cuentas_financieras.create({ data: { tesoreria_id: id, nombre: 'Caja', tipo: 'CAJA' } })
   const tablas = async () => (await dbPrevia.$queryRawUnsafe(`SELECT table_name::text AS t FROM information_schema.tables WHERE table_schema = 'public' ORDER BY 1`)).map((f) => f.t)
   const antes = { tablas: await tablas(), cuentas: await dbPrevia.compras_cuentas_financieras.findMany() }
-  assert.match(migrar(BASES.previa), new RegExp(MIGRACION))
+  const cadena = mkdtempSync(join(tmpdir(), 'ses-tesmov-corte-'))
+  cpSync(PRISMA, cadena, { recursive: true })
+  for (const m of readdirSync(join(cadena, 'migrations'), { withFileTypes: true })) {
+    if (m.isDirectory() && m.name > MIGRACION) rmSync(join(cadena, 'migrations', m.name), { recursive: true })
+  }
+  assert.match(migrar(BASES.previa, join(cadena, 'schema.prisma')), new RegExp(MIGRACION))
+  rmSync(cadena, { recursive: true, force: true })
   assert.deepEqual(await tablas(), [...antes.tablas, 'compras_tesoreria_movimientos', 'compras_tesoreria_operaciones', 'compras_tesoreria_transferencias'].sort())
   assert.deepEqual(await dbPrevia.compras_cuentas_financieras.findMany(), antes.cuentas)
 })

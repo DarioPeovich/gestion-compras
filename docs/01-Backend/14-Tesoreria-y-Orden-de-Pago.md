@@ -1,6 +1,6 @@
 # 14. SES Tesorería y Orden de Pago — Diseño funcional
 
-**Estado (27/12/2026):** modelo base y movimientos de Tesorería **cerrados en desarrollo** (secciones 18 y 19). Orden de Pago requiere una autorización aparte.
+**Estado (27/12/2026):** modelo base y movimientos de Tesorería y primer microobjetivo de Orden de Pago directa **cerrados en desarrollo** (secciones 18 a 20). Los alcances siguientes requieren autorización aparte.
 
 Es el documento responsable del diseño de Tesorería y Orden de Pago. El [Roadmap](../00-Proyecto/Roadmap.md#etapa-5) conserva sólo su efecto sobre etapas y prioridades; el relevamiento de Gestión Ventas está en el [documento 05, sección 20](05-Integracion-Node-WinDev.md#20-relevamiento-de-gestión-ventas-para-ses-tesorería-26122026).
 
@@ -170,7 +170,7 @@ Las secciones 13 y 14 sugieren respuestas a varios de estos puntos. Siguen pendi
 - **P8.** Arqueo de Tesorería, tratamiento de **faltantes y sobrantes** y quién realiza el control definitivo de las cajas de Ventas.
 - **P9.** Inicialización de fondos: la sección 19.2 propone cómo registrar la fecha de corte y el responsable de la carga. Es un paso posterior a la creación de Tesorería General y Caja General e independiente de los saldos de proveedores.
 - **P10. Creación automática — RESUELTO:** se reutiliza la inicialización por empresa, para empresas nuevas y existentes, sin registrar fondos. Véanse las secciones 2 y 18.
-- **P11.** Si ejecutar exige el permiso y además estar autorizado a la Tesorería; y cómo se modela Administración.
+- **P11. Permisos — RESUELTO para pago directo:** confirmar requiere los permisos de confección y ejecución y la autorización vigente en la Tesorería elegida. El pago diferido se tratará aparte. Véase la sección 20.2.
 - **P12.** Cómo se determina que una compra es de contado.
 - **P13.** Si las cuentas y movimientos deben ser independientes de Compras y proveedores para que los use Ventas.
 
@@ -484,3 +484,60 @@ Recepciones parciales, diferencias, comisiones, arqueos, cheques, Posición de T
 **Claude Code en bases descartables.** Probó la migración en una instalación nueva y desde el esquema anterior, así como aperturas, permisos, saldos, tránsito y reversiones. Las pruebas con conexiones independientes verificaron que una doble recepción acredite una sola vez, que recepción y devolución no puedan resolver el mismo envío y que sólo se confirme uno de dos egresos de $70.000 sobre una caja de $100.000. La última corrida informó **19 de 19 pruebas aprobadas** (14 de movimientos y 5 del modelo base), incluidas las pruebas focalizadas de pérdida de autorización al reintentar, orden del historial bajo concurrencia y rechazo de `NaN` en PostgreSQL. La prueba de orden también pasó con el código anterior. Antes de esos ajustes, la corrida focalizada ampliada informó 205 aprobadas y las 17 fallas preexistentes. Las suites de Central y actualización informaron 49 aprobadas. Esas suites ampliadas no se repitieron tras los tres ajustes.
 
 **Aplicación local autorizada.** Codex respaldó `compras_dev` en `compras_dev_pre_tesoreria_movimientos_2026-12-27T18-35-15-760Z.dump` y verificó su lectura completa con `pg_restore`. Aplicó únicamente la migración `20261227003000_tesoreria_movimientos`. Prisma confirmó que no quedaban migraciones pendientes. Las tablas de operaciones, transferencias y movimientos quedaron vacías. PostgreSQL informó como validadas las dos restricciones de importe que excluyen `NaN`. Se verificó que las Tesorerías y cuentas preexistentes conservaron sus datos. Los recorridos operativos se probaron en bases descartables.
+
+## 20. Orden de Pago directa
+
+**Estado:** primer microobjetivo aprobado y cerrado en desarrollo el 27/12/2026. La operación por backend se validó en bases descartables. En `compras_dev` se aplicó y verificó la migración (sección 20.7).
+
+### 20.1 Alcance y datos
+
+Un operador paga total o parcialmente una factura definitiva de un proveedor, con un único medio y desde una única cuenta financiera inicializada en ARS. Puede usar efectivo desde caja o registrar una transferencia bancaria ya realizada con su referencia obligatoria. SES registra el egreso hacia el proveedor. El pago admite una anulación total con trazabilidad. La validación inicial se hace por backend.
+
+La API `/api/ordenes-pago` permite administrar permisos, consultar y preparar facturas elegibles, confirmar y anular. Reutiliza `compras_pagos` para la orden, `compras_pagos_medios` para el medio, la cuenta y la referencia, y `compras_cc_aplicaciones` para la imputación. La orden conserva proveedor, Tesorería efectiva, número, importe, estado, fecha efectiva, identidad del acto y vínculo con la aplicación y el movimiento de Tesorería. El operador se registra por UUID de `SesUsuario`. La migración permite omitir el identificador entero en los pagos y sus aplicaciones sin cambiar los registros anteriores.
+
+En el pago directo, la preparación todavía no genera una orden persistida, una reserva, un número ni efectos sobre saldos. Una confirmación válida crea la orden ejecutada. El pago diferido conservará la separación de la sección 4.1 y tendrá su propio diseño de persistencia y reservas.
+
+### 20.2 Permisos
+
+- El administrador de empresa concede por separado los permisos de **confeccionar** y **ejecutar** órdenes a usuarios activos de su empresa. La asignación se guarda por UUID de usuario en la base empresarial. Se reutilizan los roles de SES y las autorizaciones por Tesorería existentes.
+- Confeccionar permite consultar y preparar la orden con las facturas elegibles de la empresa. Para confirmar un pago directo, el mismo usuario necesita ambos permisos, autorización vigente en la Tesorería de la cuenta y un responsable activo en esa Tesorería. Si tiene varias Tesorerías autorizadas, elige la efectiva. El responsable y el administrador no obtienen esos permisos por el cargo.
+- Para anular se exige permiso de ejecución, autorización vigente en la Tesorería original y un responsable activo. Consultar el resultado de un reintento requiere validar los permisos vigentes correspondientes y la autorización en esa Tesorería. Recuperar el resultado guardado no ejecuta nuevamente el acto.
+
+### 20.3 Numeración
+
+Se usa una serie administrativa por empresa en `compras_formularios`, con tipo `OrdPago` y `puesto_emision_id = NULL`. El formulario activo define el prefijo y el contador. Todas las Tesorerías de la empresa usan esa serie para este recorte. La orden conserva el formulario, el prefijo y el número asignado.
+
+El servicio existente de numeración interna bloquea el formulario y asigna el siguiente número dentro de la misma transacción que confirma el pago. Si falta el formulario activo o falla la operación, no se guarda el pago ni se consume numeración. Un reintento idéntico devuelve el número original. Una anulación conserva ese número y no lo libera. El número identifica la fila de pago. No se crea un segundo comprobante que registre el mismo crédito.
+
+### 20.4 Centavos
+
+- El importe de la orden, el medio, la aplicación y el egreso deben ser iguales. El pago se ingresa en ARS con hasta dos decimales y debe ser positivo y finito. La factura conserva su saldo exacto a seis decimales. Los cálculos usan aritmética decimal exacta.
+- El importe máximo pagable es el saldo positivo truncado hacia abajo a dos decimales. Sobre `100.005001` se pueden pagar hasta `100.00`, dejando `0.005001` pendiente. Se informa el saldo exacto, el máximo pagable y el residuo. Si el saldo es menor que un centavo, se muestra que queda un residuo pendiente y no hay un importe positivo pagable en este circuito.
+- Un pago es total sólo si deja el saldo exacto en cero. El residuo se conserva en Cuenta Corriente, sin anticipo, redondeo de la deuda ni ajuste automático. El tratamiento de esos residuos se consensuará aparte.
+
+### 20.5 Confirmación y anulación
+
+**Confirmar.** El backend comprueba que la factura sea definitiva, afecte Cuenta Corriente, pertenezca al proveedor y tenga saldo positivo. La fecha efectiva del pago debe ser igual o posterior a la de la factura y cumplir las fechas operativas de la cuenta. El backend verifica el medio, la cuenta, la Tesorería y la autorización del operador. Con la factura y la cuenta bloqueadas vuelve a leer los saldos, aplica el máximo pagable y reutiliza los controles de caja y banco de la sección 19. El bloqueo se toma primero sobre la factura y luego sobre la cuenta. Cuando el banco requiere confirmar un saldo negativo, la primera respuesta deja la operación sin registrar y el reintento vuelve a calcular el saldo.
+
+Una única transacción empresarial registra número, orden ejecutada, medio, aplicación, disminución del saldo de factura y egreso. El saldo del pago queda en cero porque queda aplicado íntegramente. Dentro de la transacción se reutilizan el registro de movimientos y la identidad estable de Tesorería. Un reintento con identidad y datos iguales recupera el resultado guardado. La misma identidad con datos incompatibles se rechaza.
+
+**Anular.** Para una orden ejecutada se registra una sola anulación total, con motivo, operador e identidad propios y fecha efectiva igual o posterior a la del pago. Se informa `DEVOLUCION_RECIBIDA` cuando el operador declara que recuperó el importe completo en la cuenta original, o `REGISTRO_ERRONEO` cuando se corrige un registro sin salida real. La anulación bloquea la orden antes de la factura y la cuenta. En una sola transacción se actualiza el estado, se registra la fecha en la aplicación conservada, se restituye el saldo de la factura y se vincula el movimiento inverso con el egreso. El egreso de una orden se revierte por esta vía. Un reintento no repite el efecto y una segunda anulación con otra identidad se rechaza.
+
+En Cuenta Corriente, el pago disminuye la deuda en la fecha de ejecución y la anulación la restituye en su fecha efectiva. Se preservan ambos efectos históricos. El saldo individual de la factura refleja la aplicación vigente. La orden anulada no genera saldo a favor. La consulta general y los saldos individuales deben conciliar después de confirmar y después de anular.
+
+### 20.6 Criterios de aceptación
+
+- Pagar $60 de una factura de $100 deja $40 pendientes y reduce en $60 el saldo de la cuenta financiera. Un pago posterior por los $40 puede dejar la factura en cero. Un reintento no consume otro número ni crea otro egreso.
+- Con una factura de $100, dos confirmaciones simultáneas por $70 no pueden aplicarse las dos. Un fallo al guardar el egreso no deja pago, aplicación ni numeración consumida.
+- Anular el pago de $60 restituye ese importe a la factura y a la cuenta original, conserva el número y el historial, y mantiene el mismo resultado ante un reintento.
+- Se rechazan una factura pendiente de confirmación, un importe que supere el máximo pagable y una confirmación sin alguno de los permisos requeridos. Se verifica el caso con residuo menor que un centavo.
+
+La pantalla, la orden con varias facturas o medios, los anticipos, la aplicación de notas de crédito, las retenciones, los cheques y el pago diferido quedan para microobjetivos posteriores.
+
+### 20.7 Validación y cierre
+
+**Claude Code en bases descartables.** Probó la migración en una base nueva y desde el esquema anterior, la ejecución y anulación con conciliación entre Cuenta Corriente y Tesorería, la numeración, los permisos y el residuo subcentavo. Con conexiones independientes verificó que dos pagos de $70 sobre una factura de $100 confirmen sólo uno y que dos anulaciones simultáneas de la misma orden repongan ambos saldos una sola vez. Un fallo provocado al registrar el egreso dejó intactos el saldo y el contador. La última corrida dio **9 de 9 pruebas aprobadas** e incluyó el rechazo sin efectos de una fecha de pago anterior a la factura y la admisión de la misma fecha. Antes de esos dos ajustes, la corrida ampliada registró 215 aprobadas y las 17 fallas preexistentes. Central y actualización registraron 49 aprobadas. Las suites ampliadas no se repitieron tras los ajustes.
+
+**Aplicación local autorizada.** Codex respaldó `compras_dev` en `compras_dev_pre_orden_pago_directa_2026-12-27T18-59-43-598Z.dump` y verificó la lectura completa con `pg_restore`. Aplicó únicamente `20261227004000_orden_pago_directa`. Prisma confirmó que no quedaban migraciones pendientes. Codex comprobó las columnas e índices nuevos y la conservación de los recuentos y saldos previos. No se crearon órdenes ni se asignaron permisos en la base de desarrollo.
+
+**Puesta en uso.** Cada empresa necesita un FORM Administrativo activo de `OrdPago` y usuarios con los permisos correspondientes y autorización en la Tesorería efectiva. La configuración operativa y la validación en la interfaz quedan fuera de este cierre por backend.

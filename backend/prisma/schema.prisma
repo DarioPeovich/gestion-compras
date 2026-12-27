@@ -233,13 +233,14 @@ model compras_cc_aplicaciones {
   nota_debito_id      Int?
   importe             Decimal             @db.Decimal(19, 6)
   fecha               DateTime            @default(dbgenerated("CURRENT_DATE")) @db.Date
-  usuario_id          Int
+  usuario_id          Int?
   created_at          DateTime            @default(now()) @db.Timestamp(6)
   compras_pagos       compras_pagos?      @relation(fields: [pago_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   compras_proveedores compras_proveedores @relation(fields: [proveedor_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   compras_nota_credito compras_comprobantes? @relation("AplicacionNotaCredito", fields: [nota_credito_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   compras_factura      compras_comprobantes? @relation("AplicacionFactura", fields: [factura_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   compras_nota_debito  compras_comprobantes? @relation("AplicacionNotaDebito", fields: [nota_debito_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  anulada_fecha       DateTime?           @db.Date
 
   @@index([proveedor_id], map: "idx_compras_cc_aplic_proveedor")
   @@index([pago_id], map: "idx_compras_cc_aplic_pago")
@@ -255,12 +256,31 @@ model compras_pagos {
   importe_total           Decimal                   @db.Decimal(19, 6)
   saldo                   Decimal                   @default(0) @db.Decimal(19, 6)
   observaciones           String?
-  usuario_id              Int
+  usuario_id              Int?
   created_at              DateTime                  @default(now()) @db.Timestamp(6)
   updated_at              DateTime                  @default(now()) @db.Timestamp(6)
   compras_cc_aplicaciones compras_cc_aplicaciones[]
   compras_proveedores     compras_proveedores       @relation(fields: [proveedor_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   compras_pagos_medios    compras_pagos_medios[]
+  estado                  String?                   @db.VarChar(10)
+  tesoreria_id            Int?
+  formulario_id           BigInt?
+  punto_venta             Int?
+  numero                  Int?
+  operador_usuario_id     String?                   @db.Uuid
+  operacion_id            String?                   @unique(map: "uq_compras_pagos_operacion") @db.Uuid
+  anulacion_operacion_id  String?                   @unique(map: "uq_compras_pagos_anulacion_operacion") @db.Uuid
+  anulacion_tipo          String?                   @db.VarChar(20)
+  anulacion_fecha         DateTime?                 @db.Date
+  anulacion_usuario_id    String?                   @db.Uuid
+  anulacion_motivo        String?                   @db.VarChar(250)
+  anulado_at              DateTime?                 @db.Timestamptz(6)
+  tesoreria               compras_tesorerias?       @relation(fields: [tesoreria_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  formulario              compras_formularios?      @relation(fields: [formulario_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  operacion               compras_tesoreria_operaciones? @relation("pago_confirmacion", fields: [operacion_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  anulacion_operacion     compras_tesoreria_operaciones? @relation("pago_anulacion", fields: [anulacion_operacion_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  movimientos             compras_tesoreria_movimientos[]
+  @@unique([formulario_id, numero], map: "uq_compras_pagos_numero")
 
   @@index([fecha], map: "idx_compras_pagos_fecha")
   @@index([proveedor_id], map: "idx_compras_pagos_proveedor")
@@ -275,6 +295,8 @@ model compras_pagos_medios {
   referencia    String?       @db.VarChar(100)
   created_at    DateTime      @default(now()) @db.Timestamp(6)
   compras_pagos compras_pagos @relation(fields: [pago_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  cuenta_id     Int?
+  cuenta        compras_cuentas_financieras? @relation(fields: [cuenta_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@index([pago_id], map: "idx_compras_pagos_medios_pago")
 }
@@ -335,6 +357,7 @@ model compras_formularios {
   created_at                DateTime                  @default(now()) @db.Timestamptz(6)
   updated_at                DateTime                  @default(now()) @db.Timestamptz(6)
   compras_comprobantes_tipo compras_comprobantes_tipo @relation(fields: [comprobante_tipo_id], references: [id], map: "compras_formularios_tipo_fk")
+  compras_pagos             compras_pagos[]
 
   @@unique([puesto_emision_id, comprobante_tipo_id], map: "compras_formularios_puesto_tipo_uk")
 }
@@ -579,6 +602,7 @@ model compras_tesorerias {
   updated_at             DateTime                        @default(now()) @db.Timestamptz(6)
   cuentas                compras_cuentas_financieras[]
   operadores             compras_tesorerias_operadores[]
+  compras_pagos           compras_pagos[]
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -595,6 +619,7 @@ model compras_cuentas_financieras {
   movimientos            compras_tesoreria_movimientos[]
   transferencias_origen  compras_tesoreria_transferencias[] @relation("transferencia_origen")
   transferencias_destino compras_tesoreria_transferencias[] @relation("transferencia_destino")
+  pagos_medios           compras_pagos_medios[]
 
   @@index([tesoreria_id], map: "ix_compras_cuentas_financieras_tesoreria")
 }
@@ -616,6 +641,8 @@ model compras_tesoreria_operaciones {
   resultado  Json?
   created_at DateTime                        @default(now()) @db.Timestamptz(6)
   movimientos compras_tesoreria_movimientos[]
+  pagos_confirmados compras_pagos[] @relation("pago_confirmacion")
+  pagos_anulados    compras_pagos[] @relation("pago_anulacion")
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -662,6 +689,16 @@ model compras_tesoreria_movimientos {
   transferencia          compras_tesoreria_transferencias? @relation(fields: [transferencia_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   movimiento_original    compras_tesoreria_movimientos?    @relation("movimiento_original", fields: [movimiento_original_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   correcciones           compras_tesoreria_movimientos[]   @relation("movimiento_original")
+  pago_id                Int?
+  pago                   compras_pagos?                    @relation(fields: [pago_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  @@unique([pago_id, clase], map: "uq_compras_tesoreria_movimientos_pago")
 
   @@index([cuenta_id, fecha_efectiva, id], map: "ix_compras_tesoreria_movimientos_cuenta")
+}
+
+model compras_ordenes_pago_permisos {
+  usuario_id   String   @id @db.Uuid
+  confeccionar Boolean  @default(false)
+  ejecutar     Boolean  @default(false)
+  updated_at   DateTime @default(now()) @db.Timestamptz(6)
 }

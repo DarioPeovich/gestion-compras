@@ -22,7 +22,7 @@ const urlDe = (nombre) => { const url = new URL(process.env.DATABASE_URL); url.p
 const clienteDe = (nombre) => new PrismaClient({ datasources: { db: { url: urlDe(nombre) } } })
 const pg = (nombre, fn) => test(nombre, { skip: HABILITADO ? false : 'requiere SES_CTACTE_PG_REAL=1 y DATABASE_URL', timeout: 120_000 }, fn)
 let admin
-let cadenaPrevia // copia de prisma/ sin esta migración ni las posteriores
+let cadenaPrevia // copia de prisma/ sin esta migración: las posteriores no dependen de ella y el cliente actual las necesita
 const clientes = []
 
 const deploy = (base, schema = join(PRISMA, 'schema.prisma')) => spawnSync(process.execPath, [
@@ -99,7 +99,7 @@ before(async () => {
   cadenaPrevia = mkdtempSync(join(tmpdir(), 'ses-ccaplic-cadena-'))
   cpSync(PRISMA, cadenaPrevia, { recursive: true })
   for (const nombre of readdirSync(join(cadenaPrevia, 'migrations'), { withFileTypes: true })) {
-    if (nombre.isDirectory() && nombre.name >= MIGRACION) rmSync(join(cadenaPrevia, 'migrations', nombre.name), { recursive: true })
+    if (nombre.isDirectory() && nombre.name === MIGRACION) rmSync(join(cadenaPrevia, 'migrations', nombre.name), { recursive: true })
   }
   for (const base of Object.values(BASES)) await crearBase(base)
 })

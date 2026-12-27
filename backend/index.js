@@ -23,6 +23,7 @@ import matchingOperativoRouter from './src/routes/matchingOperativo.routes.js'
 import mantenimientoRouter from './src/routes/mantenimiento.routes.js'
 import tesoreriasRouter from './src/routes/tesorerias.routes.js'
 import movimientosTesoreriaRouter from './src/routes/movimientosTesoreria.routes.js'
+import ordenesPagoRouter from './src/routes/ordenesPago.routes.js'
 import { crearCorsOptions } from './src/config/corsConfig.js'
 import { backendRuntime } from './src/config/backendRuntime.js'
 import { desconectarPrismasEmpresa } from './src/config/prismaEmpresaManager.js'
@@ -50,6 +51,7 @@ app.use('/api/admin', adminRouter)
 app.use('/api/usuarios', usuariosEmpresaRouter)
 app.use('/api/tesorerias', tesoreriasRouter)
 app.use('/api/movimientos-tesoreria', movimientosTesoreriaRouter)
+app.use('/api/ordenes-pago', ordenesPagoRouter)
 app.use('/api/parametros', parametrosRouter)
 app.use('/api/documentos-compras', documentosComprasRouter)
 app.use('/api/laboratorio-ia', laboratorioIaRouter)

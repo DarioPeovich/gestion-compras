@@ -186,7 +186,7 @@ pg('retiro de la tabla derivada: sólo desaparece ella y la reconciliación sigu
   try {
     cpSync(join(import.meta.dirname, '..', 'prisma'), carpeta, { recursive: true })
     for (const m of readdirSync(join(carpeta, 'migrations'), { withFileTypes: true })) {
-      if (m.isDirectory() && m.name >= RETIRO) rmSync(join(carpeta, 'migrations', m.name), { recursive: true })
+      if (m.isDirectory() && m.name === RETIRO) rmSync(join(carpeta, 'migrations', m.name), { recursive: true })
     }
     await admin.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${BASE_RETIRO}" WITH (FORCE)`)
     await admin.$executeRawUnsafe(`CREATE DATABASE "${BASE_RETIRO}"`)
@@ -206,7 +206,7 @@ pg('retiro de la tabla derivada: sólo desaparece ella y la reconciliación sigu
     const filasAntes = await contenidoDe(cliente, conservadas)
     const ccAntes = await consultarCuentaCorriente(cliente, 1)
 
-    // Sólo hasta el retiro: las migraciones posteriores no forman parte de esta transición.
+    // La base previa tiene todas las migraciones menos el retiro: así se verifica sólo su efecto, con el esquema que usa el código actual.
     cpSync(join(import.meta.dirname, '..', 'prisma', 'migrations', RETIRO), join(carpeta, 'migrations', RETIRO), { recursive: true })
     assert.match(migrar(join(carpeta, 'schema.prisma')), new RegExp(RETIRO))
     assert.deepEqual(await tablasDe(cliente), tablasAntes.filter((t) => t !== 'compras_cc_movimientos'))

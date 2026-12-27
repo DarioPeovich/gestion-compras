@@ -13,16 +13,16 @@ const SALDO = /^-?\d{1,13}(\.\d{1,2})?$/
 const CERO = new Decimal(0)
 const TRANSACCION = { isolationLevel: 'ReadCommitted', maxWait: 10_000, timeout: 20_000 }
 
-const rechazo = (mensaje, code, status = 409, detalle) => new TesoreriaError(mensaje, status, code, detalle)
-const invalido = (mensaje) => new TesoreriaError(mensaje, 400, 'DATO_INVALIDO')
+export const rechazo = (mensaje, code, status = 409, detalle) => new TesoreriaError(mensaje, status, code, detalle)
+export const invalido = (mensaje) => new TesoreriaError(mensaje, 400, 'DATO_INVALIDO')
 
 // ── Entrada ────────────────────────────────────────────────────────────────
-const numeroId = (valor, mensaje) => {
+export const numeroId = (valor, mensaje) => {
   const numero = Number(valor)
   if (!Number.isInteger(numero) || numero <= 0 || numero > 2147483647) throw rechazo(mensaje, 'NO_ENCONTRADO', 404)
   return numero
 }
-const identidadDe = (valor) => {
+export const identidadDe = (valor) => {
   if (typeof valor !== 'string' || !UUID.test(valor)) throw invalido('La identidad de la operación (operacionId) debe ser un UUID')
   return valor.toLowerCase()
 }
@@ -31,13 +31,13 @@ const decimalDe = (valor, patron, mensaje) => {
   if (!patron.test(texto)) throw invalido(mensaje)
   return new Decimal(texto)
 }
-const importeDe = (valor) => {
+export const importeDe = (valor) => {
   const importe = decimalDe(valor, IMPORTE, 'El importe debe ser positivo, con hasta dos decimales')
   if (importe.isZero()) throw invalido('El importe debe ser positivo, con hasta dos decimales')
   return importe
 }
 const saldoDe = (valor) => decimalDe(valor, SALDO, 'El saldo debe ser un importe con hasta dos decimales')
-const textoDe = (valor, mensaje) => {
+export const textoDe = (valor, mensaje) => {
   const texto = typeof valor === 'string' ? valor.trim() : ''
   if (!texto || texto.length > 250) throw invalido(mensaje)
   return texto
@@ -46,14 +46,14 @@ const hoy = () => {
   const d = new Date()
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
-const diaDe = (fecha) => fecha.toISOString().slice(0, 10)
-const fechaDe = (valor) => {
+export const diaDe = (fecha) => fecha.toISOString().slice(0, 10)
+export const fechaDe = (valor) => {
   const fecha = typeof valor === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(valor) ? new Date(`${valor}T00:00:00Z`) : null
   if (!fecha || Number.isNaN(fecha.getTime()) || diaDe(fecha) !== valor) throw invalido('La fecha efectiva debe tener el formato AAAA-MM-DD')
   if (valor > hoy()) throw invalido('La fecha efectiva no puede ser futura')
   return valor
 }
-const comoDate = (dia) => new Date(`${dia}T00:00:00Z`)
+export const comoDate = (dia) => new Date(`${dia}T00:00:00Z`)
 
 // ── Lectura de movimientos ─────────────────────────────────────────────────
 const conSigno = (movimiento) => (movimiento.sentido === 'ENTRADA' ? movimiento.importe : movimiento.importe.negated())
@@ -72,11 +72,11 @@ const saldoCuenta = async (db, cuentaId) => {
 }
 const aperturaVigente = (db, cuentaId) => db.compras_tesoreria_movimientos.findFirst({ where: { cuenta_id: cuentaId, clase: 'SALDO_INICIAL', ...sinReversion } })
 
-const exigirAbierta = async (tx, cuenta) => {
+export const exigirAbierta = async (tx, cuenta) => {
   if (!await aperturaVigente(tx, cuenta.id)) throw rechazo(`La cuenta ${cuenta.id} no tiene saldo inicial registrado`, 'CUENTA_SIN_APERTURA')
 }
 // Sin inserciones anteriores al último movimiento efectivo (la apertura vigente es el primero).
-const exigirFecha = async (tx, cuenta, fecha) => {
+export const exigirFecha = async (tx, cuenta, fecha) => {
   const { _max } = await tx.compras_tesoreria_movimientos.aggregate({ where: { cuenta_id: cuenta.id, NOT: { OR: APERTURA_ANULADA } }, _max: { fecha_efectiva: true } })
   if (_max.fecha_efectiva && fecha < diaDe(_max.fecha_efectiva)) {
     throw rechazo(`La fecha efectiva no puede ser anterior al último movimiento de la cuenta (${diaDe(_max.fecha_efectiva)})`, 'FECHA_ANTERIOR')
@@ -90,11 +90,11 @@ const exigirFondos = (cuenta, resultante, confirmado) => {
     throw rechazo('La cuenta bancaria quedará con saldo negativo: se requiere confirmación', 'CONFIRMAR_SALDO_NEGATIVO', 409, { cuentaId: cuenta.id, saldoResultante: resultante.toFixed(2) })
   }
 }
-const exigirSalida = async (tx, cuenta, importe, confirmado) => exigirFondos(cuenta, (await saldoCuenta(tx, cuenta.id)).minus(importe), confirmado)
+export const exigirSalida = async (tx, cuenta, importe, confirmado) => exigirFondos(cuenta, (await saldoCuenta(tx, cuenta.id)).minus(importe), confirmado)
 
 // ── Bloqueos ───────────────────────────────────────────────────────────────
 // Devuelve las cuentas en el orden pedido, bloqueadas en orden de id.
-const bloquearCuentas = async (tx, ids) => {
+export const bloquearCuentas = async (tx, ids) => {
   const porId = new Map()
   for (const id of [...new Set(ids)].sort((a, b) => a - b)) {
     const [cuenta] = await tx.$queryRaw`SELECT id, tesoreria_id, tipo FROM compras_cuentas_financieras WHERE id = ${id} FOR UPDATE`
@@ -114,6 +114,7 @@ const bloquearTransferencia = async (tx, id) => {
 const movimientoSalida = (m) => ({
   id: m.id, cuentaId: m.cuenta_id, clase: m.clase, sentido: m.sentido, importe: m.importe.toFixed(2), fecha: diaDe(m.fecha_efectiva),
   concepto: m.concepto, usuarioId: m.usuario_id, transferenciaId: m.transferencia_id, movimientoOriginalId: m.movimiento_original_id,
+  ...(m.pago_id ? { ordenPagoId: m.pago_id } : {}),
 })
 const transferenciaSalida = (t) => ({
   id: t.id, origenId: t.origen_id, destinoId: t.destino_id, importe: t.importe.toFixed(2), estado: t.estado, concepto: t.concepto,
@@ -122,7 +123,8 @@ const transferenciaSalida = (t) => ({
   reversionFecha: t.reversion_fecha && diaDe(t.reversion_fecha), reversionUsuarioId: t.reversion_usuario_id, reversionMotivo: t.reversion_motivo,
 })
 
-export const crearServicioMovimientosTesoreria = ({ usuarios = prismaGlobal } = {}) => {
+// Identidad estable, permisos y transacción compartidos por todo acto que mueve fondos (también la Orden de Pago).
+export const crearNucleoTesoreria = ({ usuarios = prismaGlobal } = {}) => {
   const usuarioActivo = async (usuarioId, empresaId) =>
     Boolean(usuarioId && await usuarios.sesUsuario.findFirst({ where: { id: usuarioId, empresaId, activo: true }, select: { id: true } }))
 
@@ -152,7 +154,8 @@ export const crearServicioMovimientosTesoreria = ({ usuarios = prismaGlobal } = 
 
   // La identidad se reserva antes que todo: otro intento con la misma identidad espera al primero y devuelve su resultado guardado. Si el acto se
   // rechaza, la reserva se deshace con la transacción. Las confirmaciones de saldo negativo no integran la huella.
-  const operar = (db, { operacionId, tipo, contexto, datos }, accion) => {
+  // `alReintentar` agrega los permisos propios del acto a la autorización en Tesorería.
+  const operar = (db, { operacionId, tipo, contexto, datos, alReintentar }, accion) => {
     const huella = JSON.stringify([tipo, contexto.usuarioId, datos])
     return db.$transaction(async (tx) => {
       const nueva = await tx.$executeRaw`INSERT INTO compras_tesoreria_operaciones (id, tipo, usuario_id, huella)
@@ -163,22 +166,30 @@ export const crearServicioMovimientosTesoreria = ({ usuarios = prismaGlobal } = 
         // Las cuentas con saldo en el resultado son las que el acto exigía autorizar. No se vuelve a mirar el estado ni se ejecuta nada.
         const ids = previa.resultado.saldos.map((s) => s.cuentaId)
         await exigirAutorizacion(tx, await tx.compras_cuentas_financieras.findMany({ where: { id: { in: ids } } }), contexto)
+        await alReintentar?.(tx)
         return previa.resultado
       }
       const registrar = (cuenta, datosMovimiento) => tx.compras_tesoreria_movimientos.create({
         data: { operacion_id: operacionId, cuenta_id: cuenta.id, usuario_id: contexto.usuarioId, ...datosMovimiento, fecha_efectiva: comoDate(datosMovimiento.fecha_efectiva) },
       })
-      const { movimientos, cuentas, transferencia } = await accion(tx, registrar)
+      const { movimientos, cuentas, transferencia, extra } = await accion(tx, registrar)
       const resultado = {
         operacionId,
         movimientos: movimientos.map(movimientoSalida),
         ...(transferencia ? { transferencia: transferenciaSalida(transferencia) } : {}),
+        ...extra,
         saldos: await Promise.all(cuentas.map(async (c) => ({ cuentaId: c.id, saldo: (await saldoCuenta(tx, c.id)).toFixed(2) }))),
       }
       await tx.compras_tesoreria_operaciones.update({ where: { id: operacionId }, data: { resultado } })
       return resultado
     }, TRANSACCION)
   }
+
+  return { usuarioActivo, exigirOperador, exigirAutorizacion, exigirAcceso, operar }
+}
+
+export const crearServicioMovimientosTesoreria = ({ usuarios = prismaGlobal } = {}) => {
+  const { exigirOperador, exigirAcceso, operar } = crearNucleoTesoreria({ usuarios })
 
   const registrarApertura = (db, cuentaId, cuerpo, contexto) => {
     const id = numeroId(cuentaId, 'Cuenta no encontrada')
@@ -265,6 +276,7 @@ export const crearServicioMovimientosTesoreria = ({ usuarios = prismaGlobal } = 
       if (!['INGRESO', 'EGRESO'].includes(original.clase)) {
         throw rechazo('Sólo se revierten ingresos y egresos; la apertura se corrige y la transferencia se revierte completa', 'NO_REVERSIBLE')
       }
+      if (original.pago_id) throw rechazo('El egreso pertenece a una Orden de Pago: se revierte anulando la orden', 'NO_REVERSIBLE')
       if (await tx.compras_tesoreria_movimientos.count({ where: { movimiento_original_id: id, clase: 'REVERSION' } })) throw rechazo('El movimiento ya fue revertido', 'YA_REVERTIDO')
       await exigirFecha(tx, cuenta, fecha)
       const sentido = inverso(original.sentido)

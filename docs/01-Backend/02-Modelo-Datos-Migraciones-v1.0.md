@@ -314,6 +314,8 @@ La inicialización por empresa crea Tesorería General y Caja General ARS median
 
 La migración `20261227003000_tesoreria_movimientos`, aplicada en `compras_dev`, agrega `compras_tesoreria_operaciones` para la identidad y el resultado de los actos, `compras_tesoreria_transferencias` para el estado y las fechas del traspaso, y `compras_tesoreria_movimientos` para calcular los saldos desde los registros. La migración no carga fondos. [Movimientos y validación](14-Tesoreria-y-Orden-de-Pago.md#19-movimientos-de-tesorería).
 
+La migración `20261227004000_orden_pago_directa`, aplicada en `compras_dev`, agrega `compras_ordenes_pago_permisos` por UUID de usuario y amplía pagos, medios, aplicaciones y movimientos de Tesorería. Registra la numeración y las identidades de ejecución y anulación, vincula el egreso con la orden y conserva la aplicación anulada con su fecha. Los pagos anteriores conservan sus datos. [Orden de Pago directa y validación](14-Tesoreria-y-Orden-de-Pago.md#20-orden-de-pago-directa).
+
 ---
 
 # 4. Modelo Relacional

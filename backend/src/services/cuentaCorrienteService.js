@@ -32,7 +32,7 @@ export const consultarCuentaCorriente = async (db, proveedorId) => {
     }),
     await tx.compras_pagos.findMany({
       where: { proveedor_id: proveedorId },
-      select: { id: true, fecha: true, created_at: true, importe_total: true, saldo: true },
+      select: { id: true, fecha: true, created_at: true, importe_total: true, saldo: true, punto_venta: true, numero: true, anulacion_fecha: true, anulado_at: true },
     }),
   ], { isolationLevel: 'RepeatableRead' })
 
@@ -52,17 +52,20 @@ export const consultarCuentaCorriente = async (db, proveedorId) => {
         saldoDocumento: c.saldo.toString(),
       }
     }),
-    ...pagos.map((p) => ({
-      origen: 'PAGO',
-      id: p.id,
-      fecha: p.fecha,
-      registrado: p.created_at,
-      descripcion: 'Pago',
-      esDebito: false,
-      debito: CERO,
-      credito: sumarDecimal(p.importe_total.toString()),
-      saldoDocumento: p.saldo.toString(),
-    })),
+    // Un pago anulado conserva su crédito en la fecha original y suma el débito inverso en la fecha de la anulación.
+    ...pagos.flatMap((p) => {
+      const importe = sumarDecimal(p.importe_total.toString())
+      const nombre = p.numero ? `Orden de Pago ${numeracion(p.punto_venta, p.numero)}` : 'Pago'
+      const pago = {
+        origen: 'PAGO', id: p.id, fecha: p.fecha, registrado: p.created_at, descripcion: nombre,
+        esDebito: false, debito: CERO, credito: importe, saldoDocumento: p.saldo.toString(),
+      }
+      if (!p.anulacion_fecha) return [pago]
+      return [pago, {
+        origen: 'ANULACION_PAGO', id: p.id, fecha: p.anulacion_fecha, registrado: p.anulado_at, descripcion: `Anulación ${nombre}`,
+        esDebito: true, debito: importe, credito: CERO, saldoDocumento: CERO,
+      }]
+    }),
   ].sort(enOrden)
 
   let saldo = CERO

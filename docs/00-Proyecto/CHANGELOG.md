@@ -2,6 +2,11 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Orden de Pago directa — primer microobjetivo cerrado en desarrollo — 27/12/2026
+
+- El backend permite pagar una factura definitiva en forma total o parcial con efectivo o transferencia, y anular el pago conservando el historial de Cuenta Corriente y Tesorería.
+- La corrida final pasó 9 de 9 pruebas en bases descartables, incluidas las de concurrencia. En `compras_dev` se aplicó y verificó la migración tras respaldar la base. [Validación del cierre](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#207-validación-y-cierre).
+
 ## Movimientos de Tesorería — cerrados en desarrollo — 27/12/2026
 
 - El backend incorpora aperturas, ingresos y egresos manuales, transferencias inmediatas y pendientes de recepción, devoluciones y reversiones para cajas y bancos en ARS.
