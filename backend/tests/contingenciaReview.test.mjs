@@ -252,7 +252,6 @@ const crearDbRegistro = (datos) => {
         compras_comprobantes_iva_detalle: { createMany: anotar('iva.createMany') },
         compras_comprobantes_tributos_detalle: { createMany: anotar('tributos.createMany') },
         compras_remitos_asociados: { createMany: anotar('remitos.createMany') },
-        compras_cc_movimientos: { findFirst: async () => null, create: anotar('cc.create') },
       }
       const resultado = await callback(tx)
       comprometido.push(...pendiente)
@@ -490,7 +489,7 @@ test('registro desde contingencia: recalcula, controla la diferencia y procesa e
   assert.deepEqual(valido.db.comprometido.find((item) => item.operacion === 'tributos.createMany').args.data
     .map((t) => [t.tributo_id, t.tributos_roles_id, t.importe]), [[31, 2, '120.000000']], 'el ID y el rol elegidos en el catálogo activo')
   const operaciones = valido.db.comprometido.map((item) => item.operacion)
-  assert.deepEqual(operaciones, ['comprobante.create', 'detalle.createMany', 'iva.createMany', 'tributos.createMany', 'cc.create', 'documento.updateMany'])
+  assert.deepEqual(operaciones, ['comprobante.create', 'detalle.createMany', 'iva.createMany', 'tributos.createMany', 'documento.updateMany'])
   const detalle = valido.db.comprometido.find((item) => item.operacion === 'detalle.createMany').args.data
   assert.deepEqual(detalle.map((d) => d.importe_linea), ['6306.780000', '19937.160000'], 'importes recalculados por el backend')
   assert.equal(valido.db.comprometido.at(-1).args.data.estado, 'PROCESADO')

@@ -342,7 +342,6 @@ const crearDb = ({ datos = datosConfirmados(), cierreCount = 1 } = {}) => {
         compras_comprobantes_iva_detalle: { createMany: registrar('iva.createMany') },
         compras_comprobantes_tributos_detalle: { createMany: registrar('tributos.createMany') },
         compras_remitos_asociados: { createMany: registrar('remitos.createMany') },
-        compras_cc_movimientos: { findFirst: async () => null, create: registrar('cc.create') },
       }
       const resultado = await callback(tx)
       comprometido.push(...pendiente)
@@ -380,7 +379,7 @@ test('registro RESUELTO: recalcula, valida el total de Review y sólo después c
   const db = crearDb()
   const salida = await registrar(db, cuerpo())
   assert.equal(salida.status, 201, JSON.stringify(salida.json))
-  assert.deepEqual(operaciones(db), ['comprobante.create', 'detalle.createMany', 'iva.createMany', 'cc.create', 'documento.updateMany'])
+  assert.deepEqual(operaciones(db), ['comprobante.create', 'detalle.createMany', 'iva.createMany', 'documento.updateMany'])
   const detalle = db.comprometido.find((item) => item.operacion === 'detalle.createMany').args.data[0]
   assert.deepEqual([detalle.importe_linea, detalle.importe_iva], ['6000.000000', '1260.000000'], 'importes recalculados')
   const cierre = db.comprometido.find((item) => item.operacion === 'documento.updateMany').args

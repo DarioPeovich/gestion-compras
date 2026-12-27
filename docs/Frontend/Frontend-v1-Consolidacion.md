@@ -334,7 +334,6 @@ Con posterioridad a este cierre se completaron la validación y numeración de n
 
 ### Pendientes funcionales
 
-- Incorporar movimientos de cuenta corriente para notas internas.
 - Asociar Remitos con Facturas y Órdenes de Compra.
 
 ### Integraciones

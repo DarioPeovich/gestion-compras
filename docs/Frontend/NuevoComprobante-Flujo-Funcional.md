@@ -321,7 +321,7 @@ Backend persiste:
 - `compras_comprobantes_detalle`: líneas recalculadas, incluido `ajuste_precision_neto` e impuestos operativos;
 - `compras_comprobantes_iva_detalle`: filas fiscales confirmadas;
 - `compras_comprobantes_tributos_detalle`: ICL, IDC e Impuesto Interno fiscales positivos y tributos adicionales con rol;
-- `compras_cc_movimientos`: para comprobantes fiscales, débito o crédito por el Total Final Documental según el factor del tipo;
+- Cuenta Corriente: el alta no graba movimientos; el saldo se calcula desde comprobantes y pagos ([documento 14](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#15-primer-microobjetivo-cuenta-corriente-calculada));
 - `compras_documentos`: vínculo y transición `PENDIENTE → PROCESADO` dentro de la misma transacción PostgreSQL.
 
 El toast usa `data.comprobante.total`, es decir, el total que backend confirmó y persistió; sólo su presentación se formatea a dos decimales.

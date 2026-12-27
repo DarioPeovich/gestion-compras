@@ -51,7 +51,7 @@ El alcance detallado de cada módulo se consensuará oportunamente. El ingreso d
 | --- | --- | --- |
 | 1 | Diagnosticar y resolver la duplicación de `IDExternal` en el GroupWare nativo de WinDev (pendiente 12; documento 12, sección 14) | **Resuelto en desarrollo (23/12/2026)** con trigger de servidor HFSQL (documento 12, 14.10 y 14.11). Cierre funcional en desarrollo; distribución sin validar |
 | 2 | Consulta de comprobantes registrados | Microobjetivos 1 (listado), 2 (consulta individual), 3 (documento original) y 4 (Remitos) **cerrados funcionalmente en desarrollo (24/12/2026)**. Pendiente para una validación integral: documentos originados en imágenes. A evaluar: vinculación del documento original durante el ingreso de Remitos. [Especificación y validación](../01-Backend/04-Compras-Especificacion-Funcional.md#consulta-de-comprobantes-registrados) |
-| 3 | Cuenta Corriente de Proveedores (Etapa 4 de este documento) | No iniciado; el alta de comprobantes ya persiste movimientos |
+| 3 | Cuenta Corriente de Proveedores (Etapa 4 de este documento) | Primer microobjetivo, [cálculo desde las operaciones](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#15-primer-microobjetivo-cuenta-corriente-calculada), **cerrado en desarrollo (27/12/2026)**. Sin endpoint ni pantalla |
 | 4 | Orden de Pago y Tesorería (Etapa 5) | Diseño funcional **en consolidación** (27/12/2026; [documento 14](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md)), antes de completar la consulta de Cuenta Corriente. Sin implementar |
 | 5 | Libro IVA Compras (Etapa 7) | No iniciado |
 | 6 | Consultas, informes y anexos necesarios | No iniciado; alcance sin definir |
@@ -290,7 +290,6 @@ Mejoras incrementales pendientes
 - Incorporar filas fiscales específicas para netos no gravados y exentos cuando el tipo documental las requiera.
 - Definir una resolución explícita para comprobantes mixtos en Simplificado, donde no existen artículos para clasificarlos.
 - Idempotencia local general del alta documental ante reenvíos posteriores a una respuesta perdida.
-- Movimientos de cuenta corriente de notas internas.
 - Sustitución del `window.confirm` del cambio de modo detallado/simplificado.
 - Confirmación definitiva del mapeo del id de artículo en Remitos.
 - Asociación de Remitos con Facturas y Órdenes de Compra.
@@ -342,9 +341,9 @@ Cuenta Corriente
 
 Estado
 
-⚪ No iniciado
+🟡 Iniciado
 
-El alta de comprobantes ya persiste movimientos y la tabla conserva `saldo_acumulado`. El módulo deberá definir consultas, aplicaciones y pagos y reconstruir el saldo general desde débitos/créditos, sin tratar ese acumulado legacy como fuente de verdad.
+Primer microobjetivo cerrado en desarrollo (27/12/2026): el saldo se calcula desde comprobantes y pagos, incluidas las notas internas, y el alta ya no graba movimientos. Faltan la consulta (endpoint y pantalla), las aplicaciones, los pagos y las anulaciones. [Documento 14](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#15-primer-microobjetivo-cuenta-corriente-calculada).
 
 ---
 

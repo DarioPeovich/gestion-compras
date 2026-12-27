@@ -137,7 +137,6 @@ const crearDb = () => {
         compras_comprobantes_iva_detalle: { createMany: registrar('iva.createMany') },
         compras_comprobantes_tributos_detalle: { createMany: registrar('tributos.createMany') },
         compras_remitos_asociados: { createMany: registrar('remitos.createMany') },
-        compras_cc_movimientos: { findFirst: async () => null, create: registrar('cc.create') },
       })
       comprometido.push(...pendiente)
       return resultado

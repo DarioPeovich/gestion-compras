@@ -262,6 +262,8 @@ Su función consiste en registrar:
 
 Actualmente continúa en evolución.
 
+Desde el 27/12/2026 el saldo y los movimientos se calculan desde comprobantes y pagos; `compras_cc_movimientos` ya no se graba en el alta y se conserva hasta una migración posterior ([documento 14](14-Tesoreria-y-Orden-de-Pago.md#15-primer-microobjetivo-cuenta-corriente-calculada)).
+
 ---
 
 ## 3.5 Integración

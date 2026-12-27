@@ -35,7 +35,7 @@ import {
   clasificarDiferenciaTotal,
   obtenerTotalComprobanteConfirmado,
 } from '../services/controlDiferenciaTotalComprasService.js'
-import { compararDecimal, restarDecimal, sumarDecimal } from '../utils/decimalCompras.js'
+import { compararDecimal, sumarDecimal } from '../utils/decimalCompras.js'
 import { reservaTrabajoDocumentoService } from '../services/reservaTrabajoDocumentoService.js'
 import documentosComprasService, {
   DocumentosComprasError,
@@ -913,31 +913,6 @@ export const crearRegistrarComprobante = ({
             comprobante_id: comprobante.id,
             remito_id:      Number(rid),
           }))
-        })
-      }
-
-      // 6. Movimiento cuenta corriente (solo comprobantes fiscales)
-      if (esFiscal) {
-        const ultimoMov = await tx.compras_cc_movimientos.findFirst({
-          where:   { proveedor_id: Number(proveedor_id) },
-          orderBy: { id: 'desc' },
-        })
-        const saldoAnterior = ultimoMov?.saldo_acumulado?.toString?.() ?? '0'
-        const debito = factor === 1 ? totalCalc : '0.000000'
-        const credito = factor === -1 ? totalCalc : '0.000000'
-        const saldoNuevo = restarDecimal(sumarDecimal(saldoAnterior, debito), credito)
-
-        await tx.compras_cc_movimientos.create({
-          data: {
-            proveedor_id:    Number(proveedor_id),
-            comprobante_id:  comprobante.id,
-            pago_id:         null,
-            fecha:           new Date(fecha),
-            debito,
-            credito,
-            saldo_acumulado: saldoNuevo,
-            descripcion:     `${tipo.descrip_abrev} ${String(puntoVentaAsignado).padStart(4,'0')}-${String(numeroAsignado).padStart(8,'0')}`,
-          }
         })
       }
 

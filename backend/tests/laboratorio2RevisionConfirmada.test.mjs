@@ -322,7 +322,6 @@ const crearDbRegistro = (entorno) => {
         compras_comprobantes_iva_detalle: { createMany: anotar('iva.createMany') },
         compras_comprobantes_tributos_detalle: { createMany: anotar('tributos.createMany') },
         compras_remitos_asociados: { createMany: anotar('remitos.createMany') },
-        compras_cc_movimientos: { findFirst: async () => null, create: anotar('cc.create') },
       }
       const resultado = await callback(tx)
       comprometido.push(...pendiente)

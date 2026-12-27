@@ -11,6 +11,7 @@ import {
   ARTICULOS, CLAVE_PRUEBA, PROVEEDOR, RAIZ_BACKEND, adquirirReserva, confirmarFactura, crearCliente, crearEntorno, cuerpoRegistro, liberarReserva,
   prepararFactura,
 } from './helpers/entornoE2E.mjs'
+import { consultarCuentaCorriente } from '../src/services/cuentaCorrienteService.js'
 import { generarPasswordHash } from '../src/utils/password.js'
 
 // Etapa 8 de la consolidación de persistencia operativa (docs/01-Backend/11-…): validación integral. Backend REAL en dos procesos (modo producción),
@@ -70,8 +71,10 @@ pg('circuito completo repartido entre dos procesos: OCR, Preparación, Terra, Re
   assert.deepEqual(c.compras_comprobantes_detalle.map((d) => [d.hfsql_articulos_id, Number(d.cantidad), Number(d.precio_costo), Number(d.importe_imp_interno)]), [[7001, 10, 100, 0], [7002, 5, 200, 50], [7003, 2, 0, 0]])
   assert.deepEqual(c.compras_comprobantes_iva_detalle.map((i) => [Number(i.base_imponible), Number(i.importe_iva)]), [[2000, 420]])
   assert.deepEqual(c.compras_comprobantes_tributos_detalle.map((t) => [t.tributo_id, t.tributos_roles_id, Number(t.importe)]), [[5, 1, 50], [6, 2, 60]])
-  const cc = await entorno.dbs.a.compras_cc_movimientos.findMany({ where: { comprobante_id: id } })
-  assert.deepEqual(cc.map((m) => [Number(m.debito), Number(m.credito)]), [[2530, 0]])
+  const cc = await consultarCuentaCorriente(entorno.dbs.a, c.proveedor_id)
+  assert.deepEqual(cc.movimientos.filter((m) => m.id === id).map((m) => [Number(m.debito), Number(m.credito)]), [[2530, 0]])
+  assert.equal(cc.coinciden, true)
+  assert.equal(await entorno.dbs.a.compras_cc_movimientos.count(), 0, 'el alta no graba movimientos derivados')
   assert.equal(await entorno.dbs.a.compras_reservas_documento.count({ where: { documento_id: factura.documentoId } }), 0, 'la reserva se libera al registrar')
 
   const envio = operacionesStock().slice(antes.stock)
@@ -86,14 +89,14 @@ pg('circuito completo repartido entre dos procesos: OCR, Preparación, Terra, Re
   assert.equal(operacionesStock().length - antes.stock, 1, 'un documento procesado no vuelve a integrarse')
 })
 
-pg('dos procesos registran a la vez la misma factura: un solo comprobante, un solo movimiento y una sola operación WinDev', async () => {
+pg('dos procesos registran a la vez la misma factura: un solo comprobante y una sola operación WinDev', async () => {
   const factura = await prepararFactura(entorno, a)
   await confirmarFactura(entorno, a, factura)
   const antes = { ...(await totales(entorno.dbs.a)), stock: operacionesStock().length }
   const respuestas = await Promise.all(entorno.backends.map((en) => registrar(a, factura, { en })))
   assert.deepEqual(respuestas.map((r) => r.status === 201).sort(), [false, true], respuestas.map((r) => `${r.status} ${r.texto}`).join(' | '))
   assert.ok(respuestas.every((r) => r.status < 500), respuestas.map((r) => r.texto).join(' | '))
-  assert.deepEqual(await totales(entorno.dbs.a), { comprobantes: antes.comprobantes + 1, cc: antes.cc + 1 })
+  assert.deepEqual(await totales(entorno.dbs.a), { comprobantes: antes.comprobantes + 1, cc: antes.cc })
   assert.equal(operacionesStock().length - antes.stock, 1)
 })
 
@@ -118,7 +121,7 @@ pg('dos empresas: cada una opera sólo su base y no alcanza los documentos de la
   const r = await registrar(b, deB, { db: entorno.dbs.b })
   assert.equal(r.status, 201, r.texto)
   assert.deepEqual(await totales(entorno.dbs.a), antesA)
-  assert.deepEqual(await totales(entorno.dbs.b), { comprobantes: 1, cc: 1 })
+  assert.deepEqual(await totales(entorno.dbs.b), { comprobantes: 1, cc: 0 })
   assert.ok(operacionesStock().at(-1).ruta.startsWith('/b/'), 'la integración usa el WinDev de la empresa')
   // El cuerpo envía «Operador»: llega a WinDev el usuario vinculado de la sesión y queda el UUID del que registró.
   assert.equal(operacionesStock().at(-1).cuerpo.usuarioNombre, 'E2E, Operador b')
@@ -193,7 +196,7 @@ pg('respuesta de WinDev perdida: queda PENDIENTE de integración y la reconcilia
   entorno.simulado.modoStock = 'APLICADA'
   assert.equal(r.status, 202, r.texto)
   assert.equal(r.json.estadoIntegracion, 'PENDIENTE')
-  assert.deepEqual(await totales(entorno.dbs.a), { comprobantes: antes.comprobantes + 1, cc: antes.cc + 1 })
+  assert.deepEqual(await totales(entorno.dbs.a), { comprobantes: antes.comprobantes + 1, cc: antes.cc })
 
   const reconciliacion = await a.pedir('GET', '/comprobantes/reconciliar-pendientes', { en: entorno.backends[1] })
   assert.equal(reconciliacion.status, 200, reconciliacion.texto)

@@ -2,6 +2,12 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Cuenta Corriente calculada — primer microobjetivo cerrado en desarrollo — 27/12/2026
+
+- El saldo y los movimientos de un proveedor se calculan desde comprobantes definitivos y pagos, incluidas las notas internas (`cuentaCorrienteService.js`). Todavía no hay endpoint ni pantalla.
+- El alta dejó de leer y grabar `compras_cc_movimientos`. La tabla se conserva y la reconciliación la sigue limpiando.
+- Pruebas con PostgreSQL descartable: 154 aprobadas y 17 fallas preexistentes sin corregir. Al implementar la Orden de Pago se deberán contar sólo los pagos ejecutados. [Documento 14](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#15-primer-microobjetivo-cuenta-corriente-calculada).
+
 ## Consulta de Remitos — microobjetivo 4 cerrado en desarrollo — 24/12/2026
 
 - **Comprobantes** tiene las pestañas **Facturas y notas** y **Remitos**. `GET /api/remitos`, su consulta individual y su PDF son de sólo lectura y por empresa. Se listan los confirmados con stock actualizado.

@@ -2,7 +2,7 @@
 
 Versión vigente: **Compras v1.1.0**
 
-Última actualización: **24/12/2026**
+Última actualización: **27/12/2026**
 
 ## Punto de corte y etapa vigente
 
@@ -450,9 +450,9 @@ La asociación con Facturas u Órdenes de Compra y la reversa o compensación de
 
 ### Cuenta Corriente
 
-El alta de comprobantes que corresponde afectar cuenta corriente ya crea `compras_cc_movimientos` dentro de la transacción local. El módulo completo de consulta/reporte, aplicaciones y pagos continúa pendiente. La tabla conserva físicamente `saldo_acumulado` y el alta vigente lo calcula a partir del último movimiento; no fue eliminado.
+**Primer microobjetivo cerrado en desarrollo (27/12/2026):** el saldo y los movimientos de un proveedor se calculan desde comprobantes definitivos y pagos, incluidas las notas internas. El alta ya no lee ni graba `compras_cc_movimientos`; la tabla se conserva y la reconciliación la sigue limpiando. Continúan pendientes el endpoint y la pantalla de consulta, las aplicaciones, los pagos y las anulaciones.
 
-La decisión funcional para la evolución es que el saldo general del proveedor se reconstruya desde débitos y créditos y no dependa de `saldo_acumulado` como fuente de verdad. Resolver esa deuda, incluida concurrencia y orden de movimientos, pertenece al futuro módulo de Cuenta Corriente.
+Quedan 17 fallas de pruebas preexistentes sin corregir, y al implementar la Orden de Pago la consulta deberá contar sólo los pagos ejecutados. [Alcance y resultados](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#15-primer-microobjetivo-cuenta-corriente-calculada).
 
 ### Total SES, Total Final Documental y Diferencia
 
@@ -490,7 +490,6 @@ El contrato completo está en [NuevoComprobante — flujo funcional y contrato O
 - Filas fiscales editables específicas para netos no gravados y exentos.
 - Resolución explícita de comprobantes mixtos en Simplificado, donde no hay artículos para clasificarlos.
 - Idempotencia local general del alta documental ante reenvíos posteriores a una respuesta perdida.
-- Movimientos de cuenta corriente para notas internas.
 - Sustitución del `window.confirm` del cambio de modo.
 - Confirmación definitiva del mapeo del id de artículo en Remitos.
 - Asociación de Remitos con Facturas y Órdenes de Compra.

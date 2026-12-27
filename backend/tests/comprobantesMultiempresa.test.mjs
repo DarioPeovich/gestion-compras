@@ -189,11 +189,6 @@ const crearDb = ({
       createMany: async (args) => eventos.push(['asociarRemitos', args]),
     },
     compras_cc_movimientos: {
-      findFirst: async (args) => {
-        eventos.push(['buscarUltimoMovimiento', args])
-        return { saldo_acumulado: 50 }
-      },
-      create: async (args) => eventos.push(['crearMovimiento', args]),
       deleteMany: async (args) => eventos.push(['eliminarMovimientos', args]),
     },
     compras_documentos: {
@@ -441,7 +436,6 @@ test('Empresa A persiste cabecera/detalles/CC e integra sólo con WinDev A', asy
   assert.equal(payload.actualizarStock, true)
   assert.ok(db.eventos.some(([tipo]) => tipo === 'crearDetalle'))
   assert.ok(db.eventos.some(([tipo]) => tipo === 'crearIva'))
-  assert.ok(db.eventos.some(([tipo]) => tipo === 'crearMovimiento'))
   assert.ok(db.eventos.some(([tipo]) => tipo === 'actualizarComprobanteTx'))
   const transaccion = db.eventos.find(([tipo]) => tipo === 'transaccion')[1]
   assert.equal(transaccion.nombre, 'BD_A')
@@ -550,15 +544,12 @@ test('WINEROD persiste pie fiscal, detalle operativo y cuenta corriente document
   const detalle = db.eventos.find(([evento]) => evento === 'crearDetalle')[1].data[0]
   const iva = db.eventos.find(([evento]) => evento === 'crearIva')[1].data[0]
   const tributos = db.eventos.find(([evento]) => evento === 'crearTributos')[1].data
-  const movimiento = db.eventos.find(([evento]) => evento === 'crearMovimiento')[1].data
   assert.equal(cabecera.subtotal, '213573.100000')
   assert.equal(cabecera.total, '277057.900000')
   assert.equal(cabecera.saldo, '277057.900000')
   assert.equal(iva.importe_iva, '44850.350000')
   assert.equal(tributos.find((fila) => fila.tributo_id === 4).importe, '12227.300000')
   assert.equal(detalle.importe_imp_interno, '12225.600000')
-  assert.equal(movimiento.debito, '277057.900000')
-  assert.equal(movimiento.credito, '0.000000')
 })
 
 test('factura simplificada sin artículos persiste exclusivamente el pie fiscal confirmado', async () => {
@@ -589,15 +580,12 @@ test('factura simplificada sin artículos persiste exclusivamente el pie fiscal 
   const cabecera = db.eventos.find(([evento]) => evento === 'crearCabecera')[1]
   const iva = db.eventos.find(([evento]) => evento === 'crearIva')[1].data[0]
   const tributos = db.eventos.find(([evento]) => evento === 'crearTributos')[1].data
-  const movimiento = db.eventos.find(([evento]) => evento === 'crearMovimiento')[1].data
   assert.equal(cabecera.subtotal, '100.000000')
   assert.equal(cabecera.total, '126.010000')
   assert.equal(cabecera.saldo, '126.010000')
   assert.equal(iva.base_imponible, '100.000000')
   assert.equal(iva.importe_iva, '21.000000')
   assert.equal(tributos.find((fila) => fila.tributo_id === 4).importe, '5.010000')
-  assert.equal(movimiento.debito, '126.010000')
-  assert.equal(movimiento.credito, '0.000000')
 })
 
 test('NC fiscal acredita cuenta corriente por el total documental confirmado', async () => {
@@ -612,10 +600,10 @@ test('NC fiscal acredita cuenta corriente por el total documental confirmado', a
       items: [{ ...bodyIntegrado().items[0], actualizar_costo: false }],
     }),
   })
-  const movimiento = db.eventos.find(([evento]) => evento === 'crearMovimiento')[1].data
+  const cabecera = db.eventos.find(([evento]) => evento === 'crearCabecera')[1]
   assert.equal(resultado.res.statusCode, 201)
-  assert.equal(movimiento.debito, '0.000000')
-  assert.equal(movimiento.credito, '24.210000')
+  assert.equal(cabecera.total, '24.210000')
+  assert.equal(cabecera.saldo, '24.210000')
 })
 
 test('integra código proveedor sin stock ni costo y conserva literalmente su valor', async () => {

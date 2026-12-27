@@ -722,7 +722,6 @@ timeout acotado de 40 segundos. Dentro de la misma unidad se realizan:
 - detalle de IVA;
 - tributos;
 - asociaciones con remitos;
-- movimiento de cuenta corriente, cuando corresponde;
 - persistencia de `operacion_id` y estado inicial;
 - llamada a WinDev y consultas limitadas de confirmación;
 - decisión final de commit o rollback.
@@ -838,8 +837,8 @@ La eliminación sólo ocurre ante `ERROR` o `NO_ENCONTRADA` confirmados:
 
 1. si existe un `compras_documentos` vinculado, vuelve a `PENDIENTE` y limpia
    comprobante, procesamiento y usuario de procesamiento;
-2. `compras_cc_movimientos` se elimina explícitamente porque su relación no usa
-   cascada;
+2. las filas de `compras_cc_movimientos` que existan se eliminan explícitamente
+   porque su relación no usa cascada (el alta ya no las genera);
 3. se elimina la cabecera de `compras_comprobantes` todavía marcada como
    `PENDIENTE`;
 4. PostgreSQL elimina por `ON DELETE CASCADE` las filas de
@@ -886,12 +885,11 @@ definitivos, incluidos:
 - las consultas, informes y anexos administrativos que utilicen comprobantes definitivos.
 
 Actualmente, ante un resultado incierto, el alta confirma en PostgreSQL la
-cabecera, los detalles, el IVA, los tributos y el movimiento de cuenta corriente
-cuando corresponde. Por lo tanto, la mera existencia de esas filas o el valor de
+cabecera, los detalles, el IVA y los tributos. Por lo tanto, la mera existencia de esas filas o el valor de
 `estado = 'CONFIRMADO'` en la cabecera resulta insuficiente para determinar su
 validez administrativa definitiva. El diseño de cada módulo deberá considerar
-también `estado_integracion`, incluidas las consecuencias sobre los saldos
-acumulados ya persistidos.
+también `estado_integracion`. La Cuenta Corriente ya lo hace: se calcula desde
+las operaciones y excluye las pendientes ([documento 14](14-Tesoreria-y-Orden-de-Pago.md#15-primer-microobjetivo-cuenta-corriente-calculada)).
 
 Una vez confirmada la aplicación (`APLICADA`), el comprobante queda disponible
 para los procesos administrativos que correspondan. Los comprobantes registrados

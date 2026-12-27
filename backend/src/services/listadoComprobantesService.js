@@ -20,7 +20,7 @@ export const FILTRO_TIPOS_LISTADO = Object.freeze({
 })
 
 // Definitivamente registrados (documento 05, sección 15). Los PENDIENTE sólo se informan en el aviso.
-const CONDICION_DEFINITIVOS = Object.freeze({
+export const CONDICION_DEFINITIVOS = Object.freeze({
   estado: 'CONFIRMADO',
   estado_integracion: { in: ['APLICADA', 'NO_REQUIERE'] },
 })

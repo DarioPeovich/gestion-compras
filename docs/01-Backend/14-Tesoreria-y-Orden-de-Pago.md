@@ -11,9 +11,10 @@ Es el documento responsable del diseño de Tesorería y Orden de Pago. El [Roadm
 | **Pendiente** (sección 9) | Falta decidir |
 | **Tensión** (sección 10) | Puntos que se contradicen o pueden interpretarse de dos maneras |
 | **Hallazgo comprobado** (sección 11) | Verificado en el código; describe lo que hay, no decide qué hacer |
-| **Propuesta de la revisión** (secciones 13 y 14) | Revisión arquitectónica independiente; **pendiente**, no es un requisito ni un alcance aprobado |
+| **Propuesta de la revisión** (secciones 13 y 14) | Revisión arquitectónica independiente; **pendiente** salvo lo que se marque como aprobado o reemplazado |
+| **Microobjetivo** (sección 15) | Recorte de implementación con su estado |
 
-Las precisiones del propietario posteriores a la revisión del 27/12/2026 se incorporaron a las secciones 3, 5 y 7, y forman parte de lo acordado.
+Las precisiones del propietario posteriores a la revisión del 27/12/2026 se incorporaron a las secciones 3, 5 y 7, y forman parte de lo acordado. La Cuenta Corriente calculada (sección 3.1) se aprobó después, también el 27/12/2026.
 
 ---
 
@@ -44,13 +45,28 @@ Las precisiones del propietario posteriores a la revisión del 27/12/2026 se inc
 
 ## 3. Saldos, movimientos e inicialización (acordado)
 
-- Los saldos se **calculan desde los movimientos**; un saldo acumulado no es fuente de verdad.
+- Los saldos se **calculan desde los movimientos**; un saldo acumulado no es fuente de verdad. En Cuenta Corriente los movimientos se calculan (3.1); en Tesorería se persisten.
 - Las correcciones se hacen por **reversión**, con **trazabilidad**.
 - El control de **saldo insuficiente se diferencia según el tipo de cuenta financiera** (precisión del 27/12/2026). La regla para cada tipo está pendiente (13, B).
 - Las cajas de Tesorería tienen **saldos continuos**, sin apertura ni cierre diario obligatorio. Los arqueos son controles independientes.
 - La puesta en marcha se hace con **saldos reales** por cuenta e **inventario de cheques**. No se toman como existencia real los totales ni la cartera históricos de Gestión Ventas.
 - Para comenzar **no se exige reconstruir cupones históricos**.
 - Los **datos históricos de notas internas no se modifican automáticamente** (precisión del 27/12/2026).
+
+### 3.1 Cuenta Corriente calculada (acordado, 27/12/2026)
+
+- Los **movimientos y el saldo general** de Cuenta Corriente se obtienen **directamente de las operaciones originales** (comprobantes y pagos), con una **consulta centralizada en un servicio del backend**. No se usa una vista SQL ni una tabla persistente de movimientos derivados.
+- Se reutilizan `compras_comprobantes`, `compras_pagos`, `compras_pagos_medios` y `compras_cc_aplicaciones`.
+- Las **notas de débito y crédito internas** integran la Cuenta Corriente según su efecto sobre la deuda.
+- Se **excluyen** los comprobantes pendientes de confirmación con Gestión Ventas y los que no afectan Cuenta Corriente.
+- Los **saldos individuales** se siguen almacenando en comprobantes y pagos.
+- Se garantizan **tres controles**: (1) saldo general calculado desde las operaciones originales; (2) saldo neto de comprobantes y pagos pendientes; (3) saldo de cada documento consistente con sus aplicaciones vigentes.
+- `saldo_acumulado` no es fuente de verdad.
+- **Anulaciones y reversiones** preservan el historial y su **fecha efectiva**.
+- Los **movimientos propios de Tesorería sí se persisten**, y los saldos de sus cuentas financieras se calculan desde ellos.
+- `compras_cc_movimientos` se **retira progresivamente** y todavía no se elimina. Una vez que deje de actualizarse, conservarla **no garantiza por sí sola un rollback seguro**: la versión anterior calcularía desde una tabla incompleta.
+
+**Contexto de desarrollo (27/12/2026):** SES Compras no está en producción. No se diagnostican ni diseñan procedimientos de regularización, recuperación o compatibilidad para datos históricos de prueba. Si los datos de desarrollo condicionan el diseño o las pruebas, se usan bases descartables o se reinicializan **con autorización expresa del propietario**.
 
 ## 4. Orden de Pago (acordado)
 
@@ -143,7 +159,7 @@ Las secciones 13 y 14 sugieren respuestas a varios de estos puntos. Siguen pendi
 - **P2. Cheque de terceros:** qué estados tiene, cómo se entrega o endosa en un pago y cómo se deposita.
 - **P3. Posición:** qué suma cada columna. En particular, si un ingreso informado sin confirmar integra algún saldo y si el cheque propio pendiente es compromiso o ya está descontado.
 - **P4. Cartera y Ventas sin Internet:** qué autoridad tiene un cheque registrado en Gestión Ventas antes de llegar a PostgreSQL, y qué pasa si después se anula el recibo.
-- **P5. Saldos individuales:** si se almacenan o se derivan de las aplicaciones (ver 10, T2).
+- **P5. Saldos individuales — RESUELTO (27/12/2026):** se almacenan en comprobantes y pagos, con los controles de 3.1.
 - **P6. Retenciones** (Ganancias, IIBB, IVA u otras): si alguna empresa es agente de retención; si integran el total cancelado de la orden junto con los medios de pago, y en qué momento se registran.
 
 **Operación**
@@ -167,8 +183,8 @@ Las secciones 13 y 14 sugieren respuestas a varios de estos puntos. Siguen pendi
 | N.º | Tensión | Lectura sugerida (no acordada) |
 | --- | --- | --- |
 | T1 | «Una orden pendiente no afecta Cuenta Corriente ni Tesorería» frente a la **reserva** de importes | La reserva no cambia saldos; sólo impide comprometer dos veces el mismo comprobante. Falta decidir qué pasa si una nota de crédito reduce un importe reservado |
-| T2 | Los saldos se calculan desde movimientos, pero hay **saldos individuales** y el esquema ya almacena `compras_comprobantes.saldo` y `compras_pagos.saldo` | Tratar el saldo almacenado como valor derivado y verificable (13, A5) |
-| T3 | Un cheque rechazado **no anula** la orden, y la nota de débito interna queda como evolución: la primera versión no tendría cómo **restituir la deuda** | Incluir al menos un ajuste manual de débito desde el inicio, por ejemplo la nota de débito interna con su movimiento (13, A1) |
+| T2 | Los saldos se calculan desde movimientos, pero hay **saldos individuales** almacenados en `compras_comprobantes.saldo` y `compras_pagos.saldo` | **RESUELTA (3.1):** se mantienen almacenados y se controlan contra las operaciones originales y las aplicaciones |
+| T3 | Un cheque rechazado **no anula** la orden, y la nota de débito interna y su seguimiento quedan como evolución | La nota de débito interna registrada a mano ya restituye la deuda, porque integra la Cuenta Corriente (3.1). La automatización sigue como evolución |
 | T4 | **PostgreSQL** es la fuente de verdad de la cartera, pero Gestión Ventas recibe cheques **sin Internet** | El registro de Ventas es un «ingreso informado» hasta la recepción confirmada |
 | T5 | La [Etapa 5 del Roadmap](../00-Proyecto/Roadmap.md#etapa-5) fija para la primera versión «la Tesorería necesaria para pagar» (22/12), alcance que la Tesorería operativa (25/12) reemplazó | Definir P14 y actualizar esa línea |
 | T6 | El **vencimiento de contado** predeterminado en la fecha de registración requiere identificar el contado, y el comprobante no tiene ese dato | Ver P12 |
@@ -184,6 +200,8 @@ Las secciones 13 y 14 sugieren respuestas a varios de estos puntos. Siguen pendi
 - No se encontraron en el esquema modelos de Tesorería, cuentas financieras ni cheques.
 
 ### 11.1 Hallazgos de la revisión independiente (comprobados, 27/12/2026)
+
+H1, H3 y H4 describen el mecanismo persistente que la sección 3.1 reemplaza: no requieren corregirse sobre la tabla. La sustitución (sección 15) está implementada y validada en desarrollo: el alta ya no lee ni graba esos movimientos. **Ninguna pantalla, informe ni servicio consulta hoy esos movimientos:** la única lectura sirve para calcular el acumulado siguiente.
 
 Verificados por lectura de código, esquema y migraciones. **No** se ejecutaron pruebas ni se consultaron bases de datos.
 
@@ -203,6 +221,8 @@ Verificados por lectura de código, esquema y migraciones. **No** se ejecutaron 
 - **REEMPLAZADO (25/12/2026):** el alcance «Tesorería mínima necesaria para pagar» (24/12) por la Tesorería operativa.
 - **REEMPLAZADO (27/12/2026):** «la ubicación de la cartera de cheques queda por evaluar» (24/12) por la cartera en PostgreSQL como fuente de verdad.
 - **REEMPLAZADO (27/12/2026):** la inicialización con saldos e inventario pasó de propuesta (26/12) a decisión.
+- **REEMPLAZADO (27/12/2026):** la persistencia de movimientos derivados en `compras_cc_movimientos`, por la Cuenta Corriente calculada (3.1).
+- **REEMPLAZADO (27/12/2026):** las propuestas A1 («que las notas internas generen movimiento; las históricas quedan sin tratar») y A5 en lo relativo a `saldo_acumulado`, por la misma decisión.
 
 ## 13. Revisión arquitectónica independiente (27/12/2026): propuestas pendientes
 
@@ -212,11 +232,11 @@ Verificados por lectura de código, esquema y migraciones. **No** se ejecutaron 
 
 | N.º | Tema | Propuesta | Base |
 | --- | --- | --- | --- |
-| A1 | **Notas internas en Cuenta Corriente** | Que las nuevas generen movimiento. La nota de débito interna permite además restituir la deuda por un rechazo (T3) y una nota interna por factura pendiente permite cargar saldos iniciales de proveedores (P9). Las históricas **no se modifican automáticamente**; falta decidir cómo se tratan | H1, H4 |
+| A1 | **Notas internas en Cuenta Corriente** | **REEMPLAZADA (3.1):** no generan movimientos; las incluye la consulta. Sigue pendiente, como idea de P9, usar una nota interna por factura pendiente para cargar saldos iniciales de proveedores | H1, H4 |
 | A2 | **Integridad de las imputaciones** | Reponer claves foráneas y exigir un único origen, un único destino e importe positivo, antes de empezar a usar la tabla | H2 |
 | A3 | **Comprobantes pendientes de Gestión Ventas** | Excluirlos de la selección de pagos e imputaciones, reutilizando el filtro del listado | H6 (la regla ya está acordada) |
 | A4 | **Pagos duplicados** | Identificador generado al abrir la orden, con restricción única; ante un reenvío, devolver el pago ya registrado | H5 |
-| A5 | **Saldos y concurrencia** (P5, T2) | Conservar `saldo` como valor derivado, actualizado en la misma transacción que la imputación y sólo si alcanza. Dejar de encadenar `saldo_acumulado`. Control que compare la suma de saldos con el saldo general | H3 |
+| A5 | **Saldos y concurrencia** | **Aprobado en 3.1:** saldos individuales almacenados y tres controles; `saldo_acumulado` deja de usarse. **Pendiente:** actualizar el saldo en la misma transacción que la imputación y sólo si alcanza | H3 |
 | A6 | **Cheques propios** | Regla **acordada** (sección 5). Propuesta: tratar el cheque entregado y no debitado como compromiso, y mostrar en la Posición saldo, cheques pendientes y diferencia (P3) | Sección 5 |
 | A7 | **Anulación de la Orden de Pago** (P7) | Incluirla en la primera versión: revertir movimientos, restituir saldos y devolver a cartera el cheque de terceros. Impedirla si el cheque propio ya se debitó o el anticipo ya se aplicó. No es el circuito de cheque rechazado | Sección 5 |
 | A8 | **Independencia y ubicación** (P13) | Cuentas y movimientos sin dependencia de proveedores, en la **misma base PostgreSQL de la empresa y el mismo backend**, para conservar una sola transacción | — |
@@ -251,7 +271,7 @@ El pago no requiere llamar a WinDev, por lo que puede resolverse en una sola tra
 
 | Paso | Contenido | Criterio de finalización |
 | --- | --- | --- |
-| 1 | Base de Cuenta Corriente (A1, A2, A3, A5) | Los saldos individuales coinciden con el general, informando aparte las notas internas históricas |
+| 1 | Base de Cuenta Corriente: cálculo desde las operaciones (sección 15), integridad de imputaciones (A2), exclusión de pendientes (A3) y saldos (A5) | Los tres controles de 3.1 coinciden |
 | 2 | Tesorería básica: cuentas, saldos iniciales y movimientos manuales | Una caja y un banco reflejan los saldos reales |
 | 3 | Pago directo con efectivo y transferencia, anticipos y anulación | Pagar, reenviar y anular no duplica ni descuadra |
 | 4 | Consulta de Cuenta Corriente y aplicación de saldos a favor | Se explica el saldo de cualquier proveedor |
@@ -261,3 +281,72 @@ El pago no requiere llamar a WinDev, por lo que puede resolverse en una sola tra
 | 8 | Pago diferido e integración automática con Ventas | Etapas posteriores |
 
 El paso 1 adelanta sólo la base de integridad: la consulta de Cuenta Corriente sigue después del pago, como se acordó el 24/12/2026.
+
+## 15. Primer microobjetivo: Cuenta Corriente calculada
+
+**Estado: CERRADO EN DESARROLLO (27/12/2026).** Aprobado, implementado y validado por el propietario. El alcance es el que describe esta sección; lo demás sigue sin autorización. Resultados en [Resultados de las pruebas](#resultados-de-las-pruebas-27122026).
+
+**Objetivo funcional.** El saldo y los movimientos de Cuenta Corriente de un proveedor salen de los comprobantes y pagos, incluidas las notas internas, y el alta deja de grabar movimientos derivados.
+
+**Cambios necesarios**
+
+1. Crear un servicio de Cuenta Corriente, de sólo lectura, que para un proveedor devuelva:
+   - los movimientos ordenados por fecha, registración e identificador, con débito, crédito y saldo progresivo;
+   - el saldo general (control 1) y el saldo neto de saldos individuales (control 2), leídos de forma consistente.
+2. Reglas del cálculo: comprobantes `CONFIRMADO` con integración `APLICADA` o `NO_REQUIERE`, reutilizando el criterio del listado; signo según `produce` del tipo (`D` débito, `C` crédito), nunca según `factor`, porque el remito también vale 1; se excluye el tipo `OrdPago`; los pagos de `compras_pagos` son créditos.
+3. En el alta, dejar de leer e insertar `compras_cc_movimientos`. El borrado durante la reconciliación se conserva hasta que se elimine la tabla.
+
+**Archivos afectados**
+
+| Archivo | Cambio |
+| --- | --- |
+| `backend/src/services/cuentaCorrienteService.js` | Nuevo |
+| `backend/src/controllers/comprobantes.controller.js` | Quitar el bloque de Cuenta Corriente del alta |
+| `backend/src/services/listadoComprobantesService.js` | Exportar el criterio de comprobantes definitivos |
+| `backend/tests/cuentaCorriente.test.mjs` | Nuevo |
+| Pruebas `blindajeEvaluadorRegistro`, `comprobantesMultiempresa`, `contingenciaReview`, `destinosTributariosEmpresa`, `laboratorio2RevisionConfirmada` y `consolidacionE2EPostgresReal` | Dejar de esperar el movimiento persistido |
+| Documentación (05, Estado Actual, CHANGELOG, flujo de Nuevo Comprobante) | Después de validar |
+
+Sin cambios en el esquema Prisma, las migraciones ni el frontend; `precisionEconomicaSchema` no cambia.
+
+**Pruebas proporcionales.** Con PostgreSQL real descartable, como en el listado:
+
+- Factura, nota de crédito, débito y las dos notas internas: signo, saldo y orden correctos.
+- Un comprobante pendiente no aparece, y aparece al pasar a `APLICADA`.
+- Un pago cargado directamente en la base resta completo; un tipo sin efecto no interviene.
+- Dos proveedores no se mezclan, y las sumas conservan seis decimales.
+- Ejecutar las pruebas afectadas y comparar con las fallas previas conocidas.
+
+**Criterios de aceptación**
+
+- Después de un alta real en una base descartable, el saldo del servicio incluye el comprobante y los controles 1 y 2 coinciden.
+- El alta no agrega filas en `compras_cc_movimientos` y ningún código la lee.
+- No aparecen fallas nuevas en las pruebas ejecutadas.
+
+**Límites.** No incluye: endpoint ni pantalla de Cuenta Corriente; pagos, anticipos, aplicaciones ni anulaciones (la anulación agregará estado y fecha efectiva junto con la Orden de Pago, y entonces se amplía la consulta); el control 3, que requiere las aplicaciones y su integridad (A2); eliminar la tabla o migraciones; cambios en datos; ni Tesorería.
+
+### Resultados de las pruebas (27/12/2026)
+
+PostgreSQL local con bases descartables, eliminadas al terminar; Gestión Ventas simulada.
+
+| Ejecución | Resultado |
+| --- | --- |
+| `cuentaCorriente.test.mjs` (`SES_CTACTE_PG_REAL=1`) | 5 de 5 |
+| Línea base previa, con PostgreSQL: listado y recorrido integral | 24 de 24 |
+| Pruebas afectadas y la nueva, con PostgreSQL, después del cambio | 171 pruebas: 154 aprobadas, 17 fallidas, 0 omitidas |
+
+Las 17 fallas son **preexistentes**: tienen los mismos nombres que en la línea base tomada antes de modificar el código. Por decisión del propietario no se corrigen en este microobjetivo.
+
+| Fallas | Prueba | Causa observada |
+| --- | --- | --- |
+| 6 | `blindajeEvaluadorRegistro` | El operador simulado no informa `login` ni `windevUserId`; el alta responde 401 |
+| 6 | `destinosTributariosEmpresa` | La misma |
+| 3 | `laboratorio2RevisionConfirmada` | La misma |
+| 1 | `contingenciaReview` (archivo completo) | Importa `frontend/src/services/packCompraArticulo.js`, que no existe |
+| 1 | `comprobantesMultiempresa`, aislamiento PostgreSQL real | La base local `ses_compras_baseline_test` tiene el esquema atrasado |
+
+Agregando temporalmente el operador, los tres primeros archivos pasaron 44 de 44; luego se restauraron. El ajuste de `contingenciaReview` sólo tiene verificada la sintaxis.
+
+**Pendiente para la Orden de Pago.** El servicio toma hoy todas las filas de `compras_pagos`. Cuando los pagos tengan estados, deberá contar **exclusivamente los pagos ejecutados**.
+
+**Después.** Eliminar la tabla y su borrado en la reconciliación, en una migración posterior y con autorización propia.
