@@ -247,7 +247,9 @@ pg('producción: rutas experimentales cerradas aun con sus banderas encendidas y
 const MIGRACION_RETIRO_CC = '20261227000000_retiro_compras_cc_movimientos'
 const cadenaAnteriorAlRetiro = (destino) => {
   cpSync(join(RAIZ_BACKEND, 'prisma'), destino, { recursive: true })
-  rmSync(join(destino, 'migrations', MIGRACION_RETIRO_CC), { recursive: true })
+  for (const m of readdirSync(join(destino, 'migrations'), { withFileTypes: true })) {
+    if (m.isDirectory() && m.name >= MIGRACION_RETIRO_CC) rmSync(join(destino, 'migrations', m.name), { recursive: true })
+  }
   return join(destino, 'schema.prisma')
 }
 // Dependencias actuales por un enlace en el nivel superior; en backend/node_modules sólo el cliente propio, que tiene prioridad al resolverse.

@@ -115,6 +115,9 @@ model compras_comprobantes {
   compras_comprobantes_tributos_detalle compras_comprobantes_tributos_detalle[]
   compras_remitos_asociados             compras_remitos_asociados[]
   compras_documento                     compras_documentos?
+  aplicaciones_como_nota_credito        compras_cc_aplicaciones[]               @relation("AplicacionNotaCredito")
+  aplicaciones_como_factura             compras_cc_aplicaciones[]               @relation("AplicacionFactura")
+  aplicaciones_como_nota_debito         compras_cc_aplicaciones[]               @relation("AplicacionNotaDebito")
 
   @@unique([proveedor_id, comprobante_tipo_id, punto_venta, numero_comprobante], map: "uix_comprobantes_fiscal")
   @@index([proveedor_id], map: "ix_comprobantes_proveedor")
@@ -220,6 +223,7 @@ model compras_remitos_asociados {
   @@index([remito_id], map: "ix_remitos_asoc_remito")
 }
 
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model compras_cc_aplicaciones {
   id                  Int                 @id @default(autoincrement())
   proveedor_id        Int
@@ -233,6 +237,9 @@ model compras_cc_aplicaciones {
   created_at          DateTime            @default(now()) @db.Timestamp(6)
   compras_pagos       compras_pagos?      @relation(fields: [pago_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   compras_proveedores compras_proveedores @relation(fields: [proveedor_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  compras_nota_credito compras_comprobantes? @relation("AplicacionNotaCredito", fields: [nota_credito_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  compras_factura      compras_comprobantes? @relation("AplicacionFactura", fields: [factura_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  compras_nota_debito  compras_comprobantes? @relation("AplicacionNotaDebito", fields: [nota_debito_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@index([proveedor_id], map: "idx_compras_cc_aplic_proveedor")
   @@index([pago_id], map: "idx_compras_cc_aplic_pago")

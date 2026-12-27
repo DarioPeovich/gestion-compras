@@ -264,6 +264,8 @@ Actualmente continúa en evolución.
 
 Desde el 27/12/2026 el saldo y los movimientos se calculan desde comprobantes y pagos. La migración empresarial `20261227000000_retiro_compras_cc_movimientos` retiró la tabla derivada de `compras_dev` y el modelo Prisma perdió sus tres relaciones inversas asociadas. Se conservan las operaciones originales y sus saldos individuales. [Documento 14](14-Tesoreria-y-Orden-de-Pago.md#16-retiro-de-compras_cc_movimientos).
 
+`compras_cc_aplicaciones` exige un origen (pago o nota de crédito), un destino (factura o nota de débito) e importe positivo y finito en `DECIMAL(19,6)`. Los tres vínculos con comprobantes tienen claves foráneas con `NO ACTION` al borrar o actualizar. La migración empresarial `20261227001000_integridad_cc_aplicaciones` quedó validada en `compras_dev`. [Documento 14](14-Tesoreria-y-Orden-de-Pago.md#17-integridad-de-compras_cc_aplicaciones-a2).
+
 ---
 
 ## 3.5 Integración

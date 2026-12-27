@@ -2,6 +2,11 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Integridad de `compras_cc_aplicaciones` (A2) — cerrada en desarrollo — 27/12/2026
+
+- Se incorporaron tres claves foráneas a comprobantes y tres controles que exigen origen único, destino único e importe positivo y finito.
+- Se probó la migración en bases descartables. En `compras_dev` se aplicó tras verificar el respaldo y se confirmaron las seis restricciones activas y validadas. [Validación de A2](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#17-integridad-de-compras_cc_aplicaciones-a2).
+
 ## Retiro de `compras_cc_movimientos` — cerrado en desarrollo — 27/12/2026
 
 - Se eliminó la tabla derivada del esquema empresarial y su último uso en la reconciliación. Se conserva el cálculo desde comprobantes y pagos.

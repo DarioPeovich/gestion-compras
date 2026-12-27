@@ -192,7 +192,7 @@ Las secciones 13 y 14 sugieren respuestas a varios de estos puntos. Siguen pendi
 ## 11. Situación actual del código (verificada el 27/12/2026)
 
 - Existen en el esquema `compras_pagos`, `compras_pagos_medios` y `compras_cc_aplicaciones`. Su uso operativo para pagos está por desarrollar.
-- La estructura de `compras_cc_aplicaciones` permite relacionar una nota de crédito con una factura sin requerir un pago, con las limitaciones de H2.
+- La estructura de `compras_cc_aplicaciones` permite relacionar una nota de crédito con una factura sin requerir un pago. La integridad estructural quedó validada en la sección 17.
 - `compras_pagos` no tiene Tesorería, estado ni moneda; el medio es un texto.
 - El alta de comprobantes graba el `saldo` individual. El saldo progresivo se calcula en el servicio de Cuenta Corriente.
 - El alta manual exige vencimiento en las facturas y no admite uno anterior a la emisión.
@@ -202,6 +202,7 @@ Las secciones 13 y 14 sugieren respuestas a varios de estos puntos. Siguen pendi
 ### 11.1 Hallazgos de la revisión independiente (comprobados, 27/12/2026)
 
 H1, H3 y H4 describen el mecanismo persistente anterior, reemplazado por el cálculo de la sección 3.1. La sustitución se validó en la sección 15 y la tabla se retiró en la sección 16.
+H2 describe el esquema anterior a A2. La sección 17 registra su resolución.
 
 Verificados por lectura de código, esquema y migraciones. **No** se ejecutaron pruebas ni se consultaron bases de datos.
 
@@ -226,14 +227,14 @@ Verificados por lectura de código, esquema y migraciones. **No** se ejecutaron 
 
 ## 13. Revisión arquitectónica independiente (27/12/2026): propuestas pendientes
 
-**Estado: PROPUESTA PENDIENTE.** Ninguna está aprobada ni autoriza a implementar. Donde una propuesta se apoya en una decisión de las secciones 1 a 7, rige la decisión.
+Las propuestas siguen pendientes de aprobación salvo donde se indica otro estado. Donde una propuesta se apoya en una decisión de las secciones 1 a 7, rige la decisión.
 
 ### A. A resolver antes de implementar
 
 | N.º | Tema | Propuesta | Base |
 | --- | --- | --- | --- |
 | A1 | **Notas internas en Cuenta Corriente** | **REEMPLAZADA (3.1):** no generan movimientos; las incluye la consulta. Sigue pendiente, como idea de P9, usar una nota interna por factura pendiente para cargar saldos iniciales de proveedores | H1, H4 |
-| A2 | **Integridad de las imputaciones** | Reponer claves foráneas y exigir un único origen, un único destino e importe positivo, antes de empezar a usar la tabla | H2 |
+| A2 | **Integridad de las imputaciones** | **Cerrada en desarrollo (sección 17).** Se repusieron las claves foráneas y se exige un único origen, un único destino e importe positivo y finito | H2 |
 | A3 | **Comprobantes pendientes de Gestión Ventas** | Excluirlos de la selección de pagos e imputaciones, reutilizando el filtro del listado | H6 (la regla ya está acordada) |
 | A4 | **Pagos duplicados** | Identificador generado al abrir la orden, con restricción única; ante un reenvío, devolver el pago ya registrado | H5 |
 | A5 | **Saldos y concurrencia** | **Aprobado en 3.1:** saldos individuales almacenados y tres controles; `saldo_acumulado` deja de usarse. **Pendiente:** actualizar el saldo en la misma transacción que la imputación y sólo si alcanza | H3 |
@@ -361,4 +362,14 @@ La corrida final de Claude Code dio 155 pruebas aprobadas y las 17 fallas preexi
 
 **Aplicación local autorizada.** Codex respaldó `compras_dev` en `compras_dev-antes-retiro-cc-20261227152428885.dump` y verificó la lectura completa del archivo. Detuvo el backend, aplicó únicamente la migración de retiro y confirmó la ausencia de la tabla. Coincidieron los recuentos de comprobantes, pagos y aplicaciones y las sumas de los saldos individuales de comprobantes y pagos antes y después. El backend reinició con el código actualizado y `npm run dev:check` pasó. La reconciliación posterior al retiro se ejercitó en la base descartable con Gestión Ventas simulada.
 
-La aplicación se limitó a `compras_dev`. El retiro requiere coordinar el código y el esquema porque el backend anterior todavía consulta la tabla al reconciliar. La integridad de `compras_cc_aplicaciones` queda pendiente de autorización y no se inició en este microobjetivo.
+La aplicación se limitó a `compras_dev`. El retiro requiere coordinar el código y el esquema porque el backend anterior todavía consulta la tabla al reconciliar.
+
+## 17. Integridad de `compras_cc_aplicaciones` (A2)
+
+**Cerrada y validada en desarrollo el 27/12/2026.** La migración empresarial `20261227001000_integridad_cc_aplicaciones` agrega tres claves foráneas a comprobantes (nota de crédito, factura y nota de débito), sin borrado ni actualización en cascada. Otras tres restricciones exigen exactamente un origen (pago o nota de crédito), un destino (factura o nota de débito) e importe positivo y finito. Se conservaron las claves foráneas existentes y la precisión `DECIMAL(19,6)`. Las seis restricciones se agregan en un solo `ALTER TABLE`.
+
+**Pruebas de Claude Code en bases descartables.** La cadena completa admitió las cuatro combinaciones de origen y destino, incluidas aplicaciones parciales, y rechazó las referencias inexistentes, el borrado de comprobantes referenciados y los valores inválidos. Al actualizar una base con aplicaciones válidas, las filas quedaron idénticas. Al actualizar una base con una fila incompatible, PostgreSQL rechazó la migración sin modificar filas ni dejar restricciones parciales. La corrida focalizada registró 158 pruebas aprobadas y las 17 fallas preexistentes de la sección 15, sin omisiones. Las suites de Central, actualización y traslado quedaron sin ejecutar.
+
+**Aplicación local autorizada.** Codex respaldó `compras_dev` en `compras_dev_pre_A2_2026-12-27T15-39-59-990Z.dump` y verificó la lectura completa del archivo con `pg_restore`. Prisma aplicó únicamente A2 en esa base. Codex confirmó el fin de la migración en el registro de Prisma y las seis restricciones activas y validadas en PostgreSQL. La tabla tenía cero filas antes y después.
+
+Las reglas operativas de tipo y estado del comprobante, coincidencia de proveedor y disponibilidad de saldo corresponden al futuro registro de aplicaciones. El diseño del modelo de datos de Tesorería requiere una autorización aparte.

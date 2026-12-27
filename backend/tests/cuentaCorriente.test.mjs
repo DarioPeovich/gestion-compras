@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { cpSync, mkdtempSync, rmSync } from 'node:fs'
+import { cpSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { after, before } from 'node:test'
@@ -185,7 +185,9 @@ pg('retiro de la tabla derivada: sólo desaparece ella y la reconciliación sigu
   let cliente
   try {
     cpSync(join(import.meta.dirname, '..', 'prisma'), carpeta, { recursive: true })
-    rmSync(join(carpeta, 'migrations', RETIRO), { recursive: true })
+    for (const m of readdirSync(join(carpeta, 'migrations'), { withFileTypes: true })) {
+      if (m.isDirectory() && m.name >= RETIRO) rmSync(join(carpeta, 'migrations', m.name), { recursive: true })
+    }
     await admin.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${BASE_RETIRO}" WITH (FORCE)`)
     await admin.$executeRawUnsafe(`CREATE DATABASE "${BASE_RETIRO}"`)
     migrar(join(carpeta, 'schema.prisma'))
