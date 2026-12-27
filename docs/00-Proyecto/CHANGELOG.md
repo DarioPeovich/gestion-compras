@@ -2,6 +2,11 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Movimientos de Tesorería — cerrados en desarrollo — 27/12/2026
+
+- El backend incorpora aperturas, ingresos y egresos manuales, transferencias inmediatas y pendientes de recepción, devoluciones y reversiones para cajas y bancos en ARS.
+- La corrida final pasó 19 de 19 pruebas en bases descartables. En `compras_dev` se aplicó la migración con respaldo previo verificado y se confirmó que las tablas nuevas quedaron vacías. [Validación del cierre](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#196-validación-y-cierre).
+
 ## Modelo base de Tesorería — cerrado en desarrollo — 27/12/2026
 
 - El backend incorpora Tesorerías, cuentas financieras de caja y banco en ARS y autorizaciones de operadores por empresa.

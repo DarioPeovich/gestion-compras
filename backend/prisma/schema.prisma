@@ -592,6 +592,9 @@ model compras_cuentas_financieras {
   created_at    DateTime           @default(now()) @db.Timestamptz(6)
   updated_at    DateTime           @default(now()) @db.Timestamptz(6)
   tesoreria     compras_tesorerias @relation(fields: [tesoreria_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  movimientos            compras_tesoreria_movimientos[]
+  transferencias_origen  compras_tesoreria_transferencias[] @relation("transferencia_origen")
+  transferencias_destino compras_tesoreria_transferencias[] @relation("transferencia_destino")
 
   @@index([tesoreria_id], map: "ix_compras_cuentas_financieras_tesoreria")
 }
@@ -603,4 +606,62 @@ model compras_tesorerias_operadores {
   tesoreria    compras_tesorerias @relation(fields: [tesoreria_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@id([tesoreria_id, usuario_id])
+}
+
+model compras_tesoreria_operaciones {
+  id         String                          @id @db.Uuid
+  tipo       String                          @db.VarChar(40)
+  usuario_id String                          @db.Uuid
+  huella     String
+  resultado  Json?
+  created_at DateTime                        @default(now()) @db.Timestamptz(6)
+  movimientos compras_tesoreria_movimientos[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model compras_tesoreria_transferencias {
+  id                   Int                             @id @default(autoincrement())
+  origen_id            Int
+  destino_id           Int
+  importe              Decimal                         @db.Decimal(18, 2)
+  estado               String                          @db.VarChar(10)
+  concepto             String                          @db.VarChar(250)
+  envio_fecha          DateTime                        @db.Date
+  envio_usuario_id     String                          @db.Uuid
+  cierre_fecha         DateTime?                       @db.Date
+  cierre_usuario_id    String?                         @db.Uuid
+  reversion_fecha      DateTime?                       @db.Date
+  reversion_usuario_id String?                         @db.Uuid
+  reversion_motivo     String?                         @db.VarChar(250)
+  created_at           DateTime                        @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime                        @default(now()) @db.Timestamptz(6)
+  origen               compras_cuentas_financieras     @relation("transferencia_origen", fields: [origen_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  destino              compras_cuentas_financieras     @relation("transferencia_destino", fields: [destino_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  movimientos          compras_tesoreria_movimientos[]
+
+  @@index([estado], map: "ix_compras_tesoreria_transferencias_estado")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// Sus índices únicos parciales (apertura, corrección y transferencia) existen sólo en la migración.
+model compras_tesoreria_movimientos {
+  id                     Int                               @id @default(autoincrement())
+  operacion_id           String                            @db.Uuid
+  cuenta_id              Int
+  clase                  String                            @db.VarChar(15)
+  sentido                String                            @db.VarChar(7)
+  importe                Decimal                           @db.Decimal(18, 2)
+  fecha_efectiva         DateTime                          @db.Date
+  usuario_id             String                            @db.Uuid
+  concepto               String                            @db.VarChar(250)
+  transferencia_id       Int?
+  movimiento_original_id Int?
+  created_at             DateTime                          @default(now()) @db.Timestamptz(6)
+  operacion              compras_tesoreria_operaciones     @relation(fields: [operacion_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  cuenta                 compras_cuentas_financieras       @relation(fields: [cuenta_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  transferencia          compras_tesoreria_transferencias? @relation(fields: [transferencia_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  movimiento_original    compras_tesoreria_movimientos?    @relation("movimiento_original", fields: [movimiento_original_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  correcciones           compras_tesoreria_movimientos[]   @relation("movimiento_original")
+
+  @@index([cuenta_id, fecha_efectiva, id], map: "ix_compras_tesoreria_movimientos_cuenta")
 }

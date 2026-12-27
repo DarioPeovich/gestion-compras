@@ -25,6 +25,11 @@ export const errorHandler = (err, req, res, next) => {
     return res.status(err.status).json({ ok: false, error: err.message, code: err.code })
   }
 
+  // Rechazos de dominio de Tesorería: con el código estable el cliente distingue, p. ej., cuándo debe confirmar un saldo bancario negativo.
+  if (err.name === 'TesoreriaError') {
+    return res.status(err.status).json({ ok: false, error: err.message, ...(err.code ? { code: err.code } : {}), ...(err.detalle ?? {}) })
+  }
+
   console.error(err.stack)
 
   const status = err.status || 500

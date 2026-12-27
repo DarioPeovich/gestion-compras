@@ -34,6 +34,7 @@ const pg = (nombre, fn) => test(nombre, { skip: HABILITADO ? false : 'requiere S
 let admin
 let global
 let cadenaPrevia
+let cadenaBase
 let servidor
 let url
 const dbs = {}
@@ -75,6 +76,11 @@ before(async () => {
   for (const m of readdirSync(join(cadenaPrevia, 'migrations'), { withFileTypes: true })) {
     if (m.isDirectory() && m.name >= MIGRACION) rmSync(join(cadenaPrevia, 'migrations', m.name), { recursive: true })
   }
+  cadenaBase = mkdtempSync(join(tmpdir(), 'ses-tesoreria-base-'))
+  cpSync(PRISMA, cadenaBase, { recursive: true })
+  for (const m of readdirSync(join(cadenaBase, 'migrations'), { withFileTypes: true })) {
+    if (m.isDirectory() && m.name > MIGRACION) rmSync(join(cadenaBase, 'migrations', m.name), { recursive: true })
+  }
   assert.match(migrar(BASES.a), new RegExp(MIGRACION))
   migrar(BASES.b)
   prisma(['migrate', 'deploy', '--schema', join(PRISMA, 'global', 'schema.prisma')], { SES_GLOBAL_DATABASE_URL: urlDe(BASES.global) })
@@ -114,6 +120,7 @@ after(async () => {
   for (const base of Object.values(BASES)) await admin.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${base}" WITH (FORCE)`)
   await admin.$disconnect()
   rmSync(cadenaPrevia, { recursive: true, force: true })
+  rmSync(cadenaBase, { recursive: true, force: true })
 })
 
 pg('base nueva: verificar no escribe; ejecutar crea una Tesorería General y una Caja General; repetir conserva', async () => {
@@ -150,7 +157,7 @@ pg('desde el esquema anterior: la migración sólo agrega las tres tablas y la i
   const tablas = async () => (await dbs.previa.$queryRawUnsafe(`SELECT table_name::text AS t FROM information_schema.tables WHERE table_schema = 'public' ORDER BY 1`)).map((f) => f.t)
   const antes = { tablas: await tablas(), proveedores: await dbs.previa.compras_proveedores.findMany() }
 
-  assert.match(migrar(BASES.previa), new RegExp(MIGRACION))
+  assert.match(migrar(BASES.previa, join(cadenaBase, 'schema.prisma')), new RegExp(MIGRACION))
   assert.deepEqual(await tablas(), [...antes.tablas, 'compras_cuentas_financieras', 'compras_tesorerias', 'compras_tesorerias_operadores'].sort())
   assert.deepEqual(await dbs.previa.compras_proveedores.findMany(), antes.proveedores)
   assert.equal(ejecutar(BASES.previa).codigo, 0)

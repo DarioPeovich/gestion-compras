@@ -8,10 +8,12 @@ const MONEDA = 'ARS'
 const INCLUIR = { cuentas: { orderBy: { id: 'asc' } }, operadores: { orderBy: { usuario_id: 'asc' } } }
 
 export class TesoreriaError extends Error {
-  constructor(message, status = 400) {
+  constructor(message, status = 400, code, detalle) {
     super(message)
     this.name = 'TesoreriaError'
     this.status = status
+    this.code = code
+    this.detalle = detalle
   }
 }
 

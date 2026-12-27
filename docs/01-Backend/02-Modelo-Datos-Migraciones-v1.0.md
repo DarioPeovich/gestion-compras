@@ -312,6 +312,8 @@ La migración empresarial `20261227002000_tesoreria_base`, validada en `compras_
 
 La inicialización por empresa crea Tesorería General y Caja General ARS mediante claves de sistema únicas. Al repetirla se conserva la configuración. [Modelo y validación](14-Tesoreria-y-Orden-de-Pago.md#18-modelo-base-de-tesorería).
 
+La migración `20261227003000_tesoreria_movimientos`, aplicada en `compras_dev`, agrega `compras_tesoreria_operaciones` para la identidad y el resultado de los actos, `compras_tesoreria_transferencias` para el estado y las fechas del traspaso, y `compras_tesoreria_movimientos` para calcular los saldos desde los registros. La migración no carga fondos. [Movimientos y validación](14-Tesoreria-y-Orden-de-Pago.md#19-movimientos-de-tesorería).
+
 ---
 
 # 4. Modelo Relacional

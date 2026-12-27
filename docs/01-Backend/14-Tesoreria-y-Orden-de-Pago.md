@@ -1,6 +1,6 @@
 # 14. SES Tesorería y Orden de Pago — Diseño funcional
 
-**Estado (27/12/2026):** modelo base de Tesorería **cerrado y validado en desarrollo** (sección 18). El diseño funcional de los siguientes microobjetivos sigue en consolidación y requiere autorización expresa para implementar.
+**Estado (27/12/2026):** modelo base y movimientos de Tesorería **cerrados en desarrollo** (secciones 18 y 19). Orden de Pago requiere una autorización aparte.
 
 Es el documento responsable del diseño de Tesorería y Orden de Pago. El [Roadmap](../00-Proyecto/Roadmap.md#etapa-5) conserva sólo su efecto sobre etapas y prioridades; el relevamiento de Gestión Ventas está en el [documento 05, sección 20](05-Integracion-Node-WinDev.md#20-relevamiento-de-gestión-ventas-para-ses-tesorería-26122026).
 
@@ -48,8 +48,8 @@ Las precisiones del propietario posteriores a la revisión del 27/12/2026 se inc
 
 - Los saldos se **calculan desde los movimientos**; un saldo acumulado no es fuente de verdad. En Cuenta Corriente los movimientos se calculan (3.1); en Tesorería se persisten.
 - Las correcciones se hacen por **reversión**, con **trazabilidad**.
-- Una transferencia interna confirmada conserva el total de fondos: disminuye una cuenta y aumenta otra por el mismo importe. Las transferencias pendientes de recepción se tratarán al diseñar los movimientos.
-- El control de **saldo insuficiente se diferencia según el tipo de cuenta financiera** (precisión del 27/12/2026). La regla para cada tipo está pendiente (13, B).
+- Una transferencia interna confirmada conserva el total de fondos: disminuye una cuenta y aumenta otra por el mismo importe. La sección 19 detalla la propuesta para las transferencias pendientes de recepción.
+- El control de **saldo insuficiente se diferencia según el tipo de cuenta financiera** (precisión del 27/12/2026). Las reglas para caja y banco se detallan en la propuesta de la sección 19.
 - Las cajas de Tesorería tienen **saldos continuos**, sin apertura ni cierre diario obligatorio. Los arqueos son controles independientes.
 - La puesta en marcha se hace con **saldos reales** por cuenta e **inventario de cheques**. No se toman como existencia real los totales ni la cartera históricos de Gestión Ventas.
 - Para comenzar **no se exige reconstruir cupones históricos**.
@@ -168,7 +168,7 @@ Las secciones 13 y 14 sugieren respuestas a varios de estos puntos. Siguen pendi
 
 - **P7.** Anulación o reversión de una orden de pago ejecutada y sus efectos sobre aplicaciones, cheques y movimientos.
 - **P8.** Arqueo de Tesorería, tratamiento de **faltantes y sobrantes** y quién realiza el control definitivo de las cajas de Ventas.
-- **P9.** Inicialización de fondos: fecha de corte, responsable de la carga y relación con los saldos de proveedores ya registrados. Es un paso posterior a la creación de Tesorería General y Caja General.
+- **P9.** Inicialización de fondos: la sección 19.2 propone cómo registrar la fecha de corte y el responsable de la carga. Es un paso posterior a la creación de Tesorería General y Caja General e independiente de los saldos de proveedores.
 - **P10. Creación automática — RESUELTO:** se reutiliza la inicialización por empresa, para empresas nuevas y existentes, sin registrar fondos. Véanse las secciones 2 y 18.
 - **P11.** Si ejecutar exige el permiso y además estar autorizado a la Tesorería; y cómo se modela Administración.
 - **P12.** Cómo se determina que una compra es de contado.
@@ -412,4 +412,75 @@ La migración empresarial `20261227002000_tesoreria_base` crea las tres tablas. 
 
 **Aplicación local autorizada.** Codex respaldó `compras_dev` en `compras_dev_pre_tesoreria_base_2026-12-27T18-04-47-976Z.dump` y verificó su lectura completa con `pg_restore`. Aplicó únicamente la migración del modelo base. Antes de inicializar, la verificación detectó los dos registros faltantes y dejó vacías las tres tablas. La primera ejecución creó Tesorería General y su Caja General en ARS. La segunda no creó registros y la verificación final no informó faltantes. No se registraron fondos, responsables ni operadores. Se comprobó que los comprobantes, pagos, medios, aplicaciones y parámetros quedaron iguales.
 
-**Próximo microobjetivo, sujeto a autorización.** Diseñar el registro de fondos iniciales, los movimientos y las transferencias pendientes de recepción. Como ejemplo de diseño, una transferencia confirmada de $20.000 desde una caja con $100.000 a un banco con $50.000 deja $80.000 y $70.000. El total se mantiene en $150.000. Una reversión registra el efecto inverso y conserva el vínculo con la transferencia original.
+El microobjetivo de movimientos y su validación se detallan en la sección 19.
+
+## 19. Movimientos de Tesorería
+
+**Estado:** cerrado en desarrollo el 27/12/2026. Las operaciones y la concurrencia se verificaron en bases descartables. En `compras_dev` se aplicó y verificó la migración, como se detalla en la sección 19.6.
+
+### 19.1 Alcance y entidades
+
+Saldos iniciales, ingresos y egresos manuales, transferencias internas inmediatas o pendientes de recepción y sus correcciones, para cajas y cuentas bancarias en ARS. Se reutilizan las cuentas, las Tesorerías y las autorizaciones de la sección 18. Las operaciones de una empresa quedan en su base PostgreSQL.
+
+| Entidad del diseño | Datos mínimos y propósito |
+| --- | --- |
+| **Movimiento** | Cuenta financiera, clase (saldo inicial, ingreso, egreso, transferencia o reversión), sentido, importe decimal, fecha efectiva, momento de registro, UUID del operador y concepto. Referencia a la transferencia o al movimiento original cuando corresponda. |
+| **Transferencia** | Origen, destino, importe, estado y datos del envío y del cierre (fecha efectiva y operador de cada acto). Una transferencia relaciona sus movimientos. |
+
+Cada operación que registra movimientos guarda una identidad estable, reutilizada al reintentar la misma solicitud. Si una operación genera varios movimientos, todos quedan vinculados al mismo acto.
+
+El saldo de la cuenta se calcula sumando los movimientos registrados según su sentido. El importe es positivo y finito. Sólo una apertura explícita en cero y su reversión admiten importe cero. El saldo inicial bancario negativo se representa con sentido de egreso y confirmación expresa. Las operaciones manuales en ARS usan aritmética decimal exacta y admiten hasta dos decimales. Los residuos de futuras imputaciones de pagos corresponden a Orden de Pago. Los movimientos registrados conservan sus datos. Las correcciones se registran con movimientos inversos y un motivo.
+
+### 19.2 Saldos iniciales e ingresos y egresos
+
+- Un operador autorizado registra el saldo real de cada cuenta a una fecha de corte explícita, antes de su primera operación. Hay un solo saldo inicial vigente por cuenta. Una cuenta verificada sin fondos se abre explícitamente en cero. La creación automática de cuentas no abre saldos.
+- El saldo inicial se registra como el primer movimiento. Para corregirlo, el operador informa el saldo correcto a la fecha de corte. Antes de operar, la fecha informada es la nueva fecha de corte y se registran la reversión y el reemplazo juntos. Una apertura en cero puede corregirse del mismo modo, sin impacto monetario de su reversión. Después de operar, la fecha informada corresponde al ingreso o egreso compensatorio por la diferencia. La compensación queda vinculada a la apertura y puede revertirse como un ingreso o egreso manual. Se conservan la apertura y la fecha de corte originales.
+- Cada ingreso o egreso manual registra el importe real y su motivo. Se admiten fechas efectivas desde la apertura, sin inserciones anteriores al último movimiento efectivo de la cuenta. Las fechas futuras se comparan con la fecha local del servidor. Para la misma cuenta y fecha efectiva, el historial se ordena por el identificador asignado al insertar bajo el bloqueo de la cuenta. La carga no reconstruye históricos ni cambia la deuda de proveedores.
+- Toda salida de caja, incluida una salida al revertir, debe dejar saldo suficiente. En banco se advierte el saldo resultante negativo y se exige confirmación explícita. Si no se confirma, no se registra la salida. Antes de guardar se vuelve a calcular el saldo con las operaciones ya confirmadas.
+
+### 19.3 Transferencias internas
+
+Las cuentas deben ser distintas, estar inicializadas y pertenecer a la misma empresa. Origen y destino pueden pertenecer a la misma Tesorería o a distintas. Los registros representan hechos efectivos. Una transferencia prevista sin salida de fondos todavía no entra en este circuito.
+
+| Acto | Efecto | Estado resultante |
+| --- | --- | --- |
+| **Confirmar entrega inmediata** | Registra juntos una salida de origen y una entrada en destino por el mismo importe. | Recibida |
+| **Registrar envío** | Registra la salida efectiva en origen. El importe queda en tránsito hasta resolverse. | Pendiente de recepción |
+| **Confirmar recepción** | Acredita en destino el importe completo que ya salió de origen. | Recibida |
+| **Confirmar devolución** | Acredita en origen el importe completo efectivamente devuelto. | Devuelta |
+| **Revertir una recibida** | Registra juntos una salida en el destino original y una entrada en el origen original, con motivo y referencia a los movimientos que compensa. Aplica el control de saldo a la cuenta que ahora entrega. | Revertida |
+
+Recepción y devolución son mutuamente excluyentes y cada una se confirma una sola vez. La fecha efectiva de cualquiera de las dos debe ser igual o posterior a la fecha efectiva del envío. Una comunicación de rechazo, una demora o un error al registrar la recepción no devuelven fondos a origen. Se mantiene pendiente hasta su recepción o devolución efectiva. La reversión sólo procede desde recibida y es por el total. No se permite revertir por separado un movimiento de transferencia.
+
+El importe en tránsito se obtiene de las transferencias enviadas que todavía están pendientes y no integra el saldo disponible de ninguna cuenta. La consulta de saldos devuelve las cuentas autorizadas y el tránsito en el que una de esas cuentas es origen o destino. Ese importe corresponde al alcance del operador. Se conserva la fecha efectiva de cada paso para explicar cuándo salió de origen, cuándo ingresó en destino o cuándo regresó.
+
+| Ejemplo con una transferencia de $20.000 | Caja origen | Banco destino | En tránsito | Total |
+| --- | ---: | ---: | ---: | ---: |
+| Antes del envío | $100.000 | $50.000 | $0 | $150.000 |
+| Enviada | $80.000 | $50.000 | $20.000 | $150.000 |
+| Recibida | $80.000 | $70.000 | $0 | $150.000 |
+| Si se revierte la transferencia recibida | $100.000 | $50.000 | $0 | $150.000 |
+
+Si en lugar de recibirla se confirma su devolución, la caja vuelve a $100.000, el banco permanece en $50.000 y el importe en tránsito vuelve a cero.
+
+### 19.4 Permisos y consistencia
+
+- El backend valida que el operador esté activo y autorizado en la Tesorería de la cuenta y que haya un responsable activo. El envío y la devolución requieren autorización en origen. La recepción requiere autorización en destino. La transferencia inmediata y la reversión de una recibida requieren autorización en ambas Tesorerías. El rol de administración por sí solo no concede permiso para mover fondos.
+- Cada acto confirma en una sola transacción PostgreSQL los movimientos y el cambio de estado que correspondan. Las escrituras se serializan por cuenta antes de leer y validar el saldo y se toman las cuentas involucradas en orden de identificador. Así, dos operaciones simultáneas no consumen el mismo saldo de caja.
+- Dentro de la transacción, recepción, devolución y reversión bloquean primero el registro de la transferencia y después las cuentas afectadas en un orden estable. Una vez obtenidos los bloqueos, comprueban de nuevo el estado y los saldos que correspondan. Si una respuesta se pierde, un reintento con la misma identidad y los mismos datos devuelve el resultado ya registrado sin duplicar el efecto. Reutilizar la identidad con datos incompatibles se rechaza. Cada envío pendiente admite una sola resolución y cada hecho reversible admite una sola reversión.
+- Para recuperar un resultado guardado se exige que el operador siga activo y autorizado en las Tesorerías del acto. El responsable activo se comprueba al ejecutar movimientos. Un rechazo deja libre la identidad de la operación, que puede reintentarse con la confirmación de descubierto cuando corresponda.
+
+### 19.5 Casos para la revisión acotada
+
+1. **Doble confirmación:** dos intentos de recepción sobre la misma transferencia deben producir una sola entrada, incluso si se pierde la primera respuesta. Recepción y devolución simultáneas deben resolver una sola vez el importe.
+2. **Egresos simultáneos de caja:** con $100.000, dos salidas de $70.000 no pueden confirmarse ambas. La caja queda en $30.000 si una se confirma.
+3. **Devolución de una pendiente:** el saldo de origen sólo se repone al registrar la devolución efectiva. Destino no recibe un crédito y el dinero deja de figurar en tránsito.
+4. **Reversión de una recibida:** se aplican los dos efectos o ninguno. Si el destino original es caja y ya no tiene fondos suficientes, se rechaza la reversión completa.
+
+Recepciones parciales, diferencias, comisiones, arqueos, cheques, Posición de Tesorería, Orden de Pago e integración con Gestión Ventas quedan fuera del alcance.
+
+### 19.6 Validación y cierre
+
+**Claude Code en bases descartables.** Probó la migración en una instalación nueva y desde el esquema anterior, así como aperturas, permisos, saldos, tránsito y reversiones. Las pruebas con conexiones independientes verificaron que una doble recepción acredite una sola vez, que recepción y devolución no puedan resolver el mismo envío y que sólo se confirme uno de dos egresos de $70.000 sobre una caja de $100.000. La última corrida informó **19 de 19 pruebas aprobadas** (14 de movimientos y 5 del modelo base), incluidas las pruebas focalizadas de pérdida de autorización al reintentar, orden del historial bajo concurrencia y rechazo de `NaN` en PostgreSQL. La prueba de orden también pasó con el código anterior. Antes de esos ajustes, la corrida focalizada ampliada informó 205 aprobadas y las 17 fallas preexistentes. Las suites de Central y actualización informaron 49 aprobadas. Esas suites ampliadas no se repitieron tras los tres ajustes.
+
+**Aplicación local autorizada.** Codex respaldó `compras_dev` en `compras_dev_pre_tesoreria_movimientos_2026-12-27T18-35-15-760Z.dump` y verificó su lectura completa con `pg_restore`. Aplicó únicamente la migración `20261227003000_tesoreria_movimientos`. Prisma confirmó que no quedaban migraciones pendientes. Las tablas de operaciones, transferencias y movimientos quedaron vacías. PostgreSQL informó como validadas las dos restricciones de importe que excluyen `NaN`. Se verificó que las Tesorerías y cuentas preexistentes conservaron sus datos. Los recorridos operativos se probaron en bases descartables.
