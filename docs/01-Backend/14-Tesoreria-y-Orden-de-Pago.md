@@ -1,6 +1,6 @@
 # 14. SES Tesorería y Orden de Pago — Diseño funcional
 
-**Estado (27/12/2026):** diseño funcional **en consolidación**. Nada está implementado y este documento **no autoriza** a implementar, migrar ni modificar datos.
+**Estado (27/12/2026):** modelo base de Tesorería **cerrado y validado en desarrollo** (sección 18). El diseño funcional de los siguientes microobjetivos sigue en consolidación y requiere autorización expresa para implementar.
 
 Es el documento responsable del diseño de Tesorería y Orden de Pago. El [Roadmap](../00-Proyecto/Roadmap.md#etapa-5) conserva sólo su efecto sobre etapas y prioridades; el relevamiento de Gestión Ventas está en el [documento 05, sección 20](05-Integracion-Node-WinDev.md#20-relevamiento-de-gestión-ventas-para-ses-tesorería-26122026).
 
@@ -34,10 +34,11 @@ Las precisiones del propietario posteriores a la revisión del 27/12/2026 se inc
 ## 2. Tesorerías, cuentas y accesos (acordado)
 
 - Una empresa admite **una o varias Tesorerías**; la estructura y las autorizaciones determinan si opera centralizada, distribuida o mixta, sin un indicador global.
-- Se crean **automáticamente** una **Tesorería General** y una **Caja General**.
+- Se crean **automáticamente** una **Tesorería General** y su **Caja General en ARS** mediante la inicialización existente por empresa, tanto para empresas nuevas como existentes. No se agrega un parámetro de habilitación. Crear ambas entidades no registra fondos iniciales.
 - Tesorería, Sucursal, Usuario, puesto operativo y Caja son conceptos distintos. Una Tesorería puede asociarse opcionalmente a una Sucursal, sin relación 1:1.
 - Cada **cuenta financiera** tiene **una única Tesorería responsable** y su propia **moneda**; inicialmente sólo **ARS**. No es obligatorio que cada Tesorería tenga una cuenta bancaria.
-- Cada Tesorería tiene un **tesorero responsable** y **operadores autorizados**.
+- El administrador de la empresa designa al **tesorero responsable** y autoriza a los **operadores**. La misma persona puede cumplir ambas funciones.
+- Se reutiliza el UUID de `SesUsuario`. El backend valida que la persona pertenezca a la empresa. Se conservan los usuarios y roles de SES.
 - Un usuario puede estar autorizado a cero, una o varias Tesorerías. Con una puede resolverse automáticamente; con varias elige la efectiva; sin ninguna puede operar Compras según sus permisos, pero no operar Tesorería.
 - Por defecto, una autorización habilita pagar obligaciones de todos los proveedores de la empresa. Restringir por sucursal, proveedor, monto o tipo queda para políticas futuras.
 - La **sucursal del operador no determina** la Tesorería que paga.
@@ -47,6 +48,7 @@ Las precisiones del propietario posteriores a la revisión del 27/12/2026 se inc
 
 - Los saldos se **calculan desde los movimientos**; un saldo acumulado no es fuente de verdad. En Cuenta Corriente los movimientos se calculan (3.1); en Tesorería se persisten.
 - Las correcciones se hacen por **reversión**, con **trazabilidad**.
+- Una transferencia interna confirmada conserva el total de fondos: disminuye una cuenta y aumenta otra por el mismo importe. Las transferencias pendientes de recepción se tratarán al diseñar los movimientos.
 - El control de **saldo insuficiente se diferencia según el tipo de cuenta financiera** (precisión del 27/12/2026). La regla para cada tipo está pendiente (13, B).
 - Las cajas de Tesorería tienen **saldos continuos**, sin apertura ni cierre diario obligatorio. Los arqueos son controles independientes.
 - La puesta en marcha se hace con **saldos reales** por cuenta e **inventario de cheques**. No se toman como existencia real los totales ni la cartera históricos de Gestión Ventas.
@@ -166,8 +168,8 @@ Las secciones 13 y 14 sugieren respuestas a varios de estos puntos. Siguen pendi
 
 - **P7.** Anulación o reversión de una orden de pago ejecutada y sus efectos sobre aplicaciones, cheques y movimientos.
 - **P8.** Arqueo de Tesorería, tratamiento de **faltantes y sobrantes** y quién realiza el control definitivo de las cajas de Ventas.
-- **P9.** Inicialización: fecha de corte, responsable y relación con los saldos de proveedores ya registrados.
-- **P10.** Creación automática: en qué momento, y qué ocurre con empresas ya existentes.
+- **P9.** Inicialización de fondos: fecha de corte, responsable de la carga y relación con los saldos de proveedores ya registrados. Es un paso posterior a la creación de Tesorería General y Caja General.
+- **P10. Creación automática — RESUELTO:** se reutiliza la inicialización por empresa, para empresas nuevas y existentes, sin registrar fondos. Véanse las secciones 2 y 18.
 - **P11.** Si ejecutar exige el permiso y además estar autorizado a la Tesorería; y cómo se modela Administración.
 - **P12.** Cómo se determina que una compra es de contado.
 - **P13.** Si las cuentas y movimientos deben ser independientes de Compras y proveedores para que los use Ventas.
@@ -197,7 +199,7 @@ Las secciones 13 y 14 sugieren respuestas a varios de estos puntos. Siguen pendi
 - El alta de comprobantes graba el `saldo` individual. El saldo progresivo se calcula en el servicio de Cuenta Corriente.
 - El alta manual exige vencimiento en las facturas y no admite uno anterior a la emisión.
 - El proveedor tiene `condicion_pago` (texto libre) y `dias_pago`.
-- No se encontraron en el esquema modelos de Tesorería, cuentas financieras ni cheques.
+- El modelo base ya incluye Tesorerías, cuentas financieras y operadores (sección 18). El esquema de cheques sigue pendiente.
 
 ### 11.1 Hallazgos de la revisión independiente (comprobados, 27/12/2026)
 
@@ -372,4 +374,42 @@ La aplicación se limitó a `compras_dev`. El retiro requiere coordinar el códi
 
 **Aplicación local autorizada.** Codex respaldó `compras_dev` en `compras_dev_pre_A2_2026-12-27T15-39-59-990Z.dump` y verificó la lectura completa del archivo con `pg_restore`. Prisma aplicó únicamente A2 en esa base. Codex confirmó el fin de la migración en el registro de Prisma y las seis restricciones activas y validadas en PostgreSQL. La tabla tenía cero filas antes y después.
 
-Las reglas operativas de tipo y estado del comprobante, coincidencia de proveedor y disponibilidad de saldo corresponden al futuro registro de aplicaciones. El diseño del modelo de datos de Tesorería requiere una autorización aparte.
+Las reglas operativas de tipo y estado del comprobante, coincidencia de proveedor y disponibilidad de saldo corresponden al futuro registro de aplicaciones. El modelo base de Tesorería se trata en la sección 18.
+
+## 18. Modelo base de Tesorería
+
+**Estado:** modelo aprobado, implementado y **validado en desarrollo el 27/12/2026**. El primer alcance comprende Tesorerías, cuentas financieras, operadores y su inicialización por empresa.
+
+### 18.1 Entidades y relaciones
+
+Las tres entidades residen en la base PostgreSQL de la empresa. Se mantiene el aislamiento por base y el backend actual. Las cuentas financieras y las autorizaciones dependen de Tesorería. La cuenta identifica dónde están los fondos y, por sí sola, no identifica un medio de pago.
+
+```mermaid
+erDiagram
+    TESORERIA ||--o{ CUENTA_FINANCIERA : administra
+    TESORERIA ||--o{ OPERADOR_AUTORIZADO : habilita
+    SES_USUARIO ||..o{ OPERADOR_AUTORIZADO : identifica
+    SES_USUARIO |o..o{ TESORERIA : responde_por
+```
+
+| Entidad | Campos principales | Restricciones |
+| --- | --- | --- |
+| **Tesorería** | Identificador, nombre, referencia opcional a sucursal, UUID del responsable opcional durante la configuración y clave de sistema opcional. | Nombre obligatorio. Una sucursal puede asociarse a varias Tesorerías. La clave de sistema, si existe, es única en la base y distingue a Tesorería General aunque cambie su nombre. |
+| **Cuenta financiera** | Identificador, Tesorería, nombre, tipo, moneda y clave de sistema opcional. | Tesorería obligatoria mediante clave foránea. Nombre obligatorio. Tipos iniciales: caja y banco. Moneda inicial: ARS. La clave de sistema, si existe, es única en la base y permite identificar a Caja General. |
+| **Operador autorizado** | Tesorería y UUID de `SesUsuario`. | Clave compuesta por Tesorería y usuario, con clave foránea a Tesorería. Cada persona puede estar autorizada en varias Tesorerías, una vez por cada una. |
+
+El responsable y los operadores referencian a `SesUsuario` en `ses_global` mediante su UUID, sin clave foránea entre bases. Al asignarlos, el backend valida que el usuario exista, esté activo y pertenezca a la empresa. La sucursal utiliza el identificador numérico del catálogo empresarial. El backend valida su formato y la asignación se guarda sin consultar Gestión Ventas.
+
+El rol `ADMIN_EMPRESA` de SES administra las Tesorerías, sus cuentas, las designaciones y las autorizaciones de su empresa mediante `/api/tesorerias`. Durante la configuración una Tesorería puede existir sin responsable. Si el responsable también va a operar, se registra su autorización explícita. De una cuenta existente se puede cambiar el nombre. La baja de Tesorerías y cuentas queda fuera del alcance. Al diseñar los movimientos se deberá comprobar el acceso vigente del operador y que haya un responsable activo. Los permisos de confección y ejecución se tratarán al diseñar la Orden de Pago.
+
+### 18.2 Inicialización por empresa
+
+La migración empresarial `20261227002000_tesoreria_base` crea las tres tablas. El comando existente `parametros:inicializar` y la actualización desde Central usan el mismo procedimiento para crear Tesorería General y Caja General ARS después de migrar. Identifica los registros por `TESORERIA_GENERAL` y `CAJA_GENERAL`, crea los faltantes en una transacción y conserva la configuración al repetir la ejecución. El modo de verificación es de sólo lectura. La creación no registra fondos ni asigna responsables u operadores.
+
+### 18.3 Validación del cierre
+
+**Claude Code en bases descartables.** Probó la cadena completa y la transición desde el esquema anterior, la verificación sin escritura y la inicialización repetible que conserva la configuración. Probó también que el acceso de administración se limite a la empresa, que se rechacen usuarios inactivos y ajenos, y que la misma persona pueda ser responsable y operadora con una autorización única por Tesorería. La corrida focalizada informó 194 pruebas aprobadas y las 17 fallas preexistentes de la sección 15. Las suites de Central y actualización informaron 49 pruebas aprobadas. Codex revisó el alcance y las pruebas, validó el esquema Prisma y ejecutó 16 pruebas de parámetros, todas aprobadas.
+
+**Aplicación local autorizada.** Codex respaldó `compras_dev` en `compras_dev_pre_tesoreria_base_2026-12-27T18-04-47-976Z.dump` y verificó su lectura completa con `pg_restore`. Aplicó únicamente la migración del modelo base. Antes de inicializar, la verificación detectó los dos registros faltantes y dejó vacías las tres tablas. La primera ejecución creó Tesorería General y su Caja General en ARS. La segunda no creó registros y la verificación final no informó faltantes. No se registraron fondos, responsables ni operadores. Se comprobó que los comprobantes, pagos, medios, aplicaciones y parámetros quedaron iguales.
+
+**Próximo microobjetivo, sujeto a autorización.** Diseñar el registro de fondos iniciales, los movimientos y las transferencias pendientes de recepción. Como ejemplo de diseño, una transferencia confirmada de $20.000 desde una caja con $100.000 a un banco con $50.000 deja $80.000 y $70.000. El total se mantiene en $150.000. Una reversión registra el efecto inverso y conserva el vínculo con la transferencia original.

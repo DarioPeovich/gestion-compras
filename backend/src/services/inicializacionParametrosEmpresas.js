@@ -1,4 +1,5 @@
 import { CATALOGO_PARAMETROS } from '../domain/parametros/catalogoParametros.js'
+import { inicializarTesoreria, verificarTesoreria } from './inicializacionTesoreria.js'
 import { crearServicioParametros } from './parametrosEmpresaService.js'
 
 // Lógica de la inicialización integral y la verificación de parámetros por empresa, separada del script de línea de comandos
@@ -6,6 +7,7 @@ import { crearServicioParametros } from './parametrosEmpresaService.js'
 //
 // Sin --execute sólo verifica (faltantes, inválidos, obsoletos) y NO escribe. Con --execute inserta únicamente los parámetros
 // faltantes con su valor predeterminado: no sobrescribe valores existentes, no corrige inválidos y no borra obsoletos.
+// La misma ejecución verifica o crea Tesorería General y Caja General (documento 14, sección 18.2), con la misma regla: sólo lo que falta.
 // No crea la tabla (requiere la migración aplicada). Una base inconsistente o con error deja codigoSalida = 1.
 
 export const leerArgumentosInicializacion = (argumentos) => {
@@ -22,8 +24,8 @@ export const leerArgumentosInicializacion = (argumentos) => {
   }
 }
 
-// dependencias: { obtenerDb(nombreBase), listarBasesActivas(), catalogo?, registrar? } (inyectables; el script real aporta las de producción).
-export const ejecutarInicializacionParametros = async (argumentos, { obtenerDb, listarBasesActivas, catalogo = CATALOGO_PARAMETROS, registrar } = {}) => {
+// dependencias: { obtenerDb(nombreBase), listarBasesActivas(), catalogo?, registrar?, tesoreria? } (inyectables; el script real aporta las de producción).
+export const ejecutarInicializacionParametros = async (argumentos, { obtenerDb, listarBasesActivas, catalogo = CATALOGO_PARAMETROS, registrar, tesoreria = { verificar: verificarTesoreria, inicializar: inicializarTesoreria } } = {}) => {
   const opciones = leerArgumentosInicializacion(argumentos)
   if (Boolean(opciones.database) === opciones.empresasActivas) {
     throw new Error('Indicá exactamente una opción: --database <base> o --empresas-activas')
@@ -40,9 +42,11 @@ export const ejecutarInicializacionParametros = async (argumentos, { obtenerDb, 
   const resultados = []
   for (const database of bases) {
     try {
-      const servicio = crearServicioParametros({ db: obtenerDb(database), catalogo, ...(registrar ? { registrar } : {}) })
+      const db = obtenerDb(database)
+      const servicio = crearServicioParametros({ db, catalogo, ...(registrar ? { registrar } : {}) })
       const resultado = opciones.ejecutar ? await servicio.inicializar() : await servicio.verificar()
-      resultados.push({ database, modo, ...resultado })
+      const base = opciones.ejecutar ? await tesoreria.inicializar(db) : await tesoreria.verificar(db)
+      resultados.push({ database, modo, ...resultado, tesoreria: base, consistente: resultado.consistente && base.faltantes.length === 0 })
     } catch (error) {
       resultados.push({ database, modo, error: error.code ?? error.message, consistente: false })
     }

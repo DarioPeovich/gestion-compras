@@ -377,9 +377,12 @@ export const actualizar = async ({
     const estado = await leerEstadoMigraciones(db, carpetaMigraciones)
     informe.migracionesPendientes = estado.pendientes
     // Con migraciones pendientes los parámetros se inicializan después de migrarlas: aún no se pueden evaluar.
-    const parametrosFaltantes = objetivo.tipo === 'empresa' && estado.pendientes.length === 0 ? (await parametrosDe(db, objetivo.database, false)).faltantes : []
+    const previo = objetivo.tipo === 'empresa' && estado.pendientes.length === 0 ? await parametrosDe(db, objetivo.database, false) : null
+    const parametrosFaltantes = previo?.faltantes ?? []
+    const tesoreriaFaltante = previo?.tesoreria.faltantes ?? []
     informe.parametrosFaltantes = parametrosFaltantes
-    if (estado.pendientes.length === 0 && parametrosFaltantes.length === 0) return { ...informe, estado: 'SIN_CAMBIOS' }
+    informe.tesoreriaFaltante = tesoreriaFaltante
+    if (estado.pendientes.length === 0 && parametrosFaltantes.length === 0 && tesoreriaFaltante.length === 0) return { ...informe, estado: 'SIN_CAMBIOS' }
     if (!ejecutar) return { ...informe, estado: 'PLAN' }
 
     const { instalacion } = await verificarDestino({ db, objetivo, ejecutar: ejecutarComando, env, cwd: rutaBackend })
@@ -392,6 +395,7 @@ export const actualizar = async ({
       if (objetivo.tipo === 'empresa') {
         const r = await parametrosDe(db, objetivo.database, true)
         informe.parametrosCreados = r.creados ?? []
+        informe.tesoreriaCreada = r.tesoreria.creados ?? []
         if (!r.consistente) throw new ErrorActualizacion(`Los parámetros quedaron inconsistentes (faltantes: ${r.faltantes.join(', ') || '-'}; inválidos: ${r.invalidos.join(', ') || '-'}).`)
       }
       const despues = await leerEstadoMigraciones(db, carpetaMigraciones)

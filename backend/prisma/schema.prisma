@@ -567,3 +567,40 @@ model compras_ejecuciones_economicas_operativas {
   @@index([documento_id, familia, pdf_sha256, estado, created_at(sort: Desc)], map: "ix_ejecuciones_economicas_operativas_vigente")
   @@index([documento_id, created_at(sort: Desc)], map: "ix_ejecuciones_economicas_operativas_listado")
 }
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model compras_tesorerias {
+  id                     Int                             @id @default(autoincrement())
+  nombre                 String                          @db.VarChar(100)
+  sucursal_id            Int?
+  responsable_usuario_id String?                         @db.Uuid
+  clave_sistema          String?                         @unique(map: "uq_compras_tesorerias_clave_sistema") @db.VarChar(50)
+  created_at             DateTime                        @default(now()) @db.Timestamptz(6)
+  updated_at             DateTime                        @default(now()) @db.Timestamptz(6)
+  cuentas                compras_cuentas_financieras[]
+  operadores             compras_tesorerias_operadores[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model compras_cuentas_financieras {
+  id            Int                @id @default(autoincrement())
+  tesoreria_id  Int
+  nombre        String             @db.VarChar(100)
+  tipo          String             @db.VarChar(10)
+  moneda        String             @default("ARS") @db.VarChar(3)
+  clave_sistema String?            @unique(map: "uq_compras_cuentas_financieras_clave_sistema") @db.VarChar(50)
+  created_at    DateTime           @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime           @default(now()) @db.Timestamptz(6)
+  tesoreria     compras_tesorerias @relation(fields: [tesoreria_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([tesoreria_id], map: "ix_compras_cuentas_financieras_tesoreria")
+}
+
+model compras_tesorerias_operadores {
+  tesoreria_id Int
+  usuario_id   String             @db.Uuid
+  created_at   DateTime           @default(now()) @db.Timestamptz(6)
+  tesoreria    compras_tesorerias @relation(fields: [tesoreria_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([tesoreria_id, usuario_id])
+}

@@ -2,6 +2,11 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Modelo base de Tesorería — cerrado en desarrollo — 27/12/2026
+
+- El backend incorpora Tesorerías, cuentas financieras de caja y banco en ARS y autorizaciones de operadores por empresa.
+- La inicialización por empresa crea Tesorería General y Caja General ARS. Validada en bases descartables y en `compras_dev` con respaldo previo. Al repetirla se conservaron los registros, sin duplicados ni fondos iniciales. [Modelo y validación](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#18-modelo-base-de-tesorería).
+
 ## Integridad de `compras_cc_aplicaciones` (A2) — cerrada en desarrollo — 27/12/2026
 
 - Se incorporaron tres claves foráneas a comprobantes y tres controles que exigen origen único, destino único e importe positivo y finito.

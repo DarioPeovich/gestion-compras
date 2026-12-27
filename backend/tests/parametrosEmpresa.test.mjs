@@ -254,7 +254,9 @@ test('la inicialización es independiente: lógica exportable, envoltura mínima
   assert.doesNotMatch(envoltura, /\.inicializar\(|\.verificar\(|crearServicioParametros/, 'la envoltura no contiene lógica')
   const { ejecutarInicializacionParametros } = await import('../src/services/inicializacionParametrosEmpresas.js')
   const db = crearDbMemoria()
-  const dependencias = { obtenerDb: () => db, listarBasesActivas: async () => ['empresa_x'], catalogo, registrar: () => {} }
+  // La base en memoria sólo tiene parámetros: los registros de Tesorería se prueban en tesoreria.test.mjs.
+  const tesoreria = { verificar: async () => ({ faltantes: [] }), inicializar: async () => ({ faltantes: [], creados: [] }) }
+  const dependencias = { obtenerDb: () => db, listarBasesActivas: async () => ['empresa_x'], catalogo, registrar: () => {}, tesoreria }
   await assert.rejects(ejecutarInicializacionParametros([], dependencias), /exactamente una opción/)
   await assert.rejects(ejecutarInicializacionParametros(['--database', 'b', '--empresas-activas'], dependencias), /exactamente una opción/)
   await assert.rejects(ejecutarInicializacionParametros(['--database', 'b', '--execute'], dependencias), /--confirm-database/)

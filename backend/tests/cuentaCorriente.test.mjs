@@ -206,7 +206,9 @@ pg('retiro de la tabla derivada: sólo desaparece ella y la reconciliación sigu
     const filasAntes = await contenidoDe(cliente, conservadas)
     const ccAntes = await consultarCuentaCorriente(cliente, 1)
 
-    assert.match(migrar(join(import.meta.dirname, '..', 'prisma', 'schema.prisma')), new RegExp(RETIRO))
+    // Sólo hasta el retiro: las migraciones posteriores no forman parte de esta transición.
+    cpSync(join(import.meta.dirname, '..', 'prisma', 'migrations', RETIRO), join(carpeta, 'migrations', RETIRO), { recursive: true })
+    assert.match(migrar(join(carpeta, 'schema.prisma')), new RegExp(RETIRO))
     assert.deepEqual(await tablasDe(cliente), tablasAntes.filter((t) => t !== 'compras_cc_movimientos'))
     assert.deepEqual(await contenidoDe(cliente, conservadas), filasAntes)
     assert.deepEqual(await consultarCuentaCorriente(cliente, 1), ccAntes)

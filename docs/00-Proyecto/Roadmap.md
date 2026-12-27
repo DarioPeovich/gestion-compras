@@ -52,7 +52,7 @@ El alcance detallado de cada módulo se consensuará oportunamente. El ingreso d
 | 1 | Diagnosticar y resolver la duplicación de `IDExternal` en el GroupWare nativo de WinDev (pendiente 12; documento 12, sección 14) | **Resuelto en desarrollo (23/12/2026)** con trigger de servidor HFSQL (documento 12, 14.10 y 14.11). Cierre funcional en desarrollo; distribución sin validar |
 | 2 | Consulta de comprobantes registrados | Microobjetivos 1 (listado), 2 (consulta individual), 3 (documento original) y 4 (Remitos) **cerrados funcionalmente en desarrollo (24/12/2026)**. Pendiente para una validación integral: documentos originados en imágenes. A evaluar: vinculación del documento original durante el ingreso de Remitos. [Especificación y validación](../01-Backend/04-Compras-Especificacion-Funcional.md#consulta-de-comprobantes-registrados) |
 | 3 | Cuenta Corriente de Proveedores (Etapa 4 de este documento) | Cálculo desde las operaciones, retiro de la tabla derivada e [integridad estructural de aplicaciones](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#17-integridad-de-compras_cc_aplicaciones-a2) **cerrados en desarrollo (27/12/2026)**. Sin endpoint ni pantalla |
-| 4 | Orden de Pago y Tesorería (Etapa 5) | Diseño funcional **en consolidación** (27/12/2026; [documento 14](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md)), antes de completar la consulta de Cuenta Corriente. Sin implementar |
+| 4 | Orden de Pago y Tesorería (Etapa 5) | [Modelo base de Tesorería](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#18-modelo-base-de-tesorería) **cerrado en desarrollo (27/12/2026)**. Movimientos y Orden de Pago pendientes |
 | 5 | Libro IVA Compras (Etapa 7) | No iniciado |
 | 6 | Consultas, informes y anexos necesarios | No iniciado; alcance sin definir |
 | 7 | Validación funcional integral | No iniciado |
@@ -355,7 +355,7 @@ Orden de Pago
 
 Estado
 
-⚪ Pendiente en el roadmap general
+Modelo base de Tesorería cerrado en desarrollo. Movimientos y Orden de Pago pendientes.
 
 Diseño funcional
 

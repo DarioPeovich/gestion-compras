@@ -306,6 +306,14 @@ Próxima versión:
 
 ---
 
+## 3.7 Tesorería
+
+La migración empresarial `20261227002000_tesoreria_base`, validada en `compras_dev`, crea `compras_tesorerias`, `compras_cuentas_financieras` y `compras_tesorerias_operadores`. Cada cuenta pertenece a una Tesorería y admite los tipos caja y banco en ARS. La autorización es única por Tesorería y UUID de usuario SES. El responsable y los operadores apuntan lógicamente a `ses_global`, con validación de pertenencia a la empresa en el backend.
+
+La inicialización por empresa crea Tesorería General y Caja General ARS mediante claves de sistema únicas. Al repetirla se conserva la configuración. [Modelo y validación](14-Tesoreria-y-Orden-de-Pago.md#18-modelo-base-de-tesorería).
+
+---
+
 # 4. Modelo Relacional
 
 ## 4.1 Principios generales

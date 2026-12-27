@@ -22,6 +22,10 @@ const BASES = Object.freeze({ a: 'ses_parametros_test_a', b: 'ses_parametros_tes
 const NOMBRE_PERMITIDO = /^ses_parametros_test_[abc]$/
 const SQL_MIGRACION = readFileSync(join(import.meta.dirname, '..', 'prisma', 'migrations', '20261202000000_parametros_empresa', 'migration.sql'), 'utf8')
 
+// La inicialización por empresa también verifica los registros base de Tesorería: A y B necesitan sus tablas (independientes del resto).
+const SENTENCIAS_TESORERIA = readFileSync(join(import.meta.dirname, '..', 'prisma', 'migrations', '20261227002000_tesoreria_base', 'migration.sql'), 'utf8')
+  .replace(/^--.*$/gm, '').split(';').map((sentencia) => sentencia.trim()).filter(Boolean)
+
 const urlDe = (nombre) => { const url = new URL(process.env.DATABASE_URL); url.pathname = `/${nombre}`; return url.toString() }
 const clienteDe = (nombre) => new PrismaClient({ datasources: { db: { url: urlDe(nombre) } } })
 
@@ -51,7 +55,7 @@ before(async () => {
   admin = new PrismaClient({ datasources: { db: { url: urlDe('postgres') } } })
   for (const nombre of Object.values(BASES)) await recrearBase(nombre)
   for (const clave of Object.keys(BASES)) dbs[clave] = clienteDe(BASES[clave])
-  for (const clave of ['a', 'b']) await dbs[clave].$executeRawUnsafe(SQL_MIGRACION)
+  for (const clave of ['a', 'b']) for (const sql of [SQL_MIGRACION, ...SENTENCIAS_TESORERIA]) await dbs[clave].$executeRawUnsafe(sql)
 })
 
 after(async () => {
