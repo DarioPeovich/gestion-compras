@@ -1146,7 +1146,7 @@ Se propone evaluar ODBC en dos usos distintos:
 
 **Criterio ACORDADO:** no reemplazar la integración WebDev existente sin una necesidad justificada.
 
-Temas relacionados, en el Roadmap: [cartera de cheques](../00-Proyecto/Roadmap.md#orden-de-pago-modalidades-e-instrumentos-24122026), [evolución estratégica](../00-Proyecto/Roadmap.md#evolución-estratégica-de-ses-erp-24122026) e [inteligencia empresarial](../00-Proyecto/Roadmap.md#inteligencia-empresarial-24122026).
+Temas relacionados: [cartera de cheques](14-Tesoreria-y-Orden-de-Pago.md#5-cheques-acordado), [evolución estratégica](../00-Proyecto/Roadmap.md#evolución-estratégica-de-ses-erp-24122026) e [inteligencia empresarial](../00-Proyecto/Roadmap.md#inteligencia-empresarial-24122026).
 
 ## Acceso de sólo lectura para relevamiento (validado, 26/12/2026)
 
@@ -1225,7 +1225,7 @@ No se identificaron cuentas bancarias financieras en las tablas relevadas: `banc
 
 ## 20.4 Implicancias a evaluar en el diseño
 
-**PROPUESTA PENDIENTE DE CONSENSO: inicialización de Tesorería** mediante **saldos iniciales** por cuenta financiera y un **inventario inicial de cheques** verificado, sin tomar la cartera ni los totales históricos como existencia real. Falta acordar quién lo realiza, con qué fecha de corte y cómo se evita una cartera paralela.
+**ACORDADO (27/12/2026; era PROPUESTA del 26/12/2026): inicialización de Tesorería** ([documento 14](14-Tesoreria-y-Orden-de-Pago.md#3-saldos-movimientos-e-inicialización-acordado)) mediante **saldos reales** por cuenta financiera y un **inventario inicial de cheques** verificado, sin tomar la cartera ni los totales históricos como existencia real. Falta acordar quién lo realiza, con qué fecha de corte y cómo se evita una cartera paralela.
 
 Candidatos a reutilizar, sin decisión adoptada: catálogos de bancos y de medios de cobro, datos que ya se capturan por cheque, y recibos y cierres de caja como origen de ingresos.
 
@@ -1244,4 +1244,4 @@ Candidatos a reutilizar, sin decisión adoptada: catálogos de bancos y de medio
 
 **PROPUESTA PENDIENTE DE VALIDACIÓN TÉCNICA: sincronización diferida.** La operación se registraría localmente y se enviaría a SES al haber conexión. Falta definir, entre otras cosas, cómo se evita recibir dos veces el mismo movimiento y cómo se tratan las anulaciones posteriores al envío.
 
-Criterios acordados y pendientes: [Roadmap](../00-Proyecto/Roadmap.md#ses-tesorería-recepción-de-fondos-desde-ventas-26122026).
+Criterios acordados y pendientes: [documento 14](14-Tesoreria-y-Orden-de-Pago.md#7-integración-con-gestión-ventas-acordado).

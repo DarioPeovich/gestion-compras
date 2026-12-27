@@ -1,0 +1,263 @@
+# 14. SES Tesorería y Orden de Pago — Diseño funcional
+
+**Estado (27/12/2026):** diseño funcional **en consolidación**. Nada está implementado y este documento **no autoriza** a implementar, migrar ni modificar datos.
+
+Es el documento responsable del diseño de Tesorería y Orden de Pago. El [Roadmap](../00-Proyecto/Roadmap.md#etapa-5) conserva sólo su efecto sobre etapas y prioridades; el relevamiento de Gestión Ventas está en el [documento 05, sección 20](05-Integracion-Node-WinDev.md#20-relevamiento-de-gestión-ventas-para-ses-tesorería-26122026).
+
+| Marca | Significado |
+| --- | --- |
+| **Acordado** (secciones 1 a 7) | Decisión consensuada con el propietario |
+| **Propuesta / idea futura** (sección 8) | No es un requisito |
+| **Pendiente** (sección 9) | Falta decidir |
+| **Tensión** (sección 10) | Puntos que se contradicen o pueden interpretarse de dos maneras |
+| **Hallazgo comprobado** (sección 11) | Verificado en el código; describe lo que hay, no decide qué hacer |
+| **Propuesta de la revisión** (secciones 13 y 14) | Revisión arquitectónica independiente; **pendiente**, no es un requisito ni un alcance aprobado |
+
+Las precisiones del propietario posteriores a la revisión del 27/12/2026 se incorporaron a las secciones 3, 5 y 7, y forman parte de lo acordado.
+
+---
+
+## 1. Alcance y conceptos (acordado)
+
+- Se diseña Orden de Pago y Tesorería **antes** de completar la consulta de Cuenta Corriente.
+- SES desarrolla una **Tesorería operativa real**: cuentas financieras, saldos iniciales, ingresos, egresos, transferencias internas, pagos, consultas de movimientos y administración de cheques.
+- Orientada a pequeñas empresas: controles sencillos y trazabilidad, **sin circuitos jerárquicos de aprobación** ni un módulo complejo de auditoría.
+
+| Concepto | Qué expresa |
+| --- | --- |
+| Medio de pago | Con qué se paga (efectivo, transferencia, cheque) |
+| Cuenta financiera | Dónde están los fondos (una caja, una cuenta bancaria) |
+| Movimiento de fondos | Entrada, salida o traspaso de dinero o valores |
+| Movimiento de Cuenta Corriente | Variación de la deuda o el saldo con un tercero |
+
+## 2. Tesorerías, cuentas y accesos (acordado)
+
+- Una empresa admite **una o varias Tesorerías**; la estructura y las autorizaciones determinan si opera centralizada, distribuida o mixta, sin un indicador global.
+- Se crean **automáticamente** una **Tesorería General** y una **Caja General**.
+- Tesorería, Sucursal, Usuario, puesto operativo y Caja son conceptos distintos. Una Tesorería puede asociarse opcionalmente a una Sucursal, sin relación 1:1.
+- Cada **cuenta financiera** tiene **una única Tesorería responsable** y su propia **moneda**; inicialmente sólo **ARS**. No es obligatorio que cada Tesorería tenga una cuenta bancaria.
+- Cada Tesorería tiene un **tesorero responsable** y **operadores autorizados**.
+- Un usuario puede estar autorizado a cero, una o varias Tesorerías. Con una puede resolverse automáticamente; con varias elige la efectiva; sin ninguna puede operar Compras según sus permisos, pero no operar Tesorería.
+- Por defecto, una autorización habilita pagar obligaciones de todos los proveedores de la empresa. Restringir por sucursal, proveedor, monto o tipo queda para políticas futuras.
+- La **sucursal del operador no determina** la Tesorería que paga.
+- **Confeccionar** y **ejecutar** órdenes de pago son **permisos independientes**.
+
+## 3. Saldos, movimientos e inicialización (acordado)
+
+- Los saldos se **calculan desde los movimientos**; un saldo acumulado no es fuente de verdad.
+- Las correcciones se hacen por **reversión**, con **trazabilidad**.
+- El control de **saldo insuficiente se diferencia según el tipo de cuenta financiera** (precisión del 27/12/2026). La regla para cada tipo está pendiente (13, B).
+- Las cajas de Tesorería tienen **saldos continuos**, sin apertura ni cierre diario obligatorio. Los arqueos son controles independientes.
+- La puesta en marcha se hace con **saldos reales** por cuenta e **inventario de cheques**. No se toman como existencia real los totales ni la cartera históricos de Gestión Ventas.
+- Para comenzar **no se exige reconstruir cupones históricos**.
+- Los **datos históricos de notas internas no se modifican automáticamente** (precisión del 27/12/2026).
+
+## 4. Orden de Pago (acordado)
+
+### 4.1 Modalidades
+
+- Dos modalidades parametrizables por empresa: **pago directo** (predeterminada) y **pago diferido**.
+- Ambas se diseñan desde el comienzo; se implementa **primero el pago directo**.
+- En el pago diferido, **Administración** determina proveedor, comprobantes e importes, sin necesitar autorización de Tesorería; **Tesorería** determina medios y origen de los fondos. La Tesorería efectiva se fija **al ejecutar**.
+- Una orden **pendiente no afecta** Cuenta Corriente ni Tesorería.
+- Las órdenes pendientes generan una **reserva administrativa** de los importes incluidos (ver 10, T1).
+- La orden persiste su **Tesorería** (`tesoreria_id`); no se infiere sólo del puesto, la sucursal o el usuario.
+
+### 4.2 Imputaciones, anticipos y notas de crédito
+
+- Imputaciones **parciales o totales** sobre comprobantes.
+- Admite **anticipos**, **saldos a favor** y **múltiples medios de pago**.
+- Cada comprobante y cada pago tiene un **saldo individual**, controlado contra el **saldo general calculado** de Cuenta Corriente.
+- Las **notas de crédito se aplican directamente**, sin emitir una orden de pago de importe cero.
+
+### 4.3 Retenciones
+
+- **Manuales y parametrizables**, **deshabilitadas por defecto**, reutilizando la estructura conceptual de tributos.
+
+### 4.4 Facturas y vencimiento
+
+- **Todas las facturas** siguen el mismo circuito de registración y posterior pago, cualquiera sea su condición comercial. La compra de contado no tiene un circuito propio.
+- En compras de contado, el **vencimiento predeterminado** es la **fecha de registración**, modificable por el operador.
+
+### 4.5 Medios contemplados
+
+Efectivo, transferencias, cheques propios, cheques de terceros, ECHEQ, billeteras y tarjetas (cuáles integran el primer alcance está pendiente).
+
+## 5. Cheques (acordado)
+
+- La **cartera de cheques en PostgreSQL** es la **fuente de verdad**. No debe haber carteras paralelas con autoridad sobre los mismos valores.
+- Se contemplan cheques **físicos** y **ECHEQ**.
+- Para los valores recibidos se diferencian **ingreso informado**, **recepción confirmada** y **disponibilidad efectiva**.
+- En cheques propios se distinguen **emisión**, **fecha prevista de pago** y **débito efectivo**.
+- Un cheque propio **cancela la deuda al entregarse al proveedor** y **afecta la cuenta bancaria al debitarse** (precisión del 27/12/2026; resuelve P1).
+- **Agenda diaria** de cheques propios pendientes de débito **hasta el último vencimiento**, independiente del saldo bancario.
+- **Control de vencidos no debitados**, **sin bajas automáticas**.
+- Un cheque **rechazado no anula** la orden de pago original. La nota de débito interna y el seguimiento posterior son una evolución (sección 8).
+- La **reversión de una Orden de Pago** y el **rechazo posterior de un cheque** son operaciones distintas y no deben confundirse (precisión del 27/12/2026): la primera deshace la orden; el segundo no la anula.
+
+## 6. Posición de Tesorería (acordado)
+
+Consulta por **cuenta financiera**, individual o consolidada según autorizaciones, que diferencia dinero y valores y muestra:
+
+- saldo registrado;
+- valores disponibles;
+- valores pendientes;
+- compromisos.
+
+Las definiciones exactas de cada columna están pendientes (sección 9, P3).
+
+## 7. Integración con Gestión Ventas (acordado)
+
+La operatoria que motiva estos criterios está en el [documento 05, sección 20.5](05-Integracion-Node-WinDev.md#205-relevamiento-funcional-adicional-informado-por-el-propietario-26122026).
+
+- **Gestión Ventas debe seguir funcionando sin Internet.**
+- La **integración automática** con Gestión Ventas podrá abordarse **después de validar Tesorería con ingresos manuales** (precisión del 27/12/2026).
+- **Cierre de caja** y **control definitivo del arqueo** son momentos distintos. El control definitivo es el punto natural de transferencia de la recaudación **en efectivo** a Tesorería, donde se registran el **dinero realmente recibido** y las **diferencias**.
+- **Tarjetas y pasarelas:** se conserva el ingreso **agrupado** por lotes o totales, sin exigir cupones individuales.
+- La **recepción de fondos se parametriza por sucursal**, sin parametrización adicional por puesto de ventas. No contradice la sección 2: una cosa es dónde se reciben los fondos y otra qué Tesorería paga.
+
+## 8. Propuestas e ideas futuras (no acordadas)
+
+| Tema | Estado |
+| --- | --- |
+| SES Tesorería como módulo transversal compartido por Compras y Ventas | Propuesta pendiente |
+| Sincronización diferida Gestión Ventas–SES | Propuesta pendiente de validación técnica |
+| Importación de extractos bancarios y de pasarelas | Evolución pendiente |
+| Conciliación automática | Evolución pendiente |
+| Registración individual de cupones como modalidad opcional | Evolución pendiente |
+| Proyección financiera con saldos y compromisos futuros | Evolución pendiente |
+| Nota de débito interna y seguimiento de cheques rechazados | Evolución a contemplar |
+| Tratamiento de anulaciones y reemplazos de cheques | Pendiente de diseño |
+| Integración de SES Ventas con pasarelas de pago | Idea futura |
+| Numeración de órdenes de pago con el esquema de FORM Administrativo | Propuesta a confirmar |
+
+**Previsión para pasarelas** (idea futura; no se diseñan APIs): permitir que coexistan los cobros por totales con operaciones electrónicas individuales; prever **origen**, **referencia externa**, **pasarela**, **cuenta de destino** y **estado de acreditación**; y evitar duplicar un cobro que llegue por la integración y por el cierre de caja.
+
+## 9. Decisiones pendientes de consenso
+
+Las secciones 13 y 14 sugieren respuestas a varios de estos puntos. Siguen pendientes mientras no se acuerden.
+
+**Condicionan el modelo de datos**
+
+- **P1. Cheque propio — RESUELTO (27/12/2026):** cancela la deuda al entregarse y afecta la cuenta bancaria al debitarse (sección 5). Queda por definir el tratamiento de un cheque emitido y todavía no entregado.
+- **P2. Cheque de terceros:** qué estados tiene, cómo se entrega o endosa en un pago y cómo se deposita.
+- **P3. Posición:** qué suma cada columna. En particular, si un ingreso informado sin confirmar integra algún saldo y si el cheque propio pendiente es compromiso o ya está descontado.
+- **P4. Cartera y Ventas sin Internet:** qué autoridad tiene un cheque registrado en Gestión Ventas antes de llegar a PostgreSQL, y qué pasa si después se anula el recibo.
+- **P5. Saldos individuales:** si se almacenan o se derivan de las aplicaciones (ver 10, T2).
+- **P6. Retenciones** (Ganancias, IIBB, IVA u otras): si alguna empresa es agente de retención; si integran el total cancelado de la orden junto con los medios de pago, y en qué momento se registran.
+
+**Operación**
+
+- **P7.** Anulación o reversión de una orden de pago ejecutada y sus efectos sobre aplicaciones, cheques y movimientos.
+- **P8.** Arqueo de Tesorería, tratamiento de **faltantes y sobrantes** y quién realiza el control definitivo de las cajas de Ventas.
+- **P9.** Inicialización: fecha de corte, responsable y relación con los saldos de proveedores ya registrados.
+- **P10.** Creación automática: en qué momento, y qué ocurre con empresas ya existentes.
+- **P11.** Si ejecutar exige el permiso y además estar autorizado a la Tesorería; y cómo se modela Administración.
+- **P12.** Cómo se determina que una compra es de contado.
+- **P13.** Si las cuentas y movimientos deben ser independientes de Compras y proveedores para que los use Ventas.
+
+**Alcance**
+
+- **P14.** Qué parte integra la primera versión comercial, en qué orden, y qué medios de pago incluye.
+- **P15.** Caja chica, conciliación y control de cheques **para evitar ingresos duplicados** desde Gestión Ventas.
+- **P16.** Cómo se registran en Tesorería los ingresos, dado que las cobranzas quedan en Gestión Ventas.
+
+## 10. Contradicciones y tensiones detectadas
+
+| N.º | Tensión | Lectura sugerida (no acordada) |
+| --- | --- | --- |
+| T1 | «Una orden pendiente no afecta Cuenta Corriente ni Tesorería» frente a la **reserva** de importes | La reserva no cambia saldos; sólo impide comprometer dos veces el mismo comprobante. Falta decidir qué pasa si una nota de crédito reduce un importe reservado |
+| T2 | Los saldos se calculan desde movimientos, pero hay **saldos individuales** y el esquema ya almacena `compras_comprobantes.saldo` y `compras_pagos.saldo` | Tratar el saldo almacenado como valor derivado y verificable (13, A5) |
+| T3 | Un cheque rechazado **no anula** la orden, y la nota de débito interna queda como evolución: la primera versión no tendría cómo **restituir la deuda** | Incluir al menos un ajuste manual de débito desde el inicio, por ejemplo la nota de débito interna con su movimiento (13, A1) |
+| T4 | **PostgreSQL** es la fuente de verdad de la cartera, pero Gestión Ventas recibe cheques **sin Internet** | El registro de Ventas es un «ingreso informado» hasta la recepción confirmada |
+| T5 | La [Etapa 5 del Roadmap](../00-Proyecto/Roadmap.md#etapa-5) fija para la primera versión «la Tesorería necesaria para pagar» (22/12), alcance que la Tesorería operativa (25/12) reemplazó | Definir P14 y actualizar esa línea |
+| T6 | El **vencimiento de contado** predeterminado en la fecha de registración requiere identificar el contado, y el comprobante no tiene ese dato | Ver P12 |
+
+## 11. Situación actual del código (verificada el 27/12/2026)
+
+- Existen en el esquema `compras_pagos`, `compras_pagos_medios`, `compras_cc_movimientos` y `compras_cc_aplicaciones`. Su uso operativo para pagos está por desarrollar.
+- La estructura de `compras_cc_aplicaciones` permite relacionar una nota de crédito con una factura sin requerir un pago, con las limitaciones de H2.
+- `compras_pagos` no tiene Tesorería, estado ni moneda; el medio es un texto.
+- El alta de comprobantes graba `saldo` y `saldo_acumulado`; el acumulado no se toma como fuente de verdad.
+- El alta manual exige vencimiento en las facturas y no admite uno anterior a la emisión.
+- El proveedor tiene `condicion_pago` (texto libre) y `dias_pago`.
+- No se encontraron en el esquema modelos de Tesorería, cuentas financieras ni cheques.
+
+### 11.1 Hallazgos de la revisión independiente (comprobados, 27/12/2026)
+
+Verificados por lectura de código, esquema y migraciones. **No** se ejecutaron pruebas ni se consultaron bases de datos.
+
+| N.º | Hallazgo | Evidencia |
+| --- | --- | --- |
+| H1 | El alta graba `saldo = total` en todos los comprobantes, pero crea el movimiento de Cuenta Corriente **sólo para los fiscales**: las notas internas no lo generan | `backend/src/controllers/comprobantes.controller.js`, cabecera (`saldo: totalCalc`) y `if (esFiscal)` (línea 920) |
+| H2 | `compras_cc_aplicaciones` sólo tiene claves foráneas a pago y proveedor. No las tiene a factura, nota de crédito ni nota de débito, ni se encontraron restricciones sobre origen único, destino único o importe positivo. No se encontró código que use la tabla | `backend/prisma/migrations/20260817000000_baseline_compras/migration.sql` (desde la línea 452) |
+| H3 | `saldo_acumulado` se calcula leyendo el último movimiento del proveedor, sin bloqueo de esa lectura | `comprobantes.controller.js`, líneas 921 a 939 |
+| H4 | `compras_cc_movimientos` exige `comprobante_id` o `pago_id`: no admite un saldo inicial suelto | Restricción `chk_cc_mov_origen`, misma migración |
+| H5 | `operacion_id` lo genera el servidor en cada pedido: no detecta un reenvío. El riesgo ya figuraba para el alta documental | `comprobantes.controller.js` (línea 641); [documento 04](04-Compras-Especificacion-Funcional.md), «Riesgo técnico pendiente» |
+| H6 | La regla que excluye de Órdenes de Pago y Tesorería los comprobantes pendientes de confirmación ya está **acordada** (23/12), y este documento no la recogía. El listado de comprobantes ya la aplica | [Documento 05](05-Integracion-Node-WinDev.md#efectos-administrativos-de-los-comprobantes-pendientes-de-confirmación); `backend/src/services/listadoComprobantesService.js` |
+| H7 | El catálogo de tipos ya incluye «Orden de Pago» (`OrdPago`, id 13) y existe un servicio de numeración interna | Misma migración; `backend/src/services/numeracionInternaService.js` |
+| H8 | El usuario tiene un único `rol`; los permisos granulares siguen pendientes | `backend/prisma/global/schema.prisma`, `SesUsuario`; [Estado Actual](../00-Proyecto/Estado-Actual.md) |
+
+## 12. Decisiones reemplazadas (antecedente)
+
+- **REEMPLAZADO (25/12/2026):** el alcance «Tesorería mínima necesaria para pagar» (24/12) por la Tesorería operativa.
+- **REEMPLAZADO (27/12/2026):** «la ubicación de la cartera de cheques queda por evaluar» (24/12) por la cartera en PostgreSQL como fuente de verdad.
+- **REEMPLAZADO (27/12/2026):** la inicialización con saldos e inventario pasó de propuesta (26/12) a decisión.
+
+## 13. Revisión arquitectónica independiente (27/12/2026): propuestas pendientes
+
+**Estado: PROPUESTA PENDIENTE.** Ninguna está aprobada ni autoriza a implementar. Donde una propuesta se apoya en una decisión de las secciones 1 a 7, rige la decisión.
+
+### A. A resolver antes de implementar
+
+| N.º | Tema | Propuesta | Base |
+| --- | --- | --- | --- |
+| A1 | **Notas internas en Cuenta Corriente** | Que las nuevas generen movimiento. La nota de débito interna permite además restituir la deuda por un rechazo (T3) y una nota interna por factura pendiente permite cargar saldos iniciales de proveedores (P9). Las históricas **no se modifican automáticamente**; falta decidir cómo se tratan | H1, H4 |
+| A2 | **Integridad de las imputaciones** | Reponer claves foráneas y exigir un único origen, un único destino e importe positivo, antes de empezar a usar la tabla | H2 |
+| A3 | **Comprobantes pendientes de Gestión Ventas** | Excluirlos de la selección de pagos e imputaciones, reutilizando el filtro del listado | H6 (la regla ya está acordada) |
+| A4 | **Pagos duplicados** | Identificador generado al abrir la orden, con restricción única; ante un reenvío, devolver el pago ya registrado | H5 |
+| A5 | **Saldos y concurrencia** (P5, T2) | Conservar `saldo` como valor derivado, actualizado en la misma transacción que la imputación y sólo si alcanza. Dejar de encadenar `saldo_acumulado`. Control que compare la suma de saldos con el saldo general | H3 |
+| A6 | **Cheques propios** | Regla **acordada** (sección 5). Propuesta: tratar el cheque entregado y no debitado como compromiso, y mostrar en la Posición saldo, cheques pendientes y diferencia (P3) | Sección 5 |
+| A7 | **Anulación de la Orden de Pago** (P7) | Incluirla en la primera versión: revertir movimientos, restituir saldos y devolver a cartera el cheque de terceros. Impedirla si el cheque propio ya se debitó o el anticipo ya se aplicó. No es el circuito de cheque rechazado | Sección 5 |
+| A8 | **Independencia y ubicación** (P13) | Cuentas y movimientos sin dependencia de proveedores, en la **misma base PostgreSQL de la empresa y el mismo backend**, para conservar una sola transacción | — |
+
+El pago no requiere llamar a WinDev, por lo que puede resolverse en una sola transacción PostgreSQL.
+
+### B. Recomendaciones no bloqueantes
+
+| Tema | Recomendación |
+| --- | --- |
+| Varias Tesorerías | El modelo las admite (sección 2); resolver automáticamente y ocultar el selector cuando hay una sola. La operación con varias puede validarse después |
+| Permisos | Empezar con una lista de operadores por Tesorería. El permiso de confección separado cobra uso con el pago diferido (H8) |
+| Reserva (T1) | Deducirla de las órdenes pendientes y revalidar al ejecutar, sin una entidad propia |
+| Saldo insuficiente por tipo de cuenta | Caja de efectivo: impedir. Cuenta bancaria: advertir y pedir confirmación. Cartera: impedir entregar un cheque que no esté en ella. La emisión de un cheque propio no depende del saldo bancario |
+| Cheques de terceros (P2) | En cartera, entregado, depositado, acreditado, rechazado y anulado |
+| ECHEQ | El mismo cheque con un campo de formato, sin circuito propio |
+| Medios | Billetera como cuenta financiera; dejar la tarjeta de crédito fuera del primer alcance, porque genera otra deuda |
+| Contado (P12) | No modelarlo como circuito. Debe respetarse 4.4; verificar antes si `dias_pago = 0` significa contado o dato no informado |
+| Notas de crédito | Permitir aplicarlas también desde la pantalla de pago |
+| Numeración | Reutilizar el tipo `OrdPago` y la numeración interna, creando el formulario por empresa (H7) |
+| Centavos | Dos decimales en pagos y una regla para los residuos, ya que los totales admiten seis |
+| Retenciones (P6) | Se mantiene 4.3. Confirmar si un cliente inicial es agente de retención, porque condiciona el orden |
+| Ingresos desde Ventas | Guardar origen y referencia externa con unicidad; integrar por sucursal desde una fecha de corte. Falta definir cuándo pasan a Tesorería los cheques recibidos: 7 sólo trata el efectivo |
+
+## 14. Alcance mínimo y orden de desarrollo sugeridos
+
+**Estado: PROPUESTA PENDIENTE (P14).** No es un alcance aprobado ni modifica el [Roadmap](../00-Proyecto/Roadmap.md#etapa-5).
+
+**Alcance mínimo sugerido:** cajas y cuentas bancarias en pesos; ingresos, egresos y transferencias manuales; pago directo con efectivo, transferencia, cheque propio y cheque de terceros; imputaciones parciales, anticipos, notas de crédito y anulación; posición simple y agenda de cheques.
+
+**Modelo sugerido:** ampliar las tablas de pagos y agregar Tesorerías, operadores, cuentas financieras, movimientos y cheques.
+
+| Paso | Contenido | Criterio de finalización |
+| --- | --- | --- |
+| 1 | Base de Cuenta Corriente (A1, A2, A3, A5) | Los saldos individuales coinciden con el general, informando aparte las notas internas históricas |
+| 2 | Tesorería básica: cuentas, saldos iniciales y movimientos manuales | Una caja y un banco reflejan los saldos reales |
+| 3 | Pago directo con efectivo y transferencia, anticipos y anulación | Pagar, reenviar y anular no duplica ni descuadra |
+| 4 | Consulta de Cuenta Corriente y aplicación de saldos a favor | Se explica el saldo de cualquier proveedor |
+| 5 | Cheques propios y agenda | Entrega y débito impactan por separado |
+| 6 | Cheques de terceros | Un cheque no puede entregarse dos veces |
+| 7 | Libro IVA y resto del alcance comercial | Según el Roadmap |
+| 8 | Pago diferido e integración automática con Ventas | Etapas posteriores |
+
+El paso 1 adelanta sólo la base de integridad: la consulta de Cuenta Corriente sigue después del pago, como se acordó el 24/12/2026.

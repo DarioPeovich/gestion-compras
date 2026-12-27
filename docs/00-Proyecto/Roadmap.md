@@ -52,13 +52,13 @@ El alcance detallado de cada módulo se consensuará oportunamente. El ingreso d
 | 1 | Diagnosticar y resolver la duplicación de `IDExternal` en el GroupWare nativo de WinDev (pendiente 12; documento 12, sección 14) | **Resuelto en desarrollo (23/12/2026)** con trigger de servidor HFSQL (documento 12, 14.10 y 14.11). Cierre funcional en desarrollo; distribución sin validar |
 | 2 | Consulta de comprobantes registrados | Microobjetivos 1 (listado), 2 (consulta individual), 3 (documento original) y 4 (Remitos) **cerrados funcionalmente en desarrollo (24/12/2026)**. Pendiente para una validación integral: documentos originados en imágenes. A evaluar: vinculación del documento original durante el ingreso de Remitos. [Especificación y validación](../01-Backend/04-Compras-Especificacion-Funcional.md#consulta-de-comprobantes-registrados) |
 | 3 | Cuenta Corriente de Proveedores (Etapa 4 de este documento) | No iniciado; el alta de comprobantes ya persiste movimientos |
-| 4 | Orden de Pago y Tesorería (Etapa 5) | **Próximo objetivo: consensuar su diseño funcional** (24/12/2026), antes de completar la consulta de Cuenta Corriente. Sin implementar |
+| 4 | Orden de Pago y Tesorería (Etapa 5) | Diseño funcional **en consolidación** (27/12/2026; [documento 14](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md)), antes de completar la consulta de Cuenta Corriente. Sin implementar |
 | 5 | Libro IVA Compras (Etapa 7) | No iniciado |
 | 6 | Consultas, informes y anexos necesarios | No iniciado; alcance sin definir |
 | 7 | Validación funcional integral | No iniciado |
 | 8 | Impedimentos restantes de infraestructura y puesta en producción controlada | No iniciado |
 
-**Prioridad acordada (24/12/2026):** el diseño de Orden de Pago y de la Tesorería mínima necesaria para pagar precede a completar la consulta de Cuenta Corriente. La numeración de los pasos se conserva.
+**Prioridad acordada (24/12/2026):** el diseño de Orden de Pago y Tesorería precede a completar la consulta de Cuenta Corriente. La numeración de los pasos se conserva. El alcance «Tesorería mínima para pagar» fue reemplazado el 25/12 por una Tesorería operativa; qué parte integra la primera versión comercial está pendiente ([documento 14](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md), P14).
 
 **Regla transversal acordada (23/12/2026):** los módulos administrativos de los pasos 2 a 6 deben excluir los comprobantes pendientes de confirmación en Gestión Ventas de los procesos definitivos hasta resolver su situación. Aplicada en el listado de comprobantes y pendiente en los módulos siguientes. Alcance, persistencia actual y efectos sobre los saldos en el [documento 05, sección 15](../01-Backend/05-Integracion-Node-WinDev.md#efectos-administrativos-de-los-comprobantes-pendientes-de-confirmación).
 
@@ -358,117 +358,22 @@ Estado
 
 ⚪ Pendiente en el roadmap general
 
-Decisiones funcionales previas
+Diseño funcional
 
-- SES debe admitir una o varias Tesorerías por empresa; la estructura y las autorizaciones determinan si la operación es centralizada, distribuida o mixta, sin un flag global obligatorio.
-- Tesorería, Sucursal, Usuario, puesto operativo y Caja son conceptos diferentes. Una Tesorería puede asociarse opcionalmente a una Sucursal, sin relación 1:1 obligatoria.
-- Un usuario podrá estar autorizado a cero, una o varias Tesorerías. Con una podrá resolverse automáticamente; con varias deberá seleccionarse la efectiva.
-- Con cero autorizaciones podrá operar Compras según sus permisos, pero no ejecutar operaciones de Tesorería. Por defecto, una autorización habilitará obligaciones de proveedores de la empresa; restricciones por sucursal, proveedor, monto o tipo serán políticas futuras.
-- La futura Orden de Pago persistirá `tesoreria_id` y no la inferirá exclusivamente desde puesto, sucursal o usuario.
-- Podrá operar posteriormente con caja diaria, caja chica, bancos, cheques y otros fondos, pero ese modelo aún no está diseñado. *(25/12/2026: cuentas, saldos y cheques pasan a integrar la [Tesorería operativa](#ses-tesorería-decisiones-funcionales-25122026); su diseño detallado sigue pendiente.)*
-- La numeración de Orden de Pago podría reutilizar el paradigma de FORM Administrativo; la decisión se confirmará al diseñar el módulo.
+El detalle, los pendientes y las propuestas están en el [documento 14, SES Tesorería y Orden de Pago](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md).
 
 ### Orden de Pago y Tesorería — antecedentes de diseño (24/12/2026)
 
-**Decisión consensuada.**
+**Estado (27/12/2026):** diseño funcional en consolidación; nada implementado.
 
-- Se diseña Orden de Pago y la Tesorería **antes** de completar la consulta de Cuenta Corriente. **REEMPLAZADO (25/12/2026)** sólo el alcance «Tesorería mínima necesaria para pagar»: rige la [Tesorería operativa](#ses-tesorería-decisiones-funcionales-25122026).
-- Se conservan las decisiones sobre múltiples Tesorerías por empresa, listadas arriba.
-- **Próximo objetivo: consensuar el diseño funcional de Orden de Pago y Tesorería.** No autoriza a implementar.
-
-**Situación actual, según lo informado por el propietario.** Gestión Ventas registra cobranzas y medios de cobro, pero no administra el destino de los fondos ni sus movimientos financieros.
-
-**Propuesta pendiente (a evaluar).** **SES Tesorería** como futuro módulo transversal, compartido por Compras y Ventas. La Tesorería integral y su integración con Gestión Ventas permanecen **pendientes de diseño y autorización**.
-
-**Conceptos a diferenciar en el diseño.** Las descripciones son orientativas y se precisarán al diseñar.
-
-| Concepto | Qué expresa |
-| --- | --- |
-| Medio de pago | Con qué se paga (por ejemplo, efectivo, transferencia o cheque). |
-| Cuenta financiera | Dónde están los fondos (por ejemplo, una caja o una cuenta bancaria). |
-| Movimiento de fondos | Entrada, salida o traspaso de dinero o valores en una cuenta financiera. |
-| Movimiento de Cuenta Corriente | Variación de la deuda o el saldo con un tercero. |
-
-### Orden de Pago: modalidades e instrumentos (24/12/2026)
-
-**ACORDADO** (conversación de diseño del propietario con ChatGPT). No autoriza a implementar.
-
-- La Orden de Pago admitirá dos modalidades parametrizables por empresa: **pago directo** (predeterminada) y **pago diferido**.
-- En la modalidad diferida, **Administración** determina proveedor, comprobantes e importes, y **Tesorería** determina los medios de pago y el origen de los fondos.
-- Una Orden de Pago **pendiente no afecta** Cuenta Corriente ni Tesorería.
-- El diseño se orienta a pequeñas empresas: evitar circuitos jerárquicos de autorización innecesarios.
-- Se contemplan efectivo, transferencias, cheques propios, cheques de terceros, ECHEQ, billeteras y tarjetas. **Pendiente:** precisar cuáles integran el alcance inicial.
-
-**VERIFICADO (26/12/2026; era PENDIENTE DE VERIFICACIÓN).** Gestión Ventas registra los cheques de terceros recibidos en su cartera; no se encontró registro de egresos ni de estados. Detalle y límites en el [relevamiento](../01-Backend/05-Integracion-Node-WinDev.md#20-relevamiento-de-gestión-ventas-para-ses-tesorería-26122026).
-
-**PROPUESTA PENDIENTE DE CONSENSO (26/12/2026).** Inicializar Tesorería con **saldos iniciales** por cuenta financiera y un **inventario inicial de cheques** verificado.
-
-**PROPUESTA PENDIENTE.** La ubicación definitiva de la cartera de cheques y su posible migración a PostgreSQL quedan por evaluar. **Criterio ACORDADO:** evitar carteras paralelas con autoridad sobre los mismos valores. La posible vía de integración por ODBC está en el [documento 05, sección 19](../01-Backend/05-Integracion-Node-WinDev.md#19-integración-con-hfsql-mediante-odbc-propuesta-a-evaluar-24122026).
-
-### SES Tesorería: decisiones funcionales (25/12/2026)
-
-**ACORDADO** (conversación de diseño del propietario con ChatGPT). Enfoque en pequeñas empresas. No autoriza a implementar.
-
-**Orden de Pago**
-
-- Ambas modalidades se **diseñan desde el comienzo**; se **implementa primero el pago directo** y después el diferido.
-- En el pago diferido, un operador autorizado de Administración puede confeccionar la orden pendiente **sin autorización de Tesorería**. La Tesorería efectiva se determina **al ejecutar el pago**.
-
-**Tesorería operativa**
-
-- Tesorería operativa real: cuentas financieras, saldos iniciales, ingresos, egresos, transferencias internas, pagos, consultas de movimientos y administración de cheques.
-- Cada cuenta financiera tiene **una única Tesorería responsable**. No es obligatorio que cada Tesorería posea una cuenta bancaria.
-- La sucursal del operador **no determina** obligatoriamente la Tesorería utilizada para pagar.
-- Permitir identificar responsables de Tesorería y operadores autorizados.
-- Priorizar trazabilidad y controles sencillos; **sin un módulo complejo de auditoría**.
-- Las cajas de Tesorería tienen **saldos continuos**, sin apertura ni cierre diario obligatorio. Los arqueos son controles independientes.
-- Contemplar una consulta de **Posición de Tesorería**, individual o consolidada según autorizaciones, que diferencie dinero y valores.
-
-**PENDIENTE DE DISEÑO.** Ninguna de estas cuestiones tiene solución adoptada.
-
-- **Primera versión comercial:** qué parte de la Tesorería operativa la integra y en qué orden se implementa.
-- **Ingresos:** cómo se registran, considerando que las cobranzas quedan en Gestión Ventas. *(26/12/2026: hay [criterios de recepción](#ses-tesorería-recepción-de-fondos-desde-ventas-26122026); el diseño sigue pendiente.)*
-- **Cheques:** circuito y alcance de su administración (la ubicación de la cartera se trata arriba).
-- **Arqueos**, conciliación y caja chica.
-- **Retenciones** (Ganancias, IIBB, IVA u otras): si alguna empresa es agente de retención y cómo afecta a la Orden de Pago.
-- **Compra de contado:** cómo se registran la factura y su pago.
-- **Anulación** de una Orden de Pago y sus efectos.
-- **Anticipos y notas de crédito:** cómo se tratan en la Orden de Pago.
-- **Autorizaciones:** cómo se modelan responsables, operadores y el permiso de Administración.
-- **Uso por Ventas:** si las cuentas y los movimientos de fondos deben ser independientes de Compras y de proveedores.
-- **Modelo existente:** `compras_pagos`, `compras_pagos_medios` y `compras_cc_aplicaciones` figuran en el esquema; evaluar si sirven de base y qué les falta.
-- **Cuenta Corriente:** cómo se determina el saldo al incorporar pagos (la Etapa 4 ya descarta `saldo_acumulado` como fuente de verdad).
+- **ACORDADO:** Orden de Pago y una **Tesorería operativa** se diseñan **antes** de completar la consulta de Cuenta Corriente.
+- **ACORDADO:** se implementa primero el **pago directo** y después el diferido.
+- **ACORDADO:** la cartera de cheques en **PostgreSQL** es la fuente de verdad, y **Gestión Ventas sigue funcionando sin Internet**.
+- **PENDIENTE:** qué parte integra la primera versión comercial.
 
 Para Sucursales se prevé una sucursal por defecto y una relación muchos-a-muchos de sucursales autorizadas por usuario. La sucursal activa será un contexto operativo por defecto, no un filtro global obligatorio de Compras. Cada proceso decidirá si la usa; cuenta corriente empresarial, bandejas generales y Tesorería Central no deben quedar ocultas automáticamente.
 
 Pendiente futuro adicional: ABM de FORM Administrativo para visualizar series, gestionar prefijo, consultar contador, ajustar controladamente la numeración y activar/desactivar formularios con integridad, concurrencia y trazabilidad.
-
-### SES Tesorería: recepción de fondos desde Ventas (26/12/2026)
-
-Criterios conversados con el propietario. No autorizan a implementar. La operatoria que los motiva está en el [documento 05, sección 20.5](../01-Backend/05-Integracion-Node-WinDev.md#205-relevamiento-funcional-adicional-informado-por-el-propietario-26122026).
-
-**ACORDADO**
-
-- **Cierre de caja y control definitivo del arqueo son momentos distintos.**
-- El **control definitivo** es el punto natural de transferencia de la recaudación **en efectivo** a Tesorería.
-- En esa recepción se registran el **dinero realmente recibido** y las **diferencias**.
-- **Tarjetas:** se preserva el ingreso agrupado por lotes o totales, **sin exigir el registro individual de cupones**.
-- La **recepción de fondos se parametriza por sucursal**, sin parametrización adicional por puesto de ventas. No cambia el criterio del 25/12 sobre la Tesorería que paga.
-- **Gestión Ventas debe seguir funcionando sin Internet.**
-
-**PENDIENTE**
-
-- Tratamiento de **faltantes y sobrantes**.
-- **Cheques:** verificar el circuito para **no ingresarlos dos veces** a Tesorería.
-- Quién realiza el control definitivo y cómo se registra.
-
-**PROPUESTA PENDIENTE DE VALIDACIÓN TÉCNICA:** **sincronización diferida** entre Gestión Ventas y SES Tesorería, para no depender de Internet al operar.
-
-**IDEA FUTURA (26/12/2026): integración de SES Ventas con pasarelas de pago.** Previsión arquitectónica para el diseño de Tesorería; no se diseñan ni implementan APIs de pasarelas en esta etapa.
-
-- Deben poder **coexistir** los cobros registrados manualmente por totales y futuras operaciones electrónicas individualizadas.
-- Prever la identificación de **origen**, **referencia externa**, **pasarela**, **cuenta financiera de destino** y **estado de acreditación**.
-- **Evitar duplicar** un cobro que ingrese por la integración automática y también por el cierre de caja.
 
 ---
 
