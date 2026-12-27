@@ -837,13 +837,13 @@ La eliminación sólo ocurre ante `ERROR` o `NO_ENCONTRADA` confirmados:
 
 1. si existe un `compras_documentos` vinculado, vuelve a `PENDIENTE` y limpia
    comprobante, procesamiento y usuario de procesamiento;
-2. las filas de `compras_cc_movimientos` que existan se eliminan explícitamente
-   porque su relación no usa cascada (el alta ya no las genera);
-3. se elimina la cabecera de `compras_comprobantes` todavía marcada como
+2. se elimina la cabecera de `compras_comprobantes` todavía marcada como
    `PENDIENTE`;
-4. PostgreSQL elimina por `ON DELETE CASCADE` las filas de
+3. PostgreSQL elimina por `ON DELETE CASCADE` las filas de
    `compras_comprobantes_detalle`, `compras_comprobantes_iva_detalle`,
    `compras_comprobantes_tributos_detalle` y `compras_remitos_asociados`.
+
+Desde el retiro de `compras_cc_movimientos` la reconciliación opera sobre los comprobantes y documentos sin limpiar movimientos derivados. [Validación del retiro](14-Tesoreria-y-Orden-de-Pago.md#16-retiro-de-compras_cc_movimientos).
 
 Todas estas acciones forman una única transacción Prisma. No se elimina nada
 ante una respuesta incierta.

@@ -63,7 +63,6 @@ model compras_proveedores {
   updated_at                                    DateTime                                        @default(now()) @db.Timestamp(6)
   semantica_cantidad_default                    String?                                         @db.VarChar(10)
   compras_cc_aplicaciones                       compras_cc_aplicaciones[]
-  compras_cc_movimientos                        compras_cc_movimientos[]
   compras_comprobantes                          compras_comprobantes[]
   compras_ordenes_compra                        compras_ordenes_compra[]
   compras_pagos                                 compras_pagos[]
@@ -109,7 +108,6 @@ model compras_comprobantes {
   periodo_fiscal                        String?                                 @db.VarChar(7)
   operacion_id                          String?                                 @unique @db.Uuid
   estado_integracion                    String                                  @default("NO_REQUIERE") @db.VarChar(20)
-  compras_cc_movimientos                compras_cc_movimientos[]
   compras_comprobantes_tipo             compras_comprobantes_tipo               @relation(fields: [comprobante_tipo_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   compras_proveedores                   compras_proveedores                     @relation(fields: [proveedor_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   compras_comprobantes_detalle          compras_comprobantes_detalle[]
@@ -222,26 +220,6 @@ model compras_remitos_asociados {
   @@index([remito_id], map: "ix_remitos_asoc_remito")
 }
 
-/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
-model compras_cc_movimientos {
-  id                   Int                   @id @default(autoincrement())
-  proveedor_id         Int
-  comprobante_id       Int?
-  pago_id              Int?
-  fecha                DateTime              @db.Date
-  debito               Decimal               @default(0) @db.Decimal(18, 6)
-  credito              Decimal               @default(0) @db.Decimal(18, 6)
-  saldo_acumulado      Decimal               @default(0) @db.Decimal(18, 6)
-  descripcion          String?               @db.VarChar(200)
-  created_at           DateTime              @default(now()) @db.Timestamptz(6)
-  compras_comprobantes compras_comprobantes? @relation(fields: [comprobante_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  compras_pagos        compras_pagos?        @relation(fields: [pago_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  compras_proveedores  compras_proveedores   @relation(fields: [proveedor_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-
-  @@index([proveedor_id], map: "ix_cc_mov_proveedor")
-  @@index([fecha], map: "ix_cc_mov_fecha")
-}
-
 model compras_cc_aplicaciones {
   id                  Int                 @id @default(autoincrement())
   proveedor_id        Int
@@ -274,7 +252,6 @@ model compras_pagos {
   created_at              DateTime                  @default(now()) @db.Timestamp(6)
   updated_at              DateTime                  @default(now()) @db.Timestamp(6)
   compras_cc_aplicaciones compras_cc_aplicaciones[]
-  compras_cc_movimientos  compras_cc_movimientos[]
   compras_proveedores     compras_proveedores       @relation(fields: [proveedor_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   compras_pagos_medios    compras_pagos_medios[]
 

@@ -327,9 +327,6 @@ const eliminarComprobantePendiente = async (db, comprobanteId) => {
         updated_at: new Date(),
       },
     })
-    await tx.compras_cc_movimientos.deleteMany({
-      where: { comprobante_id: comprobanteId },
-    })
     await tx.compras_comprobantes.delete({
       where: {
         id: comprobanteId,

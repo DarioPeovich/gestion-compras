@@ -64,7 +64,7 @@ Las precisiones del propietario posteriores a la revisión del 27/12/2026 se inc
 - `saldo_acumulado` no es fuente de verdad.
 - **Anulaciones y reversiones** preservan el historial y su **fecha efectiva**.
 - Los **movimientos propios de Tesorería sí se persisten**, y los saldos de sus cuentas financieras se calculan desde ellos.
-- `compras_cc_movimientos` se **retira progresivamente** y todavía no se elimina. Una vez que deje de actualizarse, conservarla **no garantiza por sí sola un rollback seguro**: la versión anterior calcularía desde una tabla incompleta.
+- `compras_cc_movimientos` se retiró del esquema y de `compras_dev` el 27/12/2026 (sección 16). Un rollback a código que use la tabla requiere recuperar también un esquema compatible.
 
 **Contexto de desarrollo (27/12/2026):** SES Compras no está en producción. No se diagnostican ni diseñan procedimientos de regularización, recuperación o compatibilidad para datos históricos de prueba. Si los datos de desarrollo condicionan el diseño o las pruebas, se usan bases descartables o se reinicializan **con autorización expresa del propietario**.
 
@@ -191,17 +191,17 @@ Las secciones 13 y 14 sugieren respuestas a varios de estos puntos. Siguen pendi
 
 ## 11. Situación actual del código (verificada el 27/12/2026)
 
-- Existen en el esquema `compras_pagos`, `compras_pagos_medios`, `compras_cc_movimientos` y `compras_cc_aplicaciones`. Su uso operativo para pagos está por desarrollar.
+- Existen en el esquema `compras_pagos`, `compras_pagos_medios` y `compras_cc_aplicaciones`. Su uso operativo para pagos está por desarrollar.
 - La estructura de `compras_cc_aplicaciones` permite relacionar una nota de crédito con una factura sin requerir un pago, con las limitaciones de H2.
 - `compras_pagos` no tiene Tesorería, estado ni moneda; el medio es un texto.
-- El alta de comprobantes graba `saldo` y `saldo_acumulado`; el acumulado no se toma como fuente de verdad.
+- El alta de comprobantes graba el `saldo` individual. El saldo progresivo se calcula en el servicio de Cuenta Corriente.
 - El alta manual exige vencimiento en las facturas y no admite uno anterior a la emisión.
 - El proveedor tiene `condicion_pago` (texto libre) y `dias_pago`.
 - No se encontraron en el esquema modelos de Tesorería, cuentas financieras ni cheques.
 
 ### 11.1 Hallazgos de la revisión independiente (comprobados, 27/12/2026)
 
-H1, H3 y H4 describen el mecanismo persistente que la sección 3.1 reemplaza: no requieren corregirse sobre la tabla. La sustitución (sección 15) está implementada y validada en desarrollo: el alta ya no lee ni graba esos movimientos. **Ninguna pantalla, informe ni servicio consulta hoy esos movimientos:** la única lectura sirve para calcular el acumulado siguiente.
+H1, H3 y H4 describen el mecanismo persistente anterior, reemplazado por el cálculo de la sección 3.1. La sustitución se validó en la sección 15 y la tabla se retiró en la sección 16.
 
 Verificados por lectura de código, esquema y migraciones. **No** se ejecutaron pruebas ni se consultaron bases de datos.
 
@@ -349,4 +349,16 @@ Agregando temporalmente el operador, los tres primeros archivos pasaron 44 de 44
 
 **Pendiente para la Orden de Pago.** El servicio toma hoy todas las filas de `compras_pagos`. Cuando los pagos tengan estados, deberá contar **exclusivamente los pagos ejecutados**.
 
-**Después.** Eliminar la tabla y su borrado en la reconciliación, en una migración posterior y con autorización propia.
+**Continuación.** El retiro de la tabla y de su borrado en la reconciliación se cerró en la sección 16.
+
+## 16. Retiro de `compras_cc_movimientos`
+
+**Cerrado y validado en desarrollo el 27/12/2026.** La migración empresarial `20261227000000_retiro_compras_cc_movimientos` ejecuta `DROP TABLE "compras_cc_movimientos"` con el comportamiento restrictivo de PostgreSQL. Se retiraron el modelo Prisma, sus relaciones inversas y la limpieza de la tabla en la reconciliación. La desvinculación del documento y el borrado del comprobante pendiente siguen en una sola transacción. Cuenta Corriente conserva el cálculo desde comprobantes y pagos, incluidas las notas internas, y los saldos individuales.
+
+**Validación de Claude Code en bases descartables.** Probó tanto la cadena completa en una base nueva como la transición desde una base con una fila derivada. En la transición verificó la conservación de las demás filas y del resultado de Cuenta Corriente. Con Gestión Ventas simulada, `APLICADA` y la respuesta incierta conservaron el comprobante. `ERROR` y `NO_ENCONTRADA` confirmados lo eliminaron y el documento vinculado volvió a `PENDIENTE`. Los escenarios de coexistencia aditiva mantienen la cadena anterior al retiro y un cliente empresarial compatible con el binario histórico.
+
+La corrida final de Claude Code dio 155 pruebas aprobadas y las 17 fallas preexistentes de la sección 15, sin omisiones. El recorrido integral pasó 14 de 14 en las dos corridas completas posteriores a un agotamiento de tiempo ocasional en coexistencia. Las suites de Central, actualización y traslado quedaron sin ejecutar. Codex validó el esquema Prisma y repitió siete pruebas focalizadas de reconciliación y precisión, todas aprobadas.
+
+**Aplicación local autorizada.** Codex respaldó `compras_dev` en `compras_dev-antes-retiro-cc-20261227152428885.dump` y verificó la lectura completa del archivo. Detuvo el backend, aplicó únicamente la migración de retiro y confirmó la ausencia de la tabla. Coincidieron los recuentos de comprobantes, pagos y aplicaciones y las sumas de los saldos individuales de comprobantes y pagos antes y después. El backend reinició con el código actualizado y `npm run dev:check` pasó. La reconciliación posterior al retiro se ejercitó en la base descartable con Gestión Ventas simulada.
+
+La aplicación se limitó a `compras_dev`. El retiro requiere coordinar el código y el esquema porque el backend anterior todavía consulta la tabla al reconciliar. La integridad de `compras_cc_aplicaciones` queda pendiente de autorización y no se inició en este microobjetivo.

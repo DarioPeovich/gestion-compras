@@ -2,10 +2,15 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Retiro de `compras_cc_movimientos` — cerrado en desarrollo — 27/12/2026
+
+- Se eliminó la tabla derivada del esquema empresarial y su último uso en la reconciliación. Se conserva el cálculo desde comprobantes y pagos.
+- Se probó la migración en bases descartables y se aplicó a `compras_dev` tras verificar un respaldo. Se comprobó que se conservaron los recuentos de operaciones y las sumas de saldos individuales. El backend local se reinició correctamente. [Validación y límites en el documento 14](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#16-retiro-de-compras_cc_movimientos).
+
 ## Cuenta Corriente calculada — primer microobjetivo cerrado en desarrollo — 27/12/2026
 
 - El saldo y los movimientos de un proveedor se calculan desde comprobantes definitivos y pagos, incluidas las notas internas (`cuentaCorrienteService.js`). Todavía no hay endpoint ni pantalla.
-- El alta dejó de leer y grabar `compras_cc_movimientos`. La tabla se conserva y la reconciliación la sigue limpiando.
+- El alta dejó de leer y grabar `compras_cc_movimientos`. En ese primer microobjetivo la tabla se conservó para la limpieza durante la reconciliación. El retiro posterior se registra arriba.
 - Pruebas con PostgreSQL descartable: 154 aprobadas y 17 fallas preexistentes sin corregir. Al implementar la Orden de Pago se deberán contar sólo los pagos ejecutados. [Documento 14](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#15-primer-microobjetivo-cuenta-corriente-calculada).
 
 ## Consulta de Remitos — microobjetivo 4 cerrado en desarrollo — 24/12/2026

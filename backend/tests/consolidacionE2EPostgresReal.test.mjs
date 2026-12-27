@@ -45,7 +45,7 @@ const comprobantesDe = (db, documentoId) => db.compras_documentos.findUnique({ w
 const registrar = async (cliente, factura, { db = entorno.dbs.a, en, conStock } = {}) => cliente.pedir('POST', '/comprobantes/registrar', {
   reserva: factura.reserva, en, cuerpo: await cuerpoRegistro(db, factura.documentoId, { conStock }),
 })
-const totales = async (db) => ({ comprobantes: await db.compras_comprobantes.count(), cc: await db.compras_cc_movimientos.count() })
+const totales = async (db) => ({ comprobantes: await db.compras_comprobantes.count() })
 
 pg('circuito completo repartido entre dos procesos: OCR, Preparación, Terra, Review, ingreso y registración con integración WinDev', async () => {
   const antes = { ia: contarIa(), stock: operacionesStock().length }
@@ -74,7 +74,6 @@ pg('circuito completo repartido entre dos procesos: OCR, Preparación, Terra, Re
   const cc = await consultarCuentaCorriente(entorno.dbs.a, c.proveedor_id)
   assert.deepEqual(cc.movimientos.filter((m) => m.id === id).map((m) => [Number(m.debito), Number(m.credito)]), [[2530, 0]])
   assert.equal(cc.coinciden, true)
-  assert.equal(await entorno.dbs.a.compras_cc_movimientos.count(), 0, 'el alta no graba movimientos derivados')
   assert.equal(await entorno.dbs.a.compras_reservas_documento.count({ where: { documento_id: factura.documentoId } }), 0, 'la reserva se libera al registrar')
 
   const envio = operacionesStock().slice(antes.stock)
@@ -96,7 +95,7 @@ pg('dos procesos registran a la vez la misma factura: un solo comprobante y una 
   const respuestas = await Promise.all(entorno.backends.map((en) => registrar(a, factura, { en })))
   assert.deepEqual(respuestas.map((r) => r.status === 201).sort(), [false, true], respuestas.map((r) => `${r.status} ${r.texto}`).join(' | '))
   assert.ok(respuestas.every((r) => r.status < 500), respuestas.map((r) => r.texto).join(' | '))
-  assert.deepEqual(await totales(entorno.dbs.a), { comprobantes: antes.comprobantes + 1, cc: antes.cc })
+  assert.deepEqual(await totales(entorno.dbs.a), { comprobantes: antes.comprobantes + 1 })
   assert.equal(operacionesStock().length - antes.stock, 1)
 })
 
@@ -121,7 +120,7 @@ pg('dos empresas: cada una opera sólo su base y no alcanza los documentos de la
   const r = await registrar(b, deB, { db: entorno.dbs.b })
   assert.equal(r.status, 201, r.texto)
   assert.deepEqual(await totales(entorno.dbs.a), antesA)
-  assert.deepEqual(await totales(entorno.dbs.b), { comprobantes: 1, cc: 0 })
+  assert.deepEqual(await totales(entorno.dbs.b), { comprobantes: 1 })
   assert.ok(operacionesStock().at(-1).ruta.startsWith('/b/'), 'la integración usa el WinDev de la empresa')
   // El cuerpo envía «Operador»: llega a WinDev el usuario vinculado de la sesión y queda el UUID del que registró.
   assert.equal(operacionesStock().at(-1).cuerpo.usuarioNombre, 'E2E, Operador b')
@@ -196,7 +195,7 @@ pg('respuesta de WinDev perdida: queda PENDIENTE de integración y la reconcilia
   entorno.simulado.modoStock = 'APLICADA'
   assert.equal(r.status, 202, r.texto)
   assert.equal(r.json.estadoIntegracion, 'PENDIENTE')
-  assert.deepEqual(await totales(entorno.dbs.a), { comprobantes: antes.comprobantes + 1, cc: antes.cc })
+  assert.deepEqual(await totales(entorno.dbs.a), { comprobantes: antes.comprobantes + 1 })
 
   const reconciliacion = await a.pedir('GET', '/comprobantes/reconciliar-pendientes', { en: entorno.backends[1] })
   assert.equal(reconciliacion.status, 200, reconciliacion.texto)
@@ -243,18 +242,33 @@ pg('producción: rutas experimentales cerradas aun con sus banderas encendidas y
 })
 
 // ───────────────────────── migración aditiva y coexistencia de versiones ─────────────────────────
+// Los binarios históricos todavía usan compras_cc_movimientos: se prueban sobre la cadena anterior a su retiro y con un cliente empresarial generado
+// desde su propio esquema.
+const MIGRACION_RETIRO_CC = '20261227000000_retiro_compras_cc_movimientos'
+const cadenaAnteriorAlRetiro = (destino) => {
+  cpSync(join(RAIZ_BACKEND, 'prisma'), destino, { recursive: true })
+  rmSync(join(destino, 'migrations', MIGRACION_RETIRO_CC), { recursive: true })
+  return join(destino, 'schema.prisma')
+}
+// Dependencias actuales por un enlace en el nivel superior; en backend/node_modules sólo el cliente propio, que tiene prioridad al resolverse.
+const prepararDependencias = (anterior, enlace) => {
+  symlinkSync(join(RAIZ_BACKEND, 'node_modules'), enlace, 'junction')
+  cpSync(join(RAIZ_BACKEND, 'node_modules', '@prisma', 'client'), join(anterior, 'backend', 'node_modules', '@prisma', 'client'), { recursive: true })
+  const r = spawnSync(process.execPath, [join(RAIZ_BACKEND, 'node_modules', 'prisma', 'build', 'index.js'), 'generate', '--schema', join('prisma', 'schema.prisma')], { cwd: join(anterior, 'backend'), encoding: 'utf8' })
+  assert.equal(r.status, 0, `prisma generate de la versión anterior falló: ${r.stdout} ${r.stderr}`)
+  cpSync(join(RAIZ_BACKEND, 'generated'), join(anterior, 'backend', 'generated'), { recursive: true })
+}
 pg('coexistencia controlada: la versión anterior sigue operando al aplicar la migración aditiva; la nueva falla cerrada sin las tablas y funciona con ellas', async () => {
   const anterior = mkdtempSync(join(tmpdir(), 'ses-e2e8-anterior-'))
-  const enlace = join(anterior, 'backend', 'node_modules')
+  const enlace = join(anterior, 'node_modules')
   const BASE = 'ses_e2e8_coexistencia'
   let db
   try {
     execFileSync('git', ['archive', '--format=tar', '-o', join(anterior, 'v.tar'), VERSION_ANTERIOR, 'backend/index.js', 'backend/package.json', 'backend/src', 'backend/prisma', 'backend/scripts'], { cwd: join(RAIZ_BACKEND, '..') })
     const tar = spawnSync('tar', ['-xf', 'v.tar'], { cwd: anterior })
     assert.equal(tar.status, 0, String(tar.stderr))
-    // Dependencias y clientes Prisma actuales (superconjunto del esquema anterior); sólo el código propio es el de la versión anterior.
-    symlinkSync(join(RAIZ_BACKEND, 'node_modules'), enlace, 'junction')
-    cpSync(join(RAIZ_BACKEND, 'generated'), join(anterior, 'backend', 'generated'), { recursive: true })
+    // Dependencias y cliente global actuales; el código propio y el cliente empresarial son los de la versión anterior.
+    prepararDependencias(anterior, enlace)
 
     await entorno.crearBase(BASE)
     entorno.migrar(BASE, { schema: join(anterior, 'backend', 'prisma', 'schema.prisma') })
@@ -286,7 +300,7 @@ pg('coexistencia controlada: la versión anterior sigue operando al aplicar la m
       await db.compras_documentos.findMany({ orderBy: { id: 'asc' } }), await db.compras_proveedores.findMany(), await db.compras_parametros.findMany({ orderBy: { clave: 'asc' } }),
     ], (_, v) => (typeof v === 'bigint' ? String(v) : v))
     const antes = await huella()
-    entorno.migrar(BASE)
+    entorno.migrar(BASE, { schema: cadenaAnteriorAlRetiro(join(anterior, 'cadena')) })
     assert.equal(await tablasNuevas(), 2)
     assert.equal(await huella(), antes, 'la migración aditiva no modifica filas existentes')
 
@@ -390,15 +404,14 @@ pg('operador: sin sesión y con ADMIN_SES no se registra nada ni se llama a WinD
 
 pg('operador: la migración deja las filas históricas intactas en NULL, la versión anterior sigue registrando y la nueva falla cerrada sin la columna', async () => {
   const anterior = mkdtempSync(join(tmpdir(), 'ses-e2e8-sin-operador-'))
-  const enlace = join(anterior, 'backend', 'node_modules')
+  const enlace = join(anterior, 'node_modules')
   const BASE = 'ses_e2e8_historico'
   let db
   try {
     execFileSync('git', ['archive', '--format=tar', '-o', join(anterior, 'v.tar'), VERSION_SIN_OPERADOR, 'backend/index.js', 'backend/package.json', 'backend/src', 'backend/prisma', 'backend/scripts'], { cwd: join(RAIZ_BACKEND, '..') })
     const tar = spawnSync('tar', ['-xf', 'v.tar'], { cwd: anterior })
     assert.equal(tar.status, 0, String(tar.stderr))
-    symlinkSync(join(RAIZ_BACKEND, 'node_modules'), enlace, 'junction')
-    cpSync(join(RAIZ_BACKEND, 'generated'), join(anterior, 'backend', 'generated'), { recursive: true })
+    prepararDependencias(anterior, enlace)
 
     await entorno.crearBase(BASE)
     entorno.migrar(BASE, { schema: join(anterior, 'backend', 'prisma', 'schema.prisma') })
@@ -434,7 +447,7 @@ pg('operador: la migración deja las filas históricas intactas en NULL, la vers
     assert.deepEqual(await filas(), antes)
     assert.equal(entorno.simulado.llamadas.filter((l) => l.metodo === 'POST').length, llamadasAntes, 'sin la columna no se llega a WinDev')
 
-    const salida = entorno.migrar(BASE)
+    const salida = entorno.migrar(BASE, { schema: cadenaAnteriorAlRetiro(join(anterior, 'cadena')) })
     assert.match(salida, /20261207000000_operador_registro_comprobantes_remitos/)
     assert.deepEqual(await filas(), Object.fromEntries(Object.entries(antes).map(([tabla, lista]) => [tabla, lista.map((f) => ({ ...f, creado_por_usuario_id: null }))])))
     const columnas = await db.$queryRawUnsafe(`SELECT table_name, data_type, is_nullable, column_default FROM information_schema.columns

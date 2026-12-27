@@ -188,9 +188,6 @@ const crearDb = ({
     compras_remitos_asociados: {
       createMany: async (args) => eventos.push(['asociarRemitos', args]),
     },
-    compras_cc_movimientos: {
-      deleteMany: async (args) => eventos.push(['eliminarMovimientos', args]),
-    },
     compras_documentos: {
       findUnique: async (args) => {
         eventos.push(['buscarDocumento', args])
@@ -1018,7 +1015,6 @@ test('reconciliación ERROR elimina comprobante y movimiento en la DB empresaria
     estado: 'ERROR',
     eliminado: true,
   }])
-  assert.ok(db.eventos.some(([tipo]) => tipo === 'eliminarMovimientos'))
   assert.ok(db.eventos.some(([tipo]) => tipo === 'eliminarComprobante'))
   assert.ok(db.eventos.some(([tipo, args]) =>
     tipo === 'actualizarDocumento'
@@ -1356,7 +1352,7 @@ test('un fallo PostgreSQL no ejecuta el cierre documental', async () => {
   assert.equal(db.eventos.some(([evento]) => evento === 'actualizarDocumento'), false)
 })
 
-test('aislamiento PostgreSQL real revierte cabecera, detalle y movimiento CC', async () => {
+test('aislamiento PostgreSQL real revierte cabecera y detalle', async () => {
   const prismaDescartable = obtenerPrismaEmpresa('ses_compras_baseline_test')
   const prismaCompras = obtenerPrismaEmpresa('compras_dev')
   const antesDescartable = await prismaDescartable.compras_comprobantes.count()
@@ -1400,16 +1396,6 @@ test('aislamiento PostgreSQL real revierte cabecera, detalle y movimiento CC', a
           importe_linea
         ) VALUES (${comprobante.id}, 1, 'TRANSITORIO', 1, 10, 10)
       `
-      await tx.compras_cc_movimientos.create({
-        data: {
-          proveedor_id: proveedor.id,
-          comprobante_id: comprobante.id,
-          fecha: new Date('2026-08-18'),
-          debito: 12.1,
-          credito: 0,
-          saldo_acumulado: 12.1,
-        },
-      })
       assert.equal(await tx.compras_comprobantes.count(), antesDescartable + 1)
       assert.equal(await prismaCompras.compras_comprobantes.count(), antesCompras)
       throw new Error(MARCA)

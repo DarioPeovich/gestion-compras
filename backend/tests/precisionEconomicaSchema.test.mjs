@@ -41,14 +41,9 @@ const camposEsperados = {
     base_imponible: [18, 6],
     importe: [18, 6],
   },
-  compras_cc_movimientos: {
-    debito: [18, 6],
-    credito: [18, 6],
-    saldo_acumulado: [18, 6],
-  },
 }
 
-test('schema conserva seis decimales y capacidad entera en los 17 campos económicos', async () => {
+test('schema conserva seis decimales y capacidad entera en los 14 campos económicos vigentes', async () => {
   const schema = await readFile(schemaUrl, 'utf8')
   let cantidadCampos = 0
 
@@ -61,7 +56,8 @@ test('schema conserva seis decimales y capacidad entera en los 17 campos económ
     }
   }
 
-  assert.equal(cantidadCampos, 17)
+  // La migración original amplió 17; los 3 restantes pertenecían a la tabla derivada de Cuenta Corriente, ya retirada.
+  assert.equal(cantidadCampos, 14)
   assert.doesNotMatch(schema, /neto_proveedor|neto_documental|diferencia_redondeo/)
 })
 

@@ -450,7 +450,7 @@ La asociación con Facturas u Órdenes de Compra y la reversa o compensación de
 
 ### Cuenta Corriente
 
-**Primer microobjetivo cerrado en desarrollo (27/12/2026):** el saldo y los movimientos de un proveedor se calculan desde comprobantes definitivos y pagos, incluidas las notas internas. El alta ya no lee ni graba `compras_cc_movimientos`; la tabla se conserva y la reconciliación la sigue limpiando. Continúan pendientes el endpoint y la pantalla de consulta, las aplicaciones, los pagos y las anulaciones.
+**Cálculo y retiro de la tabla derivada cerrados en desarrollo (27/12/2026).** El saldo y los movimientos de un proveedor se calculan desde comprobantes definitivos y pagos, incluidas las notas internas. `compras_cc_movimientos` fue retirada de `compras_dev` tras un respaldo verificado y la reconciliación conserva su transacción sin usarla. Continúan pendientes el endpoint y la pantalla de consulta, la integridad de las aplicaciones, los pagos y las anulaciones. [Validación del retiro](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#16-retiro-de-compras_cc_movimientos).
 
 Quedan 17 fallas de pruebas preexistentes sin corregir, y al implementar la Orden de Pago la consulta deberá contar sólo los pagos ejecutados. [Alcance y resultados](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#15-primer-microobjetivo-cuenta-corriente-calculada).
 

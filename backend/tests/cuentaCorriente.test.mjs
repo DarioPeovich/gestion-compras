@@ -1,17 +1,19 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { cpSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { after, before } from 'node:test'
 
 import { PrismaClient } from '@prisma/client'
 
-import { crearRegistrarComprobante } from '../src/controllers/comprobantes.controller.js'
+import { crearReconciliarPendientes, crearRegistrarComprobante } from '../src/controllers/comprobantes.controller.js'
 import { consultarCuentaCorriente } from '../src/services/cuentaCorrienteService.js'
 
 // Cuenta Corriente calculada (documento 14, secciones 3.1 y 15) sobre PostgreSQL REAL. Requiere SES_CTACTE_PG_REAL=1 y DATABASE_URL con permiso
 // CREATE DATABASE:
 //   $env:SES_CTACTE_PG_REAL='1'; node --env-file=.env --test tests/cuentaCorriente.test.mjs
-// Crea y destruye SÓLO la base descartable ses_ctacte_test.
+// Crea y destruye SÓLO las bases descartables ses_ctacte_test y ses_ctacte_retiro.
 
 const HABILITADO = process.env.SES_CTACTE_PG_REAL === '1' && Boolean(process.env.DATABASE_URL)
 const BASE = 'ses_ctacte_test'
@@ -69,7 +71,7 @@ after(async () => {
   await admin.$disconnect()
 })
 
-pg('altas reales: fiscales y notas internas integran el saldo y no se graban movimientos', async () => {
+pg('altas reales: fiscales y notas internas integran el saldo calculado', async () => {
   const fiscal = (tipo, numero, fecha, total) => ({
     comprobante_tipo_id: tipo, proveedor_id: 1, punto_venta: 3, numero_comprobante: numero, fecha, total,
     ...(tipo === 8 ? { observaciones: 'Interés' } : {}),
@@ -90,7 +92,6 @@ pg('altas reales: fiscales y notas internas integran el saldo y no se graban mov
     ['NCInt_Cmp 0001-00000001', 0, 3, 914],
   ])
   assert.deepEqual([cc.saldoGeneral, cc.saldoDocumentos, cc.coinciden], ['914.000000', '914.000000', true])
-  assert.equal(await db.compras_cc_movimientos.count(), 0)
 })
 
 pg('sólo operaciones definitivas y con efecto: el pendiente aparece al confirmarse', async () => {
@@ -145,4 +146,95 @@ pg('lectura consistente: una operación confirmada entre ambas lecturas no alter
 
 pg('proveedor sin operaciones: saldo cero', async () => {
   assert.deepEqual(await consultarCuentaCorriente(db, 5), { movimientos: [], saldoGeneral: '0.000000', saldoDocumentos: '0.000000', coinciden: true })
+})
+
+// Transición desde el esquema anterior al retiro de compras_cc_movimientos, con migrate deploy, y reconciliación sobre el esquema resultante.
+const RETIRO = '20261227000000_retiro_compras_cc_movimientos'
+const BASE_RETIRO = 'ses_ctacte_retiro'
+const migrar = (schema) => {
+  const r = spawnSync(process.execPath, [join(import.meta.dirname, '..', 'node_modules', 'prisma', 'build', 'index.js'), 'migrate', 'deploy', '--schema', schema], {
+    env: { ...process.env, DATABASE_URL: urlDe(BASE_RETIRO) }, encoding: 'utf8',
+  })
+  assert.equal(r.status, 0, `${r.stdout} ${r.stderr}`)
+  return r.stdout
+}
+const tablasDe = async (cliente) => (await cliente.$queryRawUnsafe(`SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name`)).map((f) => f.table_name)
+const contenidoDe = async (cliente, tablas) => {
+  const salida = {}
+  for (const tabla of tablas) salida[tabla] = (await cliente.$queryRawUnsafe(`SELECT to_jsonb(t)::text AS fila FROM "${tabla}" t ORDER BY 1`)).map((f) => f.fila)
+  return salida
+}
+const reconciliarCon = async (cliente, respuestaDe) => {
+  const original = globalThis.fetch
+  globalThis.fetch = async (url) => {
+    const operacionID = decodeURIComponent(String(url).split('/').pop())
+    return new Response(JSON.stringify({ operacionID, ...respuestaDe(operacionID) }), { status: 200, headers: { 'content-type': 'application/json' } })
+  }
+  try {
+    const res = { cuerpo: null, status() { return this }, json(c) { this.cuerpo = c; return this } }
+    await crearReconciliarPendientes({ registro: { registrar: () => {} } })(
+      { prismaEmpresa: cliente, contextoEmpresa: { windevApiUrl: 'http://windev.test/' } }, res, (error) => { throw error })
+    return res.cuerpo
+  } finally {
+    globalThis.fetch = original
+  }
+}
+
+pg('retiro de la tabla derivada: sólo desaparece ella y la reconciliación sigue conservando o eliminando', async () => {
+  const carpeta = mkdtempSync(join(tmpdir(), 'ses-ctacte-cadena-'))
+  let cliente
+  try {
+    cpSync(join(import.meta.dirname, '..', 'prisma'), carpeta, { recursive: true })
+    rmSync(join(carpeta, 'migrations', RETIRO), { recursive: true })
+    await admin.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${BASE_RETIRO}" WITH (FORCE)`)
+    await admin.$executeRawUnsafe(`CREATE DATABASE "${BASE_RETIRO}"`)
+    migrar(join(carpeta, 'schema.prisma'))
+    cliente = clienteDe(BASE_RETIRO)
+
+    await cliente.compras_comprobantes_tipo.createMany({ data: TIPOS.map(([id, abreviatura, letra, produce, factor, fiscal]) => (
+      { id, descripcion: abreviatura, descrip_abrev: abreviatura, letra, produce, factor, cbte_fiscal: fiscal })), skipDuplicates: true })
+    await cliente.compras_proveedores.create({ data: { id: 1, razon_social: 'Proveedor 1' } })
+    const factura = await insertar(1, { fecha: '2026-09-01', numero_comprobante: 1, total: '100.000001', saldo: '70' }, cliente)
+    const pago = await pagar(1, '2026-09-02', '30', cliente)
+    await cliente.compras_cc_aplicaciones.create({ data: { proveedor_id: 1, pago_id: pago.id, factura_id: factura.id, importe: '30', usuario_id: 1 } })
+    await cliente.$executeRawUnsafe(`INSERT INTO compras_cc_movimientos (proveedor_id, comprobante_id, fecha, debito, saldo_acumulado) VALUES (1, ${factura.id}, '2026-09-01', 100.000001, 100.000001)`)
+
+    const tablasAntes = await tablasDe(cliente)
+    const conservadas = tablasAntes.filter((t) => t !== 'compras_cc_movimientos' && t !== '_prisma_migrations')
+    const filasAntes = await contenidoDe(cliente, conservadas)
+    const ccAntes = await consultarCuentaCorriente(cliente, 1)
+
+    assert.match(migrar(join(import.meta.dirname, '..', 'prisma', 'schema.prisma')), new RegExp(RETIRO))
+    assert.deepEqual(await tablasDe(cliente), tablasAntes.filter((t) => t !== 'compras_cc_movimientos'))
+    assert.deepEqual(await contenidoDe(cliente, conservadas), filasAntes)
+    assert.deepEqual(await consultarCuentaCorriente(cliente, 1), ccAntes)
+
+    const casos = ['APLICADA', 'ERROR', 'NO_ENCONTRADA', 'PROCESANDO']
+    const uuidDe = (caso) => `44444444-4444-4444-8444-00000000000${casos.indexOf(caso)}`
+    const ids = {}
+    for (const [indice, caso] of casos.entries()) {
+      ids[caso] = (await insertar(1, { fecha: '2026-09-03', numero_comprobante: 10 + indice, total: '5', estado_integracion: 'PENDIENTE', operacion_id: uuidDe(caso) }, cliente)).id
+    }
+    const documento = await cliente.compras_documentos.create({ data: {
+      id: '33333333-3333-4333-8333-333333333333', clase: 'COMPROBANTE_COMPRAS', origen: 'CAPTURA_MOVIL', estado: 'PROCESADO',
+      pdf_storage_key: 'ctacte/retiro.pdf', pdf_size_bytes: 1n, pdf_sha256: 'a'.repeat(64), pdf_page_count: 1,
+      creado_por_usuario_id: '22222222-2222-4222-8222-222222222222', procesado_por_usuario_id: '22222222-2222-4222-8222-222222222222',
+      procesado_at: new Date(), comprobante_id: ids.NO_ENCONTRADA, proveedor_id: 1,
+    } })
+
+    const salida = await reconciliarCon(cliente, (operacion) => {
+      const estado = casos.find((caso) => uuidDe(caso) === operacion)
+      return { ok: estado === 'APLICADA', estado }
+    })
+    assert.deepEqual(salida.resueltos.map((r) => [r.id, r.estado]), [[ids.APLICADA, 'APLICADA'], [ids.ERROR, 'ERROR'], [ids.NO_ENCONTRADA, 'NO_ENCONTRADA']])
+    assert.deepEqual(salida.pendientes.map((p) => p.id), [ids.PROCESANDO])
+    const restantes = await cliente.compras_comprobantes.findMany({ orderBy: { id: 'asc' }, select: { id: true, estado_integracion: true } })
+    assert.deepEqual(restantes.map((c) => [c.id, c.estado_integracion]), [[factura.id, 'NO_REQUIERE'], [ids.APLICADA, 'APLICADA'], [ids.PROCESANDO, 'PENDIENTE']])
+    const devuelto = await cliente.compras_documentos.findUnique({ where: { id: documento.id } })
+    assert.deepEqual([devuelto.estado, devuelto.comprobante_id], ['PENDIENTE', null])
+  } finally {
+    await cliente?.$disconnect()
+    await admin.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${BASE_RETIRO}" WITH (FORCE)`)
+    rmSync(carpeta, { recursive: true, force: true })
+  }
 })

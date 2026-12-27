@@ -262,7 +262,7 @@ Su función consiste en registrar:
 
 Actualmente continúa en evolución.
 
-Desde el 27/12/2026 el saldo y los movimientos se calculan desde comprobantes y pagos; `compras_cc_movimientos` ya no se graba en el alta y se conserva hasta una migración posterior ([documento 14](14-Tesoreria-y-Orden-de-Pago.md#15-primer-microobjetivo-cuenta-corriente-calculada)).
+Desde el 27/12/2026 el saldo y los movimientos se calculan desde comprobantes y pagos. La migración empresarial `20261227000000_retiro_compras_cc_movimientos` retiró la tabla derivada de `compras_dev` y el modelo Prisma perdió sus tres relaciones inversas asociadas. Se conservan las operaciones originales y sus saldos individuales. [Documento 14](14-Tesoreria-y-Orden-de-Pago.md#16-retiro-de-compras_cc_movimientos).
 
 ---
 
