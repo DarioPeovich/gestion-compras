@@ -2,6 +2,11 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Anticipos a proveedores — cerrados en desarrollo — 27/12/2026
+
+- El backend permite emitir un anticipo, aplicarlo total o parcialmente a una factura del proveedor, revertir la aplicación y anular el anticipo cuando queda libre de aplicaciones.
+- La corrida final pasó 16 de 16 pruebas en bases descartables. En `compras_dev` se aplicó la migración con respaldo verificado y se confirmó que ambas restricciones quedaron activas y validadas. [Validación del cierre](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#217-validación-y-cierre).
+
 ## Orden de Pago directa — primer microobjetivo cerrado en desarrollo — 27/12/2026
 
 - El backend permite pagar una factura definitiva en forma total o parcial con efectivo o transferencia, y anular el pago conservando el historial de Cuenta Corriente y Tesorería.

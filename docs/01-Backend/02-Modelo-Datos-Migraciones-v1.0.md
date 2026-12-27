@@ -316,6 +316,8 @@ La migración `20261227003000_tesoreria_movimientos`, aplicada en `compras_dev`,
 
 La migración `20261227004000_orden_pago_directa`, aplicada en `compras_dev`, agrega `compras_ordenes_pago_permisos` por UUID de usuario y amplía pagos, medios, aplicaciones y movimientos de Tesorería. Registra la numeración y las identidades de ejecución y anulación, vincula el egreso con la orden y conserva la aplicación anulada con su fecha. Los pagos anteriores conservan sus datos. [Orden de Pago directa y validación](14-Tesoreria-y-Orden-de-Pago.md#20-orden-de-pago-directa).
 
+La migración `20261227005000_anticipos_proveedores`, aplicada en `compras_dev`, distingue los anticipos en `compras_pagos` y registra operador e identidad de aplicación y de reversión en `compras_cc_aplicaciones`. Los anticipos requieren estado. Al revertir una aplicación de anticipo se exige fecha válida, operador, motivo e identidad. [Anticipos y validación](14-Tesoreria-y-Orden-de-Pago.md#21-anticipos-a-proveedores).
+
 ---
 
 # 4. Modelo Relacional

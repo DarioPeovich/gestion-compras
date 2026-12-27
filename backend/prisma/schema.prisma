@@ -241,6 +241,13 @@ model compras_cc_aplicaciones {
   compras_factura      compras_comprobantes? @relation("AplicacionFactura", fields: [factura_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   compras_nota_debito  compras_comprobantes? @relation("AplicacionNotaDebito", fields: [nota_debito_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   anulada_fecha       DateTime?           @db.Date
+  operador_usuario_id    String?                        @db.Uuid
+  operacion_id           String?                        @unique(map: "uq_compras_cc_aplicaciones_operacion") @db.Uuid
+  anulada_usuario_id     String?                        @db.Uuid
+  anulada_motivo         String?                        @db.VarChar(250)
+  anulacion_operacion_id String?                        @unique(map: "uq_compras_cc_aplicaciones_anulacion_operacion") @db.Uuid
+  operacion              compras_tesoreria_operaciones? @relation("aplicacion_alta", fields: [operacion_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  anulacion_operacion    compras_tesoreria_operaciones? @relation("aplicacion_reversion", fields: [anulacion_operacion_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@index([proveedor_id], map: "idx_compras_cc_aplic_proveedor")
   @@index([pago_id], map: "idx_compras_cc_aplic_pago")
@@ -281,6 +288,7 @@ model compras_pagos {
   anulacion_operacion     compras_tesoreria_operaciones? @relation("pago_anulacion", fields: [anulacion_operacion_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   movimientos             compras_tesoreria_movimientos[]
   @@unique([formulario_id, numero], map: "uq_compras_pagos_numero")
+  es_anticipo             Boolean                   @default(false)
 
   @@index([fecha], map: "idx_compras_pagos_fecha")
   @@index([proveedor_id], map: "idx_compras_pagos_proveedor")
@@ -643,6 +651,8 @@ model compras_tesoreria_operaciones {
   movimientos compras_tesoreria_movimientos[]
   pagos_confirmados compras_pagos[] @relation("pago_confirmacion")
   pagos_anulados    compras_pagos[] @relation("pago_anulacion")
+  aplicaciones           compras_cc_aplicaciones[] @relation("aplicacion_alta")
+  aplicaciones_revertidas compras_cc_aplicaciones[] @relation("aplicacion_reversion")
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.

@@ -1,6 +1,6 @@
 # 14. SES Tesorería y Orden de Pago — Diseño funcional
 
-**Estado (27/12/2026):** modelo base y movimientos de Tesorería y primer microobjetivo de Orden de Pago directa **cerrados en desarrollo** (secciones 18 a 20). Los alcances siguientes requieren autorización aparte.
+**Estado (27/12/2026):** modelo base y movimientos de Tesorería, primer microobjetivo de Orden de Pago directa y anticipos a proveedores **cerrados en desarrollo** (secciones 18 a 21). Los alcances siguientes requieren autorización aparte.
 
 Es el documento responsable del diseño de Tesorería y Orden de Pago. El [Roadmap](../00-Proyecto/Roadmap.md#etapa-5) conserva sólo su efecto sobre etapas y prioridades; el relevamiento de Gestión Ventas está en el [documento 05, sección 20](05-Integracion-Node-WinDev.md#20-relevamiento-de-gestión-ventas-para-ses-tesorería-26122026).
 
@@ -87,6 +87,7 @@ Las precisiones del propietario posteriores a la revisión del 27/12/2026 se inc
 - Admite **anticipos**, **saldos a favor** y **múltiples medios de pago**.
 - Cada comprobante y cada pago tiene un **saldo individual**, controlado contra el **saldo general calculado** de Cuenta Corriente.
 - Las **notas de crédito se aplican directamente**, sin emitir una orden de pago de importe cero.
+- El diseño del primer microobjetivo de anticipos se detalla en la sección 21.
 
 ### 4.3 Retenciones
 
@@ -541,3 +542,59 @@ La pantalla, la orden con varias facturas o medios, los anticipos, la aplicació
 **Aplicación local autorizada.** Codex respaldó `compras_dev` en `compras_dev_pre_orden_pago_directa_2026-12-27T18-59-43-598Z.dump` y verificó la lectura completa con `pg_restore`. Aplicó únicamente `20261227004000_orden_pago_directa`. Prisma confirmó que no quedaban migraciones pendientes. Codex comprobó las columnas e índices nuevos y la conservación de los recuentos y saldos previos. No se crearon órdenes ni se asignaron permisos en la base de desarrollo.
 
 **Puesta en uso.** Cada empresa necesita un FORM Administrativo activo de `OrdPago` y usuarios con los permisos correspondientes y autorización en la Tesorería efectiva. La configuración operativa y la validación en la interfaz quedan fuera de este cierre por backend.
+
+## 21. Anticipos a proveedores
+
+**Estado:** microobjetivo aprobado y cerrado en desarrollo por backend el 27/12/2026. El circuito se validó en bases descartables. En `compras_dev` se aplicó y verificó la migración (sección 21.7).
+
+### 21.1 Emisión y datos
+
+El anticipo es una Orden de Pago directa a un proveedor sin factura asociada al confirmar. Usa la misma serie de `OrdPago`, autorización, medio (efectivo o transferencia bancaria ya realizada), referencia y cuenta financiera que la sección 20. La misma transacción registra la orden ejecutada con su modalidad de anticipo, el medio y un egreso vinculado. El importe total se conserva y el saldo disponible inicial es igual al importe entregado. Preparar el anticipo no persiste la orden, consume numeración ni registra fondos.
+
+La API `/api/ordenes-pago` permite consultar y preparar anticipos, emitirlos, aplicarlos y revertir sus aplicaciones. La anulación reutiliza la ruta de Orden de Pago. Para emitir se comprueba que el proveedor exista en la empresa, con el mismo criterio del pago directo.
+
+Se reutiliza `compras_pagos` para identificar el anticipo y guardar su saldo disponible. La regla de saldo cero de la orden aplicada a una factura se conserva para esa modalidad. Un anticipo ejecutado admite un saldo entre cero y su importe total. Un anticipo anulado tiene saldo disponible cero. Se reutiliza `compras_cc_aplicaciones` para vincular el anticipo con la factura en cada acto. Cada aplicación guarda su importe, fecha efectiva, UUID del operador que la realizó e identidad de operación. La reversión conserva esos datos y registra su propia fecha, operador, motivo e identidad. La historia de pagos anteriores se conserva.
+
+### 21.2 Aplicación
+
+- El operador selecciona un anticipo ejecutado, con saldo disponible, y una factura definitiva con saldo pendiente del **mismo proveedor y empresa**. Se reutiliza el filtro de facturas que afectan Cuenta Corriente de la sección 20. Cada acto usa una sola factura. El remanente del anticipo puede aplicarse en un acto posterior a la misma factura o a otra del proveedor.
+- La fecha efectiva de la aplicación debe ser igual o posterior a las fechas del anticipo y de la factura. Se admiten importes positivos y finitos con hasta dos decimales. El máximo aplicable es el menor entre el saldo del anticipo y el de la factura, truncado hacia abajo a centavos. Se conservan los saldos exactos y se informa cualquier residuo. Por ejemplo, si la factura tiene `60.005001` pendientes y el anticipo tiene `100.00` disponibles, se pueden aplicar `60.00` y quedan `0.005001` pendientes en la factura.
+- En una transacción se bloquea primero el anticipo y luego la factura. Con ambos bloqueos se revalidan estado, proveedor, elegibilidad, fechas y saldos. Se inserta la aplicación y se disminuyen ambos saldos por el mismo importe. La aplicación no emite otra orden, no consume numeración y no mueve fondos.
+
+### 21.3 Reversión de una aplicación
+
+La reversión es por el importe íntegro de una aplicación vigente. El operador informa motivo y fecha efectiva igual o posterior a la aplicación. Se bloquean el anticipo y la factura en el mismo orden de la aplicación y se comprueba que la aplicación siga vigente y el anticipo siga ejecutado. En una transacción se marca la aplicación como revertida, sin borrarla, y se restituye el importe completo al saldo de la factura y al disponible del anticipo. La reversión no mueve fondos ni altera la numeración. Para corregir un importe parcial, se revierte la aplicación original y se registra una nueva por el importe correcto.
+
+### 21.4 Anulación del anticipo
+
+Sólo se admite anular un anticipo ejecutado que no tenga aplicaciones vigentes. Si está aplicado, aunque sea parcialmente, primero se revierten sus aplicaciones. La fecha efectiva de la anulación debe ser igual o posterior a la emisión y a las reversiones que dejaron libre el anticipo. También rigen las fechas operativas de la cuenta original.
+
+Se reutiliza la anulación de la sección 20. Si hubo salida real, el operador declara la recuperación completa de los fondos en la cuenta original. Si se corrige un registro sin salida real, registra ese motivo. Bajo el bloqueo del anticipo se verifica que siga ejecutado y libre de aplicaciones, y se bloquea la cuenta para registrar la contrapartida. Una transacción marca la orden anulada, deja su saldo disponible en cero y vincula la reversión con el egreso original. Conserva el número, el importe original y la historia de aplicaciones y reversiones. La anulación no modifica el saldo de ninguna factura.
+
+### 21.5 Permisos, reintentos e historial
+
+- Emitir exige confeccionar y ejecutar, autorización en la Tesorería de la cuenta y responsable activo. Anular exige ejecutar, autorización en la Tesorería original y responsable activo. Para aplicar o revertir una aplicación se exige que el operador esté activo en la empresa y tenga permiso de confeccionar. Estos actos no requieren autorización en Tesorería porque no mueven fondos.
+- Cada acto tiene una identidad estable. Un reintento con los mismos datos y permisos vigentes devuelve el resultado previo. Una reutilización con datos incompatibles se rechaza. Una aplicación sólo se revierte una vez. Si una aplicación y una anulación compiten, el bloqueo del anticipo permite que sólo se concrete el acto compatible con el estado verificado.
+- Cuenta Corriente muestra el anticipo como crédito en su fecha de emisión y su anulación, si existe, como débito en la fecha efectiva. Las aplicaciones y sus reversiones se conservan en el historial de los documentos sin sumar otro débito o crédito al saldo general. El disponible de un anticipo ejecutado es el importe original menos las aplicaciones vigentes. La devolución restituye los fondos y elimina el saldo a favor disponible. Después de cada acto deben conciliar el saldo general, el neto de saldos individuales y los saldos de factura y anticipo con sus aplicaciones vigentes.
+
+### 21.6 Criterios de aceptación
+
+| Paso | Factura pendiente | Anticipo disponible | Deuda neta | Efecto acumulado en Tesorería |
+| --- | ---: | ---: | ---: | ---: |
+| Emitir un anticipo de $100, antes de registrar la factura | $0 | $100 | Saldo a favor de $100 | Egreso de $100 |
+| Registrar una factura definitiva de $150 | $150 | $100 | $50 | Egreso de $100 |
+| Aplicar $60 | $90 | $40 | $50 | Egreso de $100 |
+| Revertir la aplicación | $150 | $100 | $50 | Egreso de $100 |
+| Anular el anticipo tras recuperar los fondos | $150 | $0 | $150 | $0 neto |
+
+Se verifica además la aplicación total, el tope por ambos saldos, el rechazo de una factura ajena o pendiente de confirmación, y la anulación rechazada con una aplicación vigente. Dos aplicaciones simultáneas no pueden consumir el mismo disponible. Se ejercitan dos reversiones simultáneas de una aplicación y una aplicación concurrente con la anulación del anticipo.
+
+La validación inicial se hace por backend. La pantalla, las aplicaciones automáticas o a varias facturas en un acto, la combinación de anticipo y dinero nuevo, y el tratamiento de residuos quedan fuera de este recorte.
+
+### 21.7 Validación y cierre
+
+**Claude Code en bases descartables.** Probó la migración en una base nueva y desde el esquema anterior, y verificó que se conservaran un pago previo y una orden directa. El circuito de emisión, aplicación, reversión y anulación concilió los saldos en cada paso. Con conexiones independientes y espera comprobada en PostgreSQL, las pruebas verificaron dos aplicaciones sobre el mismo disponible, dos reversiones de una aplicación y la competencia entre aplicación y anulación en ambos órdenes de llegada. La corrida focalizada de anticipos, Orden de Pago, Cuenta Corriente, aplicaciones y Tesorería pasó **44 de 44 pruebas**, antes de los dos ajustes finales.
+
+La última corrida de anticipos y Orden de Pago directa pasó **16 de 16 pruebas**. Incluyó pruebas SQL que rechazaron anticipos sin estado y reversiones de aplicaciones sin fecha válida, operador, motivo o identidad. También comprobó que sigan admitidos los pagos anteriores sin estado y la anulación del pago directo con sólo la fecha en la aplicación. Las suites generales y de Central no se ejecutaron en este microobjetivo.
+
+**Aplicación local autorizada.** Codex respaldó `compras_dev` en `compras_dev_pre_anticipos_proveedores_2026-12-27T20-49-50-090Z.dump` y verificó la lectura completa con `pg_restore`. Aplicó únicamente `20261227005000_anticipos_proveedores`. Prisma confirmó que no quedaban migraciones pendientes. En PostgreSQL quedaron activas y validadas `compras_pagos_orden_check` y `compras_cc_aplicaciones_reversion_check`. No se registraron anticipos en la base de desarrollo.
