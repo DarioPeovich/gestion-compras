@@ -2,6 +2,11 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Múltiples medios de pago — backend cerrado en desarrollo — 28/12/2026
+
+- Una Orden de Pago conjunta puede combinar efectivo y transferencias desde cuentas de una misma Tesorería. Los fondos se validan por cuenta y cada egreso queda vinculado a su medio. La anulación revierte el conjunto y conserva el circuito de las órdenes anteriores.
+- La revisión focalizada pasó 64 de 64 en bases descartables. La migración se aplicó y verificó en `compras_dev` con respaldo previo. [Validación del cierre](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#254-validación-y-cierre)
+
 ## Orden de Pago con varios débitos y créditos — backend cerrado en desarrollo — 28/12/2026
 
 - Se incorporaron la preparación, la distribución automática, la confirmación y la anulación conjunta. Con neto positivo se registra un solo egreso. Con neto cero se guardan sólo las aplicaciones. Los circuitos individuales se conservan.

@@ -60,7 +60,7 @@ const tesoreria = async (operadores = [u.ana], responsable = u.ana) =>
   })).id
 const cuenta = async (tipo = 'CAJA', saldo = '1000', tesoreriaId) => {
   const tid = tesoreriaId ?? await tesoreria()
-  const { id } = await db.compras_cuentas_financieras.create({ data: { tesoreria_id: tid, nombre: tipo, tipo } })
+  const { id } = await db.compras_cuentas_financieras.create({ data: { tesoreria_id: tid, nombre: tipo, tipo, medios: { create: { medio: tipo === 'CAJA' ? 'EFECTIVO' : 'TRANSFERENCIA' } } } })
   if (saldo !== null) await fondos.registrarApertura(db, id, { operacionId: randomUUID(), saldo, fecha: DIA }, ctx())
   return { id, tesoreriaId: tid }
 }

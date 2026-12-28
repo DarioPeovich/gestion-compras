@@ -4,6 +4,7 @@
 import { Prisma } from '@prisma/client'
 
 import prismaGlobal from '../config/prismaGlobal.js'
+import { mediosHabilitados } from './mediosPago.js'
 import { TesoreriaError } from './tesoreriaAdministracionService.js'
 
 const { Decimal } = Prisma
@@ -115,6 +116,7 @@ const movimientoSalida = (m) => ({
   id: m.id, cuentaId: m.cuenta_id, clase: m.clase, sentido: m.sentido, importe: m.importe.toFixed(2), fecha: diaDe(m.fecha_efectiva),
   concepto: m.concepto, usuarioId: m.usuario_id, transferenciaId: m.transferencia_id, movimientoOriginalId: m.movimiento_original_id,
   ...(m.pago_id ? { ordenPagoId: m.pago_id } : {}),
+  ...(m.pago_medio_id ? { pagoMedioId: m.pago_medio_id } : {}),
 })
 const transferenciaSalida = (t) => ({
   id: t.id, origenId: t.origen_id, destinoId: t.destino_id, importe: t.importe.toFixed(2), estado: t.estado, concepto: t.concepto,
@@ -377,7 +379,7 @@ export const crearServicioMovimientosTesoreria = ({ usuarios = prismaGlobal } = 
   const saldos = async (db, contexto) => {
     const tesorerias = await tesoreriasDe(db, contexto)
     return db.$transaction(async (tx) => {
-      const cuentas = await tx.compras_cuentas_financieras.findMany({ where: { tesoreria_id: { in: tesorerias } }, orderBy: { id: 'asc' } })
+      const cuentas = await tx.compras_cuentas_financieras.findMany({ where: { tesoreria_id: { in: tesorerias } }, include: { medios: true }, orderBy: { id: 'asc' } })
       const ids = cuentas.map((c) => c.id)
       const nombres = new Map((await tx.compras_tesorerias.findMany({ where: { id: { in: tesorerias } }, select: { id: true, nombre: true } })).map((t) => [t.id, t.nombre]))
       const pendientes = await tx.compras_tesoreria_transferencias.findMany({
@@ -389,6 +391,7 @@ export const crearServicioMovimientosTesoreria = ({ usuarios = prismaGlobal } = 
         filas.push({
           cuentaId: c.id, tesoreriaId: c.tesoreria_id, tesoreriaNombre: nombres.get(c.tesoreria_id), nombre: c.nombre, tipo: c.tipo,
           fechaCorte: apertura ? diaDe(apertura.fecha_efectiva) : null, saldo: apertura ? (await saldoCuenta(tx, c.id)).toFixed(2) : null,
+          medios: mediosHabilitados(c.tipo, c.medios),
         })
       }
       return {

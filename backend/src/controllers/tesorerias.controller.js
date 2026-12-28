@@ -16,6 +16,8 @@ export const crearControladoresTesorerias = ({ servicio = crearServicioTesoreria
     actualizar: responder('tesoreria', (req, db, empresaId) => servicio.actualizar(db, req.params.id, req.body ?? {}, empresaId)),
     crearCuenta: responder('cuenta', (req, db) => servicio.crearCuenta(db, req.params.id, req.body ?? {}), 201),
     renombrarCuenta: responder('cuenta', (req, db) => servicio.renombrarCuenta(db, req.params.id, req.params.cuentaId, req.body ?? {})),
+    habilitarMedio: responder('tesoreria', (req, db) => servicio.habilitarMedio(db, req.params.id, req.params.cuentaId, req.params.medio)),
+    deshabilitarMedio: responder('tesoreria', (req, db) => servicio.deshabilitarMedio(db, req.params.id, req.params.cuentaId, req.params.medio)),
     autorizar: responder('tesoreria', (req, db, empresaId) => servicio.autorizar(db, req.params.id, req.params.usuarioId, empresaId)),
     revocar: responder('tesoreria', (req, db) => servicio.revocar(db, req.params.id, req.params.usuarioId)),
   }

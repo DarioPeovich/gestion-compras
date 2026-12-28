@@ -714,3 +714,45 @@ El pago directo, los anticipos, las notas de crédito y sus rutas individuales n
 **Aplicación local autorizada.** El 28/12/2026 Codex respaldó `compras_dev` en `compras_dev_pre_confirmacion_conjunta_2026-12-28T03-19-08-213Z.dump` y verificó su lectura completa con `pg_restore`. Aplicó únicamente `20261227007000_confirmacion_conjunta`. Prisma confirmó que no quedaban migraciones pendientes. PostgreSQL mostró los dos índices nuevos válidos y no únicos, la ausencia de las dos unicidades sustituidas y la conservación de las 15 restricciones verificadas, incluidas las claves foráneas y la identidad única del registro de operaciones. Las huellas y los recuentos de comprobantes, pagos, medios, aplicaciones, movimientos y operaciones de Tesorería coincidieron antes y después.
 
 **Pendiente.** La validación funcional desde la futura pantalla de dos pasos. La registración de vencimientos, los múltiples medios de pago y el pago diferido permanecen como microobjetivos separados.
+
+## 25. Múltiples medios de pago en una Orden de Pago
+
+**Estado:** microobjetivo cerrado por backend en desarrollo el 28/12/2026. El circuito operativo se validó en bases descartables y el esquema resultante se verificó en `compras_dev` tras aplicar la migración. La interfaz queda pendiente.
+
+### 25.1 Decisiones consensuadas
+
+- El catálogo de medios de pago se define y versiona en código. La configuración de cada cuenta financiera habilita o deshabilita los medios compatibles del catálogo. El primer alcance comprende efectivo desde caja y transferencia bancaria desde banco, con referencia de la transferencia ya realizada.
+- Se conservan las autorizaciones por Tesorería. Una Orden de Pago pertenece a una sola Tesorería y puede usar varios medios y cuentas financieras de esa misma Tesorería. Se conservan los permisos vigentes de confección y ejecución.
+- En el segundo paso de la futura interfaz, **Agregar medio de pago** abre un selector filtrado por las cuentas autorizadas y habilitadas de la Tesorería elegida. Cada medio tiene su formulario. El neto cero conserva el circuito de la sección 24, sin medios ni egresos.
+- Una única confirmación registra la orden, sus medios y todos sus efectos en Cuenta Corriente y Tesorería, en una sola transacción. Se conserva la identidad estable de la confirmación.
+
+### 25.2 Aprobación y precisiones del propietario
+
+Dario aprobó la adaptación mínima que esta sección proponía, con estas precisiones:
+
+1. La transición habilita el medio compatible de las cuentas existentes. Después, el valor predeterminado sólo se aplica al crear una cuenta, incluida Caja General. Repetir la inicialización respeta la configuración del administrador, incluso si dejó la cuenta sin medios.
+2. Cada egreso nuevo conserva su asociación con la fila exacta del medio y su cuenta de origen. La reversión conserva esos vínculos y referencia el egreso original.
+3. Las órdenes anteriores siguen siendo anulables aunque el medio se haya deshabilitado. Sus movimientos conservan la trazabilidad por orden, cuenta y egreso original, sin reconstruir vínculos históricos con filas de medios.
+4. Los fondos se verifican bajo bloqueo por la suma de todos los medios de una misma cuenta. El saldo bancario negativo se informa y se confirma por cuenta, y se recalcula al reintentar.
+
+### 25.3 Contrato implementado
+
+**Catálogo y habilitación.** `mediosPago.js` define `EFECTIVO` (caja) y `TRANSFERENCIA` (banco, con referencia). `compras_cuentas_medios_pago` guarda sólo las habilitaciones, con clave por cuenta y código. `ADMIN_EMPRESA` las administra con `PUT` y `DELETE` en `/api/tesorerias/:id/cuentas/:cuentaId/medios/:medio`, y cada cuenta informa `medios`. `GET /api/movimientos-tesoreria/saldos` informa los `medios` habilitados de las cuentas autorizadas. Todo pago nuevo valida la habilitación, incluidos el pago directo y el anticipo (`MEDIO_NO_HABILITADO`).
+
+**Confirmación.** `POST /api/ordenes-pago/confirmaciones` admite `tesoreriaId` y `medios: [{ medio, cuentaId, importe, referencia }]`, o el contrato anterior de un solo medio (`cuentaId`, `medio`, `referencia`). No se aceptan ambos a la vez. Cada importe es positivo y exacto en centavos, y la suma iguala el neto (`MEDIOS_NO_COINCIDEN`). Con varios medios, las cuentas bancarias que quedan en negativo se informan juntas en `CONFIRMAR_SALDO_NEGATIVO` (`cuentas: [{ cuentaId, saldoResultante }]`) y se confirman en `confirmarSaldosNegativos: [cuentaId]`. El contrato de un medio conserva `confirmarSaldoNegativo`. La respuesta agrega `ordenPago.medios` y `pagoMedioId` en los movimientos. Con neto cero no se usan medios, cuenta, numeración ni movimientos.
+
+**Identidad.** El contrato de un medio conserva su huella anterior. Con la lista, la huella incluye todas las líneas, sin importar su orden. Reenviar la misma identidad por el otro contrato cuenta como datos distintos. Confirmar y anular usan identidades estables propias. Recuperar un resultado registrado no depende de que el medio siga habilitado.
+
+**Esquema y anulación.** La migración `20261228001000_medios_pago_multiples` crea las habilitaciones, habilita el medio compatible de las cuentas existentes y agrega `pago_medio_id` a los movimientos. La unicidad pasa a ser por línea y clase; los movimientos sin línea conservan la unicidad por pago y clase. La doble reversión sigue impedida por `uq_compras_tesoreria_correccion`. La anulación conjunta registra una reversión por egreso en su cuenta original.
+
+La migración debe aplicarse antes de ejecutar este backend: sin ella fallan las consultas y los movimientos de Tesorería existentes.
+
+### 25.4 Validación y cierre
+
+**Claude Code en bases descartables.** Siete pruebas propias (`mediosPago.test.mjs`) cubren la migración nueva y la transición con cuentas y órdenes anteriores, la configuración, el pago repartido entre caja y banco, los rechazos sin efectos, el fallo provocado en el segundo egreso, la concurrencia con conexiones independientes y los reenvíos. La corrida focalizada con confirmación conjunta, Orden de Pago, anticipos, notas de crédito, Cuenta Corriente, aplicaciones y Tesorería pasó 63 de 64; la falla era de la preparación de una prueba de transición, que se ajustó, y la suite de Tesorería pasó luego 5 de 5. Central, actualización y parámetros pasaron 137 de 137, tras agregar la tabla nueva a la preparación de las pruebas de parámetros. Una corrida conjunta intermedia informó 18 fallas de actualización que no se reprodujeron al correr los archivos por separado ni al repetir el conjunto. La suite general sin PostgreSQL mantuvo 20 fallas, ya presentes sin estos cambios, y 206 omitidas.
+
+**Revisión de Codex.** La corrida focalizada final en PostgreSQL descartable pasó **64 de 64**, incluidas las siete pruebas nuevas, sin omitidas. Se verificaron los fondos acumulados por cuenta, el saldo negativo de bancos, la competencia por la misma caja, el rollback completo ante un fallo en el segundo egreso, los reenvíos y la anulación de órdenes nuevas y anteriores. Se comprobó que no quedaron bases descartables de la corrida.
+
+**Aplicación local autorizada.** Codex respaldó `compras_dev` en `compras_dev_pre_medios_pago_multiples_2026-12-28T04-08-36-322Z.dump` y verificó la lectura completa con `pg_restore`. Aplicó únicamente `20261228001000_medios_pago_multiples`. Prisma confirmó que no quedan migraciones pendientes. PostgreSQL mostró efectivo habilitado en la caja y transferencia en la cuenta bancaria, las claves validadas de la tabla de habilitaciones y la referencia de movimientos a la fila del medio. Se verificaron los índices para movimientos con y sin esa referencia y se conservó la protección contra la doble reversión. Las huellas y los recuentos de las siete tablas comparadas coincidieron antes y después, y los movimientos históricos conservaron el vínculo al medio vacío. La verificación en desarrollo fue de esquema y conservación de datos.
+
+**Pendiente.** La interfaz de dos pasos y su validación funcional. Los demás medios y el pago diferido quedan para microobjetivos posteriores.

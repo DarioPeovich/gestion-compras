@@ -6,6 +6,7 @@ import { Prisma } from '@prisma/client'
 import prismaGlobal from '../config/prismaGlobal.js'
 import { bloquearFactura, crearExigirPermisos, FACTURA_ELEGIBLE, INCLUIR_FACTURA, limites, numeracion, rotuloDe } from './aplicacionesCuentaCorrienteService.js'
 import { crearConfirmacionesConjuntas } from './confirmacionConjuntaService.js'
+import { compatible, esMedio, MEDIOS_PAGO } from './mediosPago.js'
 import { NumeracionInternaError, obtenerSiguienteNumeracionInterna } from './numeracionInternaService.js'
 import { TIPO_CONFIRMACION_CONJUNTA } from './tiposOperacion.js'
 import { TesoreriaError } from './tesoreriaAdministracionService.js'
@@ -15,7 +16,6 @@ import {
 } from './tesoreriaMovimientosService.js'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const TIPO_DE_MEDIO = Object.freeze({ EFECTIVO: 'CAJA', TRANSFERENCIA: 'BANCO' })
 const ANULACIONES = ['DEVOLUCION_RECIBIDA', 'REGISTRO_ERRONEO']
 // Una orden o aplicación nacida de una confirmación conjunta sólo se deshace con todo su acto.
 const actoConjunto = (confirmacionId) => rechazo('Pertenece a una confirmación conjunta: se anula completa', 'ACTO_CONJUNTO', 409, { confirmacionId })
@@ -82,23 +82,30 @@ export const crearServicioOrdenesPago = ({ usuarios = prismaGlobal } = {}) => {
     importe: pago.importe_total.toFixed(2), fecha: diaDe(pago.fecha), operadorUsuarioId: pago.operador_usuario_id, ...extra,
   })
 
-  // Datos comunes a toda orden que entrega dinero.
+  // Una línea de medio de pago: medio del catálogo, cuenta, importe y los datos propios del medio.
+  const lineaDe = (datos) => {
+    const cuentaId = numeroId(datos?.cuentaId, 'Cuenta no encontrada')
+    const medio = datos.medio
+    if (!esMedio(medio)) throw invalido('El medio debe ser EFECTIVO o TRANSFERENCIA')
+    const sinReferencia = datos.referencia === undefined || datos.referencia === null || datos.referencia === ''
+    const referencia = !MEDIOS_PAGO[medio].requiereReferencia && sinReferencia ? null : textoDe(datos.referencia, 'La referencia es obligatoria y admite hasta 100 caracteres')
+    if (referencia && referencia.length > 100) throw invalido('La referencia es obligatoria y admite hasta 100 caracteres')
+    return { cuentaId, medio, referencia, importe: importeDe(datos.importe) }
+  }
+  // Datos comunes a toda orden que entrega dinero por un único medio.
   const datosEgreso = (cuerpo) => {
     const tesoreriaId = numeroId(cuerpo.tesoreriaId, 'Tesorería no encontrada')
-    const cuentaId = numeroId(cuerpo.cuentaId, 'Cuenta no encontrada')
-    const medio = cuerpo.medio
-    if (!Object.hasOwn(TIPO_DE_MEDIO, medio)) throw invalido('El medio debe ser EFECTIVO o TRANSFERENCIA')
-    const sinReferencia = cuerpo.referencia === undefined || cuerpo.referencia === null || cuerpo.referencia === ''
-    const referencia = medio === 'EFECTIVO' && sinReferencia ? null : textoDe(cuerpo.referencia, 'La referencia es obligatoria y admite hasta 100 caracteres')
-    if (referencia && referencia.length > 100) throw invalido('La referencia es obligatoria y admite hasta 100 caracteres')
-    return { tesoreriaId, cuentaId, medio, referencia, importe: importeDe(cuerpo.importe), fecha: fechaDe(cuerpo.fecha), operacionId: identidadDe(cuerpo.operacionId) }
+    return { tesoreriaId, ...lineaDe(cuerpo), fecha: fechaDe(cuerpo.fecha), operacionId: identidadDe(cuerpo.operacionId) }
   }
 
-  // Con la cuenta ya bloqueada: el operador puede usarla y corresponde a la Tesorería y al medio elegidos.
+  // Con la cuenta ya bloqueada: el operador puede usarla, corresponde a la Tesorería y tiene habilitado el medio elegido.
   const exigirCuentaDeEgreso = async (tx, cuenta, { tesoreriaId, medio }, contexto) => {
     await exigirAcceso(tx, [cuenta], contexto)
     if (cuenta.tesoreria_id !== tesoreriaId) throw rechazo('La cuenta no pertenece a la Tesorería elegida', 'CUENTA_DE_OTRA_TESORERIA')
-    if (cuenta.tipo !== TIPO_DE_MEDIO[medio]) throw invalido('El medio no corresponde al tipo de cuenta')
+    if (!compatible(medio, cuenta.tipo)) throw invalido('El medio no corresponde al tipo de cuenta')
+    if (!await tx.compras_cuentas_medios_pago.count({ where: { cuenta_id: cuenta.id, medio } })) {
+      throw rechazo('La cuenta no tiene habilitado el medio de pago elegido', 'MEDIO_NO_HABILITADO', 409, { cuentaId: cuenta.id, medio })
+    }
   }
   const exigirEgresoPosible = async (tx, cuenta, { importe, fecha }, confirmado) => {
     await exigirAbierta(tx, cuenta)
@@ -106,20 +113,26 @@ export const crearServicioOrdenesPago = ({ usuarios = prismaGlobal } = {}) => {
     await exigirSalida(tx, cuenta, importe, confirmado)
   }
 
-  // Numera y guarda la orden con su medio. El egreso lo registra quien llama, después de sus propios efectos.
-  const crearOrden = async (tx, { proveedorId, tesoreriaId, cuentaId, medio, referencia, importe, fecha, operacionId }, contexto, datos) => {
+  // Numera y guarda la orden con sus líneas de medios. Los egresos los registra quien llama, después de sus propios efectos.
+  const crearOrden = async (tx, { proveedorId, tesoreriaId, importe, fecha, operacionId, lineas }, contexto, datos) => {
     const { formularioId, prefijoNro, numero } = await numerar(tx)
     const pago = await tx.compras_pagos.create({
       data: {
         proveedor_id: proveedorId, fecha: comoDate(fecha), importe_total: importe, estado: 'EJECUTADA', tesoreria_id: tesoreriaId,
         formulario_id: BigInt(formularioId), punto_venta: prefijoNro, numero, operador_usuario_id: contexto.usuarioId, operacion_id: operacionId,
-        compras_pagos_medios: { create: { medio, importe, referencia, cuenta_id: cuentaId } }, ...datos,
+        ...datos,
       },
     })
-    return pago
+    // Una por una: cada egreso queda vinculado exactamente a su fila.
+    const filas = []
+    for (const { cuentaId, medio, referencia, importe: parcial } of lineas) {
+      filas.push(await tx.compras_pagos_medios.create({ data: { pago_id: pago.id, medio, importe: parcial, referencia, cuenta_id: cuentaId } }))
+    }
+    return { pago, filas }
   }
-  const registrarEgreso = (registrar, cuenta, pago, { importe, fecha }) => registrar(cuenta, {
-    clase: 'EGRESO', sentido: 'SALIDA', importe, fecha_efectiva: fecha, concepto: `Orden de Pago ${numeracion(pago.punto_venta, pago.numero)}`, pago_id: pago.id,
+  const registrarEgreso = (registrar, cuenta, pago, fila, fecha) => registrar(cuenta, {
+    clase: 'EGRESO', sentido: 'SALIDA', importe: fila.importe, fecha_efectiva: fecha,
+    concepto: `Orden de Pago ${numeracion(pago.punto_venta, pago.numero)}`, pago_id: pago.id, pago_medio_id: fila.id,
   })
 
   const confirmar = (db, cuerpo, contexto) => {
@@ -144,12 +157,12 @@ export const crearServicioOrdenesPago = ({ usuarios = prismaGlobal } = {}) => {
       }
       await exigirEgresoPosible(tx, cuenta, egresoPedido, cuerpo.confirmarSaldoNegativo)
 
-      const pago = await crearOrden(tx, { ...egresoPedido, proveedorId }, contexto, { saldo: 0 })
+      const { pago, filas: [fila] } = await crearOrden(tx, { ...egresoPedido, proveedorId, lineas: [egresoPedido] }, contexto, { saldo: 0 })
       const aplicacion = await tx.compras_cc_aplicaciones.create({
         data: { proveedor_id: proveedorId, pago_id: pago.id, factura_id: facturaId, importe, fecha: comoDate(fecha) },
       })
       const { saldo } = await tx.compras_comprobantes.update({ where: { id: facturaId }, data: { saldo: { decrement: importe }, updated_at: new Date() } })
-      const egreso = await registrarEgreso(registrar, cuenta, pago, egresoPedido)
+      const egreso = await registrarEgreso(registrar, cuenta, pago, fila, fecha)
       return {
         movimientos: [egreso], cuentas: [cuenta],
         extra: { ordenPago: ordenSalida(pago, { facturaId, cuentaId, medio, referencia, aplicacionId: aplicacion.id, factura: limites(saldo) }) },
@@ -194,8 +207,8 @@ export const crearServicioOrdenesPago = ({ usuarios = prismaGlobal } = {}) => {
       await exigirProveedor(tx, proveedorId)
       await exigirEgresoPosible(tx, cuenta, egresoPedido, cuerpo.confirmarSaldoNegativo)
 
-      const pago = await crearOrden(tx, { ...egresoPedido, proveedorId }, contexto, { es_anticipo: true, saldo: importe })
-      const egreso = await registrarEgreso(registrar, cuenta, pago, egresoPedido)
+      const { pago, filas: [fila] } = await crearOrden(tx, { ...egresoPedido, proveedorId, lineas: [egresoPedido] }, contexto, { es_anticipo: true, saldo: importe })
+      const egreso = await registrarEgreso(registrar, cuenta, pago, fila, fecha)
       return {
         movimientos: [egreso], cuentas: [cuenta],
         extra: { ordenPago: ordenSalida(pago, { modalidad: 'ANTICIPO', cuentaId, medio, referencia, disponible: pago.saldo.toFixed(2) }) },
@@ -331,7 +344,8 @@ export const crearServicioOrdenesPago = ({ usuarios = prismaGlobal } = {}) => {
       }
       const egreso = pago.movimientos.find((m) => m.clase === 'EGRESO')
       const inverso = await registrar(cuenta, {
-        clase: 'REVERSION', sentido: 'ENTRADA', importe: egreso.importe, fecha_efectiva: fecha, concepto: motivo, pago_id: id, movimiento_original_id: egreso.id,
+        clase: 'REVERSION', sentido: 'ENTRADA', importe: egreso.importe, fecha_efectiva: fecha, concepto: motivo,
+        pago_id: id, pago_medio_id: egreso.pago_medio_id, movimiento_original_id: egreso.id,
       })
       return {
         movimientos: [inverso], cuentas: [cuenta],
@@ -346,7 +360,7 @@ export const crearServicioOrdenesPago = ({ usuarios = prismaGlobal } = {}) => {
   }
 
   const conjuntas = crearConfirmacionesConjuntas({
-    operar, exigirPermisos, exigirAcceso, datosEgreso, exigirCuentaDeEgreso, exigirEgresoPosible, crearOrden, registrarEgreso, ordenSalida,
+    operar, exigirPermisos, exigirAcceso, lineaDe, exigirCuentaDeEgreso, exigirEgresoPosible, crearOrden, registrarEgreso, ordenSalida,
   })
 
   return { listarPermisos, asignarPermisos, facturasElegibles, preparar, confirmar, anular, prepararAnticipo, anticiposDisponibles, emitirAnticipo, aplicar, revertirAplicacion, ...conjuntas }

@@ -1,6 +1,7 @@
 // Selección, confirmación y anulación conjunta de varios débitos y créditos de un proveedor (documento 14, sección 24). Los créditos elegidos se
 // aplican primero, del más antiguo al más nuevo, sobre los débitos en el mismo orden; lo que falte lo cubre una sola Orden de Pago. Todas las
-// aplicaciones del acto comparten su identidad. Orden de bloqueo: pagos (id), comprobantes (id), cuenta financiera y formulario.
+// aplicaciones del acto comparten su identidad. La orden admite varias líneas de medios de una misma Tesorería (sección 25), con un egreso por
+// línea. Orden de bloqueo: pagos (id), comprobantes (id), cuentas financieras (id) y formulario.
 import { Prisma } from '@prisma/client'
 
 import { NOTA_ELEGIBLE } from './aplicacionNotasCreditoService.js'
@@ -148,7 +149,7 @@ const filaPreparada = (f) => ({
 })
 const totales = ({ totalDebitos, totalCreditos, neto }) => ({ totalDebitos: totalDebitos.toFixed(6), totalCreditos: totalCreditos.toFixed(6), neto: neto.toFixed(2) })
 
-export const crearConfirmacionesConjuntas = ({ operar, exigirPermisos, exigirAcceso, datosEgreso, exigirCuentaDeEgreso, exigirEgresoPosible, crearOrden, registrarEgreso, ordenSalida }) => {
+export const crearConfirmacionesConjuntas = ({ operar, exigirPermisos, exigirAcceso, lineaDe, exigirCuentaDeEgreso, exigirEgresoPosible, crearOrden, registrarEgreso, ordenSalida }) => {
   const exigirProveedorDe = async (db, proveedorId) => {
     if (!await db.compras_proveedores.findUnique({ where: { id: proveedorId }, select: { id: true } })) throw rechazo('Proveedor no encontrado', 'NO_ENCONTRADO', 404)
   }
@@ -212,20 +213,57 @@ export const crearConfirmacionesConjuntas = ({ operar, exigirPermisos, exigirAcc
     return saldos
   }
 
+  // Medios del dinero nuevo. `medios` es la lista de líneas; sin ella rige el contrato de un solo medio, cuyo importe es el neto.
+  const pagoDe = (cuerpo, neto) => {
+    const tesoreriaId = numeroId(cuerpo.tesoreriaId, 'Tesorería no encontrada')
+    if (cuerpo.medios === undefined) {
+      return { tesoreriaId, unico: true, lineas: [lineaDe({ ...cuerpo, importe: neto.toFixed(2) })], confirmadas: cuerpo.confirmarSaldoNegativo === true }
+    }
+    if (!Array.isArray(cuerpo.medios) || cuerpo.medios.length === 0) throw invalido('La orden necesita al menos un medio de pago')
+    if (['medio', 'cuentaId', 'referencia'].some((campo) => cuerpo[campo] !== undefined)) throw invalido('Se informa la lista de medios o un único medio, no ambos')
+    const lineas = cuerpo.medios.map(lineaDe)
+    const total = suma(lineas)
+    if (!total.equals(neto)) {
+      throw rechazo('La suma de los medios no coincide con el importe a pagar', 'MEDIOS_NO_COINCIDEN', 409, { neto: neto.toFixed(2), total: total.toFixed(2) })
+    }
+    const confirmadas = cuerpo.confirmarSaldosNegativos ?? []
+    if (!Array.isArray(confirmadas)) throw invalido('confirmarSaldosNegativos es la lista de cuentas confirmadas')
+    return { tesoreriaId, unico: false, lineas, confirmadas: confirmadas.map(Number) }
+  }
+  // Fondos, apertura y fecha por cuenta, sobre el total de sus líneas. Con varios medios se informan juntas todas las cuentas bancarias a confirmar.
+  const exigirFondosDe = async (tx, cuentas, { unico, lineas, confirmadas }, fecha) => {
+    const negativas = []
+    for (const cuenta of cuentas) {
+      const importe = suma(lineas.filter((l) => l.cuentaId === cuenta.id))
+      try {
+        await exigirEgresoPosible(tx, cuenta, { importe, fecha }, unico ? confirmadas : confirmadas.includes(cuenta.id))
+      } catch (error) {
+        if (unico || error.code !== 'CONFIRMAR_SALDO_NEGATIVO') throw error
+        negativas.push(error.detalle)
+      }
+    }
+    if (negativas.length > 0) {
+      throw rechazo('Cuentas bancarias quedarán con saldo negativo: se requiere confirmar cada una', 'CONFIRMAR_SALDO_NEGATIVO', 409, { cuentas: negativas })
+    }
+  }
+
   const confirmarConjunta = async (db, cuerpo, contexto) => {
     const pedido = seleccionDe(cuerpo, true)
     const { proveedorId, neto } = pedido
     const hayPago = !neto.isZero()
     // Sin dinero nuevo no se usan medio, cuenta ni Tesorería.
-    const egreso = hayPago ? datosEgreso({ ...cuerpo, importe: neto.toFixed(2) }) : null
+    const dinero = hayPago ? pagoDe(cuerpo, neto) : null
     const fecha = fechaDe(cuerpo.fecha)
     const operacionId = identidadDe(cuerpo.operacionId)
     const huellaDe = (filas) => [...filas].sort((a, b) => a.tipo.localeCompare(b.tipo) || a.id - b.id)
       .map((f) => [f.tipo, f.id, f.importe.toFixed(6), f.visto.toFixed(6)])
-    const datos = [
-      proveedorId, huellaDe(pedido.debitos), huellaDe(pedido.creditos), fecha,
-      hayPago ? [egreso.tesoreriaId, egreso.cuentaId, egreso.medio, egreso.referencia] : null,
-    ]
+    // Con un solo medio se conserva la huella anterior, para recuperar actos ya registrados.
+    const huellaDinero = () => {
+      const { tesoreriaId, unico, lineas } = dinero
+      if (unico) return [tesoreriaId, lineas[0].cuentaId, lineas[0].medio, lineas[0].referencia]
+      return [tesoreriaId, lineas.map((l) => JSON.stringify([l.cuentaId, l.medio, l.referencia, l.importe.toFixed(2)])).sort()]
+    }
+    const datos = [proveedorId, huellaDe(pedido.debitos), huellaDe(pedido.creditos), fecha, hayPago ? huellaDinero() : null]
     const permisos = hayPago ? ['confeccionar', 'ejecutar'] : ['confeccionar']
     const alReintentar = (tx) => exigirPermisos(tx, contexto, permisos)
 
@@ -234,10 +272,11 @@ export const crearConfirmacionesConjuntas = ({ operar, exigirPermisos, exigirAcc
       const anticiposPedidos = pedido.creditos.filter((c) => c.tipo === 'ANTICIPO').map((c) => c.id)
       const comprobantesPedidos = [...pedido.debitos, ...pedido.creditos.filter((c) => c.tipo === 'NOTA_CREDITO')].map((f) => f.id)
       await bloquear(tx, anticiposPedidos, comprobantesPedidos)
-      let cuenta
+      let cuentas = []
+      const cuentaDe = (id) => cuentas.find((c) => c.id === id)
       if (hayPago) {
-        ;[cuenta] = await bloquearCuentas(tx, [egreso.cuentaId])
-        await exigirCuentaDeEgreso(tx, cuenta, egreso, contexto)
+        cuentas = await bloquearCuentas(tx, [...new Set(dinero.lineas.map((l) => l.cuentaId))].sort((a, b) => a - b))
+        for (const l of dinero.lineas) await exigirCuentaDeEgreso(tx, cuentaDe(l.cuentaId), { tesoreriaId: dinero.tesoreriaId, medio: l.medio }, contexto)
       }
 
       const { debitos, creditos } = await documentosDe(tx, pedido)
@@ -251,10 +290,10 @@ export const crearConfirmacionesConjuntas = ({ operar, exigirPermisos, exigirAcc
       }
       const cruces = distribuir(debitos, creditos)
 
-      let pago
+      let pago, filas
       if (hayPago) {
-        await exigirEgresoPosible(tx, cuenta, egreso, cuerpo.confirmarSaldoNegativo)
-        pago = await crearOrden(tx, { ...egreso, proveedorId }, contexto, { saldo: 0 })
+        await exigirFondosDe(tx, cuentas, dinero, fecha)
+        ;({ pago, filas } = await crearOrden(tx, { proveedorId, tesoreriaId: dinero.tesoreriaId, importe: neto, fecha, operacionId, lineas: dinero.lineas }, contexto, { saldo: 0 }))
       }
       const aplicaciones = []
       for (const c of cruces) {
@@ -268,12 +307,20 @@ export const crearConfirmacionesConjuntas = ({ operar, exigirPermisos, exigirAcc
         aplicaciones.push({ id, ...cruceSalida(c) })
       }
       const saldos = await ajustarSaldos(tx, [...debitos, ...creditos.filter((c) => c.tipo === 'NOTA_CREDITO')], creditos.filter((c) => c.tipo === 'ANTICIPO'), -1)
-      const movimientos = hayPago ? [await registrarEgreso(registrar, cuenta, pago, egreso)] : []
+      const movimientos = []
+      for (const fila of filas ?? []) movimientos.push(await registrarEgreso(registrar, cuentaDe(fila.cuenta_id), pago, fila, fecha))
+      const medios = () => filas.map((f) => ({ id: f.id, medio: f.medio, cuentaId: f.cuenta_id, importe: f.importe.toFixed(2), referencia: f.referencia }))
       return {
-        movimientos, cuentas: hayPago ? [cuenta] : [],
+        movimientos, cuentas,
         extra: {
           confirmacion: { id: operacionId, proveedorId, fecha, ...totales(pedido), aplicaciones, documentos: saldos },
-          ...(hayPago ? { ordenPago: ordenSalida(pago, { modalidad: 'CONJUNTA', cuentaId: cuenta.id, medio: egreso.medio, referencia: egreso.referencia }) } : {}),
+          ...(hayPago ? {
+            ordenPago: ordenSalida(pago, {
+              modalidad: 'CONJUNTA',
+              ...(dinero.unico ? { cuentaId: filas[0].cuenta_id, medio: filas[0].medio, referencia: filas[0].referencia } : {}),
+              medios: medios(),
+            }),
+          } : {}),
         },
       }
     })
@@ -296,23 +343,25 @@ export const crearConfirmacionesConjuntas = ({ operar, exigirPermisos, exigirAcc
       const delActo = { where: { operacion_id: id }, orderBy: { id: 'asc' } }
       // Los documentos y la orden del acto no cambian: se leen para bloquearlos y su estado se vuelve a leer después.
       const vinculos = await tx.compras_cc_aplicaciones.findMany(delActo)
-      const orden = await tx.compras_pagos.findUnique({ where: { operacion_id: id }, include: { compras_pagos_medios: true, movimientos: true } })
+      const orden = await tx.compras_pagos.findUnique({ where: { operacion_id: id }, include: { movimientos: { orderBy: { id: 'asc' } } } })
+      // Cada egreso se devuelve a la cuenta de la que salió, tenga o no habilitado hoy el medio.
+      const egresos = orden ? orden.movimientos.filter((m) => m.clase === 'EGRESO') : []
       if (orden && !ANULACIONES.includes(tipo)) throw invalido('El tipo de anulación debe ser DEVOLUCION_RECIBIDA o REGISTRO_ERRONEO')
       const anticipoDe = (a) => (a.pago_id && a.pago_id !== orden?.id ? a.pago_id : null)
       await bloquear(
         tx, [...vinculos.map(anticipoDe), orden?.id].filter(Boolean),
         vinculos.flatMap((a) => [a.factura_id, a.nota_debito_id, a.nota_credito_id]).filter(Boolean),
       )
-      let cuenta
+      let cuentas = []
       if (orden) {
-        ;[cuenta] = await bloquearCuentas(tx, [orden.compras_pagos_medios[0].cuenta_id])
-        await exigirAcceso(tx, [cuenta], contexto)
+        cuentas = await bloquearCuentas(tx, [...new Set(egresos.map((m) => m.cuenta_id))].sort((a, b) => a - b))
+        await exigirAcceso(tx, cuentas, contexto)
       }
       const aplicaciones = await tx.compras_cc_aplicaciones.findMany(delActo)
       if (aplicaciones.some((a) => a.anulada_fecha)) throw rechazo('La confirmación ya fue anulada', 'ESTADO_INCOMPATIBLE')
       const confirmada = diaDe(aplicaciones[0].fecha)
       if (fecha < confirmada) throw rechazo(`La fecha no puede ser anterior a la de la confirmación (${confirmada})`, 'FECHA_ANTERIOR')
-      if (orden) await exigirFecha(tx, cuenta, fecha)
+      for (const cuenta of cuentas) await exigirFecha(tx, cuenta, fecha)
 
       await tx.compras_cc_aplicaciones.updateMany({
         where: { operacion_id: id },
@@ -343,13 +392,15 @@ export const crearConfirmacionesConjuntas = ({ operar, exigirPermisos, exigirAcc
             anulacion_usuario_id: contexto.usuarioId, anulacion_motivo: motivo, anulado_at: new Date(), updated_at: new Date(),
           },
         })
-        const original = orden.movimientos.find((m) => m.clase === 'EGRESO')
-        movimientos.push(await registrar(cuenta, {
-          clase: 'REVERSION', sentido: 'ENTRADA', importe: original.importe, fecha_efectiva: fecha, concepto: motivo, pago_id: orden.id, movimiento_original_id: original.id,
-        }))
+        for (const original of egresos) {
+          movimientos.push(await registrar(cuentas.find((c) => c.id === original.cuenta_id), {
+            clase: 'REVERSION', sentido: 'ENTRADA', importe: original.importe, fecha_efectiva: fecha, concepto: motivo,
+            pago_id: orden.id, pago_medio_id: original.pago_medio_id, movimiento_original_id: original.id,
+          }))
+        }
       }
       return {
-        movimientos, cuentas: orden ? [cuenta] : [],
+        movimientos, cuentas,
         extra: {
           anulacion: { confirmacionId: id, fecha, motivo, usuarioId: contexto.usuarioId, ...(orden ? { tipo } : {}), documentos },
           ...(anulada ? { ordenPago: ordenSalida(anulada, { modalidad: 'CONJUNTA' }) } : {}),

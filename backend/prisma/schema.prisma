@@ -307,6 +307,7 @@ model compras_pagos_medios {
   compras_pagos compras_pagos @relation(fields: [pago_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   cuenta_id     Int?
   cuenta        compras_cuentas_financieras? @relation(fields: [cuenta_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  movimientos   compras_tesoreria_movimientos[]
 
   @@index([pago_id], map: "idx_compras_pagos_medios_pago")
 }
@@ -630,8 +631,18 @@ model compras_cuentas_financieras {
   transferencias_origen  compras_tesoreria_transferencias[] @relation("transferencia_origen")
   transferencias_destino compras_tesoreria_transferencias[] @relation("transferencia_destino")
   pagos_medios           compras_pagos_medios[]
+  medios                 compras_cuentas_medios_pago[]
 
   @@index([tesoreria_id], map: "ix_compras_cuentas_financieras_tesoreria")
+}
+
+model compras_cuentas_medios_pago {
+  cuenta_id  Int
+  medio      String                      @db.VarChar(20)
+  created_at DateTime                    @default(now()) @db.Timestamptz(6)
+  cuenta     compras_cuentas_financieras @relation(fields: [cuenta_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([cuenta_id, medio])
 }
 
 model compras_tesorerias_operadores {
@@ -682,7 +693,7 @@ model compras_tesoreria_transferencias {
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
-/// Sus índices únicos parciales (apertura, corrección y transferencia) existen sólo en la migración.
+/// Sus índices únicos parciales (apertura, corrección, transferencia y pago sin línea de medio) existen sólo en la migración.
 model compras_tesoreria_movimientos {
   id                     Int                               @id @default(autoincrement())
   operacion_id           String                            @db.Uuid
@@ -703,7 +714,10 @@ model compras_tesoreria_movimientos {
   correcciones           compras_tesoreria_movimientos[]   @relation("movimiento_original")
   pago_id                Int?
   pago                   compras_pagos?                    @relation(fields: [pago_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  @@unique([pago_id, clase], map: "uq_compras_tesoreria_movimientos_pago")
+  pago_medio_id          Int?
+  pago_medio             compras_pagos_medios?             @relation(fields: [pago_medio_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  @@unique([pago_medio_id, clase], map: "uq_compras_tesoreria_movimientos_medio")
+  @@index([pago_id], map: "ix_compras_tesoreria_movimientos_pago")
 
   @@index([cuenta_id, fecha_efectiva, id], map: "ix_compras_tesoreria_movimientos_cuenta")
 }

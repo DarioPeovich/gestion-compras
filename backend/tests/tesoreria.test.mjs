@@ -160,6 +160,8 @@ pg('desde el esquema anterior: la migración sólo agrega las tres tablas y la i
   assert.match(migrar(BASES.previa, join(cadenaBase, 'schema.prisma')), new RegExp(MIGRACION))
   assert.deepEqual(await tablas(), [...antes.tablas, 'compras_cuentas_financieras', 'compras_tesorerias', 'compras_tesorerias_operadores'].sort())
   assert.deepEqual(await dbs.previa.compras_proveedores.findMany(), antes.proveedores)
+  // La inicialización corre con el esquema al día: antes se aplican las migraciones posteriores.
+  migrar(BASES.previa)
   assert.equal(ejecutar(BASES.previa).codigo, 0)
 
   // Falta sólo la caja: se crea en la Tesorería General existente, sin tocarla.

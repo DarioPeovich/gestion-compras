@@ -22,6 +22,8 @@ export const crearRouterTesorerias = ({
   router.put('/:id', controladores.actualizar)
   router.post('/:id/cuentas', controladores.crearCuenta)
   router.put('/:id/cuentas/:cuentaId', controladores.renombrarCuenta)
+  router.put('/:id/cuentas/:cuentaId/medios/:medio', controladores.habilitarMedio)
+  router.delete('/:id/cuentas/:cuentaId/medios/:medio', controladores.deshabilitarMedio)
   router.put('/:id/operadores/:usuarioId', controladores.autorizar)
   router.delete('/:id/operadores/:usuarioId', controladores.revocar)
   return router

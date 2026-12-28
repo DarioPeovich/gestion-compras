@@ -1,11 +1,15 @@
 // Administración del modelo base de Tesorería (documento 14, sección 18): Tesorerías, cuentas financieras, responsable y operadores autorizados.
 // `db` es la base de la empresa del contexto autenticado; los usuarios viven en ses_global y se validan contra esa misma empresa.
 import prismaGlobal from '../config/prismaGlobal.js'
+import { compatible, esMedio, medioPredeterminado, mediosHabilitados } from './mediosPago.js'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const TIPOS_CUENTA = ['CAJA', 'BANCO']
 const MONEDA = 'ARS'
-const INCLUIR = { cuentas: { orderBy: { id: 'asc' } }, operadores: { orderBy: { usuario_id: 'asc' } } }
+const INCLUIR = { cuentas: { orderBy: { id: 'asc' }, include: { medios: true } }, operadores: { orderBy: { usuario_id: 'asc' } } }
+// Cada cuenta informa los códigos de medios que tiene habilitados.
+const cuentaSalida = (c) => ({ ...c, medios: mediosHabilitados(c.tipo, c.medios) })
+const salida = (t) => ({ ...t, cuentas: t.cuentas.map(cuentaSalida) })
 
 export class TesoreriaError extends Error {
   constructor(message, status = 400, code, detalle) {
@@ -36,7 +40,13 @@ const sucursalDe = (valor) => {
 const exigirTesoreria = async (db, id) => {
   const tesoreria = await db.compras_tesorerias.findUnique({ where: { id: identificador(id, 'Tesorería no encontrada') }, include: INCLUIR })
   if (!tesoreria) throw new TesoreriaError('Tesorería no encontrada', 404)
-  return tesoreria
+  return salida(tesoreria)
+}
+const exigirCuenta = async (db, id, cuentaId) => {
+  const where = { id: identificador(cuentaId, 'Cuenta no encontrada'), tesoreria_id: identificador(id, 'Tesorería no encontrada') }
+  const cuenta = await db.compras_cuentas_financieras.findFirst({ where, select: { id: true, tipo: true } })
+  if (!cuenta) throw new TesoreriaError('Cuenta no encontrada', 404)
+  return cuenta
 }
 
 export const crearServicioTesoreria = ({ usuarios = prismaGlobal } = {}) => {
@@ -57,19 +67,19 @@ export const crearServicioTesoreria = ({ usuarios = prismaGlobal } = {}) => {
   })
 
   return {
-    listar: (db) => db.compras_tesorerias.findMany({ include: INCLUIR, orderBy: { id: 'asc' } }),
+    listar: async (db) => (await db.compras_tesorerias.findMany({ include: INCLUIR, orderBy: { id: 'asc' } })).map(salida),
 
     obtener: exigirTesoreria,
 
-    crear: async (db, datos, empresaId) => db.compras_tesorerias.create({
+    crear: async (db, datos, empresaId) => salida(await db.compras_tesorerias.create({
       data: await datosTesoreria({ ...datos, nombre: datos.nombre ?? '' }, empresaId), include: INCLUIR,
-    }),
+    })),
 
     actualizar: async (db, id, datos, empresaId) => {
       const { id: tesoreriaId } = await exigirTesoreria(db, id)
       const cambios = await datosTesoreria(datos, empresaId)
       if (Object.keys(cambios).length === 0) throw new TesoreriaError('No se informaron cambios')
-      return db.compras_tesorerias.update({ where: { id: tesoreriaId }, data: { ...cambios, updated_at: new Date() }, include: INCLUIR })
+      return salida(await db.compras_tesorerias.update({ where: { id: tesoreriaId }, data: { ...cambios, updated_at: new Date() }, include: INCLUIR }))
     },
 
     crearCuenta: async (db, id, datos) => {
@@ -77,7 +87,10 @@ export const crearServicioTesoreria = ({ usuarios = prismaGlobal } = {}) => {
       const nombre = nombreDe(datos.nombre)
       if (!TIPOS_CUENTA.includes(datos.tipo)) throw new TesoreriaError('El tipo de cuenta debe ser CAJA o BANCO')
       if ((datos.moneda ?? MONEDA) !== MONEDA) throw new TesoreriaError('La moneda admitida es ARS')
-      return db.compras_cuentas_financieras.create({ data: { tesoreria_id: tesoreriaId, nombre, tipo: datos.tipo, moneda: MONEDA } })
+      return cuentaSalida(await db.compras_cuentas_financieras.create({
+        data: { tesoreria_id: tesoreriaId, nombre, tipo: datos.tipo, moneda: MONEDA, medios: { create: { medio: medioPredeterminado(datos.tipo) } } },
+        include: { medios: true },
+      }))
     },
 
     // Sólo el nombre: tipo, moneda y Tesorería identifican dónde están los fondos y no cambian.
@@ -86,7 +99,22 @@ export const crearServicioTesoreria = ({ usuarios = prismaGlobal } = {}) => {
       const nombre = nombreDe(datos.nombre)
       if (['tipo', 'moneda', 'tesoreriaId'].some((campo) => datos[campo] !== undefined)) throw new TesoreriaError('De una cuenta sólo se puede cambiar el nombre')
       if (!await db.compras_cuentas_financieras.findFirst({ where, select: { id: true } })) throw new TesoreriaError('Cuenta no encontrada', 404)
-      return db.compras_cuentas_financieras.update({ where: { id: where.id }, data: { nombre, updated_at: new Date() } })
+      return cuentaSalida(await db.compras_cuentas_financieras.update({ where: { id: where.id }, data: { nombre, updated_at: new Date() }, include: { medios: true } }))
+    },
+
+    habilitarMedio: async (db, id, cuentaId, medio) => {
+      const cuenta = await exigirCuenta(db, id, cuentaId)
+      if (!esMedio(medio)) throw new TesoreriaError('El medio de pago no existe')
+      if (!compatible(medio, cuenta.tipo)) throw new TesoreriaError('El medio no corresponde al tipo de cuenta')
+      await db.compras_cuentas_medios_pago.createMany({ data: [{ cuenta_id: cuenta.id, medio }], skipDuplicates: true })
+      return exigirTesoreria(db, id)
+    },
+
+    deshabilitarMedio: async (db, id, cuentaId, medio) => {
+      const cuenta = await exigirCuenta(db, id, cuentaId)
+      const { count } = await db.compras_cuentas_medios_pago.deleteMany({ where: { cuenta_id: cuenta.id, medio } })
+      if (count === 0) throw new TesoreriaError('El medio no está habilitado en la cuenta', 404)
+      return exigirTesoreria(db, id)
     },
 
     autorizar: async (db, id, usuarioId, empresaId) => {
