@@ -2,6 +2,11 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Orden de Pago con varios débitos y créditos — backend cerrado en desarrollo — 28/12/2026
+
+- Se incorporaron la preparación, la distribución automática, la confirmación y la anulación conjunta. Con neto positivo se registra un solo egreso. Con neto cero se guardan sólo las aplicaciones. Los circuitos individuales se conservan.
+- La prueba focalizada de Codex pasó 7 de 7 en PostgreSQL descartable. La migración quedó aplicada y verificada en `compras_dev` con respaldo previo. [Validación del cierre](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#247-validación-y-cierre)
+
 ## Frontend de Tesorería — primer microobjetivo cerrado en desarrollo — 27/12/2026
 
 - Se incorporaron la configuración de responsable, operadores y cuentas, las tarjetas de cuentas autorizadas y el historial con saldo progresivo. La interfaz permite registrar el saldo inicial, ingresos y egresos manuales.

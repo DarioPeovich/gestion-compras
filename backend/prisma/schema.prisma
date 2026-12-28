@@ -242,10 +242,10 @@ model compras_cc_aplicaciones {
   compras_nota_debito  compras_comprobantes? @relation("AplicacionNotaDebito", fields: [nota_debito_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   anulada_fecha       DateTime?           @db.Date
   operador_usuario_id    String?                        @db.Uuid
-  operacion_id           String?                        @unique(map: "uq_compras_cc_aplicaciones_operacion") @db.Uuid
+  operacion_id           String?                        @db.Uuid
   anulada_usuario_id     String?                        @db.Uuid
   anulada_motivo         String?                        @db.VarChar(250)
-  anulacion_operacion_id String?                        @unique(map: "uq_compras_cc_aplicaciones_anulacion_operacion") @db.Uuid
+  anulacion_operacion_id String?                        @db.Uuid
   operacion              compras_tesoreria_operaciones? @relation("aplicacion_alta", fields: [operacion_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   anulacion_operacion    compras_tesoreria_operaciones? @relation("aplicacion_reversion", fields: [anulacion_operacion_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
@@ -254,6 +254,8 @@ model compras_cc_aplicaciones {
   @@index([factura_id], map: "idx_compras_cc_aplic_factura")
   @@index([nota_credito_id], map: "idx_compras_cc_aplic_nota_credito")
   @@index([nota_debito_id], map: "idx_compras_cc_aplic_nota_debito")
+  @@index([operacion_id], map: "ix_compras_cc_aplicaciones_operacion")
+  @@index([anulacion_operacion_id], map: "ix_compras_cc_aplicaciones_anulacion_operacion")
 }
 
 model compras_pagos {

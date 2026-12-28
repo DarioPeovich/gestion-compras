@@ -464,6 +464,8 @@ Quedan 17 fallas de pruebas preexistentes sin corregir, y al implementar la Orde
 
 **Primer microobjetivo cerrado en desarrollo por backend (27/12/2026).** Permite pagar total o parcialmente una factura definitiva con efectivo o transferencia bancaria y anular el pago con trazabilidad. Se verificaron en bases descartables los efectos en Cuenta Corriente y Tesorería, la numeración y la concurrencia. En `compras_dev` se verificó la migración con respaldo previo. La puesta en uso requiere el FORM Administrativo y los permisos correspondientes. La pantalla sigue pendiente. [Validación del cierre](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#207-validación-y-cierre).
 
+**Selección y confirmación conjunta cerradas en desarrollo por backend (28/12/2026).** Permite aplicar varios débitos y créditos de un proveedor y registrar su anulación conjunta. Con neto positivo crea una orden, un medio y un egreso. Con neto cero registra sólo aplicaciones. Se preservaron los circuitos individuales y se verificó la migración en `compras_dev` con respaldo previo. [Validación del cierre](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#247-validación-y-cierre)
+
 ### Anticipos a proveedores
 
 **Cerrados en desarrollo por backend (27/12/2026).** Se puede emitir un anticipo, aplicarlo a una factura definitiva del mismo proveedor, revertir la aplicación y anular el anticipo cuando no tiene aplicaciones vigentes. Los flujos se verificaron en bases descartables. En `compras_dev` se aplicó la migración con respaldo previo y se confirmaron activas y validadas las restricciones de estado y trazabilidad de reversión. [Validación del cierre](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#217-validación-y-cierre).

@@ -5,7 +5,9 @@ import { Prisma } from '@prisma/client'
 
 import prismaGlobal from '../config/prismaGlobal.js'
 import { bloquearFactura, crearExigirPermisos, FACTURA_ELEGIBLE, INCLUIR_FACTURA, limites, numeracion, rotuloDe } from './aplicacionesCuentaCorrienteService.js'
+import { crearConfirmacionesConjuntas } from './confirmacionConjuntaService.js'
 import { NumeracionInternaError, obtenerSiguienteNumeracionInterna } from './numeracionInternaService.js'
+import { TIPO_CONFIRMACION_CONJUNTA } from './tiposOperacion.js'
 import { TesoreriaError } from './tesoreriaAdministracionService.js'
 import {
   bloquearCuentas, comoDate, crearNucleoTesoreria, diaDe, exigirAbierta, exigirFecha, exigirSalida, fechaDe, identidadDe, importeDe,
@@ -15,6 +17,8 @@ import {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const TIPO_DE_MEDIO = Object.freeze({ EFECTIVO: 'CAJA', TRANSFERENCIA: 'BANCO' })
 const ANULACIONES = ['DEVOLUCION_RECIBIDA', 'REGISTRO_ERRONEO']
+// Una orden o aplicación nacida de una confirmación conjunta sólo se deshace con todo su acto.
+const actoConjunto = (confirmacionId) => rechazo('Pertenece a una confirmación conjunta: se anula completa', 'ACTO_CONJUNTO', 409, { confirmacionId })
 const facturaSalida = (f) => ({
   id: f.id, proveedorId: f.proveedor_id, comprobante: rotuloDe(f),
   fecha: diaDe(f.fecha), total: f.total.toFixed(6), ...limites(f.saldo),
@@ -263,8 +267,9 @@ export const crearServicioOrdenesPago = ({ usuarios = prismaGlobal } = {}) => {
     return operar(db, { operacionId, tipo: 'REVERSION_APLICACION_ANTICIPO', contexto, datos: [id, fecha, motivo], alReintentar }, async (tx) => {
       await exigirPermisos(tx, contexto, ['confeccionar'])
       // El anticipo y la factura de una aplicación no cambian: se leen para bloquearlos y el estado se vuelve a leer después.
-      const vinculo = await tx.compras_cc_aplicaciones.findUnique({ where: { id }, select: { pago_id: true, factura_id: true, operacion_id: true } })
+      const vinculo = await tx.compras_cc_aplicaciones.findUnique({ where: { id }, select: { pago_id: true, factura_id: true, operacion_id: true, operacion: { select: { tipo: true } } } })
       if (!vinculo?.operacion_id || !vinculo.pago_id) throw rechazo('Aplicación de anticipo no encontrada', 'NO_ENCONTRADO', 404)
+      if (vinculo.operacion.tipo === TIPO_CONFIRMACION_CONJUNTA) throw actoConjunto(vinculo.operacion_id)
       const anticipo = await bloquearOrden(tx, vinculo.pago_id)
       await tx.$queryRaw`SELECT id FROM compras_comprobantes WHERE id = ${vinculo.factura_id} FOR UPDATE`
       const aplicacion = await tx.compras_cc_aplicaciones.findUnique({ where: { id } })
@@ -290,8 +295,9 @@ export const crearServicioOrdenesPago = ({ usuarios = prismaGlobal } = {}) => {
 
     return operar(db, { operacionId, tipo: 'ANULACION_ORDEN_PAGO', contexto, datos: [id, fecha, cuerpo.tipo, motivo], alReintentar }, async (tx, registrar) => {
       await exigirPermisos(tx, contexto, ['ejecutar'])
-      const pago = await bloquearOrden(tx, id, { compras_pagos_medios: true, compras_cc_aplicaciones: true, movimientos: true })
+      const pago = await bloquearOrden(tx, id, { compras_pagos_medios: true, compras_cc_aplicaciones: true, movimientos: true, operacion: true })
       if (!pago?.estado) throw rechazo('Orden de Pago no encontrada', 'NO_ENCONTRADO', 404)
+      if (pago.operacion.tipo === TIPO_CONFIRMACION_CONJUNTA) throw actoConjunto(pago.operacion_id)
       const [medio] = pago.compras_pagos_medios
       // El pago directo restituye su factura; el anticipo sólo se anula libre de aplicaciones y no toca ninguna.
       const aplicacion = pago.es_anticipo ? null : pago.compras_cc_aplicaciones[0]
@@ -339,5 +345,9 @@ export const crearServicioOrdenesPago = ({ usuarios = prismaGlobal } = {}) => {
     })
   }
 
-  return { listarPermisos, asignarPermisos, facturasElegibles, preparar, confirmar, anular, prepararAnticipo, anticiposDisponibles, emitirAnticipo, aplicar, revertirAplicacion }
+  const conjuntas = crearConfirmacionesConjuntas({
+    operar, exigirPermisos, exigirAcceso, datosEgreso, exigirCuentaDeEgreso, exigirEgresoPosible, crearOrden, registrarEgreso, ordenSalida,
+  })
+
+  return { listarPermisos, asignarPermisos, facturasElegibles, preparar, confirmar, anular, prepararAnticipo, anticiposDisponibles, emitirAnticipo, aplicar, revertirAplicacion, ...conjuntas }
 }

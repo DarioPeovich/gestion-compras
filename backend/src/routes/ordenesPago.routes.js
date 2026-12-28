@@ -27,6 +27,10 @@ export const crearRouterOrdenesPago = ({
   router.post('/anticipos', controladores.emitirAnticipo)
   router.post('/anticipos/:id/aplicaciones', controladores.aplicar)
   router.post('/aplicaciones/:id/reversion', controladores.revertirAplicacion)
+  router.get('/confirmaciones/pendientes', controladores.pendientes)
+  router.post('/confirmaciones/preparacion', controladores.prepararConjunta)
+  router.post('/confirmaciones', controladores.confirmarConjunta)
+  router.post('/confirmaciones/:id/anulacion', controladores.anularConjunta)
   return router
 }
 

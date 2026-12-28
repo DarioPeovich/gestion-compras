@@ -6,10 +6,11 @@ import { Prisma } from '@prisma/client'
 import prismaGlobal from '../config/prismaGlobal.js'
 import { bloquearFactura, crearExigirPermisos, FACTURA_ELEGIBLE } from './aplicacionesCuentaCorrienteService.js'
 import { nombreRegistrado } from './detalleComprobanteService.js'
+import { TIPO_CONFIRMACION_CONJUNTA } from './tiposOperacion.js'
 import { CONDICION_DEFINITIVOS } from './listadoComprobantesService.js'
 import { comoDate, crearNucleoTesoreria, diaDe, fechaDe, identidadDe, invalido, numeroId, rechazo, textoDe } from './tesoreriaMovimientosService.js'
 
-const NOTA_ELEGIBLE = Object.freeze({
+export const NOTA_ELEGIBLE = Object.freeze({
   ...CONDICION_DEFINITIVOS,
   compras_comprobantes_tipo: { is: { produce: 'C', OR: [{ descrip_abrev: { startsWith: 'NCCmp_' } }, { descrip_abrev: 'NCInt_Cmp' }] } },
 })
@@ -69,7 +70,7 @@ export const crearServicioAplicacionNotasCredito = ({ usuarios = prismaGlobal } 
         }) : [],
         filas: await tx.compras_cc_aplicaciones.findMany({
           where: { nota_credito_id: id }, orderBy: { id: 'asc' },
-          include: { compras_factura: { include: INCLUIR }, compras_nota_debito: { include: INCLUIR } },
+          include: { compras_factura: { include: INCLUIR }, compras_nota_debito: { include: INCLUIR }, operacion: { select: { tipo: true } } },
         }),
       }
     }, { isolationLevel: 'RepeatableRead' })
@@ -94,7 +95,8 @@ export const crearServicioAplicacionNotasCredito = ({ usuarios = prismaGlobal } 
           operador: nombres.get(a.operador_usuario_id) ?? null,
           ...(base.reversion ? { reversion: { ...base.reversion, operador: nombres.get(a.anulada_usuario_id) ?? null } } : {}),
           // Una aplicación anterior a este circuito no tiene identidad de operación: se muestra, pero no se revierte desde acá.
-          revertible: puedeOperar && !a.anulada_fecha && Boolean(a.operacion_id),
+          // La de una confirmación conjunta se anula con todo su acto.
+          revertible: puedeOperar && !a.anulada_fecha && Boolean(a.operacion_id) && a.operacion.tipo !== TIPO_CONFIRMACION_CONJUNTA,
         }
       }),
     }
@@ -177,6 +179,10 @@ export const crearServicioAplicacionNotasCredito = ({ usuarios = prismaGlobal } 
       const vinculo = await tx.compras_cc_aplicaciones.findUnique({ where: { id: idAplicacion } })
       if (vinculo?.nota_credito_id !== id || !vinculo.factura_id || !vinculo.operacion_id) {
         throw rechazo('Aplicación de la nota de crédito no encontrada', 'NO_ENCONTRADO', 404)
+      }
+      const { tipo } = await tx.compras_tesoreria_operaciones.findUnique({ where: { id: vinculo.operacion_id }, select: { tipo: true } })
+      if (tipo === TIPO_CONFIRMACION_CONJUNTA) {
+        throw rechazo('Pertenece a una confirmación conjunta: se anula completa', 'ACTO_CONJUNTO', 409, { confirmacionId: vinculo.operacion_id })
       }
       await bloquearPar(tx, id, vinculo.factura_id)
       const aplicacion = await tx.compras_cc_aplicaciones.findUnique({ where: { id: idAplicacion } })

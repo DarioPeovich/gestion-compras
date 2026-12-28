@@ -654,3 +654,63 @@ Transferencias, reversiones y corrección de aperturas desde la interfaz, Órden
 **Ajustes finales.** Claude informó **9 de 9 pruebas focalizadas de frontend** y compilación correcta. Codex repitió las nueve, todas aprobadas. La prueba focalizada simula una apertura bancaria negativa confirmada cuya respuesta se pierde después de guardar. Reconsulta la cuenta ya abierta y comprueba que el reintento envíe el mismo pedido, que quede una sola apertura y que la acción desaparezca al recuperarse el resultado.
 
 **Recorrido conjunto en desarrollo.** En Chrome, con la sesión de Dario en Puma 7 y 50, se designó a su usuario como responsable de Tesorería General y se lo autorizó como operador en un paso separado. Se creó **Banco prueba Tesorería**, en ARS, y se registraron una apertura explícita en cero, el ingreso **Ingreso de prueba DEV** de $200 y el egreso **Egreso de prueba DEV** de $50. Las tarjetas distinguieron **Caja General — Sin saldo inicial** de la cuenta abierta en **$ 0,00**. La cuenta de prueba quedó seleccionada y el historial mostró saldos progresivos de $0, $200 y $150, con saldo actual de $150. La configuración y esos registros de prueba quedaron en `compras_dev`. Este recorte reutilizó el esquema y las rutas existentes, con el nombre de Tesorería añadido a la respuesta de saldos.
+
+## 24. Orden de Pago con varios débitos y créditos
+
+**Estado:** primer microobjetivo de backend cerrado en desarrollo el 28/12/2026. El circuito se validó en bases descartables y el esquema se verificó en `compras_dev` tras aplicar la migración. La sección 20 conserva el alcance individual ya validado. La futura pantalla separará la selección de comprobantes de la carga del medio de pago.
+
+### 24.1 Selección y preparación
+
+- Se trabaja sobre un proveedor. Los **débitos** son facturas y notas de débito (fiscales e internas) definitivas con saldo. Los **créditos** son notas de crédito (fiscales e internas) definitivas con disponible y anticipos ejecutados con disponible. Se usa el mismo criterio de definitivos y de afectación a Cuenta Corriente.
+- El operador indica un importe parcial o total por fila. La preparación es de sólo lectura y devuelve los cruces previstos, los totales, el neto, el saldo resultante de cada fila y la fecha mínima. Cada fila se identifica por tipo e identificador, también en los rechazos.
+- Se rechazan documentos repetidos, ajenos o no elegibles, importes mayores que el saldo y créditos que superen a los débitos.
+
+### 24.2 Distribución
+
+- Primero se aplican los créditos elegidos y el dinero nuevo cubre lo que falte.
+- Los débitos se cancelan del más antiguo al más nuevo por fecha de comprobante. A igual fecha, por identificador.
+- Los créditos se consumen con el mismo orden por fecha. A igual fecha, las notas de crédito antes que los anticipos y después por identificador. El orden de llegada de las filas no influye.
+- Se respetan exactamente los importes indicados. Los cruces de notas de crédito admiten hasta seis decimales. Los de anticipos, los de la orden y el neto deben ser exactos en centavos. Si no resultan así, se rechaza con `DISTRIBUCION_NO_REPRESENTABLE`: no se redondea, no se descartan residuos ni se cambian importes. No se prueban otros órdenes de distribución.
+
+### 24.3 Confirmación
+
+- Cada fila informa además el saldo revisado. Si alguno cambió, se responde `SALDOS_CAMBIARON` con los saldos vigentes de las filas afectadas.
+- La fecha efectiva es única para el acto, no puede ser futura ni anterior a la de ningún documento elegido.
+- Una sola transacción registra todo. Bloquea pagos, comprobantes, cuenta y formulario, en ese orden y por identificador, compatible con los circuitos individuales.
+- **Neto positivo:** exige confeccionar y ejecutar, autorización en la Tesorería efectiva y responsable activo. Registra una orden con la serie `OrdPago`, un medio (efectivo desde caja o transferencia ya realizada desde banco, con referencia) y un egreso por el neto. Las aplicaciones cuyo origen es la orden suman ese importe. Rigen los controles de fondos, fecha y saldo bancario negativo.
+- **Neto cero:** exige confeccionar. Registra sólo las aplicaciones, sin orden, numeración, cuenta ni movimientos.
+
+### 24.4 Identidad y persistencia
+
+El UUID del acto se registra una vez en el registro de operaciones, con tipo `CONFIRMACION_CONJUNTA`, y agrupa sus aplicaciones y la orden. La migración `20261227007000_confirmacion_conjunta` reemplaza las dos unicidades de `operacion_id` y `anulacion_operacion_id` en `compras_cc_aplicaciones` por índices comunes. No modifica datos y conserva claves foráneas y restricciones. `pago_id` sigue indicando el pago que aporta el crédito: la orden nueva o un anticipo.
+
+Un reenvío con la misma identidad y los mismos datos devuelve el resultado guardado si los permisos siguen vigentes. Con otros datos se rechaza.
+
+### 24.5 Anulación conjunta
+
+- Se anula la confirmación completa, con motivo, fecha, operador e identidad propios. Se restituyen débitos y créditos y se conservan las aplicaciones como historial. Cada confirmación se anula una sola vez.
+- Con orden, rigen las condiciones de la sección 20.5: tipo de anulación, permiso de ejecutar, Tesorería y cuenta originales, responsable activo y contrapartida del egreso. La orden conserva número e importe.
+- Con neto cero, exige confeccionar y no toca Tesorería.
+
+### 24.6 Contrato y compatibilidad
+
+| Ruta bajo `/api/ordenes-pago` | Uso |
+| --- | --- |
+| `GET /confirmaciones/pendientes?proveedorId=` | Débitos y créditos disponibles |
+| `POST /confirmaciones/preparacion` | Distribución prevista |
+| `POST /confirmaciones` | Confirmación |
+| `POST /confirmaciones/:operacionId/anulacion` | Anulación conjunta |
+
+El pago directo, los anticipos, las notas de crédito y sus rutas individuales no cambian para actos individuales. Sobre una aplicación o una orden de una confirmación conjunta, las rutas individuales responden `ACTO_CONJUNTO` con el identificador de la confirmación, y el detalle de la nota de crédito la informa como no revertible. Un anticipo usado en una confirmación se libera anulando el conjunto y después admite su anulación individual.
+
+**Criterios aprobados por Dario el 28/12/2026.** Se confirma el orden de créditos de 24.2, con prioridad para las notas de crédito sobre los anticipos cuando coinciden las fechas. Se confirma que las órdenes del conjunto se anulan mediante la ruta de la confirmación y que la ruta individual responde `ACTO_CONJUNTO`.
+
+### 24.7 Validación y cierre
+
+**Claude Code en bases descartables.** Siete pruebas propias cubren migración nueva y desde el esquema anterior con una aplicación existente, el circuito de $80.000 y $70.000 con nota de crédito, anticipo y nota de débito con selección parcial, neto cero, precisión, rechazos sin efectos, reenvíos y concurrencia con conexiones independientes. La corrida focalizada con Cuenta Corriente, aplicaciones, Orden de Pago, anticipos, notas de crédito y Tesorería pasó **57 de 57**. Central, actualización y parámetros pasaron **137 de 137**. La suite general del backend conserva fallas que también ocurren sin estos cambios.
+
+**Revisión de Codex.** La corrida focalizada pasó **7 de 7** en PostgreSQL descartable, sin omitidas. Se comprobaron la conservación de aplicaciones en la transición de esquema, los seis decimales de las notas de crédito, los rechazos por precisión sin efectos, la competencia por saldos y la anulación conjunta con y sin egreso. Se verificó que las bases descartables se eliminaron.
+
+**Aplicación local autorizada.** El 28/12/2026 Codex respaldó `compras_dev` en `compras_dev_pre_confirmacion_conjunta_2026-12-28T03-19-08-213Z.dump` y verificó su lectura completa con `pg_restore`. Aplicó únicamente `20261227007000_confirmacion_conjunta`. Prisma confirmó que no quedaban migraciones pendientes. PostgreSQL mostró los dos índices nuevos válidos y no únicos, la ausencia de las dos unicidades sustituidas y la conservación de las 15 restricciones verificadas, incluidas las claves foráneas y la identidad única del registro de operaciones. Las huellas y los recuentos de comprobantes, pagos, medios, aplicaciones, movimientos y operaciones de Tesorería coincidieron antes y después.
+
+**Pendiente.** La validación funcional desde la futura pantalla de dos pasos. La registración de vencimientos, los múltiples medios de pago y el pago diferido permanecen como microobjetivos separados.
