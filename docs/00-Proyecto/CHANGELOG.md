@@ -2,6 +2,11 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Frontend de Orden de Pago — confirmación conjunta cerrada en desarrollo — 31/12/2026
+
+- Se incorporó la confirmación con efectivo y transferencias de una Tesorería y la aplicación de créditos con neto cero. La recuperación tras recargar conserva el pedido vinculado a la sesión, empresa y operador originales.
+- En Chrome se validaron la orden de $150,00 y la aplicación de $42,00. Los registros de prueba quedaron en `compras_dev`. La recuperación, el vínculo de sesión y la prevención de duplicados se verificaron con pruebas automatizadas. [Validación del cierre](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#282-validación-en-chrome-y-cierre)
+
 ## Medios habilitados por cuenta — configuración cerrada en desarrollo — 31/12/2026
 
 - Configuración de Tesorería muestra los medios compatibles de cada cuenta y permite habilitarlos o deshabilitarlos. La interfaz usa el catálogo del backend para determinar la compatibilidad.

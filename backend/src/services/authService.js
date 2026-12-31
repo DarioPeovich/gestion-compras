@@ -101,6 +101,8 @@ export const autenticarTokenSesion = async (
   }
 
   return {
+    // Identificador de la fila de la sesión: no es secreto ni sirve para autenticar. Distingue dos ingresos de la misma persona.
+    sesionId: sesion.id,
     usuarioId: usuario.id,
     login: usuario.login,
     rol: usuario.rol,

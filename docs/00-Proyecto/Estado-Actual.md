@@ -472,6 +472,8 @@ Quedan 17 fallas de pruebas preexistentes sin corregir, y al implementar la Orde
 
 **Configuración de medios por cuenta cerrada en desarrollo (31/12/2026).** Desde Configuración de Tesorería, `ADMIN_EMPRESA` puede consultar y cambiar la habilitación de cada medio compatible. En Chrome se verificó la persistencia de ambos estados y la restitución de las dos cuentas. [Validación del cierre](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#271-validación-y-cierre)
 
+**Confirmación desde la interfaz cerrada en desarrollo (31/12/2026).** Nueva Orden de Pago permite combinar efectivo y transferencias de una Tesorería o aplicar créditos con neto cero. La recuperación de respuestas inciertas reutiliza el pedido original dentro de la misma sesión. En Chrome se validaron ambas variantes en `compras_dev` y se cotejaron sus efectos en PostgreSQL. [Validación del cierre](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#282-validación-en-chrome-y-cierre)
+
 ### Anticipos a proveedores
 
 **Cerrados en desarrollo por backend (27/12/2026).** Se puede emitir un anticipo, aplicarlo a una factura definitiva del mismo proveedor, revertir la aplicación y anular el anticipo cuando no tiene aplicaciones vigentes. Los flujos se verificaron en bases descartables. En `compras_dev` se aplicó la migración con respaldo previo y se confirmaron activas y validadas las restricciones de estado y trazabilidad de reversión. [Validación del cierre](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#217-validación-y-cierre).

@@ -3,17 +3,22 @@ import Decimal from 'decimal.js'
 import { Banknote } from 'lucide-react'
 
 import SESButton from '../ui/actions/SESButton.jsx'
-import SESActionBar from '../ui/layout/SESActionBar.jsx'
-import SESSection from '../ui/layout/SESSection.jsx'
 import SESProveedorSection from '../comprobantes/SESProveedorSection.jsx'
 import { formatearMonto } from '../comprobantes/detalle/detalleComprobante.js'
 import { consultarPendientes, prepararSeleccion } from '../../services/ordenesPagoService.js'
-import RevisionSeleccion from './RevisionSeleccion.jsx'
+import { hoy, nuevaOperacionId } from '../comprobantes/aplicaciones/aplicacionNotaCredito.js'
+import { DialogoSaldoNegativo, PedidoIncierto, ResultadoConfirmacion } from './Confirmacion.jsx'
+import PasoMedios from './PasoMedios.jsx'
 import TablaComprobantes from './TablaComprobantes.jsx'
+import useConfirmacion from './useConfirmacion.js'
 import { claveDe, explicarRechazo, pedidoDePreparacion, resumir } from './ordenPago.js'
+import { obtenerAlcance } from './pedidoPendiente.js'
 
 const PASOS = ['Comprobantes', 'Revisión']
 const VACIA = { elegidas: new Set(), importes: {} }
+const borradorVacio = () => ({ fecha: hoy(), tesoreriaId: null, lineas: [] })
+// Rechazos que dejan sin vigencia lo preparado: hay que volver a los comprobantes.
+const VENCEN_PREPARACION = new Set(['SALDOS_CAMBIARON', 'IMPORTE_EXCEDE_SALDO', 'DOCUMENTO_NO_ELEGIBLE', 'DISTRIBUCION_NO_REPRESENTABLE', 'CREDITOS_SUPERAN_DEBITOS'])
 const SinError = () => null
 
 const Pasos = ({ actual, className = 'mb-4' }) => (
@@ -50,7 +55,7 @@ const Totales = ({ debitos, creditos, neto }) => (
   </dl>
 )
 
-// Nueva Orden de Pago: selección de comprobantes y revisión de la distribución prevista. No registra nada.
+// Nueva Orden de Pago: selección de comprobantes, y después medios de pago y confirmación conjunta.
 export default function NuevaOrdenPagoPage() {
   const [proveedor, setProveedor] = useState(null)
   const [pendientes, setPendientes] = useState(null)
@@ -58,6 +63,9 @@ export default function NuevaOrdenPagoPage() {
   const [preparacion, setPreparacion] = useState(null)
   const [preparando, setPreparando] = useState(false)
   const [rechazo, setRechazo] = useState(null)
+  const [borrador, setBorrador] = useState(borradorVacio)
+  // Rechazo de la confirmación: `vencida` impide registrar lo ya preparado y `recargas` vuelve a leer las cuentas.
+  const [devuelta, setDevuelta] = useState({ rechazo: null, vencida: false, recargas: 0 })
   // Cada cambio de proveedor descarta las consultas en curso: una respuesta tardía no reemplaza los datos vigentes.
   const consultas = useRef(new AbortController())
   useEffect(() => () => consultas.current.abort(), [])
@@ -82,7 +90,57 @@ export default function NuevaOrdenPagoPage() {
     setPreparacion(null)
     setPreparando(false)
     setRechazo(null)
+    setBorrador(borradorVacio())
+    setDevuelta({ rechazo: null, vencida: false, recargas: 0 })
     void cargar(nuevo.id)
+  }
+
+  // Se actualizan los saldos informados sin tocar lo que ingresó el operador.
+  const actualizarSaldos = (saldos) => setPendientes((p) => {
+    if (!p || p.error) return p
+    const actualizar = (filas) => filas.map((f) => (saldos.has(claveDe(f)) ? { ...f, saldo: saldos.get(claveDe(f)) } : f))
+    return { debitos: actualizar(p.debitos), creditos: actualizar(p.creditos) }
+  })
+
+  const alRechazar = (error, pedido) => {
+    const { documentos, cuentas } = pedido.resumen
+    let mensaje = error.message
+    let detalles = []
+    let filas = []
+    if (error.code === 'SALDOS_CAMBIARON') {
+      const cambios = error.detalle.cambios ?? []
+      mensaje = 'Los saldos cambiaron y no se registró. Estos son los saldos vigentes:'
+      filas = cambios.map(claveDe)
+      detalles = cambios.map((c) => `${documentos[claveDe(c)]}: ${formatearMonto(c.saldo)}`)
+      actualizarSaldos(new Map(cambios.map((c) => [claveDe(c), c.saldo])))
+    } else if (VENCEN_PREPARACION.has(error.code)) {
+      const explicado = explicarRechazo(error)
+      mensaje = explicado.mensaje
+      filas = explicado.filas
+      if (explicado.saldo) actualizarSaldos(new Map(filas.map((clave) => [clave, explicado.saldo])))
+    } else if (error.detalle?.cuentaId) {
+      mensaje = `${error.message} (${cuentas[error.detalle.cuentaId]})`
+    }
+    setRechazo(filas.length > 0 ? { mensaje: 'Revise las filas señaladas y prepare de nuevo la selección.', filas } : null)
+    setDevuelta(({ recargas }) => ({ rechazo: { mensaje, detalles }, vencida: VENCEN_PREPARACION.has(error.code), recargas: recargas + 1 }))
+  }
+  const confirmacion = useConfirmacion({ alRechazar })
+
+  const registrar = (cuerpo, resumen) => {
+    setDevuelta((d) => ({ ...d, rechazo: null }))
+    void confirmacion.registrar({ cuerpo: JSON.stringify({ operacionId: nuevaOperacionId(), ...cuerpo }), resumen, alcance: preparacion.alcance })
+  }
+
+  const nueva = () => {
+    consultas.current.abort()
+    confirmacion.reiniciar()
+    setProveedor(null)
+    setPendientes(null)
+    setSeleccion(VACIA)
+    setPreparacion(null)
+    setRechazo(null)
+    setBorrador(borradorVacio())
+    setDevuelta({ rechazo: null, vencida: false, recargas: 0 })
   }
 
   // Una fila que se elige por primera vez propone su saldo; un importe ya editado se conserva.
@@ -107,9 +165,12 @@ export default function NuevaOrdenPagoPage() {
     const { signal } = consultas.current
     setPreparando(true)
     setRechazo(null)
+    setDevuelta((d) => ({ ...d, rechazo: null, vencida: false }))
     try {
+      const alcance = await obtenerAlcance()
+      if (signal.aborted) return
       const respuesta = await prepararSeleccion(pedidoDePreparacion(proveedor.id, pendientes, seleccion.elegidas, seleccion.importes), { signal })
-      if (!signal.aborted) setPreparacion(respuesta)
+      if (!signal.aborted) setPreparacion({ ...respuesta, alcance })
     } catch (error) {
       if (signal.aborted) return
       const explicado = explicarRechazo(error)
@@ -131,18 +192,40 @@ export default function NuevaOrdenPagoPage() {
     onElegir: (f, elegir) => marcar([f], elegir), onImporte: editar,
   }
 
+  // Un pedido sin confirmar ocupa toda la pantalla: no se edita, no se descarta ni se inicia otro.
+  if (['verificando', 'sin-identidad', 'incierto'].includes(confirmacion.fase)) return <PedidoIncierto confirmacion={confirmacion} />
+  if (confirmacion.fase === 'registrada') return <ResultadoConfirmacion pedido={confirmacion.pedido} resultado={confirmacion.resultado} onNueva={nueva} />
+
+  const dialogoNegativo = confirmacion.negativo && (
+    <DialogoSaldoNegativo
+      key={confirmacion.negativo.pedido.cuerpo}
+      negativo={confirmacion.negativo}
+      enviando={confirmacion.enviando}
+      onCerrar={confirmacion.reiniciar}
+      onAceptar={confirmacion.aceptarNegativo}
+    />
+  )
+  const aviso = confirmacion.aviso ?? (!preparacion && devuelta.rechazo && !proveedor ? [devuelta.rechazo.mensaje, ...devuelta.rechazo.detalles].join(' ') : null)
+
   if (preparacion) {
     return (
       <>
         <Pasos actual={1} />
-        <p className="mb-4 text-sm text-slate-600">Proveedor: <span className="font-semibold">{proveedor.razon_social}</span></p>
-        <RevisionSeleccion preparacion={preparacion} documentos={new Map([...pendientes.debitos, ...pendientes.creditos].map((f) => [claveDe(f), f]))} />
-        <SESSection className="mt-6" title="Totales">
-          <Totales debitos={preparacion.totalDebitos} creditos={preparacion.totalCreditos} neto={preparacion.neto} />
-          <SESActionBar align="start">
-            <SESButton variant="secondary" onClick={() => setPreparacion(null)}>Volver a comprobantes</SESButton>
-          </SESActionBar>
-        </SESSection>
+        {aviso && <p role="alert" className="mb-3 text-sm font-medium text-red-700">{aviso}</p>}
+        <PasoMedios
+          proveedor={proveedor}
+          preparacion={preparacion}
+          documentos={new Map([...pendientes.debitos, ...pendientes.creditos].map((f) => [claveDe(f), f]))}
+          borrador={borrador}
+          onBorrador={(siguiente) => { setBorrador(siguiente); setDevuelta((d) => (d.vencida ? d : { ...d, rechazo: null })) }}
+          rechazo={devuelta.rechazo}
+          vencida={devuelta.vencida}
+          recargas={devuelta.recargas}
+          enviando={confirmacion.enviando}
+          onVolver={() => setPreparacion(null)}
+          onRegistrar={registrar}
+        />
+        {dialogoNegativo}
       </>
     )
   }
@@ -163,6 +246,8 @@ export default function NuevaOrdenPagoPage() {
         </div>
       </section>
 
+      {aviso && <p role="alert" className="text-center text-sm font-medium text-red-700">{aviso}</p>}
+      {dialogoNegativo}
       {!proveedor && <Vacio>Busque un proveedor para ver sus comprobantes pendientes.</Vacio>}
       {proveedor && !pendientes && <p role="status" className="p-4 text-center text-sm text-slate-500">Cargando comprobantes…</p>}
       {pendientes?.error && (

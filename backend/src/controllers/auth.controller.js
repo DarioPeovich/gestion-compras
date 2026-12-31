@@ -96,6 +96,7 @@ export const me = (req, res) => {
       login: req.auth.login,
       rol: req.auth.rol,
       empresaId: req.auth.empresaId,
+      sesionId: req.auth.sesionId,
     },
   })
 }

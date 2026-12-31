@@ -43,6 +43,7 @@ const DIA = '2026-03-10'
 let admin, global, cadenaPrevia, servidor, url, db, dbB, dbPrevia, ordenes, fondos, tipoFactura, numeroFactura = 0
 const empresas = {}
 const u = {}
+const sesiones = new Map()
 const conexiones = []
 const tipos = {}
 let notas
@@ -101,8 +102,8 @@ const deuda = async (proveedorId) => {
   }
   return Number(cc.saldoGeneral)
 }
-const pedir = async (quien, metodo, ruta, cuerpo) => {
-  const r = await fetch(`${url}${ruta}`, { method: metodo, headers: { 'x-usuario': quien, 'content-type': 'application/json' }, body: cuerpo && JSON.stringify(cuerpo) })
+const pedir = async (quien, metodo, ruta, cuerpo, cabeceras = {}) => {
+  const r = await fetch(`${url}${ruta}`, { method: metodo, headers: { 'x-usuario': quien, 'content-type': 'application/json', ...cabeceras }, body: cuerpo && JSON.stringify(cuerpo) })
   return { status: r.status, ...(await r.json()) }
 }
 const permisos = (usuario, confeccionar, ejecutar) => ordenes.asignarPermisos(db, usuario.id, { confeccionar, ejecutar }, empresas.a)
@@ -165,6 +166,7 @@ before(async () => {
   }
   for (const [login, empresa] of [['ana', 'a'], ['beto', 'a'], ['bruno', 'b']]) {
     u[login] = await global.sesUsuario.create({ data: { login, rol: 'USUARIO', empresaId: empresas[empresa] } })
+    sesiones.set(u[login].id, randomUUID())
   }
   tipoFactura = (await db.compras_comprobantes_tipo.findFirst({ where: { descrip_abrev: { startsWith: 'FacCmp_' } } })).id
   await permisos(u.ana, true, true)
@@ -172,7 +174,11 @@ before(async () => {
   const app = express()
   app.use(express.json())
   app.use('/api/ordenes-pago', crearRouterOrdenesPago({
-    autenticar: (req, res, next) => { const q = u[req.headers['x-usuario']]; req.auth = { usuarioId: q.id, empresaId: q.empresaId, rol: q.rol }; next() },
+    autenticar: (req, res, next) => {
+      const q = u[req.headers['x-usuario']]
+      req.auth = { usuarioId: q.id, empresaId: q.empresaId, rol: q.rol, sesionId: sesiones.get(q.id) }
+      next()
+    },
     contexto: crearResolverContextoEmpresa({ db: global, env: {} }),
     exigirAdmin: requerirAdminEmpresa,
     prisma: crearResolverPrismaEmpresa({ obtenerPrisma: (base) => (base === BASES.a ? db : dbB) }),
@@ -451,6 +457,38 @@ pg('rechazos: selección, saldos cambiados, fechas, fondos, proveedor, permisos 
   const anulada = await pedir('ana', 'POST', `/confirmaciones/${porBanco.operacionId}/anulacion`, anularActo())
   assert.deepEqual([anulada.status, anulada.ordenPago.estado], [201, 'ANULADA'])
   assert.equal((await pedir('ana', 'POST', `/confirmaciones/${randomUUID()}/anulacion`, anularActo())).status, 404)
+})
+
+pg('la confirmación vinculada sólo admite la sesión, empresa y operador autenticados', async () => {
+  const p = await proveedor()
+  const f = await factura(p, '100')
+  const banco = await cuenta('BANCO', '10')
+  const acto = pedido(p, [FAC(f, '50', '100')], [], null, {
+    tesoreriaId: banco.tesoreriaId,
+    medios: [{ cuentaId: banco.id, medio: 'TRANSFERENCIA', importe: '50', referencia: 'T1' }],
+  })
+  const alcance = [sesiones.get(u.ana.id), empresas.a, u.ana.id]
+  const post = (cuerpo, esperado) => pedir('ana', 'POST', '/confirmaciones', cuerpo, {
+    'x-ses-alcance-confirmacion': JSON.stringify(esperado),
+  })
+
+  const antes = await huella()
+  const ajenos = alcance.map((_, i) => alcance.map((valor, j) => (i === j ? randomUUID() : valor)))
+  assert.equal((await post(acto, ajenos[0])).code, 'ALCANCE_CONFIRMACION_CAMBIO')
+  assert.equal((await post(acto, alcance)).code, 'CONFIRMAR_SALDO_NEGATIVO')
+  const aceptado = { ...acto, confirmarSaldosNegativos: [banco.id] }
+  for (const ajeno of ajenos) {
+    const rechazo = await post(aceptado, ajeno)
+    assert.deepEqual([rechazo.status, rechazo.code, rechazo.confirmacion], [409, 'ALCANCE_CONFIRMACION_CAMBIO', undefined])
+  }
+  assert.deepEqual(await huella(), antes)
+
+  const hecho = await post(aceptado, alcance)
+  assert.deepEqual([hecho.status, hecho.ordenPago.importe, hecho.movimientos.length], [201, '50.00', 1])
+  const despues = await huella()
+  assert.equal((await post(aceptado, ajenos[0])).code, 'ALCANCE_CONFIRMACION_CAMBIO')
+  assert.deepEqual(await post(aceptado, alcance), hecho)
+  assert.deepEqual(await huella(), despues)
 })
 
 pg('concurrencia: saldo compartido, reenvío simultáneo y doble anulación', async () => {

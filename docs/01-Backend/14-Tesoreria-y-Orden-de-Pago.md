@@ -755,7 +755,7 @@ La migración debe aplicarse antes de ejecutar este backend: sin ella fallan las
 
 **Aplicación local autorizada.** Codex respaldó `compras_dev` en `compras_dev_pre_medios_pago_multiples_2026-12-28T04-08-36-322Z.dump` y verificó la lectura completa con `pg_restore`. Aplicó únicamente `20261228001000_medios_pago_multiples`. Prisma confirmó que no quedan migraciones pendientes. PostgreSQL mostró efectivo habilitado en la caja y transferencia en la cuenta bancaria, las claves validadas de la tabla de habilitaciones y la referencia de movimientos a la fila del medio. Se verificaron los índices para movimientos con y sin esa referencia y se conservó la protección contra la doble reversión. Las huellas y los recuentos de las siete tablas comparadas coincidieron antes y después, y los movimientos históricos conservaron el vínculo al medio vacío. La verificación en desarrollo fue de esquema y conservación de datos.
 
-**Continuidad.** La selección y preparación se cerraron en la sección 26 y la configuración de medios por cuenta en la sección 27. La confirmación desde la interfaz, los demás medios y el pago diferido quedan para microobjetivos posteriores.
+**Continuidad.** La selección y preparación se cerraron en la sección 26 y la configuración de medios por cuenta en la sección 27. La confirmación desde la interfaz quedó validada en la sección 28 para efectivo, transferencias y neto cero. Los demás medios y el pago diferido quedan para microobjetivos posteriores.
 
 ## 26. Frontend de Orden de Pago — selección y preparación
 
@@ -776,7 +776,7 @@ La migración debe aplicarse antes de ejecutar este backend: sin ella fallan las
 
 **Validación visual posterior al ajuste.** Con Alberdi, en la ventana de Chrome de escritorio, se vieron las dos tablas simultáneamente. Se desplazaron por separado hasta las últimas filas y se comprobó que los encabezados y el resumen con **Revisar selección** seguían visibles. Se editaron filas al pie de ambas tablas y se observó el resultado de $150,00 en débitos, $60,00 en créditos y $90,00 a pagar. Dario aprobó el resultado funcional y visual.
 
-**Continuidad.** El microobjetivo 2 de configuración de medios por cuenta se cerró en la sección 27. El microobjetivo 3 de carga de medios y confirmación conjunta desde la interfaz queda pendiente de autorización.
+**Continuidad.** El microobjetivo 2 de configuración de medios por cuenta se cerró en la sección 27. El microobjetivo 3 de carga de medios y confirmación conjunta desde la interfaz se cerró en la sección 28.
 
 ## 27. Medios habilitados por cuenta desde la interfaz
 
@@ -794,4 +794,49 @@ La migración debe aplicarse antes de ejecutar este backend: sin ella fallan las
 
 **Estado final.** Ambas cuentas quedaron en su estado original, con Efectivo y Transferencia habilitados respectivamente. En PostgreSQL siguieron en cero los recuentos de órdenes y aplicaciones y se comprobó que los tres movimientos de Tesorería preexistentes conservaron su contenido.
 
-**Pendiente de autorización.** Microobjetivo 3, carga de medios de pago y confirmación conjunta desde la interfaz.
+**Continuidad.** El microobjetivo 3 de carga de medios de pago y confirmación conjunta desde la interfaz se cerró en la sección 28.
+
+## 28. Frontend de Orden de Pago — medios, confirmación y recuperación
+
+**Estado:** microobjetivo 3 cerrado en desarrollo el 31/12/2026. Dario aprobó las correcciones técnicas y la validación funcional de la Orden de Pago con varios medios y de la aplicación de créditos con neto cero.
+
+- El segundo paso carga efectivo y transferencias de una sola Tesorería y confirma con la lista `medios`; con neto cero sólo aplica créditos, sin cuentas ni medios. Las opciones salen de `GET /api/movimientos-tesoreria/saldos`.
+- Un rechazo por saldos documentales exige preparar de nuevo y usa otra identidad. El saldo bancario negativo se acepta por cuenta y reenvía la misma operación.
+- **Recuperación:** un único pedido pendiente en `sessionStorage`, guardado antes de enviar y ligado a sesión, empresa y operador. No se reenvía solo. Un rechazo de autorización o de sesión en un reintento no prueba que el envío original no se registró. Alcance limitado a la recarga en la misma pestaña y sesión.
+- `GET /api/auth/me` agrega `sesionId`, identificador no secreto de la fila de la sesión validada. Sin endpoints, permisos ni migraciones nuevas.
+- La preparación conserva la sesión, la empresa y el operador originales. Antes de enviar, incluido aceptar un saldo bancario negativo o reintentar, la interfaz comprueba ese contexto. La confirmación también lo comprueba en el backend mediante una cabecera de continuidad del pedido. La cookie de sesión sigue autenticando la solicitud y los consumidores anteriores conservan su contrato.
+- Un resultado sólo resuelve el pedido pendiente si identifica la operación enviada y contiene la orden registrada cuando el neto es positivo. Una respuesta incompleta o incompatible conserva el pedido y permite repetirlo con la misma identidad.
+- Fuera de alcance: consultas históricas, anulaciones desde la interfaz, otros medios y pago diferido.
+
+### 28.1 Correcciones y pruebas automatizadas
+
+La revisión reprodujo dos fallas. Si cambiaba el contexto autenticado con el aviso de saldo bancario negativo abierto, la aceptación podía reenviar el pedido bajo la nueva identidad. Además, una respuesta exitosa incompleta podía borrar el pendiente y mostrar «Créditos aplicados» en una operación con dinero nuevo.
+
+- El pedido conserva la sesión, la empresa y el operador de la preparación. Se verifican antes de la confirmación, la aceptación de saldo negativo y el reintento. El backend compara la cabecera de continuidad con el contexto autenticado por la cookie. El identificador de sesión no contiene credenciales ni las reemplaza. Los contratos anteriores siguen vigentes.
+- La respuesta debe identificar la operación enviada. Si hay dinero nuevo, debe incluir la Orden de Pago correspondiente. Una respuesta incompleta o de otra operación conserva el pedido en `sessionStorage` y mantiene bloqueada una nueva confirmación.
+- Las regresiones fallaron antes de las correcciones y pasaron después. En el frontend se simuló una respuesta perdida tras registrar. Al volver a montar la pantalla, el reintento envió el mismo cuerpo y obtuvo una única orden. Se comprobó que otra sesión, empresa u operador no recupera el pedido. En PostgreSQL descartable se verificaron el rechazo de un contexto distinto antes de registrar o recuperar el resultado, la recuperación con el contexto original y la ausencia de duplicados.
+
+La corrida focalizada pasó **17 de 17 en frontend** (`nuevaOrdenPago.test.mjs` y `confirmacionOrdenPago.test.mjs`) y **25 de 25 en backend** (9 de autenticación y 16 de confirmación conjunta y medios en PostgreSQL descartable). El build y `git diff --check` pasaron. La pérdida de respuesta, la recuperación tras recargar y los cambios de sesión se cubrieron de forma automatizada.
+
+### 28.2 Validación en Chrome y cierre
+
+El 31/12/2026, con Admin de Puma 7 y 50 y el proveedor Alberdi Combustibles y Lubricantes, se registraron dos operaciones autorizadas por Dario exclusivamente en `compras_dev`. Como preparación se habilitó **Ejecutar** a Admin, se creó el formulario activo `OrdPago` con prefijo `0001` y contador inicial `0`, y se registró el saldo inicial de **$100,00** de Caja General (movimiento 4). Banco prueba Tesorería tenía **$150,00**.
+
+**Orden de Pago `0001-00000001` (ID 1).** Se cancelaron **$300,00** mediante **$150,00** de la NC A `09001-00000001` y **$150,00** de dinero nuevo. Chrome mostró la orden registrada y PostgreSQL confirmó las tres aplicaciones:
+
+| ID | Origen | Destino | Importe |
+| --- | --- | --- | ---: |
+| 1 | NC A `09001-00000001` | ND interna `0000-00000000` | $100,00 |
+| 2 | NC A `09001-00000001` | Factura A `09001-00000001` | $50,00 |
+| 3 | Orden de Pago `0001-00000001` | Factura A `09001-00000001` | $150,00 |
+
+| Medio registrado | Cuenta | Importe | Egreso | Saldo resultante |
+| --- | --- | ---: | ---: | ---: |
+| Transferencia de prueba, referencia `PRUEBA-DEV-OP-001` | Banco prueba Tesorería | $100,00 | 5 | $50,00 |
+| Efectivo | Caja General | $50,00 | 6 | $50,00 |
+
+Cada egreso quedó vinculado a su fila de medio y a su cuenta. El contador de `OrdPago` pasó de **0 a 1**. La ND interna quedó en **$900,00**, la factura en **$42,00** y la nota de crédito en **$3.347,92** disponibles. La referencia del banco fue de prueba y no se realizó una transferencia real.
+
+**Aplicación con neto cero.** Chrome mostró **Créditos aplicados** tras imputar **$42,00** de la misma nota de crédito al saldo restante de la factura. PostgreSQL confirmó una cuarta aplicación (ID 4), con identidad propia y sin pago asociado. La factura quedó saldada en **$0,00** y la nota de crédito conservó **$3.305,92** disponibles. Siguió existiendo una sola Orden de Pago, el contador quedó en **1** y se conservaron los **dos medios** y los **seis movimientos de Tesorería** que había al terminar la primera prueba. Caja General y Banco prueba Tesorería quedaron en **$50,00** cada una.
+
+Se conservaron en `compras_dev` la configuración y los registros de prueba. Los siguientes microobjetivos requieren autorización.

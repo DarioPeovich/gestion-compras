@@ -15,6 +15,7 @@ import {
 const AHORA = new Date('2026-08-16T13:00:00.000Z')
 const TOKEN = 'token-opaco-de-prueba'
 const USUARIO_ID = '11111111-1111-4111-8111-111111111111'
+const SESION_ID = '22222222-2222-4222-8222-222222222222'
 const EMPRESA_ID = '22222222-2222-4222-8222-222222222222'
 const EMPRESA_ANTERIOR_ID = '33333333-3333-4333-8333-333333333333'
 
@@ -33,6 +34,7 @@ const crearDb = ({
     findUnique: async ({ where }) => {
       if (!haySesion || where.tokenHash !== hashTokenSesion(TOKEN)) return null
       return {
+        id: SESION_ID,
         tokenHash: where.tokenHash,
         usuarioId: USUARIO_ID,
         empresaId: sesionEmpresaId,
@@ -96,6 +98,7 @@ test('GET /api/auth/me con Supervisor válido devuelve identidad no sensible', a
   const resultado = await ejecutarMiddleware({ token: TOKEN, db: crearDb() })
   assert.equal(resultado.continuado, true)
   assert.deepEqual(resultado.req.auth, {
+    sesionId: SESION_ID,
     usuarioId: USUARIO_ID,
     login: 'Supervisor',
     rol: 'ADMIN_SES',
@@ -114,8 +117,10 @@ test('GET /api/auth/me con Supervisor válido devuelve identidad no sensible', a
       login: 'Supervisor',
       rol: 'ADMIN_SES',
       empresaId: null,
+      sesionId: SESION_ID,
     },
   })
+  assert.equal(JSON.stringify(body).includes(TOKEN), false)
   assert.equal(JSON.stringify(body).includes('token'), false)
   assert.equal(JSON.stringify(body).includes('password'), false)
 })

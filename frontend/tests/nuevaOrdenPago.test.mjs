@@ -49,6 +49,8 @@ const conServidor = async ({ pendientes, preparar }, prueba) => {
   globalThis.fetch = async (url, opciones = {}) => {
     const pedido = { metodo: opciones.method ?? 'GET', ruta: String(url).split('/api')[1], cuerpo: opciones.body && JSON.parse(opciones.body) }
     pedidos.push(pedido)
+    if (pedido.ruta === '/auth/me') return json({ usuario: { id: 'u1', empresaId: 'e1', sesionId: 's1' } })
+    if (pedido.ruta === '/movimientos-tesoreria/saldos') return json({ ok: true, cuentas: [] })
     if (pedido.ruta.startsWith('/proveedores/buscar')) return json({ data: PROVEEDORES })
     if (pedido.ruta.startsWith('/ordenes-pago/confirmaciones/pendientes')) return pendientes(Number(pedido.ruta.split('=')[1]))
     if (pedido.ruta === '/ordenes-pago/confirmaciones/preparacion') return preparar(pedido.cuerpo)
@@ -56,7 +58,7 @@ const conServidor = async ({ pendientes, preparar }, prueba) => {
   }
   try {
     await prueba(pedidos)
-    // El flujo sólo consulta y prepara: nunca confirma ni anula.
+    // La selección sólo consulta y prepara: nunca confirma ni anula.
     for (const { metodo, ruta } of pedidos) {
       assert.ok(metodo === 'GET' || ruta === '/ordenes-pago/confirmaciones/preparacion', `${metodo} ${ruta}`)
     }
@@ -64,6 +66,7 @@ const conServidor = async ({ pendientes, preparar }, prueba) => {
     globalThis.fetch = anterior
   }
 }
+const preparado = (pedidos) => pedidos.filter((p) => p.ruta.endsWith('/preparacion')).at(-1).cuerpo
 const lista = (debitos, creditos) => () => json({ ok: true, debitos, creditos })
 
 const montar = async () => {
@@ -141,7 +144,7 @@ test('$150.000 en débitos y $100.000 en créditos: $50.000 a pagar; volver cons
     assert.match(contenedor.textContent, /Débitos seleccionados\$ 150\.000,00Créditos a aplicar\$ 100\.000,00Importe a pagar\$ 50\.000,00/)
 
     await pulsar(revisarBoton(contenedor))
-    assert.deepEqual(pedidos.at(-1).cuerpo, {
+    assert.deepEqual(preparado(pedidos), {
       proveedorId: 7,
       debitos: [{ tipo: 'FACTURA', id: 1, importe: '80000' }, { tipo: 'FACTURA', id: 2, importe: '70000' }],
       creditos: [{ tipo: 'NOTA_CREDITO', id: 4, importe: '100000' }],
@@ -156,7 +159,7 @@ test('$150.000 en débitos y $100.000 en créditos: $50.000 a pagar; volver cons
     await escribir(contenedor, F2, '60000')
     assert.match(contenedor.textContent, /Importe a pagar\$ 40\.000,00/)
     await pulsar(revisarBoton(contenedor))
-    assert.equal(pedidos.at(-1).cuerpo.debitos[1].importe, '60000')
+    assert.equal(preparado(pedidos).debitos[1].importe, '60000')
     assert.equal(pedidos.filter((p) => p.metodo === 'POST').length, 2)
     await desmontar()
   })
@@ -176,7 +179,7 @@ test('neto cero con varios créditos parciales: permite revisar e indica que los
     }
     assert.match(contenedor.textContent, /Importe a pagar\$ 0,00/)
     await pulsar(revisarBoton(contenedor))
-    assert.deepEqual(pedidos.at(-1).cuerpo.creditos, [{ tipo: 'NOTA_CREDITO', id: 4, importe: '700.25' }, { tipo: 'ANTICIPO', id: 9, importe: '299.75' }])
+    assert.deepEqual(preparado(pedidos).creditos, [{ tipo: 'NOTA_CREDITO', id: 4, importe: '700.25' }, { tipo: 'ANTICIPO', id: 9, importe: '299.75' }])
     assert.match(contenedor.textContent, /Los créditos cubren el importe seleccionado/)
     await desmontar()
   })
@@ -203,7 +206,7 @@ test('precisión y saldo: se explica y señala la fila sin redondear ni perder l
     await escribir(contenedor, AN, '10')
     respuesta = () => json({ ok: false, code: 'DISTRIBUCION_NO_REPRESENTABLE', error: 'x', neto: '90.005001' }, 409)
     await pulsar(revisarBoton(contenedor))
-    assert.equal(pedidos.at(-1).cuerpo.debitos[0].importe, '100.005001')
+    assert.equal(preparado(pedidos).debitos[0].importe, '100.005001')
     assert.match(contenedor.textContent, /El importe a pagar \(\$ 90,005001\) no se puede expresar en centavos/)
     assert.deepEqual([importe(contenedor, ND), importe(contenedor, AN)], ['100,005001', '10'])
 
