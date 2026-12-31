@@ -192,6 +192,15 @@ after(async () => {
   rmSync(cadenaPrevia, { recursive: true, force: true })
 })
 
+// El vencimiento registrado llega tal cual; sin registro va nulo aunque el comprobante tenga fecha.
+pg('pendientes informa el vencimiento registrado de cada débito, o nulo', async () => {
+  const p = await proveedor()
+  const conVto = await factura(p, '10', { fecha_vto: dia('2026-04-09') })
+  const sinVto = await factura(p, '20')
+  const { debitos } = await ordenes.pendientesDeProveedor(db, p, ctx())
+  assert.deepEqual(debitos.map((d) => [d.id, d.vencimiento]), [[conVto.id, '2026-04-09'], [sinVto.id, null]])
+})
+
 const nota = (p, total, datos = {}) => factura(p, total, { comprobante_tipo_id: tipos.nc, ...datos })
 const notaDebito = (p, total, datos = {}) => factura(p, total, { comprobante_tipo_id: tipos.nd, ...datos })
 const saldoDe = async (documento) => (await db.compras_comprobantes.findUnique({ where: { id: documento.id } })).saldo.toFixed(6)

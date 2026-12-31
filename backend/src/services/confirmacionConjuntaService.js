@@ -169,7 +169,8 @@ export const crearConfirmacionesConjuntas = ({ operar, exigirPermisos, exigirAcc
       fecha: diaDe(c.fecha), total: c.total.toFixed(6), saldo: c.saldo.toFixed(6),
     })
     return {
-      debitos: debitos.map((c) => comprobante(tipoDebito(c), c)),
+      // El vencimiento es el registrado en el comprobante; sin registro va nulo, no se calcula.
+      debitos: debitos.map((c) => ({ ...comprobante(tipoDebito(c), c), vencimiento: c.fecha_vto ? diaDe(c.fecha_vto) : null })),
       creditos: [
         ...notas.map((c) => comprobante('NOTA_CREDITO', c)),
         ...anticipos.map((p) => ({

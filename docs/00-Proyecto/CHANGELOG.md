@@ -2,6 +2,11 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Frontend de Orden de Pago — selección y preparación cerradas en desarrollo — 31/12/2026
+
+- Se incorporó **Nueva Orden de Pago** para seleccionar débitos y créditos, editar importes y revisar los cruces previstos. Incluye vencimientos registrados, selección masiva de débitos, tablas compactas con desplazamiento independiente y resumen permanente.
+- La validación en Chrome con Alberdi cubrió el recorrido hasta la revisión. Pasaron 15 de 15 pruebas de backend en bases descartables, 8 de 8 de frontend y el build. [Validación del cierre](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#262-validación-y-cierre)
+
 ## Múltiples medios de pago — backend cerrado en desarrollo — 28/12/2026
 
 - Una Orden de Pago conjunta puede combinar efectivo y transferencias desde cuentas de una misma Tesorería. Los fondos se validan por cuenta y cada egreso queda vinculado a su medio. La anulación revierte el conjunto y conserva el circuito de las órdenes anteriores.

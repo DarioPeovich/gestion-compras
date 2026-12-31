@@ -14,6 +14,7 @@ import {
   Users,
   SlidersHorizontal,
   Wallet,
+  Banknote,
   ChevronLeft,
   X,
 } from "lucide-react";
@@ -27,6 +28,7 @@ const menuPrincipal = [
   { label: "Órdenes de compra", to: "/ordenes-compra", icon: ShoppingCart },
   { label: "Recepciones", to: "/recepciones", icon: Package },
   { label: "Proveedores", to: "/proveedores", icon: Truck },
+  { label: "Pagos", icon: Banknote, opciones: [{ label: "Nueva Orden de Pago", to: "/pagos/nueva-orden" }] },
   { label: "Tesorería", to: "/tesoreria", icon: Wallet },
   { label: "Artículos", to: "/articulos", icon: Package },
   { label: "Reportes", to: "/reportes", icon: BarChart3 },
@@ -48,6 +50,33 @@ function EnlacesMenu({ onNavigate }) {
   const { pathname } = useLocation();
   return filtrarMenuPorOcr(menuPrincipal, ocrHabilitado).map((item) => {
     const Icon = item.icon;
+
+    // Un grupo no navega: rotula sus opciones, que se muestran debajo.
+    if (item.opciones) {
+      return (
+        <div key={item.label} role="group" aria-label={item.label}>
+          <div className="flex items-center gap-3 px-4 py-3 text-sm font-medium text-slate-400">
+            <Icon size={19} />
+            <span>{item.label}</span>
+          </div>
+          {item.opciones.map((opcion) => (
+            <NavLink
+              key={opcion.to}
+              to={opcion.to}
+              onClick={onNavigate}
+              className={({ isActive }) =>
+                cn(
+                  "block rounded-xl py-3 pl-12 pr-4 text-sm font-medium transition",
+                  isActive ? "bg-blue-600 text-white shadow-[0_8px_18px_rgba(37,99,235,.35)]" : "text-slate-300 hover:bg-slate-800 hover:text-white"
+                )
+              }
+            >
+              {opcion.label}
+            </NavLink>
+          ))}
+        </div>
+      );
+    }
 
     return (
       <NavLink

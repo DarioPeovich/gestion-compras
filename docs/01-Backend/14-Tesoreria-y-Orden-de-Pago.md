@@ -713,11 +713,11 @@ El pago directo, los anticipos, las notas de crédito y sus rutas individuales n
 
 **Aplicación local autorizada.** El 28/12/2026 Codex respaldó `compras_dev` en `compras_dev_pre_confirmacion_conjunta_2026-12-28T03-19-08-213Z.dump` y verificó su lectura completa con `pg_restore`. Aplicó únicamente `20261227007000_confirmacion_conjunta`. Prisma confirmó que no quedaban migraciones pendientes. PostgreSQL mostró los dos índices nuevos válidos y no únicos, la ausencia de las dos unicidades sustituidas y la conservación de las 15 restricciones verificadas, incluidas las claves foráneas y la identidad única del registro de operaciones. Las huellas y los recuentos de comprobantes, pagos, medios, aplicaciones, movimientos y operaciones de Tesorería coincidieron antes y después.
 
-**Pendiente.** La validación funcional desde la futura pantalla de dos pasos. La registración de vencimientos, los múltiples medios de pago y el pago diferido permanecen como microobjetivos separados.
+**Continuidad.** Los múltiples medios quedaron cerrados por backend en la sección 25. La selección y preparación desde la interfaz quedaron validadas en la sección 26. La registración de vencimientos y el pago diferido permanecen como microobjetivos separados.
 
 ## 25. Múltiples medios de pago en una Orden de Pago
 
-**Estado:** microobjetivo cerrado por backend en desarrollo el 28/12/2026. El circuito operativo se validó en bases descartables y el esquema resultante se verificó en `compras_dev` tras aplicar la migración. La interfaz queda pendiente.
+**Estado:** microobjetivo cerrado por backend en desarrollo el 28/12/2026. El circuito operativo se validó en bases descartables y el esquema resultante se verificó en `compras_dev` tras aplicar la migración. El primer recorte de la interfaz se documenta en la sección 26.
 
 ### 25.1 Decisiones consensuadas
 
@@ -755,4 +755,25 @@ La migración debe aplicarse antes de ejecutar este backend: sin ella fallan las
 
 **Aplicación local autorizada.** Codex respaldó `compras_dev` en `compras_dev_pre_medios_pago_multiples_2026-12-28T04-08-36-322Z.dump` y verificó la lectura completa con `pg_restore`. Aplicó únicamente `20261228001000_medios_pago_multiples`. Prisma confirmó que no quedan migraciones pendientes. PostgreSQL mostró efectivo habilitado en la caja y transferencia en la cuenta bancaria, las claves validadas de la tabla de habilitaciones y la referencia de movimientos a la fila del medio. Se verificaron los índices para movimientos con y sin esa referencia y se conservó la protección contra la doble reversión. Las huellas y los recuentos de las siete tablas comparadas coincidieron antes y después, y los movimientos históricos conservaron el vínculo al medio vacío. La verificación en desarrollo fue de esquema y conservación de datos.
 
-**Pendiente.** La interfaz de dos pasos y su validación funcional. Los demás medios y el pago diferido quedan para microobjetivos posteriores.
+**Continuidad.** La selección y preparación se cerraron en la sección 26. La configuración de medios y la confirmación desde la interfaz quedan para los siguientes recortes. Los demás medios y el pago diferido quedan para microobjetivos posteriores.
+
+## 26. Frontend de Orden de Pago — selección y preparación
+
+**Estado:** microobjetivo 1 cerrado y aprobado por Dario funcional y visualmente en desarrollo el 31/12/2026. Abarca la selección, preparación y revisión de la distribución prevista.
+
+### 26.1 Pantalla y alcance
+
+- **Pagos → Nueva Orden de Pago** permite buscar un proveedor por razón social o CUIT y consultar sus débitos pendientes y créditos disponibles. Los débitos muestran el vencimiento registrado o **Sin informar**. La API reutiliza `fecha_vto` del comprobante y devuelve nulo cuando falta. La registración de vencimientos queda fuera de este recorte.
+- Las dos tablas se presentan en paneles compactos, uno debajo del otro y visibles simultáneamente en la vista de escritorio. Cada tabla se desplaza de forma independiente y conserva fijos los encabezados de sus columnas. El resumen al pie mantiene a la vista los débitos seleccionados, los créditos a aplicar, el importe a pagar y la acción **Revisar selección** mientras se recorren las filas.
+- El operador selecciona filas y edita importes parciales. El checkbox del encabezado de débitos muestra ninguno, algunos o todos. Seleccionar o deseleccionar en bloque conserva los importes editados y la selección de créditos.
+- La pantalla usa los endpoints de pendientes y preparación de la sección 24. La revisión muestra los cruces calculados por el servidor y los saldos resultantes, incluido el neto cero. **Volver a comprobantes** conserva las selecciones y los importes. La preparación no genera órdenes, aplicaciones ni movimientos financieros.
+
+### 26.2 Validación y cierre
+
+**Pruebas técnicas.** Codex repitió las suites focalizadas después del ajuste visual. Backend, `confirmacionConjunta.test.mjs` y `mediosPago.test.mjs`, **15 de 15** en PostgreSQL local descartable. Frontend, `nuevaOrdenPago.test.mjs`, **8 de 8**. El build de frontend y `git diff --check` pasaron. Las pruebas cubren vencimiento registrado y ausente, selección masiva, importes parciales, decimales, neto cero y conservación del estado al volver.
+
+**Validación funcional en Chrome con `compras_dev`.** Con autorización de Dario se habilitó sólo **Confeccionar** para Admin de Puma 7 y 50. Con Alberdi Combustibles y Lubricantes se observaron 26 débitos y 8 notas de crédito, con vencimientos registrados y filas sin dato. Se verificaron la selección individual y masiva, la edición de importes parciales, el total de $300,00 en débitos con $150,00 de crédito y $150,00 a pagar, los cruces previstos, el neto cero y la vuelta a comprobantes con las mismas selecciones e importes. Los recuentos de `compras_dev` quedaron en cero órdenes y aplicaciones y tres movimientos de Tesorería preexistentes.
+
+**Validación visual posterior al ajuste.** Con Alberdi, en la ventana de Chrome de escritorio, se vieron las dos tablas simultáneamente. Se desplazaron por separado hasta las últimas filas y se comprobó que los encabezados y el resumen con **Revisar selección** seguían visibles. Se editaron filas al pie de ambas tablas y se observó el resultado de $150,00 en débitos, $60,00 en créditos y $90,00 a pagar. Dario aprobó el resultado funcional y visual.
+
+**Pendiente de autorización.** Microobjetivo 2, configuración de medios habilitados por cuenta. El microobjetivo 3 comprende la carga de medios y la confirmación conjunta desde la interfaz.
