@@ -253,6 +253,13 @@ pg('configuración por cuenta: alta, administración por ADMIN_EMPRESA y opcione
   assert.deepEqual(await opciones(), [[caja.id, ['EFECTIVO']], [banco.id, ['TRANSFERENCIA']]])
 
   const ruta = `/${caja.tesoreriaId}/cuentas/${caja.id}/medios`
+  // El contrato administrativo informa compatibles y habilitados en todas sus respuestas, y sólo lo ve ADMIN_EMPRESA.
+  const contrato = (cuentas) => cuentas.map((c) => [c.mediosCompatibles, c.medios])
+  const completo = [[['EFECTIVO'], ['EFECTIVO']], [['TRANSFERENCIA'], ['TRANSFERENCIA']]]
+  assert.deepEqual(contrato((await pedir('ana', 'GET', `/${caja.tesoreriaId}`)).tesoreria.cuentas), completo)
+  assert.deepEqual(contrato((await pedir('ana', 'GET', '')).tesorerias.find((t) => t.id === caja.tesoreriaId).cuentas), completo)
+  assert.equal((await pedir('beto', 'GET', '')).status, 403)
+  assert.equal((await pedir('beto', 'PUT', `${ruta}/EFECTIVO`)).status, 403)
   const repetida = await pedir('ana', 'PUT', `${ruta}/EFECTIVO`)
   assert.deepEqual([repetida.status, repetida.tesoreria.cuentas.map((c) => c.medios)], [200, [['EFECTIVO'], ['TRANSFERENCIA']]])
   assert.deepEqual(await habilitaciones(db, caja.id), [`${caja.id}:EFECTIVO`])
@@ -260,7 +267,7 @@ pg('configuración por cuenta: alta, administración por ADMIN_EMPRESA y opcione
   assert.equal((await pedir('ana', 'PUT', `${ruta}/CHEQUE`)).status, 400)
   assert.equal((await pedir('beto', 'DELETE', `${ruta}/EFECTIVO`)).status, 403)
   assert.equal((await pedir('ana', 'PUT', `/${ajena}/cuentas/${caja.id}/medios/EFECTIVO`)).status, 404)
-  assert.deepEqual((await pedir('ana', 'DELETE', `${ruta}/EFECTIVO`)).tesoreria.cuentas[0].medios, [])
+  assert.deepEqual(contrato((await pedir('ana', 'DELETE', `${ruta}/EFECTIVO`)).tesoreria.cuentas), [[['EFECTIVO'], []], completo[1]])
   assert.deepEqual(await opciones(), [[caja.id, []], [banco.id, ['TRANSFERENCIA']]])
 
   // El medio deshabilitado se rechaza también en las rutas individuales.
@@ -272,7 +279,7 @@ pg('configuración por cuenta: alta, administración por ADMIN_EMPRESA y opcione
   await rechaza(ordenes.emitirAnticipo(db, { ...individual, operacionId: randomUUID() }, ctx()), 'MEDIO_NO_HABILITADO')
   assert.deepEqual(await efectos(), antes)
 
-  await pedir('ana', 'PUT', `${ruta}/EFECTIVO`)
+  assert.deepEqual(contrato((await pedir('ana', 'PUT', `${ruta}/EFECTIVO`)).tesoreria.cuentas), completo)
   const orden = (await ordenes.confirmar(db, { ...individual, operacionId: randomUUID(), facturaId: factura.id }, ctx())).ordenPago
   await ordenes.anular(db, orden.id, anulacion(), ctx())
   const [medio] = await db.compras_pagos_medios.findMany({ where: { pago_id: orden.id } })

@@ -1,14 +1,14 @@
 // Administración del modelo base de Tesorería (documento 14, sección 18): Tesorerías, cuentas financieras, responsable y operadores autorizados.
 // `db` es la base de la empresa del contexto autenticado; los usuarios viven en ses_global y se validan contra esa misma empresa.
 import prismaGlobal from '../config/prismaGlobal.js'
-import { compatible, esMedio, medioPredeterminado, mediosHabilitados } from './mediosPago.js'
+import { compatible, esMedio, medioPredeterminado, mediosCompatibles, mediosHabilitados } from './mediosPago.js'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const TIPOS_CUENTA = ['CAJA', 'BANCO']
 const MONEDA = 'ARS'
 const INCLUIR = { cuentas: { orderBy: { id: 'asc' }, include: { medios: true } }, operadores: { orderBy: { usuario_id: 'asc' } } }
-// Cada cuenta informa los códigos de medios que tiene habilitados.
-const cuentaSalida = (c) => ({ ...c, medios: mediosHabilitados(c.tipo, c.medios) })
+// Cada cuenta informa los códigos de medios que admite y los que tiene habilitados.
+const cuentaSalida = (c) => ({ ...c, mediosCompatibles: mediosCompatibles(c.tipo), medios: mediosHabilitados(c.tipo, c.medios) })
 const salida = (t) => ({ ...t, cuentas: t.cuentas.map(cuentaSalida) })
 
 export class TesoreriaError extends Error {

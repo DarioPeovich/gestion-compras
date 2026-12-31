@@ -30,6 +30,10 @@ export const crearCuenta = (tesoreriaId, datos) => enviar(`/tesorerias/${id(teso
 export const renombrarCuenta = (tesoreriaId, cuentaId, nombre) => enviar(`/tesorerias/${id(tesoreriaId)}/cuentas/${id(cuentaId)}`, 'PUT', { nombre })
 
 // ── Movimientos (operadores autorizados) ──
+const medioDe = (tesoreriaId, cuentaId, medio) => `/tesorerias/${id(tesoreriaId)}/cuentas/${id(cuentaId)}/medios/${id(medio)}`
+export const habilitarMedio = (tesoreriaId, cuentaId, medio) => pedir(medioDe(tesoreriaId, cuentaId, medio), { method: 'PUT' })
+export const deshabilitarMedio = (tesoreriaId, cuentaId, medio) => pedir(medioDe(tesoreriaId, cuentaId, medio), { method: 'DELETE' })
+
 export const consultarSaldos = async () => (await pedir('/movimientos-tesoreria/saldos')).cuentas
 export const consultarMovimientos = async (cuentaId) => (await pedir(`/movimientos-tesoreria/cuentas/${id(cuentaId)}/movimientos`)).movimientos
 const RUTAS = { apertura: 'apertura', ingreso: 'ingresos', egreso: 'egresos' }

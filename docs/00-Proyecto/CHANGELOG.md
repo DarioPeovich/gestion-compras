@@ -2,6 +2,11 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Medios habilitados por cuenta — configuración cerrada en desarrollo — 31/12/2026
+
+- Configuración de Tesorería muestra los medios compatibles de cada cuenta y permite habilitarlos o deshabilitarlos. La interfaz usa el catálogo del backend para determinar la compatibilidad.
+- En Chrome se comprobó que la habilitación y deshabilitación persisten al recargar. Caja General y Banco prueba Tesorería quedaron con sus medios originales habilitados. [Validación del cierre](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#271-validación-y-cierre)
+
 ## Frontend de Orden de Pago — selección y preparación cerradas en desarrollo — 31/12/2026
 
 - Se incorporó **Nueva Orden de Pago** para seleccionar débitos y créditos, editar importes y revisar los cruces previstos. Incluye vencimientos registrados, selección masiva de débitos, tablas compactas con desplazamiento independiente y resumen permanente.

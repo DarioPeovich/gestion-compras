@@ -755,7 +755,7 @@ La migración debe aplicarse antes de ejecutar este backend: sin ella fallan las
 
 **Aplicación local autorizada.** Codex respaldó `compras_dev` en `compras_dev_pre_medios_pago_multiples_2026-12-28T04-08-36-322Z.dump` y verificó la lectura completa con `pg_restore`. Aplicó únicamente `20261228001000_medios_pago_multiples`. Prisma confirmó que no quedan migraciones pendientes. PostgreSQL mostró efectivo habilitado en la caja y transferencia en la cuenta bancaria, las claves validadas de la tabla de habilitaciones y la referencia de movimientos a la fila del medio. Se verificaron los índices para movimientos con y sin esa referencia y se conservó la protección contra la doble reversión. Las huellas y los recuentos de las siete tablas comparadas coincidieron antes y después, y los movimientos históricos conservaron el vínculo al medio vacío. La verificación en desarrollo fue de esquema y conservación de datos.
 
-**Continuidad.** La selección y preparación se cerraron en la sección 26. La configuración de medios y la confirmación desde la interfaz quedan para los siguientes recortes. Los demás medios y el pago diferido quedan para microobjetivos posteriores.
+**Continuidad.** La selección y preparación se cerraron en la sección 26 y la configuración de medios por cuenta en la sección 27. La confirmación desde la interfaz, los demás medios y el pago diferido quedan para microobjetivos posteriores.
 
 ## 26. Frontend de Orden de Pago — selección y preparación
 
@@ -776,4 +776,22 @@ La migración debe aplicarse antes de ejecutar este backend: sin ella fallan las
 
 **Validación visual posterior al ajuste.** Con Alberdi, en la ventana de Chrome de escritorio, se vieron las dos tablas simultáneamente. Se desplazaron por separado hasta las últimas filas y se comprobó que los encabezados y el resumen con **Revisar selección** seguían visibles. Se editaron filas al pie de ambas tablas y se observó el resultado de $150,00 en débitos, $60,00 en créditos y $90,00 a pagar. Dario aprobó el resultado funcional y visual.
 
-**Pendiente de autorización.** Microobjetivo 2, configuración de medios habilitados por cuenta. El microobjetivo 3 comprende la carga de medios y la confirmación conjunta desde la interfaz.
+**Continuidad.** El microobjetivo 2 de configuración de medios por cuenta se cerró en la sección 27. El microobjetivo 3 de carga de medios y confirmación conjunta desde la interfaz queda pendiente de autorización.
+
+## 27. Medios habilitados por cuenta desde la interfaz
+
+**Estado:** microobjetivo 2 del frontend de Orden de Pago cerrado en desarrollo el 31/12/2026, con validación funcional aprobada por Dario.
+
+- **Configuración → Tesorería → Cuentas financieras** muestra en la columna **Medios de pago** cada medio compatible con su estado y la acción **Habilitar** o **Deshabilitar**. Habilitar guarda directamente; deshabilitar pide confirmación. Es exclusivo de `ADMIN_EMPRESA` y sólo afecta a pagos nuevos.
+- La respuesta administrativa de cada cuenta informa `mediosCompatibles` (derivados del catálogo del backend) y conserva `medios` (habilitados). La interfaz no deduce la compatibilidad por tipo de cuenta; sólo traduce los códigos a etiquetas.
+- Se reutilizan los medios del catálogo, los permisos y los endpoints vigentes. El estado se vuelve a leer tras el guardado, incluso si la respuesta se pierde.
+
+### 27.1 Validación y cierre
+
+**Pruebas técnicas.** Codex repitió las corridas focalizadas de Claude Code. Pasaron **12 de 12** en backend con PostgreSQL local descartable (`mediosPago.test.mjs` y `tesoreria.test.mjs`) y **20 de 20** en frontend (`tesoreria.test.mjs`, `nuevaOrdenPago.test.mjs` y `sesMenuMovil.test.mjs`), sin omitidas. El build y `git diff --check` pasaron. Las pruebas cubren el contrato de compatibilidad y habilitación, el acceso del administrador, la confirmación y la relectura ante una respuesta perdida. La presentación de varios medios en una misma cuenta se probó con datos simulados.
+
+**Validación funcional en Chrome con `compras_dev`.** En Puma 7 y 50, la columna mostró **Efectivo** para **Caja General** y **Transferencia** para **Banco prueba Tesorería**, con sus estados y acciones por medio. Se abrió y canceló la confirmación del banco y se comprobó que Transferencia siguió habilitada. Con autorización de Dario, se deshabilitó y volvió a habilitar cada medio, una cuenta por vez. En los dos casos se recargó la pantalla después de cada cambio para verificar que persistían tanto la deshabilitación como la habilitación.
+
+**Estado final.** Ambas cuentas quedaron en su estado original, con Efectivo y Transferencia habilitados respectivamente. En PostgreSQL siguieron en cero los recuentos de órdenes y aplicaciones y se comprobó que los tres movimientos de Tesorería preexistentes conservaron su contenido.
+
+**Pendiente de autorización.** Microobjetivo 3, carga de medios de pago y confirmación conjunta desde la interfaz.

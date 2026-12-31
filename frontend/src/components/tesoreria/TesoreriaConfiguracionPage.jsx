@@ -2,12 +2,13 @@ import { Pencil, Plus, Wallet } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 
 import {
-  autorizarOperador, crearCuenta, designarResponsable, listarTesorerias, renombrarCuenta, revocarOperador,
+  autorizarOperador, crearCuenta, deshabilitarMedio, designarResponsable, habilitarMedio, listarTesorerias, renombrarCuenta, revocarOperador,
 } from '../../services/tesoreriaService.js'
 import { listarUsuarios } from '../../services/usuariosEmpresaService.js'
 import VentanaAplicacion from '../comprobantes/aplicaciones/VentanaAplicacion.jsx'
 import SESButton from '../ui/actions/SESButton.jsx'
 import SESTable from '../ui/data/SESTable.jsx'
+import SESBadge from '../ui/feedback/SESBadge.jsx'
 import SESConfirmDialog from '../ui/feedback/SESConfirmDialog.jsx'
 import useSESToast from '../ui/feedback/useSESToast.js'
 import SESField from '../ui/forms/SESField.jsx'
@@ -15,6 +16,10 @@ import SESInput from '../ui/forms/SESInput.jsx'
 import SESSelect from '../ui/forms/SESSelect.jsx'
 import SESSection from '../ui/layout/SESSection.jsx'
 import { nombreDeUsuario, TIPOS_CUENTA } from './tesoreria.js'
+
+// Sólo etiquetas: qué medios admite cada cuenta lo informa el servidor.
+const ETIQUETAS_MEDIO = { EFECTIVO: 'Efectivo', TRANSFERENCIA: 'Transferencia' }
+const etiquetaMedio = (codigo) => ETIQUETAS_MEDIO[codigo] ?? codigo
 
 function DialogoCuenta({ cuenta, guardando, onCerrar, onGuardar }) {
   const [nombre, setNombre] = useState(cuenta?.nombre ?? '')
@@ -58,6 +63,7 @@ export default function TesoreriaConfiguracionPage() {
   const [nuevoOperador, setNuevoOperador] = useState('')
   const [dialogo, setDialogo] = useState(null)
   const [revocacion, setRevocacion] = useState(null)
+  const [baja, setBaja] = useState(null)
   const [guardando, setGuardando] = useState(false)
 
   const cargar = useCallback(() => Promise.all([listarTesorerias(), listarUsuarios()])
@@ -180,7 +186,7 @@ export default function TesoreriaConfiguracionPage() {
         </div>
         <SESTable>
           <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
-            <tr><th className="px-4 py-3">Nombre</th><th className="px-4 py-3">Tipo</th><th className="px-4 py-3">Moneda</th><th className="px-4 py-3 text-right">Acciones</th></tr>
+            <tr><th className="px-4 py-3">Nombre</th><th className="px-4 py-3">Tipo</th><th className="px-4 py-3">Moneda</th><th className="px-4 py-3">Medios de pago</th><th className="px-4 py-3 text-right">Acciones</th></tr>
           </thead>
           <tbody className="divide-y divide-slate-100 text-slate-700">
             {tesoreria.cuentas.map((c) => (
@@ -188,6 +194,31 @@ export default function TesoreriaConfiguracionPage() {
                 <td className="px-4 py-3 font-medium text-slate-900">{c.nombre}</td>
                 <td className="px-4 py-3">{TIPOS_CUENTA[c.tipo] ?? c.tipo}</td>
                 <td className="px-4 py-3">{c.moneda}</td>
+                <td className="px-4 py-3">
+                  <ul className="space-y-2">
+                    {(c.mediosCompatibles ?? []).map((medio) => {
+                      const habilitado = c.medios.includes(medio)
+                      const verbo = habilitado ? 'Deshabilitar' : 'Habilitar'
+                      return (
+                        <li key={medio} className="flex items-center gap-3">
+                          <span className="min-w-28">{etiquetaMedio(medio)}</span>
+                          <SESBadge variant={habilitado ? 'success' : 'default'} size="sm">{habilitado ? 'Habilitado' : 'Deshabilitado'}</SESBadge>
+                          <SESButton
+                            variant="secondary"
+                            size="sm"
+                            disabled={guardando}
+                            aria-label={`${verbo} ${etiquetaMedio(medio)} en ${c.nombre}`}
+                            onClick={() => (habilitado
+                              ? setBaja({ cuenta: c, medio })
+                              : guardar(() => habilitarMedio(tesoreria.id, c.id, medio), 'Medio de pago habilitado.'))}
+                          >
+                            {verbo}
+                          </SESButton>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </td>
                 <td className="px-4 py-3 text-right">
                   <SESButton variant="secondary" size="sm" icon={Pencil} disabled={guardando} onClick={() => setDialogo({ cuenta: c })}>Renombrar</SESButton>
                 </td>
@@ -211,6 +242,21 @@ export default function TesoreriaConfiguracionPage() {
           }}
         />
       )}
+
+      <SESConfirmDialog
+        open={baja !== null}
+        title="Deshabilitar medio de pago"
+        message={baja && `La cuenta ${baja.cuenta.nombre} dejará de estar disponible para nuevas órdenes de pago por ${etiquetaMedio(baja.medio).toLowerCase()}.`}
+        confirmLabel="Deshabilitar"
+        variant="danger"
+        confirmVariant="danger"
+        loading={guardando}
+        onCancel={() => setBaja(null)}
+        onConfirm={async () => {
+          await guardar(() => deshabilitarMedio(tesoreria.id, baja.cuenta.id, baja.medio), 'Medio de pago deshabilitado.')
+          setBaja(null)
+        }}
+      />
 
       <SESConfirmDialog
         open={revocacion !== null}

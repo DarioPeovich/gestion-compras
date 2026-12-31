@@ -246,6 +246,61 @@ test('configuración: responsable, autorización de operador y alta de cuenta ba
   })
 })
 
+test('configuración: medios por cuenta según el contrato, con confirmación al deshabilitar y relectura si se pierde la respuesta', async () => {
+  // La caja admite dos medios sólo en este contrato simulado: el catálogo real no se toca.
+  const guardadas = [
+    { id: 1, nombre: 'Caja General', tipo: 'CAJA', moneda: 'ARS', mediosCompatibles: ['EFECTIVO', 'SIMULADO'], medios: ['EFECTIVO'] },
+    { id: 2, nombre: 'Banco Principal', tipo: 'BANCO', moneda: 'ARS', mediosCompatibles: ['TRANSFERENCIA'], medios: ['TRANSFERENCIA'] },
+  ]
+  const tesoreria = () => ({ id: 1, nombre: 'Tesorería General', responsable_usuario_id: null, operadores: [], cuentas: structuredClone(guardadas) })
+  let perderRespuesta = false
+  const responder = ({ metodo, ruta }) => {
+    if (ruta === '/usuarios') return json({ ok: true, usuarios: [] })
+    const cambio = ruta.match(/^\/tesorerias\/1\/cuentas\/(\d+)\/medios\/(\w+)$/)
+    if (cambio) {
+      const c = guardadas.find((x) => x.id === Number(cambio[1]))
+      c.medios = metodo === 'PUT' ? [...c.medios, cambio[2]] : c.medios.filter((m) => m !== cambio[2])
+      if (perderRespuesta) throw new TypeError('respuesta perdida')
+    }
+    return json({ ok: true, tesorerias: [tesoreria()] })
+  }
+  await conServidor(responder, async (pedidos) => {
+    const cambios = () => pedidos.filter((p) => p.metodo !== 'GET').map((p) => [p.metodo, p.ruta])
+    const porEtiqueta = (contenedor, etiqueta) => buscar(contenedor, 'button').find((b) => propiedades(b)['aria-label'] === etiqueta)
+    const enDialogo = (contenedor, texto) => boton(buscar(contenedor, 'div').find((d) => propiedades(d)?.role === 'dialog'), texto)
+    let { contenedor, desmontar } = await montar(Configuracion)
+    assert.match(contenedor.textContent, /Caja GeneralCajaARSEfectivoHabilitadoDeshabilitarSIMULADODeshabilitadoHabilitarRenombrar/)
+    assert.match(contenedor.textContent, /Banco PrincipalBancoARSTransferenciaHabilitadoDeshabilitarRenombrar/)
+
+    await pulsar(porEtiqueta(contenedor, 'Deshabilitar Transferencia en Banco Principal'))
+    assert.match(contenedor.textContent, /La cuenta Banco Principal dejará de estar disponible para nuevas órdenes de pago por transferencia\./)
+    await pulsar(enDialogo(contenedor, 'Cancelar'))
+    assert.deepEqual(cambios(), [])
+    assert.doesNotMatch(contenedor.textContent, /dejará de estar disponible/)
+
+    await pulsar(porEtiqueta(contenedor, 'Deshabilitar Transferencia en Banco Principal'))
+    await pulsar(enDialogo(contenedor, 'Deshabilitar'))
+    assert.deepEqual(cambios(), [['DELETE', '/tesorerias/1/cuentas/2/medios/TRANSFERENCIA']])
+    assert.match(contenedor.textContent, /TransferenciaDeshabilitadoHabilitar/)
+    assert.match(contenedor.textContent, /EfectivoHabilitado/)
+
+    await pulsar(porEtiqueta(contenedor, 'Habilitar Transferencia en Banco Principal'))
+    await desmontar()
+    ;({ contenedor, desmontar } = await montar(Configuracion))
+    assert.match(contenedor.textContent, /TransferenciaHabilitadoDeshabilitar/)
+
+    // El servidor guardó pero la respuesta no llegó: se muestra lo releído, sin repetir el cambio.
+    perderRespuesta = true
+    const antes = pedidos.length
+    await pulsar(porEtiqueta(contenedor, 'Habilitar SIMULADO en Caja General'))
+    assert.deepEqual(pedidos.slice(antes).map((p) => p.metodo), ['PUT', 'GET', 'GET'])
+    assert.match(contenedor.textContent, /No fue posible completar la operación/)
+    assert.match(contenedor.textContent, /SIMULADOHabilitadoDeshabilitar/)
+    assert.ok(!propiedades(boton(contenedor, 'Renombrar')).disabled)
+    await desmontar()
+  })
+})
+
 test('menú y rutas: Movimientos para todos; configuración sólo para ADMIN_EMPRESA', async () => {
   const leer = (ruta) => readFile(new URL(`../src/${ruta}`, import.meta.url), 'utf8')
   assert.match(await leer('components/ui/layout/SESLayout.jsx'), /label: "Tesorería", to: "\/tesoreria"/)
