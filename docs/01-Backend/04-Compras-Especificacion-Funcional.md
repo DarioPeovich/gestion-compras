@@ -460,6 +460,8 @@ La necesidad de identidad y autenticación surgió durante el diseño del portal
 
 ### Objetivo y alcance
 
+El alcance inicial validado se describe a continuación. La incorporación de Órdenes de Pago y anticipos se rige por la [ampliación acordada](#ampliación-acordada-de-comprobantes).
+
 Permitir al operador administrativo localizar, verificar y consultar los comprobantes de compras definitivamente registrados de su empresa, tanto los ingresados manualmente como los provenientes del circuito documental. Abarca Facturas, Notas de Crédito, Notas de Débito fiscales y notas internas, con los datos que efectivamente se hayan persistido en cada caso. La incorporación de Remitos requiere un microobjetivo específico porque su persistencia y contenido obedecen a un flujo diferente.
 
 Es una consulta de sólo lectura sobre PostgreSQL y el archivo documental empresarial. Reutiliza la autenticación, el contexto de empresa, Prisma empresarial, el cliente HTTP, el layout y los componentes del SES Design System. La consulta de los datos registrados debe seguir disponible con el OCR deshabilitado o Gestión Ventas fuera de servicio, siempre que la sesión sea válida y los servicios SES requeridos estén disponibles. No requiere sincronizar maestros, recalcular los importes históricos, ejecutar OCR, actualizar stock ni iniciar una reconciliación. Se preservan los contratos y el flujo de ingreso existentes.
@@ -652,6 +654,19 @@ La consulta del documento asociado quedó para el microobjetivo 3.
 - El nombre del depósito es el vigente en Gestión Ventas; las pruebas automatizadas y el recorrido de Claude Code usaron datos simulados.
 
 **PENDIENTE (a evaluar):** la vinculación del documento original durante el ingreso de Remitos. No está diseñada ni autorizada.
+
+### Ampliación acordada de Comprobantes
+
+**Decisión consensuada.** La consulta de Órdenes de Pago y anticipos se incorpora a la pestaña principal de **Comprobantes**, junto con facturas, notas de débito y notas de crédito fiscales e internas. Este diseño reemplaza la propuesta de un historial de pagos independiente. La pestaña **Remitos** conserva su consulta y navegación.
+
+- El listado reúne los comprobantes cronológicamente y reutiliza los filtros de período, proveedor, tipo y número, la paginación y los componentes actuales. **Ver** abre el detalle que corresponde a cada registro. Al volver se conservan los criterios del listado.
+- Los comprobantes anulados permanecen consultables, identificados como tales y con la trazabilidad de su anulación. Para facturas y notas se mantiene el criterio de confirmación vigente y el aviso separado para altas pendientes.
+- Las aplicaciones de créditos con neto cero se consultan desde los comprobantes involucrados. Desde la aplicación se podrá abrir el detalle del acto conjunto que la registró, para permitir su futura reversión desde ese contexto.
+- **Comprobantes** permite localizar y revisar lo registrado. **Cuenta Corriente** muestra saldos, aplicaciones y evolución de la deuda del proveedor. **Tesorería** muestra fondos y movimientos por cuenta financiera. Cada consulta lee sus datos de los registros originales.
+
+**Presentación (decisión consensuada, 31/12/2026).** En la pestaña principal, usar **Fecha**, **Tipo**, **Número**, **Proveedor**, **Total** y **Ver**. La fecha es la de emisión para facturas y notas, y la del pago para órdenes y anticipos. Usar fecha descendente como orden inicial, mantener **Últimos ingresados** como opción y conservar el período inicial de 30 días. El filtro **Tipo** distingue **Orden de Pago** de **Anticipo**. Identificar junto al tipo las **Órdenes de Pago anuladas** y los **Anticipos anulados**, conservando el número, la fecha y el importe registrados.
+
+**Microobjetivo 1 cerrado en desarrollo el 01/01/2027.** Dario aprobó la presentación de la pestaña **Comprobantes** y el recorrido en Chrome con Puma 7 y 50. Se verificaron el listado unificado, los filtros, la paginación, el detalle de la orden de Alberdi y la navegación de Remitos. El caso de neto cero se consultó en el historial de la nota de crédito. Los anticipos y las órdenes anuladas se verificaron en bases descartables. [Validación y cierre en el documento 14](14-Tesoreria-y-Orden-de-Pago.md#294-validación-y-cierre).
 
 ## Alta Inteligente de Artículos — definición futura
 

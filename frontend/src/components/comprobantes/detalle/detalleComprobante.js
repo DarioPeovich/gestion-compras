@@ -5,6 +5,8 @@ const NOTAS_INTERNAS = ['NDInt_Cmp', 'NCInt_Cmp']
 
 export const rotuloComprobante = (c) => `${c.tipo} ${formatearNumero(c.punto_venta, c.numero_comprobante, c.tipo_codigo)}`
 
+export const rotuloPago = (pago) => rotuloComprobante({ ...pago, tipo: pago.anticipo ? 'Anticipo' : 'Orden de Pago', tipo_codigo: 'OrdPago' })
+
 export const esNotaInterna = ({ tipo_codigo: codigo }) => NOTAS_INTERNAS.includes(codigo)
 
 // Con artículos registrados; nota de débito o interna sin artículos (motivo e importe); o ingreso simplificado.

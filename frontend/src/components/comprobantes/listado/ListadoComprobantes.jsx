@@ -14,6 +14,7 @@ import {
   parametrosConsulta,
   recargarCriterios,
   recordarCriterios,
+  rutaDetalle,
   sincronizarBorrador,
 } from './listadoComprobantes.js'
 import PestanasComprobantes from '../PestanasComprobantes.jsx'
@@ -76,20 +77,21 @@ export default function ListadoComprobantes({ acciones, ref }) {
   }
 
   return (
-    <SESSection title="Comprobantes" subtitle="Comprobantes registrados." icon={FileText} actions={acciones}>
+    <SESSection title="Comprobantes" subtitle="Comprobantes, órdenes de pago y anticipos registrados." icon={FileText} actions={acciones}>
       <PestanasComprobantes />
       <AvisoPendientes pendientes={pendientes} />
-      <FiltrosComprobantes filtros={filtros} tipos={tipos} onCambiar={setFiltros} onBuscar={buscar} onRestablecer={restablecer} />
+      <FiltrosComprobantes etiquetaPeriodo="Período" filtros={filtros} tipos={tipos} onCambiar={setFiltros} onBuscar={buscar} onRestablecer={restablecer} />
       <BarraOrden
         criterios={criterios}
         cargando={consulta.cargando === true}
+        textoIngresados="Ordenar por Últimos ingresados"
         onOrdenInicial={() => setCriterios((actual) => ({ ...actual, ...ORDEN_INICIAL, pagina: 1 }))}
         onActualizar={actualizar}
       />
       <ResultadoComprobantes
         consulta={consulta}
         criterios={criterios}
-        onVer={(id) => navigate(`/comprobantes/${id}`)}
+        onVer={(fila) => navigate(rutaDetalle(fila))}
         onOrdenar={(orden) => setCriterios((actual) => ordenarPor(actual, orden))}
         onPagina={(pagina) => setCriterios((actual) => ({ ...actual, pagina }))}
         onPorPagina={(porPagina) => setCriterios((actual) => ({ ...actual, porPagina, pagina: 1 }))}

@@ -2,6 +2,11 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Consulta unificada de Comprobantes — microobjetivo 1 cerrado en desarrollo — 01/01/2027
+
+- **Comprobantes** lista facturas, notas, órdenes de pago y anticipos por fecha y reutiliza filtros, paginación y navegación. Las órdenes y los anticipos tienen detalle de sólo lectura. **Remitos** conserva su pestaña.
+- En Chrome se verificaron la orden de Alberdi, sus medios, aplicaciones y egresos, el regreso con filtros y la consulta de Remitos. Los anticipos y las órdenes anuladas se verificaron en bases descartables. La aplicación de $42,00 se vio en la nota de crédito, sin fila propia en el listado. [Validación del cierre](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#294-validación-y-cierre)
+
 ## Frontend de Orden de Pago — confirmación conjunta cerrada en desarrollo — 31/12/2026
 
 - Se incorporó la confirmación con efectivo y transferencias de una Tesorería y la aplicación de créditos con neto cero. La recuperación tras recargar conserva el pedido vinculado a la sesión, empresa y operador originales.

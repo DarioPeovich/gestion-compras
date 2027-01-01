@@ -4,6 +4,8 @@ import test, { after, before } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import {
+  ORDEN_INICIAL,
+  criteriosComprobantes,
   criteriosIniciales,
   criteriosRecordados,
   describirOrden,
@@ -19,9 +21,10 @@ import {
   rangoPeriodo,
   recargarCriterios,
   recordarCriterios,
+  rutaDetalle,
   sincronizarBorrador,
 } from '../src/components/comprobantes/listado/listadoComprobantes.js'
-import { listarComprobantes } from '../src/services/comprobantesService.js'
+import { listarComprobantes, obtenerPago } from '../src/services/comprobantesService.js'
 
 const HOY = new Date(2026, 2, 5, 23, 30) // 5/3/2026 de noche: la fecha es la local
 
@@ -112,6 +115,24 @@ test('los criterios vigentes se recuperan sólo para el mismo usuario y empresa'
   assert.equal(criteriosRecordados('e2:u1', HOY).pagina, 1)
 })
 
+test('la pestaña principal parte de la fecha descendente, conserva «Últimos ingresados» y los criterios al volver', () => {
+  const inicial = criteriosRecordados('e9:u9', HOY)
+  assert.deepEqual([inicial.orden, inicial.direccion, inicial.filtros.periodo, inicial.porPagina], ['emision', 'desc', 'ultimos30', 10])
+  assert.deepEqual(inicial, criteriosComprobantes(HOY))
+  assert.equal(describirOrden(inicial), 'Fecha (descendente)')
+  assert.equal(describirOrden({ ...inicial, ...ORDEN_INICIAL }), 'Últimos ingresados')
+  const vigentes = { filtros: { ...inicial.filtros, proveedor: 'uno', tipoId: 'anticipo', numero: '3-2' }, orden: 'total', direccion: 'asc', pagina: 2, porPagina: 25 }
+  recordarCriterios('e9:u9', vigentes)
+  assert.deepEqual(parametrosConsulta(criteriosRecordados('e9:u9')), {
+    desde: '2026-02-04', hasta: '2026-03-05', proveedor: 'uno', tipo_id: 'anticipo', numero: '3-2', orden: 'total', direccion: 'asc', pagina: '2', por_pagina: '25',
+  })
+})
+
+test('el mismo ID abre el detalle que corresponde a su origen', () => {
+  assert.equal(rutaDetalle({ origen: 'comprobante', id: 1 }), '/comprobantes/1')
+  assert.equal(rutaDetalle({ origen: 'pago', id: 1 }), '/comprobantes/pagos/1')
+})
+
 test('el servicio consulta sólo el listado y no expone errores internos', async () => {
   const anterior = globalThis.fetch
   const pedidos = []
@@ -161,7 +182,7 @@ test('estados de carga, error y sin resultados', () => {
 
 test('tabla y paginación', () => {
   const html = resultado({ filas: [fila], paginacion: { pagina: 2, por_pagina: 10, total: 11, total_paginas: 2 } })
-  for (const texto of ['Emisión', 'Tipo', 'Número', 'Proveedor', 'Total', '01/09/2026', '00003-00000045', '$ 1.500,00', 'Mostrando 11–11 de 11 comprobantes', 'Página 2 de 2']) {
+  for (const texto of ['Fecha', 'Tipo', 'Número', 'Proveedor', 'Total', '01/09/2026', '00003-00000045', '$ 1.500,00', 'Mostrando 11–11 de 11 comprobantes', 'Página 2 de 2']) {
     assert.ok(html.includes(texto), texto)
   }
   const boton = (etiqueta) => new RegExp(`<button[^>]*disabled=""[^>]*>${etiqueta}<`)
@@ -169,6 +190,53 @@ test('tabla y paginación', () => {
   assert.match(html, boton('Última »'))
   assert.doesNotMatch(html, boton('‹ Anterior'))
   assert.doesNotMatch(html, /APLICADA|NO_REQUIERE|PENDIENTE/)
+})
+
+test('órdenes y anticipos en la tabla: numeración, anulados y filtro Tipo', () => {
+  const orden = { ...fila, origen: 'pago', tipo: 'Orden de Pago', tipo_codigo: 'OrdPago', punto_venta: 1, numero_comprobante: 1, anulado: true }
+  const anticipo = { ...orden, id: 2, tipo: 'Anticipo', numero_comprobante: 2 }
+  const html = resultado({ filas: [{ ...fila, origen: 'comprobante' }, orden, anticipo], paginacion: { pagina: 1, por_pagina: 10, total: 3, total_paginas: 1 } })
+  for (const texto of ['0001-00000001', '0001-00000002', 'Anulada', 'Anulado']) assert.ok(html.includes(texto), texto)
+  const filtros = pintar(Vista.FiltrosComprobantes, { filtros: filtrosIniciales(HOY), tipos: [{ id: 1, descripcion: 'Factura Compra A' }], etiquetaPeriodo: 'Período' })
+  assert.match(filtros, /value="orden_pago"[^>]*>Orden de Pago<[\s\S]*value="anticipo"[^>]*>Anticipo</)
+  assert.doesNotMatch(filtros, /Período de emisión/)
+})
+
+test('detalle de pago: datos registrados, medios, aplicaciones, movimientos y anulación, sin acciones', async () => {
+  const { DatosPago } = await servidor.ssrLoadModule('/src/components/comprobantes/detalle/DetallePago.jsx')
+  const { rotuloPago } = await servidor.ssrLoadModule('/src/components/comprobantes/detalle/detalleComprobante.js')
+  const pago = {
+    anticipo: false, estado: 'ANULADA', punto_venta: 1, numero_comprobante: 1, fecha: '2026-12-31', registrado_el: '2026-12-31T15:00:00.000Z', operador: 'Admin',
+    proveedor: { razon_social: 'Alberdi', cuit: null }, tesoreria: 'Central', importe: '150', disponible: null, observaciones: null,
+    medios: [{ id: 1, medio: 'TRANSFERENCIA', cuenta: 'Banco', referencia: 'REF-1', importe: '100' }],
+    aplicaciones: [{ id: 1, fecha: '2026-12-31', importe: '100', reversion: null,
+      credito: { tipo: 'NC Compra A', tipo_codigo: 'NCCmp_A', punto_venta: 9001, numero_comprobante: 1 }, debito: null }],
+    movimientos: [{ id: 5, clase: 'EGRESO', sentido: 'SALIDA', fecha: '2026-12-31', cuenta: 'Banco', concepto: 'Orden de Pago', importe: '100' }],
+    anulacion: { tipo: 'REGISTRO_ERRONEO', fecha: '2026-12-31', motivo: 'duplicada', usuario: 'Admin' },
+  }
+  assert.equal(rotuloPago(pago), 'Orden de Pago 0001-00000001')
+  const html = pintar(DatosPago, { pago })
+  for (const texto of ['Anulada', '$ 150,00', 'Transferencia', 'REF-1', 'NC Compra A 09001-00000001', 'Sin dato', 'Vigente', 'Egreso · Salida', 'Registro erróneo', 'duplicada']) {
+    assert.ok(html.includes(texto), texto)
+  }
+  assert.doesNotMatch(html, /<button/)
+  const anticipo = pintar(DatosPago, { pago: { ...pago, anticipo: true, estado: 'EJECUTADA', disponible: '89.5', anulacion: null, movimientos: [] } })
+  for (const texto of ['Importe original', 'Disponible', '$ 89,50', 'Historial de aplicaciones']) assert.ok(anticipo.includes(texto), texto)
+  assert.doesNotMatch(anticipo, /Movimientos de Tesorería|Anulación/)
+  const router = await readFile(new URL('../src/router/AppRouter.jsx', import.meta.url), 'utf8')
+  assert.match(router, /path="\/comprobantes\/pagos\/:id"[\s\S]{0,120}<DetallePago \/>/)
+})
+
+test('el detalle de pago se pide por su propia ruta y rechaza una respuesta incompleta', async () => {
+  const anterior = globalThis.fetch
+  const pedidos = []
+  try {
+    globalThis.fetch = async (ruta) => { pedidos.push(String(ruta)); return new Response(JSON.stringify({ ok: true, data: { proveedor: {} } }), { status: 200 }) }
+    await assert.rejects(obtenerPago(7), { message: 'No se pudo consultar el pago.' })
+    assert.deepEqual(pedidos.map((ruta) => ruta.replace(/^.*\/api/, '')), ['/comprobantes/pagos/7'])
+  } finally {
+    globalThis.fetch = anterior
+  }
 })
 
 test('aviso de pendientes: sólo cuando existen', () => {

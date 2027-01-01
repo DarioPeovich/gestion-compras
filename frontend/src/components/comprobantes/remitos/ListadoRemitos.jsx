@@ -16,7 +16,7 @@ import {
 import { BarraOrden, FiltrosComprobantes } from '../listado/ListadoComprobantesVista.jsx'
 import PestanasComprobantes from '../PestanasComprobantes.jsx'
 import ResultadoRemitos from './ResultadoRemitos.jsx'
-import { criteriosRemitosRecordados, recordarCriteriosRemitos } from './criteriosRemitos.js'
+import { COLUMNAS_REMITOS, criteriosRemitosRecordados, recordarCriteriosRemitos } from './criteriosRemitos.js'
 
 export default function ListadoRemitos({ acciones }) {
   const { usuario } = useAuth()
@@ -65,6 +65,7 @@ export default function ListadoRemitos({ acciones }) {
       <FiltrosComprobantes filtros={filtros} onCambiar={setFiltros} onBuscar={buscar} onRestablecer={restablecer} />
       <BarraOrden
         criterios={criterios}
+        columnas={COLUMNAS_REMITOS}
         cargando={consulta.cargando === true}
         onOrdenInicial={() => setCriterios((actual) => ({ ...actual, ...ORDEN_INICIAL, pagina: 1 }))}
         onActualizar={actualizar}

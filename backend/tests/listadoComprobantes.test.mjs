@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import test, { after, before } from 'node:test'
 
-import { PrismaClient } from '@prisma/client'
+import { Prisma, PrismaClient } from '@prisma/client'
 import express from 'express'
 
 import { listarComprobantes } from '../src/controllers/comprobantes.controller.js'
@@ -40,8 +40,13 @@ const dbSoloLectura = (usos = []) => {
     },
   })
   const modelos = {
-    compras_comprobantes: modelo('compras_comprobantes', { count: 0, findMany: [] }),
-    compras_proveedores: modelo('compras_proveedores', { findMany: [] }),
+    compras_comprobantes: modelo('compras_comprobantes', { findMany: [] }),
+    // Las dos consultas unificadas (recuento y página) sólo leen.
+    $queryRaw: async (partes, ...valores) => {
+      const sql = Prisma.sql(partes, ...valores).sql
+      usos.push(['$queryRaw', sql])
+      return /^SELECT COUNT/.test(sql) ? [{ total: 0 }] : []
+    },
   }
   return new Proxy(modelos, {
     get: (objeto, nombre) => {
@@ -81,10 +86,10 @@ test('sólo lee comprobantes: definitivos en el listado, pendientes sin filtros,
   assert.equal(res.codigo, 200)
   assert.equal(red.mock.callCount(), 0)
   const [recuento, filas, pendientes] = usos
-  assert.equal(recuento[1].where.estado, 'CONFIRMADO')
-  assert.deepEqual(recuento[1].where.estado_integracion, { in: ['APLICADA', 'NO_REQUIERE'] })
-  assert.deepEqual(filas[1].where, recuento[1].where)
-  assert.deepEqual(filas[1].orderBy, [{ created_at: 'desc' }, { created_at: 'desc' }, { id: 'desc' }])
+  assert.match(recuento[1], /c\.estado = 'CONFIRMADO'[\s\S]*c\.estado_integracion IN \('APLICADA', 'NO_REQUIERE'\)/)
+  assert.match(recuento[1], /UNION ALL[\s\S]*g\.estado IN \('EJECUTADA', 'ANULADA'\)/)
+  assert.match(filas[1], /ORDER BY fecha DESC, registrado DESC, origen ASC, id DESC/)
+  assert.doesNotMatch(recuento[1] + filas[1], /\b(INSERT|UPDATE|DELETE)\b/)
   assert.deepEqual(pendientes[1].where, { estado_integracion: 'PENDIENTE' })
 })
 
@@ -170,32 +175,35 @@ after(async () => {
 const pg = (nombre, fn) => test(nombre, { skip: HABILITADO ? false : 'requiere SES_LISTADO_PG_REAL=1 y DATABASE_URL' }, fn)
 const numeros = async (query) => (await consultarListadoComprobantes(a, query)).data.map((c) => c.numero_comprobante)
 
-pg('definitivos, orden inicial por ingreso y aviso de pendientes independiente de los filtros', async () => {
+pg('definitivos, orden inicial por fecha, «Últimos ingresados» y aviso de pendientes independiente de los filtros', async () => {
   const r = await consultarListadoComprobantes(a, {})
-  assert.deepEqual(r.data.map((c) => c.numero_comprobante), [1, 2, 7, 10])
+  assert.deepEqual(r.data.map((c) => c.numero_comprobante), [7, 2, 10, 1])
   assert.equal(r.paginacion.total, 4)
   assert.deepEqual(r.pendientes.map((c) => c.numero_comprobante), [99])
-  assert.equal(r.data[3].fecha, '2026-09-01')
-  assert.deepEqual(r.data.map((c) => c.tipo_codigo), ['NDInt_Cmp', 'FacCmp_A', 'NCCmp_A', 'FacCmp_A'])
+  assert.equal(r.data[2].fecha, '2026-09-01')
+  assert.equal(r.data[2].total, '500')
+  assert.deepEqual(r.data.map((c) => c.tipo_codigo), ['NCCmp_A', 'FacCmp_A', 'FacCmp_A', 'NDInt_Cmp'])
+  assert.deepEqual(await numeros({ orden: 'registracion' }), [1, 2, 7, 10])
   const filtrado = await consultarListadoComprobantes(a, { numero: '12345', desde: '2030-01-01' })
   assert.equal(filtrado.paginacion.total, 0)
   assert.deepEqual(filtrado.pendientes.map((c) => [c.tipo, c.proveedor, c.total]), [['Factura Compra A', 'Zeta A SA', '77']])
 })
 
 pg('filtros: fechas inclusivas, proveedor por razón social o CUIT, tipo, número y combinados', async () => {
-  assert.deepEqual(await numeros({ desde: '2026-09-01', hasta: '2026-09-30' }), [2, 7, 10])
-  assert.deepEqual(await numeros({ desde: '2026-09-30', hasta: '2026-09-30' }), [7])
-  assert.deepEqual(await numeros({ proveedor: 'alfa' }), [1, 2])
-  assert.deepEqual(await numeros({ proveedor: '30123456789' }), [7, 10])
-  assert.deepEqual(await numeros({ proveedor: '20-98765432' }), [1, 2])
-  assert.deepEqual(await numeros({ tipo_id: '4' }), [7])
-  assert.deepEqual(await numeros({ tipo_id: '10' }), [], 'los remitos no integran este listado')
-  assert.deepEqual(await numeros({ numero: '00003-00000007' }), [7])
-  assert.deepEqual(await numeros({ numero: '0003-00000007' }), [7])
-  assert.deepEqual(await numeros({ numero: '3-7' }), [7])
-  assert.deepEqual(await numeros({ numero: '2' }), [2])
-  assert.deepEqual(await numeros({ proveedor: 'zeta', tipo_id: '1', desde: '2026-09-01', numero: '1-10' }), [10])
-  assert.deepEqual(await numeros({ proveedor: 'zeta', tipo_id: '11' }), [])
+  const filtrados = (query) => numeros({ orden: 'registracion', ...query })
+  assert.deepEqual(await filtrados({ desde: '2026-09-01', hasta: '2026-09-30' }), [2, 7, 10])
+  assert.deepEqual(await filtrados({ desde: '2026-09-30', hasta: '2026-09-30' }), [7])
+  assert.deepEqual(await filtrados({ proveedor: 'alfa' }), [1, 2])
+  assert.deepEqual(await filtrados({ proveedor: '30123456789' }), [7, 10])
+  assert.deepEqual(await filtrados({ proveedor: '20-98765432' }), [1, 2])
+  assert.deepEqual(await filtrados({ tipo_id: '4' }), [7])
+  assert.deepEqual(await filtrados({ tipo_id: '10' }), [], 'los remitos no integran este listado')
+  assert.deepEqual(await filtrados({ numero: '00003-00000007' }), [7])
+  assert.deepEqual(await filtrados({ numero: '0003-00000007' }), [7])
+  assert.deepEqual(await filtrados({ numero: '3-7' }), [7])
+  assert.deepEqual(await filtrados({ numero: '2' }), [2])
+  assert.deepEqual(await filtrados({ proveedor: 'zeta', tipo_id: '1', desde: '2026-09-01', numero: '1-10' }), [10])
+  assert.deepEqual(await filtrados({ proveedor: 'zeta', tipo_id: '11' }), [])
 })
 
 pg('ordenamiento por cada columna sobre todos los resultados', async () => {

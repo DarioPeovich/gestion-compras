@@ -90,9 +90,9 @@ test('nombre del depósito: actual si es único; null si Gestión Ventas no resp
   }
 })
 
-test('pestañas como rutas: Facturas y notas inicial y regreso a Remitos', async () => {
+test('pestañas como rutas: Comprobantes inicial y regreso a Remitos', async () => {
   const activa = (ruta) => /aria-current="page"[^>]*>([^<]+)</.exec(pintar(Pestanas, {}, ruta))?.[1]
-  assert.equal(activa('/comprobantes'), 'Facturas y notas')
+  assert.equal(activa('/comprobantes'), 'Comprobantes')
   assert.equal(activa('/comprobantes/remitos'), 'Remitos')
   const leer = (ruta) => readFile(new URL(ruta, import.meta.url), 'utf8')
   const router = await leer('../src/router/AppRouter.jsx')

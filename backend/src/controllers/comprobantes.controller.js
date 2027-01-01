@@ -55,6 +55,7 @@ import {
 
 import { ConsultaComprobantesError, consultarListadoComprobantes } from '../services/listadoComprobantesService.js'
 import { buscarDocumentoDeComprobante, consultarDetalleComprobante } from '../services/detalleComprobanteService.js'
+import { consultarDetallePago } from '../services/detallePagoService.js'
 
 // IDs en tributosSubTabla.fic de HFSQL
 const TRIBUTO_IVA         = 1
@@ -248,6 +249,18 @@ export const obtenerComprobante = async (req, res, next) => {
   try {
     const data = await consultarDetalleComprobante(req.prismaEmpresa, req.params.id, { empresaId: req.contextoEmpresa.empresaId })
     if (!data) return res.status(404).json({ ok: false, error: 'El comprobante no está disponible.' })
+    res.json({ ok: true, data })
+  } catch (error) {
+    if (error instanceof ConsultaComprobantesError) return res.status(error.status).json({ ok: false, error: error.message })
+    next(error)
+  }
+}
+
+// GET /api/comprobantes/pagos/:id (Orden de Pago o anticipo)
+export const obtenerPago = async (req, res, next) => {
+  try {
+    const data = await consultarDetallePago(req.prismaEmpresa, req.params.id, { empresaId: req.contextoEmpresa.empresaId })
+    if (!data) return res.status(404).json({ ok: false, error: 'El pago no está disponible.' })
     res.json({ ok: true, data })
   } catch (error) {
     if (error instanceof ConsultaComprobantesError) return res.status(error.status).json({ ok: false, error: error.message })

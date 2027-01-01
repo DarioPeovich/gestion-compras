@@ -1,5 +1,6 @@
 import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react'
 import SESButton from '../../ui/actions/SESButton'
+import SESBadge from '../../ui/feedback/SESBadge'
 import SESTable from '../../ui/data/SESTable'
 import SESDatePicker from '../../ui/forms/SESDatePicker'
 import SESField from '../../ui/forms/SESField'
@@ -10,6 +11,7 @@ import {
   ORDEN_INICIAL,
   PERIODOS,
   TAMANOS_PAGINA,
+  TIPOS_PAGO,
   describirOrden,
   editarFecha,
   elegirPeriodo,
@@ -41,15 +43,15 @@ export function AvisoPendientes({ pendientes }) {
   )
 }
 
-export function FiltrosComprobantes({ filtros, tipos, onCambiar, onBuscar, onRestablecer }) {
+export function FiltrosComprobantes({ filtros, tipos, onCambiar, onBuscar, onRestablecer, etiquetaPeriodo = 'Período de emisión' }) {
   const cambiar = (campo) => (event) => onCambiar({ ...filtros, [campo]: event.target.value })
   return (
     <form
       className="grid grid-cols-12 gap-4"
       onSubmit={(event) => { event.preventDefault(); onBuscar() }}
     >
-      <SESField label="Período de emisión" className="col-span-12 sm:col-span-4">
-        <SESSelect aria-label="Período de emisión" value={filtros.periodo} onChange={(event) => onCambiar(elegirPeriodo(filtros, event.target.value))}>
+      <SESField label={etiquetaPeriodo} className="col-span-12 sm:col-span-4">
+        <SESSelect aria-label={etiquetaPeriodo} value={filtros.periodo} onChange={(event) => onCambiar(elegirPeriodo(filtros, event.target.value))}>
           {PERIODOS.map(({ id, etiqueta }) => <option key={id} value={id}>{etiqueta}</option>)}
         </SESSelect>
       </SESField>
@@ -66,7 +68,7 @@ export function FiltrosComprobantes({ filtros, tipos, onCambiar, onBuscar, onRes
         <SESField label="Tipo" className="col-span-12 sm:col-span-3">
           <SESSelect aria-label="Tipo" value={filtros.tipoId} onChange={cambiar('tipoId')}>
             <option value="">Todos</option>
-            {tipos.map((tipo) => <option key={tipo.id} value={String(tipo.id)}>{tipo.descripcion}</option>)}
+            {[...tipos, ...TIPOS_PAGO].map((tipo) => <option key={tipo.id} value={String(tipo.id)}>{tipo.descripcion}</option>)}
           </SESSelect>
         </SESField>
       )}
@@ -81,12 +83,12 @@ export function FiltrosComprobantes({ filtros, tipos, onCambiar, onBuscar, onRes
   )
 }
 
-export function BarraOrden({ criterios, cargando, onOrdenInicial, onActualizar }) {
+export function BarraOrden({ criterios, cargando, onOrdenInicial, onActualizar, columnas, textoIngresados = 'Volver a Últimos ingresados' }) {
   return (
     <div className="my-4 flex flex-wrap items-center justify-end gap-3 text-sm text-slate-600">
-      <span>Orden: <strong className="font-medium text-slate-800">{describirOrden(criterios)}</strong></span>
+      <span>Orden: <strong className="font-medium text-slate-800">{describirOrden(criterios, columnas)}</strong></span>
       {criterios.orden !== ORDEN_INICIAL.orden && (
-        <SESButton variant="ghost" size="sm" onClick={onOrdenInicial}>Volver a Últimos ingresados</SESButton>
+        <SESButton variant="ghost" size="sm" onClick={onOrdenInicial}>{textoIngresados}</SESButton>
       )}
       <SESButton variant="secondary" size="sm" onClick={onActualizar} disabled={cargando}>Actualizar</SESButton>
     </div>
@@ -178,14 +180,17 @@ export function ResultadoComprobantes({ consulta, criterios, onVer, onOrdenar, o
         </thead>
         <tbody className="divide-y divide-slate-200">
           {consulta.filas.map((fila) => (
-            <tr key={fila.id} className="text-slate-700">
+            <tr key={`${fila.origen}-${fila.id}`} className="text-slate-700">
               <td className="whitespace-nowrap px-4 py-3">{formatearFecha(fila.fecha)}</td>
-              <td className="px-4 py-3">{fila.tipo}</td>
+              <td className="px-4 py-3">
+                {fila.tipo}
+                {fila.anulado && <SESBadge variant="danger" size="sm" className="ml-2">{fila.tipo === 'Anticipo' ? 'Anulado' : 'Anulada'}</SESBadge>}
+              </td>
               <td className="whitespace-nowrap px-4 py-3 tabular-nums">{formatearNumero(fila.punto_venta, fila.numero_comprobante, fila.tipo_codigo)}</td>
               <td className="px-4 py-3">{fila.proveedor}</td>
               <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{formatearImporte(fila.total)}</td>
               <td className="px-4 py-2">
-                <SESButton variant="ghost" size="sm" onClick={() => onVer(fila.id)} aria-label={`Ver ${fila.tipo} ${formatearNumero(fila.punto_venta, fila.numero_comprobante, fila.tipo_codigo)}`}>Ver</SESButton>
+                <SESButton variant="ghost" size="sm" onClick={() => onVer(fila)} aria-label={`Ver ${fila.tipo} ${formatearNumero(fila.punto_venta, fila.numero_comprobante, fila.tipo_codigo)}`}>Ver</SESButton>
               </td>
             </tr>
           ))}

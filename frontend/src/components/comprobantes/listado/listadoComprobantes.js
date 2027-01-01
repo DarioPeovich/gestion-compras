@@ -54,6 +54,20 @@ export const criteriosIniciales = (ahora = new Date()) => ({
   porPagina: TAMANOS_PAGINA[0],
 })
 
+// La pestaña principal reúne comprobantes, órdenes y anticipos: parte de la fecha descendente y ofrece «Últimos ingresados» (ORDEN_INICIAL,
+// que Remitos conserva como inicial).
+export const ORDEN_COMPROBANTES = Object.freeze({ orden: 'emision', direccion: 'desc' })
+export const criteriosComprobantes = (ahora = new Date()) => ({ ...criteriosIniciales(ahora), ...ORDEN_COMPROBANTES })
+
+// Valores del filtro Tipo que no salen del catálogo de comprobantes.
+export const TIPOS_PAGO = Object.freeze([
+  { id: 'orden_pago', descripcion: 'Orden de Pago' },
+  { id: 'anticipo', descripcion: 'Anticipo' },
+])
+
+// El mismo ID puede existir en las dos fuentes: la fila y su detalle se identifican por origen e ID.
+export const rutaDetalle = ({ origen, id }) => (origen === 'pago' ? `/comprobantes/pagos/${id}` : `/comprobantes/${id}`)
+
 // Seleccionar un período completa las fechas; «Personalizado» conserva las que haya.
 export const elegirPeriodo = (filtros, periodo, ahora = new Date()) => ({
   ...filtros,
@@ -77,7 +91,7 @@ export const sincronizarBorrador = (borrador, aplicados) => (
 )
 
 export const COLUMNAS = Object.freeze([
-  { orden: 'emision', etiqueta: 'Emisión', primera: 'desc' },
+  { orden: 'emision', etiqueta: 'Fecha', primera: 'desc' },
   { orden: 'tipo', etiqueta: 'Tipo', primera: 'asc' },
   { orden: 'numero', etiqueta: 'Número', primera: 'desc' },
   { orden: 'proveedor', etiqueta: 'Proveedor', primera: 'asc' },
@@ -91,8 +105,8 @@ export const ordenarPor = (criterios, orden) => {
   return { ...criterios, orden, direccion, pagina: 1 }
 }
 
-export const describirOrden = ({ orden, direccion }) => {
-  const columna = COLUMNAS.find((item) => item.orden === orden)
+export const describirOrden = ({ orden, direccion }, columnas = COLUMNAS) => {
+  const columna = columnas.find((item) => item.orden === orden)
   if (!columna) return 'Últimos ingresados'
   return `${columna.etiqueta} (${direccion === 'asc' ? 'ascendente' : 'descendente'})`
 }
@@ -114,6 +128,7 @@ export const parametrosConsulta = (criterios) => {
 }
 
 const NOTAS_INTERNAS = Object.freeze(['NDInt_Cmp', 'NCInt_Cmp'])
+const PREFIJO_CUATRO = Object.freeze([...NOTAS_INTERNAS, 'OrdPago'])
 
 export const esTipoDelListado = ({ descrip_abrev: abreviatura = '' }) => (
   /^(FacCmp_|NCCmp_|NDCmp_)/.test(abreviatura) || NOTAS_INTERNAS.includes(abreviatura)
@@ -124,9 +139,9 @@ export const formatearFecha = (fecha) => {
   return `${dia}/${mes}/${anio}`
 }
 
-// Las notas internas usan el mismo formato que su alta (prefijo de cuatro dígitos).
+// Las notas internas y las órdenes de pago usan el mismo formato que su alta (prefijo de cuatro dígitos).
 export const formatearNumero = (puntoVenta, numero, tipoCodigo) => (
-  `${String(puntoVenta).padStart(NOTAS_INTERNAS.includes(tipoCodigo) ? 4 : 5, '0')}-${String(numero).padStart(8, '0')}`
+  `${String(puntoVenta).padStart(PREFIJO_CUATRO.includes(tipoCodigo) ? 4 : 5, '0')}-${String(numero).padStart(8, '0')}`
 )
 
 export const formatearImporte = (valor) => `$ ${Number(valor).toLocaleString('es-AR', {
@@ -138,5 +153,5 @@ export const formatearImporte = (valor) => `$ ${Number(valor).toLocaleString('es
 let recordado = null
 export const recordarCriterios = (clave, criterios) => { recordado = { clave, criterios } }
 export const criteriosRecordados = (clave, ahora = new Date()) => (
-  recordado?.clave === clave ? recordado.criterios : criteriosIniciales(ahora)
+  recordado?.clave === clave ? recordado.criterios : criteriosComprobantes(ahora)
 )

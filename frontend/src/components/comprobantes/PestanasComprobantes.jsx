@@ -1,7 +1,7 @@
 import { NavLink } from 'react-router-dom'
 
 // Cada pestaña es una ruta: volver desde una consulta individual regresa a la pestaña de origen.
-const PESTANAS = [['/comprobantes', 'Facturas y notas'], ['/comprobantes/remitos', 'Remitos']]
+const PESTANAS = [['/comprobantes', 'Comprobantes'], ['/comprobantes/remitos', 'Remitos']]
 
 export default function PestanasComprobantes() {
   return (

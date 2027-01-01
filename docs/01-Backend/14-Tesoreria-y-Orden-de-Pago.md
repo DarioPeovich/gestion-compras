@@ -806,7 +806,7 @@ La migración debe aplicarse antes de ejecutar este backend: sin ella fallan las
 - `GET /api/auth/me` agrega `sesionId`, identificador no secreto de la fila de la sesión validada. Sin endpoints, permisos ni migraciones nuevas.
 - La preparación conserva la sesión, la empresa y el operador originales. Antes de enviar, incluido aceptar un saldo bancario negativo o reintentar, la interfaz comprueba ese contexto. La confirmación también lo comprueba en el backend mediante una cabecera de continuidad del pedido. La cookie de sesión sigue autenticando la solicitud y los consumidores anteriores conservan su contrato.
 - Un resultado sólo resuelve el pedido pendiente si identifica la operación enviada y contiene la orden registrada cuando el neto es positivo. Una respuesta incompleta o incompatible conserva el pedido y permite repetirlo con la misma identidad.
-- Fuera de alcance: consultas históricas, anulaciones desde la interfaz, otros medios y pago diferido.
+- Fuera del alcance de este microobjetivo: consultas históricas, anulaciones desde la interfaz, otros medios y pago diferido. El diseño posterior de la consulta se registra en la sección 29.
 
 ### 28.1 Correcciones y pruebas automatizadas
 
@@ -840,3 +840,44 @@ Cada egreso quedó vinculado a su fila de medio y a su cuenta. El contador de `O
 **Aplicación con neto cero.** Chrome mostró **Créditos aplicados** tras imputar **$42,00** de la misma nota de crédito al saldo restante de la factura. PostgreSQL confirmó una cuarta aplicación (ID 4), con identidad propia y sin pago asociado. La factura quedó saldada en **$0,00** y la nota de crédito conservó **$3.305,92** disponibles. Siguió existiendo una sola Orden de Pago, el contador quedó en **1** y se conservaron los **dos medios** y los **seis movimientos de Tesorería** que había al terminar la primera prueba. Caja General y Banco prueba Tesorería quedaron en **$50,00** cada una.
 
 Se conservaron en `compras_dev` la configuración y los registros de prueba. Los siguientes microobjetivos requieren autorización.
+
+## 29. Consulta de Órdenes de Pago y anticipos desde Comprobantes
+
+### 29.1 Decisión consensuada
+
+La consulta de Órdenes de Pago y anticipos se incorpora a **Comprobantes**, con facturas y notas en una secuencia cronológica y con acceso al detalle de cada registro. Esta decisión reemplaza la propuesta de una pantalla independiente de Historial de pagos. Se reutilizan los filtros, la paginación, la navegación y el SES Design System del [documento 04](04-Compras-Especificacion-Funcional.md#ampliación-acordada-de-comprobantes). **Remitos** conserva su consulta.
+
+Se conservan los comprobantes anulados y la trazabilidad del acto original y de su anulación. El neto cero se ve en los detalles de los comprobantes involucrados, con acceso al acto conjunto para su futura reversión. Entre las operaciones de pago y aplicación, sólo las órdenes y anticipos registrados tienen fila propia. La consulta documental, el saldo del proveedor en Cuenta Corriente y los fondos por cuenta en Tesorería conservan sus propósitos.
+
+### 29.2 Reutilización y acceso
+
+- Ampliar el listado de `GET /api/comprobantes` con los registros admitidos hoy de `compras_comprobantes` y las órdenes y anticipos de `compras_pagos` en estado `EJECUTADA` o `ANULADA`. Distinguir anticipos por `es_anticipo`. Los pagos históricos sin estado quedan fuera de esta consulta porque carecen de una Orden de Pago registrada. Leer las fuentes originales, sin duplicar registros ni incorporar tablas. Filtrar, ordenar y paginar el conjunto en el backend, con desempate estable e identidad por origen e ID. Conservar la consulta separada que alimenta el aviso de pendientes.
+- Conservar el detalle de factura o nota y consultar órdenes y anticipos mediante `GET /api/comprobantes/pagos/:id` de sólo lectura. Leer cabecera, numeración, medios, cuentas, aplicaciones, movimientos vinculados y datos de anulación según lo efectivamente registrado. Para una orden conjunta, reunir las aplicaciones por `operacion_id`, incluidas las financiadas por créditos. Para una orden directa, recuperar las aplicaciones vinculadas por `pago_id`. En anticipos, mostrar el importe original, el disponible y su historial de aplicación. Para movimientos históricos, usar los vínculos existentes y mostrar sólo los datos disponibles.
+- Para el neto cero, ampliar la consulta de aplicaciones a los detalles que aún carecen de ella y reutilizar el historial de la nota de crédito donde ya existe. La consulta del acto conjunto se puede resolver por `compras_tesoreria_operaciones.id` y las aplicaciones correspondientes en `compras_cc_aplicaciones`. Identificar una confirmación con neto cero por la ausencia de una orden creada con ese `operacion_id`. Una aplicación puede usar un anticipo anterior. Consultar los vínculos y estados registrados, incluidos los de reversión.
+- **Permisos de consulta (decisión consensuada, 31/12/2026).** Usar la misma autenticación y el mismo contexto de empresa que en la consulta vigente de Comprobantes. Un usuario habilitado para consultar esa empresa podría ver órdenes, anticipos, medios registrados y aplicaciones sin requerir **Confeccionar**, **Ejecutar** ni autorización operativa en una Tesorería. Mantener los permisos de cada escritura. Para anular una orden o un anticipo rigen **Ejecutar**, la autorización en la Tesorería original y el responsable activo. Para revertir el acto conjunto de neto cero rige **Confeccionar**, de acuerdo con las secciones 20, 21 y 24.
+
+### 29.3 Primer microobjetivo
+
+**Estado:** implementado el 31/12/2026 y cerrado en desarrollo el 01/01/2027 con aprobación de Dario.
+
+**Listado unificado y detalle de sólo lectura de Orden de Pago y anticipo.** Ampliar la pestaña principal y conservar proveedor, número, período, tipo, orden y paginación. Cada fila abre su detalle. Las órdenes y anticipos muestran su número, fecha, proveedor, estado, importe y medios registrados. Facilitar la lectura de las aplicaciones y del disponible del anticipo con los vínculos existentes. Mostrar los datos de anulación cuando correspondan.
+
+**Criterio de aceptación.** Consultar en desarrollo la Orden de Pago `0001-00000001` registrada en la sección 28.2. Debe aparecer una sola vez, con total de $150,00, sus tres aplicaciones y sus medios de $100,00 por transferencia y $50,00 por efectivo. El acto de neto cero de $42,00 queda fuera de las filas del listado. Verificar que **Ver** abra el detalle correcto aunque coincidan IDs entre fuentes, y que al volver se conserven filtros, orden y página. Comprobar los filtros combinados y el recuento y orden global al cambiar de página. Con datos descartables, verificar un anticipo, una orden anulada y el aislamiento por empresa. Verificar que se conserve la navegación de **Remitos** y el aviso de pendientes.
+
+En un segundo microobjetivo, completar la lectura de las aplicaciones desde los comprobantes involucrados y el acceso al detalle del acto conjunto, incluido el neto cero. Después de validar la consulta, incorporar la anulación o reversión desde el detalle correspondiente con los permisos y circuitos existentes. Este segundo microobjetivo y la anulación o reversión quedan pendientes de autorización.
+
+### 29.4 Validación y cierre
+
+**Microobjetivo 1 cerrado funcional y visualmente en desarrollo el 01/01/2027, con aprobación de Dario.** La validación conjunta se realizó en Chrome, en Puma 7 y 50, con los registros existentes de `compras_dev`.
+
+| Comprobación en Chrome | Resultado |
+| --- | --- |
+| Listado unificado y orden inicial | En **Comprobantes** se vieron facturas, notas y la Orden de Pago en la misma tabla, por fecha descendente. Con **Todas las fechas** hubo 62 comprobantes, 10 por página. La página 2 mostró los registros 11 a 20 sin repetir filas de la primera. |
+| Filtros y vuelta al listado | **Alberdi** y **Orden de Pago** devolvieron una sola fila. **Volver al listado** conservó el proveedor, el tipo, el período y el orden. |
+| Orden de Pago de Alberdi `0001-00000001` | El detalle mostró la orden **Ejecutada** por **$150,00**, con transferencia de **$100,00** desde Banco prueba Tesorería (referencia `PRUEBA-DEV-OP-001`) y efectivo de **$50,00** desde Caja General. Se vieron los dos egresos vinculados y las tres aplicaciones por **$100,00**, **$50,00** y **$150,00**, detalladas en la sección 28.2. |
+| Aplicación con neto cero | Los **$42,00** no aparecieron como fila propia ni como aplicación de la Orden de Pago. Se consultaron en el historial de la NC A `09001-00000001`, aplicada a la Factura A `09001-00000001`. La pantalla mostró **$3.305,92** de crédito disponible en la nota. |
+| Remitos | La pestaña mostró 9 remitos con **Todas las fechas**. Se abrió el remito de Nanni `09001-00000056`, se comprobó su artículo y se volvió a **Remitos** con el período conservado. |
+
+**Comprobaciones técnicas.** Codex repitió 40 pruebas focalizadas de frontend y 6 pruebas de backend sin PostgreSQL, todas aprobadas. Se corroboraron los importes, los vínculos y el recuento del listado mediante consultas de sólo lectura en `compras_dev`. La corrida focalizada de consulta de pagos pasó **9 de 9** e incluyó pruebas en bases PostgreSQL descartables para los **anticipos y las órdenes anuladas**, la consulta sin permisos operativos y el aislamiento entre empresas. La validación en Chrome sobre `compras_dev` cubrió la orden ejecutada disponible. Se conservaron los datos y el esquema de desarrollo.
+
+**Pendiente.** Completar la consulta del acto conjunto de aplicación de créditos, aprovechando el historial ya visible en la nota y los vínculos existentes. La anulación de órdenes y la reversión desde la interfaz quedan para un recorte posterior.

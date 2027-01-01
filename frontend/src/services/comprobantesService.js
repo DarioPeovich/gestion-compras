@@ -41,6 +41,15 @@ export const obtenerComprobante = async (id, { signal } = {}) => {
   return data.data
 }
 
+export const obtenerPago = async (id, { signal } = {}) => {
+  const response = await apiClient(`/comprobantes/pagos/${encodeURIComponent(id)}`, { signal })
+  const data = await leerJson(response, 'No se pudo consultar el pago.')
+  if (!data.data?.proveedor || !Array.isArray(data.data.medios) || !Array.isArray(data.data.aplicaciones) || !Array.isArray(data.data.movimientos)) {
+    throw new ComprobantesServiceError('No se pudo consultar el pago.', response.status)
+  }
+  return data.data
+}
+
 export const obtenerPdfComprobante = async (id, { signal } = {}) => {
   const response = await apiClient(`/comprobantes/${encodeURIComponent(id)}/pdf`, { signal })
   if (!response.ok) throw new ComprobantesServiceError('No se pudo abrir el documento original.', response.status)
