@@ -678,6 +678,10 @@ El historial conserva las aplicaciones revertidas, con su importe y fecha origin
 
 **Microobjetivo 3 cerrado en desarrollo el 02/01/2027.** Los detalles ofrecen **Anular orden**, **Anular anticipo** o **Revertir aplicación de créditos**, según el acto, su estado y los permisos vigentes. Se muestran los efectos antes de confirmar. Si cambia la sesión, la empresa o el operador, la pantalla exige recargar el detalle. En Chrome se validaron la anulación de la orden de Alberdi y la reversión de los $42,00 sin movimientos financieros ni numeración adicional. [Validación y cierre en el documento 14](14-Tesoreria-y-Orden-de-Pago.md#298-validación-y-cierre-del-microobjetivo-3).
 
+### Acceso desde Composición de saldos
+
+Desde Cuenta Corriente de Proveedores se puede abrir el detalle de un comprobante con saldo vigente. **Volver a Cuenta Corriente** conserva el proveedor y la página. Al abrir el mismo detalle desde **Comprobantes**, **Volver al listado** conserva los filtros de esa consulta. Ambos recorridos se validaron en Chrome. [Validación y cierre en el documento 14](14-Tesoreria-y-Orden-de-Pago.md#305-validación-y-cierre-del-microobjetivo-1).
+
 ## Alta Inteligente de Artículos — definición futura
 
 Estado: **PREVISTA / NO INICIADA**. Reutilizará la infraestructura documental ya terminada, pero el foco vigente es el cierre administrativo de Compras; su prioridad posterior deberá decidirse explícitamente.

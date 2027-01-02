@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
 import { proveedoresService, syncService } from '../../services/api.js'
 
 export default function ProveedoresList() {
@@ -22,9 +23,15 @@ export default function ProveedoresList() {
     </div>
   )
 
+  // La Cuenta Corriente consulta el maestro local: queda accesible aunque falle este listado.
+  const accesoCuentaCorriente = (
+    <Link to="/proveedores/cuenta-corriente" className="text-sm font-medium text-blue-700 hover:underline">Cuenta Corriente</Link>
+  )
+
   if (isError) return (
     <div className="bg-red-50 border border-red-200 rounded p-4">
       <p className="text-red-600">Error: {error.message}</p>
+      {accesoCuentaCorriente}
     </div>
   )
 
@@ -32,6 +39,7 @@ export default function ProveedoresList() {
     <div>
       <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200">
         <p className="text-sm text-gray-500">{proveedores.length} proveedores</p>
+        <span className="ml-auto mr-4">{accesoCuentaCorriente}</span>
         <button
           onClick={() => sincronizarMutation.mutate()}
           disabled={sincronizarMutation.isPending}
@@ -70,6 +78,7 @@ export default function ProveedoresList() {
                 <th className="px-4 py-3">Condición de Pago</th>
                 <th className="px-4 py-3">Días</th>
                 <th className="px-4 py-3">Estado</th>
+                <th className="px-4 py-3">Saldos</th>
               </tr>
             </thead>
             <tbody>
@@ -86,6 +95,9 @@ export default function ProveedoresList() {
                     }`}>
                       {p.activo ? 'Activo' : 'Inactivo'}
                     </span>
+                  </td>
+                  <td className="px-4 py-3">
+                    <Link to={`/proveedores/cuenta-corriente?proveedor=${p.id}`} className="font-medium text-blue-700 hover:underline">Cuenta Corriente</Link>
                   </td>
                 </tr>
               ))}

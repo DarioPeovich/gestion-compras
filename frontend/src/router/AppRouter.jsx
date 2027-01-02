@@ -30,6 +30,7 @@ import RutaOcr from '../components/ocr/RutaOcr.jsx'
 import { useOcrHabilitado } from '../components/ocr/useOcrHabilitado.js'
 import { laboratorioIaHabilitado, reviewV2Habilitada } from '../components/laboratorioIa/laboratorioIaEstado.js'
 import ProveedoresList from '../components/proveedores/ProveedoresList.jsx'
+import CuentaCorrientePage from '../components/cuentaCorriente/CuentaCorrientePage.jsx'
 import ArticulosList from '../components/articulos/ArticulosList.jsx'
 import NuevoComprobante from '../components/comprobantes/NuevoComprobante.jsx'
 import ListadoComprobantes from '../components/comprobantes/listado/ListadoComprobantes.jsx'
@@ -410,6 +411,15 @@ export default function AppRouter() {
                 </div>
                 <ProveedoresList />
               </div>
+            </SESLayout>
+          }
+        />
+
+        <Route
+          path="/proveedores/cuenta-corriente"
+          element={
+            <SESLayout>
+              <CuentaCorrientePage />
             </SESLayout>
           }
         />

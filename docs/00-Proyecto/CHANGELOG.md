@@ -2,6 +2,11 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Composición de saldos actuales de proveedores — microobjetivo 1 cerrado en desarrollo — 02/01/2027
+
+- Desde Proveedores se consulta el saldo de cada comprobante pendiente o con crédito disponible, con conciliación exacta y acceso a los detalles.
+- En Chrome se verificaron los dos accesos, las 34 filas de Alberdi, el acumulado continuo entre páginas, el saldo de **$11.363.884,67** y el regreso al proveedor y a la página. Se comprobó también la vuelta a Comprobantes con sus filtros. [Validación en el documento 14](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#305-validación-y-cierre-del-microobjetivo-1)
+
 ## Anulación y reversión desde Comprobantes — microobjetivo 3 cerrado en desarrollo — 02/01/2027
 
 - Se incorporaron la anulación de órdenes y anticipos y la reversión de actos conjuntos con neto cero desde sus detalles. El diálogo muestra las variaciones y, si cambia la sesión, la empresa o el operador, exige recargar el detalle.

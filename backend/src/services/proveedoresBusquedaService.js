@@ -5,7 +5,8 @@ export const MINIMO_BUSQUEDA_PROVEEDORES = 2
 
 export const normalizarCuit = (valor) => String(valor ?? '').trim().replace(/\D/g, '')
 
-export const buscarProveedoresEnCache = async (db, texto) => {
+// `conHistorial` (Cuenta Corriente) admite además los inactivos que tengan comprobantes o pagos, e informa si están activos.
+export const buscarProveedoresEnCache = async (db, texto, { conHistorial = false } = {}) => {
   const consulta = String(texto ?? '').trim()
   if (consulta.length < MINIMO_BUSQUEDA_PROVEEDORES) return []
 
@@ -27,9 +28,13 @@ export const buscarProveedoresEnCache = async (db, texto) => {
       email,
       telefono,
       direccion,
-      semantica_cantidad_default
+      semantica_cantidad_default${conHistorial ? Prisma.sql`, activo` : Prisma.empty}
     FROM compras_proveedores
-    WHERE activo = TRUE
+    WHERE ${conHistorial
+    ? Prisma.sql`(activo = TRUE
+        OR EXISTS (SELECT 1 FROM compras_comprobantes c WHERE c.proveedor_id = compras_proveedores.id)
+        OR EXISTS (SELECT 1 FROM compras_pagos p WHERE p.proveedor_id = compras_proveedores.id))`
+    : Prisma.sql`activo = TRUE`}
       AND (
         razon_social ILIKE ${razonContiene}
         OR (

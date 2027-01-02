@@ -1,7 +1,7 @@
 // Cuenta Corriente de Proveedores calculada desde las operaciones originales (documento 14, sección 3.1). Sólo lectura: no hay tabla ni vista de
 // movimientos derivados; este servicio es la única definición de qué opera sobre la deuda de un proveedor.
 import { restarDecimal, sumarDecimal } from '../utils/decimalCompras.js'
-import { CONDICION_DEFINITIVOS } from './listadoComprobantesService.js'
+import { CONDICION_DEFINITIVOS, WHERE_COMPROBANTES_CONSULTABLES } from './listadoComprobantesService.js'
 
 const CERO = '0.000000'
 // El efecto lo da `produce` (D aumenta la deuda, C la reduce), nunca `factor`: el remito también vale 1. La Orden de Pago es un crédito, pero
@@ -20,23 +20,26 @@ const netoDeSaldos = (filas) => filas.reduce(
 )
 const enOrden = (x, y) => x.fecha - y.fecha || x.registrado - y.registrado || x.origen.localeCompare(y.origen) || x.id - y.id
 
-export const consultarCuentaCorriente = async (db, proveedorId) => {
-  // Una sola instantánea: los dos saldos se calculan sobre las mismas filas aunque haya altas en curso.
-  const [comprobantes, pagos] = await db.$transaction(async (tx) => [
-    await tx.compras_comprobantes.findMany({
-      where: { ...CONDICION_DEFINITIVOS, proveedor_id: proveedorId, compras_comprobantes_tipo: { is: FILTRO_TIPOS_CUENTA_CORRIENTE } },
-      select: {
-        id: true, fecha: true, created_at: true, punto_venta: true, numero_comprobante: true, total: true, saldo: true,
-        compras_comprobantes_tipo: { select: { descrip_abrev: true, produce: true } },
-      },
-    }),
-    await tx.compras_pagos.findMany({
-      where: { proveedor_id: proveedorId },
-      select: { id: true, fecha: true, created_at: true, importe_total: true, saldo: true, punto_venta: true, numero: true, anulacion_fecha: true, anulado_at: true },
-    }),
-  ], { isolationLevel: 'RepeatableRead' })
+// Las dos fuentes originales del proveedor. Se llama dentro de una transacción para leerlas en la misma instantánea.
+const leerFuentes = async (tx, proveedorId) => [
+  await tx.compras_comprobantes.findMany({
+    where: { ...CONDICION_DEFINITIVOS, proveedor_id: proveedorId, compras_comprobantes_tipo: { is: FILTRO_TIPOS_CUENTA_CORRIENTE } },
+    select: {
+      id: true, fecha: true, created_at: true, punto_venta: true, numero_comprobante: true, total: true, saldo: true,
+      compras_comprobantes_tipo: { select: { descrip_abrev: true, descripcion: true, produce: true } },
+    },
+  }),
+  await tx.compras_pagos.findMany({
+    where: { proveedor_id: proveedorId },
+    select: {
+      id: true, fecha: true, created_at: true, importe_total: true, saldo: true, punto_venta: true, numero: true,
+      estado: true, es_anticipo: true, anulacion_fecha: true, anulado_at: true,
+    },
+  }),
+]
+const INSTANTANEA = { isolationLevel: 'RepeatableRead' }
 
-  const operaciones = [
+const operacionesDe = (comprobantes, pagos) => [
     ...comprobantes.map((c) => {
       const esDebito = c.compras_comprobantes_tipo.produce === 'D'
       const total = c.total.toString()
@@ -66,7 +69,11 @@ export const consultarCuentaCorriente = async (db, proveedorId) => {
         esDebito: true, debito: importe, credito: CERO, saldoDocumento: CERO,
       }]
     }),
-  ].sort(enOrden)
+].sort(enOrden)
+
+export const consultarCuentaCorriente = async (db, proveedorId) => {
+  // Una sola instantánea: los dos saldos se calculan sobre las mismas filas aunque haya altas en curso.
+  const operaciones = operacionesDe(...await db.$transaction((tx) => leerFuentes(tx, proveedorId), INSTANTANEA))
 
   let saldo = CERO
   const movimientos = operaciones.map(({ origen, id, fecha, descripcion, debito, credito }) => {
@@ -77,4 +84,62 @@ export const consultarCuentaCorriente = async (db, proveedorId) => {
   const saldoGeneral = neto(operaciones) // control 1
   const saldoDocumentos = netoDeSaldos(operaciones) // control 2
   return { movimientos, saldoGeneral, saldoDocumentos, coinciden: saldoGeneral === saldoDocumentos }
+}
+
+// ── Composición de saldos actuales (documento 14, sección 30) ──
+// Usa el saldo persistido de cada documento: no recalcula aplicaciones ni mira Tesorería.
+const dia = (fecha) => fecha.toISOString().slice(0, 10)
+const filaComprobante = (c, consultables) => ({
+  origen: 'comprobante', id: c.id, detalle: consultables.has(c.id),
+  tipo: c.compras_comprobantes_tipo.descripcion, tipo_codigo: c.compras_comprobantes_tipo.descrip_abrev,
+  punto_venta: c.punto_venta, numero_comprobante: c.numero_comprobante,
+})
+// Un pago anterior sin estado no tiene detalle: se presenta con lo que quedó registrado.
+const filaPago = (p) => ({
+  origen: 'pago', id: p.id, detalle: p.estado !== null,
+  tipo: p.estado === null ? 'Pago anterior' : p.es_anticipo ? 'Anticipo' : 'Orden de Pago', tipo_codigo: 'OrdPago',
+  punto_venta: p.punto_venta, numero_comprobante: p.numero,
+})
+
+// Devuelve null si el proveedor no existe en la base de la empresa.
+export const consultarComposicionSaldos = async (db, proveedorId) => {
+  const lectura = await db.$transaction(async (tx) => {
+    const proveedor = await tx.compras_proveedores.findUnique({
+      where: { id: proveedorId }, select: { id: true, razon_social: true, cuit: true, activo: true },
+    })
+    if (!proveedor) return null
+    const consultables = await tx.compras_comprobantes.findMany({
+      where: { ...WHERE_COMPROBANTES_CONSULTABLES, proveedor_id: proveedorId }, select: { id: true },
+    })
+    return { proveedor, consultables: new Set(consultables.map((c) => c.id)), fuentes: await leerFuentes(tx, proveedorId) }
+  }, INSTANTANEA)
+  if (!lectura) return null
+
+  const { proveedor, consultables, fuentes: [comprobantes, pagos] } = lectura
+  const pendientes = [
+    ...comprobantes.map((c) => ({
+      doc: c, origen: 'COMPROBANTE', esDebito: c.compras_comprobantes_tipo.produce === 'D', original: c.total, datos: filaComprobante(c, consultables),
+    })),
+    // Registrados: ejecutados y anteriores sin estado. Una orden aplicada tiene saldo cero y sale por ese criterio.
+    ...pagos.filter((p) => p.estado !== 'ANULADA').map((p) => ({ doc: p, origen: 'PAGO', esDebito: false, original: p.importe_total, datos: filaPago(p) })),
+  ]
+    .filter(({ doc }) => !doc.saldo.isZero())
+    .map((f) => ({ ...f, fecha: f.doc.fecha, registrado: f.doc.created_at, id: f.doc.id }))
+    .sort(enOrden)
+
+  let acumulado = CERO
+  const filas = pendientes.map(({ doc, esDebito, original, datos }) => {
+    const pendiente = sumarDecimal(doc.saldo.toString())
+    acumulado = esDebito ? sumarDecimal(acumulado, pendiente) : restarDecimal(acumulado, pendiente)
+    return {
+      ...datos, fecha: dia(doc.fecha), importeOriginal: sumarDecimal(original.toString()),
+      debe: esDebito ? pendiente : CERO, haber: esDebito ? CERO : pendiente, saldo: acumulado,
+    }
+  })
+
+  const saldoGeneral = neto(operacionesDe(comprobantes, pagos))
+  return {
+    proveedor, filas, saldoComposicion: acumulado, saldoGeneral,
+    diferencia: restarDecimal(saldoGeneral, acumulado), coinciden: saldoGeneral === acumulado,
+  }
 }

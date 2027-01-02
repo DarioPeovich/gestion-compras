@@ -4,7 +4,9 @@ import {
   buscarProveedores,
   getProveedorById,
   createProveedor,
-  updateProveedor
+  updateProveedor,
+  buscarProveedoresCuentaCorriente,
+  obtenerComposicionSaldos
 } from '../controllers/proveedores.controller.js'
 import autenticarRequest from '../middleware/autenticarRequest.js'
 import resolverContextoEmpresa from '../middleware/resolverContextoEmpresa.js'
@@ -16,6 +18,8 @@ router.use(autenticarRequest, resolverContextoEmpresa, resolverPrismaEmpresa)
 
 router.get('/', getProveedores)
 router.get('/buscar', buscarProveedores)
+router.get('/cuenta-corriente/buscar', buscarProveedoresCuentaCorriente)
+router.get('/:id/cuenta-corriente/composicion', obtenerComposicionSaldos)
 router.get('/:id', getProveedorById)
 router.post('/', createProveedor)
 router.put('/:id', updateProveedor)

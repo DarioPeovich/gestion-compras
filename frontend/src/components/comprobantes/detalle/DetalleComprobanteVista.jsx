@@ -11,9 +11,9 @@ import {
   resumenImportes,
 } from './detalleComprobante.js'
 
-export function VolverAlListado({ onVolver }) {
+export function VolverAlListado({ onVolver, rotulo = 'Volver al listado' }) {
   return (
-    <SESButton variant="secondary" icon={ArrowLeft} onClick={onVolver}>Volver al listado</SESButton>
+    <SESButton variant="secondary" icon={ArrowLeft} onClick={onVolver}>{rotulo}</SESButton>
   )
 }
 

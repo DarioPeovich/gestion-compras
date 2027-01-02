@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useParams } from 'react-router-dom'
 import { FileText } from 'lucide-react'
 import SESButton from '../../ui/actions/SESButton'
 import SESSection from '../../ui/layout/SESSection'
@@ -10,10 +10,11 @@ import AplicacionesNotaCredito from '../aplicaciones/AplicacionesNotaCredito.jsx
 import { esNotaCredito } from '../aplicaciones/aplicacionNotaCredito.js'
 import DocumentoRegistrado from './DocumentoRegistrado.jsx'
 import { DatosRegistrados, EstadoDetalle, VolverAlListado } from './DetalleComprobanteVista.jsx'
+import useVolver from './useVolver.js'
 
 export default function DetalleComprobante() {
   const { id } = useParams()
-  const navigate = useNavigate()
+  const { volver, rotulo, abrir } = useVolver()
   const [intento, setIntento] = useState(0)
   const [respuesta, setRespuesta] = useState(null)
   const clave = `${id}:${intento}`
@@ -35,8 +36,6 @@ export default function DetalleComprobante() {
   const actualizarSaldos = () => obtenerComprobante(id)
     .then((actual) => setRespuesta((previa) => (previa?.clave === clave ? { clave, comprobante: actual } : previa)))
     .catch(() => {})
-  // El listado recupera sus criterios al volver a montarse; sin uno previo arranca con los iniciales.
-  const volver = () => navigate('/comprobantes')
 
   return (
     <SESSection
@@ -47,7 +46,7 @@ export default function DetalleComprobante() {
         ? [comprobante.proveedor.razon_social, comprobante.proveedor.cuit && `CUIT ${comprobante.proveedor.cuit}`].filter(Boolean).join(' · ')
         : undefined}
       icon={FileText}
-      actions={<VolverAlListado onVolver={volver} />}
+      actions={<VolverAlListado onVolver={volver} rotulo={rotulo} />}
     >
       {comprobante ? (
         <>
@@ -56,10 +55,10 @@ export default function DetalleComprobante() {
             : <DatosRegistrados comprobante={comprobante} />}
           <div className="mt-8">
             {esNotaCredito(comprobante.tipo_codigo)
-              ? <AplicacionesNotaCredito key={comprobante.id} notaId={comprobante.id} onCambio={actualizarSaldos} onAbrirComprobante={(destino) => navigate(`/comprobantes/${destino}`)} onAbrir={navigate} />
-              : <AplicacionesComprobante key={comprobante.id} comprobanteId={comprobante.id} onAbrir={navigate} />}
+              ? <AplicacionesNotaCredito key={comprobante.id} notaId={comprobante.id} onCambio={actualizarSaldos} onAbrirComprobante={(destino) => abrir(`/comprobantes/${destino}`)} onAbrir={abrir} />
+              : <AplicacionesComprobante key={comprobante.id} comprobanteId={comprobante.id} onAbrir={abrir} />}
           </div>
-          <div className="mt-8 border-t border-slate-200 pt-6"><VolverAlListado onVolver={volver} /></div>
+          <div className="mt-8 border-t border-slate-200 pt-6"><VolverAlListado onVolver={volver} rotulo={rotulo} /></div>
         </>
       ) : (
         <EstadoDetalle consulta={consulta}>

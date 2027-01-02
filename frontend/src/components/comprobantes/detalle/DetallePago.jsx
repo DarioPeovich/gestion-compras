@@ -1,6 +1,6 @@
 // Detalle de sólo lectura de una Orden de Pago o un anticipo (documento 14, sección 29). Muestra lo registrado: no calcula importes.
 import { useEffect, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useParams } from 'react-router-dom'
 import { Wallet } from 'lucide-react'
 import SESButton from '../../ui/actions/SESButton'
 import SESBadge from '../../ui/feedback/SESBadge'
@@ -11,6 +11,7 @@ import BloqueAplicaciones from '../aplicaciones/TablaAplicaciones.jsx'
 import { formatearFecha } from '../listado/listadoComprobantes.js'
 import { formatearMonto, formatearRegistracion, rotuloPago } from './detalleComprobante.js'
 import { Bloque, Datos, EstadoDetalle, Numero, Tabla, VolverAlListado } from './DetalleComprobanteVista.jsx'
+import useVolver from './useVolver.js'
 
 const MEDIOS = { EFECTIVO: 'Efectivo', TRANSFERENCIA: 'Transferencia' }
 const CLASES = { EGRESO: 'Egreso', REVERSION: 'Reversión' }
@@ -94,7 +95,7 @@ export function DatosPago({ pago, onAbrir }) {
 
 export default function DetallePago() {
   const { id } = useParams()
-  const navigate = useNavigate()
+  const { volver, rotulo, abrir } = useVolver()
   const [intento, setIntento] = useState(0)
   const [respuesta, setRespuesta] = useState(null)
   const clave = `${id}:${intento}`
@@ -112,15 +113,12 @@ export default function DetallePago() {
 
   const consulta = respuesta?.clave === clave ? respuesta : { cargando: true }
   const { pago } = consulta
-  // El listado recupera sus criterios al volver a montarse.
-  const volver = () => navigate('/comprobantes')
-
   return (
     <SESSection
       title={pago ? rotuloPago(pago) : 'Pago'}
       subtitle={pago ? [pago.proveedor.razon_social, pago.proveedor.cuit && `CUIT ${pago.proveedor.cuit}`].filter(Boolean).join(' · ') : undefined}
       icon={Wallet}
-      actions={<VolverAlListado onVolver={volver} />}
+      actions={<VolverAlListado onVolver={volver} rotulo={rotulo} />}
     >
       {pago ? (
         <>
@@ -136,8 +134,8 @@ export default function DetallePago() {
             fechaMinima={[pago.fecha, ...(pago.anticipo ? pago.aplicaciones.map((a) => a.reversion?.fecha) : [])].filter(Boolean).sort().at(-1)}
             onActualizar={() => setIntento((actual) => actual + 1)}
           />
-          <DatosPago pago={pago} onAbrir={navigate} />
-          <div className="mt-8 border-t border-slate-200 pt-6"><VolverAlListado onVolver={volver} /></div>
+          <DatosPago pago={pago} onAbrir={abrir} />
+          <div className="mt-8 border-t border-slate-200 pt-6"><VolverAlListado onVolver={volver} rotulo={rotulo} /></div>
         </>
       ) : (
         <EstadoDetalle consulta={consulta} sujeto="pago">

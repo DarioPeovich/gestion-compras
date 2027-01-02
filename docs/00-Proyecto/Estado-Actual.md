@@ -450,9 +450,11 @@ La asociación con Facturas u Órdenes de Compra y la reversa o compensación de
 
 ### Cuenta Corriente
 
-**Cálculo, retiro de la tabla derivada e integridad estructural de aplicaciones cerrados en desarrollo (27/12/2026).** El saldo y los movimientos de un proveedor se calculan desde comprobantes definitivos y pagos, incluidas las notas internas. `compras_cc_movimientos` fue retirada de `compras_dev` tras un respaldo verificado y la reconciliación conserva su transacción sin usarla. Las seis restricciones de `compras_cc_aplicaciones` quedaron activas y validadas en `compras_dev`. Continúan pendientes el endpoint y la pantalla de consulta, el registro operativo de aplicaciones, los pagos y las anulaciones. [Validación de A2](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#17-integridad-de-compras_cc_aplicaciones-a2).
+**Cálculo, retiro de la tabla derivada e integridad estructural de aplicaciones cerrados en desarrollo (27/12/2026).** El saldo y los movimientos de un proveedor se calculan desde comprobantes definitivos y pagos, incluidas las notas internas. `compras_cc_movimientos` fue retirada de `compras_dev` tras un respaldo verificado y la reconciliación conserva su transacción sin usarla. Las seis restricciones de `compras_cc_aplicaciones` quedaron activas y validadas en `compras_dev`. [Validación de A2](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#17-integridad-de-compras_cc_aplicaciones-a2).
 
-Quedan 17 fallas de pruebas preexistentes sin corregir, y al implementar la Orden de Pago la consulta deberá contar sólo los pagos ejecutados. [Alcance y resultados](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#15-primer-microobjetivo-cuenta-corriente-calculada).
+**Composición de saldos actuales cerrada en desarrollo (02/01/2027).** Desde Proveedores se consulta el saldo pendiente o el crédito disponible por comprobante. El acumulado continúa entre páginas y el detalle devuelve al proveedor y a la página de origen. En Chrome, los 34 comprobantes de Alberdi conciliaron exactamente con el saldo general de **$11.363.884,67**. El historial de Cuenta Corriente queda pendiente. [Validación en el documento 14](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#305-validación-y-cierre-del-microobjetivo-1)
+
+En el cierre del cálculo original se registraron 17 fallas de pruebas preexistentes. [Alcance y resultados](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#15-primer-microobjetivo-cuenta-corriente-calculada).
 
 ### Tesorería
 

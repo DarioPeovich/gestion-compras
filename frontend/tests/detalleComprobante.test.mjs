@@ -149,7 +149,9 @@ test('el listado ofrece Ver y el detalle vuelve a /comprobantes', async () => {
   assert.match(html, /aria-label="Ver Factura Compra A 00002-00000005"/)
   const leer = (ruta) => readFile(new URL(ruta, import.meta.url), 'utf8')
   assert.match(await leer('../src/router/AppRouter.jsx'), /path="\/comprobantes\/:id"[\s\S]{0,120}<DetalleComprobante \/>/)
-  assert.match(await leer('../src/components/comprobantes/detalle/DetalleComprobante.jsx'), /navigate\('\/comprobantes'\)/)
+  assert.match(await leer('../src/components/comprobantes/detalle/DetalleComprobante.jsx'), /useVolver\(\)/)
+  // Sin otra pantalla de origen, el regreso sigue siendo al listado.
+  assert.match(await leer('../src/components/comprobantes/detalle/useVolver.js'), /state\?\.volverA \?\? '\/comprobantes'/)
 })
 
 const registrados = { proveedor: 'ACME', comprobante: 'Factura Compra A 00002-00000005', contenido: 'contenido registrado' }

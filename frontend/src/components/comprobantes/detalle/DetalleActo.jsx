@@ -1,6 +1,6 @@
 // Detalle mínimo de sólo lectura de un acto de aplicación sin Orden de Pago (documento 14, sección 29.5). No calcula importes.
 import { useEffect, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useParams } from 'react-router-dom'
 import { ArrowLeftRight } from 'lucide-react'
 import SESButton from '../../ui/actions/SESButton'
 import SESBadge from '../../ui/feedback/SESBadge'
@@ -11,6 +11,7 @@ import AccionAnulacion from '../anulacion/AccionAnulacion.jsx'
 import { formatearFecha } from '../listado/listadoComprobantes.js'
 import { formatearMonto } from './detalleComprobante.js'
 import { Bloque, Datos, EstadoDetalle, VolverAlListado } from './DetalleComprobanteVista.jsx'
+import useVolver from './useVolver.js'
 
 export function DatosActo({ acto, onAbrir }) {
   return (
@@ -32,7 +33,7 @@ export function DatosActo({ acto, onAbrir }) {
 
 export default function DetalleActo() {
   const { id } = useParams()
-  const navigate = useNavigate()
+  const { volver, rotulo, abrir } = useVolver()
   const [intento, setIntento] = useState(0)
   const [respuesta, setRespuesta] = useState(null)
   const clave = `${id}:${intento}`
@@ -50,14 +51,12 @@ export default function DetalleActo() {
 
   const consulta = respuesta?.clave === clave ? respuesta : { cargando: true }
   const { acto } = consulta
-  const volver = () => navigate('/comprobantes')
-
   return (
     <SESSection
       title="Aplicación de créditos"
       subtitle={acto ? acto.proveedor.razon_social : undefined}
       icon={ArrowLeftRight}
-      actions={<VolverAlListado onVolver={volver} />}
+      actions={<VolverAlListado onVolver={volver} rotulo={rotulo} />}
     >
       {acto ? (
         <>
@@ -72,8 +71,8 @@ export default function DetalleActo() {
             fechaMinima={acto.fecha}
             onActualizar={() => setIntento((actual) => actual + 1)}
           />
-          <DatosActo acto={acto} onAbrir={navigate} />
-          <div className="mt-8 border-t border-slate-200 pt-6"><VolverAlListado onVolver={volver} /></div>
+          <DatosActo acto={acto} onAbrir={abrir} />
+          <div className="mt-8 border-t border-slate-200 pt-6"><VolverAlListado onVolver={volver} rotulo={rotulo} /></div>
         </>
       ) : (
         <EstadoDetalle consulta={consulta} sujeto="acto">

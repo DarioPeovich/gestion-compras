@@ -8,7 +8,8 @@ import test, { after, before } from 'node:test'
 import { PrismaClient } from '@prisma/client'
 
 import { crearReconciliarPendientes, crearRegistrarComprobante } from '../src/controllers/comprobantes.controller.js'
-import { consultarCuentaCorriente } from '../src/services/cuentaCorrienteService.js'
+import { consultarComposicionSaldos, consultarCuentaCorriente } from '../src/services/cuentaCorrienteService.js'
+import { buscarProveedoresEnCache } from '../src/services/proveedoresBusquedaService.js'
 
 // Cuenta Corriente calculada (documento 14, secciones 3.1 y 15) sobre PostgreSQL REAL. Requiere SES_CTACTE_PG_REAL=1 y DATABASE_URL con permiso
 // CREATE DATABASE:
@@ -241,4 +242,63 @@ pg('retiro de la tabla derivada: sólo desaparece ella y la reconciliación sigu
     await admin.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${BASE_RETIRO}" WITH (FORCE)`)
     rmSync(carpeta, { recursive: true, force: true })
   }
+})
+
+pg('composición: sólo saldos pendientes y disponibles, con residuo subcentavo, acumulado único y conciliación exacta', async () => {
+  const tipo = (id) => ({ comprobante_tipo_id: id })
+  await db.compras_proveedores.createMany({ data: [
+    { id: 6, razon_social: 'Composicion Inactiva', activo: false }, { id: 7, razon_social: 'Composicion Sin Historial', activo: false },
+  ] })
+  const parcial = await insertar(6, { fecha: '2026-09-02', numero_comprobante: 61, total: '100.005001', saldo: '0.005001' })
+  await insertar(6, { fecha: '2026-09-01', numero_comprobante: 62, total: '80', saldo: '0' })
+  await insertar(6, { fecha: '2026-09-01', numero_comprobante: 63, total: '70', estado_integracion: 'PENDIENTE' })
+  await insertar(6, { fecha: '2026-09-03', numero_comprobante: 64, total: '30', saldo: '12.5', ...tipo(5) })
+  await insertar(6, { fecha: '2026-09-04', numero_comprobante: 65, total: '50', ...tipo(11) })
+  const pago = (fecha, importe, saldo, datos = {}) => db.compras_pagos.create({ data: {
+    proveedor_id: 6, fecha: new Date(`${fecha}T00:00:00.000Z`), importe_total: importe, saldo, usuario_id: 1, ...datos,
+  } })
+  // Saldos coherentes con las aplicaciones de los documentos: el general y los individuales coinciden.
+  const anticipo = await pago('2026-09-05', '100', '40', { estado: 'EJECUTADA', es_anticipo: true, punto_venta: 1, numero: 2 })
+  await pago('2026-09-05', '99.995', '0', { estado: 'EJECUTADA', punto_venta: 1, numero: 1 })
+  await pago('2026-09-06', '5', '0', { estado: 'ANULADA', punto_venta: 1, numero: 3, anulacion_fecha: new Date('2026-09-07T00:00:00.000Z'), anulado_at: new Date() })
+  await pago('2026-09-06', '6', '0', { estado: 'ANULADA', es_anticipo: true, punto_venta: 1, numero: 4, anulacion_fecha: new Date('2026-09-07T00:00:00.000Z'), anulado_at: new Date() })
+  const anterior = await pago('2026-09-08', '17.505', '0')
+  await insertar(6, { fecha: '2026-09-01', numero_comprobante: 66, total: '60', saldo: '0' })
+  await db.compras_comprobantes.updateMany({ where: { proveedor_id: 6, numero_comprobante: 66 }, data: { total: '0' } })
+  // El pago anterior conserva su disponible registrado.
+  await db.compras_pagos.update({ where: { id: anterior.id }, data: { saldo: '17.505' } })
+  // Total de comprobantes: 100,005001 + 80 - 30 + 50; pagos: 100 + 99,995 + 17,505. Disponibles: nota 12,5, anticipo 40, anterior 17,505.
+  await insertar(6, { fecha: '2026-09-09', numero_comprobante: 67, total: '20', saldo: '4.999999' })
+
+  const c = await consultarComposicionSaldos(db, 6)
+  assert.deepEqual(c.proveedor, { id: 6, razon_social: 'Composicion Inactiva', cuit: null, activo: false })
+  assert.deepEqual(c.filas.map((f) => [f.tipo, f.importeOriginal, f.debe, f.haber, f.saldo, f.detalle]), [
+    ['FacCmp_B', '100.005001', '0.005001', '0.000000', '0.005001', true],
+    ['NCCmp_B', '30.000000', '0.000000', '12.500000', '-12.494999', true],
+    ['NDInt_Cmp', '50.000000', '50.000000', '0.000000', '37.505001', true],
+    ['Anticipo', '100.000000', '0.000000', '40.000000', '-2.494999', true],
+    ['Pago anterior', '17.505000', '0.000000', '17.505000', '-19.999999', false],
+    ['FacCmp_B', '20.000000', '4.999999', '0.000000', '-15.000000', true],
+  ])
+  assert.equal(c.filas.find((f) => f.id === anticipo.id && f.origen === 'pago').numero_comprobante, 2)
+  const general = (await consultarCuentaCorriente(db, 6)).saldoGeneral
+  assert.deepEqual([c.saldoComposicion, c.saldoGeneral, c.coinciden], ['-15.000000', general, general === '-15.000000'])
+
+  // Una discrepancia se informa exacta, sin compensar ni modificar.
+  await db.compras_comprobantes.update({ where: { id: parcial.id }, data: { saldo: '0.005002' } })
+  const alterada = await consultarComposicionSaldos(db, 6)
+  assert.equal(alterada.coinciden, false)
+  assert.equal(Number(alterada.saldoGeneral), Number(c.saldoGeneral))
+  assert.equal(alterada.saldoComposicion, '-14.999999')
+  assert.equal((await db.compras_comprobantes.findUnique({ where: { id: parcial.id } })).saldo.toString(), '0.005002')
+
+  assert.deepEqual(await consultarComposicionSaldos(db, 5), {
+    proveedor: { id: 5, razon_social: 'Proveedor 5', cuit: null, activo: true }, filas: [],
+    saldoComposicion: '0.000000', saldoGeneral: '0.000000', diferencia: '0.000000', coinciden: true,
+  })
+  assert.equal(await consultarComposicionSaldos(db, 9999), null)
+
+  // La búsqueda local admite inactivos sólo si tienen historial; la habitual sigue filtrando activos.
+  assert.deepEqual((await buscarProveedoresEnCache(db, 'Composicion', { conHistorial: true })).map((p) => [p.id, p.activo]), [[6, false]])
+  assert.deepEqual(await buscarProveedoresEnCache(db, 'Composicion'), [])
 })

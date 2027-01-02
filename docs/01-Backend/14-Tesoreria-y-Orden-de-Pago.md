@@ -963,3 +963,54 @@ La validación conjunta se registra en la sección 29.8. Las pruebas automatizad
 La anulación pasó de **6** a **8** movimientos de Tesorería, con los dos egresos originales también visibles. El neto cero conservó los **8** movimientos, la única Orden de Pago en estado **Anulada**, sus **dos medios** y el contador de `OrdPago` en **1**. Los registros de prueba se conservaron en `compras_dev`.
 
 **Cobertura.** La validación conjunta en Chrome cubrió una orden conjunta con efectivo y transferencia, y un acto con neto cero. La anulación de órdenes directas y anticipos se verificó en bases descartables. El cambio de sesión, empresa u operador se verificó con pruebas automatizadas, incluida la regresión de un cambio antes de abrir el diálogo.
+
+## 30. Cuenta Corriente de Proveedores
+
+### 30.1 Diseño consensuado
+
+**Decisión del 02/01/2027, aprobada por Dario. Microobjetivo 1 (composición actual) cerrado funcionalmente en desarrollo. El historial sigue pendiente.** Una consulta por proveedor reúne dos pestañas, con navegación al detalle de cada comprobante y reutilización de los componentes de SES.
+
+| Pestaña | Columnas | Criterio acordado |
+| --- | --- | --- |
+| **Cuenta Corriente** | Fecha, Comprobante, Debe, Haber y Saldo progresivo | Incluye las operaciones históricas aunque estén saldadas. La orden anulada conserva el Haber en la fecha del pago y el Debe por el mismo importe en la fecha de anulación. Una aplicación con neto cero y su reversión afectan los comprobantes involucrados, sin alterar el saldo general. |
+| **Composición de saldos** | Fecha, Comprobante, Importe original, Debe, Haber y Saldo acumulado | Muestra los comprobantes con deuda pendiente o crédito disponible. Debe y Haber usan el saldo individual pendiente o disponible. El importe original queda en su propia columna. El saldo acumulado final debe conciliar exactamente con el saldo general actual. |
+
+El primer alcance prioriza la **Composición de saldos actuales**. Ambas vistas leen las fuentes originales mediante `cuentaCorrienteService.js`. Los saldos individuales siguen en comprobantes y pagos. No se incorpora una composición histórica, tabla o vista de movimientos derivados, ni un segundo cálculo en el frontend.
+
+### 30.2 Estado relevado en `9893b4f`
+
+`consultarCuentaCorriente` ya obtiene en una sola instantánea de PostgreSQL los comprobantes definitivos que afectan deuda según `produce` y los pagos del proveedor. Calcula el saldo progresivo y compara el saldo general con el neto de saldos individuales, con seis decimales. Las notas internas se incluyen según su signo y los pendientes de confirmación quedan fuera. La anulación de un pago ya conserva el movimiento original y registra su efecto inverso en la fecha efectiva. Los medios y movimientos de Tesorería no se contabilizan nuevamente en la deuda del proveedor. El servicio no tiene aún una ruta de consulta ni devuelve las filas de composición.
+
+La lectura de pagos no distingue hoy `estado` ni `es_anticipo`. La Orden de Pago ejecutada tiene saldo cero, la anulada también, y el anticipo ejecutado aporta únicamente su disponible a la composición. El anticipo anulado conserva la emisión y la anulación en el historial y queda sin disponible. La implementación de Cuenta Corriente también cuenta pagos anteriores sin estado. Si los hubiera, el detalle de Comprobantes hoy no los abre como órdenes. La propuesta conserva el efecto histórico de esas filas sin asignarles un comprobante inexistente. El recorte debe distinguir explícitamente operaciones registradas de eventuales borradores.
+
+Se verificó en sólo lectura sobre `compras_dev` que, después de las dos reversiones de la sección 29.8, el saldo general de Alberdi y el neto de sus saldos individuales coinciden en **$11.363.884,67**. El historial calculado contiene el Haber de **$150,00** del 31/12/2026 y el Debe de **$150,00** del 02/01/2027, ambos de la orden `0001-00000001`. El acto de **$42,00** no genera un movimiento de saldo general. En esta base sólo hay una orden, anulada. Los anticipos y pagos anteriores sin estado requieren datos descartables para la aceptación.
+
+### 30.3 Acceso, filtros y secuencia aprobados
+
+- **Acceso y permisos.** Entrar desde Proveedores y elegir uno por razón social o CUIT. Reutilizar el buscador visual y la consulta local del maestro. La búsqueda habitual de proveedores puede sincronizar con Gestión Ventas y filtra activos. La consulta de deuda debe poder abrirse también para un proveedor inactivo, sin sincronizar. Reutilizar la autenticación, el contexto de empresa y los permisos de lectura de Comprobantes. Consultar no exige **Confeccionar**, **Ejecutar** ni autorización en Tesorería.
+- **Composición actual.** Empezar por el filtro de proveedor y **Actualizar**. Mostrar la totalidad de sus saldos vigentes, por fecha de comprobante ascendente y con desempate estable. Si se pagina, calcular una sola acumulación para todo el resultado, sin reiniciarla por página. Conservar hasta seis decimales y mostrar el aviso de diferencia si el neto pendiente y el saldo general no concilian, sin partidas compensatorias.
+- **Historial.** Proponer **Últimos 30 días**, **Todas las fechas** y fechas Desde/Hasta inclusivas, según fecha efectiva. Mostrar el saldo anterior al período y el saldo al cierre del período, diferenciándolo del saldo actual si el rango termina antes de hoy. Mantener orden cronológico y paginar después de establecer los saldos progresivos. Reutilizar los detalles de comprobante, orden y anticipo, con vuelta a la pestaña y los criterios vigentes.
+- **Microobjetivo 1.** Entregar `Composición de saldos` como consulta de sólo lectura por proveedor. Ampliar el servicio existente para presentar las filas pendientes, los totales y el control exacto dentro de la misma instantánea. Añadir el acceso y el detalle navegable. La aceptación incluye comprobar que la suma de las filas de Alberdi concilia con el saldo general actual y que no aparecen la orden anulada ni comprobantes saldados. En bases descartables verificar anticipo con disponible, saldos subcentavo, proveedor sin operaciones y aislamiento entre empresas.
+- **Microobjetivo 2.** Incorporar `Cuenta Corriente` con el historial y saldo progresivo existentes, período y saldo anterior, numeración y etiquetas coherentes con Comprobantes, paginación y regreso conservando el estado. Verificar que una orden o un anticipo anulado muestre ambos efectos, incluso si el Haber original quedó fuera del período y forma parte del saldo anterior.
+
+### 30.4 Alcance implementado del microobjetivo 1 (02/01/2027)
+
+**Estado al cierre.** Validado en desarrollo.
+
+- **Acceso.** Desde **Proveedores**, con un enlace general y otro por fila, a **Cuenta Corriente** (`/proveedores/cuenta-corriente`). El proveedor y la página quedan en la dirección y se conservan al volver desde un detalle, también después de recorrer comprobantes relacionados.
+- **Consultas.** `GET /api/proveedores/cuenta-corriente/buscar?q=` busca en el maestro local sin sincronizar y admite inactivos con comprobantes o pagos. `GET /api/proveedores/:id/cuenta-corriente/composicion` devuelve filas, saldo de la composición, saldo general y diferencia desde una sola instantánea. Ambas usan la autenticación y el contexto de empresa, sin permisos operativos.
+- **Filas.** Saldo persistido distinto de cero de comprobantes definitivos, anticipos ejecutados y pagos anteriores sin estado. Estos últimos se muestran sin enlace. El acumulado se calcula una sola vez en el backend y la pantalla pagina de a 25.
+- Sin tablas, vistas, migraciones ni cambios en registración, pagos o aplicaciones.
+
+**Pruebas de implementación.** En PostgreSQL descartable pasaron 88 de 88 pruebas de backend de Cuenta Corriente, Comprobantes, búsqueda de proveedores, órdenes, anticipos, medios, notas de crédito y remitos. La suite de frontend dio 1527 de 1529, con las dos fallas anteriores de `labo2PieEstructurado` y `mantenimientoEstado`. El build pasó. En `compras_dev`, con sesión de sólo lectura y por los servicios, Alberdi dio 34 filas, acumulado y saldo general de **11.363.884,670000**, sin la orden anulada `0001-00000001`. La validación funcional posterior se registra en la sección 30.5.
+
+### 30.5 Validación y cierre del microobjetivo 1
+
+**Cerrado funcionalmente en desarrollo el 02/01/2027, con aprobación de Dario.** El recorrido se hizo en Chrome con Puma 7 y 50 y `compras_dev` en sólo lectura.
+
+- **Acceso.** En **Proveedores** se abrió **Cuenta Corriente** desde la cabecera, se buscó «Alberdi» y se eligió a **Alberdi combustibles y lubricantes s.a.c.i.**. El acceso por fila abrió la misma composición con el proveedor seleccionado.
+- **Contenido y conciliación.** Se verificaron las columnas **Fecha**, **Comprobante**, **Importe original**, **Debe**, **Haber** y **Saldo acumulado**. Las **34 filas** tenían deuda pendiente o crédito disponible. La orden anulada `0001-00000001` quedó fuera. La suma exacta de Debe menos Haber y el acumulado final coincidieron con el saldo general actual de **$11.363.884,67** (`11363884.670000`), con diferencia cero.
+- **Continuidad entre páginas.** Se comprobaron las 25 filas de la primera página y las 9 de la segunda. La primera terminó con **$11.666.352,52**. La Factura Compra A `09001-00000006`, primera fila de la segunda, sumó **$3.448,50** en el Debe y dejó un acumulado de **$11.669.801,02**.
+- **Navegación.** Se abrió esa factura desde la segunda página y **Volver a Cuenta Corriente** recuperó a Alberdi, la página 2 y sus nueve filas. Desde **Comprobantes** se abrió la misma factura. **Volver al listado** conservó **Todas las fechas**, **Alberdi**, **Factura Compra A** y el número `09001-00000006`.
+
+Los anticipos con saldo disponible, los residuos subcentavo y el aislamiento por empresa se comprobaron en las pruebas automatizadas con bases descartables. En el cierre se repitieron las pruebas focalizadas de Composición de saldos y detalle de Comprobantes, con 19 de 19 aprobadas. El historial de Cuenta Corriente queda pendiente.

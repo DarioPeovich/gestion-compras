@@ -1,3 +1,6 @@
+import { consultarComposicionSaldos } from '../services/cuentaCorrienteService.js'
+import { interpretarId } from '../services/detalleComprobanteService.js'
+import { ConsultaComprobantesError } from '../services/listadoComprobantesService.js'
 import { asegurarProveedoresActualizados } from '../services/proveedoresSyncService.js'
 import {
   buscarProveedoresEnCache,
@@ -91,6 +94,31 @@ export const buscarProveedores = async (req, res, next) => {
     const proveedores = await buscarProveedoresEnCache(req.prismaEmpresa, consulta)
     res.json({ ok: true, data: proveedores })
   } catch (error) {
+    next(error)
+  }
+}
+
+// Cuenta Corriente (documento 14, sección 30): sólo lectura del maestro local y de la empresa autenticada, sin sincronizar con Gestión Ventas.
+export const buscarProveedoresCuentaCorriente = async (req, res, next) => {
+  try {
+    const consulta = String(req.query.q ?? '').trim()
+    if (consulta.length < MINIMO_BUSQUEDA_PROVEEDORES) {
+      return res.status(400).json({ ok: false, error: `La búsqueda debe contener al menos ${MINIMO_BUSQUEDA_PROVEEDORES} caracteres` })
+    }
+    res.json({ ok: true, data: await buscarProveedoresEnCache(req.prismaEmpresa, consulta, { conHistorial: true }) })
+  } catch (error) {
+    next(error)
+  }
+}
+
+export const obtenerComposicionSaldos = async (req, res, next) => {
+  try {
+    const id = interpretarId(req.params.id, 'El proveedor solicitado no es válido.')
+    const data = await consultarComposicionSaldos(req.prismaEmpresa, id)
+    if (!data) return res.status(404).json({ ok: false, error: 'El proveedor no está disponible.' })
+    res.json({ ok: true, data })
+  } catch (error) {
+    if (error instanceof ConsultaComprobantesError) return res.status(error.status).json({ ok: false, error: error.message })
     next(error)
   }
 }

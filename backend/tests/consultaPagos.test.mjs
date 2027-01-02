@@ -14,6 +14,8 @@ import { crearResolverContextoEmpresa } from '../src/middleware/resolverContexto
 import { crearResolverPrismaEmpresa } from '../src/middleware/resolverPrismaEmpresa.js'
 import comprobantesRouter from '../src/routes/comprobantes.routes.js'
 import { consultarActo } from '../src/services/aplicacionesConsultaService.js'
+import { buscarProveedoresCuentaCorriente, obtenerComposicionSaldos } from '../src/controllers/proveedores.controller.js'
+import proveedoresRouter from '../src/routes/proveedores.routes.js'
 import { consultarDetallePago } from '../src/services/detallePagoService.js'
 import { consultarListadoComprobantes } from '../src/services/listadoComprobantesService.js'
 import { crearServicioAplicacionNotasCredito } from '../src/services/aplicacionNotasCreditoService.js'
@@ -140,6 +142,8 @@ before(async () => {
     crearResolverPrismaEmpresa({ obtenerPrisma: (base) => (base === BASES.a ? db : dbB) }),
   )
   router.get('/', listarComprobantes)
+  router.get('/cc/buscar', buscarProveedoresCuentaCorriente)
+  router.get('/cc/:id/composicion', obtenerComposicionSaldos)
   router.get('/pagos/:id', obtenerPago)
   router.get('/actos/:id', obtenerActo)
   router.get('/:id/aplicaciones', obtenerAplicaciones)
@@ -355,6 +359,33 @@ pg('navegación entre comprobantes y actos: neto cero, orden, reversión, víncu
   const ajeno = await pedir(`/${d.saldada.id}/aplicaciones`, 'bruno')
   assert.ok(ajeno.status === 404 || ajeno.data.length === 0)
   assert.equal((await pedir('/actos/abc')).status, 400)
+})
+
+pg('composición por HTTP: sin permisos operativos, anticipo con disponible y aislamiento entre empresas', async () => {
+  for (const [camino, controlador] of [['/cuenta-corriente/buscar', buscarProveedoresCuentaCorriente], ['/:id/cuenta-corriente/composicion', obtenerComposicionSaldos]]) {
+    const capa = proveedoresRouter.stack.find((c) => c.route?.path === camino)
+    assert.deepEqual([capa.route.methods.get, capa.route.stack.map((c) => c.handle)], [true, [controlador]])
+  }
+  const pedir = async (ruta, quien = 'lectora') => {
+    const r = await fetch(`${url}${ruta}`, { headers: { 'x-usuario': quien } })
+    return { status: r.status, ...(await r.json()) }
+  }
+  assert.equal(await db.compras_ordenes_pago_permisos.count({ where: { usuario_id: u.lectora.id } }), 0)
+  const propia = await pedir(`/cc/${d.proveedor}/composicion`)
+  assert.equal(propia.status, 200)
+  const anticipo = propia.data.filas.find((f) => f.tipo === 'Anticipo')
+  assert.deepEqual([anticipo.id, anticipo.importeOriginal, anticipo.haber, anticipo.detalle], [d.anticipo.id, '150.000000', '89.500000', true])
+  assert.ok(!propia.data.filas.some((f) => f.tipo === 'Orden de Pago'), 'las órdenes saldadas o anuladas no figuran')
+
+  // El mismo identificador es otro proveedor en la otra empresa: cada una ve sólo lo suyo.
+  const ajena = (await pedir(`/cc/${d.proveedor}/composicion`, 'bruno')).data
+  assert.equal(ajena.proveedor.razon_social, 'B')
+  assert.ok(!ajena.filas.some((f) => f.tipo === 'Anticipo'))
+  assert.equal((await pedir('/cc/999999/composicion', 'bruno')).status, 404)
+  assert.deepEqual((await pedir('/cc/buscar?q=Proveedor', 'bruno')).data, [])
+  assert.deepEqual((await pedir('/cc/buscar?q=Proveedor')).data.map((p) => p.id), [d.proveedor])
+  assert.equal((await pedir('/cc/abc/composicion')).status, 400)
+  assert.equal((await pedir('/cc/buscar?q=a')).status, 400)
 })
 
 // Usa los registros sembrados y los deshace con la identidad que entrega cada detalle (documento 14, sección 29.7).
