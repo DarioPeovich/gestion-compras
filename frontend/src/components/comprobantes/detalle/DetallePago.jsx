@@ -6,6 +6,7 @@ import SESButton from '../../ui/actions/SESButton'
 import SESBadge from '../../ui/feedback/SESBadge'
 import SESSection from '../../ui/layout/SESSection'
 import { obtenerPago } from '../../../services/comprobantesService.js'
+import AccionAnulacion from '../anulacion/AccionAnulacion.jsx'
 import BloqueAplicaciones from '../aplicaciones/TablaAplicaciones.jsx'
 import { formatearFecha } from '../listado/listadoComprobantes.js'
 import { formatearMonto, formatearRegistracion, rotuloPago } from './detalleComprobante.js'
@@ -123,12 +124,26 @@ export default function DetallePago() {
     >
       {pago ? (
         <>
+          <AccionAnulacion
+            key={clave}
+            tipo={pago.anticipo ? 'anticipo' : 'orden'}
+            pagoId={pago.id}
+            confirmacionId={pago.confirmacionId}
+            accion={pago.accion}
+            alcanceDetalle={pago.alcance}
+            onInvalidar={() => setRespuesta((actual) => actual?.clave === clave ? { clave, contextoCambio: true } : actual)}
+            descripcion={`${rotuloPago(pago)} · ${pago.proveedor.razon_social}`}
+            fechaMinima={[pago.fecha, ...(pago.anticipo ? pago.aplicaciones.map((a) => a.reversion?.fecha) : [])].filter(Boolean).sort().at(-1)}
+            onActualizar={() => setIntento((actual) => actual + 1)}
+          />
           <DatosPago pago={pago} onAbrir={navigate} />
           <div className="mt-8 border-t border-slate-200 pt-6"><VolverAlListado onVolver={volver} /></div>
         </>
       ) : (
         <EstadoDetalle consulta={consulta} sujeto="pago">
-          <SESButton variant="secondary" onClick={() => setIntento((actual) => actual + 1)}>Reintentar</SESButton>
+          <SESButton variant="secondary" onClick={() => setIntento((actual) => actual + 1)}>
+            {consulta.contextoCambio ? 'Recargar detalle' : 'Reintentar'}
+          </SESButton>
         </EstadoDetalle>
       )}
     </SESSection>

@@ -135,7 +135,7 @@ before(async () => {
   const app = express()
   const router = express.Router()
   router.use(
-    (req, res, next) => { const q = u[req.headers['x-usuario']]; req.auth = { usuarioId: q.id, empresaId: q.empresaId, rol: q.rol }; next() },
+    (req, res, next) => { const q = u[req.headers['x-usuario']]; req.auth = { usuarioId: q.id, empresaId: q.empresaId, rol: q.rol, sesionId: 'sesion-' + q.id }; next() },
     crearResolverContextoEmpresa({ db: global, env: {} }),
     crearResolverPrismaEmpresa({ obtenerPrisma: (base) => (base === BASES.a ? db : dbB) }),
   )
@@ -253,6 +253,7 @@ pg('lectura sin permisos operativos, IDs coincidentes, aislamiento entre empresa
   const orden = await pedir('lectora', `/pagos/${d.conjunta.id}`)
   assert.equal(orden.status, 200)
   assert.equal(orden.data.medios.length, 2)
+  assert.deepEqual(orden.data.alcance, { sesionId: 'sesion-' + u.lectora.id, empresaId: u.lectora.empresaId, usuarioId: u.lectora.id })
 
   // El mismo ID existe en comprobantes y en pagos: cada origen abre lo suyo.
   assert.ok(await db.compras_comprobantes.findUnique({ where: { id: d.conjunta.id } }))
@@ -321,7 +322,9 @@ pg('navegación entre comprobantes y actos: neto cero, orden, reversión, víncu
   const detalleActo = (await pedir(`/actos/${d.neto}`)).data
   assert.deepEqual([detalleActo.proveedor.razon_social, detalleActo.fecha, detalleActo.estado, detalleActo.importe, detalleActo.aplicaciones.length],
     ['Proveedor Uno', '2026-03-15', 'VIGENTE', '25', 1])
-  assert.deepEqual(Object.keys(detalleActo).sort(), ['aplicaciones', 'estado', 'fecha', 'id', 'importe', 'proveedor'], 'sin resultado de idempotencia')
+  assert.deepEqual(detalleActo.alcance, { sesionId: 'sesion-' + u.lectora.id, empresaId: u.lectora.empresaId, usuarioId: u.lectora.id })
+  assert.deepEqual(Object.keys(detalleActo).sort(), ['accion', 'alcance', 'aplicaciones', 'estado', 'fecha', 'id', 'importe', 'proveedor'], 'sin resultado de idempotencia')
+  assert.equal(detalleActo.accion, null, 'sin permisos el acto queda de sólo lectura')
 
   // Las aplicaciones de una orden conjunta, incluidas las de créditos, llevan a la orden; su operación no es un acto aparte.
   assert.deepEqual((await de(d.factura)).map((a) => a.acto), [{ tipo: 'orden', id: d.conjunta.id }, { tipo: 'orden', id: d.conjunta.id }])
@@ -352,4 +355,71 @@ pg('navegación entre comprobantes y actos: neto cero, orden, reversión, víncu
   const ajeno = await pedir(`/${d.saldada.id}/aplicaciones`, 'bruno')
   assert.ok(ajeno.status === 404 || ajeno.data.length === 0)
   assert.equal((await pedir('/actos/abc')).status, 400)
+})
+
+// Usa los registros sembrados y los deshace con la identidad que entrega cada detalle (documento 14, sección 29.7).
+pg('acciones desde los detalles: disponibilidad, bloqueos, variaciones y ejecución con la identidad informada', async () => {
+  const de = (usuario) => ({ usuarioId: usuario.id, empresaId: usuario.empresaId, global })
+  const pago = (id, usuario = u.ana) => consultarDetallePago(db, String(id), de(usuario))
+  const acto = (id, usuario = u.ana) => consultarActo(db, id, de(usuario))
+  const variaciones = ({ documentos, cuentas }) => [
+    documentos.map((x) => `${x.lado} ${x.documento.origen}:${x.documento.id} ${x.importe}`).sort(), cuentas.map((x) => `${x.cuenta} ${x.importe}`).sort(),
+  ]
+  const saldo = async (documento) => (await db.compras_comprobantes.findUnique({ where: { id: documento.id } })).saldo.toFixed(2)
+
+  // Orden conjunta: se restituyen sus débitos y créditos, y cada cuenta original; la orden misma no recupera crédito.
+  const conjunta = await pago(d.conjunta.id)
+  assert.match(conjunta.confirmacionId, /^[0-9a-f-]{36}$/)
+  assert.equal(conjunta.accion.bloqueo, null)
+  assert.deepEqual(variaciones(conjunta.accion.restituciones), [
+    [`credito comprobante:${d.nota.id} 100`, `debito comprobante:${d.factura.id} 300`], ['Banco 120', 'Caja 80'],
+  ])
+
+  // Anticipo aplicado: bloqueado, conservando el enlace al acto de su aplicación vigente.
+  const anticipo = await pago(d.anticipo.id)
+  assert.equal(anticipo.confirmacionId, null)
+  assert.match(anticipo.accion.bloqueo, /aplicaciones vigentes/)
+  assert.deepEqual(variaciones(anticipo.accion.restituciones), [[], ['Caja 150']])
+  assert.equal(anticipo.aplicaciones.find((a) => !a.reversion).acto.tipo, 'aplicacion')
+  assert.equal((await pago(d.anulada.id)).accion, null, 'una orden anulada no ofrece la acción')
+
+  // Neto cero: sólo documentos.
+  const neto = await acto(d.neto)
+  assert.deepEqual(variaciones(neto.accion.restituciones), [[`credito comprobante:${d.notaNeto.id} 25`, `debito comprobante:${d.saldada.id} 25`], []])
+  assert.equal((await acto(d.operacionIndividual)).accion, null, 'la aplicación individual conserva su circuito')
+
+  // Sin permisos: sólo lectura. Con Confeccionar, sólo el acto sin dinero. Con Ejecutar pero sin autorización en la Tesorería, tampoco.
+  assert.deepEqual([(await pago(d.conjunta.id, u.lectora)).accion, (await acto(d.neto, u.lectora)).accion], [null, null])
+  await ordenes.asignarPermisos(db, u.lectora.id, { confeccionar: true, ejecutar: false }, u.ana.empresaId)
+  assert.equal((await pago(d.conjunta.id, u.lectora)).accion, null)
+  assert.equal((await acto(d.neto, u.lectora)).accion.bloqueo, null)
+  await ordenes.asignarPermisos(db, u.lectora.id, { confeccionar: false, ejecutar: true }, u.ana.empresaId)
+  assert.deepEqual([(await pago(d.conjunta.id, u.lectora)).accion, (await acto(d.neto, u.lectora)).accion], [null, null])
+  await ordenes.asignarPermisos(db, u.lectora.id, { confeccionar: false, ejecutar: false }, u.ana.empresaId)
+
+  const { id: tesoreriaId } = await db.compras_tesorerias.findFirst()
+  await db.compras_tesorerias.update({ where: { id: tesoreriaId }, data: { responsable_usuario_id: null } })
+  assert.match((await pago(d.conjunta.id)).accion.bloqueo, /responsable activo/)
+  await db.compras_tesorerias.update({ where: { id: tesoreriaId }, data: { responsable_usuario_id: u.ana.id } })
+
+  // Se ejecutan con lo que informa el detalle y los saldos vuelven según las variaciones anunciadas.
+  const pedido = (extra = {}) => ({ operacionId: randomUUID(), fecha: '2026-03-20', motivo: 'desde el detalle', ...extra })
+  await ordenes.anularConjunta(db, conjunta.confirmacionId, pedido({ tipo: 'REGISTRO_ERRONEO' }), ctx())
+  assert.deepEqual([await saldo(d.factura), await saldo(d.nota)], ['300.00', '100.00'])
+  const anulada = await pago(d.conjunta.id)
+  assert.deepEqual([anulada.estado, anulada.accion, anulada.confirmacionId, anulada.numero_comprobante],
+    ['ANULADA', null, conjunta.confirmacionId, conjunta.numero_comprobante])
+  assert.deepEqual(anulada.movimientos.map((m) => m.clase), ['EGRESO', 'EGRESO', 'REVERSION', 'REVERSION'])
+
+  await ordenes.anularConjunta(db, neto.id, pedido(), ctx())
+  assert.deepEqual([await saldo(d.saldada), await saldo(d.notaNeto)], ['25.00', '25.00'])
+  const revertido = await acto(d.neto)
+  assert.deepEqual([revertido.estado, revertido.accion, revertido.aplicaciones[0].reversion.motivo], ['REVERTIDO', null, 'desde el detalle'])
+
+  // El anticipo se libera desde el acto de origen y recién entonces se puede anular.
+  const vigente = anticipo.aplicaciones.find((a) => !a.reversion)
+  await ordenes.revertirAplicacion(db, vigente.id, { operacionId: randomUUID(), fecha: '2026-03-20', motivo: 'liberar' }, ctx())
+  assert.equal((await pago(d.anticipo.id)).accion.bloqueo, null)
+  await ordenes.anular(db, d.anticipo.id, pedido({ tipo: 'DEVOLUCION_RECIBIDA' }), ctx())
+  assert.deepEqual([(await pago(d.anticipo.id)).disponible, (await pago(d.anticipo.id)).accion], ['0', null])
 })

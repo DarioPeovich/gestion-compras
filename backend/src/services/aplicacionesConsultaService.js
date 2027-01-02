@@ -3,8 +3,10 @@
 import { Prisma } from '@prisma/client'
 
 import prismaGlobal from '../config/prismaGlobal.js'
+import { habilitacionDe, restitucionesDe } from './accionesAnulacionService.js'
 import { interpretarId, nombreRegistrado } from './detalleComprobanteService.js'
 import { ConsultaComprobantesError, WHERE_COMPROBANTES_CONSULTABLES } from './listadoComprobantesService.js'
+import { TIPO_CONFIRMACION_CONJUNTA } from './tiposOperacion.js'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const importe = (valor) => (valor == null ? null : valor.toFixed())
@@ -82,18 +84,26 @@ export const consultarActo = async (db, idSolicitado, contexto) => {
   if (!UUID.test(id)) throw new ConsultaComprobantesError('El acto solicitado no es válido.')
   const filas = await db.compras_cc_aplicaciones.findMany({
     where: { operacion_id: id },
-    include: { ...INCLUIR_VINCULOS, compras_proveedores: { select: { razon_social: true, cuit: true } } },
+    include: { ...INCLUIR_VINCULOS, compras_proveedores: { select: { razon_social: true, cuit: true } }, operacion: { select: { tipo: true } } },
     orderBy: { id: 'asc' },
   })
   if (filas.length === 0) return null
   const aplicaciones = await presentarAplicaciones(db, filas, contexto)
   if (aplicaciones.some((a) => a.acto.tipo === 'orden')) return null
   const proveedor = filas[0].compras_proveedores
+  const revertido = filas.every((a) => a.anulada_fecha)
+  // Sólo un acto conjunto se revierte entero desde aquí (sección 29.7); las aplicaciones individuales conservan su circuito.
+  let accion = null
+  if (!revertido && filas[0].operacion.tipo === TIPO_CONFIRMACION_CONJUNTA) {
+    accion = await habilitacionDe(db, { permiso: 'confeccionar' }, { usuarioId: contexto.usuarioId, empresaId: contexto.empresaId, usuarios: contexto.global ?? prismaGlobal })
+    if (accion) accion.restituciones = restitucionesDe(aplicaciones)
+  }
   return {
     id,
+    accion,
     proveedor: { razon_social: proveedor.razon_social, cuit: proveedor.cuit || null },
     fecha: aplicaciones[0].fecha,
-    estado: filas.every((a) => a.anulada_fecha) ? 'REVERTIDO' : 'VIGENTE',
+    estado: revertido ? 'REVERTIDO' : 'VIGENTE',
     importe: importe(filas.reduce((total, a) => total.plus(a.importe), new Prisma.Decimal(0))),
     aplicaciones,
   }

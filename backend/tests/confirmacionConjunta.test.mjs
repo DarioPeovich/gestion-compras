@@ -544,6 +544,16 @@ pg('la confirmación vinculada sólo admite la sesión, empresa y operador auten
   assert.equal((await post(aceptado, ajenos[0])).code, 'ALCANCE_CONFIRMACION_CAMBIO')
   assert.deepEqual(await post(aceptado, alcance), hecho)
   assert.deepEqual(await huella(), despues)
+
+  // La anulación desde el detalle usa la misma comprobación de continuidad, en las dos rutas.
+  const reversa = anularActo()
+  const anular = (ruta, esperado) => pedir('ana', 'POST', ruta, reversa, { 'x-ses-alcance-confirmacion': JSON.stringify(esperado) })
+  for (const ruta of [`/confirmaciones/${acto.operacionId}/anulacion`, `/${hecho.ordenPago.id}/anulacion`]) {
+    for (const ajeno of ajenos) assert.equal((await anular(ruta, ajeno)).code, 'ALCANCE_CONFIRMACION_CAMBIO')
+  }
+  assert.deepEqual(await huella(), despues)
+  const anulado = await anular(`/confirmaciones/${acto.operacionId}/anulacion`, alcance)
+  assert.deepEqual([anulado.status, anulado.ordenPago.estado], [201, 'ANULADA'])
 })
 
 pg('concurrencia: saldo compartido, reenvío simultáneo y doble anulación', async () => {

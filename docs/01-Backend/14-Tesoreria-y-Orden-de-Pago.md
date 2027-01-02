@@ -864,7 +864,7 @@ Se conservan los comprobantes anulados y la trazabilidad del acto original y de 
 
 **Criterio de aceptación.** Consultar en desarrollo la Orden de Pago `0001-00000001` registrada en la sección 28.2. Debe aparecer una sola vez, con total de $150,00, sus tres aplicaciones y sus medios de $100,00 por transferencia y $50,00 por efectivo. El acto de neto cero de $42,00 queda fuera de las filas del listado. Verificar que **Ver** abra el detalle correcto aunque coincidan IDs entre fuentes, y que al volver se conserven filtros, orden y página. Comprobar los filtros combinados y el recuento y orden global al cambiar de página. Con datos descartables, verificar un anticipo, una orden anulada y el aislamiento por empresa. Verificar que se conserve la navegación de **Remitos** y el aviso de pendientes.
 
-La consulta de aplicaciones y el acceso al acto conjunto se incorporaron en el segundo microobjetivo (sección 29.5). La anulación o reversión desde el detalle correspondiente sigue pendiente de implementación.
+La consulta de aplicaciones y el acceso al acto conjunto se incorporaron en el segundo microobjetivo (sección 29.5). La anulación y reversión desde el detalle correspondiente se implementaron en el tercer microobjetivo (sección 29.7).
 
 ### 29.4 Validación y cierre
 
@@ -907,4 +907,59 @@ El cierre de la consulta del acto conjunto de aplicación de créditos se regist
 
 **Pruebas automatizadas.** Codex repitió **31 de 31** pruebas focalizadas de frontend. La corrida focalizada de backend pasó **21 de 21** en PostgreSQL descartable y cubrió el historial de aplicaciones revertidas, el aislamiento entre empresas, la equivalencia del alta con neto cero y el saldo de anticipo de 13 cifras enteras. En `compras_dev` se validaron la consulta y la preparación en Chrome sin modificar datos ni registrar aplicaciones nuevas. El caso revertido se verificó sólo en bases descartables.
 
-**Limitación temporal aceptada al cerrar.** Las nuevas aplicaciones forman parte de un acto conjunto. El backend permite deshacerlo completo y la interfaz todavía carece de esa acción. Las aplicaciones individuales anteriores que admitían **Revertir** conservan esa acción y sus permisos. La reversión de actos conjuntos desde la interfaz corresponde al siguiente microobjetivo.
+**Limitación al cerrar el microobjetivo 2.** En ese momento la reversión del acto conjunto estaba disponible por backend. La interfaz se incorporó y validó en el microobjetivo 3 (sección 29.8). Las aplicaciones individuales anteriores que admitían **Revertir** conservan esa acción y sus permisos.
+
+### 29.7 Microobjetivo 3. Anulación y reversión desde Comprobantes
+
+**Diseño consensuado el 01/01/2027. Implementado, validado y cerrado funcionalmente en desarrollo el 02/01/2027.** Las acciones se incorporan en los detalles de Comprobantes. Se conservan la navegación y las reversiones individuales disponibles.
+
+| Detalle | Acción y condiciones |
+| --- | --- |
+| Orden de Pago directa o conjunta | **Anular orden** cuando esté ejecutada. Requiere **Ejecutar**, autorización en la Tesorería original y responsable activo. Una orden conjunta se anula con todas las aplicaciones de su confirmación. |
+| Anticipo | **Anular anticipo** cuando esté ejecutado, con los mismos permisos y sin aplicaciones vigentes. Si queda alguna, indicar que primero debe revertirse y conservar los enlaces a sus actos de origen. Al anularlo queda sin crédito disponible y no se modifican facturas. |
+| Acto conjunto con neto cero | **Revertir aplicación de créditos** cuando esté vigente. Requiere **Confeccionar** y revierte todo el conjunto sin autorización de Tesorería. Las aplicaciones individuales históricas conservan su circuito. |
+
+**Confirmación.** Reutilizar un diálogo en los tres detalles. Identificar al proveedor y al comprobante o acto, pedir fecha efectiva y motivo obligatorio, y mostrar las variaciones que se registrarán por comprobante y por cuenta original. Mostrar importes exactos a restituir, en lugar de predecir saldos finales. Proponer la fecha de hoy. El backend valida que la fecha no sea futura ni anterior al acto, y aplica las reglas vigentes sobre la última reversión que liberó el anticipo y el último movimiento de cada cuenta afectada.
+
+Para órdenes y anticipos se exige elegir la causa. **Devolución recibida** declara que el dinero salió y que ya se recuperó el importe completo en las cuentas originales. **Registro erróneo** corrige un registro sin salida real. En ambos casos SES registra la contrapartida de los egresos en sus cuentas originales, incluso si luego se deshabilitó el medio, y conserva el número y el historial de la orden. La pantalla registra el hecho informado. El acto con neto cero pide sólo fecha y motivo, devuelve el saldo pendiente a los débitos y el disponible a los créditos, y no registra una orden, numeración, medios ni movimientos de Tesorería.
+
+**Contratos y recuperación.** Usar `POST /api/ordenes-pago/:id/anulacion` para una orden directa o anticipo y `POST /api/ordenes-pago/confirmaciones/:id/anulacion` para una orden conjunta o un acto de neto cero. En esta última ruta, el identificador es el UUID de la confirmación original. El detalle distingue el tipo de acto y comunica la acción disponible o su bloqueo. Se mantiene la consulta por empresa y el backend revalida permisos, vigencia y fechas al ejecutar, con sus servicios y transacciones existentes.
+
+Reutilizar la recuperación de Nueva Orden de Pago. El pedido y su identidad de anulación o reversión se conservan en la misma pestaña, ligados a sesión, empresa y operador. Ante respuesta incierta se bloquea una segunda confirmación para el mismo acto y se ofrece reenviar el pedido original. Verificar que la respuesta identifique tanto el pedido como el acto solicitado antes de darlo por resuelto. Después se recarga el detalle y se muestran estado, trazabilidad y efectos registrados.
+
+**Pruebas de implementación.** Usar bases PostgreSQL descartables para verificar la restitución de saldos y la conciliación con Cuenta Corriente, una contrapartida por egreso en la cuenta original, la conservación de numeración, el bloqueo de anticipos con aplicaciones vigentes, la reversión de neto cero sin movimientos financieros, los permisos y la idempotencia ante reintentos y concurrencia. Cubrir en frontend la acción por tipo de acto, el resumen de efectos, la reversión individual existente y la recuperación ante respuesta perdida o incompatible.
+
+**Comprobación previa a la implementación.** Las suites existentes de Orden de Pago, anticipos, confirmación conjunta y medios de pago pasaron 34 de 34 en PostgreSQL descartable. Esta corrida verifica los servicios vigentes. Las pruebas del nuevo diálogo quedan para la implementación.
+
+La validación conjunta se registra en la sección 29.8. Las pruebas automatizadas se realizaron en bases descartables.
+
+**Alcance técnico implementado.** Los detalles de pago y de acto informan `accion` sólo a quien hoy podría realizarla, con su bloqueo y las variaciones calculadas con decimales exactos. El detalle de pago informa además la identidad de la confirmación conjunta. Los demás usuarios conservan la consulta. La comprobación de continuidad de sesión, empresa y operador de la confirmación (sección 28) se aplica también a las dos rutas de anulación. El pedido pendiente se guarda por acto, en la misma pestaña. No se agregaron rutas, permisos, tablas ni migraciones.
+
+**Corrección de continuidad del detalle.** La revisión reprodujo que, si cambiaba la sesión antes de abrir el diálogo, la pantalla ofrecía los datos de un detalle anterior bajo el contexto nuevo. Los detalles de pago y de acto quedan vinculados al contexto autenticado con que se consultaron. Si cambia la sesión, la empresa o el operador, se invalida el detalle y se exige **Recargar detalle** antes de anular o revertir. Se conservan las verificaciones al confirmar y reintentar, incluida la validación en el backend. El identificador de sesión de la consulta sólo comprueba continuidad. La autenticación sigue a cargo de la cookie de sesión.
+
+**Pruebas de la implementación.** Claude Code informó 75 de 75 pruebas en PostgreSQL descartable y 1523 de 1525 de frontend, con las dos fallas previas de `labo2PieEstructurado` y `mantenimientoEstado`. El build pasó. Tras la corrección de continuidad, Codex ejecutó **53 de 53** pruebas focalizadas de frontend y **22 de 22** de backend en bases descartables. La regresión cubrió el detalle de pago y el acto con neto cero, el cambio de contexto antes de abrir el diálogo y la exigencia de recargar. El lint focalizado y `git diff --check` pasaron.
+
+### 29.8 Validación y cierre del microobjetivo 3
+
+**Cerrado funcionalmente en desarrollo el 02/01/2027, con aprobación de Dario.** Las dos operaciones se ejecutaron en Chrome con Puma 7 y 50, previa autorización por separado. Se cotejaron en PostgreSQL mediante consultas de sólo lectura sobre `compras_dev`.
+
+**Anulación integral de la Orden de Pago de Alberdi `0001-00000001`.** El diálogo mostró los efectos por comprobante y cuenta antes de confirmar. Se registró el **02/01/2027** como **Registro erróneo**, con el motivo «Prueba funcional de anulación integral de Orden de Pago en desarrollo, sin salida real de fondos.». La orden quedó **Anulada** por su importe original de **$150,00** y conservó su número, los dos medios y el historial. Las aplicaciones 1, 2 y 3 por **$100,00**, **$50,00** y **$150,00** conservaron sus filas originales y quedaron revertidas en una sola operación, con fecha, operador y motivo. El acto independiente de **$42,00** siguió vigente.
+
+| Contramovimiento | Cuenta original | Importe | Egreso original | Fila de medio |
+| --- | --- | ---: | --- | --- |
+| Entrada 7 | Banco prueba Tesorería | $100,00 | 5 | Transferencia 1 |
+| Entrada 8 | Caja General | $50,00 | 6 | Efectivo 2 |
+
+**Reversión del acto conjunto independiente de $42,00.** Desde su detalle en Chrome se confirmó con fecha **02/01/2027** y motivo «Prueba funcional de reversión de aplicación de créditos en desarrollo.». Se conservó la aplicación original, ID 4, del **31/12/2026**, entre la NC A y la Factura A `09001-00000001`. El acto y la aplicación quedaron **Revertidos**, con fecha, operador y motivo en el historial. La reversión restituyó **$42,00** al saldo pendiente de la factura y **$42,00** al crédito disponible de la nota. No agregó movimientos, órdenes, medios de pago ni numeración.
+
+| Comprobante o cuenta | Antes de anular la orden | Después de anular la orden | Después de revertir el acto de $42,00 |
+| --- | ---: | ---: | ---: |
+| Factura A `09001-00000001`, saldo pendiente | $0,00 | $200,00 | $242,00 |
+| ND interna `0000-00000000`, saldo pendiente | $900,00 | $1.000,00 | $1.000,00 |
+| NC A `09001-00000001`, crédito disponible | $3.305,92 | $3.455,92 | $3.497,92 |
+| Banco prueba Tesorería | $50,00 | $150,00 | $150,00 |
+| Caja General | $50,00 | $100,00 | $100,00 |
+
+La anulación pasó de **6** a **8** movimientos de Tesorería, con los dos egresos originales también visibles. El neto cero conservó los **8** movimientos, la única Orden de Pago en estado **Anulada**, sus **dos medios** y el contador de `OrdPago` en **1**. Los registros de prueba se conservaron en `compras_dev`.
+
+**Cobertura.** La validación conjunta en Chrome cubrió una orden conjunta con efectivo y transferencia, y un acto con neto cero. La anulación de órdenes directas y anticipos se verificó en bases descartables. El cambio de sesión, empresa u operador se verificó con pruebas automatizadas, incluida la regresión de un cambio antes de abrir el diálogo.

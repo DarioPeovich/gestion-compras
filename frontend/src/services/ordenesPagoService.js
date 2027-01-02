@@ -20,8 +20,8 @@ const pedir = async (ruta, opciones) => {
 }
 
 // El cuerpo viaja como el texto ya guardado: un reintento manda exactamente lo mismo. Devuelve lo que llegó, sin interpretar.
-export const enviarConfirmacion = async (cuerpo, alcance) => {
-  const response = await apiClient('/ordenes-pago/confirmaciones', {
+const enviar = async (ruta, cuerpo, alcance) => {
+  const response = await apiClient(ruta, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
@@ -31,6 +31,9 @@ export const enviarConfirmacion = async (cuerpo, alcance) => {
   })
   return { status: response.status, ok: response.ok, data: await response.json().catch(() => null) }
 }
+export const enviarConfirmacion = (cuerpo, alcance) => enviar('/ordenes-pago/confirmaciones', cuerpo, alcance)
+// `ruta` es `:id/anulacion` (orden directa o anticipo) o `confirmaciones/:uuid/anulacion` (acto conjunto).
+export const enviarAnulacion = (ruta, cuerpo, alcance) => enviar(`/ordenes-pago/${ruta}`, cuerpo, alcance)
 
 // Ambas son de sólo lectura: la preparación no reserva, numera ni registra nada.
 export const consultarPendientes = (proveedorId, { signal } = {}) => pedir(`pendientes?proveedorId=${encodeURIComponent(proveedorId)}`, { signal })

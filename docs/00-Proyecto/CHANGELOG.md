@@ -2,10 +2,15 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Anulación y reversión desde Comprobantes — microobjetivo 3 cerrado en desarrollo — 02/01/2027
+
+- Se incorporaron la anulación de órdenes y anticipos y la reversión de actos conjuntos con neto cero desde sus detalles. El diálogo muestra las variaciones y, si cambia la sesión, la empresa o el operador, exige recargar el detalle.
+- En Chrome se anuló la orden conjunta de Alberdi y luego se revirtió el acto independiente de $42,00. Se verificaron los saldos, las aplicaciones, las dos contrapartidas de la orden, la conservación de ambos historiales y el contador en 1. [Validación del cierre](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#298-validación-y-cierre-del-microobjetivo-3)
+
 ## Consulta de aplicaciones de Comprobantes — microobjetivo 2 cerrado en desarrollo — 01/01/2027
 
 - Los detalles de Comprobantes enlazan cada aplicación con los documentos relacionados y con la orden o el acto de origen, incluido el neto cero. En Chrome se comprobó el acto de $42,00 desde la factura y la nota de crédito de Alberdi, los enlaces y el regreso con filtros.
-- **Nueva Orden de Pago** es la única vía de alta en la interfaz. Se conservan las reversiones individuales ya habilitadas. La reversión del acto conjunto desde la interfaz queda pendiente. [Validación del cierre](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#296-validación-y-cierre-del-microobjetivo-2)
+- **Nueva Orden de Pago** es la única vía de alta en la interfaz. Se conservan las reversiones individuales ya habilitadas. [Validación del cierre](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#296-validación-y-cierre-del-microobjetivo-2)
 
 ## Consulta unificada de Comprobantes — microobjetivo 1 cerrado en desarrollo — 01/01/2027
 

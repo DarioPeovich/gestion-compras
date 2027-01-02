@@ -169,7 +169,11 @@ export function EstadoDetalle({ consulta, children, sujeto = 'comprobante' }) {
   }
   return (
     <div className="flex flex-col items-center gap-3 py-10 text-center" role="alert">
-      <p className="text-sm text-red-700">No se pudo consultar el {sujeto}.</p>
+      <p className="text-sm text-red-700">
+        {consulta.contextoCambio
+          ? 'Cambió la sesión, la empresa o el operador. Recargá el detalle antes de continuar.'
+          : `No se pudo consultar el ${sujeto}.`}
+      </p>
       {children}
     </div>
   )

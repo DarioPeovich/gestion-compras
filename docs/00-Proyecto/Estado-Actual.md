@@ -476,7 +476,9 @@ Quedan 17 fallas de pruebas preexistentes sin corregir, y al implementar la Orde
 
 **Consulta unificada de Comprobantes cerrada en desarrollo (01/01/2027).** Incluye órdenes y anticipos en el listado de facturas y notas, con detalle de sólo lectura y acceso acotado a la empresa. En Chrome se comprobó la orden ejecutada de Alberdi, la conservación de filtros y la pestaña Remitos. Los anticipos y las órdenes anuladas se verificaron en bases descartables. [Validación del cierre](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#294-validación-y-cierre)
 
-**Consulta de aplicaciones cerrada en desarrollo (01/01/2027).** Los detalles de Comprobantes enlazan los documentos relacionados y el acto de origen, incluidos los de neto cero. **Nueva Orden de Pago** es la única vía de alta desde la interfaz. Las aplicaciones individuales que admitían reversión conservan esa acción. La reversión del acto conjunto todavía está disponible sólo por backend. [Validación del cierre](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#296-validación-y-cierre-del-microobjetivo-2)
+**Consulta de aplicaciones cerrada en desarrollo (01/01/2027).** Los detalles de Comprobantes enlazan los documentos relacionados y el acto de origen, incluidos los de neto cero. **Nueva Orden de Pago** es la única vía de alta desde la interfaz. Las aplicaciones individuales que admitían reversión conservan esa acción. [Validación del cierre](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#296-validación-y-cierre-del-microobjetivo-2)
+
+**Anulación y reversión desde Comprobantes cerradas en desarrollo (02/01/2027).** Los detalles permiten anular órdenes y anticipos y revertir actos conjuntos con neto cero según los permisos vigentes. En Chrome se verificaron la anulación de la orden de Alberdi con dos contramovimientos y la reversión independiente sin efectos en Tesorería. Un cambio de sesión, empresa u operador invalida el detalle antes de que se pueda operar. [Validación del cierre](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#298-validación-y-cierre-del-microobjetivo-3)
 
 ### Anticipos a proveedores
 

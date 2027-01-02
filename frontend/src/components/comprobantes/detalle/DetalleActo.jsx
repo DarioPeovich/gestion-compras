@@ -7,6 +7,7 @@ import SESBadge from '../../ui/feedback/SESBadge'
 import SESSection from '../../ui/layout/SESSection'
 import { obtenerActo } from '../../../services/comprobantesService.js'
 import BloqueAplicaciones from '../aplicaciones/TablaAplicaciones.jsx'
+import AccionAnulacion from '../anulacion/AccionAnulacion.jsx'
 import { formatearFecha } from '../listado/listadoComprobantes.js'
 import { formatearMonto } from './detalleComprobante.js'
 import { Bloque, Datos, EstadoDetalle, VolverAlListado } from './DetalleComprobanteVista.jsx'
@@ -60,12 +61,25 @@ export default function DetalleActo() {
     >
       {acto ? (
         <>
+          <AccionAnulacion
+            key={clave}
+            tipo="aplicacion"
+            confirmacionId={acto.id}
+            accion={acto.accion}
+            alcanceDetalle={acto.alcance}
+            onInvalidar={() => setRespuesta((actual) => actual?.clave === clave ? { clave, contextoCambio: true } : actual)}
+            descripcion={`Aplicación de créditos del ${formatearFecha(acto.fecha)} por ${formatearMonto(acto.importe)} · ${acto.proveedor.razon_social}`}
+            fechaMinima={acto.fecha}
+            onActualizar={() => setIntento((actual) => actual + 1)}
+          />
           <DatosActo acto={acto} onAbrir={navigate} />
           <div className="mt-8 border-t border-slate-200 pt-6"><VolverAlListado onVolver={volver} /></div>
         </>
       ) : (
         <EstadoDetalle consulta={consulta} sujeto="acto">
-          <SESButton variant="secondary" onClick={() => setIntento((actual) => actual + 1)}>Reintentar</SESButton>
+          <SESButton variant="secondary" onClick={() => setIntento((actual) => actual + 1)}>
+            {consulta.contextoCambio ? 'Recargar detalle' : 'Reintentar'}
+          </SESButton>
         </EstadoDetalle>
       )}
     </SESSection>

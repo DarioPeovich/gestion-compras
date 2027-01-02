@@ -257,12 +257,19 @@ export const obtenerComprobante = async (req, res, next) => {
   }
 }
 
+// El contexto de la respuesta identifica la consulta, no autentica peticiones posteriores.
+const alcanceDelDetalle = (req) => ({
+  sesionId: req.auth.sesionId,
+  empresaId: req.contextoEmpresa.empresaId,
+  usuarioId: req.auth.usuarioId,
+})
+
 // GET /api/comprobantes/pagos/:id (Orden de Pago o anticipo)
 export const obtenerPago = async (req, res, next) => {
   try {
-    const data = await consultarDetallePago(req.prismaEmpresa, req.params.id, { empresaId: req.contextoEmpresa.empresaId })
+    const data = await consultarDetallePago(req.prismaEmpresa, req.params.id, { empresaId: req.contextoEmpresa.empresaId, usuarioId: req.auth.usuarioId })
     if (!data) return res.status(404).json({ ok: false, error: 'El pago no está disponible.' })
-    res.json({ ok: true, data })
+    res.json({ ok: true, data: { ...data, alcance: alcanceDelDetalle(req) } })
   } catch (error) {
     if (error instanceof ConsultaComprobantesError) return res.status(error.status).json({ ok: false, error: error.message })
     next(error)
@@ -270,18 +277,18 @@ export const obtenerPago = async (req, res, next) => {
 }
 
 // GET /api/comprobantes/:id/aplicaciones y /api/comprobantes/actos/:id (documento 14, sección 29.5). Sólo lectura.
-const consultarVinculos = (consultar, noDisponible) => async (req, res, next) => {
+const consultarVinculos = (consultar, noDisponible, incluirAlcance = false) => async (req, res, next) => {
   try {
-    const data = await consultar(req.prismaEmpresa, req.params.id, { empresaId: req.contextoEmpresa.empresaId })
+    const data = await consultar(req.prismaEmpresa, req.params.id, { empresaId: req.contextoEmpresa.empresaId, usuarioId: req.auth.usuarioId })
     if (!data) return res.status(404).json({ ok: false, error: noDisponible })
-    res.json({ ok: true, data })
+    res.json({ ok: true, data: incluirAlcance ? { ...data, alcance: alcanceDelDetalle(req) } : data })
   } catch (error) {
     if (error instanceof ConsultaComprobantesError) return res.status(error.status).json({ ok: false, error: error.message })
     next(error)
   }
 }
 export const obtenerAplicaciones = consultarVinculos(consultarAplicacionesDeComprobante, 'El comprobante no está disponible.')
-export const obtenerActo = consultarVinculos(consultarActo, 'El acto no está disponible.')
+export const obtenerActo = consultarVinculos(consultarActo, 'El acto no está disponible.', true)
 
 // GET /api/comprobantes/:id/pdf
 // Lectura del original archivado: no depende de ocr.habilitado. El documento lo decide el comprobante, nunca la petición.
