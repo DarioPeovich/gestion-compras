@@ -1046,3 +1046,11 @@ Los anticipos con saldo disponible, los residuos subcentavo y el aislamiento por
 **Presentación aprobada.** **Saldo** reemplazó los encabezados anteriores. Ambas tablas reutilizan un pie destacado, con importes en negrita y alineados debajo de **Debe**, **Haber** y **Saldo**. Se verificó que sus totales no cambian al paginar. El historial mantiene el saldo anterior, identifica el saldo al cierre en el pie y muestra aparte el saldo general actual cuando difiere. Composición incorpora `totalDebe` y `totalHaber` sobre todas las filas devueltas, con la aritmética decimal existente.
 
 **Verificación del ajuste.** Pasaron 21 de 21 pruebas focalizadas de frontend de Cuenta Corriente y detalle de Comprobantes. Los dos totales nuevos y su conciliación se cotejaron mediante los servicios en sólo lectura y en Chrome. Se conservaron el esquema y los datos de desarrollo.
+
+## 31. Secuencia acordada después del cierre de Cuenta Corriente
+
+**Decisión consensuada el 02/01/2027.** Priorizar **Libro IVA Compras**. Una vez finalizado, retomar Tesorería para completar las cuentas e instrumentos financieros, movimientos, anticipos y demás funcionalidades pendientes.
+
+Antes de iniciar el diseño de la integración con Gestión Ventas se considerarán las ideas del propietario. Se deberá consensuar especialmente la administración de cheques propios y de terceros y su integración, preservando la operación sin Internet y evitando la duplicidad de carteras.
+
+El acuerdo fija la secuencia de trabajo. Los diseños técnicos pendientes requerirán su propio consenso y el alcance comercial aprobado se mantiene. [Roadmap](../00-Proyecto/Roadmap.md#alcance-mínimo-de-la-primera-versión-comercial-acordado-22122026).
