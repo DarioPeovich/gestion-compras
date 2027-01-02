@@ -56,6 +56,7 @@ import {
 import { ConsultaComprobantesError, consultarListadoComprobantes } from '../services/listadoComprobantesService.js'
 import { buscarDocumentoDeComprobante, consultarDetalleComprobante } from '../services/detalleComprobanteService.js'
 import { consultarDetallePago } from '../services/detallePagoService.js'
+import { consultarActo, consultarAplicacionesDeComprobante } from '../services/aplicacionesConsultaService.js'
 
 // IDs en tributosSubTabla.fic de HFSQL
 const TRIBUTO_IVA         = 1
@@ -267,6 +268,20 @@ export const obtenerPago = async (req, res, next) => {
     next(error)
   }
 }
+
+// GET /api/comprobantes/:id/aplicaciones y /api/comprobantes/actos/:id (documento 14, sección 29.5). Sólo lectura.
+const consultarVinculos = (consultar, noDisponible) => async (req, res, next) => {
+  try {
+    const data = await consultar(req.prismaEmpresa, req.params.id, { empresaId: req.contextoEmpresa.empresaId })
+    if (!data) return res.status(404).json({ ok: false, error: noDisponible })
+    res.json({ ok: true, data })
+  } catch (error) {
+    if (error instanceof ConsultaComprobantesError) return res.status(error.status).json({ ok: false, error: error.message })
+    next(error)
+  }
+}
+export const obtenerAplicaciones = consultarVinculos(consultarAplicacionesDeComprobante, 'El comprobante no está disponible.')
+export const obtenerActo = consultarVinculos(consultarActo, 'El acto no está disponible.')
 
 // GET /api/comprobantes/:id/pdf
 // Lectura del original archivado: no depende de ocr.habilitado. El documento lo decide el comprobante, nunca la petición.

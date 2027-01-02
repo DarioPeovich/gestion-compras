@@ -4,12 +4,12 @@ import SESButton from '../../ui/actions/SESButton'
 import { Bloque, Numero, Tabla } from '../detalle/DetalleComprobanteVista.jsx'
 import { formatearMonto, rotuloComprobante } from '../detalle/detalleComprobante.js'
 import { formatearFecha } from '../listado/listadoComprobantes.js'
-import { tieneCredito } from './aplicacionNotaCredito.js'
-import DialogoAplicarNotaCredito from './DialogoAplicarNotaCredito.jsx'
 import DialogoRevertirAplicacion from './DialogoRevertirAplicacion.jsx'
+import EnlaceDetalle from './EnlaceDetalle.jsx'
+import { rutaActo } from './rutasAplicacion.js'
 
 // `onCambio` avisa que los saldos cambiaron para que la pantalla que la contiene actualice los suyos.
-export default function AplicacionesNotaCredito({ notaId, onCambio, onAbrirComprobante }) {
+export default function AplicacionesNotaCredito({ notaId, onCambio, onAbrirComprobante, onAbrir }) {
   const [datos, setDatos] = useState(null)
   const [dialogo, setDialogo] = useState(null)
   const cargar = useCallback(() => consultarAplicaciones(notaId).then(setDatos).catch(() => setDatos({ error: true })), [notaId])
@@ -29,19 +29,15 @@ export default function AplicacionesNotaCredito({ notaId, onCambio, onAbrirCompr
     )
   }
 
-  const { nota, aplicaciones, facturas, puedeOperar } = datos
+  const { nota, aplicaciones } = datos
   return (
     <>
       <Bloque titulo="Crédito disponible">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-2xl font-semibold tabular-nums text-slate-900">{formatearMonto(nota.disponible)}</p>
-          {puedeOperar && tieneCredito(nota) && facturas.length > 0 && <SESButton onClick={() => setDialogo({ tipo: 'aplicar' })}>Aplicar a factura</SESButton>}
-        </div>
-        {puedeOperar && tieneCredito(nota) && facturas.length === 0 && <p className="mt-2 text-sm text-slate-600">No hay facturas con saldo pendiente de este proveedor.</p>}
+        <p className="text-2xl font-semibold tabular-nums text-slate-900">{formatearMonto(nota.disponible)}</p>
       </Bloque>
       <Bloque titulo="Aplicaciones">
-        {aplicaciones.length === 0 ? <p className="text-sm text-slate-600">La nota todavía no se aplicó a ninguna factura.</p> : (
-          <Tabla columnas={[['Fecha'], ['Factura'], ['Importe', true], ['Operador'], ['Estado'], ['Acciones']]}>
+        {aplicaciones.length === 0 ? <p className="text-sm text-slate-600">La nota todavía no se aplicó a ningún comprobante.</p> : (
+          <Tabla columnas={[['Fecha'], ['Comprobante'], ['Importe', true], ['Operador'], ['Estado'], ['Origen'], ['Acciones']]}>
             {aplicaciones.map((a) => (
               <tr key={a.id}>
                 <td className="whitespace-nowrap px-3 py-3">{formatearFecha(a.fecha)}</td>
@@ -53,6 +49,9 @@ export default function AplicacionesNotaCredito({ notaId, onCambio, onAbrirCompr
                     ? <span className="text-slate-500">Revertida el {formatearFecha(a.reversion.fecha)}{a.reversion.operador && ` por ${a.reversion.operador}`}{a.reversion.motivo && `: ${a.reversion.motivo}`}</span>
                     : 'Vigente'}
                 </td>
+                <td className="whitespace-nowrap px-3 py-3">
+                  <EnlaceDetalle ruta={rutaActo(a.acto)} onAbrir={onAbrir}>{a.acto ? (a.acto.tipo === 'orden' ? 'Ver orden' : 'Ver aplicación') : '—'}</EnlaceDetalle>
+                </td>
                 <td className="px-3 py-3">
                   {a.revertible && <SESButton variant="secondary" size="sm" onClick={() => setDialogo({ tipo: 'revertir', aplicacion: a })}>Revertir</SESButton>}
                 </td>
@@ -61,7 +60,6 @@ export default function AplicacionesNotaCredito({ notaId, onCambio, onAbrirCompr
           </Tabla>
         )}
       </Bloque>
-      {dialogo?.tipo === 'aplicar' && <DialogoAplicarNotaCredito notaId={notaId} onCerrar={cerrar} onAplicada={cerrar} onGuardada={actualizar} />}
       {dialogo?.tipo === 'revertir' && <DialogoRevertirAplicacion notaId={notaId} aplicacion={dialogo.aplicacion} onCerrar={cerrar} onRevertida={cerrar} />}
     </>
   )

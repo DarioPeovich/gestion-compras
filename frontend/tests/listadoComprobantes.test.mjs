@@ -276,3 +276,29 @@ test('Nuevo comprobante conserva sus verificaciones y el listado no reconcilia',
   assert.doesNotMatch(listado + servicio, /reconciliar-pendientes|\/sync|\/registrar/)
   assert.match(await leer('../src/components/ui/layout/SESLayout.jsx'), /to: "\/comprobantes\/nuevo"/)
 })
+
+test('historial de aplicaciones y acto sin orden: enlaces a comprobantes y actos, sin acciones de escritura', async () => {
+  const { DatosActo } = await servidor.ssrLoadModule('/src/components/comprobantes/detalle/DetalleActo.jsx')
+  const { rutaActo, rutaDocumento } = await servidor.ssrLoadModule('/src/components/comprobantes/aplicaciones/rutasAplicacion.js')
+  assert.deepEqual(
+    [rutaDocumento({ origen: 'comprobante', id: 4 }), rutaDocumento({ origen: 'pago', id: 4 }), rutaDocumento({ origen: 'pago', id: null })],
+    ['/comprobantes/4', '/comprobantes/pagos/4', null],
+  )
+  assert.deepEqual([rutaActo({ tipo: 'orden', id: 2 }), rutaActo({ tipo: 'aplicacion', id: 'u' }), rutaActo(null)], ['/comprobantes/pagos/2', '/comprobantes/actos/u', null])
+
+  const documento = (id, tipo, codigo, extra = {}) => ({ origen: 'comprobante', id, tipo, tipo_codigo: codigo, punto_venta: 9001, numero_comprobante: 1, ...extra })
+  const acto = {
+    id: 'u', proveedor: { razon_social: 'Alberdi', cuit: '30-1' }, fecha: '2026-12-31', estado: 'VIGENTE', importe: '42',
+    aplicaciones: [{
+      id: 1, fecha: '2026-12-31', importe: '42', operador: 'Admin', reversion: null, acto: { tipo: 'aplicacion', id: 'u' },
+      credito: documento(7, 'NC Compra A', 'NCCmp_A'), debito: documento(8, 'Factura Compra A', 'FacCmp_A'),
+    }],
+  }
+  const html = pintar(DatosActo, { acto })
+  for (const texto of ['Alberdi', 'Vigente', '31/12/2026', '$ 42,00', 'NC Compra A 09001-00000001', 'Factura Compra A 09001-00000001', 'Admin']) assert.ok(html.includes(texto), texto)
+  // Sólo los dos comprobantes son enlaces: el acto no se enlaza a sí mismo.
+  assert.equal(html.match(/<button/g).length, 2)
+  assert.doesNotMatch(html, /Revertir|Anular/)
+  const router = await readFile(new URL('../src/router/AppRouter.jsx', import.meta.url), 'utf8')
+  assert.match(router, /path="\/comprobantes\/actos\/:id"[\s\S]{0,120}<DetalleActo \/>/)
+})

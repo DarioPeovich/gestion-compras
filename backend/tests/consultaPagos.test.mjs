@@ -8,13 +8,15 @@ import { PrismaClient } from '@prisma/client'
 import express from 'express'
 
 import { PrismaClient as PrismaGlobal } from '../generated/prisma-global/index.js'
-import { listarComprobantes, obtenerPago } from '../src/controllers/comprobantes.controller.js'
+import { listarComprobantes, obtenerActo, obtenerAplicaciones, obtenerPago } from '../src/controllers/comprobantes.controller.js'
 import { errorHandler } from '../src/middleware/errorHandler.js'
 import { crearResolverContextoEmpresa } from '../src/middleware/resolverContextoEmpresa.js'
 import { crearResolverPrismaEmpresa } from '../src/middleware/resolverPrismaEmpresa.js'
 import comprobantesRouter from '../src/routes/comprobantes.routes.js'
+import { consultarActo } from '../src/services/aplicacionesConsultaService.js'
 import { consultarDetallePago } from '../src/services/detallePagoService.js'
 import { consultarListadoComprobantes } from '../src/services/listadoComprobantesService.js'
+import { crearServicioAplicacionNotasCredito } from '../src/services/aplicacionNotasCreditoService.js'
 import { crearServicioOrdenesPago } from '../src/services/ordenesPagoService.js'
 import { crearServicioTesoreria } from '../src/services/tesoreriaAdministracionService.js'
 import { crearServicioMovimientosTesoreria } from '../src/services/tesoreriaMovimientosService.js'
@@ -94,9 +96,12 @@ const sembrar = async () => {
 
   // Aplicación con neto cero: no crea orden.
   const saldada = await comprobante('25', '2026-03-06')
+  d.saldada = saldada
+  d.notaNeto = await comprobante('25', '2026-03-06', nota)
+  d.neto = randomUUID()
   await ordenes.confirmarConjunta(db, {
-    operacionId: randomUUID(), proveedorId: d.proveedor, fecha: '2026-03-15',
-    debitos: [fila('FACTURA', saldada, '25')], creditos: [fila('NOTA_CREDITO', await comprobante('25', '2026-03-06', nota), '25')],
+    operacionId: d.neto, proveedorId: d.proveedor, fecha: '2026-03-15',
+    debitos: [fila('FACTURA', saldada, '25')], creditos: [fila('NOTA_CREDITO', d.notaNeto, '25')],
   }, ctx())
 
   // Pago anterior sin estado y una factura de otro proveedor con la misma fecha que la orden conjunta.
@@ -136,6 +141,8 @@ before(async () => {
   )
   router.get('/', listarComprobantes)
   router.get('/pagos/:id', obtenerPago)
+  router.get('/actos/:id', obtenerActo)
+  router.get('/:id/aplicaciones', obtenerAplicaciones)
   app.use('/api/comprobantes', router)
   app.use(errorHandler)
   await new Promise((resolve) => { servidor = app.listen(0, '127.0.0.1', resolve) })
@@ -154,6 +161,10 @@ test('la ruta del detalle de pago está en el router de Comprobantes, detrás de
   const ruta = comprobantesRouter.stack.find((capa) => capa.route?.path === '/pagos/:id')
   assert.equal(ruta.route.methods.get, true)
   assert.deepEqual(ruta.route.stack.map((capa) => capa.handle), [obtenerPago])
+  for (const [camino, controlador] of [['/actos/:id', obtenerActo], ['/:id/aplicaciones', obtenerAplicaciones]]) {
+    const capa = comprobantesRouter.stack.find((c) => c.route?.path === camino)
+    assert.deepEqual([capa.route.methods.get, capa.route.stack.map((c) => c.handle)], [true, [controlador]])
+  }
 })
 
 const ESPERADO = ['Orden de Pago 3', 'Anticipo 2', 'Orden de Pago 1', 'Factura', 'Factura', 'Nota', 'Factura', 'Factura', 'Nota', 'Factura']
@@ -272,4 +283,73 @@ pg('paginación con las dos fuentes mezcladas: cada fila una sola vez, en el ord
     assert.deepEqual(paginas.flatMap(claves), completa, orden)
     assert.equal(new Set(completa).size, 15, orden)
   }
+})
+
+pg('navegación entre comprobantes y actos: neto cero, orden, reversión, vínculo histórico y aislamiento', async () => {
+  const tipoNota = d.nota.comprobante_tipo_id
+  let numero = 100
+  const crear = (total, fecha, comprobanteTipo = d.factura.comprobante_tipo_id) => db.compras_comprobantes.create({ data: {
+    proveedor_id: d.proveedor, comprobante_tipo_id: comprobanteTipo, punto_venta: 1, numero_comprobante: ++numero, fecha: dia(fecha), total, saldo: total, usuario_id: 1,
+  } })
+  // Siembra propia, después de las pruebas del listado para no alterar sus recuentos.
+  // Aplicación individual de una nota (servicio que se conserva), revertida; y un vínculo histórico sin identidad.
+  const notas = crearServicioAplicacionNotasCredito({ usuarios: global })
+  d.individual = await crear('40', '2026-03-07')
+  d.notaIndividual = await crear('15', '2026-03-07', tipoNota)
+  d.operacionIndividual = randomUUID()
+  const hecha = await notas.aplicar(db, d.notaIndividual.id, {
+    operacionId: d.operacionIndividual, facturaId: d.individual.id, importe: '15', saldoNota: '15', saldoFactura: '40', fecha: '2026-03-16',
+  }, ctx())
+  assert.equal((await notas.consultar(db, d.notaIndividual.id, ctx())).aplicaciones[0].revertible, true)
+  await notas.revertir(db, d.notaIndividual.id, hecha.aplicacion.id, { operacionId: randomUUID(), fecha: '2026-03-17', motivo: 'factura equivocada' }, ctx())
+  d.sinIdentidad = await crear('8', '2026-03-07')
+  await db.compras_cc_aplicaciones.create({ data: {
+    proveedor_id: d.proveedor, factura_id: d.sinIdentidad.id, nota_credito_id: d.notaIndividual.id, importe: '1', fecha: dia('2026-03-18'), usuario_id: 1,
+  } })
+
+  const pedir = async (ruta, quien = 'lectora') => {
+    const r = await fetch(`${url}${ruta}`, { headers: { 'x-usuario': quien } })
+    return { status: r.status, ...(await r.json()) }
+  }
+  const de = async (documento) => (await pedir(`/${documento.id}/aplicaciones`)).data
+  const acto = { tipo: 'aplicacion', id: d.neto }
+
+  // Los dos comprobantes del neto cero llevan al mismo acto.
+  const [porFactura, porNota] = [await de(d.saldada), await de(d.notaNeto)]
+  assert.deepEqual([porFactura.map((a) => a.acto), porNota.map((a) => a.acto)], [[acto], [acto]])
+  assert.deepEqual([porFactura[0].credito.id, porFactura[0].debito.id], [d.notaNeto.id, d.saldada.id])
+  const detalleActo = (await pedir(`/actos/${d.neto}`)).data
+  assert.deepEqual([detalleActo.proveedor.razon_social, detalleActo.fecha, detalleActo.estado, detalleActo.importe, detalleActo.aplicaciones.length],
+    ['Proveedor Uno', '2026-03-15', 'VIGENTE', '25', 1])
+  assert.deepEqual(Object.keys(detalleActo).sort(), ['aplicaciones', 'estado', 'fecha', 'id', 'importe', 'proveedor'], 'sin resultado de idempotencia')
+
+  // Las aplicaciones de una orden conjunta, incluidas las de créditos, llevan a la orden; su operación no es un acto aparte.
+  assert.deepEqual((await de(d.factura)).map((a) => a.acto), [{ tipo: 'orden', id: d.conjunta.id }, { tipo: 'orden', id: d.conjunta.id }])
+  assert.deepEqual((await de(d.nota)).map((a) => a.acto), [{ tipo: 'orden', id: d.conjunta.id }])
+  const { operacion_id: delaOrden } = await db.compras_pagos.findUnique({ where: { id: d.conjunta.id } })
+  assert.equal((await pedir(`/actos/${delaOrden}`)).status, 404)
+
+  // Anticipo: el pago identifica el crédito; cada aplicación tiene su propio acto, también la revertida.
+  const delAnticipo = await de(d.debito)
+  assert.deepEqual(delAnticipo.map((a) => [a.acto.tipo, a.credito.origen, a.credito.id, a.reversion?.motivo ?? null]),
+    [['aplicacion', 'pago', d.anticipo.id, 'mal imputada'], ['aplicacion', 'pago', d.anticipo.id, null]])
+  assert.notEqual(delAnticipo[0].acto.id, delAnticipo[1].acto.id)
+  assert.deepEqual((await detalle(d.anticipo.id)).aplicaciones.map((a) => a.acto), delAnticipo.map((a) => a.acto))
+
+  // Orden directa anterior: se conserva su vínculo.
+  assert.deepEqual((await detalle(d.anulada.id)).aplicaciones.map((a) => a.acto), [{ tipo: 'orden', id: d.anulada.id }])
+
+  // Aplicación individual revertida, y un vínculo sin identidad que no inventa acto.
+  const historial = await de(d.notaIndividual)
+  assert.deepEqual(historial.map((a) => a.acto), [{ tipo: 'aplicacion', id: d.operacionIndividual }, null])
+  // Por el servicio, con la base global descartable: el controlador resuelve los nombres contra la global configurada.
+  const individual = await consultarActo(db, d.operacionIndividual, { empresaId: u.ana.empresaId, global })
+  assert.deepEqual([individual.estado, individual.importe, individual.aplicaciones[0].operador, individual.aplicaciones[0].reversion],
+    ['REVERTIDO', '15', 'ana', { fecha: '2026-03-17', motivo: 'factura equivocada', usuario: 'ana' }])
+
+  // La otra empresa no ve el acto ni el historial, aunque use los mismos identificadores.
+  assert.equal((await pedir(`/actos/${d.neto}`, 'bruno')).status, 404)
+  const ajeno = await pedir(`/${d.saldada.id}/aplicaciones`, 'bruno')
+  assert.ok(ajeno.status === 404 || ajeno.data.length === 0)
+  assert.equal((await pedir('/actos/abc')).status, 400)
 })

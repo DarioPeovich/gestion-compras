@@ -606,7 +606,7 @@ La última corrida de anticipos y Orden de Pago directa pasó **16 de 16 pruebas
 - Se aplican notas de crédito fiscales e internas definitivas con crédito disponible a facturas definitivas con saldo pendiente, del mismo proveedor y empresa. Las aplicaciones son parciales o totales y usan la precisión exacta de los saldos (hasta seis decimales). La regla de centavos de pagos y anticipos no cambia.
 - La fecha efectiva es igual o posterior a la de ambos documentos y no puede ser futura. Aplicar reduce los dos saldos; revertir restituye el importe íntegro y conserva la aplicación, con fecha, operador y motivo. El saldo general de Cuenta Corriente no cambia.
 - Aplicar y revertir exigen usuario activo con permiso de confeccionar, sin autorización de Tesorería. No generan órdenes, movimientos, numeración ni cambios fiscales o de stock.
-- La entrada es el detalle de la nota de crédito. Presenta el crédito disponible y el historial, con acceso a la factura y reversión con motivo. Al confirmar se informan los saldos revisados. Si el servidor responde que cambiaron, el diálogo muestra los vigentes y pide revisar antes de confirmar. El diálogo sólo necesita el identificador de la nota, para reutilizarlo desde la futura Cuenta Corriente.
+- En este cierre, el detalle de la nota de crédito permitía aplicar crédito a una factura, consultar su historial y efectuar la reversión individual con motivo. Al confirmar se informan los saldos revisados. Si cambiaron, el diálogo muestra los vigentes y pide revisar antes de confirmar. La vía de alta directa y su posible reutilización desde Cuenta Corriente quedan reemplazadas por el acuerdo de la sección 29.5. El historial y la reversión individual se conservan.
 - Si se pierde la respuesta, el diálogo abierto conserva el pedido completo y su identidad. El reintento puede recuperar el resultado guardado sin duplicar la aplicación. El diálogo, el historial y la reversión usan las etiquetas del detalle.
 
 ### 22.1 Validación y cierre
@@ -864,7 +864,7 @@ Se conservan los comprobantes anulados y la trazabilidad del acto original y de 
 
 **Criterio de aceptación.** Consultar en desarrollo la Orden de Pago `0001-00000001` registrada en la sección 28.2. Debe aparecer una sola vez, con total de $150,00, sus tres aplicaciones y sus medios de $100,00 por transferencia y $50,00 por efectivo. El acto de neto cero de $42,00 queda fuera de las filas del listado. Verificar que **Ver** abra el detalle correcto aunque coincidan IDs entre fuentes, y que al volver se conserven filtros, orden y página. Comprobar los filtros combinados y el recuento y orden global al cambiar de página. Con datos descartables, verificar un anticipo, una orden anulada y el aislamiento por empresa. Verificar que se conserve la navegación de **Remitos** y el aviso de pendientes.
 
-En un segundo microobjetivo, completar la lectura de las aplicaciones desde los comprobantes involucrados y el acceso al detalle del acto conjunto, incluido el neto cero. Después de validar la consulta, incorporar la anulación o reversión desde el detalle correspondiente con los permisos y circuitos existentes. Este segundo microobjetivo y la anulación o reversión quedan pendientes de autorización.
+La consulta de aplicaciones y el acceso al acto conjunto se incorporaron en el segundo microobjetivo (sección 29.5). La anulación o reversión desde el detalle correspondiente sigue pendiente de implementación.
 
 ### 29.4 Validación y cierre
 
@@ -880,4 +880,31 @@ En un segundo microobjetivo, completar la lectura de las aplicaciones desde los 
 
 **Comprobaciones técnicas.** Codex repitió 40 pruebas focalizadas de frontend y 6 pruebas de backend sin PostgreSQL, todas aprobadas. Se corroboraron los importes, los vínculos y el recuento del listado mediante consultas de sólo lectura en `compras_dev`. La corrida focalizada de consulta de pagos pasó **9 de 9** e incluyó pruebas en bases PostgreSQL descartables para los **anticipos y las órdenes anuladas**, la consulta sin permisos operativos y el aislamiento entre empresas. La validación en Chrome sobre `compras_dev` cubrió la orden ejecutada disponible. Se conservaron los datos y el esquema de desarrollo.
 
-**Pendiente.** Completar la consulta del acto conjunto de aplicación de créditos, aprovechando el historial ya visible en la nota y los vínculos existentes. La anulación de órdenes y la reversión desde la interfaz quedan para un recorte posterior.
+El cierre de la consulta del acto conjunto de aplicación de créditos se registra en la sección 29.6.
+
+### 29.5 Consulta de aplicaciones y del acto que las originó
+
+**Decisiones consensuadas el 01/01/2027. Microobjetivo 2 implementado y validado en desarrollo ese día.** Las aplicaciones se consultan desde el detalle de facturas, notas de débito y de crédito fiscales e internas, Órdenes de Pago y anticipos, con enlaces a los comprobantes relacionados y al acto de origen. El detalle de Orden de Pago se reutiliza cuando el acto generó una orden. Los actos de neto cero se consultan desde los detalles involucrados, sin fila propia ni menú independiente. Se conserva el historial de las aplicaciones revertidas y sus datos de reversión.
+
+**Decisión reemplazada.** La vía de alta desde el detalle de la nota de crédito y la idea de reutilizar ese diálogo de alta en la futura Cuenta Corriente (sección 22) se reemplazan por **Pagos → Nueva Orden de Pago** como única vía operativa de la interfaz para registrar aplicaciones, incluso con neto cero. Los servicios individuales del backend de las secciones 21 y 22 siguen disponibles. Se mantienen las acciones de reversión ya disponibles y sus permisos. Las nuevas acciones de anulación o reversión quedan para otro microobjetivo.
+
+**Cobertura verificada antes de retirar «Aplicar a factura».** Nueva Orden de Pago admite elegir una factura y una nota de crédito fiscal o interna, o una factura y un anticipo, del mismo proveedor. Se informa el mismo importe en ambas filas, total o parcial, y se confirma con neto cero. La nota usa hasta seis decimales exactos y el anticipo, centavos. Se mantienen la fecha efectiva y la validación de los saldos. Sólo se exige **Confeccionar** y se registran las aplicaciones sin generar una orden, numeración, medios ni movimientos. El circuito conjunto admite además notas de débito como destino. Codex comprobó la preparación de los tres pares con datos simulados y ejecutó las ocho pruebas focalizadas de Nueva Orden de Pago.
+
+**Diferencia reproducida y corregida.** La validación individual admite anticipos de hasta 13 cifras enteras. Antes de la corrección, la confirmación conjunta sólo admitía 12 cifras enteras al leer el saldo revisado. Rechazaba una aplicación de $60,00 si el anticipo tenía $1.000.000.000.000,00 disponibles, aunque la preparación del mismo par funcionaba. La confirmación conjunta ahora admite el rango vigente del anticipo en su importe y saldo, con dos decimales, y conserva las reglas de los comprobantes. Una prueba en base descartable reprodujo el rechazo antes del ajuste.
+
+**Alcance técnico implementado.** Reutilizar los historiales existentes y presentar cada aplicación desde sus vínculos en `compras_cc_aplicaciones`. Dar prioridad a la orden creada por el `operacion_id` de la aplicación. Si el crédito proviene de un anticipo, su `pago_id` identifica el comprobante de origen del crédito. El acto puede ser distinto y se identifica por `operacion_id`. Un acto con neto cero se consulta por ese identificador, con fecha, proveedor, aplicaciones, importes y estado registrado. Para las aplicaciones individuales anteriores que tengan identidad y no tengan orden, se puede reutilizar la misma presentación de sólo lectura con su única aplicación. Para una orden directa anterior, el vínculo de pago identifica su detalle cuando corresponda. Si el dato histórico que identifica el acto falta, se muestran los vínculos registrados. El acceso usa la empresa autenticada y los permisos de lectura de Comprobantes.
+
+### 29.6 Validación y cierre del microobjetivo 2
+
+**Cerrado funcionalmente en desarrollo el 01/01/2027, con aprobación de Dario.** Se recorrió Chrome en Puma 7 y 50 con los registros existentes de `compras_dev`.
+
+| Comprobación en Chrome | Resultado |
+| --- | --- |
+| Consulta del acto de neto cero | Desde la Factura A y la NC A `09001-00000001` de Alberdi, **Ver aplicación** abrió el mismo acto vigente por **$42,00**. Desde ese detalle se pudo volver a ambos comprobantes. La nota mostró **$3.305,92** de crédito disponible. |
+| Navegación a la orden y sus comprobantes | Desde la aplicación de **$50,00** en la factura, **Ver orden** abrió la Orden de Pago `0001-00000001`. Desde la orden se abrió la ND interna `0000-00000000` y se verificó su aplicación de **$100,00**, vinculada a la misma orden. |
+| Regreso a Comprobantes | Se conservaron **Todas las fechas**, proveedor **Alberdi**, tipo **Factura Compra A**, número `09001-00000001` y orden por fecha descendente. |
+| Vía única de alta | La nota conservó el crédito y el historial, y dejó de ofrecer **Aplicar a factura**. Desde **Pagos → Nueva Orden de Pago** se preparó un cruce de **$1,00** entre la nota y el débito interno, con neto **$0,00**. Se llegó a la revisión y se salió sin registrar. |
+
+**Pruebas automatizadas.** Codex repitió **31 de 31** pruebas focalizadas de frontend. La corrida focalizada de backend pasó **21 de 21** en PostgreSQL descartable y cubrió el historial de aplicaciones revertidas, el aislamiento entre empresas, la equivalencia del alta con neto cero y el saldo de anticipo de 13 cifras enteras. En `compras_dev` se validaron la consulta y la preparación en Chrome sin modificar datos ni registrar aplicaciones nuevas. El caso revertido se verificó sólo en bases descartables.
+
+**Limitación temporal aceptada al cerrar.** Las nuevas aplicaciones forman parte de un acto conjunto. El backend permite deshacerlo completo y la interfaz todavía carece de esa acción. Las aplicaciones individuales anteriores que admitían **Revertir** conservan esa acción y sus permisos. La reversión de actos conjuntos desde la interfaz corresponde al siguiente microobjetivo.

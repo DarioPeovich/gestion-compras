@@ -538,7 +538,7 @@ La presentación se adapta a lo que se registró:
 - Las Notas de Débito y notas internas sin artículos muestran su motivo registrado en la cabecera y su importe, evitando una tabla de artículos vacía o la repetición del motivo en observaciones. Las notas internas omiten el período fiscal aunque el dato exista en la cabecera. Los comprobantes fiscales conservan ese campo cuando está informado. La numeración interna persistida se muestra como identificación definitiva.
 - En el detalle fiscal, ICL e IDC se presentan debajo del Impuesto interno como componentes de su desglose si existe una única fila de Impuesto interno identificable. Se conservan los importes y bases de cada fila. En los demás casos, las filas se muestran individualmente con sus datos registrados.
 
-En el detalle de una nota de crédito fiscal o interna, **Crédito disponible** y **Aplicaciones** muestran el saldo y el historial. Con permiso de confeccionar, el operador puede aplicar crédito a una factura del mismo proveedor o revertir una aplicación con motivo. El diálogo conserva la precisión exacta y permite revisar los saldos si cambiaron antes de confirmar. El historial ofrece acceso al detalle de la factura. [Reglas y validación en el documento 14](14-Tesoreria-y-Orden-de-Pago.md#22-aplicación-de-notas-de-crédito-a-facturas).
+En el detalle de una nota de crédito fiscal o interna, **Crédito disponible** y **Aplicaciones** muestran el saldo y el historial. El historial ofrece acceso al comprobante relacionado y permite revertir las aplicaciones individuales habilitadas con el permiso de confeccionar y un motivo. El alta directa desde este detalle se retiró de la interfaz y las aplicaciones se registran desde **Nueva Orden de Pago**, según [Consulta de aplicaciones desde Comprobantes](#consulta-de-aplicaciones-desde-comprobantes). [Reglas y validación en el documento 14](14-Tesoreria-y-Orden-de-Pago.md#22-aplicación-de-notas-de-crédito-a-facturas).
 
 ### Documento original asociado
 
@@ -667,6 +667,14 @@ La consulta del documento asociado quedó para el microobjetivo 3.
 **Presentación (decisión consensuada, 31/12/2026).** En la pestaña principal, usar **Fecha**, **Tipo**, **Número**, **Proveedor**, **Total** y **Ver**. La fecha es la de emisión para facturas y notas, y la del pago para órdenes y anticipos. Usar fecha descendente como orden inicial, mantener **Últimos ingresados** como opción y conservar el período inicial de 30 días. El filtro **Tipo** distingue **Orden de Pago** de **Anticipo**. Identificar junto al tipo las **Órdenes de Pago anuladas** y los **Anticipos anulados**, conservando el número, la fecha y el importe registrados.
 
 **Microobjetivo 1 cerrado en desarrollo el 01/01/2027.** Dario aprobó la presentación de la pestaña **Comprobantes** y el recorrido en Chrome con Puma 7 y 50. Se verificaron el listado unificado, los filtros, la paginación, el detalle de la orden de Alberdi y la navegación de Remitos. El caso de neto cero se consultó en el historial de la nota de crédito. Los anticipos y las órdenes anuladas se verificaron en bases descartables. [Validación y cierre en el documento 14](14-Tesoreria-y-Orden-de-Pago.md#294-validación-y-cierre).
+
+#### Consulta de aplicaciones desde Comprobantes
+
+**Microobjetivo 2 cerrado en desarrollo el 01/01/2027.** Las aplicaciones se consultan desde el detalle de las facturas, notas de débito y de crédito fiscales e internas, Órdenes de Pago y anticipos involucrados. El historial permite abrir los comprobantes relacionados y el acto que originó la aplicación. Cuando el acto generó una orden, se abre su detalle. Los actos con neto cero tienen un detalle accesible desde el historial, sin fila propia en Comprobantes ni menú independiente.
+
+El historial conserva las aplicaciones revertidas, con su importe y fecha originales y los datos de reversión disponibles. La consulta mantiene el acceso de lectura por empresa ya acordado para Comprobantes. Los permisos y acciones vigentes de reversión se conservan.
+
+**Decisión reemplazada.** La creación de aplicaciones desde el detalle de una nota de crédito se reemplaza por **Pagos → Nueva Orden de Pago** como única vía operativa en la interfaz, también cuando el importe a pagar sea cero. El detalle conserva crédito disponible, historial y reversión individual ya habilitada. En Chrome se comprobó el acceso al mismo acto de $42,00 desde la factura y la nota de crédito de Alberdi, los enlaces a la orden y a los comprobantes relacionados, y el regreso al listado con los filtros vigentes. La reversión del acto conjunto desde la interfaz queda pendiente. [Validación y cierre en el documento 14](14-Tesoreria-y-Orden-de-Pago.md#296-validación-y-cierre-del-microobjetivo-2).
 
 ## Alta Inteligente de Artículos — definición futura
 

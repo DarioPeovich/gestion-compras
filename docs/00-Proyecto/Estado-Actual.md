@@ -474,7 +474,9 @@ Quedan 17 fallas de pruebas preexistentes sin corregir, y al implementar la Orde
 
 **Confirmación desde la interfaz cerrada en desarrollo (31/12/2026).** Nueva Orden de Pago permite combinar efectivo y transferencias de una Tesorería o aplicar créditos con neto cero. La recuperación de respuestas inciertas reutiliza el pedido original dentro de la misma sesión. En Chrome se validaron ambas variantes en `compras_dev` y se cotejaron sus efectos en PostgreSQL. [Validación del cierre](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#282-validación-en-chrome-y-cierre)
 
-**Consulta unificada de Comprobantes cerrada en desarrollo (01/01/2027).** Incluye órdenes y anticipos en el listado de facturas y notas, con detalle de sólo lectura y acceso acotado a la empresa. En Chrome se comprobó la orden ejecutada de Alberdi, la conservación de filtros y la pestaña Remitos. Los anticipos y las órdenes anuladas se verificaron en bases descartables. El acto conjunto de neto cero y la anulación o reversión desde la interfaz quedan pendientes. [Validación del cierre](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#294-validación-y-cierre)
+**Consulta unificada de Comprobantes cerrada en desarrollo (01/01/2027).** Incluye órdenes y anticipos en el listado de facturas y notas, con detalle de sólo lectura y acceso acotado a la empresa. En Chrome se comprobó la orden ejecutada de Alberdi, la conservación de filtros y la pestaña Remitos. Los anticipos y las órdenes anuladas se verificaron en bases descartables. [Validación del cierre](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#294-validación-y-cierre)
+
+**Consulta de aplicaciones cerrada en desarrollo (01/01/2027).** Los detalles de Comprobantes enlazan los documentos relacionados y el acto de origen, incluidos los de neto cero. **Nueva Orden de Pago** es la única vía de alta desde la interfaz. Las aplicaciones individuales que admitían reversión conservan esa acción. La reversión del acto conjunto todavía está disponible sólo por backend. [Validación del cierre](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#296-validación-y-cierre-del-microobjetivo-2)
 
 ### Anticipos a proveedores
 

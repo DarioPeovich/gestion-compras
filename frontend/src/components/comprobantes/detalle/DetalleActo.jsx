@@ -1,0 +1,73 @@
+// Detalle mínimo de sólo lectura de un acto de aplicación sin Orden de Pago (documento 14, sección 29.5). No calcula importes.
+import { useEffect, useState } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
+import { ArrowLeftRight } from 'lucide-react'
+import SESButton from '../../ui/actions/SESButton'
+import SESBadge from '../../ui/feedback/SESBadge'
+import SESSection from '../../ui/layout/SESSection'
+import { obtenerActo } from '../../../services/comprobantesService.js'
+import BloqueAplicaciones from '../aplicaciones/TablaAplicaciones.jsx'
+import { formatearFecha } from '../listado/listadoComprobantes.js'
+import { formatearMonto } from './detalleComprobante.js'
+import { Bloque, Datos, EstadoDetalle, VolverAlListado } from './DetalleComprobanteVista.jsx'
+
+export function DatosActo({ acto, onAbrir }) {
+  return (
+    <>
+      <Bloque titulo="Proveedor">
+        <Datos pares={[['Razón social', acto.proveedor.razon_social], ['CUIT', acto.proveedor.cuit ?? 'Sin dato']]} />
+      </Bloque>
+      <Bloque titulo="Datos de la aplicación">
+        <Datos pares={[
+          ['Estado', <SESBadge variant={acto.estado === 'REVERTIDO' ? 'danger' : 'success'}>{acto.estado === 'REVERTIDO' ? 'Revertida' : 'Vigente'}</SESBadge>],
+          ['Fecha', formatearFecha(acto.fecha)],
+          ['Importe aplicado', formatearMonto(acto.importe)],
+        ]} />
+      </Bloque>
+      <BloqueAplicaciones aplicaciones={acto.aplicaciones} actual={`/comprobantes/actos/${acto.id}`} onAbrir={onAbrir} />
+    </>
+  )
+}
+
+export default function DetalleActo() {
+  const { id } = useParams()
+  const navigate = useNavigate()
+  const [intento, setIntento] = useState(0)
+  const [respuesta, setRespuesta] = useState(null)
+  const clave = `${id}:${intento}`
+
+  useEffect(() => {
+    const control = new AbortController()
+    obtenerActo(id, { signal: control.signal })
+      .then((acto) => { if (!control.signal.aborted) setRespuesta({ clave, acto }) })
+      .catch((error) => {
+        if (control.signal.aborted) return
+        setRespuesta({ clave, noDisponible: error?.status === 404 || error?.status === 400, error: true })
+      })
+    return () => control.abort()
+  }, [id, clave])
+
+  const consulta = respuesta?.clave === clave ? respuesta : { cargando: true }
+  const { acto } = consulta
+  const volver = () => navigate('/comprobantes')
+
+  return (
+    <SESSection
+      title="Aplicación de créditos"
+      subtitle={acto ? acto.proveedor.razon_social : undefined}
+      icon={ArrowLeftRight}
+      actions={<VolverAlListado onVolver={volver} />}
+    >
+      {acto ? (
+        <>
+          <DatosActo acto={acto} onAbrir={navigate} />
+          <div className="mt-8 border-t border-slate-200 pt-6"><VolverAlListado onVolver={volver} /></div>
+        </>
+      ) : (
+        <EstadoDetalle consulta={consulta} sujeto="acto">
+          <SESButton variant="secondary" onClick={() => setIntento((actual) => actual + 1)}>Reintentar</SESButton>
+        </EstadoDetalle>
+      )}
+    </SESSection>
+  )
+}

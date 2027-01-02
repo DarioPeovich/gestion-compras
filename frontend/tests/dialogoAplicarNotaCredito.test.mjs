@@ -134,3 +134,33 @@ test('si al reintentar los saldos cambiaron, se recargan y la nueva confirmació
     globalThis.fetch = anterior
   }
 })
+
+test('el detalle de la nota conserva crédito, enlaces y reversión habilitada, sin alta directa', async () => {
+  const anterior = globalThis.fetch
+  const aplicacion = (id, extra) => ({
+    id, importe: '10', fecha: '2026-03-12', operador: 'Prueba, Ana', destino: { id: 11, ...identificacion('Factura Compra A', 'FacCmp_A', 11) }, ...extra,
+  })
+  const abiertos = []
+  try {
+    globalThis.fetch = async () => new Response(JSON.stringify({
+      ok: true, puedeOperar: true,
+      nota: { id: 3, proveedor: 'ACME', ...identificacion('Nota Crédito Interna Compra', 'NCInt_Cmp', 3), fecha: '2026-03-10', disponible: '80.000004' },
+      facturas: [{ id: 11, ...identificacion('Factura Compra A', 'FacCmp_A', 11), fecha: '2026-03-05', saldo: '50' }],
+      aplicaciones: [
+        aplicacion(1, { revertible: true, acto: { tipo: 'aplicacion', id: 'abc' } }),
+        aplicacion(2, { revertible: false, acto: { tipo: 'orden', id: 9 } }),
+        aplicacion(3, { revertible: false, acto: null, reversion: { fecha: '2026-03-13', motivo: 'mal imputada', operador: 'Prueba, Ana' } }),
+      ],
+    }), { status: 200 })
+    const { contenedor, desmontar } = await montar(Seccion, { notaId: 3, onAbrirComprobante: () => {}, onAbrir: (ruta) => abiertos.push(ruta) })
+    assert.doesNotMatch(contenedor.textContent, /Aplicar a factura/)
+    for (const texto of ['$ 80,000004', 'Revertida el 13/03/2026 por Prueba, Ana: mal imputada']) assert.ok(contenedor.textContent.includes(texto), texto)
+    assert.equal(buscar(contenedor, 'button').filter((b) => b.textContent === 'Revertir').length, 1)
+    await pulsar(boton(contenedor, 'Ver aplicación'))
+    await pulsar(boton(contenedor, 'Ver orden'))
+    assert.deepEqual(abiertos, ['/comprobantes/actos/abc', '/comprobantes/pagos/9'])
+    await desmontar()
+  } finally {
+    globalThis.fetch = anterior
+  }
+})

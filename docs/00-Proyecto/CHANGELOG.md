@@ -2,6 +2,11 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Consulta de aplicaciones de Comprobantes — microobjetivo 2 cerrado en desarrollo — 01/01/2027
+
+- Los detalles de Comprobantes enlazan cada aplicación con los documentos relacionados y con la orden o el acto de origen, incluido el neto cero. En Chrome se comprobó el acto de $42,00 desde la factura y la nota de crédito de Alberdi, los enlaces y el regreso con filtros.
+- **Nueva Orden de Pago** es la única vía de alta en la interfaz. Se conservan las reversiones individuales ya habilitadas. La reversión del acto conjunto desde la interfaz queda pendiente. [Validación del cierre](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#296-validación-y-cierre-del-microobjetivo-2)
+
 ## Consulta unificada de Comprobantes — microobjetivo 1 cerrado en desarrollo — 01/01/2027
 
 - **Comprobantes** lista facturas, notas, órdenes de pago y anticipos por fecha y reutiliza filtros, paginación y navegación. Las órdenes y los anticipos tienen detalle de sólo lectura. **Remitos** conserva su pestaña.

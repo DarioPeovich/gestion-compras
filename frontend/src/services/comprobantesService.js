@@ -50,6 +50,22 @@ export const obtenerPago = async (id, { signal } = {}) => {
   return data.data
 }
 
+export const obtenerAplicaciones = async (id, { signal } = {}) => {
+  const response = await apiClient(`/comprobantes/${encodeURIComponent(id)}/aplicaciones`, { signal })
+  const data = await leerJson(response, 'No se pudieron consultar las aplicaciones.')
+  if (!Array.isArray(data.data)) throw new ComprobantesServiceError('No se pudieron consultar las aplicaciones.', response.status)
+  return data.data
+}
+
+export const obtenerActo = async (id, { signal } = {}) => {
+  const response = await apiClient(`/comprobantes/actos/${encodeURIComponent(id)}`, { signal })
+  const data = await leerJson(response, 'No se pudo consultar el acto.')
+  if (!data.data?.proveedor || !Array.isArray(data.data.aplicaciones)) {
+    throw new ComprobantesServiceError('No se pudo consultar el acto.', response.status)
+  }
+  return data.data
+}
+
 export const obtenerPdfComprobante = async (id, { signal } = {}) => {
   const response = await apiClient(`/comprobantes/${encodeURIComponent(id)}/pdf`, { signal })
   if (!response.ok) throw new ComprobantesServiceError('No se pudo abrir el documento original.', response.status)

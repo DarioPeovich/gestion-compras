@@ -15,6 +15,8 @@ import { TIPO_CONFIRMACION_CONJUNTA } from './tiposOperacion.js'
 const TIPO_ANULACION_CONJUNTA = 'ANULACION_CONJUNTA'
 const ANULACIONES = ['DEVOLUCION_RECIBIDA', 'REGISTRO_ERRONEO']
 const IMPORTE_EXACTO = /^\d{1,12}(\.\d{1,6})?$/
+// El anticipo admite el rango vigente de su importe: hasta 13 cifras enteras.
+const IMPORTE_EXACTO_ANTICIPO = /^\d{1,13}(\.\d{1,6})?$/
 const CERO = new Prisma.Decimal(0)
 
 const DEBITO_ELEGIBLE = Object.freeze({
@@ -34,9 +36,9 @@ const decimales = (tipo) => (tipo === 'ANTICIPO' ? 2 : 6)
 const PRIORIDAD = { FACTURA: 0, NOTA_DEBITO: 0, NOTA_CREDITO: 0, ANTICIPO: 1 }
 const enOrden = (a, b) => a.fecha.localeCompare(b.fecha) || PRIORIDAD[a.tipo] - PRIORIDAD[b.tipo] || a.id - b.id
 
-const exactoDe = (valor, mensaje) => {
+const exactoDe = (valor, mensaje, formato = IMPORTE_EXACTO) => {
   const texto = typeof valor === 'string' ? valor.trim() : ''
-  if (!IMPORTE_EXACTO.test(texto)) throw invalido(mensaje)
+  if (!formato.test(texto)) throw invalido(mensaje)
   return new Prisma.Decimal(texto)
 }
 
@@ -53,10 +55,14 @@ const filasDe = (lista, tiposAdmitidos, conSaldo) => {
     const clave = claveDe(tipo === 'ANTICIPO' ? 'ANTICIPO' : 'COMPROBANTE', id)
     if (vistas.has(clave)) throw invalido('La selección repite un documento')
     vistas.add(clave)
-    const importe = exactoDe(fila.importe, 'Cada importe debe ser positivo, con hasta seis decimales')
+    const formato = tipo === 'ANTICIPO' ? IMPORTE_EXACTO_ANTICIPO : IMPORTE_EXACTO
+    const importe = exactoDe(fila.importe, 'Cada importe debe ser positivo, con hasta seis decimales', formato)
     if (!importe.greaterThan(0)) throw invalido('Cada importe debe ser positivo, con hasta seis decimales')
     if (tipo === 'ANTICIPO' && !enCentavos(importe)) throw invalido('El importe de un anticipo admite hasta dos decimales')
-    return { tipo, id, importe, ...(conSaldo ? { visto: exactoDe(fila.saldo, 'Se debe informar el saldo revisado de cada fila') } : {}) }
+    if (!conSaldo) return { tipo, id, importe }
+    const visto = exactoDe(fila.saldo, 'Se debe informar el saldo revisado de cada fila', formato)
+    if (tipo === 'ANTICIPO' && !enCentavos(visto)) throw invalido('El saldo de un anticipo admite hasta dos decimales')
+    return { tipo, id, importe, visto }
   })
 }
 

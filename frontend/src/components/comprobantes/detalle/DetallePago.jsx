@@ -6,20 +6,20 @@ import SESButton from '../../ui/actions/SESButton'
 import SESBadge from '../../ui/feedback/SESBadge'
 import SESSection from '../../ui/layout/SESSection'
 import { obtenerPago } from '../../../services/comprobantesService.js'
+import BloqueAplicaciones from '../aplicaciones/TablaAplicaciones.jsx'
 import { formatearFecha } from '../listado/listadoComprobantes.js'
-import { formatearMonto, formatearRegistracion, rotuloComprobante, rotuloPago } from './detalleComprobante.js'
+import { formatearMonto, formatearRegistracion, rotuloPago } from './detalleComprobante.js'
 import { Bloque, Datos, EstadoDetalle, Numero, Tabla, VolverAlListado } from './DetalleComprobanteVista.jsx'
 
 const MEDIOS = { EFECTIVO: 'Efectivo', TRANSFERENCIA: 'Transferencia' }
 const CLASES = { EGRESO: 'Egreso', REVERSION: 'Reversión' }
 const ANULACIONES = { DEVOLUCION_RECIBIDA: 'Devolución recibida', REGISTRO_ERRONEO: 'Registro erróneo' }
 
-const rotulo = (documento) => (documento ? rotuloComprobante(documento) : 'Sin dato')
 const presentes = (pares) => pares.filter(([, valor]) => valor != null && valor !== '')
 const texto = 'px-3 py-3'
 const vacio = (mensaje) => <p className="text-sm text-slate-600">{mensaje}</p>
 
-export function DatosPago({ pago }) {
+export function DatosPago({ pago, onAbrir }) {
   const { proveedor, medios, aplicaciones, movimientos, anulacion } = pago
   return (
     <>
@@ -66,25 +66,12 @@ export function DatosPago({ pago }) {
           </Tabla>
         )}
       </Bloque>
-      <Bloque titulo={pago.anticipo ? 'Historial de aplicaciones' : 'Aplicaciones'}>
-        {aplicaciones.length === 0 ? vacio('No hay aplicaciones registradas.') : (
-          <Tabla columnas={[['Fecha'], ['Crédito'], ['Débito'], ['Importe', true], ['Estado']]}>
-            {aplicaciones.map(({ id, fecha, credito, debito, importe, reversion }) => (
-              <tr key={id}>
-                <td className="whitespace-nowrap px-3 py-3">{formatearFecha(fecha)}</td>
-                <td className={texto}>{rotulo(credito)}</td>
-                <td className={texto}>{rotulo(debito)}</td>
-                <Numero>{formatearMonto(importe)}</Numero>
-                <td className={texto}>
-                  {reversion
-                    ? ['Revertida el ' + formatearFecha(reversion.fecha), reversion.motivo, reversion.usuario].filter(Boolean).join(' · ')
-                    : 'Vigente'}
-                </td>
-              </tr>
-            ))}
-          </Tabla>
-        )}
-      </Bloque>
+      <BloqueAplicaciones
+        titulo={pago.anticipo ? 'Historial de aplicaciones' : 'Aplicaciones'}
+        aplicaciones={aplicaciones}
+        actual={`/comprobantes/pagos/${pago.id}`}
+        onAbrir={onAbrir}
+      />
       {movimientos.length > 0 && (
         <Bloque titulo="Movimientos de Tesorería">
           <Tabla columnas={[['Fecha'], ['Movimiento'], ['Cuenta'], ['Concepto'], ['Importe', true]]}>
@@ -136,7 +123,7 @@ export default function DetallePago() {
     >
       {pago ? (
         <>
-          <DatosPago pago={pago} />
+          <DatosPago pago={pago} onAbrir={navigate} />
           <div className="mt-8 border-t border-slate-200 pt-6"><VolverAlListado onVolver={volver} /></div>
         </>
       ) : (

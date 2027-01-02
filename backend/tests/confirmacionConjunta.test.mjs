@@ -391,6 +391,61 @@ pg('anticipo y nota de débito con selección parcial; neto cero sin orden, nume
   assert.equal(await saldoCuenta(c), 1000)
 })
 
+// Equivalencia con el alta desde la nota de crédito, que se retira de la interfaz (documento 14, sección 29.5).
+pg('neto cero sólo con Confeccionar: nota fiscal, nota interna y anticipo, por el total y en parte, sin orden ni movimientos', async () => {
+  const p = await proveedor()
+  const c = await cuenta('CAJA', '1000')
+  const interna = (await db.compras_comprobantes_tipo.findFirst({ where: { descrip_abrev: 'NCInt_Cmp' } })).id
+  const fiscal = await nota(p, '30.000004')
+  const deCompra = await nota(p, '20', { comprobante_tipo_id: interna })
+  const a = await emitir(p, c, '50')
+  const f = await factura(p, '200.000004')
+  await permisos(u.ana, true, false)
+  const antes = await efectos()
+
+  let saldo = '200.000004'
+  const pasos = [
+    [NC(fiscal, '10', '30.000004'), '190.000004'], [NC(fiscal, '20.000004'), '170.000000'],
+    [NC(deCompra, '5', '20'), '165.000000'], [NC(deCompra, '15'), '150.000000'],
+    [ANT(a, '20', '50'), '130.000000'], [ANT(a, '30'), '100.000000'],
+  ]
+  for (const [credito, resultante] of pasos) {
+    const hecho = await ordenes.confirmarConjunta(db, pedido(p, [FAC(f, credito.importe, saldo)], [credito]), ctx())
+    assert.deepEqual([hecho.confirmacion.neto, hecho.ordenPago, hecho.movimientos, cruces(hecho).length], ['0.00', undefined, [], 1])
+    saldo = await saldoDe(f)
+    assert.equal(saldo, resultante)
+  }
+  const luego = await efectos()
+  assert.deepEqual([luego.pagos, luego.medios, luego.movimientos, luego.numero, luego.aplicaciones - antes.aplicaciones], [antes.pagos, antes.medios, antes.movimientos, antes.numero, 6])
+  assert.deepEqual([await saldoDe(fiscal), await saldoDe(deCompra), await disponible(a)], ['0.000000', '0.000000', '0.00'])
+  await conciliar(p, [f, fiscal, deCompra])
+  await permisos(u.ana, true, true)
+})
+
+// El anticipo admite 13 cifras enteras: el saldo revisado de ese rango debe poder confirmarse (documento 14, sección 29.5).
+pg('anticipo con disponible de 13 cifras: se aplica con neto cero; los comprobantes conservan su límite', async () => {
+  const p = await proveedor()
+  const c = await cuenta('CAJA', '1000000000000.00')
+  const a = await emitir(p, c, '1000000000000.00')
+  const f = await factura(p, '100')
+  await permisos(u.ana, true, false)
+
+  const acto = pedido(p, [FAC(f, '60', '100.000000')], [ANT(a, '60', '1000000000000.00')])
+  const preparada = await ordenes.prepararConjunta(db, acto, ctx())
+  assert.deepEqual([preparada.neto, preparada.creditos[0].saldo], ['0.00', '1000000000000.00'])
+  const antes = await efectos()
+  for (const creditos of [[ANT(a, '60', '10000000000000.00')], [ANT(a, '60', '1000000000000.001')]]) {
+    await rechaza(ordenes.confirmarConjunta(db, { ...acto, operacionId: randomUUID(), creditos }, ctx()), 'DATO_INVALIDO')
+  }
+  await rechaza(ordenes.confirmarConjunta(db, { ...acto, operacionId: randomUUID(), debitos: [FAC(f, '60', '1000000000000')] }, ctx()), 'DATO_INVALIDO')
+  assert.deepEqual(await efectos(), antes)
+
+  const hecho = await ordenes.confirmarConjunta(db, acto, ctx())
+  assert.deepEqual([hecho.ordenPago, hecho.movimientos, cruces(hecho)], [undefined, [], [['ANTICIPO', f.id, '60.00']]])
+  assert.deepEqual([await disponible(a), await saldoDe(f)], ['999999999940.00', '40.000000'])
+  await permisos(u.ana, true, true)
+})
+
 pg('precisión: seis decimales exactos con notas; una distribución sin centavos exactos se rechaza sin efectos', async () => {
   const p = await proveedor()
   const c = await cuenta()

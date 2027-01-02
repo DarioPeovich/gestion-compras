@@ -5,6 +5,7 @@ import SESButton from '../../ui/actions/SESButton'
 import SESSection from '../../ui/layout/SESSection'
 import { obtenerComprobante, obtenerPdfComprobante } from '../../../services/comprobantesService.js'
 import { rotuloComprobante } from './detalleComprobante.js'
+import AplicacionesComprobante from '../aplicaciones/AplicacionesComprobante.jsx'
 import AplicacionesNotaCredito from '../aplicaciones/AplicacionesNotaCredito.jsx'
 import { esNotaCredito } from '../aplicaciones/aplicacionNotaCredito.js'
 import DocumentoRegistrado from './DocumentoRegistrado.jsx'
@@ -53,11 +54,11 @@ export default function DetalleComprobante() {
           {comprobante.tiene_documento
             ? <DocumentoRegistrado key={comprobante.id} id={comprobante.id} titulo={rotuloComprobante(comprobante)} proveedor={comprobante.proveedor.razon_social} obtenerPdf={obtenerPdfComprobante}><DatosRegistrados comprobante={comprobante} /></DocumentoRegistrado>
             : <DatosRegistrados comprobante={comprobante} />}
-          {esNotaCredito(comprobante.tipo_codigo) && (
-            <div className="mt-8">
-              <AplicacionesNotaCredito key={comprobante.id} notaId={comprobante.id} onCambio={actualizarSaldos} onAbrirComprobante={(destino) => navigate(`/comprobantes/${destino}`)} />
-            </div>
-          )}
+          <div className="mt-8">
+            {esNotaCredito(comprobante.tipo_codigo)
+              ? <AplicacionesNotaCredito key={comprobante.id} notaId={comprobante.id} onCambio={actualizarSaldos} onAbrirComprobante={(destino) => navigate(`/comprobantes/${destino}`)} onAbrir={navigate} />
+              : <AplicacionesComprobante key={comprobante.id} comprobanteId={comprobante.id} onAbrir={navigate} />}
+          </div>
           <div className="mt-8 border-t border-slate-200 pt-6"><VolverAlListado onVolver={volver} /></div>
         </>
       ) : (

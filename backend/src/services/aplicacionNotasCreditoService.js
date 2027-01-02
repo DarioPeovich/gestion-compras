@@ -4,6 +4,7 @@
 import { Prisma } from '@prisma/client'
 
 import prismaGlobal from '../config/prismaGlobal.js'
+import { actosDe } from './aplicacionesConsultaService.js'
 import { bloquearFactura, crearExigirPermisos, FACTURA_ELEGIBLE } from './aplicacionesCuentaCorrienteService.js'
 import { nombreRegistrado } from './detalleComprobanteService.js'
 import { TIPO_CONFIRMACION_CONJUNTA } from './tiposOperacion.js'
@@ -75,6 +76,7 @@ export const crearServicioAplicacionNotasCredito = ({ usuarios = prismaGlobal } 
       }
     }, { isolationLevel: 'RepeatableRead' })
 
+    const actos = await actosDe(db, filas)
     const nombres = new Map()
     for (const usuarioId of new Set(filas.flatMap((a) => [a.operador_usuario_id, a.anulada_usuario_id]).filter(Boolean))) {
       nombres.set(usuarioId, await nombreRegistrado(usuarios, usuarioId, contexto.empresaId))
@@ -93,6 +95,7 @@ export const crearServicioAplicacionNotasCredito = ({ usuarios = prismaGlobal } 
           ...base,
           destino: { id: destino.id, ...identificacionDe(destino) },
           operador: nombres.get(a.operador_usuario_id) ?? null,
+          acto: actos.get(a.id),
           ...(base.reversion ? { reversion: { ...base.reversion, operador: nombres.get(a.anulada_usuario_id) ?? null } } : {}),
           // Una aplicación anterior a este circuito no tiene identidad de operación: se muestra, pero no se revierte desde acá.
           // La de una confirmación conjunta se anula con todo su acto.

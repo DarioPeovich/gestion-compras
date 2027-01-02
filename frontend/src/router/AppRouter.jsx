@@ -35,6 +35,7 @@ import NuevoComprobante from '../components/comprobantes/NuevoComprobante.jsx'
 import ListadoComprobantes from '../components/comprobantes/listado/ListadoComprobantes.jsx'
 import DetalleComprobante from '../components/comprobantes/detalle/DetalleComprobante.jsx'
 import DetallePago from '../components/comprobantes/detalle/DetallePago.jsx'
+import DetalleActo from '../components/comprobantes/detalle/DetalleActo.jsx'
 import DetalleRemito from '../components/comprobantes/remitos/DetalleRemito.jsx'
 import ListadoRemitos from '../components/comprobantes/remitos/ListadoRemitos.jsx'
 import SESButton from '../components/ui/actions/SESButton.jsx'
@@ -461,6 +462,15 @@ export default function AppRouter() {
           element={
             <SESLayout>
               <DetallePago />
+            </SESLayout>
+          }
+        />
+
+        <Route
+          path="/comprobantes/actos/:id"
+          element={
+            <SESLayout>
+              <DetalleActo />
             </SESLayout>
           }
         />
