@@ -39,7 +39,7 @@ export function Datos({ pares }) {
   )
 }
 
-export function Tabla({ columnas, children }) {
+export function Tabla({ columnas, children, pie }) {
   return (
     <SESTable>
       <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
@@ -50,6 +50,7 @@ export function Tabla({ columnas, children }) {
         </tr>
       </thead>
       <tbody className="divide-y divide-slate-200 text-slate-700">{children}</tbody>
+      {pie}
     </SESTable>
   )
 }

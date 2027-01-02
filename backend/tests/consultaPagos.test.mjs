@@ -14,7 +14,7 @@ import { crearResolverContextoEmpresa } from '../src/middleware/resolverContexto
 import { crearResolverPrismaEmpresa } from '../src/middleware/resolverPrismaEmpresa.js'
 import comprobantesRouter from '../src/routes/comprobantes.routes.js'
 import { consultarActo } from '../src/services/aplicacionesConsultaService.js'
-import { buscarProveedoresCuentaCorriente, obtenerComposicionSaldos } from '../src/controllers/proveedores.controller.js'
+import { buscarProveedoresCuentaCorriente, obtenerComposicionSaldos, obtenerHistorialCuentaCorriente } from '../src/controllers/proveedores.controller.js'
 import proveedoresRouter from '../src/routes/proveedores.routes.js'
 import { consultarDetallePago } from '../src/services/detallePagoService.js'
 import { consultarListadoComprobantes } from '../src/services/listadoComprobantesService.js'
@@ -144,6 +144,7 @@ before(async () => {
   router.get('/', listarComprobantes)
   router.get('/cc/buscar', buscarProveedoresCuentaCorriente)
   router.get('/cc/:id/composicion', obtenerComposicionSaldos)
+  router.get('/cc/:id/historial', obtenerHistorialCuentaCorriente)
   router.get('/pagos/:id', obtenerPago)
   router.get('/actos/:id', obtenerActo)
   router.get('/:id/aplicaciones', obtenerAplicaciones)
@@ -362,7 +363,7 @@ pg('navegación entre comprobantes y actos: neto cero, orden, reversión, víncu
 })
 
 pg('composición por HTTP: sin permisos operativos, anticipo con disponible y aislamiento entre empresas', async () => {
-  for (const [camino, controlador] of [['/cuenta-corriente/buscar', buscarProveedoresCuentaCorriente], ['/:id/cuenta-corriente/composicion', obtenerComposicionSaldos]]) {
+  for (const [camino, controlador] of [['/cuenta-corriente/buscar', buscarProveedoresCuentaCorriente], ['/:id/cuenta-corriente/composicion', obtenerComposicionSaldos], ['/:id/cuenta-corriente/historial', obtenerHistorialCuentaCorriente]]) {
     const capa = proveedoresRouter.stack.find((c) => c.route?.path === camino)
     assert.deepEqual([capa.route.methods.get, capa.route.stack.map((c) => c.handle)], [true, [controlador]])
   }
@@ -382,6 +383,17 @@ pg('composición por HTTP: sin permisos operativos, anticipo con disponible y ai
   assert.equal(ajena.proveedor.razon_social, 'B')
   assert.ok(!ajena.filas.some((f) => f.tipo === 'Anticipo'))
   assert.equal((await pedir('/cc/999999/composicion', 'bruno')).status, 404)
+  const historial = await pedir(`/cc/${d.proveedor}/historial`)
+  assert.equal(historial.status, 200)
+  assert.equal(historial.data.saldoCierre, propia.data.saldoGeneral)
+  assert.ok(historial.data.filas.some((f) => f.tipo === 'Anticipo' && f.haber === '150.000000'))
+  const otro = (await pedir(`/cc/${d.proveedor}/historial`, 'bruno')).data
+  assert.equal(otro.proveedor.razon_social, 'B')
+  assert.ok(!otro.filas.some((f) => f.tipo === 'Anticipo'))
+  assert.equal((await pedir('/cc/999999/historial')).status, 404)
+  for (const consulta of ['desde=2026-13-01', 'desde=2026-02-02&hasta=2026-02-01']) {
+    assert.equal((await pedir(`/cc/${d.proveedor}/historial?${consulta}`)).status, 400, consulta)
+  }
   assert.deepEqual((await pedir('/cc/buscar?q=Proveedor', 'bruno')).data, [])
   assert.deepEqual((await pedir('/cc/buscar?q=Proveedor')).data.map((p) => p.id), [d.proveedor])
   assert.equal((await pedir('/cc/abc/composicion')).status, 400)

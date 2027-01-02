@@ -4,6 +4,10 @@ import { restarDecimal, sumarDecimal } from '../utils/decimalCompras.js'
 import { CONDICION_DEFINITIVOS, WHERE_COMPROBANTES_CONSULTABLES } from './listadoComprobantesService.js'
 
 const CERO = '0.000000'
+const totalesDebeHaber = (filas) => ({
+  totalDebe: filas.reduce((total, fila) => sumarDecimal(total, fila.debe), CERO),
+  totalHaber: filas.reduce((total, fila) => sumarDecimal(total, fila.haber), CERO),
+})
 // El efecto lo da `produce` (D aumenta la deuda, C la reduce), nunca `factor`: el remito también vale 1. La Orden de Pago es un crédito, pero
 // los pagos salen de compras_pagos y no de un comprobante.
 const FILTRO_TIPOS_CUENTA_CORRIENTE = Object.freeze({ produce: { in: ['D', 'C'] }, descrip_abrev: { not: 'OrdPago' } })
@@ -101,18 +105,20 @@ const filaPago = (p) => ({
   punto_venta: p.punto_venta, numero_comprobante: p.numero,
 })
 
-// Devuelve null si el proveedor no existe en la base de la empresa.
+// Proveedor, comprobantes con detalle y fuentes en una sola instantánea. Devuelve null si el proveedor no existe en la base de la empresa.
+const leerProveedor = (db, proveedorId) => db.$transaction(async (tx) => {
+  const proveedor = await tx.compras_proveedores.findUnique({
+    where: { id: proveedorId }, select: { id: true, razon_social: true, cuit: true, activo: true },
+  })
+  if (!proveedor) return null
+  const consultables = await tx.compras_comprobantes.findMany({
+    where: { ...WHERE_COMPROBANTES_CONSULTABLES, proveedor_id: proveedorId }, select: { id: true },
+  })
+  return { proveedor, consultables: new Set(consultables.map((c) => c.id)), fuentes: await leerFuentes(tx, proveedorId) }
+}, INSTANTANEA)
+
 export const consultarComposicionSaldos = async (db, proveedorId) => {
-  const lectura = await db.$transaction(async (tx) => {
-    const proveedor = await tx.compras_proveedores.findUnique({
-      where: { id: proveedorId }, select: { id: true, razon_social: true, cuit: true, activo: true },
-    })
-    if (!proveedor) return null
-    const consultables = await tx.compras_comprobantes.findMany({
-      where: { ...WHERE_COMPROBANTES_CONSULTABLES, proveedor_id: proveedorId }, select: { id: true },
-    })
-    return { proveedor, consultables: new Set(consultables.map((c) => c.id)), fuentes: await leerFuentes(tx, proveedorId) }
-  }, INSTANTANEA)
+  const lectura = await leerProveedor(db, proveedorId)
   if (!lectura) return null
 
   const { proveedor, consultables, fuentes: [comprobantes, pagos] } = lectura
@@ -139,7 +145,44 @@ export const consultarComposicionSaldos = async (db, proveedorId) => {
 
   const saldoGeneral = neto(operacionesDe(comprobantes, pagos))
   return {
-    proveedor, filas, saldoComposicion: acumulado, saldoGeneral,
+    proveedor, filas, saldoComposicion: acumulado, saldoGeneral, ...totalesDebeHaber(filas),
     diferencia: restarDecimal(saldoGeneral, acumulado), coinciden: saldoGeneral === acumulado,
+  }
+}
+
+// ── Historial por período (documento 14, sección 30) ──
+// `desde` y `hasta` son fechas de negocio inclusivas o null. El saldo progresivo nace antes de la primera operación, no del período.
+export const consultarHistorialCuentaCorriente = async (db, proveedorId, { desde = null, hasta = null } = {}) => {
+  const lectura = await leerProveedor(db, proveedorId)
+  if (!lectura) return null
+
+  const { proveedor, consultables, fuentes: [comprobantes, pagos] } = lectura
+  const datos = new Map([
+    ...comprobantes.map((c) => [`COMPROBANTE:${c.id}`, filaComprobante(c, consultables)]),
+    ...pagos.map((p) => [`PAGO:${p.id}`, filaPago(p)]),
+  ])
+  const inicio = desde && dia(desde)
+  const fin = hasta && dia(hasta)
+
+  let saldo = CERO
+  let saldoAnterior = CERO
+  let saldoCierre = CERO
+  const filas = []
+  const operaciones = operacionesDe(comprobantes, pagos)
+  for (const { origen, id, fecha, debito, credito } of operaciones) {
+    saldo = restarDecimal(sumarDecimal(saldo, debito), credito)
+    const diaOperacion = dia(fecha)
+    if (inicio && diaOperacion < inicio) saldoAnterior = saldo
+    if (fin && diaOperacion > fin) continue
+    saldoCierre = saldo
+    if (inicio && diaOperacion < inicio) continue
+    const anulacion = origen === 'ANULACION_PAGO'
+    filas.push({ ...datos.get(`${anulacion ? 'PAGO' : origen}:${id}`), anulacion, fecha: diaOperacion, debe: debito, haber: credito, saldo })
+  }
+
+  return {
+    proveedor, desde: inicio, hasta: fin, filas, saldoAnterior, saldoCierre,
+    ...totalesDebeHaber(filas),
+    saldoGeneral: neto(operaciones),
   }
 }

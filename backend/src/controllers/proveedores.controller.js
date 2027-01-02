@@ -1,6 +1,6 @@
-import { consultarComposicionSaldos } from '../services/cuentaCorrienteService.js'
+import { consultarComposicionSaldos, consultarHistorialCuentaCorriente } from '../services/cuentaCorrienteService.js'
 import { interpretarId } from '../services/detalleComprobanteService.js'
-import { ConsultaComprobantesError } from '../services/listadoComprobantesService.js'
+import { ConsultaComprobantesError, interpretarConsulta } from '../services/listadoComprobantesService.js'
 import { asegurarProveedoresActualizados } from '../services/proveedoresSyncService.js'
 import {
   buscarProveedoresEnCache,
@@ -115,6 +115,20 @@ export const obtenerComposicionSaldos = async (req, res, next) => {
   try {
     const id = interpretarId(req.params.id, 'El proveedor solicitado no es válido.')
     const data = await consultarComposicionSaldos(req.prismaEmpresa, id)
+    if (!data) return res.status(404).json({ ok: false, error: 'El proveedor no está disponible.' })
+    res.json({ ok: true, data })
+  } catch (error) {
+    if (error instanceof ConsultaComprobantesError) return res.status(error.status).json({ ok: false, error: error.message })
+    next(error)
+  }
+}
+
+export const obtenerHistorialCuentaCorriente = async (req, res, next) => {
+  try {
+    const id = interpretarId(req.params.id, 'El proveedor solicitado no es válido.')
+    // Las fechas se validan con las mismas reglas que el listado de Comprobantes; sin ellas es todo el historial.
+    const { desde, hasta } = interpretarConsulta({ desde: req.query.desde, hasta: req.query.hasta })
+    const data = await consultarHistorialCuentaCorriente(req.prismaEmpresa, id, { desde, hasta })
     if (!data) return res.status(404).json({ ok: false, error: 'El proveedor no está disponible.' })
     res.json({ ok: true, data })
   } catch (error) {

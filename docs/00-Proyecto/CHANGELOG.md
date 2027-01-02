@@ -2,6 +2,12 @@
 
 No se asigna una nueva versión de producto en esta entrada; registra el estado comprobado posterior a v1.1.0.
 
+## Historial de Cuenta Corriente de Proveedores — microobjetivo 2 cerrado en desarrollo — 02/01/2027
+
+- Se incorporó el historial por período con el saldo anterior, el saldo al cierre y el regreso desde el detalle al contexto de consulta.
+- Las dos pestañas muestran **Saldo** como encabezado y los totales completos, alineados y destacados al pie de la tabla. Composición calcula Debe y Haber con aritmética decimal exacta.
+- En Chrome se validaron los 36 movimientos de Alberdi, los dos efectos de su orden anulada y la conciliación con Composición por **$11.363.884,67**. [Validación en el documento 14](../01-Backend/14-Tesoreria-y-Orden-de-Pago.md#307-validación-y-cierre-del-microobjetivo-2)
+
 ## Composición de saldos actuales de proveedores — microobjetivo 1 cerrado en desarrollo — 02/01/2027
 
 - Desde Proveedores se consulta el saldo de cada comprobante pendiente o con crédito disponible, con conciliación exacta y acceso a los detalles.

@@ -8,7 +8,8 @@ import test, { after, before } from 'node:test'
 import { PrismaClient } from '@prisma/client'
 
 import { crearReconciliarPendientes, crearRegistrarComprobante } from '../src/controllers/comprobantes.controller.js'
-import { consultarComposicionSaldos, consultarCuentaCorriente } from '../src/services/cuentaCorrienteService.js'
+import { consultarComposicionSaldos, consultarCuentaCorriente, consultarHistorialCuentaCorriente } from '../src/services/cuentaCorrienteService.js'
+import { restarDecimal } from '../src/utils/decimalCompras.js'
 import { buscarProveedoresEnCache } from '../src/services/proveedoresBusquedaService.js'
 
 // Cuenta Corriente calculada (documento 14, secciones 3.1 y 15) sobre PostgreSQL REAL. Requiere SES_CTACTE_PG_REAL=1 y DATABASE_URL con permiso
@@ -284,21 +285,72 @@ pg('composición: sólo saldos pendientes y disponibles, con residuo subcentavo,
   const general = (await consultarCuentaCorriente(db, 6)).saldoGeneral
   assert.deepEqual([c.saldoComposicion, c.saldoGeneral, c.coinciden], ['-15.000000', general, general === '-15.000000'])
 
+  assert.deepEqual([c.totalDebe, c.totalHaber], ['55.005000', '70.005000'])
+  assert.equal(restarDecimal(c.totalDebe, c.totalHaber), c.saldoComposicion)
+
   // Una discrepancia se informa exacta, sin compensar ni modificar.
   await db.compras_comprobantes.update({ where: { id: parcial.id }, data: { saldo: '0.005002' } })
   const alterada = await consultarComposicionSaldos(db, 6)
   assert.equal(alterada.coinciden, false)
   assert.equal(Number(alterada.saldoGeneral), Number(c.saldoGeneral))
   assert.equal(alterada.saldoComposicion, '-14.999999')
+  assert.equal(restarDecimal(alterada.totalDebe, alterada.totalHaber), alterada.saldoComposicion)
   assert.equal((await db.compras_comprobantes.findUnique({ where: { id: parcial.id } })).saldo.toString(), '0.005002')
 
   assert.deepEqual(await consultarComposicionSaldos(db, 5), {
     proveedor: { id: 5, razon_social: 'Proveedor 5', cuit: null, activo: true }, filas: [],
     saldoComposicion: '0.000000', saldoGeneral: '0.000000', diferencia: '0.000000', coinciden: true,
+    totalDebe: '0.000000', totalHaber: '0.000000',
   })
   assert.equal(await consultarComposicionSaldos(db, 9999), null)
 
   // La búsqueda local admite inactivos sólo si tienen historial; la habitual sigue filtrando activos.
   assert.deepEqual((await buscarProveedoresEnCache(db, 'Composicion', { conHistorial: true })).map((p) => [p.id, p.activo]), [[6, false]])
   assert.deepEqual(await buscarProveedoresEnCache(db, 'Composicion'), [])
+})
+
+pg('historial: límites inclusivos, saldo anterior, anulación, anticipo, subcentavo y períodos sin movimientos', async () => {
+  await db.compras_proveedores.create({ data: { id: 8, razon_social: 'Historial' } })
+  await insertar(8, { fecha: '2026-10-01', numero_comprobante: 81, total: '100.000001', saldo: '100.000001' })
+  await insertar(8, { fecha: '2026-10-05', numero_comprobante: 82, total: '40', saldo: '0' })
+  const pago = (fecha, importe, datos) => db.compras_pagos.create({ data: {
+    proveedor_id: 8, fecha: new Date(`${fecha}T00:00:00.000Z`), importe_total: importe, saldo: '0', usuario_id: 1, ...datos,
+  } })
+  // La factura de 40 está saldada por esta orden: figura en el historial y no en la composición.
+  await pago('2026-10-05', '40', { estado: 'EJECUTADA', punto_venta: 1, numero: 3 })
+  const anulada = { estado: 'ANULADA', anulacion_fecha: new Date('2026-10-20T00:00:00.000Z'), anulado_at: new Date() }
+  const orden = await pago('2026-10-10', '30', { ...anulada, punto_venta: 1, numero: 1 })
+  const anticipo = await pago('2026-10-10', '25', { estado: 'EJECUTADA', es_anticipo: true, saldo: '25', punto_venta: 1, numero: 2 })
+  const pedir = (desde, hasta) => consultarHistorialCuentaCorriente(db, 8, {
+    desde: desde ? new Date(`${desde}T00:00:00.000Z`) : null, hasta: hasta ? new Date(`${hasta}T00:00:00.000Z`) : null,
+  })
+  const resumen = (h) => [h.saldoAnterior, h.totalDebe, h.totalHaber, h.saldoCierre, h.saldoGeneral]
+
+  const todo = await pedir()
+  assert.deepEqual(todo.filas.map((f) => [f.fecha, f.tipo, f.anulacion, f.debe, f.haber, f.saldo]), [
+    ['2026-10-01', 'FacCmp_B', false, '100.000001', '0.000000', '100.000001'],
+    ['2026-10-05', 'FacCmp_B', false, '40.000000', '0.000000', '140.000001'],
+    ['2026-10-05', 'Orden de Pago', false, '0.000000', '40.000000', '100.000001'],
+    ['2026-10-10', 'Orden de Pago', false, '0.000000', '30.000000', '70.000001'],
+    ['2026-10-10', 'Anticipo', false, '0.000000', '25.000000', '45.000001'],
+    ['2026-10-20', 'Orden de Pago', true, '30.000000', '0.000000', '75.000001'],
+  ])
+  assert.deepEqual(resumen(todo), ['0.000000', '170.000001', '95.000000', '75.000001', '75.000001'])
+  assert.deepEqual([todo.filas[5].id, todo.filas[5].detalle, todo.filas[4].id], [orden.id, true, anticipo.id])
+  assert.equal(todo.saldoGeneral, (await consultarComposicionSaldos(db, 8)).saldoComposicion)
+
+  // Desde y Hasta inclusivos.
+  const medio = await pedir('2026-10-05', '2026-10-10')
+  assert.deepEqual(medio.filas.map((f) => f.saldo), ['140.000001', '100.000001', '70.000001', '45.000001'])
+  assert.deepEqual(resumen(medio), ['100.000001', '40.000000', '95.000000', '45.000001', '75.000001'])
+  // Sólo la anulación: el pago original queda dentro del saldo anterior.
+  const soloAnulacion = await pedir('2026-10-20', '2026-10-20')
+  assert.deepEqual(soloAnulacion.filas.map((f) => f.anulacion), [true])
+  assert.deepEqual(resumen(soloAnulacion), ['45.000001', '30.000000', '0.000000', '75.000001', '75.000001'])
+  // Sin movimientos: el cierre conserva el anterior, antes, en el medio y después del historial.
+  for (const [desde, hasta, saldo] of [['2026-09-01', '2026-09-30', '0.000000'], ['2026-10-11', '2026-10-19', '45.000001'], ['2026-11-01', null, '75.000001']]) {
+    const vacio = await pedir(desde, hasta)
+    assert.deepEqual([vacio.filas.length, vacio.saldoAnterior, vacio.saldoCierre, vacio.totalDebe], [0, saldo, saldo, '0.000000'], desde)
+  }
+  assert.equal(await consultarHistorialCuentaCorriente(db, 9999), null)
 })

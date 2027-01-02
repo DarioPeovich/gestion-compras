@@ -968,12 +968,12 @@ La anulación pasó de **6** a **8** movimientos de Tesorería, con los dos egre
 
 ### 30.1 Diseño consensuado
 
-**Decisión del 02/01/2027, aprobada por Dario. Microobjetivo 1 (composición actual) cerrado funcionalmente en desarrollo. El historial sigue pendiente.** Una consulta por proveedor reúne dos pestañas, con navegación al detalle de cada comprobante y reutilización de los componentes de SES.
+**Decisión del 02/01/2027, aprobada por Dario. Microobjetivo 1 (composición actual) cerrado funcionalmente en desarrollo. Microobjetivo 2 (historial) cerrado funcionalmente en desarrollo.** Una consulta por proveedor reúne dos pestañas, con navegación al detalle de cada comprobante y reutilización de los componentes de SES.
 
 | Pestaña | Columnas | Criterio acordado |
 | --- | --- | --- |
-| **Cuenta Corriente** | Fecha, Comprobante, Debe, Haber y Saldo progresivo | Incluye las operaciones históricas aunque estén saldadas. La orden anulada conserva el Haber en la fecha del pago y el Debe por el mismo importe en la fecha de anulación. Una aplicación con neto cero y su reversión afectan los comprobantes involucrados, sin alterar el saldo general. |
-| **Composición de saldos** | Fecha, Comprobante, Importe original, Debe, Haber y Saldo acumulado | Muestra los comprobantes con deuda pendiente o crédito disponible. Debe y Haber usan el saldo individual pendiente o disponible. El importe original queda en su propia columna. El saldo acumulado final debe conciliar exactamente con el saldo general actual. |
+| **Cuenta Corriente** | Fecha, Comprobante, Debe, Haber y Saldo | Incluye las operaciones históricas aunque estén saldadas. La orden anulada conserva el Haber en la fecha del pago y el Debe por el mismo importe en la fecha de anulación. Una aplicación con neto cero y su reversión afectan los comprobantes involucrados, sin alterar el saldo general. |
+| **Composición de saldos** | Fecha, Comprobante, Importe original, Debe, Haber y Saldo | Muestra los comprobantes con deuda pendiente o crédito disponible. Debe y Haber usan el saldo individual pendiente o disponible. El importe original queda en su propia columna. El saldo acumulado final debe conciliar exactamente con el saldo general actual. |
 
 El primer alcance prioriza la **Composición de saldos actuales**. Ambas vistas leen las fuentes originales mediante `cuentaCorrienteService.js`. Los saldos individuales siguen en comprobantes y pagos. No se incorpora una composición histórica, tabla o vista de movimientos derivados, ni un segundo cálculo en el frontend.
 
@@ -1013,4 +1013,36 @@ Se verificó en sólo lectura sobre `compras_dev` que, después de las dos rever
 - **Continuidad entre páginas.** Se comprobaron las 25 filas de la primera página y las 9 de la segunda. La primera terminó con **$11.666.352,52**. La Factura Compra A `09001-00000006`, primera fila de la segunda, sumó **$3.448,50** en el Debe y dejó un acumulado de **$11.669.801,02**.
 - **Navegación.** Se abrió esa factura desde la segunda página y **Volver a Cuenta Corriente** recuperó a Alberdi, la página 2 y sus nueve filas. Desde **Comprobantes** se abrió la misma factura. **Volver al listado** conservó **Todas las fechas**, **Alberdi**, **Factura Compra A** y el número `09001-00000006`.
 
-Los anticipos con saldo disponible, los residuos subcentavo y el aislamiento por empresa se comprobaron en las pruebas automatizadas con bases descartables. En el cierre se repitieron las pruebas focalizadas de Composición de saldos y detalle de Comprobantes, con 19 de 19 aprobadas. El historial de Cuenta Corriente queda pendiente.
+Los anticipos con saldo disponible, los residuos subcentavo y el aislamiento por empresa se comprobaron en las pruebas automatizadas con bases descartables. En el cierre se repitieron las pruebas focalizadas de Composición de saldos y detalle de Comprobantes, con 19 de 19 aprobadas. El historial de Cuenta Corriente se trata en la sección 30.6.
+
+### 30.6 Microobjetivo 2: historial implementado (02/01/2027)
+
+**Estado al cierre.** Validado en desarrollo.
+
+- **Consulta.** `GET /api/proveedores/:id/cuenta-corriente/historial?desde=&hasta=`, con fechas inclusivas y opcionales. Usa las mismas lecturas, orden, aritmética, autenticación y contexto de empresa que la composición. Devuelve saldo anterior, movimientos con saldo progresivo, totales Debe y Haber, saldo al cierre y saldo general actual.
+- **Pantalla.** Pestañas **Cuenta Corriente** y **Composición de saldos** en `/proveedores/cuenta-corriente`. Los accesos existentes siguen abriendo la composición. El historial parte de **Últimos 30 días** y admite **Todas las fechas** y **Personalizado**; las fechas escritas se aplican con **Actualizar**. Pagina de a 25.
+- **Movimientos.** Incluye los comprobantes saldados. La anulación figura en su fecha y abre la orden o el anticipo original. Los pagos anteriores sin estado no tienen enlace. Proveedor, pestaña, período y página se conservan al volver del detalle.
+- Sin tablas, vistas, migraciones ni cambios en registración, pagos, aplicaciones, anulaciones o Tesorería.
+
+**Pruebas.** En PostgreSQL descartable pasaron 25 de 25 pruebas focalizadas de Cuenta Corriente, consulta de pagos y búsqueda de proveedores. En frontend pasaron 46 de 46 de Cuenta Corriente, detalle, listado y anulación desde el detalle. Pasaron el build, el lint de los archivos de la pantalla y `git diff --check`. Estas corridas corresponden a la implementación previa al ajuste visual. La validación funcional y la verificación del ajuste se registran en la sección 30.7.
+
+**`compras_dev`, sesión de sólo lectura y por los servicios.** El historial completo de Alberdi tiene 36 movimientos y cierra en **11.363.884,670000**, igual que la composición. La orden `0001-00000001` figura con Haber de $150,00 el 31/12/2026 y Debe de $150,00 el 02/01/2027. Consultando sólo el 02/01/2027, el saldo anterior es 11.363.734,670000, que ya incluye el pago. El acto de $42,00 y su reversión no generan movimientos.
+
+### 30.7 Validación y cierre del microobjetivo 2
+
+**Cerrado funcionalmente en desarrollo el 02/01/2027, con aprobación de Dario.** Se recorrieron ambas pestañas en Chrome con Puma 7 y 50, usando `compras_dev` en sólo lectura y los registros existentes de Alberdi.
+
+- **Historial completo.** **Todas las fechas** mostró **36 movimientos** en páginas de 25 y 11. La Orden de Pago `0001-00000001` figuró con Haber de **$150,00** del **31/12/2026** y Debe de **$150,00** por su anulación del **02/01/2027**. Desde ambos movimientos se abrió el mismo detalle, en estado **Anulada**.
+- **Período de un día.** Para **02/01/2027** el saldo anterior fue **$11.363.734,67**. Se mostró sólo la anulación en el Debe por **$150,00** y un saldo al cierre de **$11.363.884,67**.
+- **Paginación y navegación.** El saldo de **$11.666.352,52** al final de la primera página continuó en **$11.669.801,02** al sumar **$3.448,50** de la primera fila de la segunda página. Al regresar del detalle se conservaron proveedor, pestaña, período y página. Al alternar pestañas se conservó Alberdi y al regresar al historial se recuperó el período aplicado.
+
+| Consulta completa | Filas | Debe | Haber | Saldo final |
+| --- | ---: | ---: | ---: | ---: |
+| Cuenta Corriente | 36 | $11.699.927,11 | $336.042,44 | $11.363.884,67 |
+| Composición de saldos | 34 | $11.699.777,11 | $335.892,44 | $11.363.884,67 |
+
+**Conciliación exacta.** En Composición, `11699777.110000 − 335892.440000 = 11363884.670000`, igual al saldo general y al cierre del historial completo. El par pago y anulación explica la diferencia de $150,00 en cada total del historial, con efecto neto cero.
+
+**Presentación aprobada.** **Saldo** reemplazó los encabezados anteriores. Ambas tablas reutilizan un pie destacado, con importes en negrita y alineados debajo de **Debe**, **Haber** y **Saldo**. Se verificó que sus totales no cambian al paginar. El historial mantiene el saldo anterior, identifica el saldo al cierre en el pie y muestra aparte el saldo general actual cuando difiere. Composición incorpora `totalDebe` y `totalHaber` sobre todas las filas devueltas, con la aritmética decimal existente.
+
+**Verificación del ajuste.** Pasaron 21 de 21 pruebas focalizadas de frontend de Cuenta Corriente y detalle de Comprobantes. Los dos totales nuevos y su conciliación se cotejaron mediante los servicios en sólo lectura y en Chrome. Se conservaron el esquema y los datos de desarrollo.
